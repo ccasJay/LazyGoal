@@ -5,7 +5,12 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { resolveLazyGoalHomePaths, type LazyGoalHomePaths } from "../src/home";
-import { maskProviderApiKey, ProviderProfileValidationError, validateProviderProfileDraft } from "../src/provider-profile";
+import {
+    maskProviderApiKey,
+    ProviderProfileValidationError,
+    validateProviderProfileDraft,
+    type ProviderKindRules,
+} from "../src/provider-profile";
 import {
     JsonFileProviderProfileStore,
     ProviderProfileActiveDeletionError,
@@ -16,6 +21,11 @@ import {
 const OPENAI_KEY = "sk-canary-openai-abc123";
 const ANTHROPIC_KEY = "sk-canary-anthropic-def456";
 const PROFILE_FILE = "provider-profiles.json";
+
+const RULES: ProviderKindRules = {
+    kinds: ["openai", "google", "anthropic", "openrouter", "deepseek", "openai-compatible", "opencode-go"],
+    acceptsBaseUrl: kind => kind === "openai" || kind === "google" || kind === "openai-compatible",
+};
 
 async function createHome(): Promise<LazyGoalHomePaths> {
     const directory = await mkdtemp(join(tmpdir(), "lazygoal-profiles-"));
@@ -34,7 +44,7 @@ function draft(overrides: Record<string, unknown> = {}) {
 
 test("Profile Store: 创建多份同 kind 档案、按 id 读取与更新时省略凭据保留原值", async () => {
     const home = await createHome();
-    const store = new JsonFileProviderProfileStore(home);
+    const store = new JsonFileProviderProfileStore(home, RULES);
 
     const first = await store.create(draft());
     const second = await store.create(draft({ label: "OpenAI 备用额度", apiKey: "sk-canary-openai-second", defaultModel: "gpt-4.1-mini" }));
@@ -51,7 +61,7 @@ test("Profile Store: 创建多份同 kind 档案、按 id 读取与更新时省�
 
     const rotated = await store.update(first.id, { apiKey: "sk-canary-openai-rotated" });
     assert.equal(rotated.apiKey, "sk-canary-openai-rotated", "显式提供 apiKey 必须替换");
-    const reloaded = await new JsonFileProviderProfileStore(home).list();
+    const reloaded = await new JsonFileProviderProfileStore(home, RULES).list();
     assert.equal(reloaded.find(profile => profile.id === first.id)?.apiKey, "sk-canary-openai-rotated", "新 Store 必须读取替换后已落盘的凭据");
 
     const stored = JSON.parse(await readFile(join(home.homeDirectory, PROFILE_FILE), "utf8")) as { version: number };
@@ -60,7 +70,7 @@ test("Profile Store: 创建多份同 kind 档案、按 id 读取与更新时省�
 
 test("Profile Store: 以 0600 原子写入且不残留临时文件", async () => {
     const home = await createHome();
-    const store = new JsonFileProviderProfileStore(home);
+    const store = new JsonFileProviderProfileStore(home, RULES);
     await store.create(draft());
 
     const file = join(home.homeDirectory, PROFILE_FILE);
@@ -73,7 +83,7 @@ test("Profile Store: 损坏内容与不支持的 schema 版本 fail-fast", async
     const corrupted = await createHome();
     await writeFile(join(corrupted.homeDirectory, PROFILE_FILE), "{ not json", { encoding: "utf8", mode: 0o600 });
     await assert.rejects(
-        new JsonFileProviderProfileStore(corrupted).list(),
+        new JsonFileProviderProfileStore(corrupted, RULES).list(),
         (error: unknown) => error instanceof ProviderProfileProtocolError,
     );
 
@@ -84,7 +94,7 @@ test("Profile Store: 损坏内容与不支持的 schema 版本 fail-fast", async
         { encoding: "utf8", mode: 0o600 },
     );
     await assert.rejects(
-        new JsonFileProviderProfileStore(unsupported).list(),
+        new JsonFileProviderProfileStore(unsupported, RULES).list(),
         (error: unknown) => error instanceof ProviderProfileProtocolError,
     );
 
@@ -95,7 +105,7 @@ test("Profile Store: 损坏内容与不支持的 schema 版本 fail-fast", async
         { encoding: "utf8", mode: 0o600 },
     );
     await assert.rejects(
-        new JsonFileProviderProfileStore(invalidProfile).list(),
+        new JsonFileProviderProfileStore(invalidProfile, RULES).list(),
         (error: unknown) => error instanceof ProviderProfileProtocolError,
     );
 });
@@ -108,7 +118,7 @@ test("Profile Store: 空 Store 不创建文件且不导入 config.toml 凭据", 
         { encoding: "utf8", mode: 0o600 },
     );
 
-    const store = new JsonFileProviderProfileStore(home);
+    const store = new JsonFileProviderProfileStore(home, RULES);
     assert.deepEqual(await store.list(), []);
     assert.equal(await store.activeProfileId(), undefined);
     await assert.rejects(stat(join(home.homeDirectory, PROFILE_FILE)));
@@ -119,7 +129,7 @@ test("Profile Store: 空 Store 不创建文件且不导入 config.toml 凭据", 
 
 test("Profile Store: Provider 规则校验在落盘前失败", async () => {
     const home = await createHome();
-    const store = new JsonFileProviderProfileStore(home);
+    const store = new JsonFileProviderProfileStore(home, RULES);
 
     const baseUrlOnDeepseek = draft({ kind: "deepseek", defaultModel: "deepseek-v4-pro", baseURL: "https://api.deepseek.com" });
     await assert.rejects(
@@ -164,7 +174,7 @@ test("Profile Store: Provider 规则校验在落盘前失败", async () => {
 
 test("Profile Store: 激活标识往返、删除激活被拒、删除其它返回被删档案", async () => {
     const home = await createHome();
-    const store = new JsonFileProviderProfileStore(home);
+    const store = new JsonFileProviderProfileStore(home, RULES);
 
     const active = await store.create(draft());
     const other = await store.create(draft({ label: "OpenAI 备用额度", apiKey: ANTHROPIC_KEY, defaultModel: "gpt-4.1-mini" }));
@@ -201,7 +211,7 @@ test("Profile Store: 掩码与校验函数不泄漏明文凭据", () => {
     assert.equal(maskProviderApiKey("short").includes("short"), false);
     assert.equal(maskProviderApiKey(""), "");
 
-    const validated = validateProviderProfileDraft(draft());
+    const validated = validateProviderProfileDraft(draft(), RULES);
     assert.equal(validated.kind, "openai");
     assert.equal(validated.apiKey, OPENAI_KEY);
 
@@ -211,7 +221,7 @@ test("Profile Store: 掩码与校验函数不泄漏明文凭据", () => {
         contextWindowTokens: 32768,
         maxOutputTokens: 4096,
         defaultModel: "local-model",
-    }));
+    }), RULES);
     assert.equal(compatible.contextWindowTokens, 32768);
     assert.equal(compatible.maxOutputTokens, 4096);
 });

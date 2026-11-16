@@ -2,10 +2,28 @@ import type { LLMConfig, LLMProvider } from "../../llm-core/src/index";
 import {
     isAcceptableBaseUrl,
     isPositiveSafeInteger,
-    isSupportedLlmProvider,
-    supportsBaseUrl,
-    SUPPORTED_LLM_PROVIDERS,
 } from "./provider-rules";
+
+/**
+ * 受管档案可用的供应商家族事实。
+ *
+ * @remarks
+ * 由组合根从适配器注册表投影，`packages/config` 不维护供应商清单。
+ *
+ * @example
+ * ```ts
+ * const rules: ProviderKindRules = {
+ *     kinds: registry.ids(),
+ *     acceptsBaseUrl: kind => registry.require(kind).endpointOverridable,
+ * };
+ * ```
+ */
+export interface ProviderKindRules {
+    /** 已注册的家族标识，用于错误提示与集合校验。 */
+    readonly kinds: readonly string[];
+    /** 判定该家族是否接受连接级端点覆盖。 */
+    acceptsBaseUrl(kind: string): boolean;
+}
 
 /**
  * Provider 档案校验错误。
@@ -119,10 +137,10 @@ export type ValidatedProviderProfile = Omit<ProviderProfile, "id">;
  * @throws ProviderProfileValidationError 任一字段违规时抛出，`fields` 列出全部违规字段。
  * @example
  * ```ts
- * const validated = validateProviderProfileDraft({ label: "OpenAI", kind: "openai", apiKey: "sk-...", defaultModel: "gpt-4o" });
+ * const validated = validateProviderProfileDraft({ label: "OpenAI", kind: "openai", apiKey: "sk-...", defaultModel: "gpt-4o" }, rules);
  * ```
  */
-export function validateProviderProfileDraft(draft: ProviderProfileDraft): ValidatedProviderProfile {
+export function validateProviderProfileDraft(draft: ProviderProfileDraft, rules: ProviderKindRules): ValidatedProviderProfile {
     const fields: string[] = [];
     const problems: string[] = [];
 
@@ -148,9 +166,9 @@ export function validateProviderProfileDraft(draft: ProviderProfileDraft): Valid
 
     let kind: LLMProvider | undefined;
     const kindValue = draft.kind.trim();
-    if (!isSupportedLlmProvider(kindValue)) {
+    if (!rules.kinds.includes(kindValue)) {
         fields.push("kind");
-        problems.push(`不支持的 provider kind "${draft.kind}"；可选：${SUPPORTED_LLM_PROVIDERS.join(", ")}`);
+        problems.push(`Unsupported provider kind "${draft.kind}"; known kinds: ${rules.kinds.length === 0 ? "(none)" : rules.kinds.join(", ")}`);
     } else {
         kind = kindValue;
     }
@@ -158,7 +176,7 @@ export function validateProviderProfileDraft(draft: ProviderProfileDraft): Valid
     let baseURL: string | undefined;
     const rawBaseUrl = draft.baseURL?.trim();
     if (rawBaseUrl !== undefined && rawBaseUrl.length > 0) {
-        if (kind !== undefined && !supportsBaseUrl(kind)) {
+        if (kind !== undefined && !rules.acceptsBaseUrl(kind)) {
             fields.push("base_url");
             problems.push(`供应商 "${kind}" 不支持 base_url`);
         } else if (!isAcceptableBaseUrl(rawBaseUrl)) {

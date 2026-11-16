@@ -84,6 +84,7 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
 export function createOpenAICompatibleProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "openai-compatible",
+        endpointOverridable: true,
         protocol: CHAT_COMPLETIONS_PROTOCOL,
         catalog: createOpenAICompatibleCatalogSource(),
         createAdapter: createOpenAICompatibleAdapter,

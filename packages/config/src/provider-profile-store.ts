@@ -6,6 +6,7 @@ import type { LazyGoalHomePaths } from "./home";
 import {
     ProviderProfileValidationError,
     validateProviderProfileDraft,
+    type ProviderKindRules,
     type ProviderProfile,
     type ProviderProfileDraft,
 } from "./provider-profile";
@@ -119,8 +120,11 @@ export interface ProviderProfilePatch {
 export class JsonFileProviderProfileStore {
     private tail: Promise<void> = Promise.resolve();
 
-    /** @param paths - 已解析的 LazyGoal Home 路径。 */
-    constructor(private readonly paths: LazyGoalHomePaths) {}
+    /**
+     * @param paths - 已解析的 LazyGoal Home 路径。
+     * @param rules - 组合根从适配器注册表投影的家族事实。
+     */
+    constructor(private readonly paths: LazyGoalHomePaths, private readonly rules: ProviderKindRules) {}
 
     /**
      * @returns 当前保存的档案集合；文件不存在时为空集合。
@@ -156,7 +160,7 @@ export class JsonFileProviderProfileStore {
      * @throws ProviderProfileProtocolError 既有文件损坏或版本不受支持。
      */
     async create(draft: ProviderProfileDraft): Promise<ProviderProfile> {
-        const validated = validateProviderProfileDraft(draft);
+        const validated = validateProviderProfileDraft(draft, this.rules);
         return this.mutate((snapshot) => {
             const id = randomUUID();
             if (snapshot.profiles.some((profile) => profile.id === id)) {
@@ -193,7 +197,7 @@ export class JsonFileProviderProfileStore {
                 baseURL: "baseURL" in patch ? patch.baseURL : current.baseURL,
                 contextWindowTokens: "contextWindowTokens" in patch ? patch.contextWindowTokens : current.contextWindowTokens,
                 maxOutputTokens: "maxOutputTokens" in patch ? patch.maxOutputTokens : current.maxOutputTokens,
-            });
+            }, this.rules);
             const profile: ProviderProfile = { id: profileId, ...validated };
             const profiles = [...snapshot.profiles];
             profiles[index] = profile;
@@ -273,7 +277,7 @@ export class JsonFileProviderProfileStore {
         } catch {
             throw new ProviderProfileProtocolError("Provider 档案文件不是合法 JSON。");
         }
-        return parseProviderProfileSnapshot(parsed);
+        return parseProviderProfileSnapshot(parsed, this.rules);
     }
 
     private async writeSnapshot(snapshot: ProviderProfileSnapshot): Promise<void> {
@@ -296,7 +300,7 @@ export class JsonFileProviderProfileStore {
     }
 }
 
-function parseProviderProfileSnapshot(value: unknown): ProviderProfileSnapshot {
+function parseProviderProfileSnapshot(value: unknown, rules: ProviderKindRules): ProviderProfileSnapshot {
     if (typeof value !== "object" || value === null) {
         throw new ProviderProfileProtocolError("Provider 档案文件缺少有效的顶层结构。");
     }
@@ -323,7 +327,7 @@ function parseProviderProfileSnapshot(value: unknown): ProviderProfileSnapshot {
             throw new ProviderProfileProtocolError("Provider 档案条目缺少有效的 id。");
         }
         try {
-            profiles.push({ id: candidate.id, ...validateProviderProfileDraft(entry as ProviderProfileDraft) });
+            profiles.push({ id: candidate.id, ...validateProviderProfileDraft(entry as ProviderProfileDraft, rules) });
         } catch (error) {
             if (error instanceof ProviderProfileValidationError) {
                 throw new ProviderProfileProtocolError(`Provider 档案 "${candidate.id}" 校验失败：${error.message}`);

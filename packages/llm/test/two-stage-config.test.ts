@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { loadRuntimeConfig, readLLMConfig, resolveLazyGoalHomePaths } from "../../config/src/index";
 import { ChatCompletionsAdapter } from "../../llm-adapters/src/index";
 import { createLlmAdapter, createLlmStageAdapters } from "../src/index";
+import { acceptsEndpointOverride } from "../../llm-adapters/src/index";
 import { Gemini } from "../../llm-google/src/index";
 import { AnthropicMessagesAdapter } from "../../llm-adapters/src/index";
 
@@ -78,7 +79,7 @@ test("Think 与 Decide 共用同一实例，Google 使用原生 Gemini", () => {
         LLM_BASE_URL: "https://gateway.example/v1",
         LLM_CONTEXT_WINDOW_TOKENS: "32768",
         LLM_MAX_OUTPUT_TOKENS: "4096",
-    });
+    }, { acceptsEndpointOverride: acceptsEndpointOverride });
     const compatibleStages = createLlmStageAdapters(compatibleConfig);
     assert.equal(compatibleStages.thinkAdapter, compatibleStages.decideAdapter);
     assert.ok(compatibleStages.decideAdapter instanceof ChatCompletionsAdapter);

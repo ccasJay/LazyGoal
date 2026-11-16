@@ -34,8 +34,6 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import {
-    isSupportedLlmProvider,
-    supportsBaseUrl,
     isAcceptableBaseUrl,
     maskProviderApiKey,
     ProviderProfileActiveDeletionError,
@@ -480,8 +478,8 @@ export async function runServerSession(
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
             providerSettings: {
                 fetchModels: async (input, signal) => {
-                    if (!isSupportedLlmProvider(input.kind)
-                        || (input.baseURL !== undefined && (!supportsBaseUrl(input.kind) || !isAcceptableBaseUrl(input.baseURL)))
+                    if (!root.hasProviderFamily(input.kind)
+                        || (input.baseURL !== undefined && (!root.acceptsEndpointOverride(input.kind) || !isAcceptableBaseUrl(input.baseURL)))
                         || (input.kind === "openai-compatible" && input.baseURL === undefined)) {
                         return { ok: false, error: "provider_profile_invalid" };
                     }

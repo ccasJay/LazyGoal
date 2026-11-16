@@ -138,6 +138,7 @@ export function createAnthropicAdapter(config: LLMConfig): LLMAdapter {
 export function createAnthropicProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "anthropic",
+        endpointOverridable: false,
         protocol: ANTHROPIC_MESSAGES_PROTOCOL,
         catalog: createAnthropicCatalogSource(),
         createAdapter: createAnthropicAdapter,

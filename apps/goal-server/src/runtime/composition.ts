@@ -383,6 +383,20 @@ export interface RuntimeComposition {
     readonly permissionProfileStore: ProjectPermissionProfileStore;
     /** 启动时读取的受管 Provider 档案快照；最新状态以 `providerProfileStore` 为准。 */
     readonly providerProfiles: readonly ProviderProfile[];
+    /**
+     * 判定家族是否已注册。
+     *
+     * @remarks
+     * 供应商清单只存在于适配器注册表；配置解析与 HTTP 边界都通过本判定，不各自维护白名单。
+     */
+    hasProviderFamily(family: string): boolean;
+    /**
+     * 判定家族是否接受连接级端点覆盖。
+     *
+     * @remarks
+     * 事实由适配器声明；未注册的家族返回 `false`。
+     */
+    acceptsEndpointOverride(family: string): boolean;
     /** 受管档案变更后刷新运行时解析视图。 */
     readonly refreshProviderProfiles: () => Promise<void>;
     /**
@@ -559,6 +573,15 @@ async function assembleRuntimeComposition(
     const env = options.env ?? process.env;
     const homePaths = resolveLazyGoalHomePaths(env);
     const providerRegistry = createDefaultProviderRegistry();
+    const hasProviderFamily = (family: string): boolean => providerRegistry.has(family);
+    const acceptsEndpointOverride = (family: string): boolean => {
+        if (!providerRegistry.has(family)) return false;
+        return providerRegistry.require(family).endpointOverridable;
+    };
+    const providerKindRules = {
+        kinds: providerRegistry.ids(),
+        acceptsBaseUrl: acceptsEndpointOverride,
+    };
     const buildRuntimeRegistry = (declarations: readonly RuntimeProviderDeclaration[]) => {
         const sources = declarations.map(declaration => createConfiguredCatalogSource(
             providerRegistry.require(declaration.family),
@@ -583,6 +606,7 @@ async function assembleRuntimeComposition(
                     const family = providerRegistry.require(declaration.family);
                     return {
                         id: declaration.provider,
+                        endpointOverridable: family.endpointOverridable,
                         protocol: family.protocol,
                         catalog: sources[index]!,
                         // 家族工厂以家族 id 校验连接配置；实例以自定义名称注册，调用前先投影回家族 id。
@@ -596,7 +620,7 @@ async function assembleRuntimeComposition(
     let runtimeRegistry = providerRegistry;
     let configuredSources: ReturnType<typeof buildRuntimeRegistry>["sources"] = [];
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
-    const providerProfileStore = options.providerProfileStore ?? new JsonFileProviderProfileStore(homePaths);
+    const providerProfileStore = options.providerProfileStore ?? new JsonFileProviderProfileStore(homePaths, providerKindRules);
     // 注入适配器时由调用方拥有模型构造，不读取真实 Home 的 Provider 档案，保持测试与外部组合的确定性。
     const managesProviderProfiles = options.providerProfiles !== undefined || options.adapter === undefined;
     let providerProfiles: readonly ProviderProfile[] = managesProviderProfiles
@@ -625,7 +649,7 @@ async function assembleRuntimeComposition(
     if (options.adapter !== undefined) {
         adapter = options.adapter;
         try {
-            llmConfig = readLLMConfig(env);
+            llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
             configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
         } catch {
             llmConfig = undefined;
@@ -633,7 +657,7 @@ async function assembleRuntimeComposition(
         }
     } else {
         try {
-            llmConfig = readLLMConfig(env);
+            llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
         } catch (error) {
             if (activeProviderProfile !== undefined) {
                 // 受管激活档案优先于 TOML 回退；环境变量仍是显式覆盖。
@@ -646,6 +670,7 @@ async function assembleRuntimeComposition(
                         env,
                         homePaths,
                         knownProviderFamilies: providerRegistry.ids(),
+                        acceptsEndpointOverride,
                     });
                     llmConfig = runtimeConfig.llm;
                     declaredProviders = runtimeConfig.providers ?? [];
@@ -675,7 +700,9 @@ async function assembleRuntimeComposition(
     const configuredEstimator = resolveModelInputEstimator(options.modelInputEstimator);
     const modelCapabilities = readModelCapabilities(env, configuredEstimator);
     const modelInputEstimator = modelCapabilities?.tokenEstimator ?? configuredEstimator;
-    const contextConfig = options.contextConfig ?? await loadContextConfig({ homePaths });
+    // 注入适配器时由调用方拥有模型与上下文配置，不读取真实 Home 的设置文件。
+    const contextConfig = options.contextConfig
+        ?? (options.adapter === undefined ? await loadContextConfig({ homePaths }) : undefined);
     // 选择快照可能来自在线目录且不含容量；此时以该 Goal 所属 Provider 配置声明的窗口为准。
     const configuredContextWindowTokens = (selection: GoalModelSelection): number | undefined => {
         if (selection.profileId !== undefined) {
@@ -1258,6 +1285,8 @@ async function assembleRuntimeComposition(
         providerProfileStore,
         permissionProfileStore,
         providerProfiles,
+        hasProviderFamily,
+        acceptsEndpointOverride,
         refreshProviderProfiles,
         resolveProviderProfileConfig,
         conversationCharBudget,

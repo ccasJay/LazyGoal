@@ -14,6 +14,7 @@ import { LLMConfigurationError, type LLMConfig } from "../../llm-core/src/index"
 function unimplementedDeclaration(): ProviderAdapterDefinition {
     return {
         id: "responses-only",
+        endpointOverridable: false,
         protocol: "openai-responses",
         catalog: { provider: "responses-only", protocol: "openai-responses", staticModels: [] },
         createAdapter: () => {

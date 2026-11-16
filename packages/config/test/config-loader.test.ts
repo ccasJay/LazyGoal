@@ -268,9 +268,8 @@ test("旧配置存在而 settings.json 缺失时失败并列出全部旧路径",
             (error: unknown) => {
                 assert.ok(error instanceof LegacySettingsLayoutError);
                 assert.equal(error.code, "LEGACY_SETTINGS_LAYOUT");
-                assert.equal(error.files.length, 3);
+                assert.equal(error.files.length, 2);
                 assert.ok(error.files.some(file => file.endsWith("config.toml")));
-                assert.ok(error.files.some(file => file.endsWith("provider-profiles.json")));
                 assert.ok(error.files.some(file => file.endsWith("default.toml")));
                 assert.match(error.message, /Nothing was migrated or deleted/);
                 return true;
@@ -293,5 +292,37 @@ test("settings.json 存在时以它为准，旧文件不被读取也不被删除
 
         assert.equal(config.llm.provider, "main");
         assert.ok(existsSync(join(homePaths.homeDirectory, "config.toml")));
+    });
+});
+
+test("端点覆盖由注入的家族事实判定，未知家族与不可覆盖家族都被拒绝", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, `{
+  "providers": {
+    "anthropic": {
+      "office": {
+        "apiKey": "sk-anthropic",
+        "baseUrl": "https://gateway.example.test",
+        "models": [{ "id": "claude-sonnet-4-6", "contextWindow": 200000 }]
+      }
+    }
+  },
+  "selection": { "family": "anthropic", "name": "office", "model": "claude-sonnet-4-6" }
+}
+`);
+        const acceptsEndpointOverride = (family: string): boolean => family === "openai" || family === "google";
+
+        await assert.rejects(
+            loadRuntimeConfig({ homePaths, knownProviderFamilies: ["anthropic"], acceptsEndpointOverride }),
+            (error: unknown) => error instanceof SettingsConfigurationError
+                && error.issues.some(issue => issue.path === "providers.anthropic.office.baseUrl"),
+        );
+
+        const allowed = await loadRuntimeConfig({
+            homePaths,
+            knownProviderFamilies: ["anthropic"],
+            acceptsEndpointOverride: () => true,
+        });
+        assert.equal(allowed.llm.baseURL, "https://gateway.example.test");
     });
 });

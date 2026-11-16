@@ -5,8 +5,13 @@ import {
 import {
     isAcceptableBaseUrl,
     isPositiveSafeInteger,
-    supportsBaseUrl,
 } from "./provider-rules";
+
+/** 环境配置解析的可选供应商事实；省略时只校验端点形状。 */
+export interface ReadLLMConfigOptions {
+    /** 判定该供应商标识是否接受端点覆盖；由组合根从适配器注册表注入。 */
+    readonly acceptsEndpointOverride?: (provider: string) => boolean;
+}
 
 /**
  * 仅从显式环境对象读取供应商配置，不修改环境或解析其它凭据源。
@@ -18,7 +23,7 @@ import {
  * const config = readLLMConfig(process.env);
  * ```
  */
-export function readLLMConfig(env: Readonly<Record<string, string | undefined>>): LLMConfig {
+export function readLLMConfig(env: Readonly<Record<string, string | undefined>>, options: ReadLLMConfigOptions = {}): LLMConfig {
     const value = (name: string) => env[name]?.trim() ?? "";
     const required = ["LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY"];
     if (value("LLM_PROVIDER") === "openai-compatible") {
@@ -29,7 +34,10 @@ export function readLLMConfig(env: Readonly<Record<string, string | undefined>>)
     const provider = value("LLM_PROVIDER");
     const baseURL = value("LLM_BASE_URL");
     if (baseURL) {
-        if (!supportsBaseUrl(provider)) {
+        if (options.acceptsEndpointOverride === undefined) {
+            throw new LLMConfigurationError([], "LLM_BASE_URL requires provider family facts; pass acceptsEndpointOverride from the adapter registry");
+        }
+        if (!options.acceptsEndpointOverride(provider)) {
             throw new LLMConfigurationError([], `LLM_BASE_URL is not supported for provider "${provider}"`);
         }
         if (!isAcceptableBaseUrl(baseURL)) {

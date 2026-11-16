@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import { readLLMConfig } from "../../../packages/config/src/index.js";
 import { createLlmAdapter } from "../../../packages/llm/src/index.js";
+import { acceptsEndpointOverride } from "../../../packages/llm-adapters/src/index.js";
 import { buildSwebenchWorker } from "../../src/worker-builder.js";
 import { resolveBenchmarkHomePaths } from "../../src/default-paths.js";
 import { SWE_ACP_WORKER_ENTRYPOINT, SWE_ACP_WORKER_PROMPT_ASSETS } from "./worker-config.js";
@@ -214,7 +215,7 @@ export async function runSwebenchCli(
     try {
         const manifest = await loadSwebenchManifest(command.manifest);
 
-        const config = readLLMConfig(process.env);
+        const config = readLLMConfig(process.env, { acceptsEndpointOverride: acceptsEndpointOverride });
         const adapter = createLlmAdapter(config);
         await preflightSwebench(command.python, undefined, controller.signal);
         const benchmarkPaths = await resolveBenchmarkHomePaths(process.cwd(), "swebench");

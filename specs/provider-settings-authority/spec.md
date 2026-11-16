@@ -90,7 +90,7 @@ superseded_by: null
 - [x] //TODO 1. 建立 `settings.json` 读写层：JSONC 解析与行列诊断、原子写、按路径保注释修改、版本令牌 → R1.3、R1.4、R1.5；检查：config 读写与诊断测试
 - [x] //TODO 2. 用单一设置加载器替换 TOML 与 Profile 加载，收敛 selection、context、executionMode、gepa、workspace，并在加载期完成声明校验与选择解析 → R1.1、R1.3、R2.1、R2.2；检查：设置加载与校验用例
 - [x] //TODO 3. 旧配置存在时的启动失败与路径提示，不做读取、迁移或删除 → R1.2；检查：启动拒绝用例
-- [ ] //TODO 4. 供应商事实迁入适配器注册表，删除 config 的供应商清单与端点可覆盖性特例 → R2.1；检查：依赖检查与两条路径用例
+- [x] //TODO 4. 供应商事实迁入适配器注册表，删除 config 的供应商清单与端点可覆盖性特例 → R2.1；检查：依赖检查与两条路径用例
 - [ ] //TODO 5. 消费方身份改为 `(family, name, modelId)`：benchmark role 与 GEPA 跨边界 `configId`，保留一致性拒绝语义 → R3.1；检查：身份与一致性用例
 - [ ] //TODO 6. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
 - [ ] //TODO 7. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例

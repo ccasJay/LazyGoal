@@ -56,7 +56,7 @@ export { createConfiguredCatalogSource } from "./configured-catalog";
 export { createProviderRegistry } from "./registry";
 export type { ProviderAdapterDefinition, ProviderRegistry } from "./registry";
 
-export { createDefaultProviderRegistry } from "./default-registry";
+export { acceptsEndpointOverride, createDefaultProviderRegistry } from "./default-registry";
 
 export {
     LAZYGOAL_USER_AGENT,

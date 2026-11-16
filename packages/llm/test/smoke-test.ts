@@ -1,10 +1,11 @@
 import { createLlmAdapter } from "../src/index";
+import { acceptsEndpointOverride } from "../../llm-adapters/src/index";
 import { readAssistantText } from "../../llm-core/src/index";
 import { readLLMConfig } from "../../config/src/index";
 import "dotenv/config";
 
 async function main(): Promise<void> {
-    const adapter = createLlmAdapter(readLLMConfig(process.env));
+    const adapter = createLlmAdapter(readLLMConfig(process.env, { acceptsEndpointOverride }));
 
     const response = await adapter.generate({
         structuredOutput: {

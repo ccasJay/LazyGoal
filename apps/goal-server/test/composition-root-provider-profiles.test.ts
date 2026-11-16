@@ -38,7 +38,10 @@ async function setup() {
         home,
         workspace,
         dataDirectory,
-        store: new JsonFileProviderProfileStore(resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home })),
+        store: new JsonFileProviderProfileStore(resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home }), {
+            kinds: ["openai", "google", "anthropic", "openrouter", "deepseek", "openai-compatible", "opencode-go"],
+            acceptsBaseUrl: kind => kind === "openai" || kind === "google" || kind === "openai-compatible",
+        }),
         env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
         cleanup: async () => { await rm(root, { recursive: true, force: true }); },
     };

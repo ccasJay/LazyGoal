@@ -27,6 +27,7 @@ import {
 } from "../../context-budget/src/index";
 import { readLLMConfig } from "../../config/src/index";
 import { createLlmAdapter } from "../src/index";
+import { acceptsEndpointOverride } from "../../llm-adapters/src/index";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 /**
@@ -43,7 +44,7 @@ export async function runAgentSmoke(
     env: Readonly<Record<string, string | undefined>>,
     control?: ExecutionControl,
 ) {
-    const config = readLLMConfig(env);
+    const config = readLLMConfig(env, { acceptsEndpointOverride });
     const adapter = createLlmAdapter(config);
     const store = new InMemoryGoalStore();
     const trajectoryStore = new InMemoryTrajectoryStore();

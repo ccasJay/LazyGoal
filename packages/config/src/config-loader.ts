@@ -38,6 +38,8 @@ export interface LoadConfigOptions {
     readonly selection?: SettingsSelection;
     /** 组合根已注册的供应商家族。 */
     readonly knownProviderFamilies?: readonly string[];
+    /** 端点可覆盖性判定，由适配器注册表提供。 */
+    readonly acceptsEndpointOverride?: (family: string) => boolean;
 }
 
 /**
@@ -87,6 +89,7 @@ export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promis
         ...(options.homePaths === undefined ? {} : { homePaths: options.homePaths }),
         ...(options.settingsFile === undefined ? {} : { settingsFile: options.settingsFile }),
         ...(options.knownProviderFamilies === undefined ? {} : { knownProviderFamilies: options.knownProviderFamilies }),
+        ...(options.acceptsEndpointOverride === undefined ? {} : { acceptsEndpointOverride: options.acceptsEndpointOverride }),
     });
     const providers = document === undefined ? [] : toProviderDeclarations(document);
     const llm = resolveRuntimeLlm(document, options.cliArgs, options.selection);

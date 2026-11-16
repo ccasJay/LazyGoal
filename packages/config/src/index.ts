@@ -35,9 +35,6 @@ export type {
 export {
     isAcceptableBaseUrl,
     isPositiveSafeInteger,
-    isSupportedLlmProvider,
-    supportsBaseUrl,
-    SUPPORTED_LLM_PROVIDERS,
 } from "./provider-rules";
 export {
     maskProviderApiKey,
@@ -47,6 +44,7 @@ export {
     validateProviderProfileDraft,
 } from "./provider-profile";
 export type {
+    ProviderKindRules,
     ProviderProfile,
     ProviderProfileDraft,
     ValidatedProviderProfile,

@@ -90,6 +90,7 @@ export function createOpenAIAdapter(config: LLMConfig): LLMAdapter {
 export function createOpenAIProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "openai",
+        endpointOverridable: true,
         protocol: CHAT_COMPLETIONS_PROTOCOL,
         catalog: createOpenAICatalogSource(),
         createAdapter: createOpenAIAdapter,

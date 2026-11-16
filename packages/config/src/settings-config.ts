@@ -202,6 +202,13 @@ export interface RuntimeProviderDeclaration {
 export interface ParseSettingsOptions {
     /** 组合根已注册的供应商家族；省略时不校验家族是否已注册。 */
     readonly knownProviderFamilies?: readonly string[] | undefined;
+    /**
+     * 判定家族是否接受连接级端点覆盖；省略时不校验是否允许覆盖。
+     *
+     * @remarks
+     * 事实来自适配器注册表，配置解析不维护第二份供应商清单。
+     */
+    readonly acceptsEndpointOverride?: ((family: string) => boolean) | undefined;
 }
 
 /**
@@ -270,6 +277,9 @@ export async function readSettingsDocument(options: LoadSettingsOptions = {}): P
         ...(options.knownProviderFamilies === undefined
             ? {}
             : { knownProviderFamilies: options.knownProviderFamilies }),
+        ...(options.acceptsEndpointOverride === undefined
+            ? {}
+            : { acceptsEndpointOverride: options.acceptsEndpointOverride }),
     });
 }
 
@@ -399,14 +409,21 @@ function parseConnections(value: unknown, options: ParseSettingsOptions, issues:
                 continue;
             }
             seenNames.set(name, family);
-            const connection = parseConnection(family, name, entry, path, issues);
+            const connection = parseConnection(family, name, entry, path, options, issues);
             if (connection !== undefined) connections.push(connection);
         }
     }
     return connections;
 }
 
-function parseConnection(family: string, name: string, value: unknown, path: string, issues: SettingsIssue[]): SettingsConnection | undefined {
+function parseConnection(
+    family: string,
+    name: string,
+    value: unknown,
+    path: string,
+    options: ParseSettingsOptions,
+    issues: SettingsIssue[],
+): SettingsConnection | undefined {
     if (!isRecord(value)) {
         issues.push({ path, message: "must be an object" });
         return undefined;
@@ -417,8 +434,11 @@ function parseConnection(family: string, name: string, value: unknown, path: str
         issues.push({ path: `${path}.apiKey`, message: "must be a non-empty string" });
     }
     const baseURL = value.baseUrl;
+    const acceptsOverride = options.acceptsEndpointOverride?.(family) ?? true;
     if (baseURL !== undefined) {
-        if (typeof baseURL !== "string" || !isAcceptableBaseUrl(baseURL)) {
+        if (!acceptsOverride) {
+            issues.push({ path: `${path}.baseUrl`, message: `family "${family}" does not accept an endpoint override` });
+        } else if (typeof baseURL !== "string" || !isAcceptableBaseUrl(baseURL)) {
             issues.push({ path: `${path}.baseUrl`, message: "must be an HTTP(S) URL without credentials, query or fragment" });
         }
     }
@@ -598,7 +618,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @returns 排序后的绝对路径；没有旧配置时为空数组。
  */
 async function findLegacyConfiguration(homePaths: LazyGoalHomePaths): Promise<readonly string[]> {
-    const found = [join(homePaths.homeDirectory, "config.toml"), join(homePaths.homeDirectory, "provider-profiles.json")]
+    const found = [join(homePaths.homeDirectory, "config.toml")]
         .filter(candidate => existsSync(candidate));
     const profilesDirectory = join(homePaths.homeDirectory, "profiles");
     try {

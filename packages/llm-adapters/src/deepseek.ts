@@ -84,6 +84,7 @@ export function createDeepSeekAdapter(config: LLMConfig): LLMAdapter {
 export function createDeepSeekProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "deepseek",
+        endpointOverridable: false,
         protocol: CHAT_COMPLETIONS_PROTOCOL,
         catalog: createDeepSeekCatalogSource(),
         createAdapter: createDeepSeekAdapter,
