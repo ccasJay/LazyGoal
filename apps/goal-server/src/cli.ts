@@ -198,95 +198,136 @@ export async function runServerSession(
             process.stderr.write("警告: WebUI 尚未构建，已启用引导模式。可运行 npm run build:web 进行构建。\n");
         }
         const preferenceStore = new JsonFileModelPreferenceStore(root.workspaceHomeDirectory);
-        const configuredSelection = root.defaultModelSelection;
-        // 模型来源只有启动连接；连接声明由设置文件与设置热加载投影，不在这里重复解析。
-        const providerSources = (): readonly BrowserModelSourceRef[] => root.llmConfig === undefined
-            ? []
-            : [{ kind: root.llmConfig.provider, label: root.llmConfig.provider, active: true }];
+        /** 启动连接所属的适配器家族与连接名；环境变量启动连接没有名字。 */
+        const bootSource = (): { readonly family: string; readonly name?: string } => {
+            const selection = root.defaultModelSelection;
+            return {
+                family: selection.provider,
+                ...(selection.name === undefined ? {} : { name: selection.name }),
+            };
+        };
+        // 模型来源只列出启动连接；连接声明由设置文件与设置热加载投影，不在这里重复解析。
+        const providerSources = (): readonly BrowserModelSourceRef[] => {
+            const source = bootSource();
+            return [{
+                kind: source.family,
+                ...(source.name === undefined ? {} : { name: source.name }),
+                label: source.name ?? source.family,
+                active: true,
+            }];
+        };
         /**
-         * 解析目标连接。
+         * 定位连接。
          *
          * @remarks
-         * 进程只持有启动连接；携带旧档案标识的选择无法解析，调用方据此给出稳定失败，
-         * 不回退到启动连接。
+         * 省略连接名时使用启动连接；显式携带连接名时只接受设置文件声明过的实例。
+         * 无法定位时返回 `undefined`，调用方给出稳定失败，不回退启动连接或其它连接。
          */
-        const resolveSource = (
-            requestedProfileId: string | undefined,
-        ): { readonly config: NonNullable<typeof root.llmConfig> } | undefined => requestedProfileId !== undefined
-            ? undefined
-            : root.llmConfig === undefined ? undefined : { config: root.llmConfig };
-        const readDraftModel = async (signal?: AbortSignal, requestedProfileId?: string): Promise<{
+        const resolveSource = (name: string | undefined): { readonly family: string; readonly name?: string } | undefined => {
+            if (name === undefined) return bootSource();
+            const declaration = root.providerDeclarations().find(candidate => candidate.provider === name);
+            return declaration === undefined ? undefined : { family: declaration.family, name };
+        };
+        /** 目标连接中可用的模型标识：优先目标模型，否则取该连接声明的首个模型。 */
+        const declaredModelId = (name: string | undefined, preferred: string): string | undefined => {
+            if (name === undefined) return preferred;
+            const declaration = root.providerDeclarations().find(candidate => candidate.provider === name);
+            if (declaration === undefined) return undefined;
+            return declaration.models.some(model => model.id === preferred)
+                ? preferred
+                : declaration.models[0]?.id;
+        };
+        /** 解析连接配置；设置文件权威时按连接名取凭据与端点，不可解析时抛出。 */
+        const connectionConfig = (target: { readonly family: string; readonly name?: string }, preferredModelId: string) => {
+            const modelId = declaredModelId(target.name, preferredModelId) ?? preferredModelId;
+            return root.resolveConnectionSelection({
+                family: target.family,
+                ...(target.name === undefined ? {} : { name: target.name }),
+                modelId,
+            });
+        };
+        /** 由已选中的目录描述构造完整的非敏感 Goal 模型选择。 */
+        const selectionForModel = (
+            target: { readonly family: string; readonly name?: string },
+            model: LlmModelDescriptor,
+            inputEstimator: GoalModelSelection["inputEstimator"],
+        ): GoalModelSelection => ({
+            provider: target.family,
+            ...(target.name === undefined ? {} : { name: target.name }),
+            modelId: model.id,
+            ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
+            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.contextWindowTokens === undefined || model.maxOutputTokens === undefined
+                || resolveOpenCodeGoExecutionMetadata(model.id) === undefined
+                ? {}
+                : { protocol: "chat-completions" as const }),
+            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.vision === undefined ? {} : { vision: model.vision }),
+            ...(model.supportsRequiredToolChoice === undefined
+                ? {}
+                : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
+            inputEstimator,
+        });
+        const readDraftModel = async (signal?: AbortSignal, requestedName?: string): Promise<{
             readonly catalog: BrowserModelCatalog;
             readonly selection: GoalModelSelection | undefined;
         }> => {
-            const preference = requestedProfileId === undefined ? await preferenceStore.get() : undefined;
-            // 偏好携带旧档案标识时回退启动来源，并由投影给出 provider_changed；显式请求的来源无法解析即失败。
-            const target = requestedProfileId === undefined
-                ? resolveSource(preference?.profileId) ?? resolveSource(undefined)
-                : resolveSource(requestedProfileId);
+            const preference = requestedName === undefined ? await preferenceStore.get() : undefined;
+            // 偏好记录的连接已不可解析时回到启动连接，并由投影给出 provider_changed；
+            // 显式请求的连接无法解析则直接失败。
+            const requested = requestedName ?? preference?.name;
+            const target = resolveSource(requested)
+                ?? (requestedName === undefined ? resolveSource(undefined) : undefined);
             if (target === undefined) {
                 throw new Error("Model catalog unavailable.");
             }
+            const configured = root.defaultModelSelection;
+            const preferredModelId = preference !== undefined
+                && preference.family === target.family
+                && preference.name === target.name
+                ? preference.modelId
+                : configured.modelId;
+            const config = connectionConfig(target, preferredModelId);
             const models = await root.modelCatalog.list(
-                { ...target.config, model: configuredSelection.modelId },
-                { signal, requireTokenCapacity: configuredSelection.inputEstimator.kind === "token-encoding" },
+                config,
+                { signal, requireTokenCapacity: configured.inputEstimator.kind === "token-encoding" },
             );
             const { catalog, selected } = resolveBrowserDraftModelCatalog(
                 {
-                    provider: target.config.provider,
+                    provider: config.provider,
+                    family: target.family,
+                    ...(target.name === undefined ? {} : { name: target.name }),
                     sources: providerSources(),
                 },
-                configuredSelection.modelId,
+                preferredModelId,
                 preference,
                 toBrowserModelSources(models),
             );
             const selectedModel = selected === undefined ? undefined : models.find((model) =>
-                model.provider === target.config.provider && model.id === selected.id && model.selectable);
+                model.provider === config.provider && model.id === selected.id && model.selectable);
             return {
                 catalog,
-                selection: selectedModel === undefined ? undefined : {
-                    provider: target.config.provider,
-                    modelId: selectedModel.id,
-                    ...(selectedModel.contextWindowTokens === undefined ? {} : { contextWindowTokens: selectedModel.contextWindowTokens }),
-                    ...(selectedModel.maxOutputTokens === undefined ? {} : { maxOutputTokens: selectedModel.maxOutputTokens }),
-                    ...(resolveOpenCodeGoExecutionMetadata(selectedModel.id) === undefined ? {} : { protocol: "chat-completions" as const }),
-                    ...(selectedModel.reasoning === undefined ? {} : { reasoning: selectedModel.reasoning }),
-                    ...(selectedModel.vision === undefined ? {} : { vision: selectedModel.vision }),
-                    ...(selectedModel.supportsRequiredToolChoice === undefined
-                        ? {}
-                        : { supportsRequiredToolChoice: selectedModel.supportsRequiredToolChoice }),
-                    inputEstimator: configuredSelection.inputEstimator,
-                },
+                selection: selectedModel === undefined
+                    ? undefined
+                    : selectionForModel(target, selectedModel, configured.inputEstimator),
             };
         };
         /** 由本机模型目录验证 ID 并构造完整非敏感选择。 */
         const resolveModelSelection = async (
             modelId: string,
             current: GoalModelSelection,
-            providerProfileId?: string,
+            name?: string,
         ): Promise<GoalModelSelection | undefined> => {
-            if ((providerProfileId ?? current.profileId) !== undefined) return undefined;
-            const config = root.llmConfig;
-            if (config === undefined) return undefined;
+            const target = resolveSource(name ?? current.name);
+            if (target === undefined) return undefined;
+            const config = connectionConfig(target, modelId);
             const models = await root.modelCatalog.list(
-                { ...config, model: current.modelId },
+                config,
                 { requireTokenCapacity: current.inputEstimator.kind === "token-encoding" },
             );
             const model = models.find((entry) => entry.provider === config.provider && entry.id === modelId && entry.selectable);
             if (model === undefined) return undefined;
-            return {
-                provider: config.provider,
-                modelId: model.id,
-                ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
-                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-                ...(resolveOpenCodeGoExecutionMetadata(model.id) === undefined ? {} : { protocol: "chat-completions" as const }),
-                ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-                ...(model.vision === undefined ? {} : { vision: model.vision }),
-                ...(model.supportsRequiredToolChoice === undefined
-                    ? {}
-                    : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
-                inputEstimator: current.inputEstimator,
-            };
+            return selectionForModel(target, model, current.inputEstimator);
         };
         const hasExecutionOwner = (goalId: string): boolean => workerScheduler.assignments()
             .some((assignment) => assignment.goalId === goalId);
@@ -335,7 +376,8 @@ export async function runServerSession(
             modelSelectionCoordinator: root.goalModelSelectionCoordinator,
             resolveModelSelection,
             saveModelPreference: (selection) => preferenceStore.set({
-                ...(selection.profileId === undefined ? {} : { profileId: selection.profileId }),
+                family: selection.provider,
+                ...(selection.name === undefined ? {} : { name: selection.name }),
                 modelId: selection.modelId,
             }),
             readActiveGoalId,
@@ -557,7 +599,7 @@ export async function runServerSession(
                     }
                 },
             },
-            setModelPreference: async (modelId, providerProfileId) => {
+            setModelPreference: async (modelId, name) => {
                 if (root.abortController.signal.aborted) return { ok: false, error: "service_shutting_down" };
                 return root.runTrackedOperation("model_preference", async (): Promise<
                     | { readonly ok: true; readonly modelId: string }
@@ -570,15 +612,17 @@ export async function runServerSession(
                             | "service_shutting_down";
                     }
                 > => {
-                    const target = resolveSource(providerProfileId);
+                    const target = resolveSource(name);
                     if (target === undefined) return { ok: false, error: "model_catalog_unavailable" };
+                    const configured = root.defaultModelSelection;
                     let selectable = false;
                     try {
+                        const config = connectionConfig(target, modelId);
                         const models = await root.modelCatalog.list(
-                            { ...target.config, model: configuredSelection.modelId },
-                            { requireTokenCapacity: configuredSelection.inputEstimator.kind === "token-encoding" },
+                            config,
+                            { requireTokenCapacity: configured.inputEstimator.kind === "token-encoding" },
                         );
-                        selectable = models.some((model) => model.provider === target.config.provider && model.id === modelId && model.selectable);
+                        selectable = models.some((model) => model.provider === config.provider && model.id === modelId && model.selectable);
                     } catch {
                         if (root.abortController.signal.aborted) return { ok: false, error: "service_shutting_down" };
                         return { ok: false, error: "model_catalog_unavailable" };
@@ -587,7 +631,11 @@ export async function runServerSession(
                     if (!selectable) return { ok: false, error: "model_not_selectable" };
                     try {
                         if (root.abortController.signal.aborted) return { ok: false, error: "service_shutting_down" };
-                        await preferenceStore.set({ modelId });
+                        await preferenceStore.set({
+                            family: target.family,
+                            ...(target.name === undefined ? {} : { name: target.name }),
+                            modelId,
+                        });
                         return { ok: true, modelId };
                     } catch {
                         return { ok: false, error: "model_preference_unavailable" };
@@ -599,10 +647,10 @@ export async function runServerSession(
                     throw error;
                 });
             },
-            models: async (target, signal, providerProfileId) => {
+            models: async (target, signal, name) => {
                 if (target === undefined) {
                     try {
-                        return { ok: true, catalog: (await readDraftModel(signal, providerProfileId)).catalog };
+                        return { ok: true, catalog: (await readDraftModel(signal, name)).catalog };
                     } catch (error) {
                         if (!(error instanceof ModelCatalogError)) return { ok: false, error: "model_catalog_unavailable" };
                         if (error.kind === "authentication") return { ok: false, error: "model_catalog_authentication" };
@@ -613,25 +661,28 @@ export async function runServerSession(
                 }
                 let currentModelId = root.defaultModelSelection.modelId;
                 let requireTokenCapacity = root.defaultModelSelection.inputEstimator.kind === "token-encoding";
-                let requestedProfileId = providerProfileId;
+                let targetSource = resolveSource(name);
                 if (target !== undefined) {
                     const goal = await root.workspaceGoalStore.restore(target.goalId);
                     if (goal === undefined) return { ok: false, error: "goal_not_found" };
                     if (goal.state.run.id !== target.runId) return { ok: false, error: "stale_run" };
                     currentModelId = goal.state.modelSelection.modelId;
                     requireTokenCapacity = goal.state.modelSelection.inputEstimator.kind === "token-encoding";
-                    requestedProfileId = providerProfileId ?? goal.state.modelSelection.profileId;
+                    // 快照引用的连接已不可解析时，目录回退到本实例服务的启动连接，
+                    // 以便用户重新选择；该回退只影响可选列表，不发布绑定也不改写快照。
+                    targetSource = resolveSource(name ?? goal.state.modelSelection.name) ?? resolveSource(undefined);
                 }
-                const source = resolveSource(requestedProfileId);
-                if (source === undefined) return { ok: false, error: "model_catalog_unavailable" };
+                if (targetSource === undefined) return { ok: false, error: "model_catalog_unavailable" };
                 try {
+                    const config = connectionConfig(targetSource, currentModelId);
                     const models = await root.modelCatalog.list(
-                        { ...source.config, model: currentModelId },
+                        config,
                         { signal, requireTokenCapacity },
                     );
                     return {
                         ok: true,
-                        catalog: projectBrowserModelCatalog(source.config.provider, currentModelId, toBrowserModelSources(models), undefined, {
+                        catalog: projectBrowserModelCatalog(config.provider, currentModelId, toBrowserModelSources(models), undefined, {
+                            ...(targetSource.name === undefined ? {} : { name: targetSource.name }),
                             sources: providerSources(),
                         }),
                     };

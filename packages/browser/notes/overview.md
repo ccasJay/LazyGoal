@@ -92,9 +92,9 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 生成请求，不写入设置文件，响应仅含模型 ID/名称或稳定错误分类，不包含凭据与供应商原始响应，并按
 `provider_connection_not_found`、`provider_connection_invalid` 与鉴权、权限、协议、不可用分类。
 
-模型目录投影保留来源维度：`BrowserModelCatalog` 可携带 `profileId` 与 `sources`（含 `active` 标记），
-`GET /api/models` 与 `GET /api/goals/:goalId/models` 接受可选 `providerProfileId`。受管档案删除后组合根只
-投影启动连接，携带无法解析的来源标识时返回 `model_catalog_unavailable`，不回退到其它来源。
+模型目录投影保留来源维度：`BrowserModelCatalog` 可携带连接名 `name` 与 `sources`（`kind` 是适配器家族，含 `active` 标记），
+`GET /api/models` 与 `GET /api/goals/:goalId/models` 接受可选 `name` 查询参数。组合根只投影启动连接，
+携带无法解析的连接名时返回 `model_catalog_unavailable`，不回退到其它来源。
 
 所有动作端点与其它路由一样受同源检查、Bearer 令牌与 `Origin` 要求保护。
 

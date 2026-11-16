@@ -127,9 +127,11 @@ Composition Root 构造 `RuntimeLifecycle` 并把实例 Gate、`ManagedResourceR
 
 Composition Root 的启动解析只有两段：完整的 `LLM_*` 环境变量优先，缺失时读取 `<home>/settings.json` 的
 `selection`。设置文件缺失而存在旧布局文件时启动失败并列出旧路径；两段都不可用时抛出携带配置位置的
-`LLMConfigurationError`。阶段适配器只按进程启动连接构造，不查询任何具名档案。
+`LLMConfigurationError`。启动连接所属的适配器家族与连接名进入默认模型选择：设置文件权威时记录
+`{provider: family, name, modelId}`，环境变量权威时只有家族与模型。
 
 `RuntimeComposition.providerDeclarations()` 暴露设置文件投影的供应商声明，设置热加载成功后立即反映新值。
+启动连接来自设置文件时，`defaultModelSelection` 同步跟随新的 `selection`；来自环境变量时保持启动快照。
 已经发布的模型绑定保持不变；无法由本进程服务的供应商显式失败，不回退其它供应商。
 
 ## Provider 动作端点
@@ -139,20 +141,22 @@ Composition Root 的启动解析只有两段：完整的 `LLM_*` 环境变量优
 时返回 `provider_connection_not_found`；连接测试按设置文件的连接名取凭据与端点。两者都使用在线 Provider
 Fetcher 查询真实列表，不调用生成、不补静态目录、不写入设置文件。错误归一为脱敏的稳定分类。
 
-模型选择解析只使用进程启动连接：选择携带无法解析的来源标识时返回稳定失败并要求重新选择，不回退到启动连接
-或其它连接。
+模型选择解析只有一条路径：`(provider=family, name, modelId)` 经 `resolveSelectionConfig` 从设置文件取凭据、
+端点与声明容量；设置文件是权威时缺少连接名、连接不存在或模型未在该连接 `models[]` 中声明都直接失败并要求
+重新选择，不回退其它连接或启动配置。环境变量权威的进程没有设置文档，此时只存在启动连接：不带连接名的选择
+按该连接服务，模型可换为该供应商内的其它 ID，记录的线格式协议仍决定 wire 分发。
 
 ## 模型目录与动态执行恢复
 
-浏览器选模请求只携带模型 ID 和可选 Profile ID。Goal Server 从当前 Provider 的可选择目录描述生成 `GoalModelSelection`；浏览器目录投影不包含 `protocol`、执行端点或凭据。显式 CLI 默认模型 ID 可由本机执行登记补齐 Adapter 配置，但该配置路径不宣称模型已通过在线可用性检查。
+浏览器选模请求只携带模型 ID 和可选连接名。Goal Server 从当前连接的目录描述生成 `GoalModelSelection`（`provider` 为家族，`name` 为连接实例名）；浏览器目录投影不包含 `protocol`、执行端点或凭据。显式 CLI 默认模型 ID 可由本机执行登记补齐 Adapter 配置，但该配置路径不宣称模型已通过在线可用性检查。
 
-OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存协议、容量、推理、视觉和工具选择能力；每次恢复按保存数据构造 Adapter，凭据与端点来自进程启动连接。端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
+OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存家族、连接名、协议、容量、推理、视觉和工具选择能力；每次恢复按连接名从设置文件解析凭据与端点，端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
 
 [Trigger 准入组件](../src/runtime/trigger-admission.ts) 对显式用户工作使用确定性 Fast path；其他来源由 Supervisor 直接调用模型执行 Slow path，OpenCode Go 请求以稳定 Trigger ID 作为 `sessionId`。手动 Web 创建入口在受理时与 Trigger 同事务写入宿主持久来源，Supervisor 重启后以该记录判断创建来源，缺少记录时保守地重新执行模型准入。准入失败分类随未路由 Trigger 保存，Supervisor 重启时会直接从该事件恢复处理。默认浏览器入口使用该准入路径。
 
 [独立 Worker](../src/runtime/worker-process.ts) 以 OS 子进程复用执行 Runtime。Goal 快照经 generation 与持久队列绑定核验后由 Supervisor 保存。Worker 将执行检查点和待确认的结果保存在本地 outbox。
 
-Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已提交的 Goal 快照，按其中的 `GoalModelSelection` 装配执行模型。断开连接时沿用本地快照。选择无法由启动连接解析时拒绝本次执行命令。
+Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已提交的 Goal 快照，按其中的 `GoalModelSelection` 装配执行模型。断开连接时沿用本地快照。选择引用的连接无法解析时拒绝本次执行命令。
 
 对已确认绑定的 Worker，[取消路由](../src/runtime/worker-scheduler.ts)直接派发当前 Run 的取消。正在提交推进或回复命令时，取消等该命令提交后即可发送。原操作槽保留到其结果返回或通信失败。断线且缺少终态证据时，Supervisor 保留持久绑定与未路由 Trigger，供恢复流程核验。
 

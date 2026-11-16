@@ -29,7 +29,9 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 供应商事实，`findLegacyConfiguration` 识别不再读取的旧路径。
 
 [`config-loader.ts`](../src/config-loader.ts) 按固定优先级解析选型：完整的环境变量组合优先，否则使用设置文件
-的 `selection`；部分环境变量属于错误而不是静默回退。`loadContextConfig` 只读同一份设置文件的 `context` 小节。
+的 `selection`；部分环境变量属于错误而不是静默回退。已解析的 `LazyGoalRuntimeConfig` 同时携带本次使用的
+已校验设置文档（含凭据），供组合根按 `(family, name, model)` 解析连接；该文档不得写入日志、快照或诊断。
+`loadContextConfig` 只读同一份设置文件的 `context` 小节。
 
 `config.toml`、`profiles/*.toml` 与 `provider-profiles.json` 不再被读取：设置文件缺失而其中任一存在时，
 `LegacySettingsLayoutError` 逐个列出旧路径；加载不迁移、不删除，也不静默忽略。

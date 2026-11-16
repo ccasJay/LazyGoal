@@ -3052,7 +3052,7 @@ var require_BrowserControlIntentCommand_validator = __commonJS({
                 errors++;
               }
               for (const key3 in data) {
-                if (!(key3 === "kind" || key3 === "intentId" || key3 === "goalId" || key3 === "runId" || key3 === "modelId" || key3 === "providerProfileId" || key3 === "persistAsDefault")) {
+                if (!(key3 === "kind" || key3 === "intentId" || key3 === "goalId" || key3 === "runId" || key3 === "modelId" || key3 === "name" || key3 === "persistAsDefault")) {
                   const err52 = { instancePath, schemaPath: "#/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
                     vErrors = [err52];
@@ -3171,11 +3171,11 @@ var require_BrowserControlIntentCommand_validator = __commonJS({
                   errors++;
                 }
               }
-              if (data.providerProfileId !== void 0) {
-                let data20 = data.providerProfileId;
+              if (data.name !== void 0) {
+                let data20 = data.name;
                 if (typeof data20 === "string") {
                   if (!pattern0.test(data20)) {
-                    const err63 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/anyOf/3/properties/providerProfileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                    const err63 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/3/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                     if (vErrors === null) {
                       vErrors = [err63];
                     } else {
@@ -3184,7 +3184,7 @@ var require_BrowserControlIntentCommand_validator = __commonJS({
                     errors++;
                   }
                 } else {
-                  const err64 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/anyOf/3/properties/providerProfileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  const err64 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/3/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
                     vErrors = [err64];
                   } else {

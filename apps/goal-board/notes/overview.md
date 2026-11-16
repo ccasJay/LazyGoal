@@ -88,6 +88,6 @@ Activity 与输入区宽度由 Appearance 的 Activity width 控制，正文／�
 
 写入按设置文件的字段路径提交并携带版本令牌：只有被改动的片段被重写，注释与键顺序保留。文件在页面之外被修改时，页面重新加载最新值、保留草稿并提示重新保存；服务端返回结构诊断时禁用保存并就地列出字段路径或行列。保存与删除期间锁定表单，失败以稳定错误码呈现。搜索按连接字段过滤行并隐藏无命中的分区，编辑页不提供搜索。
 
-模型选择器（`ModelPicker`）在目录提供多个来源时先选来源再选模型；切换来源即按 `providerProfileId` 重新读取该来源目录。受管档案删除后目录只投影启动连接，携带无法解析的来源标识时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
+模型选择器（`ModelPicker`）在目录提供多个来源时先选来源再选模型；切换来源即按连接名 `name` 重新读取该来源目录。组合根只投影启动连接，携带无法解析的连接名时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
 
 浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页当前不内联调用这两个端点，连接有效性以设置文件的结构诊断与保存结果为准。

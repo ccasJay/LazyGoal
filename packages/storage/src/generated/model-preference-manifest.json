@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/storage/src/model-preference-file.ts#ModelPreferenceFile",
-    "sha256": "ad6c2dd311a1d0689ba52c565ef727fed194e889634c4ea6d132faf447d6aea3"
+    "sha256": "58064bc3c69d92a4db074dc40b9e2b49477ca280ba6495641f87d486c44a036c"
   },
   "generator": {
     "name": "ts-json-schema-generator",

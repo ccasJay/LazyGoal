@@ -263,10 +263,10 @@ export const browserApi = {
     );
   },
 
-  listModels(target?: { goalId?: string; runId?: string; providerProfileId?: string }, signal?: AbortSignal): Promise<BrowserModelCatalog> {
+  listModels(target?: { goalId?: string; runId?: string; name?: string }, signal?: AbortSignal): Promise<BrowserModelCatalog> {
     const params = new URLSearchParams();
     if (target?.runId !== undefined) params.set("runId", target.runId);
-    if (target?.providerProfileId !== undefined) params.set("providerProfileId", target.providerProfileId);
+    if (target?.name !== undefined) params.set("name", target.name);
     const query = params.size === 0 ? "" : `?${params.toString()}`;
     const path = target?.goalId === undefined
       ? `/api/models${query}`
@@ -274,10 +274,10 @@ export const browserApi = {
     return requestContract(path, browserModelCatalogBinding, signal);
   },
 
-  async setModelPreference(modelId: string, providerProfileId?: string): Promise<{ readonly ok: true; readonly modelId: string }> {
+  async setModelPreference(modelId: string, name?: string): Promise<{ readonly ok: true; readonly modelId: string }> {
     const result = await postContract("/api/project/model-preference", {
       modelId,
-      ...(providerProfileId === undefined ? {} : { providerProfileId }),
+      ...(name === undefined ? {} : { name }),
     }, browserModelPreferenceResultBinding);
     if (!result.ok) throw new Error("invalid_api_response");
     return result;

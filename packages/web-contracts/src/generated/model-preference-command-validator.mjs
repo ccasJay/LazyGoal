@@ -28,7 +28,7 @@ var require_BrowserModelPreferenceCommand_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "modelId" || key0 === "providerProfileId")) {
+          if (!(key0 === "modelId" || key0 === "name")) {
             const err1 = { instancePath, schemaPath: "#/definitions/BrowserModelPreferenceCommand/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err1];
@@ -60,11 +60,11 @@ var require_BrowserModelPreferenceCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.providerProfileId !== void 0) {
-          let data1 = data.providerProfileId;
+        if (data.name !== void 0) {
+          let data1 = data.name;
           if (typeof data1 === "string") {
             if (!pattern0.test(data1)) {
-              const err4 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/definitions/BrowserModelPreferenceCommand/properties/providerProfileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err4 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelPreferenceCommand/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err4];
               } else {
@@ -73,7 +73,7 @@ var require_BrowserModelPreferenceCommand_validator = __commonJS({
               errors++;
             }
           } else {
-            const err5 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/definitions/BrowserModelPreferenceCommand/properties/providerProfileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err5 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelPreferenceCommand/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err5];
             } else {

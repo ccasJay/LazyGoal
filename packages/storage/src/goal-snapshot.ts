@@ -865,20 +865,21 @@ export type GoalSnapshotWorkflowV1 = {
  *
  * @remarks
  * 保存重建 Binding 所需的非敏感协议、容量和模型能力；凭据与 Base URL 不属于快照，本字段扩展不改变 schemaVersion。
+ * `provider` 是适配器家族，`name` 是 `providers.<family>.<name>` 的连接实例名；恢复时按两者与 `modelId` 从设置文件解析凭据与端点。
  *
  * @example
  * ```ts
  * const selection: GoalSnapshotModelSelectionV1 = {
- *   provider: "opencode-go", modelId: "minimax-m3.1-flash-free",
- *   protocol: "chat-completions", contextWindowTokens: 1_000_000,
- *   maxOutputTokens: 524_288, reasoning: true, vision: false, supportsRequiredToolChoice: true,
+ *   provider: "openai", name: "mistral", modelId: "mistral-large-latest",
+ *   protocol: "chat-completions", contextWindowTokens: 128_000,
+ *   maxOutputTokens: 8192, reasoning: false, vision: false, supportsRequiredToolChoice: true,
  *   inputEstimator: { kind: "character-v1" },
  * };
  * ```
  */
 export interface GoalSnapshotModelSelectionV1 {
     readonly provider: string;
-    readonly profileId?: string | undefined;
+    readonly name?: string | undefined;
     readonly modelId: string;
     /** 服务端目录解析的线格式协议；恢复后按注册表分发。 */
     readonly protocol?: string | undefined;
@@ -1184,7 +1185,7 @@ const snapshotRules: readonly SnapshotRule[] = [
     integerRule(["state", "run", "contextEpoch", "openedAtSequence"], { min: 0 }),
     integerRule(["state", "commitRevision"], { min: 0 }),
     stringRule(["state", "modelSelection", "provider"], { minLength: 1 }),
-    stringRule(["state", "modelSelection", "profileId"], { minLength: 1 }),
+    stringRule(["state", "modelSelection", "name"], { minLength: 1 }),
     stringRule(["state", "modelSelection", "modelId"], { minLength: 1 }),
     integerRule(["state", "modelSelection", "contextWindowTokens"], { min: 1 }),
     integerRule(["state", "modelSelection", "maxOutputTokens"], { min: 1 }),

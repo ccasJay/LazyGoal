@@ -1083,29 +1083,32 @@ export interface ModelContextEpochState {
  * 结构化模型选择与执行参数恢复契约。
  *
  * @remarks
- * 记录 Goal 当前绑定的语言模型标识、供应商、线格式协议、容量上限与 Token 估算器。
+ * 记录 Goal 当前绑定的适配器家族、连接实例名、模型标识、线格式协议、容量上限与 Token 估算器。
+ * 恢复时按 `(provider, name)` 从设置文件解析凭据与端点，`protocol` 仍决定线格式分发。
  * 持久化到 Goal 快照中，用于进程重启后重建完全一致的模型绑定，严禁包含 API Key、baseURL 或凭据。
  *
  * @example
  * ```ts
  * const selection: GoalModelSelection = {
- *   provider: "opencode-go",
- *   modelId: "minimax-m3.1-flash-free",
+ *   provider: "openai",
+ *   name: "mistral",
+ *   modelId: "mistral-large-latest",
  *   protocol: "chat-completions",
- *   contextWindowTokens: 1_000_000,
- *   maxOutputTokens: 524_288,
- *   reasoning: true,
- *   vision: false,
- *   supportsRequiredToolChoice: true,
+ *   contextWindowTokens: 128_000,
+ *   maxOutputTokens: 8192,
  *   inputEstimator: { kind: "character-v1" },
  * };
  * ```
  */
 export interface GoalModelSelection {
-    /** 语言模型供应商标识（如 "openai", "google", "anthropic" 等）。 */
+    /** 适配器家族标识（如 "openai", "google", "anthropic" 等）。 */
     readonly provider: string;
-    /** 受管 Provider 档案标识；省略时使用进程启动配置解析凭据与端点。 */
-    readonly profileId?: string | undefined;
+    /**
+     * 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+     *
+     * @remarks 省略时该选择只由组合根的启动连接服务；设置文件是权威时省略即视为不可解析。
+     */
+    readonly name?: string | undefined;
     /** 模型唯一标识（如 "gpt-4o", "claude-sonnet-4-5"）。 */
     readonly modelId: string;
     /** 服务端目录解析的线格式协议；恢复后按注册表分发，缺失时按供应商声明。 */
@@ -1560,7 +1563,7 @@ export interface GoalCreationInput {
 function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection {
     return {
         provider: selection.provider,
-        ...(selection.profileId === undefined ? {} : { profileId: selection.profileId }),
+        ...(selection.name === undefined ? {} : { name: selection.name }),
         modelId: selection.modelId,
         ...(selection.protocol === undefined ? {} : { protocol: selection.protocol }),
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),

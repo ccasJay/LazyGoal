@@ -92,7 +92,7 @@ superseded_by: null
 - [x] //TODO 3. 旧配置存在时的启动失败与路径提示，不做读取、迁移或删除 → R1.2；检查：启动拒绝用例
 - [x] //TODO 4. 供应商事实迁入适配器注册表，删除 config 的供应商清单与端点可覆盖性特例 → R2.1；检查：依赖检查与两条路径用例
 - [x] //TODO 5. 消费方身份改为 `(family, name, modelId)`：benchmark role 与 GEPA 跨边界 `configId`，保留一致性拒绝语义 → R3.1；检查：身份与一致性用例
-- [ ] //TODO 6. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
+- [x] //TODO 6. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
 - [x] //TODO 7. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例
 - [x] //TODO 8. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
 - [x] //TODO 9. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
@@ -102,7 +102,7 @@ superseded_by: null
 
 ## 执行记录
 
-- 状态：执行中（TODO 1–5、7–10 完成；待 6）
+- 状态：implemented
 - 验证：根与 `apps/goal-server` 的 `tsc --noEmit` 干净；`packages/config` 52、`packages/llm-adapters` 43、`packages/llm` 23、`packages/browser` 161、`apps/goal-server` 115、`benchmarks/context` 4、GEPA 53 全部通过；`contracts:generate -- --check` 产物为最新；`npm run check:dependencies` 637 源文件通过；`benchmarks` 的 34 项类型错误与 `dev` 逐条相同
 - 结果：设置文件读写层与单一加载器落地，`toml-config.ts` 与 profile 加载删除，旧布局拒绝启动，端点可覆盖性归适配器声明，消费方身份改为 `family/连接名`；GEPA 与 Python 边界的 `profileName` 字段名保留，取值改为连接身份
-- 未决：热加载当前替换适配器注册表与供应商声明视图，默认选型与模型目录仍是启动快照，待任务 6 把选择解析改为按连接读取后一并收敛
+- 未决：`packages/runtime/test/program-interruption.test.ts` 的 `action_recovery` 与 `action_approval` 之差在 `dev` 上已存在，与本次改动无关；`benchmarks` 的 34 项类型错误同为既有问题

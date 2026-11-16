@@ -102,11 +102,12 @@ test("JsonFileGoalStore rejects a historical Snapshot without migration or write
 
 test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述，且序列化不含凭据", () => {
     const customSelection = {
-        provider: "opencode-go",
-        modelId: "minimax-m3.1-flash-free" as const,
+        provider: "openai",
+        name: "mistral",
+        modelId: "mistral-large-latest" as const,
         protocol: "chat-completions" as const,
-        contextWindowTokens: 1_000_000,
-        maxOutputTokens: 524_288,
+        contextWindowTokens: 128_000,
+        maxOutputTokens: 8192,
         inputEstimator: { kind: "token-encoding" as const, encoding: "cl100k_base" as const },
     };
 
@@ -123,6 +124,15 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
     const encoded = goalSnapshotCodec.encode(goal);
     assert.equal(encoded.metadata.schemaVersion, 1);
     assert.deepEqual(encoded.state.modelSelection, customSelection);
+    assert.deepEqual(
+        [
+            encoded.state.modelSelection.provider,
+            encoded.state.modelSelection.name,
+            encoded.state.modelSelection.modelId,
+            encoded.state.modelSelection.protocol,
+        ],
+        ["openai", "mistral", "mistral-large-latest", "chat-completions"],
+    );
 
     // 验证仅含必选字段的模型选择编解码一致性
     const minimalSelection = {
@@ -186,6 +196,24 @@ test("GoalSnapshotCodec: 缺失 modelSelection 的旧快照明确拒绝失败", 
     );
 });
 
+test("GoalSnapshotCodec: 旧 profileId 模型选择被明确拒绝并要求重新选择", () => {
+    const encoded = goalSnapshotCodec.encode(createCurrentGoal()) as unknown as Record<string, unknown>;
+    const state = encoded["state"] as Record<string, unknown>;
+    const selection = { ...(state["modelSelection"] as Record<string, unknown>) };
+    selection["profileId"] = "profile-legacy";
+    delete selection["name"];
+    state["modelSelection"] = selection;
+
+    assert.throws(
+        () => goalSnapshotCodec.decode(encoded),
+        (error: unknown) => {
+            assert.ok(error instanceof GoalSnapshotProtocolError);
+            assert.match(error.message, /no longer carry a provider profile identifier/);
+            return true;
+        },
+    );
+});
+
 test("GoalSnapshotCodec: 包含额外敏感字段或非法容量的模型选择快照被严格拒绝", () => {
     const encoded = goalSnapshotCodec.encode(createCurrentGoal());
 
@@ -234,6 +262,15 @@ test("GoalSnapshotCodec: 包含额外敏感字段或非法容量的模型选择�
     delete missingCapacitySelection["maxOutputTokens"];
     state4["modelSelection"] = missingCapacitySelection;
     assert.throws(() => goalSnapshotCodec.decode(snapshotMissingCapacity), assertProtocolError);
+
+    // 5. 连接名存在时不得为空串，与 provider 与 modelId 的字段规则一致。
+    const snapshotBlankName = structuredClone(encoded) as unknown as Record<string, unknown>;
+    const state5 = snapshotBlankName["state"] as Record<string, unknown>;
+    state5["modelSelection"] = {
+        ...(state5["modelSelection"] as object),
+        name: "",
+    };
+    assert.throws(() => goalSnapshotCodec.decode(snapshotBlankName), assertProtocolError);
 });
 
 test("无最终任务的普通只读 Step 可以通过当前 Snapshot 编解码", () => {

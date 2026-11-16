@@ -77,6 +77,8 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
         runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env });
         assert.deepEqual(runtime.providerDeclarations().map(item => item.provider), ["primary"]);
         assert.equal(runtime.settingsDiagnostics(), undefined);
+        assert.equal(runtime.defaultModelSelection.name, "primary");
+        assert.equal(runtime.defaultModelSelection.modelId, "gpt-4o-mini");
 
         await writeFile(scoped.settingsFile, settingsText("secondary", "gpt-4.1-mini"), "utf8");
 
@@ -89,6 +91,12 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
         assert.equal(declarations[0]?.models[0]?.id, "gpt-4.1-mini");
         assert.equal(runtime.settingsDiagnostics(), undefined);
         assert.equal(runtime.hasProviderFamily("openai"), true);
+        // 新 Goal 冻结的默认选型跟随重载后的 `selection`，而在途绑定不变。
+        assert.deepEqual(
+            [runtime.defaultModelSelection.provider, runtime.defaultModelSelection.name, runtime.defaultModelSelection.modelId],
+            ["openai", "secondary", "gpt-4.1-mini"],
+        );
+        assert.equal(runtime.modelBinding.current().selection.name, "primary", "已发布的绑定不得随热加载改动");
     } finally {
         await closeRuntime(runtime);
         await scoped.cleanup();

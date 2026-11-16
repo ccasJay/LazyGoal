@@ -6,8 +6,7 @@ import {
     readSettingsSnapshot,
     SettingsConfigurationError,
     SettingsFileError,
-    toProviderDeclarations,
-    type RuntimeProviderDeclaration,
+    type SettingsDocument,
 } from "../../../../packages/config/src/index";
 
 /** 文件事件聚合窗口；一次原子替换会产生多个事件，合并为一次重载。 */
@@ -38,8 +37,9 @@ export interface SettingsReloadDiagnostic {
  * 启动设置文件热加载所需的依赖。
  *
  * @remarks
- * `apply` 只在解析与结构校验全部成功后调用，参数是不含凭据的供应商声明；
- * 调用方据此替换解析视图。重载失败不回滚已应用的视图，也不写回文件。
+ * `apply` 只在解析与结构校验全部成功后调用，参数是本次已校验的设置文档；
+ * 调用方据此替换解析视图。文档含连接凭据，只可用于本进程解析，不得写入诊断、快照或日志。
+ * 重载失败不回滚已应用的视图，也不写回文件。
  *
  * @example
  * ```ts
@@ -47,7 +47,7 @@ export interface SettingsReloadDiagnostic {
  *     settingsFile: homePaths.settingsFile,
  *     knownProviderFamilies: providerRegistry.ids(),
  *     acceptsEndpointOverride,
- *     apply: declarations => { declaredProviders = declarations; },
+ *     apply: document => { settingsDocument = document; },
  * });
  * ```
  */
@@ -58,8 +58,8 @@ export interface SettingsReloaderOptions {
     readonly knownProviderFamilies: readonly string[];
     /** 家族是否接受连接级端点覆盖；由适配器注册表提供。 */
     readonly acceptsEndpointOverride: (family: string) => boolean;
-    /** 完整解析成功后应用新的供应商声明。 */
-    readonly apply: (declarations: readonly RuntimeProviderDeclaration[]) => void;
+    /** 完整解析成功后应用新的设置文档。 */
+    readonly apply: (document: SettingsDocument) => void;
     /** 文件事件去抖窗口，默认 100 毫秒。 */
     readonly debounceMs?: number;
 }
@@ -136,11 +136,10 @@ export function startSettingsReloader(options: SettingsReloaderOptions): Setting
         }
 
         try {
-            const document = parseSettingsDocument(text, {
+            options.apply(parseSettingsDocument(text, {
                 knownProviderFamilies: options.knownProviderFamilies,
                 acceptsEndpointOverride: options.acceptsEndpointOverride,
-            });
-            options.apply(toProviderDeclarations(document));
+            }));
             diagnostics = undefined;
         } catch (error) {
             diagnostics = diagnosticsOf(error, options.settingsFile);

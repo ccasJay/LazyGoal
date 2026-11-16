@@ -64,6 +64,13 @@ export interface LazyGoalRuntimeConfig {
      * 按本字段投影，不自行维护家族清单。
      */
     readonly family?: string;
+    /**
+     * 本次解析使用的已校验设置文件内容；设置文件路径下无文件时省略。
+     *
+     * @remarks
+     * 含连接凭据，只供持有连接的组合根按选择坐标解析连接使用；不得写入日志、快照或诊断。
+     */
+    readonly document?: SettingsDocument;
     readonly providers?: readonly RuntimeProviderDeclaration[];
     readonly context?: {
         readonly epochLimitTokens?: number | undefined;
@@ -112,6 +119,7 @@ export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promis
     return {
         llm,
         ...(selection === undefined ? {} : { family: selection.family }),
+        ...(document === undefined ? {} : { document }),
         ...(providers.length === 0 ? {} : { providers }),
         ...(document?.context === undefined ? {} : { context: document.context }),
         ...(executionMode === undefined ? {} : { tui: { executionMode } }),

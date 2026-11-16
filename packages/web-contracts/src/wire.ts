@@ -1630,8 +1630,9 @@ export interface BrowserModelSelectionCommand {
     readonly runId: string;
     /** @pattern \S */
     readonly modelId: string;
-    /** @pattern \S */
-    readonly providerProfileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+     * @pattern \S */
+    readonly name?: string;
     /** 是否同时保存为当前工作区默认模型；省略时只切换 Goal 模型。 */
     readonly persistAsDefault?: boolean;
 }
@@ -1641,7 +1642,7 @@ export interface BrowserModelSelectionCommit {
     /** @pattern \S */
     readonly modelId: string;
     /** @pattern \S */
-    readonly providerProfileId?: string;
+    readonly name?: string;
 }
 
 /** 可选的默认偏好子结果；未请求时省略。 */
@@ -1678,8 +1679,9 @@ export type BrowserModelSelectionResult =
 export interface BrowserModelPreferenceCommand {
     /** @pattern \S */
     readonly modelId: string;
-    /** @pattern \S */
-    readonly providerProfileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+     * @pattern \S */
+    readonly name?: string;
 }
 
 /** 设置工作区默认模型偏好结果。 */
@@ -2328,8 +2330,10 @@ export type BrowserModelCatalogError =
 
 /** 可供选择的模型来源。 */
 export interface BrowserModelSourceRef {
-    /** @pattern \S */
-    readonly profileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`；环境变量启动连接省略。
+     * @pattern \S */
+    readonly name?: string;
+    /** 适配器家族标识。 */
     readonly kind: string;
     readonly label: string;
     readonly active: boolean;
@@ -2337,10 +2341,12 @@ export interface BrowserModelSourceRef {
 
 /** 完整模型目录投影。 */
 export interface BrowserModelCatalog {
-    /** @pattern \S */
+    /** 目录来源标识，即模型描述中的 `provider`。
+     * @pattern \S */
     readonly provider: string;
-    /** @pattern \S */
-    readonly profileId?: string;
+    /** 当前目录所属连接实例名；环境变量启动连接省略。
+     * @pattern \S */
+    readonly name?: string;
     readonly sources?: readonly BrowserModelSourceRef[];
     /** @pattern \S */
     readonly currentModelId: string;
@@ -2897,8 +2903,9 @@ export type BrowserControlIntentCommand =
         readonly runId: string;
         /** @pattern \S */
         readonly modelId: string;
-        /** @pattern \S */
-        readonly providerProfileId?: string;
+        /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+         * @pattern \S */
+        readonly name?: string;
         readonly persistAsDefault: boolean;
     }
     | {

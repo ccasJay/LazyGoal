@@ -31,7 +31,7 @@ export function ModelPicker({
   const [busyId, setBusyId] = useState<string | null>(null);
   const mounted = useRef(true);
   const [search, setSearch] = useState("");
-  const [sourceProfileId, setSourceProfileId] = useState<string | null | undefined>(undefined);
+  const [sourceName, setSourceName] = useState<string | null | undefined>(undefined);
   const sourceInitialised = useRef(false);
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function ModelPicker({
     void browserApi.listModels(
       {
         ...(goalTarget ?? {}),
-        ...(sourceProfileId == null ? {} : { providerProfileId: sourceProfileId }),
+        ...(sourceName == null ? {} : { name: sourceName }),
       },
       controller.signal,
     ).then((result) => {
@@ -51,7 +51,7 @@ export function ModelPicker({
       setCatalog(result);
       if (!sourceInitialised.current) {
         sourceInitialised.current = true;
-        if (result.profileId !== undefined && result.profileId !== sourceProfileId) setSourceProfileId(result.profileId);
+        if (result.name !== undefined && result.name !== sourceName) setSourceName(result.name);
       }
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted && mounted.current) setError(errorMessage(failure));
@@ -60,7 +60,7 @@ export function ModelPicker({
       mounted.current = false;
       controller.abort();
     };
-  }, [target.kind, target.kind === "goal" ? target.goalId : undefined, target.kind === "goal" ? target.runId : undefined, sourceProfileId]);
+  }, [target.kind, target.kind === "goal" ? target.goalId : undefined, target.kind === "goal" ? target.runId : undefined, sourceName]);
 
   const normalizedSearch = search.toLowerCase();
   const filteredModels = catalog?.models.filter((model) =>
@@ -107,11 +107,11 @@ export function ModelPicker({
                 id="model-picker-source"
                 aria-label="Choose provider"
                 className="model-source-select"
-                value={sourceProfileId === undefined ? catalog.profileId ?? "" : sourceProfileId ?? ""}
-                onChange={(event) => setSourceProfileId(event.target.value.length === 0 ? null : event.target.value)}
+                value={sourceName === undefined ? catalog.name ?? "" : sourceName ?? ""}
+                onChange={(event) => setSourceName(event.target.value.length === 0 ? null : event.target.value)}
               >
                 {catalog.sources?.map((source) => (
-                  <option key={source.profileId ?? "config"} value={source.profileId ?? ""}>
+                  <option key={source.name ?? "boot"} value={source.name ?? ""}>
                     {source.label}{source.label === source.kind ? "" : `, ${source.kind}`}{source.active ? " (active)" : ""}
                   </option>
                 ))}
