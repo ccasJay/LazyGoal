@@ -66,3 +66,6 @@ export { browserTrajectoryDetailBinding } from "./generated/trajectory-detail-bi
 export { browserGoalEventBinding } from "./generated/goal-event-binding";
 export { browserControlIntentCommandBinding } from "./generated/control-intent-command-binding";
 export { browserControlReceiptBinding } from "./generated/control-receipt-binding";
+export { browserSettingsReadResultBinding } from "./generated/settings-read-result-binding";
+export { browserSettingsWriteResultBinding } from "./generated/settings-write-result-binding";
+export { browserSettingsWriteInputBinding } from "./generated/settings-write-input-binding";

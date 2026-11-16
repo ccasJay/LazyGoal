@@ -46,6 +46,7 @@ import {
     browserPermissionExemptionRevokeBodyBinding,
     browserPermissionProfileCommandBinding,
     browserProviderModelQueryBinding,
+    browserSettingsWriteInputBinding,
     browserProviderProfileInputBinding,
     browserSessionInputCommandBinding,
     isJsonValue,
@@ -63,6 +64,10 @@ import type {
     BrowserProviderProfileTestResult,
     BrowserProviderProfileWriteResult,
     BrowserProviderSettingsReadResult,
+    BrowserSettingsError,
+    BrowserSettingsReadResult,
+    BrowserSettingsWriteInput,
+    BrowserSettingsWriteResult,
 } from "../../web-contracts/src/index";
 
 const MAX_COMMAND_BODY_BYTES = 16 * 1024;
@@ -94,6 +99,27 @@ const MAX_PROVIDER_BASE_URL_LENGTH = 2_048;
  * };
  * ```
  */
+/**
+ * 设置文件的读写端口。
+ *
+ * @remarks
+ * 读取返回脱敏投影与版本令牌；写入按字段路径提交并携带令牌，冲突时失败且不改动磁盘。
+ *
+ * @example
+ * ```ts
+ * const result = await settings.write({ expected: version, edits: [{ path: ["providers"], value: {} }] });
+ * ```
+ */
+export interface BrowserSettingsPort {
+    /** @returns 脱敏设置、版本令牌与结构诊断。 */
+    read(): Promise<BrowserSettingsReadResult>;
+    /**
+     * @param input - 已通过 wire 校验的令牌与编辑。
+     * @returns 新版本令牌或稳定失败分类。
+     */
+    write(input: BrowserSettingsWriteInput): Promise<BrowserSettingsWriteResult>;
+}
+
 export interface BrowserProviderSettingsPort {
     /** @returns 掩码后的档案列表、激活标识与只读回退来源。 */
     read(): Promise<BrowserProviderSettingsReadResult>;
@@ -150,6 +176,8 @@ export interface BrowserGoalApiPort {
      * @remarks 挂载后由调用方保证路由位于本机会话访问控制之后。
      */
     readonly providerSettings?: BrowserProviderSettingsPort;
+    /** 设置文件的读写端口；省略时不挂载 `/api/settings`。 */
+    readonly settings?: BrowserSettingsPort;
     /**
      * 设置终态 Goal 的归档状态；不改变 Snapshot 或 Run 历史。
      * @param goalId - 正式工作区 Goal 身份。
@@ -833,6 +861,39 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         return response;
     });
 
+    const settings = source.settings;
+    if (settings !== undefined) {
+        routes.get("/api/settings", async (context) => {
+            try {
+                const result = await settings.read();
+                if (result.ok) return context.json(result);
+                return context.json({ error: result.error }, settingsErrorStatus(result.error));
+            } catch {
+                return context.json({ error: "settings_unavailable" }, 503);
+            }
+        });
+
+        routes.patch("/api/settings", async (context) => {
+            const body = await readJsonBody(context.req.raw);
+            if (!body.ok) return context.json({ error: body.error }, body.status);
+            const parsed = browserSettingsWriteInputBinding.read(body.value, "strip");
+            if (!parsed.ok) return context.json({ error: "settings_invalid" }, 400);
+            try {
+                const result = await settings.write(parsed.data);
+                if (result.ok) return context.json(result);
+                return context.json(
+                    {
+                        error: result.error,
+                        ...(result.diagnostics === undefined ? {} : { diagnostics: result.diagnostics }),
+                    },
+                    settingsErrorStatus(result.error),
+                );
+            } catch {
+                return context.json({ error: "settings_unavailable" }, 503);
+            }
+        });
+    }
+
     const providerSettings = source.providerSettings;
     if (providerSettings !== undefined) {
         routes.get("/api/providers", async (context) => {
@@ -967,6 +1028,12 @@ function reportWireDiagnostic(diagnostic: {
     } catch {
         // 诊断输出失败不影响合法请求。
     }
+}
+
+function settingsErrorStatus(error: BrowserSettingsError): 400 | 409 | 503 {
+    if (error === "settings_conflict") return 409;
+    if (error === "settings_invalid" || error === "settings_path_not_writable") return 400;
+    return 503;
 }
 
 function providerSettingsErrorStatus(error: BrowserProviderSettingsError): 400 | 404 | 409 | 503 {    if (error === "provider_profile_not_found") return 404;

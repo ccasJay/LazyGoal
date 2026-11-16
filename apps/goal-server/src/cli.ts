@@ -35,6 +35,14 @@ import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import {
     isAcceptableBaseUrl,
+    maskProviderApiKey as maskApiKeyForSettings,
+    parseSettingsDocument,
+    readSettingsSnapshot,
+    SettingsFileConflictError,
+    resolveLazyGoalHomePaths,
+    SettingsConfigurationError,
+    SettingsFileError,
+    updateSettingsFile,
     maskProviderApiKey,
     ProviderProfileActiveDeletionError,
     ProviderProfileConflictError,
@@ -47,6 +55,8 @@ import {
     type ProviderProfilePatch,
 } from "../../../packages/config/src/index";
 import type {
+    BrowserSettingsConnection,
+    BrowserSettingsSelection,
     BrowserExecutionState,
     BrowserModelSourceRef,
     BrowserProviderProfile,
@@ -438,6 +448,7 @@ export async function runServerSession(
             },
         });
         root.httpService.mount("/", createBrowserWorkspaceRoutes(root.workspaceRoot));
+        const homePathsForSettings = resolveLazyGoalHomePaths(process.env);
         root.httpService.mount("/", createBrowserGoalRoutes({
             list: readTriggerGoalList,
             setArchived: async (goalId, archived) => {
@@ -476,6 +487,98 @@ export async function runServerSession(
             session: browserSessionPort,
             enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
+            settings: {
+                read: async () => {
+                    const snapshot = await readSettingsSnapshot(homePathsForSettings.settingsFile);
+                    if (snapshot === undefined) return { ok: false as const, error: "settings_unavailable" as const };
+                    let providers: BrowserSettingsConnection[] = [];
+                    let selection: BrowserSettingsSelection | undefined;
+                    let context: { readonly epochLimitTokens?: number; readonly compactThresholdPercent?: number } | undefined;
+                    let executionMode: string | undefined;
+                    let workspaceRoot: string | undefined;
+                    let gepa: { reflection?: BrowserSettingsSelection } | undefined;
+                    let diagnostics: { path: string; message: string }[] = [];
+                    try {
+                        const document = parseSettingsDocument(snapshot.text, {
+                            knownProviderFamilies: root.providerFamilyIds(),
+                            acceptsEndpointOverride: root.acceptsEndpointOverride,
+                        });
+                        providers = document.connections.map(connection => ({
+                            family: connection.family,
+                            name: connection.name,
+                            ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
+                            hasApiKey: connection.apiKey.length > 0,
+                            apiKeyMask: maskProviderApiKey(connection.apiKey),
+                            models: connection.models.map(model => ({
+                                id: model.id,
+                                displayName: model.displayName,
+                                contextWindowTokens: model.contextWindowTokens,
+                                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+                                ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+                                ...(model.vision === undefined ? {} : { vision: model.vision }),
+                                ...(model.tools === undefined ? {} : { tools: model.tools }),
+                                ...(model.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
+                                ...(model.nativeStructuredOutput === undefined ? {} : { nativeStructuredOutput: model.nativeStructuredOutput }),
+                            })),
+                        }));
+                        selection = document.selection;
+                        gepa = document.gepaReflection === undefined ? undefined : { reflection: document.gepaReflection };
+                        context = document.context === undefined ? undefined : {
+                            ...(document.context.epochLimitTokens === undefined ? {} : { epochLimitTokens: document.context.epochLimitTokens }),
+                            ...(document.context.compactThresholdPercent === undefined ? {} : { compactThresholdPercent: document.context.compactThresholdPercent }),
+                        };
+                        executionMode = document.executionMode;
+                        workspaceRoot = document.workspaceRoot;
+                    } catch (error) {
+                        if (error instanceof SettingsFileError) {
+                            diagnostics = error.diagnostics.map(item => ({ path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."), message: item.message }));
+                        } else if (error instanceof SettingsConfigurationError) {
+                            diagnostics = error.issues.map(item => ({ path: item.path, message: item.message }));
+                        } else {
+                            throw error;
+                        }
+                    }
+                    return {
+                        ok: true as const,
+                        settings: {
+                            version: snapshot.version,
+                            providers,
+                            ...(selection === undefined ? {} : { selection }),
+                            ...(gepa === undefined ? {} : { gepa }),
+                            ...(context === undefined ? {} : { context }),
+                            ...(executionMode === undefined ? {} : { executionMode }),
+                            ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+                            diagnostics,
+                        },
+                    };
+                },
+                write: async (input) => {
+                    if (input.edits.some(edit => edit.path[0] !== "providers")) {
+                        return { ok: false as const, error: "settings_path_not_writable" as const };
+                    }
+                    try {
+                        const version = await updateSettingsFile(
+                            homePathsForSettings.settingsFile,
+                            input.expected,
+                            input.edits.map(edit => ({ path: edit.path, value: edit.value })),
+                        );
+                        return { ok: true as const, version };
+                    } catch (error) {
+                        if (error instanceof SettingsFileConflictError) return { ok: false as const, error: "settings_conflict" as const };
+                        if (error instanceof SettingsFileError) {
+                            return {
+                                ok: false as const,
+                                error: "settings_invalid" as const,
+                                diagnostics: error.diagnostics.map(item => ({
+                                    path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."),
+                                    message: item.message,
+                                })),
+                            };
+                        }
+                        throw error;
+                    }
+                },
+            },
             providerSettings: {
                 fetchModels: async (input, signal) => {
                     if (!root.hasProviderFamily(input.kind)

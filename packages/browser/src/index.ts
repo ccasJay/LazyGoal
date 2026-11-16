@@ -8,6 +8,7 @@ export {
     createBrowserGoalRoutes,
     type BrowserGoalApiPort,
     type BrowserProviderSettingsPort,
+    type BrowserSettingsPort,
 } from "./browser-goal-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {

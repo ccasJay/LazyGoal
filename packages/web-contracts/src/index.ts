@@ -184,6 +184,19 @@ export {
 } from "./metrics";
 
 export type { HealthzResponse } from "./wire";
+export type {
+    BrowserSettings,
+    BrowserSettingsConnection,
+    BrowserSettingsDiagnostic,
+    BrowserSettingsEdit,
+    BrowserSettingsError,
+    BrowserSettingsModel,
+    BrowserSettingsReadResult,
+    BrowserSettingsSelection,
+    BrowserSettingsVersion,
+    BrowserSettingsWriteInput,
+    BrowserSettingsWriteResult,
+} from "./wire";
 
 export * from "./bindings";
 

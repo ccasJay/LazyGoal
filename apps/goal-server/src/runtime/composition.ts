@@ -390,6 +390,8 @@ export interface RuntimeComposition {
      * 供应商清单只存在于适配器注册表；配置解析与 HTTP 边界都通过本判定，不各自维护白名单。
      */
     hasProviderFamily(family: string): boolean;
+    /** 已注册的家族标识，供设置投影展示与校验。 */
+    providerFamilyIds(): readonly string[];
     /**
      * 判定家族是否接受连接级端点覆盖。
      *
@@ -1286,6 +1288,7 @@ async function assembleRuntimeComposition(
         permissionProfileStore,
         providerProfiles,
         hasProviderFamily,
+        providerFamilyIds: () => providerRegistry.ids(),
         acceptsEndpointOverride,
         refreshProviderProfiles,
         resolveProviderProfileConfig,

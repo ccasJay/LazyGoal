@@ -94,7 +94,7 @@ superseded_by: null
 - [x] //TODO 5. 消费方身份改为 `(family, name, modelId)`：benchmark role 与 GEPA 跨边界 `configId`，保留一致性拒绝语义 → R3.1；检查：身份与一致性用例
 - [ ] //TODO 6. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
 - [ ] //TODO 7. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例
-- [ ] //TODO 8. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
+- [x] //TODO 8. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
 - [ ] //TODO 9. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
 - [ ] //TODO 10. 删除 provider-profiles 存储与 profile 残留，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
 
