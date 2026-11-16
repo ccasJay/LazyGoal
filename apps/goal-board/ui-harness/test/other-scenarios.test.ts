@@ -80,7 +80,7 @@ test("trajectory scenario serves valid runs, page, timeline, and detail", async 
   }
 });
 
-test("settings scenario serves valid provider profiles, models, and permission profile", async () => {
+test("settings scenario serves valid provider profiles, settings file, models, and permission profile", async () => {
   const server = await createFixtureServer({ scenario: settingsScenario });
   try {
     // 1. Providers 设置
@@ -91,14 +91,39 @@ test("settings scenario serves valid provider profiles, models, and permission p
     assert.equal(providersData.profiles.length, 2);
     assert.equal(providersData.profiles[0]?.id, "prof-openai");
 
-    // 2. Models 目录
+    // 2. 设置文件脱敏投影（读写端点信封）
+    const settingsRes = await fetch(`${server.origin}/api/settings`);
+    assert.equal(settingsRes.status, 200);
+    const settingsData = (await settingsRes.json()) as {
+      ok: boolean;
+      settings: {
+        version: { mtimeMs: number; sha256: string };
+        providers: Array<{ family: string; name: string; hasApiKey: boolean; apiKeyMask: string; models: Array<{ id: string }> }>;
+        selection?: { family: string; name: string; model: string };
+        diagnostics: Array<{ path: string; message: string }>;
+      };
+    };
+    assert.equal(settingsData.ok, true);
+    assert.equal(settingsData.settings.providers.length, 3);
+    assert.equal(settingsData.settings.providers[0]?.family, "openai");
+    assert.equal(settingsData.settings.providers[0]?.name, "mistral");
+    assert.equal(settingsData.settings.providers[0]?.hasApiKey, true);
+    assert.equal(settingsData.settings.providers[0]?.apiKeyMask, "sk-...9f2c");
+    assert.equal(settingsData.settings.providers[0]?.models.length, 2);
+    assert.equal(settingsData.settings.providers[1]?.hasApiKey, false);
+    assert.deepEqual(settingsData.settings.selection, { family: "openai", name: "mistral", model: "mistral-large-latest" });
+    assert.deepEqual(settingsData.settings.diagnostics, []);
+    assert.equal(settingsData.settings.version.sha256.length, 64);
+    assert.equal(JSON.stringify(settingsData).includes("apiKey\""), false, "fixture must not leak plaintext credentials");
+
+    // 3. Models 目录
     const modelsRes = await fetch(`${server.origin}/api/models`);
     assert.equal(modelsRes.status, 200);
     const modelsData = (await modelsRes.json()) as { currentModelId: string; models: Array<{ id: string }> };
     assert.equal(modelsData.currentModelId, "gpt-4o");
     assert.equal(modelsData.models.length, 3);
 
-    // 3. 权限档位三轴
+    // 4. 权限档位三轴
     const profileRes = await fetch(`${server.origin}/api/project/permission-profile`);
     assert.equal(profileRes.status, 200);
     const profileData = (await profileRes.json()) as {

@@ -1,79 +1,40 @@
 import { Button } from "./ui/button";
 import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
-import { NativeSelect } from "./ui/native-select";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Plus, Search } from "lucide-react";
 
 import { browserApi, BrowserApiError } from "../api";
+import {
+  buildConnectionDeleteEdit,
+  buildConnectionEdit,
+  createConnectionDraft,
+  createModelDraft,
+  saveSettingsEdits,
+  settingsErrorText,
+  type SettingsClient,
+  type SettingsConnectionDraft,
+  type SettingsEditPlan,
+  type SettingsModelDraft,
+} from "../settings-draft";
 import type {
-  BrowserProviderModelQuery,
-  BrowserProviderModels,
-  BrowserProviderProfile,
-  BrowserProviderProfileInput,
-  BrowserProviderProfileTestResult,
-  BrowserProviderSettings,
+  BrowserSettings,
+  BrowserSettingsConnection,
+  BrowserSettingsDiagnostic,
+  BrowserSettingsEdit,
+  BrowserSettingsSelection,
 } from "../../../../packages/web-contracts/src/index";
 
-const EMPTY_FORM = {
-  label: "",
-  kind: "openai",
-  defaultModel: "",
-  apiKey: "",
-  baseURL: "",
-  contextWindowTokens: "",
-  maxOutputTokens: "",
-} as const;
+const CONFLICT_NOTICE = "The settings file changed outside this page. Latest values reloaded; your draft is unchanged. Review and save again.";
 
-type FormState = {
-  label: string;
-  kind: string;
-  defaultModel: string;
-  apiKey: string;
-  baseURL: string;
-  contextWindowTokens: string;
-  maxOutputTokens: string;
+const settingsClient: SettingsClient = {
+  read: signal => browserApi.getSettings(signal),
+  write: input => browserApi.writeSettings(input),
 };
 
-function toInput(form: FormState, editing: boolean): BrowserProviderProfileInput {
-  const optionalNumber = (text: string): number | null | undefined => {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return editing ? null : undefined;
-    const value = Number(trimmed);
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
-  };
-  return {
-    label: form.label.trim(),
-    kind: form.kind,
-    defaultModel: form.defaultModel.trim(),
-    // 编辑时空值表示保留原凭据；创建时由服务端校验拒绝缺失凭据。
-    ...(form.apiKey.trim().length === 0 ? {} : { apiKey: form.apiKey.trim() }),
-    baseURL: form.baseURL.trim().length === 0 ? (editing ? null : undefined) : form.baseURL.trim(),
-    contextWindowTokens: optionalNumber(form.contextWindowTokens),
-    maxOutputTokens: optionalNumber(form.maxOutputTokens),
-  };
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof BrowserApiError) return error.code;
-  return "provider_profile_unavailable";
-}
-
-const PROVIDERS = [
-  ["openai", "OpenAI"], ["google", "Google"], ["anthropic", "Anthropic"],
-  ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["opencode-go", "OpenCode Go"],
-] as const;
 type ActivityWidth = "standard" | "wide";
-const CONFIG_PROVIDER_LABEL = "CPA";
-const providerName = (kind: string) => PROVIDERS.find(([id]) => id === kind)?.[1] ?? (kind === "openai-compatible" ? "Custom API" : kind);
-type WriteResult = void | Promise<boolean | void>;
-
-type ProviderView =
-  | { readonly kind: "list" }
-  | { readonly kind: "edit"; readonly profileId: string; readonly label: string }
-  | { readonly kind: "create" };
 
 type SettingsSectionDefinition = {
   readonly value: string;
@@ -86,9 +47,14 @@ type SettingsSectionDefinition = {
   readonly footer?: ReactNode;
 };
 
-/** 设置分组标题；与相邻设置行共同表达层级，不额外添加说明。 */
-function SettingsGroup(props: { readonly label: string }) {
-  return <div className="settings-group">{props.label}</div>;
+type EditorState =
+  | { readonly kind: "list" }
+  | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft }
+  | { readonly kind: "create"; readonly draft: SettingsConnectionDraft };
+
+/** 设置分组标题；可带一个右侧动作。 */
+function SettingsGroup(props: { readonly label: string; readonly children?: ReactNode }) {
+  return <div className="settings-group">{props.label}{props.children}</div>;
 }
 
 /**
@@ -125,6 +91,7 @@ function SettingsLayout(props: {
   readonly query: string;
   readonly onQueryChange: (value: string) => void;
   readonly searchable: boolean;
+  readonly before?: ReactNode;
 }) {
   return (
     <div className="settings-page">
@@ -148,7 +115,10 @@ function SettingsLayout(props: {
         {props.activeSection === undefined
           ? <div className="settings-scroll"><p className="settings-empty-note">No settings match this search.</p></div>
           : <>
-            <div className="settings-scroll">{props.activeSection.content}</div>
+            <div className="settings-scroll">
+              {props.before}
+              {props.activeSection.content}
+            </div>
             {props.activeSection.footer !== undefined && <div className="settings-foot">{props.activeSection.footer}</div>}
           </>}
       </div>
@@ -156,216 +126,152 @@ function SettingsLayout(props: {
   );
 }
 
+/** 设置文件中的可定位诊断；非空时写入操作应全部禁用。 */
+export function SettingsDiagnostics(props: {
+  readonly title: string;
+  readonly diagnostics: readonly BrowserSettingsDiagnostic[];
+}) {
+  if (props.diagnostics.length === 0) return null;
+  return (
+    <div className="settings-diagnostics" role="alert" data-testid="settings-diagnostics">
+      <p className="settings-diagnostics-title">{props.title}</p>
+      <ul className="settings-diagnostics-list">
+        {props.diagnostics.map((item, index) => <li key={`${item.path}:${index}`}>
+          <code>{item.path}</code>
+          <span>{item.message}</span>
+        </li>)}
+      </ul>
+    </div>
+  );
+}
+
 /**
- * 受管 Provider 设置的展示层。
+ * Provider 列表：按适配器家族分组展示 `settings.json` 中声明的连接。
  *
  * @remarks
- * 纯展示组件：只接收已投影的设置与回调，便于渲染测试。表单从不回显明文凭据；
- * 编辑时留空表示保留原凭据。创建和更新回调返回 true 后关闭编辑器；失败保留草稿。
- * Provider 设置尚未加载时仍可查看外观设置。
- *
- * @example
- * ```tsx
- * <ProviderSettingsSection settings={{ profiles: [] }} onCreate={async () => true} />
- * ```
+ * 凭据只以“已保存”与掩码呈现，列表数据本身不含明文。
  */
-export function ProviderSettingsSection(props: {
-  readonly settings?: BrowserProviderSettings;
-  readonly busy?: boolean;
-  readonly notice?: string | undefined;
-  readonly error?: string | undefined;
-  readonly testResults?: Readonly<Record<string, BrowserProviderProfileTestResult>>;
-  /** 只读查询当前表单的在线模型；不保存输入，支持取消。 */
-  readonly onFetchModels?: (input: BrowserProviderModelQuery, signal: AbortSignal) => Promise<BrowserProviderModels>;
-  readonly onCreate?: (input: BrowserProviderProfileInput) => WriteResult;
-  readonly onUpdate?: (profileId: string, input: BrowserProviderProfileInput) => WriteResult;
-  readonly onDelete?: (profileId: string) => void;
-  readonly onActivate?: (profileId: string) => void;
-  readonly onTest?: (profileId: string) => void;
-  /** 关闭承载设置的弹窗；未提供时不显示 Done。 */
-  readonly onClose?: () => void;
-  /** 会话活动区和输入框的本地显示偏好。 */
-  readonly appearance?: {
-    readonly activityWidth: ActivityWidth;
-    readonly onActivityWidthChange: (width: ActivityWidth) => void;
-    readonly saveError?: string | undefined;
-  };
+export function ProvidersSection(props: {
+  readonly connections: readonly BrowserSettingsConnection[];
+  readonly onAdd: () => void;
+  readonly onEdit: (connection: BrowserSettingsConnection) => void;
+}) {
+  const groups = groupConnections(props.connections);
+  return <>
+    <h3 className="settings-page-title">Providers</h3>
+    <p className="settings-page-sub">Connections declared in settings.json. Changes are written back to the same file.</p>
+    <SettingsGroup label="Connections">
+      <Button variant="ghost" size="sm" type="button" className="primary" onClick={props.onAdd}>
+        <Plus size={14} aria-hidden="true" />Add connection
+      </Button>
+    </SettingsGroup>
+    {groups.map(([family, connections]) => <div key={family} data-testid={`settings-family-${family}`}>
+      <SettingsGroup label={family} />
+      <ul className="settings-providers">
+        {connections.map(connection => <li key={connection.name} className="settings-provider-card"
+          data-testid={`settings-connection-${connection.family}-${connection.name}`}>
+          <div className="settings-row settings-provider-row">
+            <div className="settings-row-main">
+              <div className="settings-provider-heading">
+                <strong>{connection.name}</strong>
+                <span className={`settings-key-dot ${connection.hasApiKey ? "is-saved" : "is-missing"}`} role="img"
+                  aria-label={connection.hasApiKey ? "Credential saved" : "No credential saved"}
+                  title={connection.hasApiKey ? "Credential saved" : "No credential saved"} />
+              </div>
+              <p className="settings-row-desc">{connection.baseURL ?? "Provider default endpoint"}</p>
+              <p className="settings-row-desc">{connection.models.length} {connection.models.length === 1 ? "model" : "models"}</p>
+              {connection.hasApiKey
+                ? <p className="settings-source-note">
+                  Credential saved{connection.apiKeyMask.length === 0 ? "" : <span className="settings-credential-mask"> ({connection.apiKeyMask})</span>}
+                </p>
+                : <p className="settings-row-warning">No credential saved.</p>}
+            </div>
+            <div className="settings-row-control">
+              <Button variant="ghost" size="sm" type="button" className="secondary" aria-label={`Edit ${connection.name}`}
+                onClick={() => props.onEdit(connection)}>
+                Edit<ChevronRight size={13} aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </li>)}
+      </ul>
+    </div>)}
+    {props.connections.length === 0 && <p className="settings-empty-note">No connections are declared.</p>}
+  </>;
+}
+
+/**
+ * 连接编辑表单：身份、端点、凭据与模型列表。
+ *
+ * @remarks
+ * 只编辑草稿，不发请求；凭据输入不回显已保存值，留空表示保留原凭据。
+ */
+export function ProviderEditor(props: {
+  readonly draft: SettingsConnectionDraft;
+  readonly creating: boolean;
+  readonly busy: boolean;
+  readonly conflict?: string | undefined;
+  readonly onChange: (draft: SettingsConnectionDraft) => void;
+  readonly onCancel: () => void;
 }) {
   const fieldId = useId();
-  const widthId = useId();
-  const settings = props.settings;
-  const [form, setForm] = useState<FormState>({ ...EMPTY_FORM });
-  const [view, setView] = useState<ProviderView>({ kind: "list" });
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
-  const [section, setSection] = useState("providers");
-  const [query, setQuery] = useState("");
-  const [models, setModels] = useState<BrowserProviderModels["models"] | null>(null);
-  const [fetching, setFetching] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [manualModelEntry, setManualModelEntry] = useState(false);
-  const modelRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => modelRequest.current?.abort(), []);
-
-  const normalizedQuery = query.trim().toLowerCase();
-  const matches = (text: string) => normalizedQuery.length === 0 || text.toLowerCase().includes(normalizedQuery);
-  const editing = view.kind === "edit";
-  const creating = view.kind === "create";
-  const editProfile = view.kind === "edit" ? settings?.profiles.find(profile => profile.id === view.profileId) : undefined;
-  const activeProfileId = settings?.activeProfileId;
-  const editingActive = view.kind === "edit" && activeProfileId === view.profileId;
-  const custom = form.kind === "openai-compatible";
-
-  const cancelFetch = () => {
-    modelRequest.current?.abort();
-    modelRequest.current = null;
-    setFetching(false);
-    setModels(null);
-    setFetchError(null);
-    setManualModelEntry(false);
-  };
-  const update = (patch: Partial<FormState>) => {
-    if (patch.kind !== undefined || patch.apiKey !== undefined || patch.baseURL !== undefined) cancelFetch();
-    setForm(current => ({ ...current, ...patch }));
-  };
-  const fetchModels = async () => {
-    if (!props.onFetchModels || fetching) return;
-    cancelFetch();
-    const controller = new AbortController();
-    modelRequest.current = controller;
-    setFetching(true);
-    try {
-      const result = await props.onFetchModels({
-        kind: form.kind,
-        ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
-        ...(form.baseURL.trim() ? { baseURL: form.baseURL.trim() } : {}),
-        ...(view.kind === "edit" ? { profileId: view.profileId } : {}),
-      }, controller.signal);
-      if (!controller.signal.aborted && modelRequest.current === controller) {
-        setModels([...new Map(result.models.map(model => [model.id, model])).values()].sort((a, b) => a.id.localeCompare(b.id)));
-      }
-    } catch (error) {
-      if (!controller.signal.aborted && modelRequest.current === controller) setFetchError(describeError(error));
-    } finally {
-      if (modelRequest.current === controller) { modelRequest.current = null; setFetching(false); }
-    }
-  };
-  const closeEditor = () => {
-    cancelFetch();
-    setRevealed(false);
-    setDeleting(null);
-    setView({ kind: "list" });
-    setForm({ ...EMPTY_FORM });
-  };
-  const openCreate = () => {
-    cancelFetch();
-    setQuery("");
-    setRevealed(false);
-    setDeleting(null);
-    setForm({ ...EMPTY_FORM });
-    setView({ kind: "create" });
-  };
-  const startEdit = (profile: BrowserProviderProfile) => {
-    cancelFetch();
-    setQuery("");
-    setRevealed(false);
-    setDeleting(null);
-    setView({ kind: "edit", profileId: profile.id, label: profile.label });
-    setForm({
-      label: profile.label, kind: profile.kind, defaultModel: profile.defaultModel, apiKey: "",
-      baseURL: profile.baseURL ?? "",
-      contextWindowTokens: profile.contextWindowTokens === undefined ? "" : String(profile.contextWindowTokens),
-      maxOutputTokens: profile.maxOutputTokens === undefined ? "" : String(profile.maxOutputTokens),
-    });
-  };
-  const selectSection = (value: string) => {
-    setSection(value);
-    setQuery("");
-    if (value !== "providers") { cancelFetch(); setDeleting(null); }
-  };
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (props.busy || fetching) return;
-    const input = toInput(form, editing);
-    const saved = view.kind === "edit"
-      ? await props.onUpdate?.(view.profileId, input) : await props.onCreate?.(input);
-    if (saved === true) closeEditor();
-  };
-
-  const formId = `${fieldId}-provider-form`;
+  const familyId = `${fieldId}-family`;
   const nameId = `${fieldId}-name`;
-  const kindId = `${fieldId}-kind`;
   const urlId = `${fieldId}-url`;
   const keyId = `${fieldId}-key`;
-  const modelId = `${fieldId}-model`;
-  const contextId = `${fieldId}-context`;
-  const outputId = `${fieldId}-output`;
+  const update = (patch: Partial<SettingsConnectionDraft>) => props.onChange({ ...props.draft, ...patch });
+  const updateModel = (index: number, patch: Partial<SettingsModelDraft>) => {
+    props.onChange({
+      ...props.draft,
+      models: props.draft.models.map((model, current) => current === index ? { ...model, ...patch } : model),
+    });
+  };
+  const removeModel = (index: number) => {
+    props.onChange({ ...props.draft, models: props.draft.models.filter((_, current) => current !== index) });
+  };
 
-  const fetchedModels = models !== null && models.length > 0;
-  const selectModels = fetchedModels && !manualModelEntry;
-  const modelStatus = fetching ? "Fetching the model list…"
-    : fetchError !== null ? `Could not fetch models (${fetchError}). Check the provider, API key and URL.`
-      : models !== null ? (models.length === 0 ? "No models returned. Enter a model ID manually." : `${models.length} models reported by this provider.`)
-        : "Not fetched yet.";
-
-  const connectionStatus = (() => {
-    if (view.kind !== "edit") return "Not checked yet.";
-    const result = props.testResults?.[view.profileId];
-    if (result === undefined) return "Not checked yet.";
-    return result.ok ? `Model catalog available, ${result.modelCount} models` : `Model catalog check failed: ${result.error}`;
-  })();
-
-  const providerForm = (
-    <form id={formId} className="settings-provider-form" data-testid="settings-provider-form"
-      aria-label={editing ? "Edit provider" : "Add provider"} onSubmit={submit}>
-      <button className="settings-back" type="button" onClick={closeEditor}>
+  return (
+    <form className="settings-provider-form" data-testid="settings-provider-form"
+      aria-label={props.creating ? "Add connection" : `Edit ${props.draft.name}`}
+      onSubmit={(event: FormEvent<HTMLFormElement>) => event.preventDefault()}>
+      <button className="settings-back" type="button" onClick={props.onCancel}>
         <ChevronLeft size={13} aria-hidden="true" />Providers
       </button>
-      <h3 className="settings-page-title">{editing ? view.label : "Add provider"}</h3>
+      <h3 className="settings-page-title">{props.creating ? "Add connection" : props.draft.name}</h3>
+      {props.conflict !== undefined && <p className="settings-notice settings-error" role="alert">{props.conflict}</p>}
       <FieldSet className="settings-fields" disabled={props.busy}>
-        {creating && <>
-          <SettingsGroup label="Kind" />
-          <SettingsRow title="Provider type"
-            description="Built-in providers use a known endpoint. Custom API connects an OpenAI-compatible URL.">
-            <div className="settings-segmented" role="group" aria-label="Provider type">
-              <button type="button" aria-pressed={!custom} onClick={() => update({ kind: "openai", baseURL: "" })}>Built-in</button>
-              <button type="button" aria-pressed={custom} onClick={() => update({ kind: "openai-compatible" })}>Custom API</button>
-            </div>
+        {props.creating ? <>
+          <SettingsGroup label="Identity" />
+          <SettingsRow title="Provider family" htmlFor={familyId}
+            description="Must be a provider family the server has registered.">
+            <Input id={familyId} className="settings-input" value={props.draft.family} placeholder="e.g. openai" required
+              onChange={event => update({ family: event.target.value })} />
           </SettingsRow>
-        </>}
-
-        {editing && <>
-          <SettingsGroup label="General" />
-          <SettingsRow title="Active provider" description="New Goals start with this connection.">
-            {editingActive
-              ? <span className="settings-active">Active</span>
-              : <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy || props.onActivate === undefined}
-                onClick={() => { if (view.kind === "edit") props.onActivate?.(view.profileId); }}>Set as active</Button>}
+          <SettingsRow title="Connection name" htmlFor={nameId}
+            description="Identifies this connection under its family and must be unique there.">
+            <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
+              onChange={event => update({ name: event.target.value })} />
           </SettingsRow>
+        </> : <>
+          <SettingsGroup label="Identity" />
+          <SettingsRow title="Provider family"><span className="settings-value">{props.draft.family}</span></SettingsRow>
+          <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>
         </>}
 
         <SettingsGroup label="Connection" />
-        <SettingsRow title="Name" htmlFor={nameId}>
-          <Input id={nameId} className="settings-input" value={form.label} placeholder="e.g. Personal account" required
-            onChange={event => update({ label: event.target.value })} />
+        <SettingsRow title="Endpoint override" htmlFor={urlId}
+          description="Leave blank to use the provider default. Only families that accept an override use this value.">
+          <Input id={urlId} className="settings-input" type="url" value={props.draft.baseURL}
+            placeholder="https://gateway.example/v1" onChange={event => update({ baseURL: event.target.value })} />
         </SettingsRow>
-        {!custom && <SettingsRow title="Provider" htmlFor={kindId}>
-          <NativeSelect id={kindId} value={form.kind} onChange={event => update({ kind: event.target.value })}>
-            {PROVIDERS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-          </NativeSelect>
-        </SettingsRow>}
-        {custom && <SettingsRow title="API URL" htmlFor={urlId} description="OpenAI-compatible base URL for this endpoint.">
-          <Input id={urlId} className="settings-input" type="url" value={form.baseURL} placeholder="https://gateway.example/v1"
-            required onChange={event => update({ baseURL: event.target.value })} />
-        </SettingsRow>}
         <SettingsRow title="API key" htmlFor={keyId}
-          description={editing
-            ? (editProfile?.hasApiKey === false ? "No key is saved. Enter one to use this provider." : "A key is saved. Leave blank to keep it.")
-            : "Stored in this workspace only. Never shown again after saving."}>
+          description={props.draft.hasApiKey
+            ? "A key is saved. Leave blank to keep it."
+            : "No key is saved. Enter one to use this connection."}>
           <div className="settings-key-field">
-            <input id={keyId} type={revealed ? "text" : "password"} autoComplete="new-password" value={form.apiKey}
-              placeholder={editing ? "" : "Enter your API key"} required={!editing}
+            <input id={keyId} type={revealed ? "text" : "password"} autoComplete="new-password" value={props.draft.apiKey}
+              placeholder={props.creating ? "Enter your API key" : ""}
               onChange={event => update({ apiKey: event.target.value })} />
             <Button variant="ghost" size="icon" type="button" className="settings-reveal"
               aria-label={revealed ? "Hide API key" : "Show API key"} aria-pressed={revealed}
@@ -375,211 +281,188 @@ export function ProviderSettingsSection(props: {
           </div>
         </SettingsRow>
 
-        <SettingsGroup label="Model" />
-        <SettingsRow title="Default model" htmlFor={modelId}
-          description={editing ? "Used when this provider is active." : "Fetch the list after entering a key, or type the model ID."}>
-          {selectModels
-            ? <NativeSelect id={modelId} value={form.defaultModel} required onChange={event => update({ defaultModel: event.target.value })}>
-              {!form.defaultModel && <option value="" disabled>Select a model ({models.length} available)</option>}
-              {form.defaultModel && !models.some(model => model.id === form.defaultModel) && <option value={form.defaultModel}>Current model: {form.defaultModel}</option>}
-              {models.map(model => <option key={model.id} value={model.id}>{model.name === model.id ? model.id : `${model.name} (${model.id})`}</option>)}
-            </NativeSelect>
-            : <Input id={modelId} className="settings-input" value={form.defaultModel} placeholder="Model ID" required
-              onChange={event => update({ defaultModel: event.target.value })} />}
-        </SettingsRow>
-        <SettingsRow title="Model list" description={<span role="status">{modelStatus}</span>}>
-          {fetchedModels && <Button variant="ghost" size="sm" type="button" className="secondary"
-            onClick={() => setManualModelEntry(value => !value)}>{manualModelEntry ? "Choose a fetched model" : "Enter model ID manually"}</Button>}
+        <SettingsGroup label="Models">
           <Button variant="ghost" size="sm" type="button" className="secondary"
-            disabled={fetching || !props.onFetchModels || (!editing && !form.apiKey.trim()) || (custom && !form.baseURL.trim())}
-            onClick={() => void fetchModels()}>{fetching ? "Fetching…" : "Fetch models"}</Button>
-        </SettingsRow>
-
-        <SettingsGroup label="Capacity" />
-        <SettingsRow title="Context window tokens" htmlFor={contextId}
-          description={custom ? "Required for Custom API. Built-in providers read this from the catalog." : "Used for context budgeting."}>
-          <Input id={contextId} className="settings-input settings-input-narrow" type="text" inputMode="numeric"
-            pattern="[0-9]*" autoComplete="off" value={form.contextWindowTokens}
-            onChange={event => update({ contextWindowTokens: event.target.value })} />
-        </SettingsRow>
-        <SettingsRow title="Max output tokens" htmlFor={outputId} description="Upper bound for a single model reply.">
-          <Input id={outputId} className="settings-input settings-input-narrow" type="text" inputMode="numeric"
-            pattern="[0-9]*" autoComplete="off" value={form.maxOutputTokens}
-            onChange={event => update({ maxOutputTokens: event.target.value })} />
-        </SettingsRow>
-
-        {editing && <>
-          <SettingsGroup label="Status" />
-          <SettingsRow title="Connection check" description={<span role="status">{connectionStatus}</span>}>
-            <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy || props.onTest === undefined}
-              onClick={() => { if (view.kind === "edit") props.onTest?.(view.profileId); }}>Check again</Button>
-          </SettingsRow>
-        </>}
+            onClick={() => props.onChange({ ...props.draft, models: [...props.draft.models, createModelDraft()] })}>
+            <Plus size={14} aria-hidden="true" />Add model
+          </Button>
+        </SettingsGroup>
+        {props.draft.models.length === 0
+          ? <p className="settings-empty-note">No models are declared. Add one to use this connection.</p>
+          : <ul className="settings-model-list">
+            {props.draft.models.map((model, index) => <li key={index} className="settings-model-row"
+              data-testid={`settings-model-${index}`}>
+              <label className="settings-model-field">
+                <span>Model ID</span>
+                <Input value={model.id} placeholder="Model ID" required
+                  onChange={event => updateModel(index, { id: event.target.value })} />
+              </label>
+              <label className="settings-model-field">
+                <span>Context window</span>
+                <Input value={model.contextWindow} placeholder="Tokens" inputMode="numeric" pattern="[0-9]*" autoComplete="off" required
+                  onChange={event => updateModel(index, { contextWindow: event.target.value })} />
+              </label>
+              <label className="settings-model-field">
+                <span>Max output</span>
+                <Input value={model.maxOutputTokens} placeholder="Optional" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+                  onChange={event => updateModel(index, { maxOutputTokens: event.target.value })} />
+              </label>
+              <Button variant="ghost" size="sm" type="button" className="secondary settings-model-remove"
+                aria-label={`Remove model ${model.id.trim().length === 0 ? index + 1 : model.id}`}
+                onClick={() => removeModel(index)}>Remove</Button>
+            </li>)}
+          </ul>}
       </FieldSet>
     </form>
   );
+}
 
-  const formFooter = (() => {
-    if (deleting !== null) return <div className="settings-foot-confirm" role="group" aria-label="Delete provider">
-      <p>Delete this provider? Goals using it will need another provider on resume.</p>
+/**
+ * 连接编辑页的固定操作栏。
+ *
+ * @remarks
+ * 提交在设置文件存在诊断、身份已失效或草稿未构成合法输入时禁用，并就地说明原因。
+ */
+export function ProviderEditorActions(props: {
+  readonly creating: boolean;
+  readonly plan?: SettingsEditPlan | undefined;
+  readonly busy: boolean;
+  readonly blocked: boolean;
+  readonly missing: boolean;
+  readonly onSave: () => void;
+  readonly onCancel: () => void;
+  readonly onDelete?: (() => void) | undefined;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (confirming) {
+    return <div className="settings-foot-confirm" role="group" aria-label="Delete connection">
+      <p>Delete this connection? Goals that use it need another model selection on resume.</p>
       <span className="settings-foot-spacer" />
-      <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy}
-        onClick={() => setDeleting(null)}>Cancel</Button>
-      <Button variant="ghost" size="sm" type="button" className="secondary settings-delete" disabled={props.busy}
-        onClick={() => { const target = deleting; setDeleting(null); closeEditor(); props.onDelete?.(target); }}>Delete provider</Button>
-    </div>;
-    if (editing) return <>
+      <Button variant="ghost" size="sm" type="button" className="secondary"
+        onClick={() => setConfirming(false)}>Cancel</Button>
       <Button variant="ghost" size="sm" type="button" className="secondary settings-delete"
-        disabled={props.busy || editingActive}
-        onClick={() => { if (view.kind === "edit") setDeleting(view.profileId); }}>Delete</Button>
-      {editingActive && <span className="settings-foot-note">A different provider must be active before this one can be deleted.</span>}
-      <span className="settings-foot-spacer" />
-      <Button variant="ghost" size="sm" type="button" className="secondary" onClick={closeEditor}>Cancel</Button>
-      <Button variant="ghost" size="sm" type="submit" form={formId} className="primary" disabled={fetching}>
-        {props.busy ? "Saving…" : "Save changes"}</Button>
-    </>;
-    return <>
-      <span className="settings-foot-spacer" />
-      <Button variant="ghost" size="sm" type="button" className="secondary" onClick={closeEditor}>Cancel</Button>
-      <Button variant="ghost" size="sm" type="submit" form={formId} className="primary" disabled={fetching}>
-        {props.busy ? "Saving…" : "Add provider"}</Button>
-    </>;
-  })();
+        onClick={() => { setConfirming(false); props.onDelete?.(); }}>Delete connection</Button>
+    </div>;
+  }
+  const note = props.missing
+    ? "This connection is no longer in settings.json. Cancel, then add it again if you still need it."
+    : props.blocked ? "Saving is disabled until settings.json has no issues."
+      : props.plan?.kind === "invalid" ? props.plan.message
+        : undefined;
+  const warning = props.missing || props.blocked || props.plan?.kind === "invalid";
+  const canSave = !props.busy && !props.blocked && !props.missing && props.plan?.kind === "edits";
 
-  const showFallbackRow = settings !== undefined && settings.fallback !== undefined && !settings.profiles.some(profile =>
-    profile.label === CONFIG_PROVIDER_LABEL
-    && profile.kind === settings.fallback?.provider
-    && profile.defaultModel === settings.fallback?.model
-  );
-  const visibleProfiles = settings === undefined ? [] : settings.profiles.filter(profile =>
-    matches([profile.label, profile.kind, providerName(profile.kind), profile.defaultModel].join(" ")));
-  const fallbackVisible = showFallbackRow && matches([
-    CONFIG_PROVIDER_LABEL, "configuration read-only",
-    settings?.fallback?.provider ?? "", providerName(settings?.fallback?.provider ?? ""), settings?.fallback?.model ?? "",
-  ].join(" "));
-  const providerRowCount = visibleProfiles.length + (fallbackVisible ? 1 : 0);
-
-  const providerList = <>
-    {props.error !== undefined && <p className="settings-notice settings-error" role="alert">{props.error}</p>}
-    {props.notice !== undefined && <p className="settings-notice" role="status">{props.notice}</p>}
-    {settings === undefined
-      ? <p className="settings-notice" role={props.error ? "alert" : "status"}>{props.error ?? "Loading providers…"}</p>
-      : <>
-        <h3 className="settings-page-title">Providers</h3>
-        <p className="settings-page-sub">Model connections in this workspace. New Goals use the active provider.</p>
-        <div className="settings-group">
-          <span>Model connections</span>
-          <Button variant="ghost" size="sm" type="button" className="primary" disabled={props.busy} onClick={openCreate}>
-            <Plus size={14} aria-hidden="true" />Add provider</Button>
-        </div>
-        <ul className="settings-providers" data-testid="settings-providers">
-          {showFallbackRow && fallbackVisible && <li className="settings-config-row" data-testid="settings-fallback">
-            <div className="settings-row settings-provider-row">
-              <div className="settings-row-main">
-                <div className="settings-provider-heading">
-                  <strong>{CONFIG_PROVIDER_LABEL}</strong>
-                  <span className="settings-custom">Read-only</span>
-                </div>
-                <p className="settings-row-desc">{providerName(settings.fallback?.provider ?? "")}, {settings.fallback?.model}</p>
-                <p className="settings-source-note">From configuration</p>
-              </div>
-            </div>
-          </li>}
-          {visibleProfiles.map(profile => {
-            const active = settings.activeProfileId === profile.id;
-            const result = props.testResults?.[profile.id];
-            return <li key={profile.id} className="settings-provider-card" data-testid={`settings-provider-${profile.id}`}>
-              <div className="settings-row settings-provider-row">
-                <div className="settings-row-main">
-                  <div className="settings-provider-heading">
-                    <strong>{profile.label}</strong>
-                    <span className={`settings-key-dot ${profile.hasApiKey ? "is-saved" : "is-missing"}`} role="img"
-                      aria-label={profile.hasApiKey ? "Credential saved" : "No credential saved"}
-                      title={profile.hasApiKey ? "Credential saved" : "No credential saved"} />
-                    {profile.kind === "openai-compatible" && <span className="settings-custom">Custom</span>}
-                    {active && <span className="settings-active">Active</span>}
-                  </div>
-                  <p className="settings-row-desc">{providerName(profile.kind)}, {profile.defaultModel}</p>
-                  {!profile.hasApiKey && <p className="settings-row-warning">No API key saved.</p>}
-                  {result && <p className={`settings-provider-test ${result.ok ? "" : "settings-test-error"}`} role="status">
-                    {result.ok ? `Model catalog available, ${result.modelCount} models` : `Model catalog check failed: ${result.error}`}</p>}
-                </div>
-                <div className="settings-row-control">
-                  <Button variant="ghost" size="sm" type="button" className="secondary" aria-label={`Configure ${profile.label}`}
-                    disabled={props.busy} onClick={() => startEdit(profile)}>
-                    Configure<ChevronRight size={13} aria-hidden="true" /></Button>
-                </div>
-              </div>
-            </li>;
-          })}
-        </ul>
-        {providerRowCount === 0 && <p className="settings-empty-note">
-          {normalizedQuery.length > 0 ? "No providers match this search."
-            : "No providers yet. Add one to run Goals."}</p>}
-      </>}
+  return <>
+    {props.onDelete !== undefined && <Button variant="ghost" size="sm" type="button" className="secondary settings-delete"
+      disabled={props.busy || props.blocked} onClick={() => setConfirming(true)}>Delete connection</Button>}
+    <span className="settings-foot-spacer" />
+    {note !== undefined && <span className={`settings-foot-note${warning ? " is-warning" : ""}`} role="status">{note}</span>}
+    <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy}
+      onClick={props.onCancel}>Cancel</Button>
+    <Button variant="ghost" size="sm" type="button" className="primary" data-testid="settings-save"
+      disabled={!canSave} onClick={props.onSave}>{props.busy ? "Saving…" : "Save changes"}</Button>
   </>;
+}
 
-  const appearance = props.appearance;
-  const appearanceContent = appearance === undefined ? null : <>
+/** 该小节首版不在可写路径白名单内；只读展示并指向文件本身。 */
+function ReadOnlyNote() {
+  return <p className="settings-readonly-note">
+    This section cannot be changed here yet. Edit <code>settings.json</code> directly.
+  </p>;
+}
+
+/** 一次模型选择的三个坐标。 */
+function SelectionRows(props: { readonly selection: BrowserSettingsSelection }) {
+  return <>
+    <SettingsRow title="Family"><span className="settings-value">{props.selection.family}</span></SettingsRow>
+    <SettingsRow title="Connection"><span className="settings-value">{props.selection.name}</span></SettingsRow>
+    <SettingsRow title="Model"><span className="settings-value">{props.selection.model}</span></SettingsRow>
+  </>;
+}
+
+/** 默认选择与 GEPA reflection 的只读展示。 */
+export function ModelsSection(props: { readonly settings: BrowserSettings }) {
+  const reflection = props.settings.gepa?.reflection;
+  return <>
+    <h3 className="settings-page-title">Models</h3>
+    <ReadOnlyNote />
+    <SettingsGroup label="Default selection" />
+    {props.settings.selection === undefined
+      ? <p className="settings-empty-note">No default selection is declared.</p>
+      : <SelectionRows selection={props.settings.selection} />}
+    <SettingsGroup label="GEPA reflection" />
+    {reflection === undefined
+      ? <p className="settings-empty-note">No reflection selection is declared.</p>
+      : <SelectionRows selection={reflection} />}
+  </>;
+}
+
+/** 上下文预算的只读展示。 */
+export function ContextSection(props: { readonly settings: BrowserSettings }) {
+  const context = props.settings.context;
+  return <>
+    <h3 className="settings-page-title">Context</h3>
+    <ReadOnlyNote />
+    <SettingsGroup label="Budget" />
+    <SettingsRow title="Epoch limit tokens">
+      <span className="settings-value">{context?.epochLimitTokens ?? "Not set"}</span>
+    </SettingsRow>
+    <SettingsRow title="Compact threshold percent">
+      <span className="settings-value">
+        {context?.compactThresholdPercent === undefined ? "Not set" : `${context.compactThresholdPercent}%`}
+      </span>
+    </SettingsRow>
+  </>;
+}
+
+/** 执行模式与工作区根的只读展示。 */
+export function ExecutionSection(props: { readonly settings: BrowserSettings }) {
+  return <>
+    <h3 className="settings-page-title">Execution</h3>
+    <ReadOnlyNote />
+    <SettingsGroup label="Runtime" />
+    <SettingsRow title="Execution mode">
+      <span className="settings-value">{props.settings.executionMode ?? "Not set"}</span>
+    </SettingsRow>
+    <SettingsRow title="Workspace root">
+      <span className="settings-value">{props.settings.workspaceRoot ?? "Not set"}</span>
+    </SettingsRow>
+  </>;
+}
+
+/** 浏览器本地显示偏好；由外层持有并且立即生效。 */
+export function AppearanceSection(props: {
+  readonly appearance: {
+    readonly activityWidth: ActivityWidth;
+    readonly onActivityWidthChange: (width: ActivityWidth) => void;
+    readonly saveError?: string | undefined;
+  };
+}) {
+  const widthId = useId();
+  return <>
     <h3 className="settings-page-title">Appearance</h3>
     <p className="settings-page-sub">Display preferences for this browser. They apply immediately.</p>
     <SettingsGroup label="Layout" />
     <SettingsRow title="Activity width" titleId={`${widthId}-label`}
       description="Applies to Activity and the message composer in this browser.">
-      <RadioGroup className="settings-segmented" aria-labelledby={`${widthId}-label`} value={appearance.activityWidth}
+      <RadioGroup className="settings-segmented" aria-labelledby={`${widthId}-label`} value={props.appearance.activityWidth}
         onValueChange={value => {
-          if (value === "standard" || value === "wide") appearance.onActivityWidthChange(value);
+          if (value === "standard" || value === "wide") props.appearance.onActivityWidthChange(value);
         }}>
         <RadioGroupItem value="standard">Standard</RadioGroupItem>
         <RadioGroupItem value="wide">Wide</RadioGroupItem>
       </RadioGroup>
     </SettingsRow>
-    {appearance.saveError !== undefined && <p className="settings-row-warning" role="alert">{appearance.saveError}</p>}
+    {props.appearance.saveError !== undefined && <p className="settings-row-warning" role="alert">{props.appearance.saveError}</p>}
   </>;
-
-  const doneFooter = props.onClose === undefined ? undefined
-    : <><span className="settings-foot-spacer" /><Button variant="ghost" size="sm" type="button" className="secondary"
-      onClick={props.onClose}>Done</Button></>;
-
-  const sections: readonly SettingsSectionDefinition[] = [
-    {
-      value: "providers",
-      label: "Providers",
-      matchCount: view.kind === "list" ? (settings === undefined ? 1 : providerRowCount) : 1,
-      searchable: view.kind === "list",
-      content: view.kind === "list" ? providerList : providerForm,
-      ...(view.kind === "list" ? (doneFooter === undefined ? {} : { footer: doneFooter }) : { footer: formFooter }),
-    },
-    ...(appearanceContent === null ? [] : [{
-      value: "appearance",
-      label: "Appearance",
-      matchCount: matches("activity width standard wide layout appearance display") ? 1 : 0,
-      searchable: true,
-      content: appearanceContent,
-      ...(doneFooter === undefined ? {} : { footer: doneFooter }),
-    }]),
-  ];
-
-  const matchingSections = normalizedQuery.length === 0 ? sections : sections.filter(candidate => candidate.matchCount > 0);
-  const navSections = matchingSections.length === 0 ? sections : matchingSections;
-  const activeSection = matchingSections.find(candidate => candidate.value === section) ?? matchingSections[0];
-
-  return <SettingsLayout
-    navSections={navSections}
-    activeSection={activeSection}
-    onSelectSection={selectSection}
-    query={query}
-    onQueryChange={setQuery}
-    searchable={activeSection?.searchable ?? true}
-  />;
 }
 
 /**
- * 设置页容器：读取受管 Provider 设置，并管理会话的显示偏好。
+ * 设置页容器：读取 `settings.json` 的脱敏投影，并管理分区、草稿、写入与冲突。
  *
  * @remarks
- * Provider 操作依赖 `browserApi` 的本机会话令牌；失败以稳定错误码就地展示。
- * 显示偏好由外层持有，Provider 加载失败不影响调整。
+ * 所有写入经 `PATCH /api/settings` 按字段路径提交，并携带读取时的版本令牌。
+ * 冲突时重新读取设置但保留草稿；文件存在诊断时禁用提交。
  *
  * @example
  * ```tsx
@@ -593,84 +476,258 @@ export function SettingsPage(props: {
   /** 关闭承载设置的外层弹窗。 */
   readonly onClose?: () => void;
 }) {
-  const [settings, setSettings] = useState<BrowserProviderSettings | undefined>(undefined);
+  const [settings, setSettings] = useState<BrowserSettings | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [testResults, setTestResults] = useState<Record<string, BrowserProviderProfileTestResult>>({});
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [conflict, setConflict] = useState<string | undefined>(undefined);
+  const [rejected, setRejected] = useState<{ readonly title: string; readonly diagnostics: readonly BrowserSettingsDiagnostic[] } | undefined>(undefined);
+  const [section, setSection] = useState("providers");
+  const [query, setQuery] = useState("");
+  const [editor, setEditor] = useState<EditorState>({ kind: "list" });
 
-  const reload = useCallback(async () => {
+  const loadSettings = useCallback(async () => {
     try {
-      const next = await browserApi.listProviders();
-      setSettings(next);
+      setSettings(await browserApi.getSettings());
       setError(undefined);
+      setRejected(undefined);
     } catch (cause) {
+      setSettings(undefined);
       setError(describeError(cause));
     }
   }, []);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void loadSettings(); }, [loadSettings]);
 
-  const run = useCallback(async (
-    action: () => Promise<void>,
-    successNotice: string,
-    goalNotice?: string,
-  ) => {
+  const submit = useCallback(async (edits: readonly BrowserSettingsEdit[], successNotice: string): Promise<boolean> => {
+    if (settings === undefined) return false;
     setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    setConflict(undefined);
+    setRejected(undefined);
     try {
-      await action();
-      setError(undefined);
-      setNotice(goalNotice ?? successNotice);
-      await reload();
+      const outcome = await saveSettingsEdits(settingsClient, settings, edits);
+      if (outcome.kind === "rejected") {
+        setError(settingsErrorText(outcome.error));
+        if (outcome.diagnostics.length > 0) {
+          setRejected({ title: "This change was rejected. Fix the reported fields and try again.", diagnostics: outcome.diagnostics });
+        }
+        return false;
+      }
+      setSettings(outcome.settings);
+      if (outcome.kind === "conflict") {
+        // 保留编辑器与草稿：重新读取只替换已加载视图与版本令牌。
+        setConflict(CONFLICT_NOTICE);
+        return false;
+      }
+      setNotice(successNotice);
       return true;
     } catch (cause) {
-      setNotice(undefined);
       setError(describeError(cause));
       return false;
     } finally {
       setBusy(false);
     }
-  }, [reload]);
+  }, [settings]);
 
-  const handlers = useMemo(() => ({
-    onCreate: (input: BrowserProviderProfileInput) => {
-      return run(async () => { await browserApi.createProvider(input); }, "Provider added.");
-    },
-    onUpdate: (profileId: string, input: BrowserProviderProfileInput) => {
-      return run(async () => {
-        await browserApi.updateProvider(profileId, input);
-        setTestResults(current => { const next = { ...current }; delete next[profileId]; return next; });
-      }, "Provider updated.");
-    },
-    onDelete: (profileId: string) => {
-      void run(
-        async () => { await browserApi.deleteProvider(profileId); },
-        "Provider deleted.",
-        "Provider deleted. Existing goals that used it will ask you to choose again on resume.",
-      );
-    },
-    onActivate: (profileId: string) => {
-      void run(async () => { await browserApi.activateProvider(profileId); }, "Active provider updated.");
-    },
-    onTest: (profileId: string) => {
-      void run(async () => {
-        const result = await browserApi.testProvider(profileId);
-        setTestResults((current) => ({ ...current, [profileId]: result }));
-      }, "Model catalog checked.");
-    },
-  }), [run]);
+  const closeEditor = () => {
+    setEditor({ kind: "list" });
+    setConflict(undefined);
+  };
 
-  return (
-    <ProviderSettingsSection
-      settings={settings}
-      appearance={{ activityWidth: props.activityWidth, onActivityWidthChange: props.onActivityWidthChange, saveError: props.widthSaveError }}
-      busy={busy}
-      notice={notice}
-      error={error}
-      testResults={testResults}
-      onFetchModels={(input, signal) => browserApi.fetchProviderModels(input, signal)}
-      onClose={props.onClose}
-      {...handlers}
-    />
-  );
+  const original = editor.kind === "edit" && settings !== undefined
+    ? settings.providers.find(connection => connection.family === editor.draft.family && connection.name === editor.draft.name)
+    : undefined;
+  const missing = editor.kind === "edit" && original === undefined;
+  const plan = editor.kind === "list" ? undefined : buildConnectionEdit(original, editor.draft);
+
+  const saveEditor = async () => {
+    if (editor.kind === "list" || plan === undefined || plan.kind === "invalid") return;
+    if (plan.edits.length === 0) {
+      setNotice("No changes to save.");
+      closeEditor();
+      return;
+    }
+    if (await submit(plan.edits, "Settings saved.")) closeEditor();
+  };
+
+  const deleteConnection = async () => {
+    if (original === undefined) return;
+    const deleted = await submit(
+      [buildConnectionDeleteEdit(original)],
+      "Connection deleted. Goals that used it need another model selection on resume.",
+    );
+    if (deleted) closeEditor();
+  };
+
+  const startEdit = (connection: BrowserSettingsConnection) => {
+    setQuery("");
+    setNotice(undefined);
+    setConflict(undefined);
+    setRejected(undefined);
+    setEditor({ kind: "edit", draft: createConnectionDraft(connection) });
+  };
+
+  const startCreate = () => {
+    setQuery("");
+    setNotice(undefined);
+    setConflict(undefined);
+    setRejected(undefined);
+    setEditor({ kind: "create", draft: createConnectionDraft() });
+  };
+
+  const selectSection = (value: string) => {
+    setSection(value);
+    setQuery("");
+    if (value !== "providers") closeEditor();
+  };
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const matches = (text: string) => normalizedQuery.length === 0 || text.toLowerCase().includes(normalizedQuery);
+  const visibleConnections = settings === undefined ? [] : settings.providers.filter(connection =>
+    matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
+  const blocked = settings !== undefined && settings.diagnostics.length > 0;
+  const modelsText = [
+    "models default selection gepa reflection",
+    settings?.selection?.family, settings?.selection?.name, settings?.selection?.model,
+    settings?.gepa?.reflection?.family, settings?.gepa?.reflection?.name, settings?.gepa?.reflection?.model,
+  ].filter((part): part is string => part !== undefined).join(" ");
+  const contextText = [
+    "context epoch limit tokens compact threshold percent",
+    settings?.context?.epochLimitTokens === undefined ? "" : String(settings.context.epochLimitTokens),
+    settings?.context?.compactThresholdPercent === undefined ? "" : String(settings.context.compactThresholdPercent),
+  ].join(" ");
+  const executionText = [
+    "execution mode workspace root", settings?.executionMode ?? "", settings?.workspaceRoot ?? "",
+  ].join(" ");
+
+  const listFooter = <>
+    <Button variant="ghost" size="sm" type="button" className="secondary" disabled={busy}
+      onClick={() => void loadSettings()}>Reload</Button>
+    <span className="settings-foot-spacer" />
+    {props.onClose !== undefined && <Button variant="ghost" size="sm" type="button" className="secondary"
+      onClick={props.onClose}>Done</Button>}
+  </>;
+
+  const notices = settings === undefined ? null : <>
+    <SettingsDiagnostics
+      title={`settings.json reports ${settings.diagnostics.length} ${settings.diagnostics.length === 1 ? "issue" : "issues"}. Saving is disabled until ${settings.diagnostics.length === 1 ? "it is" : "they are"} fixed.`}
+      diagnostics={settings.diagnostics} />
+    {rejected !== undefined && <SettingsDiagnostics title={rejected.title} diagnostics={rejected.diagnostics} />}
+    {error !== undefined && <p className="settings-notice settings-error" role="alert">{error}</p>}
+    {notice !== undefined && <p className="settings-notice" role="status">{notice}</p>}
+  </>;
+
+  const appearance = {
+    activityWidth: props.activityWidth,
+    onActivityWidthChange: props.onActivityWidthChange,
+    saveError: props.widthSaveError,
+  };
+
+  const sections: readonly SettingsSectionDefinition[] = settings === undefined
+    ? [
+      {
+        value: "providers",
+        label: "Providers",
+        matchCount: 1,
+        searchable: false,
+        content: <p className={`settings-notice${error === undefined ? "" : " settings-error"}`} role={error === undefined ? "status" : "alert"}>
+          {error ?? "Loading settings…"}
+        </p>,
+        footer: listFooter,
+      },
+      {
+        value: "appearance",
+        label: "Appearance",
+        matchCount: 1,
+        searchable: true,
+        content: <AppearanceSection appearance={appearance} />,
+        footer: listFooter,
+      },
+    ]
+    : [
+      editor.kind === "list" ? {
+        value: "providers",
+        label: "Providers",
+        matchCount: visibleConnections.length,
+        searchable: true,
+        content: <ProvidersSection connections={visibleConnections} onAdd={startCreate} onEdit={startEdit} />,
+        footer: listFooter,
+      } : {
+        value: "providers",
+        label: "Providers",
+        matchCount: 1,
+        searchable: false,
+        content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"} busy={busy}
+          conflict={conflict} onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
+        footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}
+          missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
+          onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,
+      },
+      {
+        value: "models",
+        label: "Models",
+        matchCount: matches(modelsText) ? 1 : 0,
+        searchable: true,
+        content: <ModelsSection settings={settings} />,
+        footer: listFooter,
+      },
+      {
+        value: "context",
+        label: "Context",
+        matchCount: matches(contextText) ? 1 : 0,
+        searchable: true,
+        content: <ContextSection settings={settings} />,
+        footer: listFooter,
+      },
+      {
+        value: "execution",
+        label: "Execution",
+        matchCount: matches(executionText) ? 1 : 0,
+        searchable: true,
+        content: <ExecutionSection settings={settings} />,
+        footer: listFooter,
+      },
+      {
+        value: "appearance",
+        label: "Appearance",
+        matchCount: matches("appearance activity width standard wide layout display") ? 1 : 0,
+        searchable: true,
+        content: <AppearanceSection appearance={appearance} />,
+        footer: listFooter,
+      },
+    ];
+
+  const matchingSections = normalizedQuery.length === 0 ? sections : sections.filter(candidate => candidate.matchCount > 0);
+  const navSections = matchingSections.length === 0 ? sections : matchingSections;
+  const activeSection = matchingSections.find(candidate => candidate.value === section) ?? matchingSections[0];
+
+  return <SettingsLayout
+    navSections={navSections}
+    activeSection={activeSection}
+    onSelectSection={selectSection}
+    query={query}
+    onQueryChange={setQuery}
+    searchable={activeSection?.searchable ?? true}
+    before={notices}
+  />;
+}
+
+function describeError(cause: unknown): string {
+  if (cause instanceof BrowserApiError) return settingsErrorText(cause.code);
+  return settingsErrorText("settings_unavailable");
+}
+
+/** 按 family 分组并稳定排序；调用方保持 `settings.providers` 的原始顺序不作为展示约定。 */
+function groupConnections(connections: readonly BrowserSettingsConnection[]): readonly [string, readonly BrowserSettingsConnection[]][] {
+  const groups = new Map<string, BrowserSettingsConnection[]>();
+  for (const connection of connections) {
+    const list = groups.get(connection.family);
+    if (list === undefined) groups.set(connection.family, [connection]);
+    else list.push(connection);
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([family, list]) => [family, [...list].sort((left, right) => left.name.localeCompare(right.name))] as const);
 }

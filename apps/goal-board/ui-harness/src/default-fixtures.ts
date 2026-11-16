@@ -10,6 +10,7 @@ import type {
   BrowserPermissionProfileResult,
   BrowserProviderSettings,
   BrowserSessionState,
+  BrowserSettings,
   BrowserTrajectoryDetail,
   BrowserTrajectoryPage,
   BrowserTrajectoryRuns,
@@ -201,6 +202,15 @@ export function createDefaultModelCatalog(): BrowserModelCatalog {
 export function createDefaultProviderSettings(): BrowserProviderSettings {
   return {
     profiles: [],
+  };
+}
+
+/** 创建符合契约的空设置文件投影；没有连接与诊断。 */
+export function createDefaultSettings(): BrowserSettings {
+  return {
+    version: { mtimeMs: 0, sha256: "0".repeat(64) },
+    providers: [],
+    diagnostics: [],
   };
 }
 
