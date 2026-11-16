@@ -64,33 +64,29 @@ export type {
 } from "./provider-profile-store";
 
 export {
-    TomlConfigurationError,
-    parseTomlConfig,
-    parseProfileToml,
-    loadProfileToml,
-    validateGepaConfig,
-} from "./toml-config";
+    readSettingsDocument,
+    parseSettingsDocument,
+    resolveSelectionConfig,
+    selectionIdentity,
+    toProviderDeclarations,
+    SettingsConfigurationError,
+    SETTINGS_FILE_NAME,
+} from "./settings-config";
 export type {
-    LLMTomlSection,
-    ProviderModelTomlSection,
-    ProviderTomlSection,
-    ProvidersTomlSection,
-    TomlParseOptions,
-    WorkspaceTomlSection,
-    ProfileTomlSection,
-    TuiTomlSection,
-    ContextTomlSection,
-    GepaTomlSection,
-    GepaConfig,
-    LazyGoalTomlConfig,
-    ProfileTomlConfig,
-} from "./toml-config";
+    LoadSettingsOptions,
+    ParseSettingsOptions,
+    RuntimeModelDeclaration,
+    RuntimeProviderDeclaration,
+    SettingsConnection,
+    SettingsDocument,
+    SettingsIssue,
+    SettingsModel,
+    SettingsSelection,
+} from "./settings-config";
 export { loadRuntimeConfig, loadReflectionRuntimeConfig, loadGepaModelConfigs, loadContextConfig } from "./config-loader";
 export type {
     CliConfigOverrides,
     LazyGoalRuntimeConfig,
     LoadConfigOptions,
     GepaModelConfigs,
-    RuntimeModelDeclaration,
-    RuntimeProviderDeclaration,
 } from "./config-loader";

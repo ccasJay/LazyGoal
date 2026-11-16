@@ -231,20 +231,19 @@ test("runGepaReflectCli 成功执行纯文本无工具生成并返回 stdout 单
 test("runGepaReflectCli 拒绝与实际 Reflection Profile 不一致的 configId", async (t) => {
     const tempDir = await createTempDir(t, "gepa-reflect-config-id-");
     const lazygoalHome = join(tempDir, ".config");
-    const profilesDir = join(lazygoalHome, "profiles");
-    await mkdir(profilesDir, { recursive: true });
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[providers.openai.reflection]
-api_key = "sk-reflection"
-[[providers.openai.reflection.models]]
-id = "reflection-model"
-context_window = 128000
-max_output_tokens = 8192
-
-[gepa]
-reflection_profile = "reflection"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "reflection": {
+        "apiKey": "sk-reflection",
+        "models": [{ "id": "reflection-model", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      }
+    }
+  },
+  "gepa": { "reflection": { "family": "openai", "name": "reflection", "model": "reflection-model" } }
+}
 `);
-    await writeFile(join(profilesDir, "reflection.toml"), "[llm]\nprovider = \"reflection\"\nmodel = \"reflection-model\"\n");
     const reqFile = join(tempDir, "request.json");
     await writeFile(reqFile, JSON.stringify({ model: { configId: "wrong-profile" }, prompt: "Reflect" }));
     const errors: string[] = [];
@@ -263,7 +262,7 @@ reflection_profile = "reflection"
     });
     assert.equal(code, 2);
     assert.equal(called, false);
-    assert.match(JSON.parse(errors[0]!).message, /must match configured profile "reflection"/);
+    assert.match(JSON.parse(errors[0]!).message, /must match configured connection "openai\/reflection"/);
 });
 
 test("runGepaReflectCli 对模型输出和诊断设置明确上限", async (t) => {
@@ -323,41 +322,23 @@ test("runGepaReflectCli 在 Reflection LM 异常时输出 model_error 且严禁�
 test("runGepaReflectCli 在生产环境下按 LazyGoal Home Profile 解析 Reflection LM 并执行", async (t) => {
     const tempDir = await createTempDir(t, "gepa-reflect-xdg-");
     const lazygoalHome = join(tempDir, ".config");
-    const profilesDir = join(lazygoalHome, "profiles");
-    await mkdir(profilesDir, { recursive: true });
-
-    // 主配置：[gepa].reflection_profile = "reflection"
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[providers.openai.working]
-api_key = "sk-working-key"
-[[providers.openai.working.models]]
-id = "gpt-4o-working"
-context_window = 128000
-max_output_tokens = 8192
-
-[providers.openai.reflection]
-api_key = "sk-reflection-key"
-[[providers.openai.reflection.models]]
-id = "gpt-4o-reflection"
-context_window = 128000
-max_output_tokens = 8192
-
-[gepa]
-reflection_profile = "reflection"
-`);
-
-    // Working Profile（若被加载就会暴露出错误 model）
-    await writeFile(join(profilesDir, "default.toml"), `
-[llm]
-provider = "working"
-model = "gpt-4o-working"
-`);
-
-    // Reflection Profile
-    await writeFile(join(profilesDir, "reflection.toml"), `
-[llm]
-provider = "reflection"
-model = "gpt-4o-reflection"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "working": {
+        "apiKey": "sk-working-key",
+        "models": [{ "id": "gpt-4o-working", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      },
+      "reflection": {
+        "apiKey": "sk-reflection-key",
+        "models": [{ "id": "gpt-4o-reflection", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working" },
+  "gepa": { "reflection": { "family": "openai", "name": "reflection", "model": "gpt-4o-reflection" } }
+}
 `);
 
     const reqFile = join(tempDir, "request.json");
@@ -418,12 +399,18 @@ test("bin/lazygoal.cjs 顶层命令正确分发 gepa reflect", async (t) => {
 test("runGepaReflectCli 在 LazyGoal Home Reflection Profile 缺失时报错退出码 2", async (t) => {
     const tempDir = await createTempDir(t, "gepa-missing-prof-");
     const lazygoalHome = join(tempDir, ".config");
-    const profilesDir = join(lazygoalHome, "profiles");
-    await mkdir(profilesDir, { recursive: true });
-
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[gepa]
-reflection_profile = "missing-prof"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "working": {
+        "apiKey": "sk-working-key",
+        "models": [{ "id": "gpt-4o-working", "contextWindow": 128000 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working" }
+}
 `);
     const reqFile = join(tempDir, "request.json");
     await writeFile(reqFile, JSON.stringify({ prompt: "Reflect" }));
@@ -440,17 +427,25 @@ reflection_profile = "missing-prof"
     assert.equal(errors.length, 1);
     const parsed = JSON.parse(errors[0]!);
     assert.equal(parsed.error, "invalid_request");
-    assert.match(parsed.message, /Profile "missing-prof" 不存在/);
+    assert.match(parsed.message, /reflection is not configured/);
 });
 
 test("runGepaReflectCli 在配置 reflection_profile 为 default 时快速失败退出码 2", async (t) => {
     const tempDir = await createTempDir(t, "gepa-conflict-prof-");
     const lazygoalHome = join(tempDir, ".config");
-    await mkdir(join(lazygoalHome, "profiles"), { recursive: true });
-
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[gepa]
-reflection_profile = "default"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "main": {
+        "apiKey": "sk-main",
+        "models": [{ "id": "gpt-4o", "contextWindow": 128000 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" },
+  "gepa": { "reflection": { "family": "openai", "name": "main", "model": "gpt-4o" } }
+}
 `);
     const reqFile = join(tempDir, "request.json");
     await writeFile(reqFile, JSON.stringify({ prompt: "Reflect" }));
@@ -467,7 +462,7 @@ reflection_profile = "default"
     assert.equal(errors.length, 1);
     const parsed = JSON.parse(errors[0]!);
     assert.equal(parsed.error, "invalid_request");
-    assert.match(parsed.message, /不能与 Working Profile 同名/);
+    assert.match(parsed.message, /different connection or model/);
 });
 
 test("runGepaReflectCli 请求 Payload 超限快速失败退出码 2", async (t) => {

@@ -88,17 +88,15 @@ superseded_by: null
 ## 任务
 
 - [x] //TODO 1. 建立 `settings.json` 读写层：JSONC 解析与行列诊断、原子写、按路径保注释修改、版本令牌 → R1.3、R1.4、R1.5；检查：config 读写与诊断测试
-- [ ] //TODO 2. 用单一加载器替换 TOML 与 Profile 加载，收敛 selection、context、executionMode、gepa、workspace → R1.1；检查：加载测试与类型检查
+- [x] //TODO 2. 用单一设置加载器替换 TOML 与 Profile 加载，收敛 selection、context、executionMode、gepa、workspace，并在加载期完成声明校验与选择解析 → R1.1、R1.3、R2.1、R2.2；检查：设置加载与校验用例
 - [ ] //TODO 3. 旧配置存在时的启动失败与路径提示，不做读取、迁移或删除 → R1.2；检查：启动拒绝用例
-- [ ] //TODO 4. 声明结构与加载期校验：family 注册、`models[]` 必填项、容量关系、同 family 重名、引用完整性 → R2.1、R1.3；检查：校验用例
-- [ ] //TODO 5. 供应商事实迁入适配器注册表，删除 config 的供应商清单与端点可覆盖性特例 → R2.1；检查：依赖检查与两条路径用例
-- [ ] //TODO 6. 内联选择落地：顶层 `selection`、GEPA reflection、benchmark manifest role，删除 `profiles` 目录与 profile 入口 → R2.2；检查：GEPA 与 benchmark 配置用例
-- [ ] //TODO 7. 消费方身份改为 `(family, name, modelId)`，保留跨边界一致性拒绝语义 → R3.1；检查：身份与一致性用例
-- [ ] //TODO 8. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
-- [ ] //TODO 9. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例
-- [ ] //TODO 10. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
-- [ ] //TODO 11. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
-- [ ] //TODO 12. 删除 provider-profiles 存储与 profile 相关代码，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
+- [ ] //TODO 4. 供应商事实迁入适配器注册表，删除 config 的供应商清单与端点可覆盖性特例 → R2.1；检查：依赖检查与两条路径用例
+- [ ] //TODO 5. 消费方身份改为 `(family, name, modelId)`：benchmark role 与 GEPA 跨边界 `configId`，保留一致性拒绝语义 → R3.1；检查：身份与一致性用例
+- [ ] //TODO 6. Goal 选择改按连接名解析，保留 protocol 分发与恢复阻断 → R4.1、R4.2；检查：快照往返与阻断用例
+- [ ] //TODO 7. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例
+- [ ] //TODO 8. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
+- [ ] //TODO 9. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
+- [ ] //TODO 10. 删除 provider-profiles 存储与 profile 残留，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
 
 ## 执行记录
 

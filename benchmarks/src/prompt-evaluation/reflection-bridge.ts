@@ -359,7 +359,7 @@ export async function runGepaReflectCli(
         // 注入 Adapter 的单元测试不应被宿主用户配置污染；只有调用方显式提供
         // 环境且该环境存在主配置时，才对请求 configId 执行跨边界一致性校验。
         const configFileExists = options.env !== undefined
-            && existsSync(resolveLazyGoalHomePaths(env).configFile);
+            && existsSync(resolveLazyGoalHomePaths(env).settingsFile);
         const shouldLoadReflectionProfile = options.reflectionAdapter === undefined
             || (configId !== undefined && configFileExists);
         let reflectionRuntime: Awaited<ReturnType<typeof loadReflectionRuntimeConfig>> | undefined;
@@ -372,7 +372,7 @@ export async function runGepaReflectCli(
             });
             if (configId !== undefined && configId !== reflectionRuntime.profileName) {
                 throw new Error(
-                    `Reflection model configId must match configured profile "${reflectionRuntime.profileName}"`,
+                    `Reflection model configId must match configured connection "${reflectionRuntime.profileName}"`,
                 );
             }
         }

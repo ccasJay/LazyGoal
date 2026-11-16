@@ -12,20 +12,20 @@ test("全新空白工作区凭借 LazyGoal Home 配置成功完成 CompositionRo
     try {
         await mkdir(tempHome, { recursive: true });
 
-        // 写入 LazyGoal Home config.toml
+        // 写入 LazyGoal Home settings.json
         await writeFile(
-            join(tempHome, "config.toml"),
-            `
-[providers.openai.main]
-api_key = "sk-global-xdg-key"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 8192
-
-[llm]
-provider = "main"
-model = "gpt-4o"
+            join(tempHome, "settings.json"),
+            `{
+  "providers": {
+    "openai": {
+      "main": {
+        "apiKey": "sk-global-xdg-key",
+        "models": [{ "id": "gpt-4o", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" }
+}
 `,
         );
 
@@ -38,7 +38,7 @@ model = "gpt-4o"
         assert.equal(root.profile.id, "default");
         assert.ok(root.profile.toolIds.includes("read_file"));
         if (process.platform !== "win32") {
-            assert.equal((await stat(join(tempHome, "config.toml"))).mode & 0o777, 0o600);
+            assert.equal((await stat(join(tempHome, "settings.json"))).mode & 0o777, 0o600);
         }
         const { realpath } = await import("node:fs/promises");
         assert.equal(root.workspaceRoot, await realpath(tempWorkspace));

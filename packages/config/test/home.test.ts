@@ -20,8 +20,7 @@ test("resolveLazyGoalHomePaths 默认使用 HOME/.lazygoal 且忽略 XDG_CONFIG_
         XDG_CONFIG_HOME: "/tmp/legacy-xdg",
     });
     assert.equal(paths.homeDirectory, join(fakeHome, ".lazygoal"));
-    assert.equal(paths.configFile, join(fakeHome, ".lazygoal", "config.toml"));
-    assert.equal(paths.profilesDir, join(fakeHome, ".lazygoal", "profiles"));
+    assert.equal(paths.settingsFile, join(fakeHome, ".lazygoal", "settings.json"));
     assert.equal(paths.agentProfilesDir, join(fakeHome, ".lazygoal", "agent-profiles"));
 });
 

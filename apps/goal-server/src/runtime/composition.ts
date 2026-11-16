@@ -567,7 +567,7 @@ async function assembleRuntimeComposition(
                 id: model.id,
                 displayName: model.displayName,
                 contextWindowTokens: model.contextWindowTokens,
-                maxOutputTokens: model.maxOutputTokens,
+                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
                 ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
                 ...(model.vision === undefined ? {} : { vision: model.vision }),
                 ...(model.supportsRequiredToolChoice === undefined
@@ -640,8 +640,7 @@ async function assembleRuntimeComposition(
                 llmConfig = toLlmConfig(activeProviderProfile, { model: activeProviderProfile.defaultModel });
                 bootConfigFromProfile = true;
             } else {
-                const hasHomeConfig = existsSync(homePaths.configFile)
-                    || existsSync(join(homePaths.profilesDir, "default.toml"));
+                const hasHomeConfig = existsSync(homePaths.settingsFile);
                 if (hasHomeConfig) {
                     const runtimeConfig = await loadRuntimeConfig({
                         env,
@@ -655,7 +654,7 @@ async function assembleRuntimeComposition(
                     if (error instanceof LLMConfigurationError) {
                         throw new LLMConfigurationError(
                             error.missing,
-                            `${error.message}。请在 ${homePaths.configFile} 配置，或通过环境变量传入；如需迁移，请手动复制到该 Home 文件。`,
+                            `${error.message} Please configure ${homePaths.settingsFile}, or pass the LLM_* environment variables.`,
                         );
                     }
                     throw error;
@@ -723,9 +722,8 @@ async function assembleRuntimeComposition(
         if (loadedProfile !== undefined) {
             profile = loadedProfile;
         } else {
-            const hasHomeConfig = existsSync(homePaths.configFile);
-            const hasHomeProfile = existsSync(join(homePaths.profilesDir, `${DEFAULT_PROFILE_ID}.toml`));
-            if (!hasHomeConfig && !hasHomeProfile) {
+            const hasHomeConfig = existsSync(homePaths.settingsFile);
+            if (!hasHomeConfig) {
                 throw new AgentProfileConfigurationError(
                     DEFAULT_PROFILE_ID,
                     profilePath,
@@ -786,8 +784,8 @@ async function assembleRuntimeComposition(
 
     if (options.dataDirectory === undefined) {
         await ensureSecureHomeDirectories(homePaths);
-        if (existsSync(homePaths.configFile)) {
-            await ensureSecureConfigFile(homePaths.configFile);
+        if (existsSync(homePaths.settingsFile)) {
+            await ensureSecureConfigFile(homePaths.settingsFile);
         }
         if (existsSync(profilePath)) {
             await ensureSecureConfigFile(profilePath);

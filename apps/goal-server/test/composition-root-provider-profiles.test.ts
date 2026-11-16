@@ -193,7 +193,7 @@ test("Goal 快照往返保留 profileId 且不携带明文凭据", async () => {
     }
 });
 
-test("环境变量优先于受管档案，未被选择时回退 config.toml", async () => {
+test("环境变量优先于受管档案，未被选择时回退 settings.json", async () => {
     const scoped = await setup();
     try {
         const profile = await scoped.store.create({
@@ -219,11 +219,22 @@ test("环境变量优先于受管档案，未被选择时回退 config.toml", as
         assert.equal(envRoot.llmConfig?.apiKey, ENV_KEY, "显式环境变量必须优先于受管档案");
         assert.equal(envRoot.defaultModelSelection.profileId, undefined);
 
-        const tomlHome = join(scoped.home, "..", "home-toml");
+        const tomlHome = join(scoped.home, "..", "home-settings");
         await mkdir(tomlHome, { recursive: true });
         await writeFile(
-            join(tomlHome, "config.toml"),
-            `[providers.openai.main]\napi_key = "${ENV_KEY}-toml"\n[[providers.openai.main.models]]\nid = "gpt-4o"\ncontext_window = 128000\nmax_output_tokens = 8192\n[llm]\nprovider = "main"\nmodel = "gpt-4o"\n`,
+            join(tomlHome, "settings.json"),
+            `{
+  "providers": {
+    "openai": {
+      "main": {
+        "apiKey": "${ENV_KEY}-settings",
+        "models": [{ "id": "gpt-4o", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" }
+}
+`,
             { encoding: "utf8", mode: 0o600 },
         );
         const tomlRoot = await createCompositionRoot({
@@ -233,7 +244,7 @@ test("环境变量优先于受管档案，未被选择时回退 config.toml", as
             profile: agentProfile,
             toolPolicy: createDefaultToolPolicy(),
         });
-        assert.equal(tomlRoot.llmConfig?.apiKey, `${ENV_KEY}-toml`, "没有受管档案时必须保持 TOML 回退行为");
+        assert.equal(tomlRoot.llmConfig?.apiKey, `${ENV_KEY}-settings`, "没有受管档案时必须保持设置文件回退行为");
     } finally {
         await scoped.cleanup();
     }

@@ -1,284 +1,253 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { join } from "node:path";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
 import {
-    loadRuntimeConfig,
-    loadReflectionRuntimeConfig,
+    loadContextConfig,
     loadGepaModelConfigs,
-    resolveLazyGoalHomePaths,
+    loadReflectionRuntimeConfig,
+    loadRuntimeConfig,
     readLLMConfig,
-    TomlConfigurationError,
+    resolveLazyGoalHomePaths,
+    SettingsConfigurationError,
+    type LazyGoalHomePaths,
 } from "../src/index";
 import { LLMConfigurationError } from "../../llm-core/src/index";
 
-const CONFIG_TOML = `
-[providers.openai.main]
-api_key = "sk-openai"
-
-[[providers.openai.main.models]]
-id = "gpt-4o-mini"
-context_window = 128000
-max_output_tokens = 16384
-
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-
-[llm]
-provider = "main"
-model = "gpt-4o-mini"
+const SETTINGS = `{
+  // 手写注释
+  "providers": {
+    "openai": {
+      "main": {
+        "apiKey": "sk-openai",
+        "models": [
+          { "id": "gpt-4o-mini", "contextWindow": 128000, "maxOutputTokens": 16384 },
+          { "id": "gpt-4o", "contextWindow": 128000, "maxOutputTokens": 16384 }
+        ]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o-mini" },
+  "context": { "epochLimitTokens": 96000, "compactThresholdPercent": 70 },
+  "executionMode": "plan",
+  "workspace": { "root": "/tmp/workspace" }
+}
 `;
 
-async function withHome(run: (homePaths: ReturnType<typeof resolveLazyGoalHomePaths>) => Promise<void>): Promise<void> {
-    const tempDir = await mkdtemp(join(tmpdir(), "lazygoal-loader-test-"));
+async function withHome(run: (homePaths: LazyGoalHomePaths) => Promise<void>): Promise<void> {
+    const tempDir = await mkdtemp(join(tmpdir(), "lazygoal-settings-loader-"));
     try {
         const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: tempDir });
         await mkdir(homePaths.homeDirectory, { recursive: true });
-        await mkdir(homePaths.profilesDir, { recursive: true });
         await run(homePaths);
     } finally {
         await rm(tempDir, { recursive: true, force: true });
     }
 }
 
-test("loadRuntimeConfig 按 provider 声明解析连接，profile 与 CLI 只覆盖引用", async () => {
+test("loadRuntimeConfig 用设置文件解析连接、选择与其余小节", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, CONFIG_TOML);
-        await writeFile(join(homePaths.profilesDir, "work.toml"), `
-name = "work"
-[llm]
-provider = "main"
-model = "gpt-4o"
-`);
-        await writeFile(homePaths.configFile, `${CONFIG_TOML}\n[profile]\nactive = "work"\n`);
+        await writeFile(homePaths.settingsFile, SETTINGS);
 
         const config = await loadRuntimeConfig({ homePaths });
+
         assert.equal(config.llm.provider, "main");
-        assert.equal(config.llm.model, "gpt-4o");
+        assert.equal(config.llm.model, "gpt-4o-mini");
         assert.equal(config.llm.apiKey, "sk-openai");
         assert.equal(config.llm.contextWindowTokens, 128_000);
         assert.equal(config.llm.maxOutputTokens, 16_384);
-        assert.equal(config.activeProfile, "work");
         assert.equal(config.providers?.[0]?.family, "openai");
         assert.equal(config.providers?.[0]?.models.length, 2);
-
-        const originalFileContent = await readFile(homePaths.configFile, "utf-8");
-        const overridden = await loadRuntimeConfig({ homePaths, cliArgs: { model: "gpt-4o-mini" } });
-        assert.equal(overridden.llm.model, "gpt-4o-mini");
-        assert.equal(await readFile(homePaths.configFile, "utf-8"), originalFileContent);
+        assert.deepEqual(config.context, { epochLimitTokens: 96_000, compactThresholdPercent: 70 });
+        assert.deepEqual(config.tui, { executionMode: "plan" });
+        assert.equal(config.workspaceRoot, "/tmp/workspace");
     });
 });
 
-test("loadRuntimeConfig 缺少选型或引用不存在的供应商/模型时快速失败", async () => {
+test("loadRuntimeConfig 的模型覆盖只影响本次进程，不改写设置文件", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, SETTINGS);
+        const original = await readFile(homePaths.settingsFile, "utf-8");
+
+        const overridden = await loadRuntimeConfig({ homePaths, cliArgs: { model: "gpt-4o" } });
+
+        assert.equal(overridden.llm.model, "gpt-4o");
+        assert.equal(await readFile(homePaths.settingsFile, "utf-8"), original);
+    });
+});
+
+test("loadRuntimeConfig 在缺少设置文件时给出可执行的初始化指引", async () => {
     await withHome(async (homePaths) => {
         await assert.rejects(
             loadRuntimeConfig({ homePaths }),
             (error: unknown) => error instanceof LLMConfigurationError
-                && /缺少必要的 LLM 选型/.test(error.message)
-                && /providers/.test(error.message),
-        );
-
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-openai"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-[llm]
-provider = "missing"
-model = "gpt-4o"
-`);
-        await assert.rejects(
-            loadRuntimeConfig({ homePaths }),
-            (error: unknown) => error instanceof LLMConfigurationError && /未知供应商 "missing"/.test(error.message),
-        );
-
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-openai"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-[llm]
-provider = "main"
-model = "missing-model"
-`);
-        await assert.rejects(
-            loadRuntimeConfig({ homePaths }),
-            (error: unknown) => error instanceof LLMConfigurationError && /未声明模型 "missing-model"/.test(error.message),
+                && /settings\.json/.test(error.message),
         );
     });
 });
 
-test("loadRuntimeConfig 拒绝未知供应商家族与非原生 strict 模式", async () => {
+test("loadRuntimeConfig 拒绝未知供应商家族", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, `
-[providers.mystery.main]
-api_key = "sk-test"
-[[providers.mystery.main.models]]
-id = "model"
-context_window = 1024
-max_output_tokens = 512
-[llm]
-provider = "main"
-model = "model"
+        await writeFile(homePaths.settingsFile, `{
+  "providers": { "mystery": { "main": { "apiKey": "sk-test", "models": [{ "id": "model", "contextWindow": 1024 }] } } },
+  "selection": { "family": "mystery", "name": "main", "model": "model" }
+}
 `);
+
         await assert.rejects(
             loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai", "openai-compatible"] }),
-            (error: unknown) => error instanceof TomlConfigurationError && /未知的供应商家族: mystery/.test(error.message),
+            (error: unknown) => error instanceof SettingsConfigurationError
+                && error.issues.some(issue => issue.path === "providers.mystery" && /registered families/.test(issue.message)),
         );
     });
 });
 
-test("自定义 openai-compatible 连接只靠配置完成接入", async () => {
+test("自定义连接靠声明完成接入，输出上限可省略", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, `
-[providers.openai-compatible.mistral]
-api_key = "sk-mistral"
-base_url = "https://gateway.example.test/v1"
-
-[[providers.openai-compatible.mistral.models]]
-id = "mistral-large-latest"
-display_name = "Mistral Large"
-context_window = 131072
-max_output_tokens = 8192
-tools = true
-native_structured_output = false
-
-[llm]
-provider = "mistral"
-model = "mistral-large-latest"
+        await writeFile(homePaths.settingsFile, `{
+  "providers": {
+    "openai-compatible": {
+      "mistral": {
+        "apiKey": "sk-mistral",
+        "baseUrl": "https://gateway.example.test/v1",
+        "models": [
+          { "id": "mistral-large-latest", "displayName": "Mistral Large", "contextWindow": 131072, "tools": true, "nativeStructuredOutput": false },
+          { "id": "deepseek-v4-1-flash-1017", "contextWindow": 1000000 }
+        ]
+      }
+    }
+  },
+  "selection": { "family": "openai-compatible", "name": "mistral", "model": "mistral-large-latest" }
+}
 `);
+
         const config = await loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai-compatible"] });
+
         assert.equal(config.llm.provider, "mistral");
         assert.equal(config.llm.baseURL, "https://gateway.example.test/v1");
         assert.equal(config.llm.apiKey, "sk-mistral");
         assert.equal(config.llm.nativeStructuredOutput, false);
+        assert.equal(config.llm.maxOutputTokens, undefined);
         assert.equal(config.providers?.[0]?.models[0]?.displayName, "Mistral Large");
+        assert.equal(config.providers?.[0]?.models[1]?.displayName, "deepseek-v4-1-flash-1017");
     });
 });
 
-test("loadGepaModelConfigs 用独立 provider 声明隔离双模型凭据", async () => {
+test("设置文件结构错误在加载期一次报告", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-working"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
+        await writeFile(homePaths.settingsFile, `{
+  "providers": {
+    "openai": {
+      "main": {
+        "apiKey": "sk-openai",
+        "extra": true,
+        "models": [
+          { "id": "dup", "contextWindow": 1024, "maxOutputTokens": 4096 },
+          { "id": "dup", "contextWindow": 1024 }
+        ]
+      },
+      "mainCopy": { "apiKey": "sk-openai-2", "models": [{ "id": "m", "contextWindow": 0 }] }
+    },
+    "anthropic": {
+      "main": { "apiKey": "sk-anthropic", "models": [] }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "missing" }
+}
+`);
 
-[providers.openai.reflect]
-api_key = "sk-reflection"
-[[providers.openai.reflect.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
+        await assert.rejects(
+            loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai", "anthropic"] }),
+            (error: unknown) => {
+                assert.ok(error instanceof SettingsConfigurationError);
+                const paths = error.issues.map(issue => issue.path);
+                assert.ok(paths.includes("providers.openai.main.extra"));
+                assert.ok(paths.includes("providers.openai.main.models[0].maxOutputTokens"));
+                assert.ok(paths.includes("providers.openai.main.models[1].id"));
+                assert.ok(paths.includes("providers.openai.mainCopy.models[0].contextWindow"));
+                assert.ok(paths.includes("providers.anthropic.main"));
+                assert.ok(paths.includes("selection.model"));
+                return true;
+            },
+        );
+    });
+});
 
-[gepa]
-reflection_profile = "gepa-reflection"
+test("loadGepaModelConfigs 用独立连接隔离双模型凭据与身份", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, `{
+  "providers": {
+    "openai": {
+      "main": { "apiKey": "sk-working", "models": [{ "id": "gpt-4o", "contextWindow": 128000 }] },
+      "reflect": { "apiKey": "sk-reflection", "models": [{ "id": "gpt-4o", "contextWindow": 128000 }] }
+    }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" },
+  "gepa": { "reflection": { "family": "openai", "name": "reflect", "model": "gpt-4o" } }
+}
 `);
-        await writeFile(join(homePaths.profilesDir, "default.toml"), `
-name = "default"
-[llm]
-provider = "main"
-model = "gpt-4o"
-`);
-        await writeFile(join(homePaths.profilesDir, "gepa-reflection.toml"), `
-name = "gepa-reflection"
-[llm]
-provider = "reflect"
-model = "gpt-4o"
-`);
+
         const configs = await loadGepaModelConfigs({ homePaths });
+
         assert.equal(configs.working.apiKey, "sk-working");
         assert.equal(configs.reflection.apiKey, "sk-reflection");
-        assert.equal(configs.workingProfileName, "default");
-        assert.equal(configs.reflectionProfileName, "gepa-reflection");
+        assert.equal(configs.workingProfileName, "openai/main");
+        assert.equal(configs.reflectionProfileName, "openai/reflect");
     });
 });
 
-test("loadReflectionRuntimeConfig 拒绝同名 default 与缺失的反射 Profile", async () => {
+test("loadReflectionRuntimeConfig 在未声明或与 Working 重合时失败", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-main"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-[gepa]
-reflection_profile = "default"
+        await writeFile(homePaths.settingsFile, `{
+  "providers": { "openai": { "main": { "apiKey": "sk-main", "models": [{ "id": "gpt-4o", "contextWindow": 128000 }] } } },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" }
+}
 `);
         await assert.rejects(
             loadReflectionRuntimeConfig({ homePaths }),
-            (error: unknown) => error instanceof TomlConfigurationError && /不能与 Working Profile 同名/.test(error.message),
+            (error: unknown) => error instanceof LLMConfigurationError && /reflection is not configured/.test(error.message),
         );
 
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-main"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-[gepa]
-reflection_profile = "missing-reflection"
+        await writeFile(homePaths.settingsFile, `{
+  "providers": { "openai": { "main": { "apiKey": "sk-main", "models": [{ "id": "gpt-4o", "contextWindow": 128000 }] } } },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" },
+  "gepa": { "reflection": { "family": "openai", "name": "main", "model": "gpt-4o" } }
+}
 `);
         await assert.rejects(
             loadReflectionRuntimeConfig({ homePaths }),
-            (error: unknown) => error instanceof TomlConfigurationError && /不存在/.test(error.message),
+            (error: unknown) => error instanceof LLMConfigurationError && /different connection or model/.test(error.message),
         );
     });
 });
 
-test("loadGepaModelConfigs 的 Working Profile 不受 [profile].active 影响", async () => {
+test("库级加载器不读取宿主环境变量，也不受无关 LLM_* 变量影响", async () => {
     await withHome(async (homePaths) => {
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-main"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
+        await writeFile(homePaths.settingsFile, SETTINGS);
 
-[providers.openai.other]
-api_key = "sk-other"
-[[providers.openai.other.models]]
-id = "gpt-4o-mini"
-context_window = 128000
-max_output_tokens = 16384
+        const config = await loadRuntimeConfig({
+            homePaths,
+            env: { LLM_PROVIDER: "deepseek", LLM_MODEL: "deepseek-chat", LLM_API_KEY: "sk-env" },
+        });
 
-[profile]
-active = "reflection"
-
-[gepa]
-reflection_profile = "reflection"
-`);
-        await writeFile(join(homePaths.profilesDir, "default.toml"), `
-name = "default"
-[llm]
-provider = "main"
-model = "gpt-4o"
-`);
-        await writeFile(join(homePaths.profilesDir, "reflection.toml"), `
-name = "reflection"
-[llm]
-provider = "other"
-model = "gpt-4o-mini"
-`);
-        const configs = await loadGepaModelConfigs({ homePaths });
-        assert.equal(configs.working.provider, "main");
-        assert.equal(configs.reflection.provider, "other");
+        assert.equal(config.llm.provider, "main");
+        assert.equal(config.llm.apiKey, "sk-openai");
     });
 });
 
-test("环境、TOML 与 GEPA 错误使用同一配置错误身份", () => {
+test("loadContextConfig 只读同一份设置文件", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, SETTINGS);
+
+        const context = await loadContextConfig({ homePaths });
+
+        assert.deepEqual(context, { epochLimitTokens: 96_000, compactThresholdPercent: 70 });
+    });
+});
+
+test("环境、设置与 GEPA 错误使用同一配置错误身份", () => {
     assert.throws(
         () => readLLMConfig({ LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o" }),
         (error: unknown) => error instanceof LLMConfigurationError,

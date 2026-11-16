@@ -10,6 +10,11 @@ import { createLlmAdapter, createLlmStageAdapters } from "../src/index";
 import { Gemini } from "../../llm-google/src/index";
 import { AnthropicMessagesAdapter } from "../../llm-adapters/src/index";
 
+// 宿主环境可能带着上一轮调试留下的 LLM_* 变量；这些用例只验证显式传入的配置。
+for (const name of ["LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL", "LLM_CONTEXT_WINDOW_TOKENS", "LLM_MAX_OUTPUT_TOKENS"]) {
+    delete process.env[name];
+}
+
 test("readLLMConfig 只读取连接事实，不再接受输出模式配置", () => {
     const base = {
         LLM_PROVIDER: "openai",
@@ -84,16 +89,10 @@ test("loadRuntimeConfig 从 providers 声明解析选型", async () => {
     try {
         const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: tempDir });
         await mkdir(homePaths.homeDirectory, { recursive: true });
-        await writeFile(homePaths.configFile, `
-[providers.openai.main]
-api_key = "sk-test"
-[[providers.openai.main.models]]
-id = "gpt-4o"
-context_window = 128000
-max_output_tokens = 16384
-[llm]
-provider = "main"
-model = "gpt-4o"
+        await writeFile(homePaths.settingsFile, `{
+  "providers": { "openai": { "main": { "apiKey": "sk-test", "models": [{ "id": "gpt-4o", "contextWindow": 128000, "maxOutputTokens": 16384 }] } } },
+  "selection": { "family": "openai", "name": "main", "model": "gpt-4o" }
+}
 `);
         const runtimeConfig = await loadRuntimeConfig({ homePaths });
         assert.equal(runtimeConfig.llm.provider, "main");
