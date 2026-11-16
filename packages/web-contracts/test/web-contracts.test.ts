@@ -30,11 +30,7 @@ import {
     isModelInputs,
     isModelPreferenceAccepted,
     isModelSelectionAccepted,
-    isProviderProfile,
-    isProviderSettings,
-    isProviderProfileWriteResult,
-    isProviderProfileDeleteResult,
-    isProviderProfileActivationResult,
+    isProviderConnectionTestResult,
     isOkResponse,
     isPendingAction,
     isPermissionExemptionResult,
@@ -697,53 +693,16 @@ test("Browser session input validators accept receipts, queries and state projec
     assert.equal(isBrowserCreateSessionResult({ ok: false, error: "unexpected" }), false);
 });
 
-const maskedProfile = {
-    id: "profile-1",
-    label: "OpenAI 主账号",
-    kind: "openai",
-    defaultModel: "gpt-4o",
-    hasApiKey: true,
-    apiKeyMask: "****c123",
-};
-
-test("Provider 档案守卫接受掩码投影并拒绝明文凭据字段", () => {
-    assert.equal(isProviderProfile(maskedProfile), true);
-    assert.equal(isProviderProfile({ ...maskedProfile, apiKey: "sk-raw" }), false);
-    assert.equal(isProviderProfile({ ...maskedProfile, id: "" }), false);
-    assert.equal(isProviderProfile({ ...maskedProfile, hasApiKey: "yes" }), false);
-    assert.equal(isProviderProfile({ ...maskedProfile, unknownField: true }), true);
-    assert.equal(isProviderProfile({ ...maskedProfile }), true);
-});
-
-test("Provider 设置守卫只接受裸投影并校验来源维度与回退", () => {
-    assert.equal(isProviderSettings({
-        activeProfileId: "profile-1",
-        profiles: [maskedProfile],
-        fallback: { source: "config", provider: "google", model: "gemini-2.5-pro" },
-    }), true);
-    assert.equal(isProviderSettings({ profiles: [] }), true);
-    assert.equal(isProviderSettings({
-        profiles: [],
-        fallback: { source: "config", provider: "google", model: "gemini-3.5-flash-lite" },
-    }), true);
-    assert.equal(isProviderSettings({ profiles: [{ ...maskedProfile, apiKey: "sk-raw" }] }), false);
-    assert.equal(isProviderSettings({ profiles: [], fallback: { source: "env", provider: "openai", model: "gpt-4o" } }), false);
-    assert.equal(isProviderSettings({ error: "provider_profile_unavailable" }), false);
-    assert.equal(isProviderSettings({ ok: true, settings: { profiles: [] } }), false);
-});
-
-test("Provider 写入、删除、激活与测试守卫区分成功与失败形态", () => {
-    assert.equal(isProviderProfileWriteResult({ ok: true, profile: maskedProfile }), true);
-    assert.equal(isProviderProfileWriteResult({ ok: false, error: "provider_profile_invalid", fields: ["base_url"] }), true);
-    assert.equal(isProviderProfileWriteResult({ ok: false, error: "provider_profile_invalid", fields: [1] }), false);
-    assert.equal(isProviderProfileWriteResult({ ok: true, profile: { ...maskedProfile, apiKey: "sk-raw" } }), false);
-
-    assert.equal(isProviderProfileDeleteResult({ ok: true, profile: maskedProfile, mayBeReferencedByGoals: true }), true);
-    assert.equal(isProviderProfileDeleteResult({ ok: true, profile: maskedProfile }), false);
-    assert.equal(isProviderProfileDeleteResult({ ok: false, error: "provider_profile_active" }), true);
-
-    assert.equal(isProviderProfileActivationResult({ ok: true, activeProfileId: "profile-1" }), true);
-    assert.equal(isProviderProfileActivationResult({ ok: true }), false);
+test("连接测试结果守卫区分成功数量与稳定失败分类", () => {
+    assert.equal(isProviderConnectionTestResult({ ok: true, modelCount: 29 }), true);
+    assert.equal(isProviderConnectionTestResult({ ok: true, modelCount: 0 }), false);
+    assert.equal(isProviderConnectionTestResult({ ok: true, modelCount: 1.5 }), false);
+    assert.equal(isProviderConnectionTestResult({ ok: true, modelCount: Number.MAX_SAFE_INTEGER + 1 }), false);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "provider_connection_not_found" }), true);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "provider_connection_invalid" }), true);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "provider_profile_not_found" }), false);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "model_catalog_authentication" }), true);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "unknown" }), false);
 });
 
 test("session bindings strip undeclared fields and keep declared relationships", () => {
@@ -1145,15 +1104,9 @@ test("Trajectory、Model Input 与 Metrics 合同保留开放 JSON 与数值边�
     assert.equal(isMetricsSnapshot({ ...snapshot, runs: [runMetrics] }), true);
 });
 
-test("Provider、模型与命令结果合同校验嵌套凭据键、声明字段与错误码", () => {
-    assert.equal(isProviderProfileWriteResult({ ok: true, profile: { ...maskedProfile, apiKey: "sk-raw" } }), false);
-    assert.equal(isProviderProfileDeleteResult({ ok: true, profile: { ...maskedProfile, apiKey: "sk-raw" }, mayBeReferencedByGoals: false }), false);
-    assert.equal(isProviderProfileActivationResult({ ok: false, error: "provider_profile_invalid" }), true);
-    assert.equal(isProviderProfileActivationResult({ ok: false, error: "unknown" }), false);
-    assert.equal(isProviderSettings({
-        profiles: [],
-        futureServerField: { nested: [1, 2] },
-    }), true);
+test("Provider 动作结果、模型与命令结果合同校验声明字段与错误码", () => {
+    assert.equal(isProviderConnectionTestResult({ ok: true, modelCount: 1, futureServerField: { nested: [1, 2] } }), true);
+    assert.equal(isProviderConnectionTestResult({ ok: false, error: "provider_connection_invalid" }), true);
 
     assert.equal(isModelSelectionAccepted({
         ok: true, goalId: "goal-1", runId: "run-1", selection: { modelId: "gpt-4o" },

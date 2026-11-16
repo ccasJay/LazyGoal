@@ -10,7 +10,6 @@ import type {
   BrowserModelCatalog,
   BrowserPermissionExemptionSummary,
   BrowserPermissionProfileResult,
-  BrowserProviderSettings,
   BrowserSettings,
   BrowserTrajectoryDetail,
   BrowserTrajectoryPage,
@@ -102,8 +101,6 @@ export interface FixtureScenario {
   readonly permissionProfile?: FixtureEndpointConfig<BrowserPermissionProfileResult>;
   /** 模型目录配置。 */
   readonly models?: FixtureEndpointConfig<BrowserModelCatalog>;
-  /** 供应商设置配置。 */
-  readonly providerSettings?: FixtureEndpointConfig<BrowserProviderSettings>;
   /** 设置文件脱敏投影配置。 */
   readonly settings?: FixtureEndpointConfig<BrowserSettings>;
   /** 轨迹 Run 列表（按 goalId 索引）。 */

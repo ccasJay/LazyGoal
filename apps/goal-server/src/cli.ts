@@ -35,33 +35,22 @@ import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import {
     isAcceptableBaseUrl,
-    maskProviderApiKey as maskApiKeyForSettings,
+    maskProviderApiKey,
     parseSettingsDocument,
+    readSettingsDocument,
     readSettingsSnapshot,
-    SettingsFileConflictError,
     resolveLazyGoalHomePaths,
     SettingsConfigurationError,
+    SettingsFileConflictError,
     SettingsFileError,
     updateSettingsFile,
-    maskProviderApiKey,
-    ProviderProfileActiveDeletionError,
-    ProviderProfileConflictError,
-    ProviderProfileNotFoundError,
-    ProviderProfileProtocolError,
-    ProviderProfileValidationError,
-    toLlmConfig,
-    type ProviderProfile,
-    type ProviderProfileDraft,
-    type ProviderProfilePatch,
 } from "../../../packages/config/src/index";
 import type {
-    BrowserSettingsConnection,
-    BrowserSettingsSelection,
     BrowserExecutionState,
     BrowserModelSourceRef,
-    BrowserProviderProfile,
-    BrowserProviderProfileInput,
-    BrowserProviderSettingsError,
+    BrowserProviderConnectionTestError,
+    BrowserSettingsConnection,
+    BrowserSettingsSelection,
 } from "../../../packages/web-contracts/src/index";
 import {
     createCompositionRoot,
@@ -88,59 +77,13 @@ function toBrowserModelSources(models: readonly LlmModelDescriptor[]): readonly 
     }));
 }
 
-/** 把受管档案投影为不含明文凭据的 wire 形态。 */
-function toBrowserProviderProfile(profile: ProviderProfile): BrowserProviderProfile {
-    return {
-        id: profile.id,
-        label: profile.label,
-        kind: profile.kind,
-        defaultModel: profile.defaultModel,
-        ...(profile.baseURL === undefined ? {} : { baseURL: profile.baseURL }),
-        ...(profile.contextWindowTokens === undefined ? {} : { contextWindowTokens: profile.contextWindowTokens }),
-        ...(profile.maxOutputTokens === undefined ? {} : { maxOutputTokens: profile.maxOutputTokens }),
-        hasApiKey: profile.apiKey.trim().length > 0,
-        apiKeyMask: maskProviderApiKey(profile.apiKey),
-    };
-}
-
-/** 把 wire 输入映射为创建草稿；缺省 `apiKey` 由校验层拒绝。 */
-function toProfileDraft(input: BrowserProviderProfileInput): ProviderProfileDraft {
-    return {
-        label: input.label,
-        kind: input.kind,
-        defaultModel: input.defaultModel,
-        apiKey: input.apiKey ?? "",
-        ...(input.baseURL == null ? {} : { baseURL: input.baseURL }),
-        ...(input.contextWindowTokens == null ? {} : { contextWindowTokens: input.contextWindowTokens }),
-        ...(input.maxOutputTokens == null ? {} : { maxOutputTokens: input.maxOutputTokens }),
-    };
-}
-
-/** 把 wire 输入映射为部分更新；缺省 `apiKey` 保留原凭据，其余可选字段缺省表示清空。 */
-function toProfilePatch(input: BrowserProviderProfileInput): ProviderProfilePatch {
-    return {
-        label: input.label,
-        kind: input.kind,
-        defaultModel: input.defaultModel,
-        ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
-        baseURL: input.baseURL ?? undefined,
-        contextWindowTokens: input.contextWindowTokens ?? undefined,
-        maxOutputTokens: input.maxOutputTokens ?? undefined,
-    };
-}
-
-/** 把档案存储错误映射为稳定的 wire 错误分类。 */
-function mapProviderSettingsError(
-    error: unknown,
-): { readonly error: BrowserProviderSettingsError; readonly fields?: readonly string[] } {
-    if (error instanceof ProviderProfileValidationError) {
-        return { error: "provider_profile_invalid", fields: error.fields };
-    }
-    if (error instanceof ProviderProfileNotFoundError) return { error: "provider_profile_not_found" };
-    if (error instanceof ProviderProfileConflictError) return { error: "provider_profile_conflict" };
-    if (error instanceof ProviderProfileActiveDeletionError) return { error: "provider_profile_active" };
-    if (error instanceof ProviderProfileProtocolError) return { error: "provider_profile_unavailable" };
-    return { error: "provider_profile_unavailable" };
+/** 把模型目录失败映射为动作端点的稳定失败分类。 */
+function modelCatalogFailure(error: unknown): BrowserProviderConnectionTestError {
+    const kind = error instanceof ModelCatalogError ? error.kind : undefined;
+    if (kind === "authentication") return "model_catalog_authentication";
+    if (kind === "permission") return "model_catalog_permission";
+    if (kind === "protocol") return "model_catalog_protocol";
+    return "model_catalog_unavailable";
 }
 
 export interface CliRunOptions extends CompositionRootOptions {
@@ -256,47 +199,31 @@ export async function runServerSession(
         }
         const preferenceStore = new JsonFileModelPreferenceStore(root.workspaceHomeDirectory);
         const configuredSelection = root.defaultModelSelection;
-        const configuredProvider = root.llmConfig?.provider;
-        const providerSources = (): readonly BrowserModelSourceRef[] => {
-            const sources: BrowserModelSourceRef[] = root.providerProfiles.map((profile) => ({
-                profileId: profile.id,
-                kind: profile.kind,
-                label: profile.label,
-                active: configuredSelection.profileId === profile.id,
-            }));
-            if (root.llmConfig !== undefined && configuredSelection.profileId === undefined) {
-                sources.push({ kind: root.llmConfig.provider, label: root.llmConfig.provider, active: true });
-            }
-            return sources;
-        };
-        /** 解析目标来源：显式请求的受管档案，否则进程启动来源。 */
+        // 模型来源只有启动连接；连接声明由设置文件与设置热加载投影，不在这里重复解析。
+        const providerSources = (): readonly BrowserModelSourceRef[] => root.llmConfig === undefined
+            ? []
+            : [{ kind: root.llmConfig.provider, label: root.llmConfig.provider, active: true }];
+        /**
+         * 解析目标连接。
+         *
+         * @remarks
+         * 进程只持有启动连接；携带旧档案标识的选择无法解析，调用方据此给出稳定失败，
+         * 不回退到启动连接。
+         */
         const resolveSource = (
             requestedProfileId: string | undefined,
-        ): { readonly config: NonNullable<typeof root.llmConfig>; readonly profileId?: string } | undefined => {
-            if (requestedProfileId === undefined) {
-                return root.llmConfig === undefined
-                    ? undefined
-                    : {
-                        config: root.llmConfig,
-                        ...(configuredSelection.profileId === undefined ? {} : { profileId: configuredSelection.profileId }),
-                    };
-            }
-            try {
-                return {
-                    config: root.resolveProviderProfileConfig(requestedProfileId, configuredSelection.modelId),
-                    profileId: requestedProfileId,
-                };
-            } catch {
-                return undefined;
-            }
-        };
+        ): { readonly config: NonNullable<typeof root.llmConfig> } | undefined => requestedProfileId !== undefined
+            ? undefined
+            : root.llmConfig === undefined ? undefined : { config: root.llmConfig };
         const readDraftModel = async (signal?: AbortSignal, requestedProfileId?: string): Promise<{
             readonly catalog: BrowserModelCatalog;
             readonly selection: GoalModelSelection | undefined;
         }> => {
             const preference = requestedProfileId === undefined ? await preferenceStore.get() : undefined;
-            // 偏好指向的档案不可用时回退启动来源，并由投影给出 provider_changed。
-            const target = resolveSource(requestedProfileId ?? preference?.profileId) ?? resolveSource(undefined);
+            // 偏好携带旧档案标识时回退启动来源，并由投影给出 provider_changed；显式请求的来源无法解析即失败。
+            const target = requestedProfileId === undefined
+                ? resolveSource(preference?.profileId) ?? resolveSource(undefined)
+                : resolveSource(requestedProfileId);
             if (target === undefined) {
                 throw new Error("Model catalog unavailable.");
             }
@@ -307,7 +234,6 @@ export async function runServerSession(
             const { catalog, selected } = resolveBrowserDraftModelCatalog(
                 {
                     provider: target.config.provider,
-                    ...(target.profileId === undefined ? {} : { profileId: target.profileId }),
                     sources: providerSources(),
                 },
                 configuredSelection.modelId,
@@ -320,7 +246,6 @@ export async function runServerSession(
                 catalog,
                 selection: selectedModel === undefined ? undefined : {
                     provider: target.config.provider,
-                    ...(target.profileId === undefined ? {} : { profileId: target.profileId }),
                     modelId: selectedModel.id,
                     ...(selectedModel.contextWindowTokens === undefined ? {} : { contextWindowTokens: selectedModel.contextWindowTokens }),
                     ...(selectedModel.maxOutputTokens === undefined ? {} : { maxOutputTokens: selectedModel.maxOutputTokens }),
@@ -340,15 +265,8 @@ export async function runServerSession(
             current: GoalModelSelection,
             providerProfileId?: string,
         ): Promise<GoalModelSelection | undefined> => {
-            const targetProfileId = providerProfileId ?? current.profileId;
-            let config = root.llmConfig;
-            if (targetProfileId !== undefined) {
-                try {
-                    config = root.resolveProviderProfileConfig(targetProfileId, current.modelId);
-                } catch {
-                    return undefined;
-                }
-            }
+            if ((providerProfileId ?? current.profileId) !== undefined) return undefined;
+            const config = root.llmConfig;
             if (config === undefined) return undefined;
             const models = await root.modelCatalog.list(
                 { ...config, model: current.modelId },
@@ -358,7 +276,6 @@ export async function runServerSession(
             if (model === undefined) return undefined;
             return {
                 provider: config.provider,
-                ...(targetProfileId === undefined ? {} : { profileId: targetProfileId }),
                 modelId: model.id,
                 ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
                 ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
@@ -449,6 +366,25 @@ export async function runServerSession(
         });
         root.httpService.mount("/", createBrowserWorkspaceRoutes(root.workspaceRoot));
         const homePathsForSettings = resolveLazyGoalHomePaths(process.env);
+        /**
+         * 按连接名读取设置文件中的连接。
+         *
+         * @remarks
+         * 动作端点只用它解析凭据与端点；设置文件缺失或无法解析时返回 `undefined`，
+         * 由调用方给出稳定失败，不回退到启动连接。
+         */
+        const readSettingsConnection = async (name: string) => {
+            try {
+                const document = await readSettingsDocument({
+                    homePaths: homePathsForSettings,
+                    knownProviderFamilies: root.providerFamilyIds(),
+                    acceptsEndpointOverride: root.acceptsEndpointOverride,
+                });
+                return document?.connections.find(connection => connection.name === name);
+            } catch {
+                return undefined;
+            }
+        };
         root.httpService.mount("/", createBrowserGoalRoutes({
             list: readTriggerGoalList,
             setArchived: async (goalId, archived) => {
@@ -579,116 +515,45 @@ export async function runServerSession(
                     }
                 },
             },
-            providerSettings: {
+            providerActions: {
                 fetchModels: async (input, signal) => {
-                    if (!root.hasProviderFamily(input.kind)
-                        || (input.baseURL !== undefined && (!root.acceptsEndpointOverride(input.kind) || !isAcceptableBaseUrl(input.baseURL)))
-                        || (input.kind === "openai-compatible" && input.baseURL === undefined)) {
-                        return { ok: false, error: "provider_profile_invalid" };
+                    if (!root.hasProviderFamily(input.family)
+                        || (input.baseURL !== undefined && (!root.acceptsEndpointOverride(input.family) || !isAcceptableBaseUrl(input.baseURL)))
+                        || (input.family === "openai-compatible" && input.baseURL === undefined)) {
+                        return { ok: false as const, error: "provider_connection_invalid" as const };
                     }
-                    try {
-                        const saved = input.profileId === undefined ? undefined : await root.providerProfileStore.get(input.profileId);
-                        if (input.profileId !== undefined && saved === undefined) return { ok: false, error: "provider_profile_not_found" };
-                        const apiKey = input.apiKey ?? (saved?.kind === input.kind ? saved.apiKey : undefined);
-                        if (!apiKey) return { ok: false, error: "provider_profile_invalid" };
-                        const models = await new DefaultProviderModelFetcher().fetchModels({ provider: input.kind, apiKey, ...(input.baseURL === undefined ? {} : { baseURL: input.baseURL }) }, { signal });
-                        return { ok: true, models: models.map(model => ({ id: model.id, name: model.displayName ?? model.id })) };
-                    } catch (error) {
-                        const category = error instanceof ModelCatalogError ? error.kind : undefined;
-                        return { ok: false, error: category === "authentication" ? "model_catalog_authentication" : category === "permission" ? "model_catalog_permission" : category === "protocol" ? "model_catalog_protocol" : "model_catalog_unavailable" };
+                    const saved = input.name === undefined ? undefined : await readSettingsConnection(input.name);
+                    if (input.name !== undefined && (saved === undefined || saved.family !== input.family)) {
+                        return { ok: false as const, error: "provider_connection_not_found" as const };
                     }
-                },
-                read: async () => {
+                    const apiKey = input.apiKey ?? saved?.apiKey;
+                    if (apiKey === undefined) return { ok: false as const, error: "provider_connection_invalid" as const };
                     try {
-                        const profiles = await root.providerProfileStore.list();
-                        const activeProfileId = await root.providerProfileStore.activeProfileId();
+                        const models = await new DefaultProviderModelFetcher().fetchModels(
+                            { provider: input.family, apiKey, ...(input.baseURL === undefined ? {} : { baseURL: input.baseURL }) },
+                            { signal },
+                        );
                         return {
                             ok: true as const,
-                            settings: {
-                                ...(activeProfileId === undefined ? {} : { activeProfileId }),
-                                profiles: profiles.map(toBrowserProviderProfile),
-                                ...(root.llmConfig === undefined ? {} : {
-                                    fallback: {
-                                        source: "config" as const,
-                                        provider: root.llmConfig.provider,
-                                        model: root.llmConfig.model,
-                                    },
-                                }),
-                            },
+                            models: models.map(model => ({ id: model.id, name: model.displayName ?? model.id })),
                         };
-                    } catch {
-                        return { ok: false as const, error: "provider_profile_unavailable" as const };
-                    }
-                },
-                create: async (input) => {
-                    try {
-                        return await root.runTrackedOperation("provider_profile_create", async () => {
-                            const profile = await root.providerProfileStore.create(toProfileDraft(input));
-                            await root.refreshProviderProfiles();
-                            return { ok: true as const, profile: toBrowserProviderProfile(profile) };
-                        });
                     } catch (error) {
-                        return { ok: false as const, ...mapProviderSettingsError(error) };
+                        return { ok: false as const, error: modelCatalogFailure(error) };
                     }
                 },
-                update: async (profileId, input) => {
+                test: async (connectionName) => {
+                    const connection = await readSettingsConnection(connectionName);
+                    if (connection === undefined) return { ok: false as const, error: "provider_connection_not_found" as const };
                     try {
-                        return await root.runTrackedOperation("provider_profile_update", async () => {
-                            const profile = await root.providerProfileStore.update(profileId, toProfilePatch(input));
-                            await root.refreshProviderProfiles();
-                            return { ok: true as const, profile: toBrowserProviderProfile(profile) };
+                        const models = await new DefaultProviderModelFetcher().fetchModels({
+                            provider: connection.family,
+                            apiKey: connection.apiKey,
+                            ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
                         });
-                    } catch (error) {
-                        return { ok: false as const, ...mapProviderSettingsError(error) };
-                    }
-                },
-                remove: async (profileId) => {
-                    try {
-                        return await root.runTrackedOperation("provider_profile_remove", async () => {
-                            const profile = await root.providerProfileStore.delete(profileId);
-                            await root.refreshProviderProfiles();
-                            return {
-                                ok: true as const,
-                                profile: toBrowserProviderProfile(profile),
-                                mayBeReferencedByGoals: true,
-                            };
-                        });
-                    } catch (error) {
-                        return { ok: false as const, error: mapProviderSettingsError(error).error };
-                    }
-                },
-                activate: async (profileId) => {
-                    try {
-                        return await root.runTrackedOperation("provider_profile_activate", async () => {
-                            await root.providerProfileStore.setActive(profileId);
-                            await root.refreshProviderProfiles();
-                            return { ok: true as const, activeProfileId: profileId };
-                        });
-                    } catch (error) {
-                        return { ok: false as const, error: mapProviderSettingsError(error).error };
-                    }
-                },
-                test: async (profileId) => {
-                    let profile: ProviderProfile | undefined;
-                    try {
-                        profile = await root.providerProfileStore.get(profileId);
-                    } catch {
-                        return { ok: false as const, error: "model_catalog_unavailable" as const };
-                    }
-                    if (profile === undefined) {
-                        return { ok: false as const, error: "provider_profile_not_found" as const };
-                    }
-                    try {
-                        const models = await root.modelCatalog.list(toLlmConfig(profile, { model: profile.defaultModel }));
+                        if (models.length === 0) return { ok: false as const, error: "provider_connection_invalid" as const };
                         return { ok: true as const, modelCount: models.length };
                     } catch (error) {
-                        if (!(error instanceof ModelCatalogError)) {
-                            return { ok: false as const, error: "model_catalog_unavailable" as const };
-                        }
-                        if (error.kind === "authentication") return { ok: false as const, error: "model_catalog_authentication" as const };
-                        if (error.kind === "permission") return { ok: false as const, error: "model_catalog_permission" as const };
-                        if (error.kind === "protocol") return { ok: false as const, error: "model_catalog_protocol" as const };
-                        return { ok: false as const, error: "model_catalog_unavailable" as const };
+                        return { ok: false as const, error: modelCatalogFailure(error) };
                     }
                 },
             },
@@ -722,10 +587,7 @@ export async function runServerSession(
                     if (!selectable) return { ok: false, error: "model_not_selectable" };
                     try {
                         if (root.abortController.signal.aborted) return { ok: false, error: "service_shutting_down" };
-                        await preferenceStore.set({
-                            ...(target.profileId === undefined ? {} : { profileId: target.profileId }),
-                            modelId,
-                        });
+                        await preferenceStore.set({ modelId });
                         return { ok: true, modelId };
                     } catch {
                         return { ok: false, error: "model_preference_unavailable" };
@@ -770,7 +632,6 @@ export async function runServerSession(
                     return {
                         ok: true,
                         catalog: projectBrowserModelCatalog(source.config.provider, currentModelId, toBrowserModelSources(models), undefined, {
-                            ...(source.profileId === undefined ? {} : { profileId: source.profileId }),
                             sources: providerSources(),
                         }),
                     };

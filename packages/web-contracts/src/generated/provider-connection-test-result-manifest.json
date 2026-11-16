@@ -1,10 +1,10 @@
 {
-  "contractId": "web.providers.profile_test_result",
+  "contractId": "web.providers.connection_test_result",
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserProviderProfileTestResult,BrowserProviderProfileTestError",
-    "sha256": "2a3382708ee85ec6eb1b200728562594febc54e59c4201b7a865100429dffd9e"
+    "path": "packages/web-contracts/src/wire.ts#BrowserProviderConnectionTestResult,BrowserProviderConnectionTestError",
+    "sha256": "a3f7023779ee11df76823b32d3515ec39e42c8bf6ed96fb0c1ab4c1edd013c31"
   },
   "generator": {
     "name": "ts-json-schema-generator",

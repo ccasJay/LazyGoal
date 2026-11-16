@@ -96,13 +96,13 @@ superseded_by: null
 - [x] //TODO 7. 组合根热加载：文件监视、解析成功后替换视图、非法内容保留上一版并暴露诊断 → R1.6；检查：热加载用例
 - [x] //TODO 8. `/api/settings` 读写端点：版本令牌、可写路径白名单、凭据脱敏与省略保留 → R1.4、R1.5、R1.7；检查：路由契约与冲突用例
 - [x] //TODO 9. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
-- [ ] //TODO 10. 删除 provider-profiles 存储与 profile 残留，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
+- [x] //TODO 10. 删除 provider-profiles 存储与 profile 残留，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
 
 剩余任务的写集合相互重叠：`GoalModelSelection.profileId`、受管存储、Web 契约与模型选择器是同一套代码。执行顺序应为 `//TODO 8` → `//TODO 9` → `//TODO 10` → `//TODO 6`；`//TODO 7`（热加载）只依赖设置加载器，可与上述任一步并行。
 
 ## 执行记录
 
-- 状态：执行中（TODO 1–5、7、8、9 完成；待 10、6）
+- 状态：执行中（TODO 1–5、7–10 完成；待 6）
 - 验证：根与 `apps/goal-server` 的 `tsc --noEmit` 干净；`packages/config` 52、`packages/llm-adapters` 43、`packages/llm` 23、`packages/browser` 161、`apps/goal-server` 115、`benchmarks/context` 4、GEPA 53 全部通过；`contracts:generate -- --check` 产物为最新；`npm run check:dependencies` 637 源文件通过；`benchmarks` 的 34 项类型错误与 `dev` 逐条相同
 - 结果：设置文件读写层与单一加载器落地，`toml-config.ts` 与 profile 加载删除，旧布局拒绝启动，端点可覆盖性归适配器声明，消费方身份改为 `family/连接名`；GEPA 与 Python 边界的 `profileName` 字段名保留，取值改为连接身份
-- 未决：热加载当前替换适配器注册表与供应商声明视图，默认选型与模型目录仍是启动快照，待任务 6 把选择解析改为按连接读取后一并收敛；旧布局检测暂不含 `provider-profiles.json`，待任务 10 删除受管存储时纳入
+- 未决：热加载当前替换适配器注册表与供应商声明视图，默认选型与模型目录仍是启动快照，待任务 6 把选择解析改为按连接读取后一并收敛

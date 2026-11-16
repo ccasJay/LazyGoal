@@ -129,36 +129,46 @@ class M3Challenger2AdversarialTests(unittest.TestCase):
         self.store = RunStore(self.runs_dir)
 
         lazygoal_home = self.root / "lazygoal-home"
-        config_dir = lazygoal_home
-        profiles_dir = config_dir / "profiles"
-        profiles_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / "config.toml").write_text(
-            "\n".join(
-                [
-                    "[providers.openai.working]",
-                    'api_key = "test-working"',
-                    "[[providers.openai.working.models]]",
-                    'id = "default"',
-                    "context_window = 128000",
-                    "max_output_tokens = 8192",
-                    "[providers.openai.reflection]",
-                    'api_key = "test-reflection"',
-                    "[[providers.openai.reflection.models]]",
-                    'id = "reflection"',
-                    "context_window = 65536",
-                    "max_output_tokens = 8192",
-                    "[gepa]",
-                    'reflection_profile = "gepa-reflection"',
-                    "",
-                ]
+        lazygoal_home.mkdir(parents=True, exist_ok=True)
+        (lazygoal_home / "settings.json").write_text(
+            json.dumps(
+                {
+                    "providers": {
+                        "openai": {
+                            "working": {
+                                "apiKey": "test-working",
+                                "models": [
+                                    {
+                                        "id": "default",
+                                        "contextWindow": 128000,
+                                        "maxOutputTokens": 8192,
+                                    }
+                                ],
+                            },
+                            "reflection": {
+                                "apiKey": "test-reflection",
+                                "models": [
+                                    {
+                                        "id": "reflection",
+                                        "contextWindow": 65536,
+                                        "maxOutputTokens": 8192,
+                                    }
+                                ],
+                            },
+                        }
+                    },
+                    "selection": {"family": "openai", "name": "working", "model": "default"},
+                    "gepa": {
+                        "reflection": {
+                            "family": "openai",
+                            "name": "reflection",
+                            "model": "reflection",
+                        }
+                    },
+                },
+                indent=2,
             ),
             encoding="utf-8",
-        )
-        (profiles_dir / "default.toml").write_text(
-            '[llm]\nprovider = "working"\nmodel = "default"\n', encoding="utf-8"
-        )
-        (profiles_dir / "gepa-reflection.toml").write_text(
-            '[llm]\nprovider = "reflection"\nmodel = "reflection"\n', encoding="utf-8"
         )
         self.env_patch = patch.dict(os.environ, {"LAZYGOAL_HOME": str(lazygoal_home)})
         self.env_patch.start()
@@ -264,8 +274,8 @@ class M3Challenger2AdversarialTests(unittest.TestCase):
             ),
             seed_candidate=seed,
             seed_candidate_id=_fingerprint(snapshot.system_prompt, snapshot.instructions),
-            working_model=ModelIdentity(profile_name="default", model_id="default", provider="working"),
-            reflection_model=ModelIdentity(profile_name="gepa-reflection", model_id="reflection", provider="reflection"),
+            working_model=ModelIdentity(profile_name="openai/working", model_id="default", provider="working"),
+            reflection_model=ModelIdentity(profile_name="openai/reflection", model_id="reflection", provider="reflection"),
         )
 
     # =========================================================================

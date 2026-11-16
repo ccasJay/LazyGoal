@@ -36,30 +36,7 @@ export {
     isAcceptableBaseUrl,
     isPositiveSafeInteger,
 } from "./provider-rules";
-export {
-    maskProviderApiKey,
-    ProviderProfileResolutionError,
-    ProviderProfileValidationError,
-    toLlmConfig,
-    validateProviderProfileDraft,
-} from "./provider-profile";
-export type {
-    ProviderKindRules,
-    ProviderProfile,
-    ProviderProfileDraft,
-    ValidatedProviderProfile,
-} from "./provider-profile";
-export {
-    JsonFileProviderProfileStore,
-    ProviderProfileActiveDeletionError,
-    ProviderProfileConflictError,
-    ProviderProfileNotFoundError,
-    ProviderProfileProtocolError,
-} from "./provider-profile-store";
-export type {
-    ProviderProfilePatch,
-    ProviderProfileSnapshot,
-} from "./provider-profile-store";
+export { maskProviderApiKey } from "./api-key-mask";
 
 export {
     readSettingsDocument,

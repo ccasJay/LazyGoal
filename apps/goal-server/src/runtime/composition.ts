@@ -90,11 +90,7 @@ import {
     createDefaultPromptBundleProtocolValidator,
 } from "../../../../packages/prompt-bundle/src/index";
 import {
-    JsonFileProviderProfileStore,
     readLLMConfig,
-    toLlmConfig,
-    ProviderProfileResolutionError,
-    type ProviderProfile,
 } from "../../../../packages/config/src/index";
 import {
     LLMConfigurationError,
@@ -332,10 +328,6 @@ export interface RuntimeCompositionOptions {
         selection: GoalModelSelection,
         stage: "think" | "decide",
     ) => LLMAdapter;
-    /** 受管 Provider 档案存储；省略时使用 LazyGoal Home 下的默认文件存储。 */
-    readonly providerProfileStore?: JsonFileProviderProfileStore;
-    /** 显式注入的 Provider 档案集合；省略时从存储读取。 */
-    readonly providerProfiles?: readonly ProviderProfile[];
 }
 
 /**
@@ -382,12 +374,8 @@ export interface RuntimeComposition {
     readonly dataDirectory: string;
     readonly goalsDirectory: string;
     readonly llmConfig?: LLMConfig;
-    /** 受管 Provider 档案存储，供 Settings 管理接口使用。 */
-    readonly providerProfileStore: JsonFileProviderProfileStore;
     /** 当前工作区权限档位的持久化存储；worker 与 Web 共用同一记录。 */
     readonly permissionProfileStore: ProjectPermissionProfileStore;
-    /** 启动时读取的受管 Provider 档案快照；最新状态以 `providerProfileStore` 为准。 */
-    readonly providerProfiles: readonly ProviderProfile[];
     /**
      * 判定家族是否已注册。
      *
@@ -433,13 +421,6 @@ export interface RuntimeComposition {
      * ```
      */
     providerDeclarations(): readonly RuntimeProviderDeclaration[];
-    /** 受管档案变更后刷新运行时解析视图。 */
-    readonly refreshProviderProfiles: () => Promise<void>;
-    /**
-     * 解析指定档案与模型对应的连接配置。
-     * @throws ProviderProfileResolutionError 档案不在当前集合中时抛出。
-     */
-    readonly resolveProviderProfileConfig: (profileId: string, modelId: string) => LLMConfig;
     readonly conversationCharBudget: number;
     readonly contextCompactor: DropOldestContextCompactor;
     readonly modelInputEstimator: ModelInputEstimator;
@@ -451,15 +432,14 @@ export interface RuntimeComposition {
      * 为一次性纯文本请求构造指定模型选择对应的摘要 Adapter。
      *
      * @remarks
-     * 只构造 Adapter，不发布或修改进程级模型绑定；档案身份与动态执行元数据按该选择解析。
+     * 只构造 Adapter，不发布或修改进程级模型绑定；动态执行元数据按该选择解析。
      * 返回的 Adapter 用于不携带结构化输出、不携带工具的一次性文本生成，调用方应传入
      * 服务端已解析的模型选择，并为 OpenCode Go 请求提供稳定的 `sessionId`。
      *
      * @param selection - 经服务端模型目录确认可选的完整模型选择。
      * @returns 与该选择对应、可独立用于一次性纯文本请求的 Adapter。
-     * @throws ProviderProfileResolutionError 当选择引用的档案不再可用时抛出。
      * @throws ModelBindingUnavailableError 当选择的 Provider 与其连接配置不一致时抛出。
-     * @throws LLMConfigurationError 当动态模型执行元数据不完整或无效时抛出。
+     * @throws LLMConfigurationError 当选择记录的执行协议无法在当前连接上分发，或动态模型执行元数据不完整时抛出。
      * @example
      * ```ts
      * const adapter = root.createSummaryAdapterForSelection(selection);
@@ -574,21 +554,6 @@ export async function resolveWorkspaceRoot(
     return realpath(cwd);
 }
 
-/**
- * 读取受管激活档案。
- *
- * @remarks
- * 未设置激活标识时返回 `undefined`；标识存在但不在集合中时由 Store 读取阶段 fail-fast，不静默回退。
- */
-async function readActiveProviderProfile(
-    store: JsonFileProviderProfileStore,
-    profiles: readonly ProviderProfile[],
-): Promise<ProviderProfile | undefined> {
-    const activeProfileId = await store.activeProfileId();
-    if (activeProfileId === undefined) return undefined;
-    return profiles.find((profile) => profile.id === activeProfileId);
-}
-
 export async function createRuntimeComposition(
     options: RuntimeCompositionOptions = {},
 ): Promise<RuntimeComposition> {
@@ -613,10 +578,6 @@ async function assembleRuntimeComposition(
     const acceptsEndpointOverride = (family: string): boolean => {
         if (!providerRegistry.has(family)) return false;
         return providerRegistry.require(family).endpointOverridable;
-    };
-    const providerKindRules = {
-        kinds: providerRegistry.ids(),
-        acceptsBaseUrl: acceptsEndpointOverride,
     };
     const buildRuntimeRegistry = (declarations: readonly RuntimeProviderDeclaration[]) => {
         const sources = declarations.map(declaration => createConfiguredCatalogSource(
@@ -657,30 +618,7 @@ async function assembleRuntimeComposition(
     let configuredSources: ReturnType<typeof buildRuntimeRegistry>["sources"] = [];
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
     let settingsReloader: SettingsReloader | undefined;
-    const providerProfileStore = options.providerProfileStore ?? new JsonFileProviderProfileStore(homePaths, providerKindRules);
-    // 注入适配器时由调用方拥有模型构造，不读取真实 Home 的 Provider 档案，保持测试与外部组合的确定性。
-    const managesProviderProfiles = options.providerProfiles !== undefined || options.adapter === undefined;
-    let providerProfiles: readonly ProviderProfile[] = managesProviderProfiles
-        ? options.providerProfiles ?? await providerProfileStore.list()
-        : [];
-    let providerProfileById = new Map(providerProfiles.map((profile) => [profile.id, profile]));
-    const activeProviderProfile = managesProviderProfiles && options.providerProfiles === undefined
-        ? await readActiveProviderProfile(providerProfileStore, providerProfiles)
-        : undefined;
-    /**
-     * 受管档案变更后刷新运行时解析视图。
-     *
-     * @remarks
-     * 仅重建档案视图；已发布的模型绑定保持不变，后续解析使用刷新后的视图。
-     * 注入档案集合时由调用方拥有该集合，刷新为空操作。
-     */
-    const refreshProviderProfiles = async (): Promise<void> => {
-        if (!managesProviderProfiles || options.providerProfiles !== undefined) return;
-        providerProfiles = await providerProfileStore.list();
-        providerProfileById = new Map(providerProfiles.map((profile) => [profile.id, profile]));
-    };
     let llmConfig: LLMConfig | undefined;
-    let bootConfigFromProfile = false;
     let adapter: LLMAdapter;
     let configuredStageAdapters: Readonly<LlmStageAdapters> | undefined;
     if (options.adapter !== undefined) {
@@ -696,31 +634,25 @@ async function assembleRuntimeComposition(
         try {
             llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
         } catch (error) {
-            if (activeProviderProfile !== undefined) {
-                // 受管激活档案优先于 TOML 回退；环境变量仍是显式覆盖。
-                llmConfig = toLlmConfig(activeProviderProfile, { model: activeProviderProfile.defaultModel });
-                bootConfigFromProfile = true;
+            const hasHomeConfig = existsSync(homePaths.settingsFile);
+            if (hasHomeConfig) {
+                const runtimeConfig = await loadRuntimeConfig({
+                    env,
+                    homePaths,
+                    knownProviderFamilies: providerRegistry.ids(),
+                    acceptsEndpointOverride,
+                });
+                llmConfig = runtimeConfig.llm;
+                declaredProviders = runtimeConfig.providers ?? [];
+                ({ sources: configuredSources, registry: runtimeRegistry } = buildRuntimeRegistry(declaredProviders));
             } else {
-                const hasHomeConfig = existsSync(homePaths.settingsFile);
-                if (hasHomeConfig) {
-                    const runtimeConfig = await loadRuntimeConfig({
-                        env,
-                        homePaths,
-                        knownProviderFamilies: providerRegistry.ids(),
-                        acceptsEndpointOverride,
-                    });
-                    llmConfig = runtimeConfig.llm;
-                    declaredProviders = runtimeConfig.providers ?? [];
-                    ({ sources: configuredSources, registry: runtimeRegistry } = buildRuntimeRegistry(declaredProviders));
-                } else {
-                    if (error instanceof LLMConfigurationError) {
-                        throw new LLMConfigurationError(
-                            error.missing,
-                            `${error.message} Please configure ${homePaths.settingsFile}, or pass the LLM_* environment variables.`,
-                        );
-                    }
-                    throw error;
+                if (error instanceof LLMConfigurationError) {
+                    throw new LLMConfigurationError(
+                        error.missing,
+                        `${error.message} Please configure ${homePaths.settingsFile}, or pass the LLM_* environment variables.`,
+                    );
                 }
+                throw error;
             }
         }
         configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
@@ -756,22 +688,12 @@ async function assembleRuntimeComposition(
     const contextConfig = options.contextConfig
         ?? (options.adapter === undefined ? await loadContextConfig({ homePaths }) : undefined);
     // 选择快照可能来自在线目录且不含容量；此时以该 Goal 所属 Provider 配置声明的窗口为准。
-    const configuredContextWindowTokens = (selection: GoalModelSelection): number | undefined => {
-        if (selection.profileId !== undefined) {
-            try {
-                const profileConfig = resolveProviderProfileConfig(selection.profileId, selection.modelId);
-                if ("contextWindowTokens" in profileConfig) return profileConfig.contextWindowTokens;
-            } catch {
-                // 档案不可用时不阻断容量解析，由启动配置或能力来源继续判断。
-            }
-        }
-        return llmConfig !== undefined && "contextWindowTokens" in llmConfig
-            ? llmConfig.contextWindowTokens
-            : modelCapabilities?.contextWindowTokens;
-    };
+    const configuredContextWindowTokens = (): number | undefined => llmConfig !== undefined && "contextWindowTokens" in llmConfig
+        ? llmConfig.contextWindowTokens
+        : modelCapabilities?.contextWindowTokens;
     const resolveGoalEpochCapacity = (goal: Goal): EpochCapacity => resolveEpochCapacity({
         modelContextWindowTokens: goal.state.modelSelection.contextWindowTokens
-            ?? configuredContextWindowTokens(goal.state.modelSelection),
+            ?? configuredContextWindowTokens(),
         configuredLimitTokens: contextConfig?.epochLimitTokens,
         thresholdPercent: contextConfig?.compactThresholdPercent,
     });
@@ -970,7 +892,6 @@ async function assembleRuntimeComposition(
         : undefined;
     const defaultModelSelection: GoalModelSelection = options.modelBinding?.current().selection ?? {
         provider: llmConfig?.provider ?? ((adapter as { readonly provider?: string }).provider as GoalModelSelection["provider"] | undefined) ?? "openai",
-        ...(bootConfigFromProfile && activeProviderProfile !== undefined ? { profileId: activeProviderProfile.id } : {}),
         modelId: llmConfig?.model ?? (adapter as { readonly modelId?: string }).modelId ?? "default-model",
         ...(defaultExecutionMetadata === undefined ? {} : { protocol: defaultExecutionMetadata.protocol }),
         ...(defaultExecutionMetadata === undefined ? {} : { reasoning: defaultExecutionMetadata.reasoning }),
@@ -1002,11 +923,6 @@ async function assembleRuntimeComposition(
                 : configuredStageAdapters?.thinkAdapter ?? adapter),
         decideAdapter: adapter,
     });
-    const resolveProviderProfileConfig = (profileId: string, modelId: string): LLMConfig => {
-        const profile = providerProfileById.get(profileId);
-        if (profile === undefined) throw new ProviderProfileResolutionError(profileId);
-        return toLlmConfig(profile, { model: modelId });
-    };
     const createStageAdaptersForSelection = (
         selection: GoalModelSelection,
     ): Readonly<LlmStageAdapters> => {
@@ -1016,9 +932,7 @@ async function assembleRuntimeComposition(
                 decideAdapter: options.adapterFactory(selection, "decide"),
             });
         }
-        const baseConfig = selection.profileId === undefined
-            ? llmConfig
-            : resolveProviderProfileConfig(selection.profileId, selection.modelId);
+        const baseConfig = llmConfig;
         if (baseConfig !== undefined) {
             let selectionConfig: LLMConfig = { ...baseConfig, model: selection.modelId };
             if (selection.protocol !== undefined) {
@@ -1108,9 +1022,7 @@ async function assembleRuntimeComposition(
         modelBinding.publish(candidate);
     };
     const assertModelSelectionProvider = (selection: GoalModelSelection): void => {
-        const expectedProvider = selection.profileId === undefined
-            ? defaultModelSelection.provider
-            : resolveProviderProfileConfig(selection.profileId, selection.modelId).provider;
+        const expectedProvider = defaultModelSelection.provider;
         if (selection.provider !== expectedProvider) {
             throw new ModelBindingUnavailableError(selection.provider, expectedProvider);
         }
@@ -1334,16 +1246,12 @@ async function assembleRuntimeComposition(
         dataDirectory,
         goalsDirectory,
         ...(llmConfig === undefined ? {} : { llmConfig }),
-        providerProfileStore,
         permissionProfileStore,
-        providerProfiles,
         hasProviderFamily,
         providerFamilyIds: () => providerRegistry.ids(),
         acceptsEndpointOverride,
         settingsDiagnostics: () => settingsReloader?.settingsDiagnostics(),
         providerDeclarations: () => declaredProviders,
-        refreshProviderProfiles,
-        resolveProviderProfileConfig,
         conversationCharBudget,
         contextCompactor,
         modelInputEstimator,

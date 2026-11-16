@@ -54,7 +54,7 @@ Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../sr
 
 Activity 时间线在执行事件之前独立显示当前获批 Plan Run 的完整路线，包括阶段顺序、目标、验收条件、待执行/执行中/已接受状态及最近修订理由；该列表独立于执行事实展示。普通 Run 不显示路线列表；既有 Trajectory 活动仍单独可查。视图仅消费服务端的路线 DTO，不改变 Runtime 状态。
 
-`npm run dev:web`（或 `npm run dev --prefix apps/goal-board`）只启动无后端授权的布局预览，不代理正式 Runtime API。真实操作须先构建静态页（`npm run build:web`），再从 `lazygoal web` 打印的本机入口打开。全局设置页仅管理受管 Provider 档案；页面不提供模拟 Goal、示例计划、虚构完成状态或项目分配。
+`npm run dev:web`（或 `npm run dev --prefix apps/goal-board`）只启动无后端授权的布局预览，不代理正式 Runtime API。真实操作须先构建静态页（`npm run build:web`），再从 `lazygoal web` 打印的本机入口打开。全局设置页只读写 `<home>/settings.json`；页面不提供模拟 Goal、示例计划、虚构完成状态或项目分配。
 
 已有会话刷新失败时，页面保留最后保存的消息、等待表单和当前草稿，并显示错误及重试入口；刷新错误期间禁用会话提交，成功读取最新快照后恢复。只有首次读取尚无会话时，错误才替代会话内容。SSE 暂无活动事件本身不表示保存的会话不可操作。
 
@@ -84,8 +84,10 @@ Activity 与输入区宽度由 Appearance 的 Activity width 控制，正文／�
 
 ## Provider 设置与来源选择
 
-设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、Providers 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏。Providers 列表逐行展示名称、凭据圆点、Custom 与 Active 标记、供应商与默认模型；缺少密钥时追加文字说明，最近一次目录检查结果直接显示在行内。每行 `Configure` 进入就地编辑页，返回链接回到列表；添加 Provider 复用同一页面结构，并以类型分段选择内置供应商或自定义 OpenAI-compatible API，后者要求 API 地址。编辑页按 General、Connection、Model、Capacity、Status 分组：激活项可在行内切换，密钥可显隐，默认模型可在查询目录后选择或手填，上下文窗口与最大输出按纯数字文本录入。页脚提供 Delete、Cancel 与 Save changes；激活中的 Provider 不可删除并在页脚说明原因，删除需在页脚就地确认，并提示引用它的 Goal 在恢复时需要重新选择。表单从不回显已保存的明文密钥，编辑时留空保留原凭据；创建或保存成功后返回列表，失败保留草稿。目录检查结果仅说明目录可用性，不宣称推理调用成功。搜索按 Provider 字段过滤行并隐藏无命中的分区，编辑页不提供搜索。写入期间锁定表单与操作，失败以稳定错误码呈现。
+设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、Providers 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；Providers 之外的 Models、Context、Execution 分区为只读展示。Providers 分区逐行展示连接名、凭据圆点、Custom 标记与当前默认选择；`Configure` 进入就地编辑页，`Add connection` 复用同一结构。编辑页按 General、Connection、Model、Capacity 分组：family 与连接名在创建后不可改，端点仅在家族声明可覆盖时可编辑，密钥可显隐且留空表示保留原值，模型列表可增删并逐项填写标识与容量，保存前可选择默认模型。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
 
-模型选择器（`ModelPicker`）在目录提供多个来源时先选 Provider 再选模型；切换来源即按 `providerProfileId` 重新读取该来源目录。两级选择结果分别写入草稿默认偏好（含来源标识）或 Goal 模型选择（含来源标识，仍受既有安全点约束）。
+写入按设置文件的字段路径提交并携带版本令牌：只有被改动的片段被重写，注释与键顺序保留。文件在页面之外被修改时，页面重新加载最新值、保留草稿并提示重新保存；服务端返回结构诊断时禁用保存并就地列出字段路径或行列。保存与删除期间锁定表单，失败以稳定错误码呈现。搜索按连接字段过滤行并隐藏无命中的分区，编辑页不提供搜索。
 
-Provider 表单的 Fetch models 使用当前供应商、端点和密钥查询在线列表，无需先保存档案或填写默认模型。浏览器 API 通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验响应并剥离未知字段；编辑时密钥留空可复用同一供应商档案的凭据，结果仅保存在编辑器中，选择后填入默认模型，仍允许手填。连接字段变化、关闭编辑器或卸载会取消查询并丢弃旧结果；空列表和失败就地提示，不触发保存或生成请求。
+模型选择器（`ModelPicker`）在目录提供多个来源时先选来源再选模型；切换来源即按 `providerProfileId` 重新读取该来源目录。受管档案删除后目录只投影启动连接，携带无法解析的来源标识时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
+
+浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页当前不内联调用这两个端点，连接有效性以设置文件的结构诊断与保存结果为准。

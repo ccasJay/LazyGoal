@@ -1,32 +1,9 @@
 import type {
   BrowserModelCatalog,
   BrowserPermissionProfileResult,
-  BrowserProviderSettings,
   BrowserSettings,
 } from "../../../../../packages/web-contracts/src/index";
 import type { FixtureScenario } from "../fixture-types";
-
-const settingsProviders: BrowserProviderSettings = {
-  activeProfileId: "prof-openai",
-  profiles: [
-    {
-      id: "prof-openai",
-      label: "OpenAI GPT-4o",
-      kind: "openai",
-      defaultModel: "gpt-4o",
-      hasApiKey: true,
-      apiKeyMask: "sk-...1234",
-    },
-    {
-      id: "prof-gemini",
-      label: "Google Gemini 2.5",
-      kind: "gemini",
-      defaultModel: "gemini-2.5-pro",
-      hasApiKey: true,
-      apiKeyMask: "AIza...5678",
-    },
-  ],
-};
 
 const settingsModels: BrowserModelCatalog = {
   provider: "openai",
@@ -149,9 +126,6 @@ export const settingsScenario: FixtureScenario = {
   },
   permissionProfile: {
     data: settingsPermissionProfile,
-  },
-  providerSettings: {
-    data: settingsProviders,
   },
   settings: {
     data: settingsFile,

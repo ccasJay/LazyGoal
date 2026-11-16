@@ -618,8 +618,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @returns 排序后的绝对路径；没有旧配置时为空数组。
  */
 async function findLegacyConfiguration(homePaths: LazyGoalHomePaths): Promise<readonly string[]> {
-    const found = [join(homePaths.homeDirectory, "config.toml")]
-        .filter(candidate => existsSync(candidate));
+    const found = [
+        join(homePaths.homeDirectory, "config.toml"),
+        join(homePaths.homeDirectory, "provider-profiles.json"),
+    ].filter(candidate => existsSync(candidate));
     const profilesDirectory = join(homePaths.homeDirectory, "profiles");
     try {
         const entries = await readdir(profilesDirectory, { withFileTypes: true });

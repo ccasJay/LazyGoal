@@ -80,16 +80,16 @@ test("trajectory scenario serves valid runs, page, timeline, and detail", async 
   }
 });
 
-test("settings scenario serves valid provider profiles, settings file, models, and permission profile", async () => {
+test("settings scenario serves the settings file, models, and permission profile", async () => {
   const server = await createFixtureServer({ scenario: settingsScenario });
   try {
-    // 1. Providers 设置
+    // 1. 受管档案 CRUD 已删除，夹具不再打桩该端点，按未处理端点返回 501
     const providersRes = await fetch(`${server.origin}/api/providers`);
-    assert.equal(providersRes.status, 200);
-    const providersData = (await providersRes.json()) as { activeProfileId: string; profiles: Array<{ id: string; label: string }> };
-    assert.equal(providersData.activeProfileId, "prof-openai");
-    assert.equal(providersData.profiles.length, 2);
-    assert.equal(providersData.profiles[0]?.id, "prof-openai");
+    assert.equal(providersRes.status, 501);
+    const providersData = (await providersRes.json()) as { error: string; method: string; path: string };
+    assert.equal(providersData.error, "unhandled_fixture_route");
+    assert.equal(providersData.method, "GET");
+    assert.equal(providersData.path, "/api/providers");
 
     // 2. 设置文件脱敏投影（读写端点信封）
     const settingsRes = await fetch(`${server.origin}/api/settings`);

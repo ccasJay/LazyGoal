@@ -8,7 +8,6 @@ import type {
   BrowserModelCatalog,
   BrowserPermissionExemptionSummary,
   BrowserPermissionProfileResult,
-  BrowserProviderSettings,
   BrowserSessionState,
   BrowserSettings,
   BrowserTrajectoryDetail,
@@ -195,13 +194,6 @@ export function createDefaultModelCatalog(): BrowserModelCatalog {
         selectable: true,
       },
     ],
-  };
-}
-
-/** 创建符合契约的默认供应商设置。 */
-export function createDefaultProviderSettings(): BrowserProviderSettings {
-  return {
-    profiles: [],
   };
 }
 

@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { browserProviderProfileTestResultBinding } from "../src/index";
+import { browserProviderConnectionTestResultBinding } from "../src/index";
 import {
-    browserProviderProfileTestResultMetadata,
-    browserProviderProfileTestResultSchema,
-} from "../src/generated/provider-profile-test-result-schema";
+    browserProviderConnectionTestResultMetadata,
+    browserProviderConnectionTestResultSchema,
+} from "../src/generated/provider-connection-test-result-schema";
 
-test("provider profile test result selects the branch from the original ok value", () => {
+test("provider connection test result selects the branch from the original ok value", () => {
     const successInput = {
         ok: true,
         modelCount: 29,
         error: "model_catalog_authentication",
         debug: "must not be reported",
     };
-    const success = browserProviderProfileTestResultBinding.read(successInput, "strip");
+    const success = browserProviderConnectionTestResultBinding.read(successInput, "strip");
     assert.equal(success.ok, true);
     if (!success.ok || !success.data.ok) return;
     assert.deepEqual(success.data, { ok: true, modelCount: 29 });
@@ -28,29 +28,30 @@ test("provider profile test result selects the branch from the original ok value
         modelCount: 29,
         debug: "must not be reported",
     };
-    const failure = browserProviderProfileTestResultBinding.read(failureInput, "strip");
+    const failure = browserProviderConnectionTestResultBinding.read(failureInput, "strip");
     assert.equal(failure.ok, true);
     if (!failure.ok || failure.data.ok) return;
     assert.deepEqual(failure.data, { ok: false, error: "model_catalog_authentication" });
     assert.deepEqual(failure.diagnostic?.paths, ["/*", "/*"]);
 });
 
-test("provider profile test result accepts every approved error and integer bounds", () => {
+test("provider connection test result accepts every approved error and integer bounds", () => {
     for (const error of [
-        "provider_profile_not_found",
+        "provider_connection_not_found",
+        "provider_connection_invalid",
         "model_catalog_authentication",
         "model_catalog_permission",
         "model_catalog_protocol",
         "model_catalog_unavailable",
     ]) {
-        assert.equal(browserProviderProfileTestResultBinding.read({ ok: false, error }, "strip").ok, true);
+        assert.equal(browserProviderConnectionTestResultBinding.read({ ok: false, error }, "strip").ok, true);
     }
     assert.equal(
-        browserProviderProfileTestResultBinding.read({ ok: true, modelCount: 1 }, "strip").ok,
+        browserProviderConnectionTestResultBinding.read({ ok: true, modelCount: 1 }, "strip").ok,
         true,
     );
     assert.equal(
-        browserProviderProfileTestResultBinding.read(
+        browserProviderConnectionTestResultBinding.read(
             { ok: true, modelCount: Number.MAX_SAFE_INTEGER },
             "strip",
         ).ok,
@@ -67,14 +68,14 @@ test("provider profile test result accepts every approved error and integer boun
         null,
     ]) {
         assert.equal(
-            browserProviderProfileTestResultBinding.read({ ok: true, modelCount }, "strip").ok,
+            browserProviderConnectionTestResultBinding.read({ ok: true, modelCount }, "strip").ok,
             false,
             String(modelCount),
         );
     }
 });
 
-test("provider profile test result rejects invalid discriminators and mixed invalid success fields", () => {
+test("provider connection test result rejects invalid discriminators and mixed invalid success fields", () => {
     for (const value of [
         {},
         { ok: true },
@@ -86,22 +87,22 @@ test("provider profile test result rejects invalid discriminators and mixed inva
         { ok: true, modelCount: 1, debug: () => undefined },
         undefined,
     ]) {
-        assert.equal(browserProviderProfileTestResultBinding.read(value, "strip").ok, false, JSON.stringify(value));
+        assert.equal(browserProviderConnectionTestResultBinding.read(value, "strip").ok, false, JSON.stringify(value));
     }
     const cyclic: Record<string, unknown> = { ok: true, modelCount: 1 };
     cyclic.self = cyclic;
-    assert.equal(browserProviderProfileTestResultBinding.read(cyclic, "strip").ok, false);
+    assert.equal(browserProviderConnectionTestResultBinding.read(cyclic, "strip").ok, false);
 });
 
-test("provider profile test result generated metadata records identity, version and dialect", () => {
-    const schema = browserProviderProfileTestResultSchema as {
+test("provider connection test result generated metadata records identity, version and dialect", () => {
+    const schema = browserProviderConnectionTestResultSchema as {
         readonly $schema?: string;
         readonly $id?: string;
     };
-    assert.equal(browserProviderProfileTestResultMetadata.contractId, "web.providers.profile_test_result");
-    assert.equal(browserProviderProfileTestResultMetadata.version, 1);
+    assert.equal(browserProviderConnectionTestResultMetadata.contractId, "web.providers.connection_test_result");
+    assert.equal(browserProviderConnectionTestResultMetadata.version, 1);
     assert.equal(schema.$schema, "http://json-schema.org/draft-07/schema#");
-    assert.equal(browserProviderProfileTestResultMetadata.schemaDialect, schema.$schema);
-    assert.equal(schema.$id, "urn:lazygoal:contracts:web.providers.profile_test_result:v1");
-    assert.match(browserProviderProfileTestResultMetadata.source.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(browserProviderConnectionTestResultMetadata.schemaDialect, schema.$schema);
+    assert.equal(schema.$id, "urn:lazygoal:contracts:web.providers.connection_test_result:v1");
+    assert.match(browserProviderConnectionTestResultMetadata.source.sha256, /^[a-f0-9]{64}$/);
 });

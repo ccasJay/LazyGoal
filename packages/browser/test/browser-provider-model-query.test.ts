@@ -6,10 +6,10 @@ import {
     createBrowserGoalRoutes,
     createBrowserSessionAccess,
     type BrowserGoalApiPort,
-    type BrowserProviderSettingsPort,
+    type BrowserProviderActionPort,
 } from "../src/index";
 
-function makePort(providerSettings: BrowserProviderSettingsPort): BrowserGoalApiPort {
+function makePort(providerActions: BrowserProviderActionPort): BrowserGoalApiPort {
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
@@ -17,30 +17,25 @@ function makePort(providerSettings: BrowserProviderSettingsPort): BrowserGoalApi
         models: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
-        providerSettings,
+        providerActions,
     };
 }
 
-function unusedPort(overrides: Partial<BrowserProviderSettingsPort>): BrowserProviderSettingsPort {
+function unusedPort(overrides: Partial<BrowserProviderActionPort>): BrowserProviderActionPort {
     return {
-        read: async () => ({ ok: true, settings: { profiles: [] } }),
-        create: async () => ({ ok: false, error: "provider_profile_unavailable" }),
-        update: async () => ({ ok: false, error: "provider_profile_not_found" }),
-        remove: async () => ({ ok: false, error: "provider_profile_not_found" }),
-        activate: async () => ({ ok: false, error: "provider_profile_not_found" }),
-        fetchModels: async () => ({ ok: false, error: "model_catalog_unavailable" }),
-        test: async () => ({ ok: false, error: "provider_profile_not_found" }),
+        fetchModels: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
+        test: async () => ({ ok: false as const, error: "provider_connection_not_found" as const }),
         ...overrides,
     };
 }
 
 async function withRoutes(
-    providerSettings: BrowserProviderSettingsPort,
+    providerActions: BrowserProviderActionPort,
     verify: (base: string, authorize: Record<string, string>) => Promise<void>,
 ): Promise<void> {
     const access = createBrowserSessionAccess();
     const service = createHttpService({ middleware: access.middleware });
-    service.mount("/", createBrowserGoalRoutes(makePort(providerSettings)));
+    service.mount("/", createBrowserGoalRoutes(makePort(providerActions)));
     const address = await service.start(0);
     access.bindOrigin(address.origin);
     const token = new URL(access.createLaunchUrl(address.origin)).hash.slice(1);
@@ -69,14 +64,14 @@ test("provider model query route passes only extracted fields and emits a value-
             method: "POST",
             headers: authorize,
             body: JSON.stringify({
-                kind: "openai",
+                family: "openai",
                 apiKey: "sk-private",
                 "secret-example-token": "private-value",
             }),
         });
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), { ok: true, models: [{ id: "m-1", name: "Model" }] });
-        assert.deepEqual(calls, [{ input: { kind: "openai", apiKey: "sk-private" }, aborted: false }]);
+        assert.deepEqual(calls, [{ input: { family: "openai", apiKey: "sk-private" }, aborted: false }]);
         assert.equal(diagnostics.length, 1);
         assert.deepEqual(diagnostics[0]?.[1], {
             contractId: "web.providers.model_query",
@@ -100,18 +95,18 @@ test("provider model query route rejects invalid known fields before the port", 
     }), async (base, authorize) => {
         const bodies: unknown[] = [
             {},
-            { kind: "" },
-            { kind: "   " },
-            { kind: 42 },
-            { kind: "openai", apiKey: null },
-            { kind: "openai", apiKey: "   " },
-            { kind: "openai", baseURL: null },
-            { kind: "openai", profileId: null },
-            { kind: "openai", profileId: "bad id" },
-            { kind: "openai", apiKey: "x".repeat(4_097) },
-            { kind: "openai", baseURL: "x".repeat(2_049) },
-            { kind: "openai", profileId: "a".repeat(129) },
-            { kind: "x".repeat(65) },
+            { family: "" },
+            { family: "   " },
+            { family: 42 },
+            { family: "openai", apiKey: null },
+            { family: "openai", apiKey: "   " },
+            { family: "openai", baseURL: null },
+            { family: "openai", name: null },
+            { family: "openai", name: "bad id" },
+            { family: "openai", apiKey: "x".repeat(4_097) },
+            { family: "openai", baseURL: "x".repeat(2_049) },
+            { family: "openai", name: "a".repeat(129) },
+            { family: "x".repeat(65) },
         ];
         for (const body of bodies) {
             const response = await fetch(`${base}/api/providers/models`, {
@@ -120,7 +115,7 @@ test("provider model query route rejects invalid known fields before the port", 
                 body: JSON.stringify(body),
             });
             assert.equal(response.status, 400, JSON.stringify(body));
-            assert.deepEqual(await response.json(), { error: "invalid_provider_profile" });
+            assert.deepEqual(await response.json(), { error: "invalid_provider_query" });
         }
         assert.equal(calls, 0);
     });
@@ -137,21 +132,21 @@ test("provider model query route keeps JSON, authorization and request size boun
         const unauthorized = await fetch(`${base}/api/providers/models`, {
             method: "POST",
             headers: { "content-type": "application/json", origin: base },
-            body: JSON.stringify({ kind: "openai" }),
+            body: JSON.stringify({ family: "openai" }),
         });
         assert.equal(unauthorized.status, 401);
 
         const wrongType = await fetch(`${base}/api/providers/models`, {
             method: "POST",
             headers: { ...authorize, "content-type": "text/plain" },
-            body: JSON.stringify({ kind: "openai" }),
+            body: JSON.stringify({ family: "openai" }),
         });
         assert.equal(wrongType.status, 415);
 
         const tooLarge = await fetch(`${base}/api/providers/models`, {
             method: "POST",
             headers: authorize,
-            body: JSON.stringify({ kind: "openai", padding: "x".repeat(17 * 1024) }),
+            body: JSON.stringify({ family: "openai", padding: "x".repeat(17 * 1024) }),
         });
         assert.equal(tooLarge.status, 413);
         assert.equal(calls, 0);
@@ -160,7 +155,8 @@ test("provider model query route keeps JSON, authorization and request size boun
 
 test("provider model query route preserves stable error mapping and cancellation signal", async () => {
     const errors = [
-        ["provider_profile_invalid", 400],
+        ["provider_connection_invalid", 400],
+        ["provider_connection_not_found", 404],
         ["model_catalog_authentication", 502],
         ["model_catalog_permission", 502],
         ["model_catalog_protocol", 502],
@@ -173,7 +169,7 @@ test("provider model query route preserves stable error mapping and cancellation
             const response = await fetch(`${base}/api/providers/models`, {
                 method: "POST",
                 headers: authorize,
-                body: JSON.stringify({ kind: "openai" }),
+                body: JSON.stringify({ family: "openai" }),
             });
             assert.equal(response.status, status);
             assert.deepEqual(await response.json(), { error });
@@ -189,7 +185,7 @@ test("provider model query route preserves stable error mapping and cancellation
         const response = await fetch(`${base}/api/providers/models`, {
             method: "POST",
             headers: authorize,
-            body: JSON.stringify({ kind: "openai" }),
+            body: JSON.stringify({ family: "openai" }),
         });
         assert.equal(response.status, 200);
     });

@@ -35,14 +35,14 @@ test("browser provider models API consumes the generated binding against a local
         if (request.headers["content-type"] !== "application/json") {
             protocolErrors.push("Provider model request omitted JSON content type");
         }
-        if (requestBody !== JSON.stringify({ kind: "openai" })) {
+        if (requestBody !== JSON.stringify({ family: "openai" })) {
             protocolErrors.push(`Unexpected provider model request body: ${requestBody}`);
         }
 
         if (scenario === "invalid") {
             respond(response, 200, { ok: true, models: [{ id: 42, name: "Invalid" }] });
         } else if (scenario === "http") {
-            respond(response, 503, { error: "provider_profile_unavailable" });
+            respond(response, 503, { error: "model_catalog_unavailable" });
         } else if (scenario === "cancel") {
             setTimeout(() => {
                 if (!response.destroyed) respond(response, 200, { ok: true, models: [] });
@@ -131,7 +131,7 @@ test("browser provider models API consumes the generated binding against a local
         const httpFailure = await runBrowserRequest(socket);
         assert.equal(httpFailure.ok, false);
         assert.equal(httpFailure.name, "BrowserApiError");
-        assert.equal(httpFailure.code, "provider_profile_unavailable");
+        assert.equal(httpFailure.code, "model_catalog_unavailable");
         assert.equal(httpFailure.status, 503);
 
         scenario = "cancel";
@@ -163,7 +163,7 @@ async function runBrowserRequest(socket, { cancel = false, throwDiagnostic = fal
         try {
             const { browserApi } = await import('/src/api.ts');
             const controller = new AbortController();
-            const request = browserApi.fetchProviderModels({ kind: 'openai' }, controller.signal);
+            const request = browserApi.fetchProviderModels({ family: 'openai' }, controller.signal);
             ${cancel ? "setTimeout(() => controller.abort(), 20);" : ""}
             const data = await request;
             return { ok: true, data, diagnostics };

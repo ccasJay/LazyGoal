@@ -5,9 +5,11 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | LazyGoal Home | 运行时数据及配置根目录。 | [配置解析](../README.md) | [模块说明](./overview.md) |
-| Profile | 运行配置的命名覆盖层；`[llm]` 只引用供应商与模型。 | [配置解析](../README.md) | [TOML 契约](../src/toml-config.ts) |
-| providers 小节 | `[providers.<family>.<name>]` 声明连接、`models[]` 元数据与可选能力位；家族集合由组合根注入。 | [配置解析](../README.md) | [TOML 契约](../src/toml-config.ts) |
+| 设置文件 | `<home>/settings.json`（JSONC）是运行时配置的唯一权威：连接声明、`selection`、`context`、`executionMode` 与 `workspace`。 | [配置解析](../README.md) | [设置结构](../src/settings-config.ts) |
+| 设置文件写入 | 0600 权限、原子替换、按字段路径保留注释的修改与版本令牌冲突拒绝。 | [配置解析](../README.md) | [设置文件读写](../src/settings-file.ts) |
+| 选择坐标 | `{family, name, model}` 三元组；顶层 `selection` 与 `gepa.reflection` 内联声明，不存在具名选择层。 | [配置解析](../README.md) | [选择解析](../src/settings-config.ts) |
 | 供应商声明投影 | 不含凭据的供应商与模型事实，供组合根生成目录来源。 | [配置解析](../README.md) | [加载器](../src/config-loader.ts) |
-| Provider 档案 | 用户维护的多份 Provider 连接配置（含凭据）与其激活标识；Home 级持久化，凭据不进入 Goal、Trajectory 或 Trace。 | [配置解析](../README.md) | [Provider Profile Store](../src/provider-profile-store.ts) |
-| Provider 规则 | 供应商白名单、strict 门禁、`baseURL` 允许集合与容量判定的单一来源。 | [配置解析](../README.md) | [Provider Rules](../src/provider-rules.ts) |
+| 旧配置布局 | `config.toml`、`profiles/*.toml` 与 `provider-profiles.json` 不再读取；存在且缺少设置文件时逐个列出并失败。 | [配置解析](../README.md) | [设置结构](../src/settings-config.ts) |
+| 端点与容量规则 | URL 形状与正安全整数的判定；供应商事实归适配器注册表，本包不维护供应商清单。 | [配置解析](../README.md) | [Provider Rules](../src/provider-rules.ts) |
+| 凭据掩码 | 响应与界面展示凭据的唯一掩码来源。 | [配置解析](../README.md) | [凭据掩码](../src/api-key-mask.ts) |
 | LLMConfig 与配置错误 | 共享模型连接契约与唯一配置错误构造器；本包只负责读取、合并与校验。 | [LLM 核心契约](../../llm-core/README.md) | [配置契约](../../llm-core/notes/overview.md) |

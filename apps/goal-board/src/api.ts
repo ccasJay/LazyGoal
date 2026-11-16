@@ -15,12 +15,8 @@ import {
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
   browserPermissionProfileResultBinding,
+  browserProviderConnectionTestResultBinding,
   browserProviderModelsBinding,
-  browserProviderProfileActivationResultBinding,
-  browserProviderProfileDeleteResultBinding,
-  browserProviderProfileTestResultBinding,
-  browserProviderProfileWriteResultBinding,
-  browserProviderSettingsBinding,
   browserSettingsReadResultBinding,
   browserSettingsWriteResultBinding,
   browserSessionInputQueryResultBinding,
@@ -56,14 +52,9 @@ import {
   type BrowserPermissionExemptionResult,
   type BrowserPermissionExemptionRevokeCommand,
   type BrowserPermissionProfileResult,
+  type BrowserProviderConnectionTestResult,
   type BrowserProviderModelQuery,
   type BrowserProviderModels,
-  type BrowserProviderProfileActivationResult,
-  type BrowserProviderProfileDeleteResult,
-  type BrowserProviderProfileInput,
-  type BrowserProviderProfileTestResult,
-  type BrowserProviderProfileWriteResult,
-  type BrowserProviderSettings,
   type BrowserSettings,
   type BrowserSettingsDiagnostic,
   type BrowserSettingsError,
@@ -292,36 +283,12 @@ export const browserApi = {
     return result;
   },
 
-  listProviders(signal?: AbortSignal): Promise<BrowserProviderSettings> {
-    return requestContract("/api/providers", browserProviderSettingsBinding, signal, {}, hasNoPlaintextProviderCredential);
-  },
-
-  createProvider(input: BrowserProviderProfileInput): Promise<BrowserProviderProfileWriteResult> {
-    return postContract("/api/providers", input, browserProviderProfileWriteResultBinding, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  updateProvider(profileId: string, input: BrowserProviderProfileInput, signal?: AbortSignal): Promise<BrowserProviderProfileWriteResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}`, browserProviderProfileWriteResultBinding, signal, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    }, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  deleteProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileDeleteResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}`, browserProviderProfileDeleteResultBinding, signal, { method: "DELETE" }, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  activateProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileActivationResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}/activate`, browserProviderProfileActivationResultBinding, signal, { method: "POST" });
-  },
-
   fetchProviderModels(input: BrowserProviderModelQuery, signal?: AbortSignal): Promise<BrowserProviderModels> {
     return requestProviderModels(input, signal);
   },
 
-  testProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileTestResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}/test`, browserProviderProfileTestResultBinding, signal, { method: "POST" });
+  testProvider(connectionName: string, signal?: AbortSignal): Promise<BrowserProviderConnectionTestResult> {
+    return requestContract(`/api/providers/${encodeURIComponent(connectionName)}/test`, browserProviderConnectionTestResultBinding, signal, { method: "POST" });
   },
 
   /**
@@ -598,17 +565,6 @@ function reportWireDiagnostic(diagnostic: ContractDiagnostic | undefined): void 
   } catch {
     // 诊断输出失败不改变合法 API 响应的读取结果。
   }
-}
-
-function hasNoPlaintextProviderCredential(value: unknown): boolean {
-  return isRecord(value)
-    && Array.isArray(value.profiles)
-    && value.profiles.every(profile => isRecord(profile) && !("apiKey" in profile));
-}
-
-function hasNoPlaintextProviderCredentialInResult(value: unknown): boolean {
-  if (!isRecord(value) || !isRecord(value.profile)) return true;
-  return !("apiKey" in value.profile);
 }
 
 function hasNoPlaintextSettingsCredential(value: unknown): boolean {

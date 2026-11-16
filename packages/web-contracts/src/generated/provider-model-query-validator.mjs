@@ -18,8 +18,8 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
-        if (data.kind === void 0) {
-          const err0 = { instancePath, schemaPath: "#/definitions/BrowserProviderModelQuery/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+        if (data.family === void 0) {
+          const err0 = { instancePath, schemaPath: "#/definitions/BrowserProviderModelQuery/required", keyword: "required", params: { missingProperty: "family" }, message: "must have required property 'family'" };
           if (vErrors === null) {
             vErrors = [err0];
           } else {
@@ -28,7 +28,7 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "kind" || key0 === "apiKey" || key0 === "baseURL" || key0 === "profileId")) {
+          if (!(key0 === "family" || key0 === "name" || key0 === "apiKey" || key0 === "baseURL")) {
             const err1 = { instancePath, schemaPath: "#/definitions/BrowserProviderModelQuery/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err1];
@@ -38,11 +38,11 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
             errors++;
           }
         }
-        if (data.kind !== void 0) {
-          let data0 = data.kind;
+        if (data.family !== void 0) {
+          let data0 = data.family;
           if (typeof data0 === "string") {
             if (!pattern0.test(data0)) {
-              const err2 = { instancePath: instancePath + "/kind", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/kind/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err2 = { instancePath: instancePath + "/family", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/family/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err2];
               } else {
@@ -51,7 +51,7 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
               errors++;
             }
           } else {
-            const err3 = { instancePath: instancePath + "/kind", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err3 = { instancePath: instancePath + "/family", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/family/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err3];
             } else {
@@ -60,11 +60,11 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
             errors++;
           }
         }
-        if (data.apiKey !== void 0) {
-          let data1 = data.apiKey;
+        if (data.name !== void 0) {
+          let data1 = data.name;
           if (typeof data1 === "string") {
             if (!pattern0.test(data1)) {
-              const err4 = { instancePath: instancePath + "/apiKey", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/apiKey/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err4 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err4];
               } else {
@@ -73,7 +73,7 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
               errors++;
             }
           } else {
-            const err5 = { instancePath: instancePath + "/apiKey", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/apiKey/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err5 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err5];
             } else {
@@ -82,11 +82,11 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
             errors++;
           }
         }
-        if (data.baseURL !== void 0) {
-          let data2 = data.baseURL;
+        if (data.apiKey !== void 0) {
+          let data2 = data.apiKey;
           if (typeof data2 === "string") {
             if (!pattern0.test(data2)) {
-              const err6 = { instancePath: instancePath + "/baseURL", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/baseURL/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err6 = { instancePath: instancePath + "/apiKey", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/apiKey/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err6];
               } else {
@@ -95,7 +95,7 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
               errors++;
             }
           } else {
-            const err7 = { instancePath: instancePath + "/baseURL", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/baseURL/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err7 = { instancePath: instancePath + "/apiKey", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/apiKey/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err7];
             } else {
@@ -104,11 +104,11 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
             errors++;
           }
         }
-        if (data.profileId !== void 0) {
-          let data3 = data.profileId;
+        if (data.baseURL !== void 0) {
+          let data3 = data.baseURL;
           if (typeof data3 === "string") {
             if (!pattern0.test(data3)) {
-              const err8 = { instancePath: instancePath + "/profileId", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/profileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err8 = { instancePath: instancePath + "/baseURL", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/baseURL/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err8];
               } else {
@@ -117,7 +117,7 @@ var require_BrowserProviderModelQuery_validator = __commonJS({
               errors++;
             }
           } else {
-            const err9 = { instancePath: instancePath + "/profileId", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err9 = { instancePath: instancePath + "/baseURL", schemaPath: "#/definitions/BrowserProviderModelQuery/properties/baseURL/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {

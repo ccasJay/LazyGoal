@@ -132,20 +132,6 @@
     {
       "boundary": "durable",
       "section": "边界入口",
-      "entry": "Provider Profiles 文件",
-      "root": "Provider Profiles 文件",
-      "sources": "[ProviderProfile](../../../packages/config/src/provider-profile.ts#L57) 与 [file store/parser](../../../packages/config/src/provider-profile-store.ts#L68)",
-      "protocol": "`provider-profiles.json` 根记录 schema version 1",
-      "consumers": "[JsonFileProviderProfileStore](../../../packages/config/src/provider-profile-store.ts) 手写 parse/校验及原子写；TS 类型不直接生成 Schema",
-      "sourcePaths": [
-        "packages/config/src/provider-profile.ts",
-        "packages/config/src/provider-profile-store.ts"
-      ],
-      "catalogKeys": []
-    },
-    {
-      "boundary": "durable",
-      "section": "边界入口",
       "entry": "Tool / Sandbox Grant 账本",
       "root": "Tool / Sandbox Grant 账本",
       "sources": "[Sandbox Grant Schema](../../../packages/storage/src/json-file-sandbox-grant-store.ts#L16)",
@@ -8120,310 +8106,8 @@
       "role": "boundary-root"
     },
     {
-      "key": "web-contracts/src/wire#BrowserProviderProfile",
-      "declaration": "BrowserProviderProfile",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1383
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.profile"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfile",
-        "declaredTypes": [
-          "BrowserProviderProfile"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-profile-schema.ts",
-          "validator": "provider-profile-validator.mjs",
-          "validatorTypes": "provider-profile-validator.d.mts",
-          "manifest": "provider-profile-manifest.json",
-          "binding": "provider-profile-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfile",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileBinding",
-          "names": {
-            "schema": "browserProviderProfileSchema",
-            "metadata": "browserProviderProfileMetadata",
-            "validator": "browserProviderProfileValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderSettings",
-      "declaration": "BrowserProviderSettings",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1408
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.settings"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderSettings",
-        "declaredTypes": [
-          "BrowserProviderSettings",
-          "BrowserProviderProfile",
-          "BrowserProviderFallback"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-settings-schema.ts",
-          "validator": "provider-settings-validator.mjs",
-          "validatorTypes": "provider-settings-validator.d.mts",
-          "manifest": "provider-settings-manifest.json",
-          "binding": "provider-settings-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderSettings",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderSettingsBinding",
-          "names": {
-            "schema": "browserProviderSettingsSchema",
-            "metadata": "browserProviderSettingsMetadata",
-            "validator": "browserProviderSettingsValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderProfileWriteResult",
-      "declaration": "BrowserProviderProfileWriteResult",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1454
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.profile_write_result"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfileWriteResult",
-        "declaredTypes": [
-          "BrowserProviderProfileWriteResult",
-          "BrowserProviderProfile",
-          "BrowserProviderSettingsError"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-profile-write-result-schema.ts",
-          "validator": "provider-profile-write-result-validator.mjs",
-          "validatorTypes": "provider-profile-write-result-validator.d.mts",
-          "manifest": "provider-profile-write-result-manifest.json",
-          "binding": "provider-profile-write-result-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfileWriteResult",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileWriteResultBinding",
-          "names": {
-            "schema": "browserProviderProfileWriteResultSchema",
-            "metadata": "browserProviderProfileWriteResultMetadata",
-            "validator": "browserProviderProfileWriteResultValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderProfileDeleteResult",
-      "declaration": "BrowserProviderProfileDeleteResult",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1463
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.profile_delete_result"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfileDeleteResult",
-        "declaredTypes": [
-          "BrowserProviderProfileDeleteResult",
-          "BrowserProviderProfile",
-          "BrowserProviderSettingsError"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-profile-delete-result-schema.ts",
-          "validator": "provider-profile-delete-result-validator.mjs",
-          "validatorTypes": "provider-profile-delete-result-validator.d.mts",
-          "manifest": "provider-profile-delete-result-manifest.json",
-          "binding": "provider-profile-delete-result-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfileDeleteResult",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileDeleteResultBinding",
-          "names": {
-            "schema": "browserProviderProfileDeleteResultSchema",
-            "metadata": "browserProviderProfileDeleteResultMetadata",
-            "validator": "browserProviderProfileDeleteResultValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderProfileActivationResult",
-      "declaration": "BrowserProviderProfileActivationResult",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1472
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.profile_activation_result"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfileActivationResult",
-        "declaredTypes": [
-          "BrowserProviderProfileActivationResult",
-          "BrowserProviderSettingsError"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-profile-activation-result-schema.ts",
-          "validator": "provider-profile-activation-result-validator.mjs",
-          "validatorTypes": "provider-profile-activation-result-validator.d.mts",
-          "manifest": "provider-profile-activation-result-manifest.json",
-          "binding": "provider-profile-activation-result-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfileActivationResult",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileActivationResultBinding",
-          "names": {
-            "schema": "browserProviderProfileActivationResultSchema",
-            "metadata": "browserProviderProfileActivationResultMetadata",
-            "validator": "browserProviderProfileActivationResultValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderProfileTestResult",
-      "declaration": "BrowserProviderProfileTestResult",
+      "key": "web-contracts/src/wire#BrowserProviderConnectionTestResult",
+      "declaration": "BrowserProviderConnectionTestResult",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
         "line": 1489
@@ -8439,7 +8123,7 @@
       "protocol": {
         "identity": {
           "state": "declared",
-          "value": "web.providers.profile_test_result"
+          "value": "web.providers.connection_test_result"
         },
         "version": {
           "state": "declared",
@@ -8450,87 +8134,28 @@
         "state": "enabled",
         "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
         "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfileTestResult",
+        "rootType": "BrowserProviderConnectionTestResult",
         "declaredTypes": [
-          "BrowserProviderProfileTestResult",
-          "BrowserProviderProfileTestError"
+          "BrowserProviderConnectionTestResult",
+          "BrowserProviderConnectionTestError"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
-          "schemaModule": "provider-profile-test-result-schema.ts",
-          "validator": "provider-profile-test-result-validator.mjs",
-          "validatorTypes": "provider-profile-test-result-validator.d.mts",
-          "manifest": "provider-profile-test-result-manifest.json",
-          "binding": "provider-profile-test-result-binding.ts"
+          "schemaModule": "provider-connection-test-result-schema.ts",
+          "validator": "provider-connection-test-result-validator.mjs",
+          "validatorTypes": "provider-connection-test-result-validator.d.mts",
+          "manifest": "provider-connection-test-result-manifest.json",
+          "binding": "provider-connection-test-result-binding.ts"
         },
         "binding": {
           "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfileTestResult",
+          "dataType": "BrowserProviderConnectionTestResult",
           "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileTestResultBinding",
+          "exportName": "browserProviderConnectionTestResultBinding",
           "names": {
-            "schema": "browserProviderProfileTestResultSchema",
-            "metadata": "browserProviderProfileTestResultMetadata",
-            "validator": "browserProviderProfileTestResultValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserProviderProfileInput",
-      "declaration": "BrowserProviderProfileInput",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1429
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.providers.profile_input"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserProviderProfileInput",
-        "declaredTypes": [
-          "BrowserProviderProfileInput"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "provider-profile-input-schema.ts",
-          "validator": "provider-profile-input-validator.mjs",
-          "validatorTypes": "provider-profile-input-validator.d.mts",
-          "manifest": "provider-profile-input-manifest.json",
-          "binding": "provider-profile-input-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserProviderProfileInput",
-          "dataTypeModule": "../wire",
-          "exportName": "browserProviderProfileInputBinding",
-          "names": {
-            "schema": "browserProviderProfileInputSchema",
-            "metadata": "browserProviderProfileInputMetadata",
-            "validator": "browserProviderProfileInputValidator"
+            "schema": "browserProviderConnectionTestResultSchema",
+            "metadata": "browserProviderConnectionTestResultMetadata",
+            "validator": "browserProviderConnectionTestResultValidator"
           }
         }
       },

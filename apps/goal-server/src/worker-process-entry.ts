@@ -328,7 +328,6 @@ async function readAssignedSnapshot(goalId: string): Promise<Goal | undefined> {
 }
 
 async function bindGoalModel(currentRuntime: Awaited<ReturnType<typeof ensureRuntime>>, selection: GoalModelSelection): Promise<void> {
-    if (selection.profileId !== undefined) await currentRuntime.refreshProviderProfiles();
     currentRuntime.alignModelBinding(selection);
 }
 

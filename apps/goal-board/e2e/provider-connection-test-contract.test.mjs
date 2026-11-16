@@ -11,19 +11,19 @@ import { test } from "node:test";
 
 const appRoot = path.resolve(import.meta.dirname, "..");
 
-test("browser provider profile test consumes the generated binding against a local fake API", { timeout: 60_000 }, async () => {
+test("browser provider connection test consumes the generated binding against a local fake API", { timeout: 60_000 }, async () => {
     let scenario = "success";
     const calls = [];
     const protocolErrors = [];
     const backend = createServer(async (request, response) => {
-        if (request.url !== "/api/providers/profile-1/test" || request.method !== "POST") {
+        if (request.url !== "/api/providers/main/test" || request.method !== "POST") {
             protocolErrors.push(`Unexpected local request: ${request.method} ${request.url}`);
             respond(response, 404, { error: "not_found" });
             return;
         }
         calls.push({ scenario, authorization: request.headers.authorization });
         if (request.headers.authorization !== "Bearer e2e-token") {
-            protocolErrors.push("Provider profile test request omitted the browser session token");
+            protocolErrors.push("Provider connection test request omitted the browser session token");
         }
 
         if (scenario === "mixed") {
@@ -102,7 +102,7 @@ test("browser provider profile test consumes the generated binding against a loc
             deviceScaleFactor: 1,
             mobile: false,
         });
-        await cdp(socket, "Page.navigate", { url: `${origin}/e2e/provider-profile-test-contract.html#e2e-token` });
+        await cdp(socket, "Page.navigate", { url: `${origin}/e2e/provider-connection-test-contract.html#e2e-token` });
         await waitForExpression(socket, "document.readyState === 'complete'", 20_000);
 
         scenario = "success";
@@ -111,7 +111,7 @@ test("browser provider profile test consumes the generated binding against a loc
             ok: true,
             data: { ok: true, modelCount: 29 },
             diagnostics: [["[goal-board] response has unknown fields", {
-                contractId: "web.providers.profile_test_result",
+                contractId: "web.providers.connection_test_result",
                 version: 1,
                 paths: ["/*"],
                 truncated: false,
@@ -132,7 +132,7 @@ test("browser provider profile test consumes the generated binding against a loc
             ok: true,
             data: { ok: true, modelCount: 7 },
             diagnostics: [["[goal-board] response has unknown fields", {
-                contractId: "web.providers.profile_test_result",
+                contractId: "web.providers.connection_test_result",
                 version: 1,
                 paths: ["/*", "/*"],
                 truncated: false,
@@ -144,7 +144,7 @@ test("browser provider profile test consumes the generated binding against a loc
             ok: true,
             data: { ok: false, error: "model_catalog_authentication" },
             diagnostics: [["[goal-board] response has unknown fields", {
-                contractId: "web.providers.profile_test_result",
+                contractId: "web.providers.connection_test_result",
                 version: 1,
                 paths: ["/*", "/*"],
                 truncated: false,
@@ -195,7 +195,7 @@ async function runBrowserRequest(socket, { cancel = false, throwDiagnostic = fal
         try {
             const { browserApi } = await import('/src/api.ts');
             const controller = new AbortController();
-            const request = browserApi.testProvider('profile-1', controller.signal);
+            const request = browserApi.testProvider('main', controller.signal);
             ${cancel ? "setTimeout(() => controller.abort(), 20);" : ""}
             const data = await request;
             return { ok: true, data, diagnostics };

@@ -7,12 +7,12 @@ var __commonJS = (cb, mod) => function __require() {
   }
 };
 
-// BrowserProviderProfileTestResult-validator.cjs
-var require_BrowserProviderProfileTestResult_validator = __commonJS({
-  "BrowserProviderProfileTestResult-validator.cjs"(exports, module) {
+// BrowserProviderConnectionTestResult-validator.cjs
+var require_BrowserProviderConnectionTestResult_validator = __commonJS({
+  "BrowserProviderConnectionTestResult-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema13 = { "type": "string", "enum": ["provider_profile_not_found", "model_catalog_authentication", "model_catalog_permission", "model_catalog_protocol", "model_catalog_unavailable"], "description": "\u8FDE\u63A5\u6D4B\u8BD5\u7684\u7A33\u5B9A\u5931\u8D25\u5206\u7C7B\u3002" };
+    var schema13 = { "type": "string", "enum": ["provider_connection_not_found", "provider_connection_invalid", "model_catalog_authentication", "model_catalog_permission", "model_catalog_protocol", "model_catalog_unavailable"], "description": "\u8FDE\u63A5\u52A8\u4F5C\u7AEF\u70B9\u7684\u7A33\u5B9A\u5931\u8D25\u5206\u7C7B\u3002" };
     function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -169,7 +169,7 @@ var require_BrowserProviderProfileTestResult_validator = __commonJS({
           if (data.error !== void 0) {
             let data3 = data.error;
             if (typeof data3 !== "string") {
-              const err14 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserProviderProfileTestError/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              const err14 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserProviderConnectionTestError/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err14];
               } else {
@@ -177,8 +177,8 @@ var require_BrowserProviderProfileTestResult_validator = __commonJS({
               }
               errors++;
             }
-            if (!(data3 === "provider_profile_not_found" || data3 === "model_catalog_authentication" || data3 === "model_catalog_permission" || data3 === "model_catalog_protocol" || data3 === "model_catalog_unavailable")) {
-              const err15 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserProviderProfileTestError/enum", keyword: "enum", params: { allowedValues: schema13.enum }, message: "must be equal to one of the allowed values" };
+            if (!(data3 === "provider_connection_not_found" || data3 === "provider_connection_invalid" || data3 === "model_catalog_authentication" || data3 === "model_catalog_permission" || data3 === "model_catalog_protocol" || data3 === "model_catalog_unavailable")) {
+              const err15 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserProviderConnectionTestError/enum", keyword: "enum", params: { allowedValues: schema13.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err15];
               } else {
@@ -233,4 +233,4 @@ var require_BrowserProviderProfileTestResult_validator = __commonJS({
     }
   }
 });
-export default require_BrowserProviderProfileTestResult_validator();
+export default require_BrowserProviderConnectionTestResult_validator();

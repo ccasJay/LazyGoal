@@ -14,7 +14,6 @@ import {
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
   browserPermissionProfileResultBinding,
-  browserProviderSettingsBinding,
   browserSettingsReadResultBinding,
   browserTrajectoryDetailBinding,
   browserTrajectoryPageBinding,
@@ -33,7 +32,6 @@ import {
   type BrowserModelCatalog,
   type BrowserPermissionExemptionSummary,
   type BrowserPermissionProfileResult,
-  type BrowserProviderSettings,
   type BrowserTrajectoryDetail,
   type BrowserTrajectoryPage,
   type BrowserTrajectoryRuns,
@@ -50,7 +48,6 @@ import {
   createDefaultModelCatalog,
   createDefaultPermissionExemptions,
   createDefaultPermissionProfileResult,
-  createDefaultProviderSettings,
   createDefaultSettings,
   createDefaultTrajectoryDetail,
   createDefaultTrajectoryPage,
@@ -462,17 +459,6 @@ export async function createFixtureServer(
     // 9. POST /api/project/model-preference
     if (method === "POST" && path === "/api/project/model-preference") {
       sendValidatedJson(res, browserModelPreferenceResultBinding, { ok: true, modelId: "model-1" });
-      return;
-    }
-
-    // 10. GET /api/providers
-    if (method === "GET" && path === "/api/providers") {
-      await handleEndpointMode<BrowserProviderSettings>(
-        res,
-        scenario.providerSettings,
-        browserProviderSettingsBinding,
-        createDefaultProviderSettings,
-      );
       return;
     }
 

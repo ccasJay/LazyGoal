@@ -1431,102 +1431,6 @@ export type BrowserInteractionDetailResult =
             | "interaction_details_unavailable";
     };
 
-/** 受管 Provider 档案的非敏感投影。 */
-export interface BrowserProviderProfile {
-    /** @pattern \S */
-    readonly id: string;
-    /** @pattern \S */
-    readonly label: string;
-    /** @pattern \S */
-    readonly kind: string;
-    /** @pattern \S */
-    readonly defaultModel: string;
-    readonly baseURL?: string;
-    readonly contextWindowTokens?: number;
-    readonly maxOutputTokens?: number;
-    readonly hasApiKey: boolean;
-    readonly apiKeyMask: string;
-}
-
-/** 只读的 `config.toml` 回退来源投影。 */
-export interface BrowserProviderFallback {
-    readonly source: "config";
-    readonly provider: string;
-    readonly model: string;
-}
-
-/** 设置页读取结果。 */
-export interface BrowserProviderSettings {
-    /** @pattern \S */
-    readonly activeProfileId?: string;
-    readonly profiles: readonly BrowserProviderProfile[];
-    readonly fallback?: BrowserProviderFallback;
-}
-
-/** 设置操作的稳定失败分类。 */
-export type BrowserProviderSettingsError =
-    | "provider_profile_not_found"
-    | "provider_profile_conflict"
-    | "provider_profile_active"
-    | "provider_profile_invalid"
-    | "provider_profile_unavailable";
-
-/** 设置页读取结果。 */
-export type BrowserProviderSettingsReadResult =
-    | { readonly ok: true; readonly settings: BrowserProviderSettings }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
-/** 创建或部分更新档案的输入。 */
-export interface BrowserProviderProfileInput {
-    /** @pattern \S */
-    readonly label: string;
-    /** @pattern \S */
-    readonly kind: string;
-    /** @pattern \S */
-    readonly defaultModel: string;
-    /** @pattern \S */
-    readonly apiKey?: string;
-    /** @pattern \S */
-    readonly baseURL?: string | null;
-    /**
-     * @maximum 9007199254740991
-     * @minimum 1
-     */
-    readonly contextWindowTokens?: number | null;
-    /**
-     * @maximum 9007199254740991
-     * @minimum 1
-     */
-    readonly maxOutputTokens?: number | null;
-}
-
-/** 创建或更新结果。 */
-export type BrowserProviderProfileWriteResult =
-    | { readonly ok: true; readonly profile: BrowserProviderProfile }
-    | {
-        readonly ok: false;
-        readonly error: BrowserProviderSettingsError;
-        readonly fields?: readonly string[];
-    };
-
-/** 删除结果。 */
-export type BrowserProviderProfileDeleteResult =
-    | {
-        readonly ok: true;
-        readonly profile: BrowserProviderProfile;
-        readonly mayBeReferencedByGoals: boolean;
-    }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
-/** 激活结果。 */
-export type BrowserProviderProfileActivationResult =
-    | {
-        readonly ok: true;
-        /** @pattern \S */
-        readonly activeProfileId: string;
-    }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
 /** 设置文件的版本令牌。 */
 export interface BrowserSettingsVersion {
     readonly mtimeMs: number;
@@ -1638,16 +1542,17 @@ export type BrowserSettingsWriteResult =
         readonly diagnostics?: readonly BrowserSettingsDiagnostic[];
     };
 
-/** 连接测试的稳定失败分类。 */
-export type BrowserProviderProfileTestError =
-    | "provider_profile_not_found"
+/** 连接动作端点的稳定失败分类。 */
+export type BrowserProviderConnectionTestError =
+    | "provider_connection_not_found"
+    | "provider_connection_invalid"
     | "model_catalog_authentication"
     | "model_catalog_permission"
     | "model_catalog_protocol"
     | "model_catalog_unavailable";
 
 /** 连接测试结果。 */
-export type BrowserProviderProfileTestResult =
+export type BrowserProviderConnectionTestResult =
     | {
         readonly ok: true;
         /** @asType integer
@@ -1655,18 +1560,19 @@ export type BrowserProviderProfileTestResult =
          * @maximum 9007199254740991 */
         readonly modelCount: number;
     }
-    | { readonly ok: false; readonly error: BrowserProviderProfileTestError };
+    | { readonly ok: false; readonly error: BrowserProviderConnectionTestError };
 
 /** 未保存表单的在线模型查询。 */
 export interface BrowserProviderModelQuery {
     /** @pattern \S */
-    readonly kind: string;
+    readonly family: string;
+    /** 已保存连接名；省略时只使用请求携带的凭据。
+     * @pattern \S */
+    readonly name?: string;
     /** @pattern \S */
     readonly apiKey?: string;
     /** @pattern \S */
     readonly baseURL?: string;
-    /** @pattern \S */
-    readonly profileId?: string;
 }
 
 /** Provider 在线目录返回的单个模型标识与展示名称。 */

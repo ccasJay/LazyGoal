@@ -29,7 +29,7 @@ Activity 响应项数有界；当前文件 JSONL 读取器仍可扫描整个 Run
 
 `POST /api/goals` 只接受有界 JSON 中的稳定 Goal ID、稳定首条 `inputId`、非空意图、可选 `mode: "plan"` 与可选 `modelId`，并委派现有无界面装配的会话所有者创建 Session。省略模型时解析当前工作区 Web 模型偏好，也可由装配提供进程默认选择；模型 ID 由服务端目录重新验证，Profile 和执行策略仍由本机决定。受理仅在 Goal、首条用户消息、Run 与受理收据成功保存后返回，执行由 Runtime 会话所有者在后台推进；同身份同载荷的重试返回既有收据与原 Goal，异载荷返回身份冲突。另一个 Goal 持有实例执行名额时拒绝新建。页面断开不会取消已受理的执行。
 
-所有 JSON 请求体先经传输层校验（Content-Type、字节上限与 UTF-8/JSON 解码），再由 `@lazygoal/web-contracts` 生成的命令绑定读取并剥离未知字段；route 保留 wire ID、路径身份、kind/跨字段关系、固定 HTTP 错误映射与有界未知字段诊断，不维护第二套 body 字段白名单。Provider 档案可选的 `null` 值按 DTO 保留并交由下游解释为清空，`apiKey: null` 被合同拒绝。
+所有 JSON 请求体先经传输层校验（Content-Type、字节上限与 UTF-8/JSON 解码），再由 `@lazygoal/web-contracts` 生成的命令绑定读取并剥离未知字段；route 保留 wire ID、路径身份、kind/跨字段关系、固定 HTTP 错误映射与有界未知字段诊断，不维护第二套 body 字段白名单。Provider 动作端点只接受已声明的查询字段，`apiKey: null` 与空白值被合同拒绝。
 
 `POST /api/goals/:goalId/inputs` 受理统一会话输入联合：`message`、`steer`、`interrupt`、`respond`、`resume`、`queue_control` 与 `compact`，每项都携带 Goal 内稳定 `inputId`。`compact` 只携带目标 `runId`，由 Runtime 绑定 Goal 的当前 Epoch 执行一轮整理：不写入对话、不创建业务 Run；无法切换窗口时以 `context_compaction_unavailable` 返回稳定原因。Browser 只做严格 wire 校验与安全投影，受理、去重、队列、执行所有权与恢复判定全部委派 Runtime 会话所有者：新受理返回 202，同身份同载荷的既有收据返回 200，业务拒绝返回稳定错误码（字段错误 400、文本超限 413、Goal 缺失 404、身份／状态／容量冲突与 busy 409、关闭或保存结果不明 503）。`respond` 携带当前 `runId`、`requestId` 与回答、提案批准/反馈或 Action 批准/拒绝载荷，由 Runtime 再次校验等待类型与身份；旧身份、错配等待点或载荷冲突不写入收据，普通文本也不能代答结构化等待。`GET /api/goals/:goalId/inputs/:inputId` 按身份返回持久化收据及应用关联，未找到与读取失败分别返回明确结果。
 
@@ -81,13 +81,22 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 `POST /api/project/model-preference` 验证当前 Provider 下的模型可选后保存工作区默认偏好。`POST /api/goals/:goalId/model-selection` 接收当前 Run 身份与模型 ID；浏览器命令服务在受理锁内核对安全等待状态或中断已结算的终态，服务端重新读取当前 Provider 目录并检查可选性，再由 Runtime 模型选择协调器保存完整非敏感选择。终态选择与下一 Run 消息共享浏览器受理锁；先保存的选择由下一 Run 继承，新 Run 已提交时旧 Run 请求被拒绝。Goal 选择提交后再写偏好，写入失败仅以 `defaultModelSaved: false` 报告，不回滚 Goal。当前 Run 运行中、旧 Run 请求、Action 审批与不可选模型不会改写快照或偏好。其他 Goal 的执行不影响本 Goal 保存选择。
 模型选择在安全等待点由 Runtime 模型选择协调器提交。执行前由装配按最新 Goal 快照重新对齐模型 Binding：无法由本进程服务的 Provider 明确失败并中止本次推进，不回退其他 Goal 或进程默认配置。进程重启或多个 Goal 交替使用时，每次推进均以对应 Snapshot 为准，不继承上一个 Goal 的进程全局 Binding。
 
-## 受管 Provider 设置
+## Provider 动作端点
 
-`GET /api/providers` 返回掩码后的档案列表、激活标识与只读的 `config.toml` 回退来源；`POST /api/providers`、`PATCH`/`DELETE /api/providers/:providerProfileId` 与 `POST .../activate`、`POST .../test` 分别受理创建、更新、删除、激活与连接测试。响应类型中没有明文凭据字段，只投影 `hasApiKey` 与 `apiKeyMask`；更新省略 `apiKey` 表示保留原凭据；删除激活档案被拒绝，删除其它档案返回"可能被 Goal 引用"的显式提示。连接测试只触发在线模型列表拉取，不发起生成请求，并按鉴权、权限、协议、不可用分类。所有写请求与其它路由一样受同源检查、Bearer 令牌与 `Origin` 要求保护。
+配置读写只有 `/api/settings` 一个入口；受管 Provider 档案的列出、创建、更新、删除与激活路由已删除，
+`/api/providers` 及其子路径的 CRUD 请求不再匹配任何路由。保留两个只读动作端点：
 
-模型目录投影新增来源维度：`BrowserModelCatalog` 可携带当前 `profileId` 与 `sources`（受管档案加回退来源，含 `active` 标记）；`GET /api/models` 与 `GET /api/goals/:goalId/models` 接受可选 `providerProfileId` 以读取非激活来源的目录。偏好写入与 Goal 模型选择命令同样接受可选 `providerProfileId`，使草稿默认与 Goal 内切换能够落到指定来源；Goal 内切换仍复用既有安全等待点与协调器提交边界。
+`POST /api/providers/models` 接受未保存的连接参数 `{family, name?, apiKey?, baseURL?}`，经共享合同与 wire
+文本上限校验后调用只读模型查询端口；省略 `apiKey` 时按 `name` 取设置文件中的连接凭据。`POST
+/api/providers/:connectionName/test` 按设置文件的连接名测试已保存连接。两者都只拉取在线模型列表，不发起
+生成请求，不写入设置文件，响应仅含模型 ID/名称或稳定错误分类，不包含凭据与供应商原始响应，并按
+`provider_connection_not_found`、`provider_connection_invalid` 与鉴权、权限、协议、不可用分类。
 
-`POST /api/providers/models` 接受未保存的 Provider 连接参数，经共享命令合同、wire 文本上限及可选档案 ID 校验后调用只读模型查询端口；沿用同源 Origin 与 Bearer 授权，不保存输入。响应仅含模型 ID/名称或稳定错误分类，不包含凭据与供应商原始响应。
+模型目录投影保留来源维度：`BrowserModelCatalog` 可携带 `profileId` 与 `sources`（含 `active` 标记），
+`GET /api/models` 与 `GET /api/goals/:goalId/models` 接受可选 `providerProfileId`。受管档案删除后组合根只
+投影启动连接，携带无法解析的来源标识时返回 `model_catalog_unavailable`，不回退到其它来源。
+
+所有动作端点与其它路由一样受同源检查、Bearer 令牌与 `Origin` 要求保护。
 
 会话步骤按已提交的 `think_requested` 请求身份独立投影显式 Think，配对同执行单元的 `think_completed` 输出；请求和完成保持同一来源身份。目标最多 4,000 字符，输出最多 64,000 字符，超限标记 `think.truncated`，完整事件通过轨迹详情读取。未提交输出不进入会话；只有请求时保留未完成状态，后续 Run 失败或取消事实使未完成 Think 显示失败。Think 与同执行单元的最终 Action 分开显示，保持实际先后顺序与原 Step 序号，不修改 Runtime 的 Step 计数。
 

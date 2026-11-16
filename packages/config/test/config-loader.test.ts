@@ -268,8 +268,9 @@ test("旧配置存在而 settings.json 缺失时失败并列出全部旧路径",
             (error: unknown) => {
                 assert.ok(error instanceof LegacySettingsLayoutError);
                 assert.equal(error.code, "LEGACY_SETTINGS_LAYOUT");
-                assert.equal(error.files.length, 2);
+                assert.equal(error.files.length, 3);
                 assert.ok(error.files.some(file => file.endsWith("config.toml")));
+                assert.ok(error.files.some(file => file.endsWith("provider-profiles.json")));
                 assert.ok(error.files.some(file => file.endsWith("default.toml")));
                 assert.match(error.message, /Nothing was migrated or deleted/);
                 return true;
