@@ -143,6 +143,11 @@ import {
     createExecutionComponents,
     type ExecutionCommands,
 } from "./execution-composition";
+import {
+    startSettingsReloader,
+    type SettingsReloadDiagnostic,
+    type SettingsReloader,
+} from "./settings-reload";
 
 const DEFAULT_PROFILE_ID = "default";
 
@@ -399,6 +404,35 @@ export interface RuntimeComposition {
      * 事实由适配器声明；未注册的家族返回 `false`。
      */
     acceptsEndpointOverride(family: string): boolean;
+    /**
+     * 读取最近一次设置热加载失败的可定位诊断。
+     *
+     * @remarks
+     * 只有完整解析与结构校验成功才替换解析视图并清空诊断；失败时上一版视图继续
+     * 使用，文件不会被回写。注入适配器时不启用热加载，本方法始终返回 `undefined`。
+     *
+     * @returns 失败时返回非空诊断列表；最近一次重载成功或未启用热加载时为 `undefined`。
+     * @example
+     * ```ts
+     * const diagnostics = root.settingsDiagnostics();
+     * if (diagnostics !== undefined) console.warn(`${diagnostics[0]?.path}`);
+     * ```
+     */
+    settingsDiagnostics(): readonly SettingsReloadDiagnostic[] | undefined;
+    /**
+     * 当前解析视图中的供应商连接声明。
+     *
+     * @remarks
+     * 返回最近一次成功解析的声明快照，不含凭据；热加载成功后立即反映新值。
+     * 注入适配器时组合根不读取设置文件，声明为空。
+     *
+     * @returns 按设置文件声明顺序排列的供应商声明。
+     * @example
+     * ```ts
+     * const names = root.providerDeclarations().map(declaration => declaration.provider);
+     * ```
+     */
+    providerDeclarations(): readonly RuntimeProviderDeclaration[];
     /** 受管档案变更后刷新运行时解析视图。 */
     readonly refreshProviderProfiles: () => Promise<void>;
     /**
@@ -622,6 +656,7 @@ async function assembleRuntimeComposition(
     let runtimeRegistry = providerRegistry;
     let configuredSources: ReturnType<typeof buildRuntimeRegistry>["sources"] = [];
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
+    let settingsReloader: SettingsReloader | undefined;
     const providerProfileStore = options.providerProfileStore ?? new JsonFileProviderProfileStore(homePaths, providerKindRules);
     // 注入适配器时由调用方拥有模型构造，不读取真实 Home 的 Provider 档案，保持测试与外部组合的确定性。
     const managesProviderProfiles = options.providerProfiles !== undefined || options.adapter === undefined;
@@ -697,6 +732,21 @@ async function assembleRuntimeComposition(
         if (!providerRegistry.has(llmConfig.provider) && !declared && !legacy) {
             throw new LLMConfigurationError([], `Unknown provider "${llmConfig.provider}"; register an adapter or declare it under [providers.<family>.<name>]`);
         }
+    }
+    if (options.adapter === undefined) {
+        // 注入适配器时由调用方拥有模型与上下文配置，组合根不读取真实 Home，也不监视设置文件。
+        settingsReloader = startSettingsReloader({
+            settingsFile: homePaths.settingsFile,
+            knownProviderFamilies: providerRegistry.ids(),
+            acceptsEndpointOverride,
+            apply: (declarations) => {
+                const view = buildRuntimeRegistry(declarations);
+                declaredProviders = declarations;
+                configuredSources = view.sources;
+                runtimeRegistry = view.registry;
+            },
+        });
+        resources.register({ close: () => settingsReloader?.close() });
     }
     const conversationCharBudget = readConversationCharBudget(env);
     const configuredEstimator = resolveModelInputEstimator(options.modelInputEstimator);
@@ -1290,6 +1340,8 @@ async function assembleRuntimeComposition(
         hasProviderFamily,
         providerFamilyIds: () => providerRegistry.ids(),
         acceptsEndpointOverride,
+        settingsDiagnostics: () => settingsReloader?.settingsDiagnostics(),
+        providerDeclarations: () => declaredProviders,
         refreshProviderProfiles,
         resolveProviderProfileConfig,
         conversationCharBudget,
