@@ -87,7 +87,7 @@ superseded_by: null
 
 ## 任务
 
-- [ ] //TODO 1. 建立 `settings.json` 读写层：JSONC 解析与行列诊断、原子写、按路径保注释修改、版本令牌 → R1.3、R1.4、R1.5；检查：config 读写与诊断测试
+- [x] //TODO 1. 建立 `settings.json` 读写层：JSONC 解析与行列诊断、原子写、按路径保注释修改、版本令牌 → R1.3、R1.4、R1.5；检查：config 读写与诊断测试
 - [ ] //TODO 2. 用单一加载器替换 TOML 与 Profile 加载，收敛 selection、context、executionMode、gepa、workspace → R1.1；检查：加载测试与类型检查
 - [ ] //TODO 3. 旧配置存在时的启动失败与路径提示，不做读取、迁移或删除 → R1.2；检查：启动拒绝用例
 - [ ] //TODO 4. 声明结构与加载期校验：family 注册、`models[]` 必填项、容量关系、同 family 重名、引用完整性 → R2.1、R1.3；检查：校验用例

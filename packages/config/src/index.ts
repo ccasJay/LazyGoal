@@ -17,6 +17,22 @@ export {
     readLLMConfig,
 } from "./llm-config";
 export {
+    applySettingsEdits,
+    parseSettingsText,
+    readSettingsSnapshot,
+    SettingsFileConflictError,
+    SettingsFileError,
+    updateSettingsFile,
+    writeSettingsFile,
+} from "./settings-file";
+export type {
+    SettingsDiagnostic,
+    SettingsEdit,
+    SettingsFileSnapshot,
+    SettingsFileVersion,
+    SettingsPath,
+} from "./settings-file";
+export {
     isAcceptableBaseUrl,
     isPositiveSafeInteger,
     isSupportedLlmProvider,
