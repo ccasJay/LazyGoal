@@ -56,6 +56,14 @@ export interface LoadConfigOptions {
  */
 export interface LazyGoalRuntimeConfig {
     readonly llm: LLMConfig;
+    /**
+     * 选型所属的适配器家族；环境变量路径省略。
+     *
+     * @remarks
+     * `llm.provider` 是连接实例名，适配器注册表按家族登记；需要直接构造适配器的调用方
+     * 按本字段投影，不自行维护家族清单。
+     */
+    readonly family?: string;
     readonly providers?: readonly RuntimeProviderDeclaration[];
     readonly context?: {
         readonly epochLimitTokens?: number | undefined;
@@ -92,11 +100,18 @@ export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promis
         ...(options.acceptsEndpointOverride === undefined ? {} : { acceptsEndpointOverride: options.acceptsEndpointOverride }),
     });
     const providers = document === undefined ? [] : toProviderDeclarations(document);
-    const llm = resolveRuntimeLlm(document, options.cliArgs, options.selection);
+    const resolved = resolveSelection(document, options.cliArgs, options.selection);
+    const selection = resolved === undefined || options.cliArgs?.model === undefined
+        ? resolved
+        : { ...resolved, model: options.cliArgs.model };
+    const llm = selection === undefined || document === undefined
+        ? resolveRuntimeLlm(document, options.cliArgs, options.selection)
+        : resolveSelectionConfig(document, selection);
     const executionMode = options.cliArgs?.executionMode ?? document?.executionMode;
     const workspaceRoot = options.cliArgs?.workspaceRoot ?? document?.workspaceRoot;
     return {
         llm,
+        ...(selection === undefined ? {} : { family: selection.family }),
         ...(providers.length === 0 ? {} : { providers }),
         ...(document?.context === undefined ? {} : { context: document.context }),
         ...(executionMode === undefined ? {} : { tui: { executionMode } }),
@@ -217,12 +232,20 @@ function withSelectionOptions(options: LoadConfigOptions): LoadConfigOptions & {
     };
 }
 
+function resolveSelection(
+    document: SettingsDocument | undefined,
+    cliArgs: CliConfigOverrides | undefined,
+    selectionOverride?: SettingsSelection,
+): SettingsSelection | undefined {
+    return selectionOverride ?? selectionFromCli(document, cliArgs) ?? document?.selection;
+}
+
 function resolveRuntimeLlm(
     document: SettingsDocument | undefined,
     cliArgs: CliConfigOverrides | undefined,
     selectionOverride?: SettingsSelection,
 ): LLMConfig {
-    const selection = selectionOverride ?? selectionFromCli(document, cliArgs) ?? document?.selection;
+    const selection = resolveSelection(document, cliArgs, selectionOverride);
     if (selection === undefined || document === undefined) {
         throw new LLMConfigurationError(
             ["provider", "model"],

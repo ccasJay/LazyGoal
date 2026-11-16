@@ -13,14 +13,14 @@ export const GEPA_DIAGNOSTIC_MAX_CHARS = 4 * 1024;
  * GEPA 双模型身份机器输出契约。
  *
  * @remarks
- * 只暴露 Profile 名称、供应商和模型标识，不包含 API key、URL 中的凭据或其他运行时配置。
+ * 只暴露连接身份（`family/连接名`）、供应商与模型标识，不包含 API key、URL 中的凭据或其他运行时配置。
  * stdout 始终为该对象的单行 JSON；加载失败时 stdout 为空、stderr 为有界诊断。
  *
  * @example
  * ```ts
  * const models: GepaResolvedModels = {
- *     working: { profileName: "default", provider: "openai", modelId: "gpt-4o" },
- *     reflection: { profileName: "gepa-reflection", provider: "openai", modelId: "gpt-4o-mini" },
+ *     working: { profileName: "openai/main", provider: "main", modelId: "gpt-4o" },
+ *     reflection: { profileName: "deepseek/reflection", provider: "reflection", modelId: "gpt-4o-mini" },
  * };
  * ```
  */
@@ -35,13 +35,20 @@ export interface GepaResolvedModels {
  * @example
  * ```ts
  * const identity: GepaResolvedModel = {
- *     profileName: "default",
+ *     profileName: "openai/main",
  *     provider: "openai",
  *     modelId: "gpt-4o",
  * };
  * ```
  */
 export interface GepaResolvedModel {
+    /**
+     * 连接身份，形如 `family/连接名`。
+     *
+     * @remarks
+     * 字段名为跨语言边界的历史名称；取值不含模型标识，模型标识由 `modelId` 单独给出，
+     * 两者共同构成 `(family, 连接名, modelId)`。
+     */
     readonly profileName: string;
     readonly provider: string;
     readonly modelId: string;
@@ -70,7 +77,7 @@ export interface GepaResolveModelsCliOptions {
  * 执行只读的 GEPA 双模型解析机器命令。
  *
  * @remarks
- * 该命令仅加载并校验 Working/Reflection Profile，不创建运行、不启动模型调用，也不向 stdout
+ * 该命令仅加载并校验 Working/Reflection 连接，不创建运行、不启动模型调用，也不向 stdout
  * 输出任何凭据。成功时 stdout 恰好一行 JSON；失败时 stdout 为空且 stderr 恰好一行有界 JSON。
  *
  * @param argv - 通常为 `["gepa", "resolve-models"]`。

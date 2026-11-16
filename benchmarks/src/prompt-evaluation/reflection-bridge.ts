@@ -22,7 +22,7 @@ export const GEPA_REFLECTION_DIAGNOSTIC_MAX_CHARS = 4 * 1024;
  *
  * @remarks
  * 用于在跨语言 CLI 请求中声明预期的 Reflection 模型目标标识。
- * 若提供 `configId`，必须与当前主配置中 `[gepa].reflection_profile` 解析的目标 Profile 一致；
+ * 若提供 `configId`，必须与当前主配置中 `gepa.reflection` 解析出的连接身份一致；
  * `modelId` 可用于临时覆盖实际调用的底层模型名称。
  *
  * @example
@@ -34,7 +34,7 @@ export const GEPA_REFLECTION_DIAGNOSTIC_MAX_CHARS = 4 * 1024;
  * ```
  */
 export interface GepaReflectModelTarget {
-    /** 目标 Profile 标识（如 "reflection"）。若提供，可用于一致性校验。 */
+    /** 目标连接身份（如 "openai/reflection"）。若提供，可用于一致性校验。 */
     readonly configId?: string;
     /** 显式覆盖的模型名称（可选）。 */
     readonly modelId?: string;
@@ -134,7 +134,7 @@ export interface GepaReflectErrorResponse {
  *
  * @remarks
  * 为 `runGepaReflectCli` 提供执行环境与测试替身依赖注入能力。
- * 生产环境下自动读取工作目录与环境变量并加载 Profile，测试时可直接注入 `reflectionAdapter` 与自定义输出捕获回调，避免文件系统与网络依赖。
+ * 生产环境下自动读取工作目录与环境变量并加载 Reflection 连接，测试时可直接注入 `reflectionAdapter` 与自定义输出捕获回调，避免文件系统与网络依赖。
  *
  * @example
  * ```ts
@@ -300,7 +300,7 @@ function parseReflectArgs(argv: readonly string[]): string {
  * 执行机器可调用的 GEPA 纯文本反思推理桥。
  *
  * @remarks
- * 接收 GEPA 反思请求并使用独立的 Reflection LM Profile 进行纯文本生成。
+ * 接收 GEPA 反思请求并使用独立的 Reflection 连接进行纯文本生成。
  * 禁止挂载任何工具调用，也不请求结构化输出。
  * stdout 输出单行 JSON 格式的生成结果与归一化用量；
  * 发生错误时 stderr 输出单行结构化 JSON 诊断信息（区分 invalid_request 与 model_error），
@@ -351,8 +351,8 @@ export async function runGepaReflectCli(
         return 2;
     }
 
-    // 3. 准备 LLM Adapter（严格隔离 Working Profile）。提供 configId 时，
-    // 若存在主配置则先解析真实 Reflection Profile，禁止请求冒充其它 Profile。
+    // 3. 准备 LLM Adapter（严格隔离 Working 连接）。提供 configId 时，
+    // 若存在主配置则先解析真实 Reflection 连接，禁止请求冒充其它连接。
     let adapter: LLMAdapter;
     try {
         const configId = normalizedRequest.model?.configId;
@@ -381,7 +381,7 @@ export async function runGepaReflectCli(
         } else {
             // shouldLoadReflectionProfile 为 true 时已完成加载；此断言只隔离类型，
             // 不引入回退配置。
-            if (reflectionRuntime === undefined) throw new Error("Reflection profile was not resolved");
+            if (reflectionRuntime === undefined) throw new Error("Reflection connection was not resolved");
             adapter = createReflectionLlmAdapter(reflectionRuntime.llm);
         }
     } catch (error: unknown) {

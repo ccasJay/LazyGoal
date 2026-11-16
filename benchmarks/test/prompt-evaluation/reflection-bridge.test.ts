@@ -228,7 +228,7 @@ test("runGepaReflectCli 成功执行纯文本无工具生成并返回 stdout 单
     assert.deepEqual(parsedOutput.usage, { inputTokens: 120, outputTokens: 80 });
 });
 
-test("runGepaReflectCli 拒绝与实际 Reflection Profile 不一致的 configId", async (t) => {
+test("runGepaReflectCli 拒绝与实际 Reflection 连接不一致的 configId", async (t) => {
     const tempDir = await createTempDir(t, "gepa-reflect-config-id-");
     const lazygoalHome = join(tempDir, ".config");
     await mkdir(lazygoalHome, { recursive: true });
@@ -319,7 +319,7 @@ test("runGepaReflectCli 在 Reflection LM 异常时输出 model_error 且严禁�
     assert.ok(parsedError.message.includes("[REDACTED]"));
 });
 
-test("runGepaReflectCli 在生产环境下按 LazyGoal Home Profile 解析 Reflection LM 并执行", async (t) => {
+test("runGepaReflectCli 在生产环境下按 LazyGoal Home 设置解析 Reflection LM 并执行", async (t) => {
     const tempDir = await createTempDir(t, "gepa-reflect-xdg-");
     const lazygoalHome = join(tempDir, ".config");
     await mkdir(lazygoalHome, { recursive: true });
@@ -396,7 +396,7 @@ test("bin/lazygoal.cjs 顶层命令正确分发 gepa reflect", async (t) => {
     }
 });
 
-test("runGepaReflectCli 在 LazyGoal Home Reflection Profile 缺失时报错退出码 2", async (t) => {
+test("runGepaReflectCli 在未配置 Reflection 连接时报错退出码 2", async (t) => {
     const tempDir = await createTempDir(t, "gepa-missing-prof-");
     const lazygoalHome = join(tempDir, ".config");
     await mkdir(lazygoalHome, { recursive: true });
@@ -430,7 +430,7 @@ test("runGepaReflectCli 在 LazyGoal Home Reflection Profile 缺失时报错退�
     assert.match(parsed.message, /reflection is not configured/);
 });
 
-test("runGepaReflectCli 在配置 reflection_profile 为 default 时快速失败退出码 2", async (t) => {
+test("runGepaReflectCli 在 Reflection 与 Working 重合时快速失败退出码 2", async (t) => {
     const tempDir = await createTempDir(t, "gepa-conflict-prof-");
     const lazygoalHome = join(tempDir, ".config");
     await mkdir(lazygoalHome, { recursive: true });
@@ -535,4 +535,37 @@ test("runGepaReflectCli 成功对 stdout 输出中模型复述的敏感密钥与
     assert.ok(!parsed.text.includes("secret-token-xyz"));
     assert.ok(!parsed.text.includes("my-env-secret-value"));
     assert.equal(parsed.text, "Reflected text with [REDACTED] and Bearer [REDACTED] and [REDACTED]");
+});
+
+test("runGepaReflectCli 拒绝 family 不一致的 configId", async (t) => {
+    const tempDir = await createTempDir(t, "gepa-reflect-family-mismatch-");
+    const lazygoalHome = join(tempDir, ".config");
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": { "reflection": { "apiKey": "sk-reflection", "models": [{ "id": "reflection-model", "contextWindow": 128000 }] } }
+  },
+  "gepa": { "reflection": { "family": "openai", "name": "reflection", "model": "reflection-model" } }
+}
+`);
+    const reqFile = join(tempDir, "request.json");
+    await writeFile(reqFile, JSON.stringify({ model: { configId: "deepseek/reflection" }, prompt: "Reflect" }));
+    const errors: string[] = [];
+    let called = false;
+    const code = await runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
+        cwd: tempDir,
+        env: { LAZYGOAL_HOME: lazygoalHome },
+        reflectionAdapter: {
+            async generate() {
+                called = true;
+                return blockResponse({ type: "text", format: "plain", text: "should not run" });
+            },
+        },
+        writeOutput: assert.fail,
+        writeError: (line) => errors.push(line),
+    });
+
+    assert.equal(code, 2);
+    assert.equal(called, false);
+    assert.match(JSON.parse(errors[0]!).message, /must match configured connection "openai\/reflection"/);
 });

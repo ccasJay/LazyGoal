@@ -326,3 +326,24 @@ test("端点覆盖由注入的家族事实判定，未知家族与不可覆盖�
         assert.equal(allowed.llm.baseURL, "https://gateway.example.test");
     });
 });
+
+test("GEPA 身份由 family 与连接名组成，同一模型跨家族不混同", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, `{
+  "providers": {
+    "openai": { "main": { "apiKey": "sk-main", "models": [{ "id": "shared-model", "contextWindow": 32768 }] } },
+    "deepseek": { "mirror": { "apiKey": "sk-mirror", "models": [{ "id": "shared-model", "contextWindow": 32768 }] } }
+  },
+  "selection": { "family": "openai", "name": "main", "model": "shared-model" },
+  "gepa": { "reflection": { "family": "deepseek", "name": "mirror", "model": "shared-model" } }
+}
+`);
+
+        const configs = await loadGepaModelConfigs({ homePaths });
+
+        assert.equal(configs.workingProfileName, "openai/main");
+        assert.equal(configs.reflectionProfileName, "deepseek/mirror");
+        assert.notEqual(configs.workingProfileName, configs.reflectionProfileName);
+        assert.equal(configs.working.model, configs.reflection.model);
+    });
+});

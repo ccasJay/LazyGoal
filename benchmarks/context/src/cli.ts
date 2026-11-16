@@ -29,12 +29,13 @@ export async function loadContextRoles(raw: unknown, baseDirectory: string): Pro
             ...(settingsFile === undefined ? {} : { settingsFile }),
         });
         const configuration = {
+            ...(config.family === undefined ? {} : { family: config.family }),
             provider: config.llm.provider, model: config.llm.model,
             ...(config.llm.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.llm.maxOutputTokens }),
             ...("contextWindowTokens" in config.llm ? { contextWindowTokens: config.llm.contextWindowTokens } : {}),
             endpointHash: identity("baseURL" in config.llm ? config.llm.baseURL ?? "default" : "default"),
         };
-        output[name] = { id: selection.family + "/" + selection.name + ":" + config.llm.model + ":" + identity(configuration), configuration, adapter: createLlmAdapter(config.llm) };
+        output[name] = { id: selection.family + "/" + selection.name + ":" + config.llm.model + ":" + identity(configuration), configuration, adapter: createLlmAdapter(config.family === undefined ? config.llm : { ...config.llm, provider: config.family }) };
     }
     return output;
 }

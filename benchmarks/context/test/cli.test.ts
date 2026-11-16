@@ -44,3 +44,36 @@ test("top-level source import is invoked once with the injected adapter", async 
     assert.match(result.stderr, /missing.json/);
     assert.doesNotMatch(result.stderr, /Source adapter required/);
 });
+
+test("角色身份由 family、连接名与模型组成，同模型跨连接不混同", async (t) => {
+    const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = await mkdtemp(join(tmpdir(), "context-role-identity-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const settingsFile = join(root, "settings.json");
+    await writeFile(settingsFile, `{
+  "providers": {
+    "openai": {
+      "main": { "apiKey": "sk-main", "models": [{ "id": "shared-model", "contextWindow": 32768 }] }
+    },
+    "deepseek": {
+      "mirror": { "apiKey": "sk-mirror", "models": [{ "id": "shared-model", "contextWindow": 32768 }] }
+    }
+  }
+}
+`);
+
+    const roles = await loadContextRoles({
+        capture: { selection: { family: "openai", name: "main", model: "shared-model" }, settingsFile },
+        execution: { selection: { family: "deepseek", name: "mirror", model: "shared-model" }, settingsFile },
+        judge: { selection: { family: "openai", name: "main", model: "shared-model" }, settingsFile },
+    }, root);
+
+    assert.ok(roles.capture.id.startsWith("openai/main:shared-model:"));
+    assert.ok(roles.execution.id.startsWith("deepseek/mirror:shared-model:"));
+    assert.equal(roles.capture.id, roles.judge.id);
+    assert.notEqual(roles.capture.id, roles.execution.id);
+    assert.equal(roles.capture.configuration?.family, "openai");
+    assert.equal(roles.capture.configuration?.provider, "main");
+});
