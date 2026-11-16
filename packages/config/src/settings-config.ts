@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { LLMConfigurationError, type LLMConfig } from "../../llm-core/src/index";
@@ -123,6 +125,25 @@ export class SettingsConfigurationError extends Error {
 }
 
 /**
+ * 旧版配置布局仍然存在。
+ *
+ * @remarks
+ * `config.toml`、`profiles/*.toml` 与 `provider-profiles.json` 不再被读取。
+ * 加载不会自动迁移或删除它们，也不会静默忽略：缺少 `settings.json` 时直接失败并列出全部旧路径。
+ */
+export class LegacySettingsLayoutError extends Error {
+    readonly code = "LEGACY_SETTINGS_LAYOUT";
+
+    constructor(readonly files: readonly string[], readonly settingsFile: string) {
+        super(
+            `Legacy configuration is no longer read (${files.join(", ")}). `
+            + `Port the values you still need into ${settingsFile}, then delete the legacy files. Nothing was migrated or deleted.`,
+        );
+        this.name = "LegacySettingsLayoutError";
+    }
+}
+
+/**
  * 已校验的设置文件内容。
  *
  * @remarks
@@ -240,7 +261,11 @@ export async function readSettingsDocument(options: LoadSettingsOptions = {}): P
     const homePaths = options.homePaths ?? resolveLazyGoalHomePaths(options.env);
     const file = options.settingsFile ?? join(homePaths.homeDirectory, SETTINGS_FILE_NAME);
     const snapshot = await readSettingsSnapshot(file);
-    if (snapshot === undefined) return undefined;
+    if (snapshot === undefined) {
+        const legacy = await findLegacyConfiguration(homePaths);
+        if (legacy.length > 0) throw new LegacySettingsLayoutError(legacy, file);
+        return undefined;
+    }
     return parseSettingsDocument(snapshot.text, {
         ...(options.knownProviderFamilies === undefined
             ? {}
@@ -564,4 +589,25 @@ function reportUnknownKeys(value: Record<string, unknown>, allowed: ReadonlySet<
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 列出现存但不再被读取的旧配置路径。
+ *
+ * @param homePaths - 已解析的 Home 路径。
+ * @returns 排序后的绝对路径；没有旧配置时为空数组。
+ */
+async function findLegacyConfiguration(homePaths: LazyGoalHomePaths): Promise<readonly string[]> {
+    const found = [join(homePaths.homeDirectory, "config.toml"), join(homePaths.homeDirectory, "provider-profiles.json")]
+        .filter(candidate => existsSync(candidate));
+    const profilesDirectory = join(homePaths.homeDirectory, "profiles");
+    try {
+        const entries = await readdir(profilesDirectory, { withFileTypes: true });
+        for (const entry of entries) {
+            if (entry.isFile() && entry.name.endsWith(".toml")) found.push(join(profilesDirectory, entry.name));
+        }
+    } catch {
+        // 目录不存在即没有旧 Profile；不创建目录。
+    }
+    return found.sort();
 }

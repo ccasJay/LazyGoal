@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+    LegacySettingsLayoutError,
     loadContextConfig,
     loadGepaModelConfigs,
     loadReflectionRuntimeConfig,
@@ -252,4 +254,44 @@ test("环境、设置与 GEPA 错误使用同一配置错误身份", () => {
         () => readLLMConfig({ LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o" }),
         (error: unknown) => error instanceof LLMConfigurationError,
     );
+});
+
+test("旧配置存在而 settings.json 缺失时失败并列出全部旧路径", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(join(homePaths.homeDirectory, "config.toml"), "[llm]\nprovider = \"main\"\n");
+        await mkdir(join(homePaths.homeDirectory, "profiles"), { recursive: true });
+        await writeFile(join(homePaths.homeDirectory, "profiles", "default.toml"), "[llm]\nprovider = \"main\"\n");
+        await writeFile(join(homePaths.homeDirectory, "provider-profiles.json"), "{\"version\":1,\"profiles\":[]}\n");
+
+        await assert.rejects(
+            loadRuntimeConfig({ homePaths }),
+            (error: unknown) => {
+                assert.ok(error instanceof LegacySettingsLayoutError);
+                assert.equal(error.code, "LEGACY_SETTINGS_LAYOUT");
+                assert.equal(error.files.length, 3);
+                assert.ok(error.files.some(file => file.endsWith("config.toml")));
+                assert.ok(error.files.some(file => file.endsWith("provider-profiles.json")));
+                assert.ok(error.files.some(file => file.endsWith("default.toml")));
+                assert.match(error.message, /Nothing was migrated or deleted/);
+                return true;
+            },
+        );
+
+        assert.ok(existsSync(join(homePaths.homeDirectory, "config.toml")));
+        assert.ok(existsSync(join(homePaths.homeDirectory, "provider-profiles.json")));
+        assert.ok(existsSync(join(homePaths.homeDirectory, "profiles", "default.toml")));
+        assert.equal(existsSync(homePaths.settingsFile), false);
+    });
+});
+
+test("settings.json 存在时以它为准，旧文件不被读取也不被删除", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, SETTINGS);
+        await writeFile(join(homePaths.homeDirectory, "config.toml"), "[llm]\nprovider = \"stale\"\n");
+
+        const config = await loadRuntimeConfig({ homePaths });
+
+        assert.equal(config.llm.provider, "main");
+        assert.ok(existsSync(join(homePaths.homeDirectory, "config.toml")));
+    });
 });

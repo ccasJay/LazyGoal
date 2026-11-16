@@ -69,6 +69,7 @@ export {
     resolveSelectionConfig,
     selectionIdentity,
     toProviderDeclarations,
+    LegacySettingsLayoutError,
     SettingsConfigurationError,
     SETTINGS_FILE_NAME,
 } from "./settings-config";
