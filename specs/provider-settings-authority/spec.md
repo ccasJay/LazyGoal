@@ -98,9 +98,11 @@ superseded_by: null
 - [ ] //TODO 9. 设置页改为单一设置面：分区导航、字段路径编辑、冲突与诊断呈现 → R1.4、R1.6；检查：goal-board 交互测试
 - [ ] //TODO 10. 删除 provider-profiles 存储与 profile 残留，同步 config、llm-adapters、goal-server、goal-board 概览与语义表 → R1.1、R2.2；检查：`npm test` 与 `npm run check:docs`
 
+剩余任务的写集合相互重叠：`GoalModelSelection.profileId`、受管存储、Web 契约与模型选择器是同一套代码。执行顺序应为 `//TODO 8` → `//TODO 9` → `//TODO 10` → `//TODO 6`；`//TODO 7`（热加载）只依赖设置加载器，可与上述任一步并行。
+
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：执行中（TODO 1–5 完成，停留于任务 6 前的提交边界）
+- 验证：根与 `apps/goal-server` 的 `tsc --noEmit` 干净；`packages/config` 52、`packages/llm-adapters` 43、`packages/llm` 23、`apps/goal-server` 111、`benchmarks/context` 4、GEPA 53 全部通过；`npm run check:dependencies` 631 源文件通过；`benchmarks` 的 34 项类型错误与 `dev` 逐条相同
+- 结果：设置文件读写层与单一加载器落地，`toml-config.ts` 与 profile 加载删除，旧布局拒绝启动，端点可覆盖性归适配器声明，消费方身份改为 `family/连接名`；GEPA 与 Python 边界的 `profileName` 字段名保留，取值改为连接身份
+- 未决：任务 6–10 共享同一写集合，需按上文顺序连续执行；旧布局检测暂不含 `provider-profiles.json`，待任务 10 删除受管存储时纳入
