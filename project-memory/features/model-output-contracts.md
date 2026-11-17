@@ -46,7 +46,7 @@ authorities: [packages/model-contracts/src/model-output/generated-bindings.ts, p
 - S3: `packages/model-contracts/src/model-output/generated-bindings.ts`
 - S4: `packages/model-response/src/model-output.ts`
 - S5: `packages/model-request/src/prompt.ts`
-- S6: `packages/llm-openai/src/openai-compatible.ts`
+- S6: `packages/llm-adapters/src/openai-compatible.ts`
 - S7: `packages/llm-google/src/gemini.ts`
 - S8: `apps/goal-server/src/composition-root.ts`
 - S9: `packages/model-response/test/model-output.test.ts`
