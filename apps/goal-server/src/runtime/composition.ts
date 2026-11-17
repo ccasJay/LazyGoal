@@ -135,6 +135,7 @@ import {
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
 import { NotifyingGoalStore } from "../notifying-goal-store";
+import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 import {
     createExecutionComponents,
     type ExecutionCommands,
@@ -757,7 +758,7 @@ async function assembleRuntimeComposition(
         thresholdPercent: contextConfig?.compactThresholdPercent,
     });
     const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? process.cwd());
-    const workspaceIdentityRoot = await resolveWorkspaceRoot(options.workspaceIdentityRoot ?? workspaceRoot);
+    const workspaceIdentityRoot = await resolveWorkspaceIdentityRoot(options.workspaceIdentityRoot ?? workspaceRoot);
     const workspaceHomePaths = await resolveWorkspaceHomePaths(homePaths, workspaceIdentityRoot);
     const dataDirectory = options.dataDirectory !== undefined
         ? resolve(options.dataDirectory)
@@ -850,7 +851,7 @@ async function assembleRuntimeComposition(
         if (existsSync(profilePath)) {
             await ensureSecureConfigFile(profilePath);
         }
-        await ensureWorkspaceManifest(workspaceHomePaths, workspaceRoot);
+        await ensureWorkspaceManifest(workspaceHomePaths, workspaceIdentityRoot);
         if (dataDirectory === workspaceHomePaths.workspaceDirectory) {
             await ensureSecureWorkspaceDirectories(workspaceHomePaths);
         }
