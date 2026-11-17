@@ -62,6 +62,8 @@ export {
     type AcceptedCommand,
     type BrowserGoalPlanModeCommand,
     type BrowserGoalPlanModeResult,
+    type BrowserGoalSupervisorCommand,
+    type BrowserGoalSupervisorResult,
     type BrowserModelSelectionCommand,
     type BrowserModelSelectionCommit,
     type BrowserModelSelectionResult,

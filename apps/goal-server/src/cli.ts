@@ -26,6 +26,7 @@ import { ModelCatalogError } from "../../../packages/model-catalog/src/index";
 import type { LlmModelDescriptor } from "../../../packages/model-catalog/src/index";
 import {
     RuntimeLifecycleUnavailableError,
+    SUPERVISOR_PROFILE_ID,
     type GoalModelSelection,
 } from "../../../packages/runtime/src/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
@@ -373,6 +374,14 @@ export async function runServerSession(
                 revokePermissionExemption: ({ ref, exemptionId }) =>
                     root.commands.revokeGrant({ ref, grantId: exemptionId }),
             },
+            supervisorProfile: () => root.profiles.get(SUPERVISOR_PROFILE_ID),
+            findSupervisorGoalId: async () => {
+                for (const entry of await supervisorGoals.listResumable()) {
+                    const candidate = await supervisorGoals.restore(entry.goalId);
+                    if (candidate?.definition.supervisor !== undefined) return candidate.id;
+                }
+                return undefined;
+            },
             modelSelectionCoordinator: root.goalModelSelectionCoordinator,
             resolveModelSelection,
             saveModelPreference: (selection) => preferenceStore.set({
@@ -464,6 +473,7 @@ export async function runServerSession(
             ),
             session: browserSessionPort,
             enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
+            promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
             settings: {
                 read: async () => {

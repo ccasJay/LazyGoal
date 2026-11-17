@@ -43,6 +43,7 @@ import {
   type BrowserGoalListItem,
   type BrowserGoalEvent,
   type BrowserGoalPlanModeCommand,
+  type BrowserGoalSupervisorCommand,
   type BrowserGoalSession,
   type BrowserGoalSessionState,
   type BrowserInteractionDetailResult,
@@ -346,6 +347,17 @@ export const browserApi = {
   ): Promise<AcceptedCommand> {
     return postContract(
       `/api/goals/${encodeURIComponent(goalId)}/plan-mode`,
+      command,
+      acceptedCommandBinding,
+    );
+  },
+
+  promoteSupervisor(
+    goalId: string,
+    command: BrowserGoalSupervisorCommand,
+  ): Promise<AcceptedCommand> {
+    return postContract(
+      `/api/goals/${encodeURIComponent(goalId)}/supervisor`,
       command,
       acceptedCommandBinding,
     );

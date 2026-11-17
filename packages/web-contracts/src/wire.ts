@@ -1624,6 +1624,35 @@ export type BrowserGoalPlanModeResult =
             | "service_shutting_down";
     };
 
+/** 提升当前 Goal 为 supervisor 的命令。 */
+export interface BrowserGoalSupervisorCommand {
+    /** @pattern \S */
+    readonly runId: string;
+}
+
+/** 提升当前 Goal 为 supervisor 的结果。 */
+export type BrowserGoalSupervisorResult =
+    | {
+        readonly ok: true;
+        /** @pattern \S */
+        readonly goalId: string;
+        /** @pattern \S */
+        readonly runId: string;
+        readonly existing: boolean;
+    }
+    | {
+        readonly ok: false;
+        readonly error:
+            | "goal_not_found"
+            | "stale_run"
+            | "goal_busy"
+            | "supervisor_busy"
+            | "supervisor_exists"
+            | "supervisor_profile_unavailable"
+            | "supervisor_failed"
+            | "service_shutting_down";
+    };
+
 /** 选定执行模型命令。 */
 export interface BrowserModelSelectionCommand {
     /** @pattern \S */

@@ -1,4 +1,5 @@
 import { Button } from "./ui/button";
+import { BrowserApiError, browserApi } from "../api";
 import { dispatchBrowserInput } from "../types";
 import {
   AlertDialog,
@@ -158,6 +159,19 @@ export function GoalSession({
     if (dispatched.kind === "compact") {
       setContinuationText("");
       return compactSession();
+    }
+    if (dispatched.kind === "supervisor") {
+      if (session === null) return false;
+      setContinuationText("");
+      setCommandError(null);
+      try {
+        await browserApi.promoteSupervisor(session.goalId, { runId: session.currentRunId });
+        await refreshSelectedSession();
+        return true;
+      } catch (error: unknown) {
+        setCommandError(supervisorErrorMessage(error));
+        return false;
+      }
     }
     return onSubmitContinuation(content);
   };
@@ -778,4 +792,20 @@ export function GoalSession({
       )}
     </section>
   );
+}
+
+function supervisorErrorMessage(error: unknown): string {
+  const code = error instanceof BrowserApiError ? error.code : "supervisor_failed";
+  switch (code) {
+    case "supervisor_busy":
+      return "Supervisor can only be promoted before the Run starts or after it ends.";
+    case "supervisor_exists":
+      return "Another Goal is already the supervisor in this workspace.";
+    case "supervisor_profile_unavailable":
+      return "The supervisor Profile is not available in the local agent profiles.";
+    case "stale_run":
+      return "This session moved to another Run. Reload and try again.";
+    default:
+      return "The local service could not promote this Goal to supervisor.";
+  }
 }

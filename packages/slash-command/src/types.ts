@@ -204,5 +204,19 @@ export type ModelCommandEffect =
  */
 export type CompactCommandEffect = { readonly kind: "compact_context" };
 
+/**
+ * `/supergoal` 产生的控制副作用。
+ *
+ * @remarks
+ * UI 收到该 effect 后向 Runtime 提交一次提升命令；命令本身不修改 Goal，也不决定
+ * Run 边界与单例校验。
+ *
+ * @example
+ * ```ts
+ * const effect: SupervisorCommandEffect = { kind: "promote_supervisor" };
+ * ```
+ */
+export type SupervisorCommandEffect = { readonly kind: "promote_supervisor" };
+
 /** Slash 命令产生的 UI/Runtime 控制副作用。 */
-export type SlashCommandEffect = ModelCommandEffect | CompactCommandEffect;
+export type SlashCommandEffect = ModelCommandEffect | CompactCommandEffect | SupervisorCommandEffect;

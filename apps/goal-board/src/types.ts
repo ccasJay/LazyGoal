@@ -14,6 +14,7 @@ import {
   compactCommandDefinition,
   modelCommandDefinition,
   planCommandDefinition,
+  supergoalCommandDefinition,
   type ModelCommandEffect,
   type SlashCommandEffect,
 } from "../../../packages/slash-command/src/index";
@@ -211,6 +212,7 @@ export const slashCommands = createSlashCommandRegistry<SlashCommandEffect>();
 slashCommands.register(planCommandDefinition);
 slashCommands.register(modelCommandDefinition);
 slashCommands.register(compactCommandDefinition);
+slashCommands.register(supergoalCommandDefinition);
 
 export type ModelPickerTarget =
   | { readonly kind: "draft" }
@@ -381,6 +383,7 @@ export type BrowserInputDispatch =
   | { readonly kind: "plan" }
   | { readonly kind: "model" }
   | { readonly kind: "compact" }
+  | { readonly kind: "supervisor" }
   | { readonly kind: "error"; readonly message: string };
 
 export async function dispatchBrowserInput(input: string): Promise<BrowserInputDispatch> {
@@ -397,6 +400,8 @@ export async function dispatchBrowserInput(input: string): Promise<BrowserInputD
         ? { kind: "plan" }
         : result.effect.kind === "compact_context"
           ? { kind: "compact" }
-          : { kind: "model" };
+          : result.effect.kind === "promote_supervisor"
+            ? { kind: "supervisor" }
+            : { kind: "model" };
   }
 }

@@ -80,6 +80,10 @@ export function useRunCommands({
         setCommandError("Open a Goal before compacting its working window.");
         return false;
       }
+      if (dispatched.kind === "supervisor") {
+        setCommandError("Promote a Goal from its session, not from a new Goal draft.");
+        return false;
+      }
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
       if (draftModelId === null) {

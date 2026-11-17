@@ -7202,6 +7202,65 @@
       "role": "boundary-root"
     },
     {
+      "key": "web-contracts/src/wire#BrowserGoalSupervisorCommand",
+      "declaration": "BrowserGoalSupervisorCommand",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 1626
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.commands.supervisor.command"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalSupervisorCommand",
+        "declaredTypes": [
+          "BrowserGoalSupervisorCommand"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "supervisor-command-schema.ts",
+          "validator": "supervisor-command-validator.mjs",
+          "validatorTypes": "supervisor-command-validator.d.mts",
+          "manifest": "supervisor-command-manifest.json",
+          "binding": "supervisor-command-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalSupervisorCommand",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalSupervisorCommandBinding",
+          "names": {
+            "schema": "browserGoalSupervisorCommandSchema",
+            "metadata": "browserGoalSupervisorCommandMetadata",
+            "validator": "browserGoalSupervisorCommandValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "web-contracts/src/wire#BrowserModelSelectionCommand",
       "declaration": "BrowserModelSelectionCommand",
       "source": {
