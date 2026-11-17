@@ -474,6 +474,7 @@ export async function runServerSession(
             session: browserSessionPort,
             enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
             promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
+            releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
             settings: {
                 read: async () => {

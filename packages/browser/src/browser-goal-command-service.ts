@@ -80,6 +80,12 @@ export interface BrowserGoalCoordinator {
      *
      * @remarks 省略时提升路由返回稳定失败，不提供替代路径。
      */
+    /** 依据当前 Goal/Run 身份卸任该 Goal 的 supervisor 身份。 */
+    releaseSupervisor?(
+        ref: Parameters<GoalCoordinator["releaseSupervisor"]>[0],
+        control?: Parameters<GoalCoordinator["releaseSupervisor"]>[1],
+    ): ReturnType<GoalCoordinator["releaseSupervisor"]>;
+
     promoteSupervisor?(
         ref: Parameters<GoalCoordinator["promoteSupervisor"]>[0],
         input: Parameters<GoalCoordinator["promoteSupervisor"]>[1],
@@ -309,6 +315,56 @@ export class BrowserGoalCommandService {
                 const result = await this.dependencies.coordinator.promoteSupervisor(
                     { goalId, runId: command.runId },
                     { profile, promotedBy: command.runId },
+                );
+                return result.ok
+                    ? { ok: true, goalId, runId: command.runId, existing: false }
+                    : {
+                        ok: false,
+                        error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
+                            : result.error.code === "SUPERVISOR_BUSY" ? "supervisor_busy"
+                                : "supervisor_failed",
+                    };
+            } catch {
+                return { ok: false, error: "supervisor_failed" };
+            }
+        });
+    }
+
+    /**
+     * 卸任当前 Goal 的 supervisor 身份。
+     *
+     * @remarks
+     * 没有绑定时返回 `existing: true`，不写快照。Run 不在边界时返回稳定拒绝。
+     *
+     * @param goalId - 路径中的 Goal 稳定身份。
+     * @param command - 带当前 Run 身份的卸任命令。
+     * @returns 卸任完成后的受理结果或稳定拒绝码。
+     * @throws 正式 Snapshot 读取或协调器持久化失败时拒绝。
+     */
+    async releaseSupervisor(
+        goalId: string,
+        command: BrowserGoalSupervisorCommand,
+    ): Promise<BrowserGoalSupervisorResult> {
+        return this.serializeSupervisorOperation(async () => {
+            if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+            const active = this.dependencies.readActiveGoalId?.();
+            if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
+            const goal = await this.dependencies.store.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "goal_not_found" };
+            if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
+            if (goal.definition.supervisor === undefined) {
+                return { ok: true, goalId, runId: command.runId, existing: true };
+            }
+            const status = goal.state.run.status;
+            if (status !== "created" && !isRunEnded(status)) {
+                return { ok: false, error: "supervisor_busy" };
+            }
+            if (this.dependencies.coordinator.releaseSupervisor === undefined) {
+                return { ok: false, error: "supervisor_failed" };
+            }
+            try {
+                const result = await this.dependencies.coordinator.releaseSupervisor(
+                    { goalId, runId: command.runId },
                 );
                 return result.ok
                     ? { ok: true, goalId, runId: command.runId, existing: false }

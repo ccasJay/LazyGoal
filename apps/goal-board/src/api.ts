@@ -363,6 +363,22 @@ export const browserApi = {
     );
   },
 
+  releaseSupervisor(
+    goalId: string,
+    command: BrowserGoalSupervisorCommand,
+  ): Promise<AcceptedCommand> {
+    return requestContract(
+      `/api/goals/${encodeURIComponent(goalId)}/supervisor`,
+      acceptedCommandBinding,
+      undefined,
+      {
+        method: "DELETE",
+        headers: authorizedHeaders({ "content-type": "application/json" }),
+        body: JSON.stringify(command),
+      },
+    );
+  },
+
   /**
    * 按稳定交互引用读取完整审阅内容；读取失败与过期引用不改变等待。
    *

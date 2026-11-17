@@ -232,6 +232,15 @@ export interface BrowserGoalApiPort {
      */
     promoteSupervisor?(goalId: string, command: BrowserGoalSupervisorCommand): Promise<BrowserGoalSupervisorResult>;
     /**
+     * 将带当前 Run 身份的 supervisor 卸任命令交给管理服务。
+     *
+     * @param goalId - URL 路径中的 Goal 身份。
+     * @param command - 当前 Run 身份。
+     * @returns 卸任提交后的受理结果或稳定拒绝码。
+     * @throws Snapshot 读取或 Coordinator 持久化失败时拒绝。
+     */
+    releaseSupervisor?(goalId: string, command: BrowserGoalSupervisorCommand): Promise<BrowserGoalSupervisorResult>;
+    /**
      * 读取草稿默认模型或指定 Goal 当前 Run 的模型目录。
      *
      * @param target - 省略时读取草稿目录；指定时必须匹配最新 Goal/Run。
@@ -813,6 +822,38 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
                     runId: result.runId,
                     existing: result.existing,
                 }, result.existing ? 200 : 202);
+            }
+            const status = result.error === "goal_not_found" ? 404
+                : result.error === "supervisor_failed" ? 500
+                    : result.error === "service_shutting_down" ? 503
+                        : 409;
+            return context.json({ error: result.error, refresh: true }, status);
+        } catch {
+            return context.json({ error: "supervisor_failed" }, 500);
+        }
+    });
+
+    routes.delete("/api/goals/:goalId/supervisor", async (context) => {
+        const goalId = context.req.param("goalId");
+        if (!isWireId(goalId, MAX_GOAL_ID_LENGTH)) {
+            return context.json({ error: "invalid_supervisor_command" }, 400);
+        }
+        const parsed = await parseSupervisorCommand(context.req.raw);
+        if (!parsed.ok) {
+            return context.json({ error: parsed.error }, parsed.status);
+        }
+        const release = source.releaseSupervisor;
+        if (release === undefined) {
+            return context.json({ error: "supervisor_failed" }, 500);
+        }
+        try {
+            const result = await release(goalId, parsed.command);
+            if (result.ok) {
+                return context.json({
+                    goalId: result.goalId,
+                    runId: result.runId,
+                    existing: result.existing,
+                }, 200);
             }
             const status = result.error === "goal_not_found" ? 404
                 : result.error === "supervisor_failed" ? 500

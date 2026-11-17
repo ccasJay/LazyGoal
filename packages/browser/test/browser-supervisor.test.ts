@@ -136,3 +136,32 @@ test("promoteSupervisor 在协调器缺少能力时返回稳定错误", async ()
         error: "supervisor_failed",
     });
 });
+
+test("releaseSupervisor 恢复原 Profile 并在重复调用时返回 existing", async () => {
+    const { service: commands, store, goal } = await service();
+    await commands.promoteSupervisor(goal.id, { runId: "run-1" });
+
+    const released = await commands.releaseSupervisor(goal.id, { runId: "run-1" });
+    assert.deepEqual(released, { ok: true, goalId: goal.id, runId: "run-1", existing: false });
+    const restored = await store.restore(goal.id);
+    assert.equal(restored?.definition.profile.id, "profile-base");
+    assert.equal(restored?.definition.supervisor, undefined);
+
+    const repeated = await commands.releaseSupervisor(goal.id, { runId: "run-1" });
+    assert.deepEqual(repeated, { ok: true, goalId: goal.id, runId: "run-1", existing: true });
+});
+
+test("releaseSupervisor 拒绝运行中的 supervisor", async () => {
+    const { service: commands, store, goal } = await service();
+    await commands.promoteSupervisor(goal.id, { runId: "run-1" });
+    const promoted = (await store.restore(goal.id))!;
+    await store.save({
+        ...promoted,
+        state: { ...promoted.state, run: { ...promoted.state.run, status: "running" } },
+    });
+
+    assert.deepEqual(await commands.releaseSupervisor(goal.id, { runId: "run-1" }), {
+        ok: false,
+        error: "supervisor_busy",
+    });
+});

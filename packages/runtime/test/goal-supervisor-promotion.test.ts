@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
     createGoal,
     GoalCoordinator,
+    saveGoalWithSessionState,
     transition,
     type AgentProfile,
     type Goal,
@@ -154,4 +155,73 @@ test("promoteSupervisor 对没有 triggerContext 的 Goal 只替换 Profile", as
     if (!result.ok) return;
     assert.equal(result.goal.definition.triggerContext, undefined);
     assert.equal(result.goal.definition.profile.id, "supervisor");
+});
+
+test("releaseSupervisor 恢复 baseProfile、授权并删除绑定", async () => {
+    const store = new InMemoryGoalStore();
+    const initial = goal();
+    await store.save(initial);
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const promoted = await coordinator.promoteSupervisor(
+        { goalId: initial.id, runId: initial.state.run.id },
+        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+    );
+    assert.equal(promoted.ok, true);
+    if (!promoted.ok) return;
+
+    const released = await coordinator.releaseSupervisor({
+        goalId: initial.id,
+        runId: initial.state.run.id,
+    });
+
+    assert.equal(released.ok, true);
+    if (!released.ok) return;
+    assert.equal(released.goal.definition.supervisor, undefined);
+    assert.equal(released.goal.definition.profile.id, "profile-base");
+    assert.deepEqual(released.goal.definition.triggerContext?.authorization.toolIds, ["read_file"]);
+
+    const repeated = await coordinator.releaseSupervisor({
+        goalId: initial.id,
+        runId: initial.state.run.id,
+    });
+    assert.equal(repeated.ok, true);
+});
+
+test("Run 进入终态后仍保留 supervisor 身份", async () => {
+    for (const status of ["completed", "failed"] as const) {
+        const store = new InMemoryGoalStore();
+        const initial = goal();
+        await store.save(initial);
+        const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+        const promoted = await coordinator.promoteSupervisor(
+            { goalId: initial.id, runId: initial.state.run.id },
+            { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        );
+        if (!promoted.ok) throw new Error("promotion failed");
+
+        const saved = await saveGoalWithSessionState(store, ended(promoted.goal, status));
+        assert.equal(saved.definition.supervisor?.baseProfile.id, "profile-base", `${status} 不应释放身份`);
+    }
+});
+
+test("releaseSupervisor 拒绝运行中的 Run", async () => {
+    const store = new InMemoryGoalStore();
+    const initial = goal();
+    await store.save(initial);
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    await coordinator.promoteSupervisor(
+        { goalId: initial.id, runId: initial.state.run.id },
+        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+    );
+    const running: Goal = {
+        ...(await store.restore(initial.id))!,
+        state: { ...(await store.restore(initial.id))!.state, run: { ...(await store.restore(initial.id))!.state.run, status: "running" } },
+    };
+    await store.save(running);
+
+    const released = await coordinator.releaseSupervisor({ goalId: initial.id, runId: "run-supervisor" });
+    assert.deepEqual(released, {
+        ok: false,
+        error: { code: "SUPERVISOR_BUSY", message: "supervisor promotion requires a created or ended Run" },
+    });
 });

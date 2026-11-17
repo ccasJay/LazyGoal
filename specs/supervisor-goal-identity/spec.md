@@ -27,7 +27,7 @@ flowchart LR
     COMMIT --> FACT["supervisor_promoted"]
     ICON["输入框 supervisor 图标"] --> DEMOTE["卸任命令"]
     DEMOTE --> RESTORE["单次快照提交<br/>恢复 baseProfile 并删除绑定"]
-    TERM["Goal 进入终态"] --> RESTORE
+    DEL["Goal 被删除"] --> GONE["绑定随快照消失"]
     RESTORE --> RELEASE["supervisor_released"]
     PROF["多 Profile 注册表<br/>agent-profiles/*.json"] --> COMMIT
     WS["workspace 身份<br/>Git 主项目根"] --> SCAN
@@ -51,7 +51,7 @@ flowchart LR
 | R1.2 | S1 | 异常 | 当前 Run 为 `running` 或 `waiting` 时提交提升 | 以稳定错误码拒绝，快照与轨迹都不变，并说明必须先到 Run 边界 | `apps/goal-server/test/*.test.ts` 的忙碌拒绝用例 |
 | R1.3 | S1 | 异常 | 同一 workspace 已存在非终态 supervisor | 拒绝提升并返回该 supervisor 的 goalId，不修改任何快照 | `apps/goal-server/test/*.test.ts` 的单例用例 |
 | R1.4 | S1 | 事件 | 用户在输入框图标上触发关闭控件 | 以一次快照提交恢复 `baseProfile` 与对应 `authorization.toolIds`、删除 `definition.supervisor`，并记录 `supervisor_released` 事实 | `npm run --prefix apps/goal-board test` 与 `apps/goal-server/test/*.test.ts` |
-| R1.5 | S1 | 状态 | supervisor Goal 进入 `completed`、`failed` 或 `cancelled` | 同一次终态提交释放身份，之后其他 Goal 即使不先卸任也能提升 | `apps/goal-server/test/*.test.ts` 的终态释放用例 |
+| R1.5 | S1 | 状态 | supervisor Goal 的 Run 进入 `completed`、`failed` 或 `cancelled`，或该 Goal 被删除 | Run 终态保留身份直到显式卸任；Goal 被删除后绑定随快照消失，其他 Goal 才能提升 | `packages/runtime/test/*.test.ts` 的身份保持用例 |
 | R2.1 | S2 | 事件 | 启动时加载 `agent-profiles/` | 加载并校验目录下全部 Profile 文件；未知 `profileId` 仍返回 `PROFILE_NOT_FOUND`；非法文件按现有严格绑定失败；supervisor Profile 缺失时启动仍可用，但提升以稳定错误失败且不回退默认 Profile | `npx tsx --test packages/storage/test/*.test.ts packages/config/test/*.test.ts` |
 | R2.2 | S2 | 异常 | 直接以 supervisor Profile 的新建 Goal 请求 | 拒绝，supervisor 身份只能由提升路径产生，不能由新建 Goal 绕过 | `apps/goal-server/test/*.test.ts` 的新建拒绝用例 |
 | R2.3 | S2 | 状态 | 提升完成后的下一次 Run | 系统提示词、指令与工具清单均取自快照内嵌的 supervisor Profile；工具清单限定为 `bash`、Git 只读工具与只读文件工具 | `packages/runtime/test/*.test.ts` 的 Profile 解析用例 |
@@ -89,7 +89,7 @@ flowchart LR
 - [x] //TODO 3. 新增 supervisor Profile 与工具集校验（`bash`、Git 只读、只读文件） → R2.3；检查：Profile 加载用例
 - [x] //TODO 4. 新增 `definition.supervisor` 结构并更新快照 Schema、Codec 与绑定 → R1.1、R1.5；检查：快照往返用例
 - [x] //TODO 5. 提升命令：slash 定义、服务端命令、Run 边界与单例检查、单次提交 → R1.1、R1.2、R1.3、R2.3；检查：提升与拒绝用例
-- [ ] //TODO 6. 卸任命令与终态自动释放 → R1.4、R1.5；检查：卸任与终态用例
+- [x] //TODO 6. 卸任命令与身份保持语义 → R1.4、R1.5；检查：卸任与身份保持用例
 - [ ] //TODO 7. 拒绝以 supervisor Profile 新建 Goal → R2.2；检查：新建拒绝用例
 - [ ] //TODO 8. Worker 恢复判定：按 `outcome_unknown` 与在途 `manual` Action 分流 → R4.1；检查：恢复用例
 - [ ] //TODO 9. 新增 `supervisor_promoted` / `supervisor_released` 事件类型并写入，同时钉住「不内联其他 Goal」的轨迹边界 → R1.1、R1.4、R4.2；检查：轨迹读取用例
