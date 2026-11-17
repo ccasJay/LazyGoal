@@ -512,11 +512,13 @@ export interface GoalSupervisorBinding {
 }
 
 /**
- * Goal 创建后冻结的定义。
+ * Goal 的定义。
  *
  * @remarks
- * 原始意图、当前 Prompt Bundle、三项上下文协议、Profile 和执行策略在 Session
- * 生命周期内保持不变。Runtime 不持有或渲染 Prompt 文本。
+ * 原始意图、当前 Prompt Bundle、三项上下文协议和执行策略在 Session 生命周期内
+ * 保持不变。`profile` 与 `triggerContext.authorization.toolIds` 只能在已提交的 Run
+ * 边界被整体替换（supervisor 提升与卸任），其余时间不修改；`supervisor` 记录当前的
+ * 身份绑定。Runtime 不持有或渲染 Prompt 文本。
  * @example
  * ```ts
  * const definition: GoalDefinition = {
