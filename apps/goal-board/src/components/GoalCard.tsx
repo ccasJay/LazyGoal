@@ -14,14 +14,13 @@ import {
   metricNumber,
   metricPercent,
   metricSpeed,
-  statusClass,
-  statusFromRun,
 } from "../types";
 
 export function CardMetrics({ state }: { state?: MetricsState }) {
   if (state?.kind === "error") return <div className="card-metrics muted">Metrics unavailable</div>;
   if (state === undefined) return <div className="card-metrics muted">Loading metrics…</div>;
   const metrics = state.value;
+  const coverage = metricCoverage(metrics);
   return (
     <div
       className="card-metrics"
@@ -40,6 +39,7 @@ export function CardMetrics({ state }: { state?: MetricsState }) {
           <strong>{metricSpeed(metrics.tokensPerSecond)}</strong> tok/s
         </span>
       </span>
+      {coverage !== null && <span className="metric-coverage">{coverage}</span>}
     </div>
   );
 }
@@ -47,6 +47,8 @@ export function CardMetrics({ state }: { state?: MetricsState }) {
 export function GoalCard({
   goal,
   metrics,
+  reloadingMetrics,
+  onReloadMetrics,
   selected,
   onSelect,
   busy,
@@ -55,6 +57,8 @@ export function GoalCard({
 }: {
   goal: BrowserGoalListItem;
   metrics?: MetricsState;
+  reloadingMetrics: boolean;
+  onReloadMetrics: () => void;
   selected: boolean;
   onSelect: () => void;
   busy: boolean;
@@ -63,10 +67,8 @@ export function GoalCard({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const status = statusFromRun(goal.runStatus);
   const { label: statusLabel, className: statusPillClass } = cardStatusPresentation(goal.runStatus);
   const terminal = goal.runStatus === "completed" || goal.runStatus === "failed" || goal.runStatus === "cancelled";
-  const coverage = metrics?.kind === "ready" ? metricCoverage(metrics.value) : null;
 
   return (
     <Card role="article" className="goal-card-shell gap-0 border-0 p-0 shadow-none">
@@ -82,16 +84,12 @@ export function GoalCard({
             <span className="status-dot" />
             {statusLabel}
           </Badge>
-          {coverage !== null && (
-            <span className="metric-coverage" title={coverage}>
-              {coverage}
-            </span>
-          )}
           <time dateTime={goal.updatedAt} title={goal.updatedAt}>
             {formatUpdatedAt(goal.updatedAt)}
           </time>
         </div>
       </Button>
+      {metrics?.kind === "error" && <Button variant="ghost" size="sm" className="goal-metrics-reload" disabled={reloadingMetrics} onClick={onReloadMetrics} aria-label={`Reload metrics for ${goal.intent}`}>{reloadingMetrics ? "Loading metrics…" : "Reload metrics"}</Button>}
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="goal-card-options" aria-label={`More options for ${goal.intent}`}><MoreHorizontal size={18} /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">

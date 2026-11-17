@@ -18,6 +18,7 @@ export function useGoals({
   const goals = goalList?.goals ?? [];
   const unreadableCount = goalList?.unreadableCount ?? 0;
   const [metricsByGoal, setMetricsByGoal] = useState<Record<string, MetricsState>>({});
+  const [reloadingMetrics, setReloadingMetrics] = useState<ReadonlySet<string>>(new Set());
   const [goalsLoading, setGoalsLoading] = useState(true);
   const [manageError, setManageError] = useState<string | null>(null);
   const [undoArchiveId, setUndoArchiveId] = useState<string | null>(null);
@@ -27,6 +28,40 @@ export function useGoals({
 
   const loadedMetricsRef = useRef<Set<string>>(new Set());
   const pendingMetricsRef = useRef<Set<string>>(new Set());
+  const metricsRevision = useRef(new Map<string, number>());
+  const metricsReloads = useRef(new Map<string, AbortController>());
+  const bumpMetricsRevision = (goalId: string) => {
+    const revision = (metricsRevision.current.get(goalId) ?? 0) + 1;
+    metricsRevision.current.set(goalId, revision);
+    return revision;
+  };
+  const reloadMetrics = useCallback(async (goalId: string) => {
+    if (metricsReloads.current.has(goalId)) return;
+    const controller = new AbortController();
+    metricsReloads.current.set(goalId, controller);
+    const revision = bumpMetricsRevision(goalId);
+    setReloadingMetrics(current => new Set(current).add(goalId));
+    try {
+      const value = await browserApi.readMetrics(goalId, controller.signal);
+      if (!controller.signal.aborted && metricsRevision.current.get(goalId) === revision) {
+        loadedMetricsRef.current.add(goalId);
+        setMetricsByGoal(current => ({ ...current, [goalId]: { kind: "ready", value } }));
+      }
+    } catch {
+      if (!controller.signal.aborted && metricsRevision.current.get(goalId) === revision) {
+        setMetricsByGoal(current => ({ ...current, [goalId]: { kind: "error" } }));
+      }
+    } finally {
+      if (metricsReloads.current.get(goalId) === controller) {
+        metricsReloads.current.delete(goalId);
+        setReloadingMetrics(current => { const next = new Set(current); next.delete(goalId); return next; });
+      }
+    }
+  }, []);
+  useEffect(() => () => {
+    for (const controller of metricsReloads.current.values()) controller.abort();
+    metricsReloads.current.clear();
+  }, []);
 
   const refreshGoals = useCallback(async () => {
     setGoalsLoading(true);
@@ -85,6 +120,7 @@ export function useGoals({
         if (controller.signal.aborted) break;
         const batch = goalsToFetch.slice(i, i + BATCH_SIZE);
 
+        const revisions = batch.map(goal => bumpMetricsRevision(goal.goalId));
         const results = await Promise.allSettled(
           batch.map(async (goal) => {
             const value = await browserApi.readMetrics(goal.goalId, controller.signal);
@@ -100,6 +136,7 @@ export function useGoals({
           const goal = batch[j];
           if (!goal) continue;
           pendingMetricsRef.current.delete(goal.goalId);
+          if (metricsRevision.current.get(goal.goalId) !== revisions[j]) continue;
           if (res.status === "fulfilled") {
             loadedMetricsRef.current.add(goal.goalId);
             updates[goal.goalId] = { kind: "ready", value: res.value.value };
@@ -129,6 +166,7 @@ export function useGoals({
         try {
           for await (const value of browserApi.metrics(selectedGoalId, controller.signal)) {
             if (controller.signal.aborted) return;
+            bumpMetricsRevision(selectedGoalId);
             setMetricsByGoal((current) => ({
               ...current,
               [selectedGoalId]: { kind: "ready", value },
@@ -177,6 +215,10 @@ export function useGoals({
         goals: { ...current, goals: current.goals.filter((item) => item.goalId !== goalId) },
       });
     }
+    bumpMetricsRevision(goalId);
+    metricsReloads.current.get(goalId)?.abort();
+    metricsReloads.current.delete(goalId);
+    setReloadingMetrics(current => { const next = new Set(current); next.delete(goalId); return next; });
     loadedMetricsRef.current.delete(goalId);
     pendingMetricsRef.current.delete(goalId);
     setMetricsByGoal((current) => {
@@ -251,6 +293,8 @@ export function useGoals({
     goals,
     unreadableCount,
     metricsByGoal,
+    reloadingMetrics,
+    reloadMetrics,
     goalsLoading,
     manageBusyId,
     manageError,

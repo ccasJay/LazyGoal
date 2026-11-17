@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { amber, green, mint, ruby, sage, violet } from "@radix-ui/colors";
+import { amber, gray, green, mint, ruby, sage, violet } from "@radix-ui/colors";
 
-const palette = new Map(Object.entries({ ...amber, ...green, ...mint, ...ruby, ...sage, ...violet })
+const palette = new Map(Object.entries({ ...amber, ...gray, ...green, ...mint, ...ruby, ...sage, ...violet })
   .map(([name, value]) => [`--${name.replace(/(\d+)$/, "-$1")}`, value]));
 const style = await readFile(new URL("../src/style.css", import.meta.url), "utf8");
 const aliases = new Map([...style.matchAll(/(--[\w-]+):\s*var\((--[\w-]+)\);/g)]

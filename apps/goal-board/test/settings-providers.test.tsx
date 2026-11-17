@@ -41,20 +41,26 @@ async function render(settings: any, extra: Record<string, unknown> = {}): Promi
 test("设置页列出凭据状态、激活标记与只读配置来源", async () => {
   const html = await render({
     activeProfileId: "profile-active",
-    profiles: [activeProfile, spareProfile],
+    profiles: [spareProfile, activeProfile],
     fallback: { source: "config", provider: "google", model: "gemini-2.5-pro" },
   });
 
   assert.match(html, /OpenAI 主账号/);
-  assert.match(html, /Credential saved/);
-  assert.match(html, /No credential saved/);
-  assert.match(html, /From configuration/);
+  assert.match(html, /Key saved/);
+  assert.match(html, /No API key/);
+  assert.match(html, /Model list not checked yet/);
+  assert.match(html, /Configuration fallback/);
   assert.match(html, /Read-only/);
   assert.match(html, /Google, gemini-2\.5-pro/);
 
   // 每行通过 Configure 进入编辑页；激活状态在行内标记。
   assert.match(html, /Configure/);
-  const activeRow = html.slice(html.indexOf("profile-active"), html.indexOf("profile-spare"));
+  const activeIndex = html.indexOf('data-testid="settings-provider-profile-active"');
+  const spareIndex = html.indexOf('data-testid="settings-provider-profile-spare"');
+  const fallbackIndex = html.indexOf('data-testid="settings-fallback"');
+  assert.ok(activeIndex >= 0 && activeIndex < spareIndex, "active provider appears before inactive providers");
+  assert.ok(spareIndex < fallbackIndex, "configuration fallback appears after managed providers");
+  const activeRow = html.slice(activeIndex, spareIndex);
   assert.match(activeRow, /Active/);
   assert.match(activeRow, /aria-label="Configure OpenAI 主账号"/);
 });
@@ -79,6 +85,9 @@ test("设置页呈现连接测试结果与稳定错误码", async () => {
   );
   assert.match(html, /29 models/);
   assert.match(html, /model_catalog_authentication/);
+  assert.match(html, /settings-test-ok/);
+  assert.match(html, /settings-test-error/);
+  assert.equal(html.includes("Model list not checked yet"), false);
 });
 
 test("设置页以稳定错误码报告读取失败且空集合可渲染", async () => {

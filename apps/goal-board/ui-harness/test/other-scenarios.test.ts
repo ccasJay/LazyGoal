@@ -86,16 +86,21 @@ test("settings scenario serves valid provider profiles, models, and permission p
     // 1. Providers 设置
     const providersRes = await fetch(`${server.origin}/api/providers`);
     assert.equal(providersRes.status, 200);
-    const providersData = (await providersRes.json()) as { activeProfileId: string; profiles: Array<{ id: string; label: string }> };
-    assert.equal(providersData.activeProfileId, "prof-openai");
-    assert.equal(providersData.profiles.length, 2);
-    assert.equal(providersData.profiles[0]?.id, "prof-openai");
+    const providersData = (await providersRes.json()) as {
+      activeProfileId: string;
+      profiles: Array<{ id: string; label: string }>;
+      fallback?: { provider: string; model: string };
+    };
+    assert.equal(providersData.activeProfileId, "prof-custom");
+    assert.equal(providersData.profiles.length, 3);
+    assert.equal(providersData.profiles[0]?.id, "prof-opencode");
+    assert.equal(providersData.fallback?.provider, "openai-compatible");
 
     // 2. Models 目录
     const modelsRes = await fetch(`${server.origin}/api/models`);
     assert.equal(modelsRes.status, 200);
     const modelsData = (await modelsRes.json()) as { currentModelId: string; models: Array<{ id: string }> };
-    assert.equal(modelsData.currentModelId, "gpt-4o");
+    assert.equal(modelsData.currentModelId, "deepseek-v4-1-flash-1017");
     assert.equal(modelsData.models.length, 3);
 
     // 3. 权限档位三轴

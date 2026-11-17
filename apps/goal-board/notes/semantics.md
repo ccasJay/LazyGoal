@@ -70,6 +70,8 @@
 | Run 目录分页 | Run 选择器首屏读取 100 条，`More runs` 按 offset 追加；不一次性拉取全部历史 Run。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx) |
 | 轨迹时间线聚合 | 头部已提交事件总数与类型分布取自服务端 timeline 聚合，不受当前事件页限制；概览轨道仍只覆盖当前事件页。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[轨迹 API](../src/api.ts) |
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
+| 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory.tsx) |
+| 指标重载 | 卡片指标读取失败时可单独重载；旧请求不能覆盖后续实时指标或已删除 Goal。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts)、[Goal 卡片](../src/components/GoalCard.tsx) |
 | 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；Trajectory 页不渲染输入区。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[样式](../src/trajectory.css) |
 | Think activity | 同一 Step 内独立展示的显式思考目标、进行状态及已提交分析；可定位原轨迹。 | [Goal Board](../README.md) | [活动投影](../src/activity-projector.ts)、[轨迹详情](../src/trajectory-event-summary.tsx) |
 | 审批参数编辑与审阅 | 同一工具的 JSON 参数编辑、只读预检与原／最终参数差异确认；再次编辑使旧审阅失效。 | [Goal Board](../README.md) | [交互面板](../src/interaction-panel.tsx) |

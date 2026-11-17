@@ -15,6 +15,8 @@ if (typeof globalThis.window === "undefined") {
 const baseProps = {
     goals: [] as any[],
     metricsByGoal: {},
+      reloadingMetrics: new Set(),
+      onReloadMetrics: async () => {},
     goalsLoading: false,
     selectedGoalId: null,
     onSelectGoal: () => {},

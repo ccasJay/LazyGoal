@@ -5,12 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import type { BrowserTrajectoryEntry, BrowserModelInputSummary } from "../../../packages/web-contracts/src/index";
 import { browserApi } from "./api";
 import type { ModelInputSelection } from "./model-input-inspector";
-import { displayStepBySequence } from "./trajectory-display-step";
 import { requestResult } from "./trajectory-presentation";
 import { isEventMatched } from "./trajectory-event-filter";
 
 /** 读取轨迹输入摘要并发出选择请求；详情选择及互斥关系由父组件持有。 */
-export function TrajectoryRecords({ goalId, runId, entries, unverifiedPageBoundarySequences, refresh, selectEvent, selectedInput, selectInput, showSteps, showRequests, onCalls, onRevealSelection, selectedSequence, category, onAllStepsCollapsedChange }: { onCalls: (calls: BrowserModelInputSummary[]) => void; onRevealSelection: () => void; selectedSequence: number | null; category: string; goalId: string; runId: string; entries: readonly BrowserTrajectoryEntry[]; unverifiedPageBoundarySequences: readonly number[]; refresh: unknown; selectEvent: (entry: BrowserTrajectoryEntry) => void; selectedInput: ModelInputSelection | null; selectInput: (input: ModelInputSelection) => void; showSteps: boolean; showRequests: boolean; onAllStepsCollapsedChange?: (allCollapsed: boolean) => void }) {
+export function TrajectoryRecords({ goalId, runId, entries, displaySteps, unverifiedPageBoundarySequences, refresh, selectEvent, selectedInput, selectInput, showSteps, showRequests, onCalls, onRevealSelection, selectedSequence, category, onAllStepsCollapsedChange }: { onCalls: (calls: BrowserModelInputSummary[]) => void; onRevealSelection: () => void; selectedSequence: number | null; category: string; goalId: string; runId: string; entries: readonly BrowserTrajectoryEntry[]; displaySteps: ReadonlyMap<number, number>; unverifiedPageBoundarySequences: readonly number[]; refresh: unknown; selectEvent: (entry: BrowserTrajectoryEntry) => void; selectedInput: ModelInputSelection | null; selectInput: (input: ModelInputSelection) => void; showSteps: boolean; showRequests: boolean; onAllStepsCollapsedChange?: (allCollapsed: boolean) => void }) {
   const [calls, setCalls] = useState<BrowserModelInputSummary[]>([]);
   const [offset, setOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
@@ -37,7 +36,6 @@ export function TrajectoryRecords({ goalId, runId, entries, unverifiedPageBounda
   const visibleCalls = (category === "All events" || category === "decision" || category === "memory" ? calls : []).filter(call => entries.length === 0 || entries.some(entry => call.executionUnitId === undefined || entry.executionUnitId === call.executionUnitId));
   const results = new Map(calls.map(call => [call.callId, requestResult(call, calls, entries, category === "All events")]));
   const rejectedCalls = new Map(calls.filter(call => results.get(call.callId)?.status === "rejected").map(call => [results.get(call.callId)!.entry!.sequence, call]));
-  const displaySteps = displayStepBySequence(entries);
   for (const call of visibleCalls) {
     const result = results.get(call.callId)!;
     const messageCount = call.messages.length + call.omittedMessageCount;

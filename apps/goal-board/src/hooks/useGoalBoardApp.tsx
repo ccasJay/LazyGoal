@@ -177,6 +177,8 @@ export function useGoalBoardApp() {
       goals={goalsManager.goals}
       unreadableCount={goalsManager.unreadableCount}
       metricsByGoal={goalsManager.metricsByGoal}
+      reloadingMetrics={goalsManager.reloadingMetrics}
+      onReloadMetrics={goalsManager.reloadMetrics}
       goalsLoading={goalsManager.goalsLoading}
       selectedGoalId={sessionManager.selectedGoalId}
       onSelectGoal={(id) => {

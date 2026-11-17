@@ -200,10 +200,17 @@ export interface GepaConfig {
  *
  * @example
  * ```toml
- * [llm]
- * provider = "openai-compatible"
- * model = "gpt-4o"
+ * [providers.openai.main]
  * api_key = "sk-..."
+ *
+ * [[providers.openai.main.models]]
+ * id = "gpt-4o"
+ * context_window = 128000
+ * max_output_tokens = 16384
+ *
+ * [llm]
+ * provider = "main"
+ * model = "gpt-4o"
  *
  * [profile]
  * active = "default"

@@ -7,48 +7,61 @@ import type {
 import type { FixtureScenario } from "../fixture-types";
 
 const settingsProviders: BrowserProviderSettings = {
-  activeProfileId: "prof-openai",
+  activeProfileId: "prof-custom",
   profiles: [
     {
-      id: "prof-openai",
-      label: "OpenAI GPT-4o",
-      kind: "openai",
-      defaultModel: "gpt-4o",
+      id: "prof-opencode",
+      label: "opencodecode",
+      kind: "opencode-go",
+      defaultModel: "longcat-2.5-preview-free",
       hasApiKey: true,
-      apiKeyMask: "sk-...1234",
+      apiKeyMask: "sk-...5678",
     },
     {
-      id: "prof-gemini",
-      label: "Google Gemini 2.5",
-      kind: "gemini",
-      defaultModel: "gemini-2.5-pro",
+      id: "prof-google",
+      label: "CPA",
+      kind: "google",
+      defaultModel: "gemini-3.5-flash-lite",
       hasApiKey: true,
-      apiKeyMask: "AIza...5678",
+      apiKeyMask: "AIza...1234",
+    },
+    {
+      id: "prof-custom",
+      label: "openai-compatible",
+      kind: "openai-compatible",
+      defaultModel: "deepseek-v4-1-flash-1017",
+      hasApiKey: true,
+      apiKeyMask: "sk-...9012",
     },
   ],
+  fallback: {
+    source: "config",
+    provider: "openai-compatible",
+    model: "deepseek-v4.1-flash-1017",
+  },
 };
 
 const settingsModels: BrowserModelCatalog = {
-  provider: "openai",
-  currentModelId: "gpt-4o",
+  provider: "openai-compatible",
+  currentModelId: "deepseek-v4-1-flash-1017",
   models: [
     {
-      id: "gpt-4o",
-      displayName: "OpenAI GPT-4o (Production)",
+      id: "deepseek-v4-1-flash-1017",
+      displayName: "DeepSeek V4.1 Flash",
       availabilitySource: "configured",
       metadataSource: "configured",
       selectable: true,
     },
     {
-      id: "gpt-4o-mini",
-      displayName: "OpenAI GPT-4o Mini",
+      id: "longcat-2.5-preview-free",
+      displayName: "LongCat 2.5 Preview Free",
       availabilitySource: "configured",
       metadataSource: "configured",
       selectable: true,
     },
     {
-      id: "gemini-2.5-pro",
-      displayName: "Google Gemini 2.5 Pro",
+      id: "gemini-3.5-flash-lite",
+      displayName: "Gemini 3.5 Flash Lite",
       availabilitySource: "configured",
       metadataSource: "configured",
       selectable: true,
@@ -70,7 +83,7 @@ const settingsPermissionProfile: BrowserPermissionProfileResult = {
 /** 具有配置 Providers 与模型的 Settings 场景。 */
 export const settingsScenario: FixtureScenario = {
   id: "settings-default",
-  description: "Settings view with active OpenAI and Gemini profiles",
+  description: "Settings view with an active custom provider and a configuration fallback",
   workspace: {
     data: {
       workspaceRoot: "/Users/dev/project/lazygoal",

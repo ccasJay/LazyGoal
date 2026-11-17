@@ -1,8 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@radix-ui/colors/sage.css";
-@import "@radix-ui/colors/sage-alpha.css";
-@import "@radix-ui/colors/mint.css";
+@import "@radix-ui/colors/gray.css";
+@import "@radix-ui/colors/gray-alpha.css";
 @import "@radix-ui/colors/green.css";
 @import "@radix-ui/colors/amber.css";
 @import "@radix-ui/colors/ruby.css";
@@ -52,10 +51,10 @@
   --shadow-sm: 0 1px 3px var(--shadow), 0 1px 2px var(--shadow);
   --shadow-md: 0 4px 6px -1px var(--shadow-strong), 0 2px 4px -2px var(--shadow);
   --shadow-lg: 0 10px 15px -3px var(--shadow-strong), 0 4px 6px -4px var(--shadow);
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
+  --radius-sm: var(--radius-small);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-overlay);
+  --radius-xl: var(--radius-overlay);
 }
 
 @layer base {

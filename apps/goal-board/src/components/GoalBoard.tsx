@@ -1,6 +1,7 @@
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 import { useMemo, useState } from "react";
 import { Clock3, Plus, Search, X } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
@@ -9,6 +10,7 @@ import { GoalCard } from "./GoalCard";
 import { InboxIcon } from "./MessageComposer";
 import {
   type MetricsState,
+  type GoalStatus,
   statusClass,
   statuses,
   statusFromRun,
@@ -18,6 +20,8 @@ export function GoalBoard({
   goals,
   unreadableCount,
   metricsByGoal,
+  reloadingMetrics,
+  onReloadMetrics,
   goalsLoading,
   selectedGoalId,
   onSelectGoal,
@@ -34,6 +38,8 @@ export function GoalBoard({
   goals: readonly BrowserGoalListItem[];
   unreadableCount: number;
   metricsByGoal: Record<string, MetricsState>;
+  reloadingMetrics: ReadonlySet<string>;
+  onReloadMetrics: (goalId: string) => Promise<void>;
   goalsLoading: boolean;
   selectedGoalId: string | null;
   onSelectGoal: (goalId: string) => void;
@@ -49,6 +55,7 @@ export function GoalBoard({
 }) {
   const [search, setSearch] = useState("");
   const [archivedView, setArchivedView] = useState(false);
+  const [chosenStatus, setChosenStatus] = useState<GoalStatus | null>(null);
 
   const visibleGoals = useMemo(
     () =>
@@ -64,6 +71,9 @@ export function GoalBoard({
     () => goals.filter((goal) => goal.archived === archivedView).length,
     [goals, archivedView]
   );
+  const statusCounts = useMemo(() => new Map(statuses.map((status) => [status, visibleGoals.filter((goal) => statusFromRun(goal.runStatus) === status).length])), [visibleGoals]);
+  const defaultStatus = (["Needs input", "Running", "Ready", "Stopped", "Completed"] as const).find((status) => (statusCounts.get(status) ?? 0) > 0) ?? "Ready";
+  const mobileStatus = chosenStatus ?? defaultStatus;
 
   return (
     <section className="board-area">
@@ -77,18 +87,18 @@ export function GoalBoard({
           </span>
         </strong>
         <div className="view-segmented" role="group" aria-label="Goal visibility">
-          <Button variant="ghost" size="sm" type="button" aria-pressed={!archivedView} onClick={() => setArchivedView(false)}>Active</Button>
-          <Button variant="ghost" size="sm" type="button" aria-pressed={archivedView} onClick={() => setArchivedView(true)}>Archived ({goals.filter((goal) => goal.archived).length})</Button>
+          <Button variant="ghost" size="sm" type="button" aria-pressed={!archivedView} onClick={() => { setArchivedView(false); setChosenStatus(null); }}>Active</Button>
+          <Button variant="ghost" size="sm" type="button" aria-pressed={archivedView} onClick={() => { setArchivedView(true); setChosenStatus(null); }}>Archived ({goals.filter((goal) => goal.archived).length})</Button>
         </div>
         <Label className="search" htmlFor="goal-board-search">
           <Search size={14} />
           <Input
             id="goal-board-search"
             name="search"
-            aria-label="Search goals"
-            placeholder="Search goals…"
+            aria-label="Filter goals"
+            placeholder="Filter goals…"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => { setSearch(event.target.value); setChosenStatus(null); }}
           />
         </Label>
         {search && (
@@ -177,12 +187,18 @@ export function GoalBoard({
           <p>Clear the search to see saved Goals.</p>
         </div>
       ) : (
+        <>
+        <div className="board-status-filter">
+          <NativeSelect aria-label="Goal status" value={mobileStatus} onChange={(event) => setChosenStatus(event.target.value as GoalStatus)}>
+            {statuses.map((status) => <NativeSelectOption key={status} value={status}>{status} ({statusCounts.get(status)})</NativeSelectOption>)}
+          </NativeSelect>
+        </div>
         <div className="board">
           {statuses.map((status) => {
             const statusGoals = visibleGoals.filter((item) => statusFromRun(item.runStatus) === status);
 
             return (
-              <section className={`column ${statusClass(status)}`} key={status}>
+              <section className={`column ${statusClass(status)}${statusGoals.length === 0 ? " is-empty" : ""}${status === mobileStatus ? " is-mobile-selected" : ""}`} key={status}>
                 <div className="column-heading">
                   <span className="status-dot" />
                   <h2>{status}</h2>
@@ -194,6 +210,8 @@ export function GoalBoard({
                       key={goal.goalId}
                       goal={goal}
                       metrics={metricsByGoal[goal.goalId]}
+                      reloadingMetrics={reloadingMetrics.has(goal.goalId)}
+                      onReloadMetrics={() => void onReloadMetrics(goal.goalId)}
                       selected={selectedGoalId === goal.goalId}
                       onSelect={() => onSelectGoal(goal.goalId)}
                       busy={manageBusyId === goal.goalId}
@@ -209,6 +227,7 @@ export function GoalBoard({
             );
           })}
         </div>
+        </>
       )}
     </section>
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayStepBySequence } from "../src/trajectory-display-step";
+import { displayStepBySequence, trajectoryStepLabel } from "../src/trajectory-display-step";
 
 test("unscoped program calls follow the visible Step until the next Step", () => {
   const steps = displayStepBySequence([
@@ -22,4 +22,39 @@ test("a page without a visible Step start leaves earlier events ungrouped", () =
     { sequence: 102, eventType: "tool_started" },
     { sequence: 115, eventType: "model_repair_attempt_started", stepIndex: 4 },
   ])], [[115, 4]]);
+});
+
+
+test("detail distinguishes recorded and display-only Step from run boundaries", () => {
+  const entries = [
+    { sequence: 1, eventType: "run_started" },
+    { sequence: 2, eventType: "decision_received", stepIndex: 3 },
+    { sequence: 3, eventType: "tool_started" },
+    { sequence: 4, eventType: "run_completed" },
+  ];
+  const steps = displayStepBySequence(entries);
+  assert.equal(trajectoryStepLabel(entries[0], steps), "Run");
+  assert.equal(trajectoryStepLabel(entries[1], steps), "Step 3");
+  assert.equal(trajectoryStepLabel(entries[2], steps), "Step 3 (display group)");
+  assert.equal(trajectoryStepLabel(entries[3], steps), "Run");
+  assert.equal(trajectoryStepLabel(undefined, steps), "Not recorded");
+});
+
+test("filtered windows and unverified page boundaries never propagate Step context", () => {
+  const entries = [
+    { sequence: 1, eventType: "tool_started" },
+    { sequence: 2, eventType: "decision_received", stepIndex: 2 },
+    { sequence: 3, eventType: "tool_started" },
+    { sequence: 4, eventType: "tool_finished" },
+    { sequence: 5, eventType: "decision_received", stepIndex: 4 },
+    { sequence: 6, eventType: "tool_started" },
+  ];
+  const boundary = displayStepBySequence(entries, { boundaries: [4] });
+  assert.equal(trajectoryStepLabel(entries[0], boundary), "Not recorded");
+  assert.equal(trajectoryStepLabel(entries[2], boundary), "Step 2 (display group)");
+  assert.equal(trajectoryStepLabel(entries[3], boundary), "Not recorded");
+  assert.equal(trajectoryStepLabel(entries[5], boundary), "Step 4 (display group)");
+  const filtered = displayStepBySequence(entries, { infer: false });
+  assert.equal(trajectoryStepLabel(entries[1], filtered), "Step 2");
+  assert.equal(trajectoryStepLabel(entries[2], filtered), "Not recorded");
 });

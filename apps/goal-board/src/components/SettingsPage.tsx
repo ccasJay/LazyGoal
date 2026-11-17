@@ -66,7 +66,8 @@ const PROVIDERS = [
   ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["opencode-go", "OpenCode Go"],
 ] as const;
 type ActivityWidth = "standard" | "wide";
-const CONFIG_PROVIDER_LABEL = "CPA";
+const CONFIG_FALLBACK_LABEL = "Configuration fallback";
+const CONFIG_FALLBACK_DUPLICATE_LABEL = "CPA";
 const providerName = (kind: string) => PROVIDERS.find(([id]) => id === kind)?.[1] ?? (kind === "openai-compatible" ? "Custom API" : kind);
 type WriteResult = void | Promise<boolean | void>;
 
@@ -447,14 +448,15 @@ export function ProviderSettingsSection(props: {
   })();
 
   const showFallbackRow = settings !== undefined && settings.fallback !== undefined && !settings.profiles.some(profile =>
-    profile.label === CONFIG_PROVIDER_LABEL
+    profile.label === CONFIG_FALLBACK_DUPLICATE_LABEL
     && profile.kind === settings.fallback?.provider
     && profile.defaultModel === settings.fallback?.model
   );
-  const visibleProfiles = settings === undefined ? [] : settings.profiles.filter(profile =>
-    matches([profile.label, profile.kind, providerName(profile.kind), profile.defaultModel].join(" ")));
+  const visibleProfiles = settings === undefined ? [] : settings.profiles
+    .filter(profile => matches([profile.label, profile.kind, providerName(profile.kind), profile.defaultModel].join(" ")))
+    .sort((left, right) => Number(right.id === settings.activeProfileId) - Number(left.id === settings.activeProfileId));
   const fallbackVisible = showFallbackRow && matches([
-    CONFIG_PROVIDER_LABEL, "configuration read-only",
+    CONFIG_FALLBACK_LABEL, CONFIG_FALLBACK_DUPLICATE_LABEL, "configuration read-only",
     settings?.fallback?.provider ?? "", providerName(settings?.fallback?.provider ?? ""), settings?.fallback?.model ?? "",
   ].join(" "));
   const providerRowCount = visibleProfiles.length + (fallbackVisible ? 1 : 0);
@@ -466,25 +468,13 @@ export function ProviderSettingsSection(props: {
       ? <p className="settings-notice" role={props.error ? "alert" : "status"}>{props.error ?? "Loading providers…"}</p>
       : <>
         <h3 className="settings-page-title">Providers</h3>
-        <p className="settings-page-sub">Model connections in this workspace. New Goals use the active provider.</p>
+        <p className="settings-page-sub">Manage saved model connections. New Goals use the active provider.</p>
         <div className="settings-group">
           <span>Model connections</span>
           <Button variant="ghost" size="sm" type="button" className="primary" disabled={props.busy} onClick={openCreate}>
             <Plus size={14} aria-hidden="true" />Add provider</Button>
         </div>
         <ul className="settings-providers" data-testid="settings-providers">
-          {showFallbackRow && fallbackVisible && <li className="settings-config-row" data-testid="settings-fallback">
-            <div className="settings-row settings-provider-row">
-              <div className="settings-row-main">
-                <div className="settings-provider-heading">
-                  <strong>{CONFIG_PROVIDER_LABEL}</strong>
-                  <span className="settings-custom">Read-only</span>
-                </div>
-                <p className="settings-row-desc">{providerName(settings.fallback?.provider ?? "")}, {settings.fallback?.model}</p>
-                <p className="settings-source-note">From configuration</p>
-              </div>
-            </div>
-          </li>}
           {visibleProfiles.map(profile => {
             const active = settings.activeProfileId === profile.id;
             const result = props.testResults?.[profile.id];
@@ -493,16 +483,17 @@ export function ProviderSettingsSection(props: {
                 <div className="settings-row-main">
                   <div className="settings-provider-heading">
                     <strong>{profile.label}</strong>
-                    <span className={`settings-key-dot ${profile.hasApiKey ? "is-saved" : "is-missing"}`} role="img"
-                      aria-label={profile.hasApiKey ? "Credential saved" : "No credential saved"}
-                      title={profile.hasApiKey ? "Credential saved" : "No credential saved"} />
+                    <span className={`settings-credential-state ${profile.hasApiKey ? "is-saved" : "is-missing"}`}>
+                      {profile.hasApiKey ? "Key saved" : "No API key"}
+                    </span>
                     {profile.kind === "openai-compatible" && <span className="settings-custom">Custom</span>}
                     {active && <span className="settings-active">Active</span>}
                   </div>
                   <p className="settings-row-desc">{providerName(profile.kind)}, {profile.defaultModel}</p>
-                  {!profile.hasApiKey && <p className="settings-row-warning">No API key saved.</p>}
-                  {result && <p className={`settings-provider-test ${result.ok ? "" : "settings-test-error"}`} role="status">
-                    {result.ok ? `Model catalog available, ${result.modelCount} models` : `Model catalog check failed: ${result.error}`}</p>}
+                  {result === undefined
+                    ? <p className="settings-provider-test settings-test-unchecked">Model list not checked yet</p>
+                    : <p className={`settings-provider-test ${result.ok ? "settings-test-ok" : "settings-test-error"}`} role="status">
+                      {result.ok ? `Model catalog available, ${result.modelCount} models` : `Model catalog check failed: ${result.error}`}</p>}
                 </div>
                 <div className="settings-row-control">
                   <Button variant="ghost" size="sm" type="button" className="secondary" aria-label={`Configure ${profile.label}`}
@@ -512,6 +503,17 @@ export function ProviderSettingsSection(props: {
               </div>
             </li>;
           })}
+          {showFallbackRow && fallbackVisible && <li className="settings-config-row" data-testid="settings-fallback">
+            <div className="settings-row settings-provider-row">
+              <div className="settings-row-main">
+                <div className="settings-provider-heading">
+                  <strong>{CONFIG_FALLBACK_LABEL}</strong>
+                  <span className="settings-custom">Read-only</span>
+                </div>
+                <p className="settings-row-desc">{providerName(settings.fallback?.provider ?? "")}, {settings.fallback?.model}</p>
+              </div>
+            </div>
+          </li>}
         </ul>
         {providerRowCount === 0 && <p className="settings-empty-note">
           {normalizedQuery.length > 0 ? "No providers match this search."
