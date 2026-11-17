@@ -41,7 +41,7 @@ import {
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
-import { MessageComposer, CurrentModelControl } from "./MessageComposer";
+import { MessageComposer, CurrentModelControl, SupervisorIndicator } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { SessionBoundary } from "./error-boundary";
@@ -148,6 +148,17 @@ export function GoalSession({
     onRetryIntent,
     onDiscardIntent,
   } = useRunControlContext();
+
+  const releaseSupervisor = async (): Promise<void> => {
+    if (session === null || commandBusy) return;
+    setCommandError(null);
+    try {
+      await browserApi.releaseSupervisor(session.goalId, { runId: session.currentRunId });
+      await refreshSelectedSession();
+    } catch (error: unknown) {
+      setCommandError(supervisorErrorMessage(error));
+    }
+  };
 
   /** 在会话输入框内先识别 Slash 命令，再决定是否作为普通消息提交。 */
   const submitSessionMessage = async (content: string): Promise<boolean> => {
@@ -758,6 +769,9 @@ export function GoalSession({
                   submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
                   footerControls={
                     <>
+                      {session.supervisor === true && (
+                        <SupervisorIndicator busy={commandBusy} onRelease={() => void releaseSupervisor()} />
+                      )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       <CurrentModelControl
                         label={currentModelName}

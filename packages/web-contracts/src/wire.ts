@@ -474,6 +474,8 @@ export interface BrowserGoalSession {
     readonly runStatus: BrowserRunStatus;
     readonly currentRunMode: "normal" | "plan";
     readonly nextRunMode?: "plan";
+    /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: boolean;
     readonly execution?: BrowserGoalExecution;
     readonly messages: readonly BrowserSessionMessage[];
     readonly pendingSteers?: readonly BrowserPendingSteer[];
@@ -520,6 +522,8 @@ export interface BrowserGoalSessionState {
     readonly runStatus: BrowserRunStatus;
     readonly currentRunMode: "normal" | "plan";
     readonly nextRunMode?: "plan";
+    /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: boolean;
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */

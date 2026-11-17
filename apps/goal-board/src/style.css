@@ -458,6 +458,11 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer-controls > span { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--font-size-xs); white-space: nowrap; }
 .current-model-control { display: inline-flex; min-width: 0; max-width: 280px; align-items: center; gap: 5px; padding: 4px 6px; border-radius: var(--radius-small); color: var(--muted); font-size: var(--font-size-xs); min-height: 34px; }
 .current-model-control:hover:not(:disabled) { background: var(--accent-soft); }
+.supervisor-indicator { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; padding: 2px 2px 2px 7px; border: var(--border-width) solid var(--line); border-radius: var(--radius-small); color: var(--accent-ink); font-size: var(--font-size-xs); }
+.supervisor-indicator-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.supervisor-release { width: 24px; height: 24px; min-height: 24px; padding: 0; opacity: 0; transition: opacity .15s ease; }
+.supervisor-indicator:hover .supervisor-release,
+.supervisor-indicator:focus-within .supervisor-release { opacity: 1; }
 .current-model-control strong { overflow: hidden; color: var(--accent-ink); font-size: var(--font-size-xs); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .current-model-control:disabled { opacity: .75; cursor: default; }
 .composer-extra-controls { display: flex; align-items: center; gap: 10px; padding: 10px 0 0; }

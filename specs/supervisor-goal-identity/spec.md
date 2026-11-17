@@ -93,7 +93,7 @@ flowchart LR
 - [x] //TODO 7. 拒绝以 supervisor Profile 新建 Goal → R2.2；检查：新建拒绝用例
 - [x] //TODO 8. Worker 恢复判定：按 `outcome_unknown` 与在途 `manual` Action 分流 → R4.1；检查：恢复用例
 - [x] //TODO 9. 新增 `supervisor_promoted` / `supervisor_released` 事件类型并写入，同时钉住「不内联其他 Goal」的轨迹边界 → R1.1、R1.4、R4.2；检查：轨迹读取用例
-- [ ] //TODO 10. 输入框 supervisor 图标与关闭控件，投影提升状态 → R1.4；检查：goal-board 交互测试
+- [x] //TODO 10. 输入框 supervisor 图标与关闭控件，投影提升状态 → R1.4；检查：goal-board 交互测试
 - [ ] //TODO 11. 同步 storage、runtime、goal-server、goal-board 的概览与语义表，并修订 `GoalDefinition` 的冻结语义文档 → R1.1–R4.2；检查：`npm run check:docs`
 
 ## 执行记录

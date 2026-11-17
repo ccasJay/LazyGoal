@@ -1325,3 +1325,25 @@ test("readBrowserGoalSession 正确投影阶段分组与 Step 的 stageId 归属
     assert.equal(s2.latestReviewRejection?.issues[0], "未满足要求");
     assert.equal(s2.revisions?.length, 2);
 });
+
+test("supervisor 绑定投影为会话标记", async () => {
+    const base = createTestGoal();
+    const goal: Goal = {
+        ...base,
+        definition: {
+            ...base.definition,
+            supervisor: {
+                promotedAt: "2026-11-17T00:00:00.000Z",
+                promotedBy: "run-1",
+                baseProfile: base.definition.profile,
+            },
+        },
+    };
+    const session = await readBrowserGoalSession(goal.id, new TestGoalStore(goal), async () => ({
+        committed: [], uncommittedTail: [],
+    }));
+    assert.equal(session?.supervisor, true);
+
+    const state = await readBrowserGoalSessionState(goal.id, new TestGoalStore(goal));
+    assert.equal(state?.supervisor, true);
+});
