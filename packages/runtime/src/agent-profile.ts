@@ -71,4 +71,21 @@ export interface AgentProfileStore {
      *   配置错误。
      */
     load(profileId: string): Promise<AgentProfile | undefined>;
+
+    /**
+     * 读取并严格校验 Profile 目录下的全部条目。
+     *
+     * @remarks
+     * 结果按 `id` 升序，便于确定性装配。目录不存在时返回空数组；单个文件损坏时抛出
+     * 稳定配置错误，不跳过也不回退。
+     *
+     * @returns 已通过结构校验的 Profile 列表。
+     * @throws 读取失败、结构损坏或文件内 ID 与文件名不一致时由实现抛出稳定配置错误。
+     * @example
+     * ```ts
+     * const profiles = await store.list();
+     * const supervisor = profiles.find((profile) => profile.id === "supervisor");
+     * ```
+     */
+    list(): Promise<readonly AgentProfile[]>;
 }

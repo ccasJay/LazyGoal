@@ -778,10 +778,11 @@ async function assembleRuntimeComposition(
         };
     } else {
         const profileStore = new JsonFileAgentProfileStore(profilesDirectory);
-        const loadedProfile = await profileStore.load(DEFAULT_PROFILE_ID);
+        const loadedProfiles = await profileStore.list();
+        const loadedDefault = loadedProfiles.find((candidate) => candidate.id === DEFAULT_PROFILE_ID);
 
-        if (loadedProfile !== undefined) {
-            profile = loadedProfile;
+        if (loadedDefault !== undefined) {
+            profile = loadedDefault;
         } else {
             const hasHomeConfig = existsSync(homePaths.settingsFile);
             if (!hasHomeConfig) {
@@ -802,9 +803,11 @@ async function assembleRuntimeComposition(
             };
         }
 
+        const registry = new Map(loadedProfiles.map((candidate) => [candidate.id, candidate] as const));
+        registry.set(profile.id, profile);
         profiles = {
             get(profileId: string): AgentProfile | undefined {
-                return profileId === profile.id ? profile : undefined;
+                return registry.get(profileId);
             },
         };
     }

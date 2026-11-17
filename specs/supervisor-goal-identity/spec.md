@@ -85,7 +85,7 @@ flowchart LR
 ## 任务
 
 - [x] //TODO 1. workspace 身份改为 Git 主项目根并让 manifest 记录身份根 → R3.1、R3.2；检查：goal-server 身份与 manifest 用例
-- [ ] //TODO 2. Profile 注册表支持多文件加载与列举，保持严格文件绑定 → R2.1；检查：storage 与 config 用例
+- [x] //TODO 2. Profile 注册表支持多文件加载与列举，保持严格文件绑定 → R2.1；检查：storage 与 config 用例
 - [ ] //TODO 3. 新增 supervisor Profile 与工具集校验（`bash`、Git 只读、只读文件） → R2.3；检查：Profile 加载用例
 - [ ] //TODO 4. 新增 `definition.supervisor` 结构并更新快照 Schema、Codec 与绑定 → R1.1、R1.5；检查：快照往返用例
 - [ ] //TODO 5. 提升命令：slash 定义、服务端命令、Run 边界与单例检查、单次提交 → R1.1、R1.2、R1.3、R2.3；检查：提升与拒绝用例
