@@ -158,6 +158,7 @@ export async function runServerSession(
             env: process.env,
             notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
             readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
+            readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
             commitContinuation: ({ goalId, runId, inputId, content }) =>
                 root.commands.commitContinuation({ goalId, runId }, content, inputId),
         });

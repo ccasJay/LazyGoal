@@ -7,6 +7,7 @@ import { projectInteractionView } from "../../../../packages/runtime/src/interac
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
+import { canAutoResumeSupervisor } from "./supervisor-recovery";
 import { receiveAuthorizedTrigger, validateAuthorizedTrigger, type TriggerIngressPrincipal } from "../../../../packages/storage/src/trigger-ingress";
 import {
     decodeTriggerActionPermissionReply,
@@ -155,6 +156,8 @@ export class WorkerScheduler {
          * 每次 Action 权限等待都重新读取；读取失败时对应 Action 被拒绝，而不是退回默认档位。
          */
         readonly readPermissionProfile: () => Promise<ProjectPermissionProfile>;
+        /** 按 Tool ID 读取当前注册的重放策略；省略时不自动恢复 supervisor Goal。 */
+        readonly readToolReplayPolicy?: (toolId: string) => "safe" | "manual" | undefined;
         /** 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。 */
         readonly commitContinuation: (request: {
             readonly goalId: string;
@@ -787,9 +790,36 @@ export class WorkerScheduler {
                 await this.options.triggers.recordWorkerRecovery(this.options.owner, {
                     goalId, workerId: slot.workerId, generation: slot.generation, lifecycleTriggerId,
                 });
+                await this.autoResumeSupervisor(goalId, lifecycleTriggerId).catch(() => undefined);
             }).catch(() => undefined).finally(() => this.progressTasks.delete(task));
             this.progressTasks.add(task);
         });
+    }
+
+    private async autoResumeSupervisor(goalId: string, lifecycleTriggerId: string): Promise<void> {
+        const readPolicy = this.options.readToolReplayPolicy;
+        if (readPolicy === undefined) return;
+        const goal = await this.options.goals.restore(goalId);
+        if (goal === undefined || goal.definition.supervisor === undefined) return;
+        if (!canAutoResumeSupervisor(goal, readPolicy)) return;
+        const triggerId = `worker-auto-recovery-${createHash("sha256").update(`${goalId}\n${lifecycleTriggerId}`).digest("hex")}`;
+        if (this.options.triggers.read(triggerId) !== undefined) return;
+        const trigger: Trigger = {
+            id: triggerId,
+            name: "Auto resume supervisor",
+            type: "instruction",
+            source: { role: "supervisor" },
+            target: "supervisor",
+            goalId,
+            replyTo: lifecycleTriggerId,
+            payload: { action: "resume", runId: goal.state.run.id, acknowledgeUnknownEffects: true },
+            sentAt: triggerSentAt(this.options.triggers, triggerId),
+        };
+        await this.routeWorkerRecoveryTrigger(
+            trigger,
+            { role: "supervisor", mayCreateGoal: false, goalIds: [goalId] },
+            false,
+        );
     }
 
     private async recordWorkerLifecycle(
