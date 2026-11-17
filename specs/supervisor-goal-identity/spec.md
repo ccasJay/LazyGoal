@@ -1,9 +1,9 @@
 ---
 feature: supervisor-goal-identity
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-17
-delivered_at: null
+delivered_at: 2026-11-17
 supersedes: []
 superseded_by: null
 ---
@@ -81,24 +81,9 @@ flowchart LR
 | low | 多 Profile 注册表让 `profileId` 真正可选，存在用 supervisor Profile 新建 Goal 的旁路；supervisor Profile 含 `bash`，并非只读角色，写边界仍由 workspace 权限档位与沙箱决定 | 无 |
 
 不得把其他 Goal 的轨迹、步骤或工具调用内联进 supervisor 轨迹（R4.2）。不得在 Run 边界之外改写 Profile 或授权（R1.2）。不得因提升而更换模型选择。不得删除或绕过进程锁（R1.1）。
-
-## 任务
-
-- [x] //TODO 1. workspace 身份改为 Git 主项目根并让 manifest 记录身份根 → R3.1、R3.2；检查：goal-server 身份与 manifest 用例
-- [x] //TODO 2. Profile 注册表支持多文件加载与列举，保持严格文件绑定 → R2.1；检查：storage 与 config 用例
-- [x] //TODO 3. 新增 supervisor Profile 与工具集校验（`bash`、Git 只读、只读文件） → R2.3；检查：Profile 加载用例
-- [x] //TODO 4. 新增 `definition.supervisor` 结构并更新快照 Schema、Codec 与绑定 → R1.1、R1.5；检查：快照往返用例
-- [x] //TODO 5. 提升命令：slash 定义、服务端命令、Run 边界与单例检查、单次提交 → R1.1、R1.2、R1.3、R2.3；检查：提升与拒绝用例
-- [x] //TODO 6. 卸任命令与身份保持语义 → R1.4、R1.5；检查：卸任与身份保持用例
-- [x] //TODO 7. 拒绝以 supervisor Profile 新建 Goal → R2.2；检查：新建拒绝用例
-- [x] //TODO 8. Worker 恢复判定：按 `outcome_unknown` 与在途 `manual` Action 分流 → R4.1；检查：恢复用例
-- [x] //TODO 9. 新增 `supervisor_promoted` / `supervisor_released` 事件类型并写入，同时钉住「不内联其他 Goal」的轨迹边界 → R1.1、R1.4、R4.2；检查：轨迹读取用例
-- [x] //TODO 10. 输入框 supervisor 图标与关闭控件，投影提升状态 → R1.4；检查：goal-board 交互测试
-- [x] //TODO 11. 同步 storage、runtime、goal-server、goal-board 的概览与语义表，并修订 `GoalDefinition` 的冻结语义文档 → R1.1–R4.2；检查：`npm run check:docs`
-
 ## 执行记录
 
-- 状态：implemented
-- 验证：`npm test` 3100/3101 通过，唯一失败为 `packages/runtime/test/program-interruption.test.ts` 的 `action_recovery` / `action_approval` 差异，主工作区 `dev` 同样失败；`contracts:generate -- --check` 为最新；`check:docs` 49 个模块 179 份说明通过；根、goal-server、goal-board 类型检查干净
-- 结果：workspace 身份归并到 Git 主项目根并让 manifest 记录身份根；快照新增 `definition.supervisor`；`/supergoal` 提升与输入区图标卸任；supervisor Profile 工具白名单校验；Worker 按 `replayPolicy` 自动恢复；提升与卸任各写一条轨迹事实
+- 状态：passed
+- 验证：`5fb314a3`；2026-11-17；`npm test` 3100/3101 通过，唯一失败为 `packages/runtime/test/program-interruption.test.ts` 的 `action_recovery` / `action_approval` 差异，主工作区 `dev` 同样失败；`contracts:generate -- --check` 为最新；`check:docs` 49 个模块 179 份说明通过；根、goal-server、goal-board 类型检查干净
+- 结果：R1.1–R4.2 已覆盖；workspace 身份归并到 Git 主项目根并让 manifest 记录身份根；快照新增 `definition.supervisor`；`/supergoal` 提升与输入区图标卸任；supervisor Profile 工具白名单校验；Worker 按 `replayPolicy` 自动恢复；提升与卸任各写一条轨迹事实
 - 未决：目标级 supervisor 工具、工作 Trigger 投递与积压投影不在本规范；进程锁保持不变
