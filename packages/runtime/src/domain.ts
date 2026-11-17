@@ -487,6 +487,31 @@ export interface AssistantMessage {
 export type GoalMessage = UserMessage | AssistantMessage;
 
 /**
+ * Goal 的 supervisor 身份绑定。
+ *
+ * @remarks
+ * 绑定随快照持久化，只能在已提交的 Run 边界写入或删除。`baseProfile` 保存提升前的
+ * Profile，供卸任恢复；持有绑定的 Goal 就是当前 workspace 的 supervisor。
+ *
+ * @example
+ * ```ts
+ * const binding: GoalSupervisorBinding = {
+ *     promotedAt: "2026-11-17T00:00:00.000Z",
+ *     promotedBy: "input-1",
+ *     baseProfile: profile,
+ * };
+ * ```
+ */
+export interface GoalSupervisorBinding {
+    /** 提升提交时刻（ISO 8601）。 */
+    readonly promotedAt: string;
+    /** 触发提升的输入或命令稳定身份。 */
+    readonly promotedBy: string;
+    /** 提升前的 Profile；卸任时恢复。 */
+    readonly baseProfile: AgentProfile;
+}
+
+/**
  * Goal 创建后冻结的定义。
  *
  * @remarks
@@ -549,6 +574,8 @@ export interface GoalDefinition {
     /** Goal 创建时冻结的 fielded BM25-lite 检索协议。 */
     readonly contextRetrievalProtocol: ContextRetrievalProtocol;
     readonly profile: AgentProfile;
+    /** supervisor 身份绑定；存在即表示该 Goal 当前持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: GoalSupervisorBinding;
     readonly executionPolicy: {
         /** 正整数表示上限，`0` 表示不以 Step 数量限制执行。 */
         readonly maxSteps: number;

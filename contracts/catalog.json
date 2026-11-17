@@ -547,6 +547,7 @@
           "SnapshotJsonValue",
           "GoalSnapshotMetadataV1",
           "GoalSnapshotProfileV1",
+          "GoalSnapshotSupervisorV1",
           "GoalSnapshotDefinitionV1",
           "GoalSnapshotCompletionAcceptanceV1",
           "GoalSnapshotCompletionCriterionV1",

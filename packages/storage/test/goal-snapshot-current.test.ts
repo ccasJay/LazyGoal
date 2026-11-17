@@ -673,3 +673,36 @@ test("当前 Snapshot 往返保存多调用批次的顺序、身份与进度", (
         "恢复顺序必须与模型返回顺序一致");
     assert.deepEqual(decoded.pendingAction?.action, pendingAction.action);
 });
+
+test("supervisor 绑定随快照往返并保留 baseProfile", () => {
+    const current = createCurrentGoal();
+    const promoted: Goal = {
+        ...current,
+        definition: {
+            ...current.definition,
+            supervisor: {
+                promotedAt: "2026-11-17T00:00:00.000Z",
+                promotedBy: "input-1",
+                baseProfile: current.definition.profile,
+            },
+        },
+    };
+
+    const decoded = goalSnapshotCodec.decode(goalSnapshotCodec.encode(promoted));
+
+    assert.deepEqual(decoded.definition.supervisor, promoted.definition.supervisor);
+    assert.deepEqual(decoded.definition.profile, promoted.definition.profile);
+});
+
+test("缺少 promotedBy 的 supervisor 绑定被拒绝", () => {
+    const current = createCurrentGoal();
+    const invalid = {
+        ...current,
+        definition: {
+            ...current.definition,
+            supervisor: { promotedAt: "2026-11-17T00:00:00.000Z", baseProfile: current.definition.profile },
+        },
+    } as unknown as Goal;
+
+    assert.throws(() => goalSnapshotCodec.encode(invalid), assertProtocolError);
+});
