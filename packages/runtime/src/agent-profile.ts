@@ -32,6 +32,20 @@ export interface AgentProfile {
 }
 
 /**
+ * supervisor 身份的保留 Profile ID。
+ *
+ * @remarks
+ * 该 Profile 只能通过提升路径写入 Goal 快照，不能用于新建 Goal；文件缺失时提升以稳定
+ * 错误失败，不回退默认 Profile。
+ *
+ * @example
+ * ```ts
+ * const profile = await store.load(SUPERVISOR_PROFILE_ID);
+ * ```
+ */
+export const SUPERVISOR_PROFILE_ID = "supervisor";
+
+/**
  * Launcher 查找 Profile 的最小注册表边界。
  *
  * @remarks

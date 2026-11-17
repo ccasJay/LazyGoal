@@ -23,6 +23,7 @@ import {
     type InteractionHandlerAttachOptions,
     type InteractionHandlerAttachResult,
     type SessionInteractionHandlers,
+    SUPERVISOR_PROFILE_ID,
     type AgentProfile,
     type AgentProfileRegistry,
     type Goal,
@@ -135,6 +136,7 @@ import {
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
 import { NotifyingGoalStore } from "../notifying-goal-store";
+import { assertSupervisorProfile } from "./supervisor-profile";
 import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 import {
     createExecutionComponents,
@@ -843,6 +845,15 @@ async function assembleRuntimeComposition(
             profile.id,
             options.profile !== undefined ? `<explicit-profile:${profile.id}>` : profilePath,
             `toolIds 引用了未注册的 Tool "${missingToolId}"`,
+        );
+    }
+
+    const supervisorProfile = profiles.get(SUPERVISOR_PROFILE_ID);
+    if (supervisorProfile !== undefined) {
+        assertSupervisorProfile(
+            supervisorProfile,
+            toolRegistry,
+            join(profilesDirectory, `${SUPERVISOR_PROFILE_ID}.json`),
         );
     }
 
