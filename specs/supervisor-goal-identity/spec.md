@@ -90,7 +90,7 @@ flowchart LR
 - [x] //TODO 4. 新增 `definition.supervisor` 结构并更新快照 Schema、Codec 与绑定 → R1.1、R1.5；检查：快照往返用例
 - [x] //TODO 5. 提升命令：slash 定义、服务端命令、Run 边界与单例检查、单次提交 → R1.1、R1.2、R1.3、R2.3；检查：提升与拒绝用例
 - [x] //TODO 6. 卸任命令与身份保持语义 → R1.4、R1.5；检查：卸任与身份保持用例
-- [ ] //TODO 7. 拒绝以 supervisor Profile 新建 Goal → R2.2；检查：新建拒绝用例
+- [x] //TODO 7. 拒绝以 supervisor Profile 新建 Goal → R2.2；检查：新建拒绝用例
 - [ ] //TODO 8. Worker 恢复判定：按 `outcome_unknown` 与在途 `manual` Action 分流 → R4.1；检查：恢复用例
 - [ ] //TODO 9. 新增 `supervisor_promoted` / `supervisor_released` 事件类型并写入，同时钉住「不内联其他 Goal」的轨迹边界 → R1.1、R1.4、R4.2；检查：轨迹读取用例
 - [ ] //TODO 10. 输入框 supervisor 图标与关闭控件，投影提升状态 → R1.4；检查：goal-board 交互测试

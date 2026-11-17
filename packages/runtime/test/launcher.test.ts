@@ -391,6 +391,37 @@ test("launch validates intent and maxSteps before all dependencies", async () =>
     }
 });
 
+test("launch 拒绝以 supervisor Profile 新建 Goal", async () => {
+    const profiles = new FakeProfileRegistry([
+        { id: "supervisor", systemPrompt: "supervise", instructions: [], toolIds: [] },
+    ]);
+    const store = new RecordingGoalStore();
+    const coordinator = new FakeCoordinator(unusedResult);
+    let generatorCalls = 0;
+
+    const result = await launch(
+        { goalId: "goal-1", intent: "Valid", profileId: "supervisor" },
+        {
+            profiles,
+            runIdGenerator: () => {
+                generatorCalls++;
+                return "run-1";
+            },
+            store,
+            coordinator,
+        },
+    );
+
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+        assert.equal(result.error.code, "PROFILE_NOT_FOUND");
+        assert.match(result.error.message, /reserved for supervisor promotion/);
+    }
+    assert.deepEqual(profiles.requestedProfileIds, []);
+    assert.equal(generatorCalls, 0);
+    assert.equal(store.savedGoals.length, 0);
+});
+
 test("launch returns PROFILE_NOT_FOUND without generating, saving, or advancing", async () => {
     const profiles = new FakeProfileRegistry();
     const store = new RecordingGoalStore();
