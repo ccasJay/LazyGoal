@@ -12,6 +12,7 @@ import {
     type RunnerResult,
 } from "../src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
+import { trajectoryStoreFor } from "./current-fixtures";
 
 const baseProfile: AgentProfile = {
     id: "profile-base",
@@ -224,4 +225,34 @@ test("releaseSupervisor 拒绝运行中的 Run", async () => {
         ok: false,
         error: { code: "SUPERVISOR_BUSY", message: "supervisor promotion requires a created or ended Run" },
     });
+});
+
+test("提升与卸任各写一条轨迹事实且只属于该 Goal", async () => {
+    const store = new InMemoryGoalStore();
+    const initial = goal();
+    await store.save(initial);
+    const trajectory = trajectoryStoreFor(store);
+    const coordinator = new GoalCoordinator({
+        store,
+        scheduler: new NoopScheduler(),
+        trajectoryStore: trajectory,
+    });
+
+    const promoted = await coordinator.promoteSupervisor(
+        { goalId: initial.id, runId: initial.state.run.id },
+        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+    );
+    assert.equal(promoted.ok, true);
+    const released = await coordinator.releaseSupervisor({
+        goalId: initial.id,
+        runId: initial.state.run.id,
+    });
+    assert.equal(released.ok, true);
+
+    const supervisorFacts = trajectory.events.filter((event) => event.payload.type.startsWith("supervisor_"));
+    assert.deepEqual(supervisorFacts.map((event) => event.payload), [
+        { type: "supervisor_promoted", supervisorProfileId: "supervisor", baseProfileId: "profile-base" },
+        { type: "supervisor_released", profileId: "profile-base" },
+    ]);
+    assert.deepEqual([...new Set(trajectory.events.map((event) => event.goalId))], [initial.id]);
 });

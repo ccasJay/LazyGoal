@@ -167,6 +167,12 @@ export type TrajectoryEventPayload =
     | { readonly type: "run_resumed" }
     | { readonly type: "plan_mode_entered" }
     | {
+        readonly type: "supervisor_promoted";
+        readonly supervisorProfileId: string;
+        readonly baseProfileId: string;
+    }
+    | { readonly type: "supervisor_released"; readonly profileId: string }
+    | {
         readonly type: "goal_plan_updated";
         readonly revision: number;
         readonly operations: readonly GoalPlanPatchOperation[];
@@ -1004,6 +1010,8 @@ const TRAJECTORY_EVENT_TYPES: ReadonlySet<TrajectoryEventType> = new Set([
     "run_created",
     "run_resumed",
     "plan_mode_entered",
+    "supervisor_promoted",
+    "supervisor_released",
     "goal_plan_updated",
     "ask_user_answered",
     "ask_user_replied",
@@ -1436,6 +1444,23 @@ function assertPayload(payload: unknown, eventType: unknown): void {
     if (eventType === "plan_mode_entered") {
         if (Object.keys(payload).some((key) => key !== "type")) {
             throw new TrajectoryProtocolError("plan_mode_entered contains unknown fields");
+        }
+    }
+    if (eventType === "supervisor_promoted") {
+        if (Object.keys(payload).some((key) => !["type", "supervisorProfileId", "baseProfileId"].includes(key))) {
+            throw new TrajectoryProtocolError("supervisor_promoted contains unknown fields");
+        }
+        if (typeof payload.supervisorProfileId !== "string" || payload.supervisorProfileId.length === 0
+            || typeof payload.baseProfileId !== "string" || payload.baseProfileId.length === 0) {
+            throw new TrajectoryProtocolError("supervisor_promoted requires both Profile IDs");
+        }
+    }
+    if (eventType === "supervisor_released") {
+        if (Object.keys(payload).some((key) => !["type", "profileId"].includes(key))) {
+            throw new TrajectoryProtocolError("supervisor_released contains unknown fields");
+        }
+        if (typeof payload.profileId !== "string" || payload.profileId.length === 0) {
+            throw new TrajectoryProtocolError("supervisor_released requires its restored Profile ID");
         }
     }
     if (eventType === "goal_plan_updated") {
@@ -1965,6 +1990,8 @@ export function classifyTrajectoryEvent(
         case "run_created":
         case "run_resumed":
         case "plan_mode_entered":
+        case "supervisor_promoted":
+        case "supervisor_released":
         case "ask_user_answered":
         case "ask_user_replied":
         case "ask_user_skipped":

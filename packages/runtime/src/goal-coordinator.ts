@@ -721,8 +721,22 @@ export class GoalCoordinator {
                     },
                 },
             };
-            const saved = await this.checkpointCommitter.saveCheckpoint(nextGoal, control);
-            return { ok: true, kind: "terminal", phase: "executing", goal: saved };
+            const committed = await this.checkpointCommitter.commit(nextGoal, {
+                facts: [{
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "supervisor_promoted",
+                    payload: {
+                        type: "supervisor_promoted",
+                        supervisorProfileId: input.profile.id,
+                        baseProfileId: goal.definition.profile.id,
+                    },
+                }],
+                ...(control === undefined ? {} : { control }),
+            });
+            this.publishCommittedEvents(committed, committed.events);
+            return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
         });
     }
 
@@ -775,8 +789,18 @@ export class GoalCoordinator {
                     }),
                 },
             };
-            const saved = await this.checkpointCommitter.saveCheckpoint(nextGoal, control);
-            return { ok: true, kind: "terminal", phase: "executing", goal: saved };
+            const committed = await this.checkpointCommitter.commit(nextGoal, {
+                facts: [{
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "supervisor_released",
+                    payload: { type: "supervisor_released", profileId: binding.baseProfile.id },
+                }],
+                ...(control === undefined ? {} : { control }),
+            });
+            this.publishCommittedEvents(committed, committed.events);
+            return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
         });
     }
 
