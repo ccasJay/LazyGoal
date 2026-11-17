@@ -208,7 +208,7 @@ test("浏览器只提交模型 ID，服务端目录生成并保存 OpenCode Go �
             exitPort: { exit() {} },
         });
         assert.equal(root.llmConfig?.provider, "opencode-go");
-        assert.equal(root.defaultModelSelection.profileId, undefined);
+        assert.equal(root.defaultModelSelection.name, undefined, "环境变量启动连接没有连接名");
         const base = createGoal({
             ...currentProtocols,
             id: "goal-dynamic-browser",

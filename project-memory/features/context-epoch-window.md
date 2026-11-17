@@ -1,12 +1,13 @@
 ---
 feature: context-epoch-window
-status: active
+status: needs-review
+status_reason: authorities 指向已删除的 packages/config/src/toml-config.ts；上下文窗口配置现由 settings.json 的 context 小节提供，需按新入口重新核验
 summary: 长任务上下文以可计量 Epoch 工作窗口运行，阈值触发、/compact 与一次超窗恢复共用以结算占用为据的有界 Compact，执行数据按 Goal/Run 布局组织
 source_spec: specs/context-epoch-window/
 distilled_at: 2026-11-16
 reviewed_at: 2026-11-16
 tags: [context-window, epoch, compaction, token-budget, storage-layout, long-running, runtime]
-authorities: [packages/runtime/src/context-epoch.ts, packages/runtime/src/context-compaction.ts, packages/runtime/src/runner.ts, packages/config/src/toml-config.ts, packages/storage/src/goal-workspace-layout.ts, packages/runtime/test/context-epoch-compaction.test.ts]
+authorities: [packages/runtime/src/context-epoch.ts, packages/runtime/src/context-compaction.ts, packages/runtime/src/runner.ts, packages/config/src/settings-config.ts, packages/storage/src/goal-workspace-layout.ts, packages/runtime/test/context-epoch-compaction.test.ts]
 ---
 
 # Context Epoch 工作窗口
@@ -42,7 +43,7 @@ authorities: [packages/runtime/src/context-epoch.ts, packages/runtime/src/contex
 - S1: `specs/context-epoch-window/spec.md`
 - S2: `packages/runtime/src/context-epoch.ts`
 - S3: `packages/runtime/src/context-compaction.ts`
-- S4: `packages/config/src/toml-config.ts`
+- S4: `packages/config/src/settings-config.ts`
 - S5: `packages/storage/src/goal-workspace-layout.ts`
 - S6: `packages/runtime/src/runner.ts`
 - S7: `packages/runtime/test/context-epoch-compaction.test.ts`

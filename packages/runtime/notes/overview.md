@@ -61,7 +61,7 @@ waiting 输入调用 `resume` 并保留当前 Run；浏览器可从 AskUser 表�
 
 会话模块把交互回答与显式恢复接入同一输入边界：`respond` 与带正文的 blocked `resume` 在 Goal mutation Gate 内重新读取最新快照，先按 `inputId` 与摘要判定既有收据或载荷冲突，再由既有 Coordinator 等待恢复规则构造转换；等待解除、真实用户消息与 `applied` 收据经同一 Snapshot 提交写入，因此决定返回时收据已可查询，下一轮模型或工具仍挂起也不影响读取。新受理随后交给后台执行所有者推进；同一身份的重复提交只返回原收据，不重新解除等待，也不重新触发推进。旧请求、错身份或等待已失效的新输入不解除等待也不写收据。`resume` 必须匹配最新 Run 与当前 Goal 提交修订：等待交互时报告所需交互，失败导致的队列暂停时拒绝并要求显式继续队列，只有可恢复的当前 Run 或已受理队首才唤醒执行所有者。已受理的 Interrupt 若因进程中断而尚未完成取消结算，`resume` 只重新唤醒该 Run 完成取消结算，仍保持队列暂停；它不代答等待，也不解除队列暂停。新 Run 启动前后台执行在推进与创建后继 Run 前按最新快照的 `modelSelection` 重新对齐模型 Binding，避免继承另一个 Goal 的进程绑定。
 
-`GoalModelSelection` 为 OpenCode Go 在线模型保存 `executionApi`、上下文容量、输出上限、推理、视觉和工具选择能力，供进程恢复时重建同一执行行为。浏览器只提交模型 ID 和可选 Provider Profile ID；执行 API 与模型能力由服务端实时目录解析。该领域状态不保存 Base URL 或凭据，Adapter 的连接配置由宿主按 Profile 身份重建。
+`GoalModelSelection` 记录适配器家族（`provider`）、连接实例名（`name`）、模型 ID 与可选的线格式协议，并为 OpenCode Go 在线模型保存上下文容量、输出上限、推理、视觉和工具选择能力，供进程恢复时重建同一执行行为。浏览器只提交模型 ID 和可选连接名；凭据、端点与执行 API 由服务端按家族与连接名从设置文件解析。该领域状态不保存 Base URL 或凭据。
 
 [Session](../src/session.ts) 句柄提供 `read`、`send`、`consume`、`events`、`getInput` 与 `detach`：所有操作委派同一 Runtime 状态所有者，句柄自身不改写快照、不拥有实例关闭权。`consume` 逐条等待持久化受理结果后才读取下一项，不等待业务执行结束；业务拒绝作为输入结果继续消费，保存或受理基础设施失败时停止该来源、不预取后续项并报告原始错误。停止消费或解除句柄后，迟到的 `next()` 结果不再受理，来源资源归宿主；Runtime 至多请求一次 `iterator.return()`，同步抛错与异步拒绝通过既有宿主诊断通道报告 Goal、清理阶段与原因，挂起的清理不会阻塞停止或关闭，受理失败仍是主错误。`sessions.query` 是同一执行链上的单消息封装：等待指定 Run 到达等待或终态后返回真实结果与可恢复身份，等待交互时立即返回，只释放自己的资源，不关闭借用实例。`SessionManager.close` 先停止订阅、输入消费与核对任务并拒绝新的推进受理，再按可选期限结算在途受理写入与后台执行；期限届满时抛出 `SessionManagerCloseError` 并保留未结算的 Goal 身份，不报告安全关闭、不伪造 Run 取消。
 

@@ -9,18 +9,18 @@ import {
 
 test("provider model query preserves omitted optional fields and strips unknown fields", () => {
     const input = {
-        kind: "openai",
+        family: "openai",
         apiKey: "sk-private",
-        profileId: "profile-1",
+        name: "main",
         debug: "must not be reported",
     };
     const result = browserProviderModelQueryBinding.read(input, "strip");
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.deepEqual(result.data, {
-        kind: "openai",
+        family: "openai",
         apiKey: "sk-private",
-        profileId: "profile-1",
+        name: "main",
     });
     assert.deepEqual(result.diagnostic?.paths, ["/*"]);
     assert.equal(JSON.stringify(result.diagnostic).includes("sk-private"), false);
@@ -28,27 +28,27 @@ test("provider model query preserves omitted optional fields and strips unknown 
     assert.equal(input.debug, "must not be reported");
     assert.notEqual(result.data, input);
 
-    const minimal = browserProviderModelQueryBinding.read({ kind: "google" }, "strip");
-    assert.deepEqual(minimal, { ok: true, data: { kind: "google" } });
+    const minimal = browserProviderModelQueryBinding.read({ family: "google" }, "strip");
+    assert.deepEqual(minimal, { ok: true, data: { family: "google" } });
 });
 
 test("provider model query rejects missing, null, blank and wrong known fields", () => {
     for (const value of [
         {},
-        { kind: "" },
-        { kind: "  \t" },
-        { kind: "openai", apiKey: null },
-        { kind: "openai", baseURL: null },
-        { kind: "openai", profileId: null },
-        { kind: 42 },
-        { kind: "openai", apiKey: "   " },
-        { kind: "openai", debug: () => undefined },
-        { kind: "openai", debug: new Date() },
+        { family: "" },
+        { family: "  \t" },
+        { family: "openai", apiKey: null },
+        { family: "openai", baseURL: null },
+        { family: "openai", name: null },
+        { family: 42 },
+        { family: "openai", apiKey: "   " },
+        { family: "openai", debug: () => undefined },
+        { family: "openai", debug: new Date() },
     ]) {
         assert.equal(browserProviderModelQueryBinding.read(value, "strip").ok, false, JSON.stringify(value));
     }
     assert.equal(browserProviderModelQueryBinding.read(undefined, "strip").ok, false);
-    const cyclic: Record<string, unknown> = { kind: "openai" };
+    const cyclic: Record<string, unknown> = { family: "openai" };
     cyclic.self = cyclic;
     assert.equal(browserProviderModelQueryBinding.read(cyclic, "strip").ok, false);
 });

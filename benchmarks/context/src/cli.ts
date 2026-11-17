@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { readFile } from "node:fs/promises";
 import { resolve, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { loadRuntimeConfig } from "../../../packages/config/src/index.js";
+import { loadRuntimeConfig, type SettingsSelection } from "../../../packages/config/src/index.js";
 import { createLlmAdapter } from "../../../packages/llm/src/index.js";
 import { resolveBenchmarkHomePaths } from "../../src/default-paths.js";
 import { record, textValue, parseScenario } from "./scenario.js";
@@ -20,17 +20,33 @@ export async function loadContextRoles(raw: unknown, baseDirectory: string): Pro
     const output = {} as Record<"capture" | "execution" | "judge", ModelRole>;
     for (const name of ["capture", "execution", "judge"] as const) {
         const role = record(roles[name]);
-        const profile = textValue(role.profile);
-        const config = await loadRuntimeConfig({ cliArgs: { profile }, ...(role.configFile === undefined ? {} : { customConfigFile: resolve(baseDirectory, textValue(role.configFile)) }) });
+        const selection = readRoleSelection(role.selection);
+        const settingsFile = role.settingsFile === undefined
+            ? undefined
+            : resolve(baseDirectory, textValue(role.settingsFile));
+        const config = await loadRuntimeConfig({
+            selection,
+            ...(settingsFile === undefined ? {} : { settingsFile }),
+        });
         const configuration = {
+            ...(config.family === undefined ? {} : { family: config.family }),
             provider: config.llm.provider, model: config.llm.model,
             ...(config.llm.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.llm.maxOutputTokens }),
             ...("contextWindowTokens" in config.llm ? { contextWindowTokens: config.llm.contextWindowTokens } : {}),
             endpointHash: identity("baseURL" in config.llm ? config.llm.baseURL ?? "default" : "default"),
         };
-        output[name] = { id: profile + ":" + config.llm.provider + ":" + config.llm.model + ":" + identity(configuration), configuration, adapter: createLlmAdapter(config.llm) };
+        output[name] = { id: selection.family + "/" + selection.name + ":" + config.llm.model + ":" + identity(configuration), configuration, adapter: createLlmAdapter(config.family === undefined ? config.llm : { ...config.llm, provider: config.family }) };
     }
     return output;
+}
+
+function readRoleSelection(raw: unknown): SettingsSelection {
+    const value = record(raw);
+    return {
+        family: textValue(value.family),
+        name: textValue(value.name),
+        model: textValue(value.model),
+    };
 }
 /** 显式 capture/run/freeze 入口；配置与所选内容先验证，再构建 Worker。 */
 export async function runContextCli(argv: readonly string[], source?: BenchmarkTaskSource): Promise<number> {

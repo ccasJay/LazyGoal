@@ -8,7 +8,6 @@ export {
     hasValidContextUsage,
     isMetricValues,
 } from "./metrics";
-export { hasNoProviderCredentialKey } from "./provider";
 export { isRecord } from "./record";
 export { isNullableSafeInteger } from "./record";
 export { isTrajectoryDetail } from "./trajectory";

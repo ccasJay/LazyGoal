@@ -37,7 +37,7 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "runId" || key0 === "modelId" || key0 === "providerProfileId" || key0 === "persistAsDefault")) {
+          if (!(key0 === "runId" || key0 === "modelId" || key0 === "name" || key0 === "persistAsDefault")) {
             const err2 = { instancePath, schemaPath: "#/definitions/BrowserModelSelectionCommand/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err2];
@@ -91,11 +91,11 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.providerProfileId !== void 0) {
-          let data2 = data.providerProfileId;
+        if (data.name !== void 0) {
+          let data2 = data.name;
           if (typeof data2 === "string") {
             if (!pattern0.test(data2)) {
-              const err7 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/providerProfileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err7 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err7];
               } else {
@@ -104,7 +104,7 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
               errors++;
             }
           } else {
-            const err8 = { instancePath: instancePath + "/providerProfileId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/providerProfileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err8 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {

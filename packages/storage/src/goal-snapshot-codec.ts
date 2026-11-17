@@ -410,7 +410,7 @@ function encodeMessage(message: GoalMessage): GoalSnapshotMessageV1 {
 function encodeModelSelection(selection: GoalModelSelection): GoalSnapshotModelSelectionV1 {
     return {
         provider: selection.provider,
-        ...(selection.profileId === undefined ? {} : { profileId: selection.profileId }),
+        ...(selection.name === undefined ? {} : { name: selection.name }),
         modelId: selection.modelId,
         ...(selection.protocol === undefined ? {} : { protocol: selection.protocol }),
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),
@@ -1028,7 +1028,7 @@ function decodePendingModelRepair(pending: GoalSnapshotPendingModelRepairV1): Pe
 function decodeModelSelection(selection: GoalSnapshotModelSelectionV1): GoalModelSelection {
     return {
         provider: selection.provider,
-        ...(selection.profileId === undefined ? {} : { profileId: selection.profileId }),
+        ...(selection.name === undefined ? {} : { name: selection.name }),
         modelId: selection.modelId,
         ...(selection.protocol === undefined ? {} : { protocol: selection.protocol }),
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),
@@ -1288,6 +1288,23 @@ function assertNoLegacyStringCriteria(input: unknown): void {
     }
 }
 
+/**
+ * 拒绝携带旧具名选择层标识的模型选择并给出重新选择指引。
+ *
+ * @remarks
+ * 模型选择的来源已从受管档案标识改为 `(家族, 连接名, 模型)`；旧快照即使其余字段可读，
+ * 也无法确定选择指向哪个连接，因此不迁移、不猜测，直接要求用户重新选择。
+ */
+function assertNoLegacyModelSelectionProfile(input: unknown): void {
+    if (!isRecord(input) || !isRecord(input.state) || !isRecord(input.state.modelSelection)) return;
+    if ("profileId" in input.state.modelSelection) {
+        throw protocolError(
+            "Invalid Goal snapshot: model selections no longer carry a provider profile identifier; "
+            + "reload the Goal and choose its model again",
+        );
+    }
+}
+
 /** 拒绝已迁移出当前 Snapshot 契约的 Goal 级模式与 Todo/Run 绑定字段。 */
 function assertNoLegacyRunAndTodoBindings(input: unknown): void {
     if (!isRecord(input) || !isRecord(input.state)) return;
@@ -1340,6 +1357,7 @@ export const goalSnapshotCodec: GoalSnapshotCodec = new (class implements GoalSn
         assertNoLegacyPreparationWorkflow(input);
         assertNoLegacyStringCriteria(input);
         assertNoLegacyRunAndTodoBindings(input);
+        assertNoLegacyModelSelectionProfile(input);
 
         const validation = goalSnapshotFileBinding.read(input, "reject");
         if (!validation.ok) {

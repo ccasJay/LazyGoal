@@ -24,11 +24,7 @@ import {
     browserPendingActionBinding,
     browserPermissionExemptionResultBinding,
     browserPermissionProfileResultBinding,
-    browserProviderProfileActivationResultBinding,
-    browserProviderProfileBinding,
-    browserProviderProfileDeleteResultBinding,
-    browserProviderProfileWriteResultBinding,
-    browserProviderSettingsBinding,
+    browserProviderConnectionTestResultBinding,
     browserSessionInputQueryResultBinding,
     browserSessionInputReceiptBinding,
     browserSessionInputResultBinding,
@@ -47,7 +43,6 @@ import {
 } from "./bindings";
 import {
     hasConsistentTerminalDetail,
-    hasNoProviderCredentialKey,
     hasValidContextUsage,
     isActivityPage,
     isInteractionView,
@@ -81,11 +76,7 @@ import type {
     BrowserPendingAction,
     BrowserPermissionExemptionResult,
     BrowserPermissionProfileResult,
-    BrowserProviderProfile,
-    BrowserProviderProfileActivationResult,
-    BrowserProviderProfileDeleteResult,
-    BrowserProviderProfileWriteResult,
-    BrowserProviderSettings,
+    BrowserProviderConnectionTestResult,
     BrowserRunStatus,
     BrowserSessionInputQueryResult,
     BrowserSessionInputReceipt,
@@ -520,88 +511,18 @@ export function isModelPreferenceAccepted(value: unknown): value is { readonly o
 }
 
 /**
- * 受管 Provider 档案投影守卫。
+ * 连接测试结果守卫。
  *
  * @param value - 待检测值。
- * @returns 是否为掩码投影；含明文凭据字段时返回 false。
+ * @returns 是否为在线模型数量或稳定失败分类。
  *
  * @example
  * ```ts
- * if (isProviderProfile(p)) console.log(p.apiKeyMask);
+ * if (isProviderConnectionTestResult(res) && res.ok) console.log(res.modelCount);
  * ```
  */
-export function isProviderProfile(value: unknown): value is BrowserProviderProfile {
-    if (hasProviderCredentialKey(value)) return false;
-    return accepts(browserProviderProfileBinding, value);
-}
-
-/**
- * 设置页读取守卫。
- *
- * @param value - 待检测值。
- * @returns 是否为掩码后的设置投影；含明文凭据字段时返回 false。
- *
- * @remarks
- * 读取接口成功时直接返回设置投影本身，失败由非 2xx 状态加 `{ error }` 表达，
- * 因此本守卫只接受裸投影，不接受任何信封外层。
- *
- * @example
- * ```ts
- * if (isProviderSettings(res)) console.log(res.profiles.length);
- * ```
- */
-export function isProviderSettings(value: unknown): value is BrowserProviderSettings {
-    if (isRecord(value) && Array.isArray(value.profiles) && value.profiles.some(hasProviderCredentialKey)) {
-        return false;
-    }
-    return accepts(browserProviderSettingsBinding, value);
-}
-
-/**
- * 档案写入结果守卫。
- *
- * @param value - 待检测值。
- * @returns 是否为创建/更新成功响应或稳定错误响应。
- *
- * @example
- * ```ts
- * if (isProviderProfileWriteResult(res) && res.ok) console.log(res.profile.id);
- * ```
- */
-export function isProviderProfileWriteResult(value: unknown): value is BrowserProviderProfileWriteResult {
-    if (isRecord(value) && hasProviderCredentialKey(value.profile)) return false;
-    return accepts(browserProviderProfileWriteResultBinding, value);
-}
-
-/**
- * 档案删除结果守卫。
- *
- * @param value - 待检测值。
- * @returns 是否为删除成功响应或稳定错误响应。
- *
- * @example
- * ```ts
- * if (isProviderProfileDeleteResult(res) && res.ok) console.log(res.mayBeReferencedByGoals);
- * ```
- */
-export function isProviderProfileDeleteResult(value: unknown): value is BrowserProviderProfileDeleteResult {
-    if (isRecord(value) && hasProviderCredentialKey(value.profile)) return false;
-    return accepts(browserProviderProfileDeleteResultBinding, value);
-}
-
-/**
- * 档案激活结果守卫。
- *
- * @param value - 待检测值。
- * @returns 是否为激活成功响应或稳定错误响应。
- *
- * @example
- * ```ts
- * if (isProviderProfileActivationResult(res) && res.ok) console.log(res.activeProfileId);
- * ```
- */
-export function isProviderProfileActivationResult(value: unknown): value is BrowserProviderProfileActivationResult {
-    return accepts(browserProviderProfileActivationResultBinding, value);
+export function isProviderConnectionTestResult(value: unknown): value is BrowserProviderConnectionTestResult {
+    return accepts(browserProviderConnectionTestResultBinding, value);
 }
 
 /**
@@ -861,8 +782,4 @@ export function isMetricsSnapshot(value: unknown): value is SessionMetricsSnapsh
 
 function accepts<T>(binding: ContractBinding<T>, value: unknown): value is T {
     return binding.read(value, "strip").ok;
-}
-//
-function hasProviderCredentialKey(value: unknown): boolean {
-    return isRecord(value) && "apiKey" in value;
 }

@@ -15,12 +15,10 @@ import {
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
   browserPermissionProfileResultBinding,
+  browserProviderConnectionTestResultBinding,
   browserProviderModelsBinding,
-  browserProviderProfileActivationResultBinding,
-  browserProviderProfileDeleteResultBinding,
-  browserProviderProfileTestResultBinding,
-  browserProviderProfileWriteResultBinding,
-  browserProviderSettingsBinding,
+  browserSettingsReadResultBinding,
+  browserSettingsWriteResultBinding,
   browserSessionInputQueryResultBinding,
   browserSessionInputResultBinding,
   browserTrajectoryDetailBinding,
@@ -54,14 +52,14 @@ import {
   type BrowserPermissionExemptionResult,
   type BrowserPermissionExemptionRevokeCommand,
   type BrowserPermissionProfileResult,
+  type BrowserProviderConnectionTestResult,
   type BrowserProviderModelQuery,
   type BrowserProviderModels,
-  type BrowserProviderProfileActivationResult,
-  type BrowserProviderProfileDeleteResult,
-  type BrowserProviderProfileInput,
-  type BrowserProviderProfileTestResult,
-  type BrowserProviderProfileWriteResult,
-  type BrowserProviderSettings,
+  type BrowserSettings,
+  type BrowserSettingsDiagnostic,
+  type BrowserSettingsError,
+  type BrowserSettingsWriteInput,
+  type BrowserSettingsWriteResult,
   type BrowserSessionInputCommand,
   type BrowserSessionInputQueryResult,
   type BrowserSessionInputResult,
@@ -265,10 +263,10 @@ export const browserApi = {
     );
   },
 
-  listModels(target?: { goalId?: string; runId?: string; providerProfileId?: string }, signal?: AbortSignal): Promise<BrowserModelCatalog> {
+  listModels(target?: { goalId?: string; runId?: string; name?: string }, signal?: AbortSignal): Promise<BrowserModelCatalog> {
     const params = new URLSearchParams();
     if (target?.runId !== undefined) params.set("runId", target.runId);
-    if (target?.providerProfileId !== undefined) params.set("providerProfileId", target.providerProfileId);
+    if (target?.name !== undefined) params.set("name", target.name);
     const query = params.size === 0 ? "" : `?${params.toString()}`;
     const path = target?.goalId === undefined
       ? `/api/models${query}`
@@ -276,45 +274,70 @@ export const browserApi = {
     return requestContract(path, browserModelCatalogBinding, signal);
   },
 
-  async setModelPreference(modelId: string, providerProfileId?: string): Promise<{ readonly ok: true; readonly modelId: string }> {
+  async setModelPreference(modelId: string, name?: string): Promise<{ readonly ok: true; readonly modelId: string }> {
     const result = await postContract("/api/project/model-preference", {
       modelId,
-      ...(providerProfileId === undefined ? {} : { providerProfileId }),
+      ...(name === undefined ? {} : { name }),
     }, browserModelPreferenceResultBinding);
     if (!result.ok) throw new Error("invalid_api_response");
     return result;
-  },
-
-  listProviders(signal?: AbortSignal): Promise<BrowserProviderSettings> {
-    return requestContract("/api/providers", browserProviderSettingsBinding, signal, {}, hasNoPlaintextProviderCredential);
-  },
-
-  createProvider(input: BrowserProviderProfileInput): Promise<BrowserProviderProfileWriteResult> {
-    return postContract("/api/providers", input, browserProviderProfileWriteResultBinding, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  updateProvider(profileId: string, input: BrowserProviderProfileInput, signal?: AbortSignal): Promise<BrowserProviderProfileWriteResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}`, browserProviderProfileWriteResultBinding, signal, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    }, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  deleteProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileDeleteResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}`, browserProviderProfileDeleteResultBinding, signal, { method: "DELETE" }, hasNoPlaintextProviderCredentialInResult);
-  },
-
-  activateProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileActivationResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}/activate`, browserProviderProfileActivationResultBinding, signal, { method: "POST" });
   },
 
   fetchProviderModels(input: BrowserProviderModelQuery, signal?: AbortSignal): Promise<BrowserProviderModels> {
     return requestProviderModels(input, signal);
   },
 
-  testProvider(profileId: string, signal?: AbortSignal): Promise<BrowserProviderProfileTestResult> {
-    return requestContract(`/api/providers/${encodeURIComponent(profileId)}/test`, browserProviderProfileTestResultBinding, signal, { method: "POST" });
+  testProvider(connectionName: string, signal?: AbortSignal): Promise<BrowserProviderConnectionTestResult> {
+    return requestContract(`/api/providers/${encodeURIComponent(connectionName)}/test`, browserProviderConnectionTestResultBinding, signal, { method: "POST" });
+  },
+
+  /**
+   * 读取设置文件的脱敏投影。
+   *
+   * @param signal - 取消信号；取消时请求被中止。
+   * @returns 当前设置；凭据只以 `hasApiKey` 与 `apiKeyMask` 表达。
+   * @throws {@link BrowserApiError} 服务端返回非 2xx 时携带稳定错误码；响应含明文凭据时抛出 `invalid_api_response`。
+   */
+  async getSettings(signal?: AbortSignal): Promise<BrowserSettings> {
+    const result = await requestContract("/api/settings", browserSettingsReadResultBinding, signal, {}, hasNoPlaintextSettingsCredential);
+    // 路由把失败映射为非 2xx；2xx 内的失败信封视为违反接口约定。
+    if (!result.ok) throw new Error("invalid_api_response");
+    return result.settings;
+  },
+
+  /**
+   * 按字段路径提交设置修改。
+   *
+   * @remarks
+   * 设置失败以非 2xx 状态返回，但失败体不带 `ok` 字段，因此这里直接读取状态与错误码，
+   * 并保留 `settings_invalid` 附带的可定位诊断。传输层失败仍抛出。
+   *
+   * @param input - 预期版本令牌与字段路径编辑；省略 `value` 表示删除该字段。
+   * @returns 成功时的新版本令牌，失败时的稳定错误码与可定位诊断。
+   * @throws {@link BrowserApiError} 无法归类为设置失败的非 2xx 响应。
+   */
+  async writeSettings(input: BrowserSettingsWriteInput): Promise<BrowserSettingsWriteResult> {
+    const response = await fetch("/api/settings", {
+      method: "PATCH",
+      headers: authorizedHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(input),
+    });
+    const value: unknown = await response.json().catch(() => undefined);
+    if (response.ok) {
+      const result = browserSettingsWriteResultBinding.read(value, "strip");
+      if (!result.ok) throw new Error("invalid_api_response");
+      reportWireDiagnostic(result.diagnostic);
+      return result.data;
+    }
+    if (isRecord(value) && isSettingsErrorCode(value.error)) {
+      const diagnostics = readSettingsDiagnostics(value.diagnostics);
+      return { ok: false, error: value.error, ...(diagnostics === undefined ? {} : { diagnostics }) };
+    }
+    throw new BrowserApiError(
+      isRecord(value) && typeof value.error === "string" ? value.error : "request_failed",
+      response.status,
+      isRecord(value) && value.refresh === true,
+    );
   },
 
   enterPlanMode(
@@ -544,15 +567,25 @@ function reportWireDiagnostic(diagnostic: ContractDiagnostic | undefined): void 
   }
 }
 
-function hasNoPlaintextProviderCredential(value: unknown): boolean {
-  return isRecord(value)
-    && Array.isArray(value.profiles)
-    && value.profiles.every(profile => isRecord(profile) && !("apiKey" in profile));
+function hasNoPlaintextSettingsCredential(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.settings)) return false;
+  const connections = value.settings.providers;
+  return Array.isArray(connections)
+    && connections.every(connection => isRecord(connection) && !("apiKey" in connection));
 }
 
-function hasNoPlaintextProviderCredentialInResult(value: unknown): boolean {
-  if (!isRecord(value) || !isRecord(value.profile)) return true;
-  return !("apiKey" in value.profile);
+function isSettingsErrorCode(value: unknown): value is BrowserSettingsError {
+  return value === "settings_conflict"
+    || value === "settings_invalid"
+    || value === "settings_path_not_writable"
+    || value === "settings_unavailable";
+}
+
+/** 读取失败体中的可选诊断；形状不完整时整体丢弃，不作为成功结果使用。 */
+function readSettingsDiagnostics(value: unknown): readonly BrowserSettingsDiagnostic[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (!value.every(item => isRecord(item) && typeof item.path === "string" && typeof item.message === "string")) return undefined;
+  return value as readonly BrowserSettingsDiagnostic[];
 }
 
 function authorizedHeaders(input?: HeadersInit): Headers {

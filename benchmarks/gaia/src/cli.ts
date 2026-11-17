@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { readLLMConfig } from "../../../packages/config/src/index.js";
 import { createLlmAdapter } from "../../../packages/llm/src/index.js";
+import { acceptsEndpointOverride } from "../../../packages/llm-adapters/src/index.js";
 import { buildBenchmarkWorker } from "../../src/worker-builder.js";
 import { resolveBenchmarkHomePaths } from "../../src/default-paths.js";
 import { loadGaiaManifest } from "./manifest.js";
@@ -132,7 +133,7 @@ export async function runGaiaEvalCli(
         ...env,
         ...(provider ? { LLM_PROVIDER: provider } : {}),
         ...(model ? { LLM_MODEL: model } : {}),
-    });
+    }, { acceptsEndpointOverride: acceptsEndpointOverride });
     const adapter = createLlmAdapter(llmConfig);
 
     // 构建 GAIA Worker 产物

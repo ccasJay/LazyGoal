@@ -925,7 +925,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
               errors++;
             }
             for (const key1 in data3) {
-              if (!(key1 === "modelId" || key1 === "providerProfileId")) {
+              if (!(key1 === "modelId" || key1 === "name")) {
                 const err12 = { instancePath: instancePath + "/selection", schemaPath: "#/definitions/BrowserModelSelectionCommit/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err12];
@@ -957,11 +957,11 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 errors++;
               }
             }
-            if (data3.providerProfileId !== void 0) {
-              let data5 = data3.providerProfileId;
+            if (data3.name !== void 0) {
+              let data5 = data3.name;
               if (typeof data5 === "string") {
                 if (!pattern0.test(data5)) {
-                  const err15 = { instancePath: instancePath + "/selection/providerProfileId", schemaPath: "#/definitions/BrowserModelSelectionCommit/properties/providerProfileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                  const err15 = { instancePath: instancePath + "/selection/name", schemaPath: "#/definitions/BrowserModelSelectionCommit/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                   if (vErrors === null) {
                     vErrors = [err15];
                   } else {
@@ -970,7 +970,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   errors++;
                 }
               } else {
-                const err16 = { instancePath: instancePath + "/selection/providerProfileId", schemaPath: "#/definitions/BrowserModelSelectionCommit/properties/providerProfileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                const err16 = { instancePath: instancePath + "/selection/name", schemaPath: "#/definitions/BrowserModelSelectionCommit/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err16];
                 } else {

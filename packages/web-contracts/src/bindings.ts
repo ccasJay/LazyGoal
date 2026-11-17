@@ -41,13 +41,7 @@ export { browserActionReviewCommandBinding } from "./generated/action-review-com
 export { browserActionReviewResultBinding } from "./generated/action-review-result-binding";
 export { browserInteractionViewBinding } from "./generated/interaction-view-binding";
 export { browserInteractionDetailResultBinding } from "./generated/interaction-detail-result-binding";
-export { browserProviderProfileBinding } from "./generated/provider-profile-binding";
-export { browserProviderSettingsBinding } from "./generated/provider-settings-binding";
-export { browserProviderProfileWriteResultBinding } from "./generated/provider-profile-write-result-binding";
-export { browserProviderProfileDeleteResultBinding } from "./generated/provider-profile-delete-result-binding";
-export { browserProviderProfileActivationResultBinding } from "./generated/provider-profile-activation-result-binding";
-export { browserProviderProfileTestResultBinding } from "./generated/provider-profile-test-result-binding";
-export { browserProviderProfileInputBinding } from "./generated/provider-profile-input-binding";
+export { browserProviderConnectionTestResultBinding } from "./generated/provider-connection-test-result-binding";
 export { browserProviderModelQueryBinding } from "./generated/provider-model-query-binding";
 export { browserProviderModelsBinding } from "./generated/provider-models-binding";
 export { browserModelCatalogBinding } from "./generated/model-catalog-binding";
@@ -66,3 +60,6 @@ export { browserTrajectoryDetailBinding } from "./generated/trajectory-detail-bi
 export { browserGoalEventBinding } from "./generated/goal-event-binding";
 export { browserControlIntentCommandBinding } from "./generated/control-intent-command-binding";
 export { browserControlReceiptBinding } from "./generated/control-receipt-binding";
+export { browserSettingsReadResultBinding } from "./generated/settings-read-result-binding";
+export { browserSettingsWriteResultBinding } from "./generated/settings-write-result-binding";
+export { browserSettingsWriteInputBinding } from "./generated/settings-write-input-binding";

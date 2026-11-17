@@ -114,17 +114,11 @@ export {
 } from "./model";
 
 export {
-    type BrowserProviderProfile,
-    type BrowserProviderFallback,
-    type BrowserProviderSettings,
-    type BrowserProviderSettingsError,
-    type BrowserProviderSettingsReadResult,
-    type BrowserProviderProfileInput,
-    type BrowserProviderProfileWriteResult,
-    type BrowserProviderProfileDeleteResult,
-    type BrowserProviderProfileActivationResult,
-    type BrowserProviderProfileTestError,
-    type BrowserProviderProfileTestResult,
+    type BrowserProviderConnectionTestError,
+    type BrowserProviderConnectionTestResult,
+    type BrowserProviderModel,
+    type BrowserProviderModelQuery,
+    type BrowserProviderModels,
 } from "./provider-settings";
 
 export {
@@ -184,6 +178,19 @@ export {
 } from "./metrics";
 
 export type { HealthzResponse } from "./wire";
+export type {
+    BrowserSettings,
+    BrowserSettingsConnection,
+    BrowserSettingsDiagnostic,
+    BrowserSettingsEdit,
+    BrowserSettingsError,
+    BrowserSettingsModel,
+    BrowserSettingsReadResult,
+    BrowserSettingsSelection,
+    BrowserSettingsVersion,
+    BrowserSettingsWriteInput,
+    BrowserSettingsWriteResult,
+} from "./wire";
 
 export * from "./bindings";
 
@@ -222,11 +229,7 @@ export {
     isModelCatalog,
     isModelSelectionAccepted,
     isModelPreferenceAccepted,
-    isProviderProfile,
-    isProviderSettings,
-    isProviderProfileWriteResult,
-    isProviderProfileDeleteResult,
-    isProviderProfileActivationResult,
+    isProviderConnectionTestResult,
     isActionDetailsResult,
     isPermissionExemptionResult,
     isPermissionProfileResult,
@@ -242,9 +245,3 @@ export {
     isMetricValues,
     isMetricsSnapshot,
 } from "./validation";
-
-export type {
-    BrowserProviderModel,
-    BrowserProviderModelQuery,
-    BrowserProviderModels,
-} from "./provider-settings";

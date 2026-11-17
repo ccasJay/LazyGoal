@@ -16,10 +16,8 @@ import { isAbsolute, join } from "node:path";
 export interface LazyGoalHomePaths {
     /** LazyGoal Home 根目录。 */
     readonly homeDirectory: string;
-    /** 全局 TOML 配置文件。 */
-    readonly configFile: string;
-    /** LLM TOML Profile 目录。 */
-    readonly profilesDir: string;
+    /** 全局设置文件。 */
+    readonly settingsFile: string;
     /** Agent JSON Profile 目录。 */
     readonly agentProfilesDir: string;
     /** workspace 隔离目录。 */
@@ -103,7 +101,7 @@ export class WorkspaceManifestProtocolError extends Error {
  * @example
  * ```ts
  * const home = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: "/tmp/lazygoal" });
- * console.log(home.configFile); // /tmp/lazygoal/config.toml
+ * console.log(home.settingsFile); // /tmp/lazygoal/settings.json
  * ```
  */
 export function resolveLazyGoalHomePaths(
@@ -122,8 +120,7 @@ export function resolveLazyGoalHomePaths(
 
     return {
         homeDirectory,
-        configFile: join(homeDirectory, "config.toml"),
-        profilesDir: join(homeDirectory, "profiles"),
+        settingsFile: join(homeDirectory, "settings.json"),
         agentProfilesDir: join(homeDirectory, "agent-profiles"),
         workspacesDir: join(homeDirectory, "workspaces"),
         cacheDir: join(homeDirectory, "cache"),
@@ -179,7 +176,6 @@ export async function resolveWorkspaceHomePaths(
 export async function ensureSecureHomeDirectories(paths: LazyGoalHomePaths): Promise<void> {
     const directories = [
         paths.homeDirectory,
-        paths.profilesDir,
         paths.agentProfilesDir,
         paths.workspacesDir,
         paths.cacheDir,

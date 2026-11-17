@@ -101,6 +101,7 @@ export function createOpenCodeGoAdapter(config: LLMConfig): LLMAdapter {
 export function createOpenCodeGoProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "opencode-go",
+        endpointOverridable: false,
         protocol: CHAT_COMPLETIONS_PROTOCOL,
         catalog: createOpenCodeGoCatalogSource(),
         createAdapter: createOpenCodeGoAdapter,

@@ -1023,7 +1023,7 @@ test("provider-reported usage counts toward benchmark totals", async () => {
             LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test-key", LLM_MODEL: "local-model",
             LLM_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
             LLM_CONTEXT_WINDOW_TOKENS: "8192", LLM_MAX_OUTPUT_TOKENS: "1024",
-        }));
+        }, { acceptsEndpointOverride: () => true }));
         const root = new HeadlessCompositionRoot({ ...dependencies, llmAdapter });
         const result = await root.run({ id: "pi-usage" });
         assert.equal(result.model.completed, true);

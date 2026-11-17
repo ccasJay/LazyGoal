@@ -8,6 +8,7 @@ import { createDefaultPromptBundleRenderer } from "../../../packages/prompt-bund
 import { DropOldestContextCompactor } from "../../../packages/context-budget/src/index.js";
 import { readLLMConfig } from "../../../packages/config/src/index.js";
 import { createLlmAdapter } from "../../../packages/llm/src/index.js";
+import { acceptsEndpointOverride } from "../../../packages/llm-adapters/src/index.js";
 import {
     EvaluationRunner,
 } from "./evaluation-runner.js";
@@ -434,7 +435,7 @@ async function runDefaultEvaluation(
     env: NodeJS.ProcessEnv,
 ): Promise<EvaluationReport> {
     const benchmarkPaths = await resolveBenchmarkHomePaths(context.workspaceRoot, "alfworld", env);
-    const adapter = createLlmAdapter(readLLMConfig(env));
+    const adapter = createLlmAdapter(readLLMConfig(env, { acceptsEndpointOverride: acceptsEndpointOverride }));
     const renderer = await createDefaultPromptBundleRenderer();
     const contextCompactor = new DropOldestContextCompactor();
     const workerArtifact = await buildBenchmarkWorker({

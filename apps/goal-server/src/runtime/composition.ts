@@ -90,19 +90,15 @@ import {
     createDefaultPromptBundleProtocolValidator,
 } from "../../../../packages/prompt-bundle/src/index";
 import {
-    JsonFileProviderProfileStore,
     readLLMConfig,
-    toLlmConfig,
-    ProviderProfileResolutionError,
-    type ProviderProfile,
 } from "../../../../packages/config/src/index";
 import {
     LLMConfigurationError,
     readAssistantText,
     type LLMConfig,
 } from "../../../../packages/llm-core/src/index";
-import { loadContextConfig, loadRuntimeConfig } from "../../../../packages/config/src/index";
-import type { RuntimeProviderDeclaration } from "../../../../packages/config/src/index";
+import { loadContextConfig, loadRuntimeConfig, resolveSelectionConfig, toProviderDeclarations } from "../../../../packages/config/src/index";
+import type { RuntimeProviderDeclaration, SettingsDocument } from "../../../../packages/config/src/index";
 import {
     ensureSecureConfigFile,
     ensureSecureHomeDirectories,
@@ -143,6 +139,11 @@ import {
     createExecutionComponents,
     type ExecutionCommands,
 } from "./execution-composition";
+import {
+    startSettingsReloader,
+    type SettingsReloadDiagnostic,
+    type SettingsReloader,
+} from "./settings-reload";
 
 const DEFAULT_PROFILE_ID = "default";
 
@@ -165,29 +166,50 @@ export function createDefaultToolPolicy(): ToolPolicy {
 }
 
 /**
- * 会话执行前显式失败使用的模型绑定错误。
+ * 连接选择坐标：适配器家族、连接实例名与模型标识。
  *
  * @remarks
- * Goal 的模型选择无法由本进程提供服务时抛出：不会回退另一个 Provider 或进程
- * 默认配置，调用方应保持可恢复状态并显式重新选择模型。
+ * `family` 对应 `providers.<family>`，`name` 对应 `providers.<family>.<name>`；
+ * `name` 省略表示该坐标只由组合根的启动连接服务。
  *
  * @example
  * ```ts
- * throw new ModelBindingUnavailableError("anthropic", "openai");
+ * const coordinate: ProviderConnectionSelection = { family: "openai", name: "mistral", modelId: "mistral-large-latest" };
+ * ```
+ */
+export interface ProviderConnectionSelection {
+    /** 已注册的适配器家族标识。 */
+    readonly family: string;
+    /** 连接实例名；省略时只接受启动连接自身的模型。 */
+    readonly name?: string | undefined;
+    /** 目标模型标识。 */
+    readonly modelId: string;
+}
+
+/**
+ * 会话执行前显式失败使用的模型绑定错误。
+ *
+ * @remarks
+ * Goal 的模型选择无法解析为当前配置中的具体连接时抛出：不会回退另一个连接、
+ * 另一个模型或启动配置，调用方应保持可恢复状态并要求重新选择。
+ *
+ * @example
+ * ```ts
+ * throw new ModelBindingUnavailableError({ family: "openai", modelId: "gpt-4o" }, "the Goal selection names no provider connection");
  * ```
  */
 export class ModelBindingUnavailableError extends Error {
     readonly code = "MODEL_BINDING_UNAVAILABLE" as const;
 
     /**
-     * @param selectionProvider - Goal 快照中记录的 Provider。
-     * @param availableProvider - 本进程当前可服务的 Provider。
+     * @param selection - 无法解析的连接选择坐标。
+     * @param reason - 面向用户的不可解析原因；不含凭据。
      */
     constructor(
-        readonly selectionProvider: string,
-        readonly availableProvider: string,
+        readonly selection: ProviderConnectionSelection,
+        readonly reason: string,
     ) {
-        super(`Goal model selection requires provider "${selectionProvider}" but this instance serves "${availableProvider}"`);
+        super(`Goal model selection cannot be resolved: ${reason}`);
         this.name = "ModelBindingUnavailableError";
     }
 }
@@ -327,10 +349,6 @@ export interface RuntimeCompositionOptions {
         selection: GoalModelSelection,
         stage: "think" | "decide",
     ) => LLMAdapter;
-    /** 受管 Provider 档案存储；省略时使用 LazyGoal Home 下的默认文件存储。 */
-    readonly providerProfileStore?: JsonFileProviderProfileStore;
-    /** 显式注入的 Provider 档案集合；省略时从存储读取。 */
-    readonly providerProfiles?: readonly ProviderProfile[];
 }
 
 /**
@@ -377,19 +395,53 @@ export interface RuntimeComposition {
     readonly dataDirectory: string;
     readonly goalsDirectory: string;
     readonly llmConfig?: LLMConfig;
-    /** 受管 Provider 档案存储，供 Settings 管理接口使用。 */
-    readonly providerProfileStore: JsonFileProviderProfileStore;
     /** 当前工作区权限档位的持久化存储；worker 与 Web 共用同一记录。 */
     readonly permissionProfileStore: ProjectPermissionProfileStore;
-    /** 启动时读取的受管 Provider 档案快照；最新状态以 `providerProfileStore` 为准。 */
-    readonly providerProfiles: readonly ProviderProfile[];
-    /** 受管档案变更后刷新运行时解析视图。 */
-    readonly refreshProviderProfiles: () => Promise<void>;
     /**
-     * 解析指定档案与模型对应的连接配置。
-     * @throws ProviderProfileResolutionError 档案不在当前集合中时抛出。
+     * 判定家族是否已注册。
+     *
+     * @remarks
+     * 供应商清单只存在于适配器注册表；配置解析与 HTTP 边界都通过本判定，不各自维护白名单。
      */
-    readonly resolveProviderProfileConfig: (profileId: string, modelId: string) => LLMConfig;
+    hasProviderFamily(family: string): boolean;
+    /** 已注册的家族标识，供设置投影展示与校验。 */
+    providerFamilyIds(): readonly string[];
+    /**
+     * 判定家族是否接受连接级端点覆盖。
+     *
+     * @remarks
+     * 事实由适配器声明；未注册的家族返回 `false`。
+     */
+    acceptsEndpointOverride(family: string): boolean;
+    /**
+     * 读取最近一次设置热加载失败的可定位诊断。
+     *
+     * @remarks
+     * 只有完整解析与结构校验成功才替换解析视图并清空诊断；失败时上一版视图继续
+     * 使用，文件不会被回写。注入适配器时不启用热加载，本方法始终返回 `undefined`。
+     *
+     * @returns 失败时返回非空诊断列表；最近一次重载成功或未启用热加载时为 `undefined`。
+     * @example
+     * ```ts
+     * const diagnostics = root.settingsDiagnostics();
+     * if (diagnostics !== undefined) console.warn(`${diagnostics[0]?.path}`);
+     * ```
+     */
+    settingsDiagnostics(): readonly SettingsReloadDiagnostic[] | undefined;
+    /**
+     * 当前解析视图中的供应商连接声明。
+     *
+     * @remarks
+     * 返回最近一次成功解析的声明快照，不含凭据；热加载成功后立即反映新值。
+     * 注入适配器时组合根不读取设置文件，声明为空。
+     *
+     * @returns 按设置文件声明顺序排列的供应商声明。
+     * @example
+     * ```ts
+     * const names = root.providerDeclarations().map(declaration => declaration.provider);
+     * ```
+     */
+    providerDeclarations(): readonly RuntimeProviderDeclaration[];
     readonly conversationCharBudget: number;
     readonly contextCompactor: DropOldestContextCompactor;
     readonly modelInputEstimator: ModelInputEstimator;
@@ -401,15 +453,14 @@ export interface RuntimeComposition {
      * 为一次性纯文本请求构造指定模型选择对应的摘要 Adapter。
      *
      * @remarks
-     * 只构造 Adapter，不发布或修改进程级模型绑定；档案身份与动态执行元数据按该选择解析。
+     * 只构造 Adapter，不发布或修改进程级模型绑定；动态执行元数据按该选择解析。
      * 返回的 Adapter 用于不携带结构化输出、不携带工具的一次性文本生成，调用方应传入
      * 服务端已解析的模型选择，并为 OpenCode Go 请求提供稳定的 `sessionId`。
      *
      * @param selection - 经服务端模型目录确认可选的完整模型选择。
      * @returns 与该选择对应、可独立用于一次性纯文本请求的 Adapter。
-     * @throws ProviderProfileResolutionError 当选择引用的档案不再可用时抛出。
      * @throws ModelBindingUnavailableError 当选择的 Provider 与其连接配置不一致时抛出。
-     * @throws LLMConfigurationError 当动态模型执行元数据不完整或无效时抛出。
+     * @throws LLMConfigurationError 当选择记录的执行协议无法在当前连接上分发，或动态模型执行元数据不完整时抛出。
      * @example
      * ```ts
      * const adapter = root.createSummaryAdapterForSelection(selection);
@@ -438,12 +489,36 @@ export interface RuntimeComposition {
      * 按已保存的 Goal 选择发布阶段适配器。
      *
      * @remarks
-     * 选择与当前绑定时，不发布新 generation，也不重建适配器。档案或供应商
-     * 不可用时抛出异常并保留当前绑定。
+     * 选择与当前绑定时，不发布新 generation，也不重建适配器。连接不可解析时抛出异常并保留当前绑定。
      */
     readonly alignModelBinding: (selection: GoalModelSelection) => void;
     readonly goalModelSelectionCoordinator: GoalModelSelectionCoordinator;
+    /**
+     * 当前生效的默认模型选择。
+     *
+     * @remarks
+     * 启动连接来自设置文件时，热加载成功后立即反映新的 `selection`；来自环境变量时
+     * 保持启动时的快照。新 Goal 在这个属性被读取时冻结它的值。
+     */
     readonly defaultModelSelection: GoalModelSelection;
+    /**
+     * 按选择坐标解析连接配置；所有凭据与端点获取的唯一路径。
+     *
+     * @remarks
+     * 设置文件是权威时只按 `providers.<family>.<name>` 解析，`name` 缺失、连接不存在
+     * 或模型未在该连接的 `models[]` 中声明都直接抛出，不回退其它连接或启动配置。
+     * 环境变量是权威时（组合根未持有设置文档），只接受启动连接自身家族的选择。
+     *
+     * @param selection - 适配器家族、连接实例名与模型标识。
+     * @returns 携带凭据、端点与声明容量的连接配置。
+     * @throws ModelBindingUnavailableError 选择无法解析为当前可服务的连接。
+     * @throws LLMConfigurationError 连接存在但模型未在该连接中声明。
+     * @example
+     * ```ts
+     * const config = root.resolveConnectionSelection({ family: "openai", name: "mistral", modelId: "mistral-large-latest" });
+     * ```
+     */
+    readonly resolveConnectionSelection: (selection: ProviderConnectionSelection) => LLMConfig;
     readonly retrievalIndexStore: JsonFileContextRetrievalIndexStore;
     readonly traceSink: JsonFileDiagnosticTraceSink;
     readonly metricsStore: JsonFileMetricsStore;
@@ -524,21 +599,6 @@ export async function resolveWorkspaceRoot(
     return realpath(cwd);
 }
 
-/**
- * 读取受管激活档案。
- *
- * @remarks
- * 未设置激活标识时返回 `undefined`；标识存在但不在集合中时由 Store 读取阶段 fail-fast，不静默回退。
- */
-async function readActiveProviderProfile(
-    store: JsonFileProviderProfileStore,
-    profiles: readonly ProviderProfile[],
-): Promise<ProviderProfile | undefined> {
-    const activeProfileId = await store.activeProfileId();
-    if (activeProfileId === undefined) return undefined;
-    return profiles.find((profile) => profile.id === activeProfileId);
-}
-
 export async function createRuntimeComposition(
     options: RuntimeCompositionOptions = {},
 ): Promise<RuntimeComposition> {
@@ -559,6 +619,11 @@ async function assembleRuntimeComposition(
     const env = options.env ?? process.env;
     const homePaths = resolveLazyGoalHomePaths(env);
     const providerRegistry = createDefaultProviderRegistry();
+    const hasProviderFamily = (family: string): boolean => providerRegistry.has(family);
+    const acceptsEndpointOverride = (family: string): boolean => {
+        if (!providerRegistry.has(family)) return false;
+        return providerRegistry.require(family).endpointOverridable;
+    };
     const buildRuntimeRegistry = (declarations: readonly RuntimeProviderDeclaration[]) => {
         const sources = declarations.map(declaration => createConfiguredCatalogSource(
             providerRegistry.require(declaration.family),
@@ -567,7 +632,7 @@ async function assembleRuntimeComposition(
                 id: model.id,
                 displayName: model.displayName,
                 contextWindowTokens: model.contextWindowTokens,
-                maxOutputTokens: model.maxOutputTokens,
+                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
                 ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
                 ...(model.vision === undefined ? {} : { vision: model.vision }),
                 ...(model.supportsRequiredToolChoice === undefined
@@ -583,6 +648,7 @@ async function assembleRuntimeComposition(
                     const family = providerRegistry.require(declaration.family);
                     return {
                         id: declaration.provider,
+                        endpointOverridable: family.endpointOverridable,
                         protocol: family.protocol,
                         catalog: sources[index]!,
                         // 家族工厂以家族 id 校验连接配置；实例以自定义名称注册，调用前先投影回家族 id。
@@ -596,36 +662,23 @@ async function assembleRuntimeComposition(
     let runtimeRegistry = providerRegistry;
     let configuredSources: ReturnType<typeof buildRuntimeRegistry>["sources"] = [];
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
-    const providerProfileStore = options.providerProfileStore ?? new JsonFileProviderProfileStore(homePaths);
-    // 注入适配器时由调用方拥有模型构造，不读取真实 Home 的 Provider 档案，保持测试与外部组合的确定性。
-    const managesProviderProfiles = options.providerProfiles !== undefined || options.adapter === undefined;
-    let providerProfiles: readonly ProviderProfile[] = managesProviderProfiles
-        ? options.providerProfiles ?? await providerProfileStore.list()
-        : [];
-    let providerProfileById = new Map(providerProfiles.map((profile) => [profile.id, profile]));
-    const activeProviderProfile = managesProviderProfiles && options.providerProfiles === undefined
-        ? await readActiveProviderProfile(providerProfileStore, providerProfiles)
-        : undefined;
+    let settingsReloader: SettingsReloader | undefined;
+    let llmConfig: LLMConfig | undefined;
     /**
-     * 受管档案变更后刷新运行时解析视图。
+     * 设置文件是权威时持有的已校验文档；按选择坐标解析凭据与端点的单一来源。
      *
      * @remarks
-     * 仅重建档案视图；已发布的模型绑定保持不变，后续解析使用刷新后的视图。
-     * 注入档案集合时由调用方拥有该集合，刷新为空操作。
+     * 只在启动连接来自设置文件时维护；环境变量权威的组合根不读取、也不热替换它。
      */
-    const refreshProviderProfiles = async (): Promise<void> => {
-        if (!managesProviderProfiles || options.providerProfiles !== undefined) return;
-        providerProfiles = await providerProfileStore.list();
-        providerProfileById = new Map(providerProfiles.map((profile) => [profile.id, profile]));
-    };
-    let llmConfig: LLMConfig | undefined;
-    let bootConfigFromProfile = false;
+    let settingsDocument: SettingsDocument | undefined;
+    /** 启动连接所属的适配器家族；环境变量与注入适配器路径省略。 */
+    let bootFamily: string | undefined;
     let adapter: LLMAdapter;
     let configuredStageAdapters: Readonly<LlmStageAdapters> | undefined;
     if (options.adapter !== undefined) {
         adapter = options.adapter;
         try {
-            llmConfig = readLLMConfig(env);
+            llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
             configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
         } catch {
             llmConfig = undefined;
@@ -633,33 +686,29 @@ async function assembleRuntimeComposition(
         }
     } else {
         try {
-            llmConfig = readLLMConfig(env);
+            llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
         } catch (error) {
-            if (activeProviderProfile !== undefined) {
-                // 受管激活档案优先于 TOML 回退；环境变量仍是显式覆盖。
-                llmConfig = toLlmConfig(activeProviderProfile, { model: activeProviderProfile.defaultModel });
-                bootConfigFromProfile = true;
+            const hasHomeConfig = existsSync(homePaths.settingsFile);
+            if (hasHomeConfig) {
+                const runtimeConfig = await loadRuntimeConfig({
+                    env,
+                    homePaths,
+                    knownProviderFamilies: providerRegistry.ids(),
+                    acceptsEndpointOverride,
+                });
+                llmConfig = runtimeConfig.llm;
+                settingsDocument = runtimeConfig.document;
+                bootFamily = runtimeConfig.family;
+                declaredProviders = runtimeConfig.providers ?? [];
+                ({ sources: configuredSources, registry: runtimeRegistry } = buildRuntimeRegistry(declaredProviders));
             } else {
-                const hasHomeConfig = existsSync(homePaths.configFile)
-                    || existsSync(join(homePaths.profilesDir, "default.toml"));
-                if (hasHomeConfig) {
-                    const runtimeConfig = await loadRuntimeConfig({
-                        env,
-                        homePaths,
-                        knownProviderFamilies: providerRegistry.ids(),
-                    });
-                    llmConfig = runtimeConfig.llm;
-                    declaredProviders = runtimeConfig.providers ?? [];
-                    ({ sources: configuredSources, registry: runtimeRegistry } = buildRuntimeRegistry(declaredProviders));
-                } else {
-                    if (error instanceof LLMConfigurationError) {
-                        throw new LLMConfigurationError(
-                            error.missing,
-                            `${error.message}。请在 ${homePaths.configFile} 配置，或通过环境变量传入；如需迁移，请手动复制到该 Home 文件。`,
-                        );
-                    }
-                    throw error;
+                if (error instanceof LLMConfigurationError) {
+                    throw new LLMConfigurationError(
+                        error.missing,
+                        `${error.message} Please configure ${homePaths.settingsFile}, or pass the LLM_* environment variables.`,
+                    );
                 }
+                throw error;
             }
         }
         configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
@@ -672,28 +721,38 @@ async function assembleRuntimeComposition(
             throw new LLMConfigurationError([], `Unknown provider "${llmConfig.provider}"; register an adapter or declare it under [providers.<family>.<name>]`);
         }
     }
+    if (options.adapter === undefined) {
+        // 注入适配器时由调用方拥有模型与上下文配置，组合根不读取真实 Home，也不监视设置文件。
+        settingsReloader = startSettingsReloader({
+            settingsFile: homePaths.settingsFile,
+            knownProviderFamilies: providerRegistry.ids(),
+            acceptsEndpointOverride,
+            apply: (document) => {
+                const declarations = toProviderDeclarations(document);
+                const view = buildRuntimeRegistry(declarations);
+                declaredProviders = declarations;
+                configuredSources = view.sources;
+                runtimeRegistry = view.registry;
+                // 只有设置文件已经是启动权威时才替换文档：环境变量权威的进程不中途改用文件里的凭据。
+                if (settingsDocument !== undefined) settingsDocument = document;
+            },
+        });
+        resources.register({ close: () => settingsReloader?.close() });
+    }
     const conversationCharBudget = readConversationCharBudget(env);
     const configuredEstimator = resolveModelInputEstimator(options.modelInputEstimator);
     const modelCapabilities = readModelCapabilities(env, configuredEstimator);
     const modelInputEstimator = modelCapabilities?.tokenEstimator ?? configuredEstimator;
-    const contextConfig = options.contextConfig ?? await loadContextConfig({ homePaths });
+    // 注入适配器时由调用方拥有模型与上下文配置，不读取真实 Home 的设置文件。
+    const contextConfig = options.contextConfig
+        ?? (options.adapter === undefined ? await loadContextConfig({ homePaths }) : undefined);
     // 选择快照可能来自在线目录且不含容量；此时以该 Goal 所属 Provider 配置声明的窗口为准。
-    const configuredContextWindowTokens = (selection: GoalModelSelection): number | undefined => {
-        if (selection.profileId !== undefined) {
-            try {
-                const profileConfig = resolveProviderProfileConfig(selection.profileId, selection.modelId);
-                if ("contextWindowTokens" in profileConfig) return profileConfig.contextWindowTokens;
-            } catch {
-                // 档案不可用时不阻断容量解析，由启动配置或能力来源继续判断。
-            }
-        }
-        return llmConfig !== undefined && "contextWindowTokens" in llmConfig
-            ? llmConfig.contextWindowTokens
-            : modelCapabilities?.contextWindowTokens;
-    };
+    const configuredContextWindowTokens = (): number | undefined => llmConfig !== undefined && "contextWindowTokens" in llmConfig
+        ? llmConfig.contextWindowTokens
+        : modelCapabilities?.contextWindowTokens;
     const resolveGoalEpochCapacity = (goal: Goal): EpochCapacity => resolveEpochCapacity({
         modelContextWindowTokens: goal.state.modelSelection.contextWindowTokens
-            ?? configuredContextWindowTokens(goal.state.modelSelection),
+            ?? configuredContextWindowTokens(),
         configuredLimitTokens: contextConfig?.epochLimitTokens,
         thresholdPercent: contextConfig?.compactThresholdPercent,
     });
@@ -723,9 +782,8 @@ async function assembleRuntimeComposition(
         if (loadedProfile !== undefined) {
             profile = loadedProfile;
         } else {
-            const hasHomeConfig = existsSync(homePaths.configFile);
-            const hasHomeProfile = existsSync(join(homePaths.profilesDir, `${DEFAULT_PROFILE_ID}.toml`));
-            if (!hasHomeConfig && !hasHomeProfile) {
+            const hasHomeConfig = existsSync(homePaths.settingsFile);
+            if (!hasHomeConfig) {
                 throw new AgentProfileConfigurationError(
                     DEFAULT_PROFILE_ID,
                     profilePath,
@@ -786,8 +844,8 @@ async function assembleRuntimeComposition(
 
     if (options.dataDirectory === undefined) {
         await ensureSecureHomeDirectories(homePaths);
-        if (existsSync(homePaths.configFile)) {
-            await ensureSecureConfigFile(homePaths.configFile);
+        if (existsSync(homePaths.settingsFile)) {
+            await ensureSecureConfigFile(homePaths.settingsFile);
         }
         if (existsSync(profilePath)) {
             await ensureSecureConfigFile(profilePath);
@@ -888,12 +946,23 @@ async function assembleRuntimeComposition(
     const executionStream = new InMemoryExecutionStreamPublisher();
     resources.register({ close: () => executionStream.dispose() });
     const toolPolicy = options.toolPolicy ?? createDefaultToolPolicy();
-    const defaultExecutionMetadata = llmConfig?.provider === "opencode-go"
+    const inputEstimator: GoalModelSelection["inputEstimator"] = modelCapabilities !== undefined
+        && "encoding" in modelCapabilities.tokenEstimator
+        ? { kind: "token-encoding", encoding: (modelCapabilities.tokenEstimator as { encoding: "cl100k_base" | "o200k_base" }).encoding }
+        : { kind: "character-v1" };
+    /** 启动连接所属的适配器家族；设置文件权威时由设置文档给出。 */
+    const bootProviderFamily = bootFamily
+        ?? llmConfig?.provider
+        ?? (adapter as { readonly provider?: string }).provider
+        ?? "openai";
+    /** 启动连接实例名；只有设置文件声明的连接才有名字。 */
+    const bootConnectionName = bootFamily === undefined ? undefined : llmConfig?.provider;
+    const defaultExecutionMetadata = bootProviderFamily === "opencode-go" && llmConfig !== undefined
         ? resolveOpenCodeGoExecutionMetadata(llmConfig.model)
         : undefined;
-    const defaultModelSelection: GoalModelSelection = options.modelBinding?.current().selection ?? {
-        provider: llmConfig?.provider ?? ((adapter as { readonly provider?: string }).provider as GoalModelSelection["provider"] | undefined) ?? "openai",
-        ...(bootConfigFromProfile && activeProviderProfile !== undefined ? { profileId: activeProviderProfile.id } : {}),
+    const bootModelSelection: GoalModelSelection = options.modelBinding?.current().selection ?? {
+        provider: bootProviderFamily,
+        ...(bootConnectionName === undefined ? {} : { name: bootConnectionName }),
         modelId: llmConfig?.model ?? (adapter as { readonly modelId?: string }).modelId ?? "default-model",
         ...(defaultExecutionMetadata === undefined ? {} : { protocol: defaultExecutionMetadata.protocol }),
         ...(defaultExecutionMetadata === undefined ? {} : { reasoning: defaultExecutionMetadata.reasoning }),
@@ -914,21 +983,176 @@ async function assembleRuntimeComposition(
             contextWindowTokens: modelCapabilities.contextWindowTokens,
             maxOutputTokens: modelCapabilities.maxOutputTokens,
         }),
-        inputEstimator: modelCapabilities !== undefined && "encoding" in modelCapabilities.tokenEstimator
-            ? { kind: "token-encoding" as const, encoding: (modelCapabilities.tokenEstimator as { encoding: "cl100k_base" | "o200k_base" }).encoding }
-            : { kind: "character-v1" as const },
+        inputEstimator,
     };
     const initialStageAdapters = Object.freeze({
         thinkAdapter: options.thinkAdapter
             ?? (options.adapterFactory !== undefined
-                ? options.adapterFactory(defaultModelSelection, "think")
+                ? options.adapterFactory(bootModelSelection, "think")
                 : configuredStageAdapters?.thinkAdapter ?? adapter),
         decideAdapter: adapter,
     });
-    const resolveProviderProfileConfig = (profileId: string, modelId: string): LLMConfig => {
-        const profile = providerProfileById.get(profileId);
-        if (profile === undefined) throw new ProviderProfileResolutionError(profileId);
-        return toLlmConfig(profile, { model: modelId });
+    /**
+     * 按设置文件的 `selection` 重建默认模型选择。
+     *
+     * @remarks
+     * 只返回声明内的完整事实；连接或模型已不可解析时返回 `undefined`，由调用方保留启动快照，
+     * 不估算容量，也不改用其它连接。
+     */
+    const settingsDefaultSelection = (document: SettingsDocument): GoalModelSelection | undefined => {
+        const selection = document.selection;
+        if (selection === undefined) return undefined;
+        const connection = document.connections.find(candidate =>
+            candidate.family === selection.family && candidate.name === selection.name);
+        const model = connection?.models.find(candidate => candidate.id === selection.model);
+        if (connection === undefined || model === undefined) return undefined;
+        return {
+            provider: selection.family,
+            name: connection.name,
+            modelId: model.id,
+            contextWindowTokens: model.contextWindowTokens,
+            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.vision === undefined ? {} : { vision: model.vision }),
+            ...(model.supportsRequiredToolChoice === undefined
+                ? {}
+                : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
+            inputEstimator,
+        };
+    };
+    /** 当前生效的默认选择：设置文件权威时跟随热加载，否则保持启动快照。 */
+    const currentDefaultModelSelection = (): GoalModelSelection =>
+        settingsDocument === undefined || options.modelBinding !== undefined
+            ? bootModelSelection
+            : settingsDefaultSelection(settingsDocument) ?? bootModelSelection;
+    /**
+     * 按选择坐标解析连接配置；凭据、端点与声明容量的唯一获取路径。
+     *
+     * @remarks
+     * 设置文件权威时只认 `(family, name)`；`name` 缺失、连接不存在或模型未声明的选择直接失败，
+     * 不回退其它连接或启动配置。环境变量权威时只存在启动连接，模型可换为该连接内的其它 ID。
+     */
+    const resolveConnectionSelection = (selection: ProviderConnectionSelection): LLMConfig => {
+        const document = settingsDocument;
+        if (document !== undefined) {
+            if (selection.name === undefined) {
+                throw new ModelBindingUnavailableError(
+                    selection,
+                    `the Goal names no provider connection; declare and choose one under providers.${selection.family}`,
+                );
+            }
+            return resolveSelectionConfig(document, {
+                family: selection.family,
+                name: selection.name,
+                model: selection.modelId,
+            });
+        }
+        if (selection.name !== undefined) {
+            throw new ModelBindingUnavailableError(
+                selection,
+                `this instance runs on environment configuration, so connection "${selection.family}/${selection.name}" cannot be resolved`,
+            );
+        }
+        const config = llmConfig;
+        if (config === undefined) {
+            throw new ModelBindingUnavailableError(
+                selection,
+                `no provider connection is configured for provider family "${selection.family}"`,
+            );
+        }
+        if (config.provider !== selection.family) {
+            throw new ModelBindingUnavailableError(
+                selection,
+                `this instance serves provider family "${config.provider}", not "${selection.family}"`,
+            );
+        }
+        return config.model === selection.modelId ? config : { ...config, model: selection.modelId };
+    };
+    /**
+     * 按记录的执行协议重建启动连接。
+     *
+     * @remarks
+     * 环境变量启动连接只声明模型 ID；选择记录的协议与容量决定本次调用使用的执行事实。
+     */
+    const recordedProtocolConfig = (selection: GoalModelSelection, base: LLMConfig): LLMConfig => {
+        // 分发按选择记录的线格式协议；本期登记模型属于 OpenCode Go，其它供应商声明不支持记录。
+        if (base.provider !== "opencode-go") {
+            throw new LLMConfigurationError([], `Recorded protocol requires OpenCode Go for model "${selection.modelId}"`);
+        }
+        if (selection.protocol !== "chat-completions"
+            || selection.contextWindowTokens === undefined
+            || selection.maxOutputTokens === undefined) {
+            throw new LLMConfigurationError([], `Recorded protocol is unavailable for model "${selection.modelId}"`);
+        }
+        const metadata = resolveOpenCodeGoExecutionMetadata(selection.modelId);
+        return {
+            provider: "opencode-go",
+            model: selection.modelId,
+            apiKey: base.apiKey,
+            contextWindowTokens: selection.contextWindowTokens,
+            maxOutputTokens: selection.maxOutputTokens,
+            reasoning: selection.reasoning ?? metadata?.reasoning ?? false,
+            ...(selection.vision === undefined && metadata === undefined
+                ? {}
+                : { vision: selection.vision ?? metadata?.vision ?? false }),
+            ...(selection.supportsRequiredToolChoice === undefined && metadata === undefined
+                ? {}
+                : {
+                    supportsRequiredToolChoice: selection.supportsRequiredToolChoice
+                        ?? metadata?.supportsRequiredToolChoice,
+                }),
+        };
+    };
+    /**
+     * 选择对应的执行连接配置。
+     *
+     * @remarks
+     * 设置文件权威时，记录的协议必须与该家族注册的 wire 协议一致；不一致即拒绝分发。
+     *
+     * @throws ModelBindingUnavailableError 选择无法解析为当前可服务的连接。
+     * @throws LLMConfigurationError 记录协议与该家族的 wire 协议不一致。
+     */
+    const connectionConfigFor = (selection: GoalModelSelection): LLMConfig => {
+        const config = resolveConnectionSelection({
+            family: selection.provider,
+            ...(selection.name === undefined ? {} : { name: selection.name }),
+            modelId: selection.modelId,
+        });
+        if (selection.protocol !== undefined && settingsDocument !== undefined) {
+            const declaredProtocol = providerRegistry.require(selection.provider).protocol;
+            if (selection.protocol !== declaredProtocol) {
+                throw new LLMConfigurationError(
+                    [],
+                    `Recorded protocol "${selection.protocol}" is unavailable for provider family "${selection.provider}"`,
+                );
+            }
+        }
+        return selection.protocol === undefined || settingsDocument !== undefined
+            ? config
+            : recordedProtocolConfig(selection, config);
+    };
+    /**
+     * 核验注入适配器能服务的选择。
+     *
+     * @remarks
+     * 调用方注入适配器时，它就是本实例唯一的连接；家族不一致或选择记录了本实例无法分发的
+     * 执行协议时直接失败，不回退其它连接。
+     */
+    const assertInjectedAdapterServes = (selection: GoalModelSelection): void => {
+        const servedFamily = (adapter as { readonly provider?: string }).provider;
+        if (servedFamily !== undefined && selection.provider !== servedFamily) {
+            throw new ModelBindingUnavailableError(
+                {
+                    family: selection.provider,
+                    ...(selection.name === undefined ? {} : { name: selection.name }),
+                    modelId: selection.modelId,
+                },
+                `this instance serves provider family "${servedFamily}"`,
+            );
+        }
+        if (selection.protocol !== undefined) {
+            throw new LLMConfigurationError([], `Provider configuration is unavailable for dynamic model "${selection.modelId}"`);
+        }
     };
     const createStageAdaptersForSelection = (
         selection: GoalModelSelection,
@@ -939,45 +1163,10 @@ async function assembleRuntimeComposition(
                 decideAdapter: options.adapterFactory(selection, "decide"),
             });
         }
-        const baseConfig = selection.profileId === undefined
-            ? llmConfig
-            : resolveProviderProfileConfig(selection.profileId, selection.modelId);
-        if (baseConfig !== undefined) {
-            let selectionConfig: LLMConfig = { ...baseConfig, model: selection.modelId };
-            if (selection.protocol !== undefined) {
-                // 分发按选择记录的线格式协议；本期登记模型属于 OpenCode Go，其它供应商声明不支持记录。
-                if (baseConfig.provider !== "opencode-go") {
-                    throw new LLMConfigurationError([], `Recorded protocol requires OpenCode Go for model "${selection.modelId}"`);
-                }
-                if (selection.protocol !== "chat-completions"
-                    || selection.contextWindowTokens === undefined
-                    || selection.maxOutputTokens === undefined) {
-                    throw new LLMConfigurationError([], `Recorded protocol is unavailable for model "${selection.modelId}"`);
-                }
-                const metadata = resolveOpenCodeGoExecutionMetadata(selection.modelId);
-                selectionConfig = {
-                    provider: "opencode-go",
-                    model: selection.modelId,
-                    apiKey: baseConfig.apiKey,
-                    contextWindowTokens: selection.contextWindowTokens,
-                    maxOutputTokens: selection.maxOutputTokens,
-                    reasoning: selection.reasoning ?? metadata?.reasoning ?? false,
-                    ...(selection.vision === undefined && metadata === undefined
-                        ? {}
-                        : { vision: selection.vision ?? metadata?.vision ?? false }),
-                    ...(selection.supportsRequiredToolChoice === undefined && metadata === undefined
-                        ? {}
-                        : {
-                            supportsRequiredToolChoice: selection.supportsRequiredToolChoice
-                                ?? metadata?.supportsRequiredToolChoice,
-                        }),
-                };
-            }
-            return createLlmStageAdapters(selectionConfig, { registry: runtimeRegistry });
+        if (settingsDocument !== undefined || llmConfig !== undefined) {
+            return createLlmStageAdapters(connectionConfigFor(selection), { registry: runtimeRegistry });
         }
-        if (selection.protocol !== undefined) {
-            throw new LLMConfigurationError([], `Provider configuration is unavailable for dynamic model "${selection.modelId}"`);
-        }
+        assertInjectedAdapterServes(selection);
         return Object.freeze({ thinkAdapter: adapter, decideAdapter: adapter });
     };
     const modelCatalog = options.modelCatalog ?? createLlmModelCatalog({
@@ -989,7 +1178,7 @@ async function assembleRuntimeComposition(
     const modelBinding = options.modelBinding ?? new MutableModelBinding(
         createModelExecutionBinding({
             generation: 1,
-            selection: defaultModelSelection,
+            selection: bootModelSelection,
             ...initialStageAdapters,
             trajectoryStore,
             modelContextBudget: options.modelContextBudget,
@@ -1009,7 +1198,7 @@ async function assembleRuntimeComposition(
             : right.inputEstimator.kind === "token-encoding"
                 && right.inputEstimator.encoding === left.inputEstimator.encoding;
         return left.provider === right.provider
-            && left.profileId === right.profileId
+            && left.name === right.name
             && left.modelId === right.modelId
             && left.protocol === right.protocol
             && left.contextWindowTokens === right.contextWindowTokens
@@ -1019,7 +1208,19 @@ async function assembleRuntimeComposition(
             && left.supportsRequiredToolChoice === right.supportsRequiredToolChoice
             && sameEstimator;
     };
+    /**
+     * 会话执行前的模型绑定对齐。
+     *
+     * @remarks
+     * 先解析连接再判断是否同一绑定：设置文件改动后不可解析的选择必须阻断本次推进，
+     * 不能因为“看起来是同一选择”而沿用旧绑定。缺失或本进程不可服务的模型选择会明确失败，
+     * 而不是回退另一个 Goal、另一个连接或进程默认配置；失败时 Run 保留真实可恢复状态。
+     */
     const alignModelBinding = (selection: GoalModelSelection): void => {
+        const ownsConnection = options.adapterFactory === undefined
+            && (settingsDocument !== undefined || llmConfig !== undefined);
+        if (ownsConnection) connectionConfigFor(selection);
+        else if (options.adapterFactory === undefined) assertInjectedAdapterServes(selection);
         if (sameModelSelection(modelBinding.current().selection, selection)) return;
         const candidate = modelBinding.createCandidate({
             selection,
@@ -1030,32 +1231,10 @@ async function assembleRuntimeComposition(
         });
         modelBinding.publish(candidate);
     };
-    const assertModelSelectionProvider = (selection: GoalModelSelection): void => {
-        const expectedProvider = selection.profileId === undefined
-            ? defaultModelSelection.provider
-            : resolveProviderProfileConfig(selection.profileId, selection.modelId).provider;
-        if (selection.provider !== expectedProvider) {
-            throw new ModelBindingUnavailableError(selection.provider, expectedProvider);
-        }
-    };
-    const createSummaryAdapterForSelection = (selection: GoalModelSelection): LLMAdapter => {
-        assertModelSelectionProvider(selection);
-        return createStageAdaptersForSelection(selection).thinkAdapter;
-    };
+    const createSummaryAdapterForSelection = (selection: GoalModelSelection): LLMAdapter =>
+        createStageAdaptersForSelection(selection).thinkAdapter;
     const goalIdGenerator = options.goalIdGenerator ?? randomUUID;
     const runIdGenerator = options.runIdGenerator ?? randomUUID;
-    /**
-     * 会话执行前的模型绑定对齐。
-     *
-     * @remarks
-     * 缺失或本进程不可服务的模型选择必须明确失败，而不是回退另一个 Goal 或进程
-     * 默认 Provider 的配置：这里在发布 Binding 前核验 Goal 选择的 provider 与本
-     * 进程真正可用的连接一致。核验失败会中止本次推进，Run 保留真实可恢复状态。
-     */
-    const alignGoalModelBinding = (selection: GoalModelSelection): void => {
-        assertModelSelectionProvider(selection);
-        alignModelBinding(selection);
-    };
     const contextCompaction: NonNullable<RunnerDependencies["contextCompaction"]> = {
         readOccupancy: async (goal) => {
             const snapshot = await sessionMetricsService.read(goal.id);
@@ -1131,8 +1310,8 @@ async function assembleRuntimeComposition(
         protocolValidator,
         trajectoryStore,
         traceSink,
-        alignModelBinding: alignGoalModelBinding,
-        defaultModelSelection,
+        alignModelBinding,
+        defaultModelSelection: bootModelSelection,
         executionStream,
         onBackgroundFailure: (goalId, error) => {
             // 后台执行异常已经写入真实恢复状态；这里只保留诊断事实。
@@ -1166,7 +1345,7 @@ async function assembleRuntimeComposition(
         launch: (request, control) =>
             runTrackedOperation("launch", () => rawCommands.launch(
                 request.modelSelection === undefined
-                    ? { ...request, modelSelection: defaultModelSelection }
+                    ? { ...request, modelSelection: currentDefaultModelSelection() }
                     : request,
                 control,
             )),
@@ -1214,7 +1393,7 @@ async function assembleRuntimeComposition(
                 // 未指定选择时冻结本实例真正服务的默认选择，避免记录无法在本实例执行的占位值。
                 return rawCommands.launch(
                     request.modelSelection === undefined
-                        ? { ...request, modelSelection: defaultModelSelection }
+                        ? { ...request, modelSelection: currentDefaultModelSelection() }
                         : request,
                     control,
                 );
@@ -1257,11 +1436,12 @@ async function assembleRuntimeComposition(
         dataDirectory,
         goalsDirectory,
         ...(llmConfig === undefined ? {} : { llmConfig }),
-        providerProfileStore,
         permissionProfileStore,
-        providerProfiles,
-        refreshProviderProfiles,
-        resolveProviderProfileConfig,
+        hasProviderFamily,
+        providerFamilyIds: () => providerRegistry.ids(),
+        acceptsEndpointOverride,
+        settingsDiagnostics: () => settingsReloader?.settingsDiagnostics(),
+        providerDeclarations: () => declaredProviders,
         conversationCharBudget,
         contextCompactor,
         modelInputEstimator,
@@ -1335,9 +1515,12 @@ async function assembleRuntimeComposition(
         modelCatalog,
         modelBinding,
         createSummaryAdapterForSelection,
-        alignModelBinding: alignGoalModelBinding,
+        alignModelBinding,
         goalModelSelectionCoordinator,
-        defaultModelSelection,
+        resolveConnectionSelection,
+        get defaultModelSelection() {
+            return currentDefaultModelSelection();
+        },
         launcher,
         browserLauncher,
         goalIdGenerator,

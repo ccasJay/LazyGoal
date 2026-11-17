@@ -1,12 +1,13 @@
 ---
 feature: llm-component-extraction
-status: active
+status: needs-review
+status_reason: 包划分与配置权威均已变化（llm-openai/llm-google/llm-pi-ai 与 StructuredOutputMode 已删除，配置改为 settings.json），D1/D2/D3/D4 需按当前源码重新核验；配置权威部分由 provider-settings-authority 承接
 summary: 将 packages/llm 拆为 llm-core、llm-openai、llm-google、llm-pi-ai 与 model-catalog 五个私有能力包，llm 只保留默认装配，config 单向依赖共享契约
 source_spec: specs/llm-component-extraction/
 distilled_at: 2026-10-17
 reviewed_at: 2026-10-17
 tags: [llm, component-extraction, llm-core, openai, google, pi-ai, model-catalog, dependency-direction, entry-isolation]
-authorities: [packages/llm-core/src/index.ts, packages/llm-openai/src/index.ts, packages/llm-google/src/index.ts, packages/llm-pi-ai/src/index.ts, packages/model-catalog/src/index.ts, packages/llm/src/default-adapters.ts, packages/config/src/llm-config.ts, scripts/check-dependencies.mjs, packages/llm/test/package-entry-isolation.test.ts]
+authorities: [packages/llm-core/src/index.ts, packages/llm-google/src/index.ts, packages/model-catalog/src/index.ts, packages/llm/src/default-adapters.ts, packages/config/src/llm-config.ts, scripts/check-dependencies.mjs, packages/llm/test/package-entry-isolation.test.ts]
 ---
 
 # LLM 能力拆包与默认装配收敛

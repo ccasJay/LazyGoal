@@ -81,7 +81,7 @@ class GateSaveGoalStore extends FakeGoalStore {
 
 const targetSelection: GoalModelSelection = {
     provider: "opencode-go",
-    profileId: "provider-opencode-go",
+    name: "go",
     modelId: "minimax-m3.1-flash-free",
     protocol: "chat-completions",
     contextWindowTokens: 1_000_000,

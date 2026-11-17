@@ -19,7 +19,7 @@ const MODEL_PREFERENCE_KEY = "model-preference";
  * @example
  * ```ts
  * const store = new JsonFileModelPreferenceStore("/path/to/workspace-home");
- * await store.set({ provider: "openai", modelId: "gpt-4o" });
+ * await store.set({ family: "openai", name: "mistral", modelId: "gpt-4o" });
  * ```
  */
 export class JsonFileModelPreferenceStore implements ModelPreferenceStore {
@@ -65,7 +65,8 @@ export class JsonFileModelPreferenceStore implements ModelPreferenceStore {
         const result = modelPreferenceFileBinding.read(parsed, "reject");
         if (!result.ok) throw new Error("Model preference file has an invalid or unsupported version.");
         return {
-            ...(result.data.profileId === undefined ? {} : { profileId: result.data.profileId }),
+            family: result.data.family,
+            ...(result.data.name === undefined ? {} : { name: result.data.name }),
             modelId: result.data.modelId,
         };
     }

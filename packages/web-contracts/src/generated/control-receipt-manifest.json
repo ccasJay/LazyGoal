@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserControlReceipt,BrowserControlIntentResult,BrowserCreateSessionResult,BrowserSessionInputResult,BrowserGoalPlanModeResult,BrowserModelSelectionResult,BrowserModelSelectionCommit,BrowserModelPreferenceOutcome,BrowserPermissionProfileResult,BrowserPermissionExemptionResult,BrowserGoalArchiveResult,BrowserGoalDeleteResult,BrowserActionReviewResult,BrowserSessionInputReceipt,BrowserPermissionExemptionSummary,BrowserActionReview,BrowserActionCapability,BrowserPermissionExtraFile,BrowserPermissionProfile,BrowserGrantScope,BrowserSessionInputStatus,BrowserSessionInputKind,BrowserSessionInputErrorCode,BrowserActionReviewIssue,BrowserActionReviewScope",
-    "sha256": "d4cba88b63deb73d0a09c72ba075dfc9bb6504cb0ebc999ece61b9a66830435c"
+    "sha256": "33e67150e9cf764f5d82ce07c608d5d6885b7f66d583c9ec19edbb1bd1ba7beb"
   },
   "generator": {
     "name": "ts-json-schema-generator",

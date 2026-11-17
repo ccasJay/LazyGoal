@@ -1,435 +1,305 @@
-import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { resolveLazyGoalHomePaths, type LazyGoalHomePaths } from "./home";
-import {
-    parseTomlConfig,
-    loadProfileToml,
-    validateGepaConfig,
-    type LazyGoalTomlConfig,
-    type ProfileTomlConfig,
-    type LLMTomlSection,
-    type ProviderTomlSection,
-    type ProvidersTomlSection,
-    type GepaConfig,
-    TomlConfigurationError,
-} from "./toml-config";
 import { LLMConfigurationError, type LLMConfig } from "../../llm-core/src/index";
+import type { LazyGoalHomePaths } from "./home";
+import {
+    readSettingsDocument,
+    resolveSelectionConfig,
+    selectionIdentity,
+    toProviderDeclarations,
+    type RuntimeModelDeclaration,
+    type RuntimeProviderDeclaration,
+    type SettingsDocument,
+    type SettingsSelection,
+} from "./settings-config";
 
-/**
- * CLI 命令行传入的临时参数字典。
- *
- * @example
- * ```ts
- * const overrides: CliConfigOverrides = { model: "gpt-4o" };
- * ```
- */
+/** 进程级选型覆盖；只影响本次进程，不回写设置文件。 */
 export interface CliConfigOverrides {
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。 */
     readonly provider?: string;
+    /** 模型标识，必须在目标连接声明的模型内。 */
     readonly model?: string;
+    /** 凭据覆盖，必须与连接可解析性一并满足。 */
     readonly apiKey?: string;
+    /** 端点覆盖。 */
     readonly baseUrl?: string;
-    readonly contextWindowTokens?: number;
-    readonly maxOutputTokens?: number;
-    readonly tokenizerEncoding?: string;
-    readonly profile?: string;
+    /** workspace 根覆盖。 */
     readonly workspaceRoot?: string;
-    readonly executionMode?: "autonomous" | "confirm";
+    /** 执行模式覆盖。 */
+    readonly executionMode?: string;
 }
 
-/**
- * 最终生成的 LazyGoal 运行时不可变配置。
- *
- * @example
- * ```ts
- * const config = await loadRuntimeConfig();
- * console.log(config.llm.provider, config.llm.model);
- * ```
- */
-export interface LazyGoalRuntimeConfig {
-    /** 已校验合法的 LLM 供应商连接配置。 */
-    readonly llm: LLMConfig;
-    /** 配置声明的供应商与模型事实；不含凭据。 */
-    readonly providers?: readonly RuntimeProviderDeclaration[];
-    /** 激活生效的 Profile 名称。 */
-    readonly activeProfile?: string;
-    /** 默认工作区根路径。 */
-    readonly workspaceRoot?: string;
-    /** TUI 相关配置。 */
-    readonly tui?: {
-        readonly executionMode?: "autonomous" | "confirm";
-    };
-    /** Context Epoch 工作窗口配置。 */
-    readonly context?: {
-        readonly epochLimitTokens?: number;
-        readonly compactThresholdPercent?: number;
-    };
-    /** GEPA 运行时配置（若已在主配置中声明）。 */
-    readonly gepa?: GepaConfig;
-}
-
-/**
- * 加载运行时配置的选项。
- *
- * @example
- * ```ts
- * const config = await loadRuntimeConfig({
- *     homePaths: resolveLazyGoalHomePaths(),
- *     cliArgs: { profile: "default" },
- * });
- * ```
- */
+/** 加载设置时可注入的环境、路径与已注册家族。 */
 export interface LoadConfigOptions {
-    /** 自定义环境变量（主要用于测试注入）。 */
     readonly env?: NodeJS.ProcessEnv;
-    /** 预先指定的 LazyGoal Home 路径对象。 */
     readonly homePaths?: LazyGoalHomePaths;
-    /** 显式指定的主配置文件路径（优先级高于 LazyGoal Home 默认路径）。 */
-    readonly customConfigFile?: string;
-    /** CLI 命令行传入的临时覆盖参数。 */
+    /** 显式设置文件路径；优先于 Home 下的默认位置。 */
+    readonly settingsFile?: string;
     readonly cliArgs?: CliConfigOverrides;
-    /** 组合根已注册的供应商家族；用于拒绝未知家族。 */
+    /** 显式选择坐标；优先于文件中的 `selection`，但仍是环境变量之后。 */
+    readonly selection?: SettingsSelection;
+    /** 组合根已注册的供应商家族。 */
     readonly knownProviderFamilies?: readonly string[];
+    /** 端点可覆盖性判定，由适配器注册表提供。 */
+    readonly acceptsEndpointOverride?: (family: string) => boolean;
 }
 
 /**
- * 按照“内置默认值 → config.toml → profile.toml → CLI 参数”四层流水线加载运行时配置。
+ * 一次启动解析出的运行配置。
  *
  * @remarks
- * CLI 覆盖参数只在内存生效，绝不回写任何磁盘配置文件。
- * 缺少必填凭据时快速失败并给出清晰指引。
+ * `llm` 是已解析的连接配置；`providers` 是不含凭据的供应商事实，供组合根生成目录来源。
+ * 未配置的字段整体省略，不以空值伪装成已配置。
  *
- * @param options - 加载选项。
- * @returns 经过深度合并并校验合规的 LazyGoalRuntimeConfig。
- * @throws TomlConfigurationError TOML 语法或语义非法。
- * @throws LLMConfigurationError 必填 LLM 字段缺失或非法。
  * @example
  * ```ts
  * const config = await loadRuntimeConfig({ cliArgs: { model: "gpt-4o" } });
- * console.log(config.llm.model);
+ * ```
+ */
+export interface LazyGoalRuntimeConfig {
+    readonly llm: LLMConfig;
+    /**
+     * 选型所属的适配器家族；环境变量路径省略。
+     *
+     * @remarks
+     * `llm.provider` 是连接实例名，适配器注册表按家族登记；需要直接构造适配器的调用方
+     * 按本字段投影，不自行维护家族清单。
+     */
+    readonly family?: string;
+    /**
+     * 本次解析使用的已校验设置文件内容；设置文件路径下无文件时省略。
+     *
+     * @remarks
+     * 含连接凭据，只供持有连接的组合根按选择坐标解析连接使用；不得写入日志、快照或诊断。
+     */
+    readonly document?: SettingsDocument;
+    readonly providers?: readonly RuntimeProviderDeclaration[];
+    readonly context?: {
+        readonly epochLimitTokens?: number | undefined;
+        readonly compactThresholdPercent?: number | undefined;
+    };
+    readonly tui?: { readonly executionMode: string };
+    readonly workspaceRoot?: string;
+}
+
+/**
+ * 加载运行时配置。
+ *
+ * @remarks
+ * 选型来源只有两处，优先级固定：完整的环境变量组合优先，否则使用设置文件中的 `selection`。
+ * 部分环境变量被视为错误而不是静默回退。设置文件的声明校验、选择解析与容量判定全部在加载期完成。
+ *
+ * @param options - 环境、路径、已注册家族与进程级覆盖。
+ * @returns 已解析的运行配置。
+ * @throws SettingsFileError 设置文件语法非法。
+ * @throws SettingsConfigurationError 设置文件结构非法。
+ * @throws LLMConfigurationError 选型缺失或无法解析。
+ * @example
+ * ```ts
+ * const config = await loadRuntimeConfig({ knownProviderFamilies: ["openai"] });
  * ```
  */
 export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promise<LazyGoalRuntimeConfig> {
-    const homePaths = options.homePaths ?? resolveLazyGoalHomePaths(options.env);
-    const configFile = options.customConfigFile ?? homePaths.configFile;
-
-    // 1. 加载 config.toml
-    let fileConfig: LazyGoalTomlConfig = {};
-    if (existsSync(configFile)) {
-        const content = await readFile(configFile, "utf-8");
-        fileConfig = parseTomlConfig(content, configFile, {
-            ...(options.knownProviderFamilies === undefined
-                ? {}
-                : { knownProviderFamilies: options.knownProviderFamilies }),
-        });
-    }
-
-    // 2. 判定激活的 Profile 名称
-    const activeProfileName = options.cliArgs?.profile
-        ?? fileConfig.profile?.active
-        ?? (existsSync(`${homePaths.profilesDir}/default.toml`) ? "default" : undefined);
-
-    let profileConfig: ProfileTomlConfig = {};
-    if (activeProfileName !== undefined) {
-        profileConfig = await loadProfileToml(activeProfileName, homePaths.profilesDir);
-    }
-
-    // 3. 解析供应商选择（config.toml → profile.toml → CLI 参数）
-    const providers = fileConfig.providers ?? {};
-    const selection: LLMTomlSection = {
-        ...fileConfig.llm,
-        ...profileConfig.llm,
-    };
-    if (options.cliArgs?.provider) selection.provider = options.cliArgs.provider;
-    if (options.cliArgs?.model) selection.model = options.cliArgs.model;
-
-    const missing: string[] = [];
-    if (!selection.provider) missing.push("provider");
-    if (!selection.model) missing.push("model");
-    if (missing.length > 0) {
-        throw new LLMConfigurationError(
-            missing,
-            `缺少必要的 LLM 选型: ${missing.join(", ")}。请在 [providers.<family>.<name>] 中声明供应商，并在 [llm] 中引用 provider 与 model。`,
-        );
-    }
-
-    const entry = findProviderEntry(providers, selection.provider!);
-    if (entry === undefined) {
-        throw new LLMConfigurationError(
-            ["provider"],
-            `未知供应商 "${selection.provider}"；请在 [providers.<family>.<name>] 中声明。`,
-        );
-    }
-    const model = (entry.provider.models ?? []).find(candidate => candidate.id === selection.model);
-    if (model === undefined) {
-        throw new LLMConfigurationError(
-            ["model"],
-            `供应商 "${entry.name}" 未声明模型 "${selection.model}"`,
-        );
-    }
-
-    const apiKey = options.cliArgs?.apiKey?.trim() || entry.provider.api_key!;
-    const baseURL = options.cliArgs?.baseUrl?.trim() || entry.provider.base_url;
-    const verifiedLlmConfig: LLMConfig = {
-        provider: entry.name,
-        apiKey,
-        model: model.id!,
-        ...(baseURL === undefined ? {} : { baseURL }),
-        contextWindowTokens: model.context_window!,
-        maxOutputTokens: model.max_output_tokens!,
-        ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-        ...(model.vision === undefined ? {} : { vision: model.vision }),
-        ...(model.supports_required_tool_choice === undefined
-            ? {}
-            : { supportsRequiredToolChoice: model.supports_required_tool_choice }),
-        ...(model.native_structured_output === undefined
-            ? {}
-            : { nativeStructuredOutput: model.native_structured_output }),
-    };
-    const runtimeProviders = toRuntimeProviders(providers);
-
-    const workspaceRoot = options.cliArgs?.workspaceRoot ?? fileConfig.workspace?.root;
-    const executionMode = options.cliArgs?.executionMode
-        ?? profileConfig.tui?.execution_mode
-        ?? fileConfig.tui?.execution_mode;
-
-    const gepa = fileConfig.gepa !== undefined
-        ? validateGepaConfig(fileConfig.gepa, configFile)
-        : undefined;
-
-    const context = fileConfig.context === undefined
-        ? undefined
-        : {
-            ...(fileConfig.context.epoch_limit_tokens === undefined
-                ? {}
-                : { epochLimitTokens: fileConfig.context.epoch_limit_tokens }),
-            ...(fileConfig.context.compact_threshold_percent === undefined
-                ? {}
-                : { compactThresholdPercent: fileConfig.context.compact_threshold_percent }),
-        };
-
+    const env = options.env ?? process.env;
+    const document = await readSettingsDocument({
+        env,
+        ...(options.homePaths === undefined ? {} : { homePaths: options.homePaths }),
+        ...(options.settingsFile === undefined ? {} : { settingsFile: options.settingsFile }),
+        ...(options.knownProviderFamilies === undefined ? {} : { knownProviderFamilies: options.knownProviderFamilies }),
+        ...(options.acceptsEndpointOverride === undefined ? {} : { acceptsEndpointOverride: options.acceptsEndpointOverride }),
+    });
+    const providers = document === undefined ? [] : toProviderDeclarations(document);
+    const resolved = resolveSelection(document, options.cliArgs, options.selection);
+    const selection = resolved === undefined || options.cliArgs?.model === undefined
+        ? resolved
+        : { ...resolved, model: options.cliArgs.model };
+    const llm = selection === undefined || document === undefined
+        ? resolveRuntimeLlm(document, options.cliArgs, options.selection)
+        : resolveSelectionConfig(document, selection);
+    const executionMode = options.cliArgs?.executionMode ?? document?.executionMode;
+    const workspaceRoot = options.cliArgs?.workspaceRoot ?? document?.workspaceRoot;
     return {
-        llm: verifiedLlmConfig,
-        ...(runtimeProviders.length === 0 ? {} : { providers: runtimeProviders }),
-        ...(activeProfileName !== undefined ? { activeProfile: activeProfileName } : {}),
-        ...(workspaceRoot !== undefined ? { workspaceRoot } : {}),
-        ...(executionMode !== undefined ? { tui: { executionMode } } : {}),
-        ...(context === undefined ? {} : { context }),
-        ...(gepa !== undefined ? { gepa } : {}),
+        llm,
+        ...(selection === undefined ? {} : { family: selection.family }),
+        ...(document === undefined ? {} : { document }),
+        ...(providers.length === 0 ? {} : { providers }),
+        ...(document?.context === undefined ? {} : { context: document.context }),
+        ...(executionMode === undefined ? {} : { tui: { executionMode } }),
+        ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
     };
 }
 
 /**
- * 仅加载 `config.toml` 的 `[context]` 小节。
+ * 读取 Context 工作窗口配置。
  *
  * @remarks
- * 供不经过完整 LLM 凭据校验的宿主读取 Epoch 工作窗口配置；缺失文件或小节时返回空对象，
- * 字段校验与完整加载一致。
+ * 只读设置文件的 `context` 小节，不解析凭据；允许在没有可用连接时单独读取。
  *
- * @param options - Home 路径与可选的显式配置文件路径。
- * @returns 已校验的 Epoch 上限与整理阈值；均未配置时为 `undefined`。
- * @throws TomlConfigurationError 当 `[context]` 结构或字段值非法时。
+ * @param options - 环境与路径。
+ * @returns `epochLimitTokens` 与 `compactThresholdPercent`；未配置时为 `undefined`。
+ * @throws SettingsFileError 设置文件语法非法。
+ * @throws SettingsConfigurationError 设置文件结构非法。
  * @example
  * ```ts
  * const context = await loadContextConfig({ homePaths });
  * ```
  */
-export async function loadContextConfig(options: {
-    readonly env?: NodeJS.ProcessEnv;
-    readonly homePaths?: LazyGoalHomePaths;
-    readonly customConfigFile?: string;
-} = {}): Promise<{ readonly epochLimitTokens?: number; readonly compactThresholdPercent?: number } | undefined> {
-    const homePaths = options.homePaths ?? resolveLazyGoalHomePaths(options.env);
-    const configFile = options.customConfigFile ?? homePaths.configFile;
-    if (!existsSync(configFile)) return undefined;
-    const parsed = parseTomlConfig(await readFile(configFile, "utf-8"), configFile);
-    const section = parsed.context;
-    if (section === undefined) return undefined;
-    return {
-        ...(section.epoch_limit_tokens === undefined ? {} : { epochLimitTokens: section.epoch_limit_tokens }),
-        ...(section.compact_threshold_percent === undefined
-            ? {}
-            : { compactThresholdPercent: section.compact_threshold_percent }),
-    };
+export async function loadContextConfig(options: LoadConfigOptions = {}): Promise<{
+    readonly epochLimitTokens?: number | undefined;
+    readonly compactThresholdPercent?: number | undefined;
+} | undefined> {
+    const document = await readSettingsDocument(withSelectionOptions(options));
+    return document?.context;
 }
 
 /**
- * 加载并校验独立的 Reflection LM 运行时配置。
+ * 读取 GEPA Reflection 连接。
  *
  * @remarks
- * 强制读取主配置中的 `[gepa].reflection_profile`，并加载对应的独立 Profile。
- * 强制覆盖结构化输出模式为 `prompt_only`，且严禁回退到 default 或当前 active Profile。
+ * Reflection 必须由 `gepa.reflection` 显式声明；缺失时失败，不回退到 Working 连接。
  *
- * @param options - 加载选项。
- * @returns 经过校验的 Reflection LLM 配置及 Profile 元信息。
- * @throws TomlConfigurationError 当 [gepa] 未配置、同名为 default 或目标 profile 文件不存在时。
- * @throws LLMConfigurationError 当 Reflection profile 缺少必要凭据时。
+ * @param options - 环境与路径。
+ * @returns Reflection 连接与它的身份字符串。
+ * @throws LLMConfigurationError 未声明 Reflection 或无法解析。
  * @example
  * ```ts
  * const reflection = await loadReflectionRuntimeConfig();
- * const adapter = createLlmAdapter(reflection.llm);
  * ```
  */
 export async function loadReflectionRuntimeConfig(options: LoadConfigOptions = {}): Promise<{
     readonly llm: LLMConfig;
     readonly profileName: string;
 }> {
-    const homePaths = options.homePaths ?? resolveLazyGoalHomePaths(options.env);
-    const configFile = options.customConfigFile ?? homePaths.configFile;
-    let fileConfig: LazyGoalTomlConfig = {};
-    if (existsSync(configFile)) {
-        const content = await readFile(configFile, "utf-8");
-        fileConfig = parseTomlConfig(content, configFile, {
-            ...(options.knownProviderFamilies === undefined
-                ? {}
-                : { knownProviderFamilies: options.knownProviderFamilies }),
-        });
+    const document = await readSettingsDocument(withSelectionOptions(options));
+    if (document?.gepaReflection === undefined) {
+        throw new LLMConfigurationError(
+            ["gepa", "reflection"],
+            "GEPA reflection is not configured; declare gepa.reflection with family, name and model.",
+        );
     }
-    const gepa = validateGepaConfig(fileConfig.gepa, configFile);
-    const runtimeConfig = await loadRuntimeConfig({
-        ...options,
-        homePaths,
-        cliArgs: {
-            ...options.cliArgs,
-            profile: gepa.reflectionProfile,
-        },
-    });
+    const reflection = resolveSelectionConfig(document, document.gepaReflection);
+    const working = document.selection === undefined
+        ? undefined
+        : resolveSelectionConfig(document, document.selection);
+    if (working !== undefined && working.provider === reflection.provider && working.model === reflection.model) {
+        throw new LLMConfigurationError(
+            ["gepa", "reflection"],
+            "GEPA reflection must use a different connection or model than the working selection; falling back to the working model is not allowed.",
+        );
+    }
     return {
-        llm: runtimeConfig.llm,
-        profileName: gepa.reflectionProfile,
+        llm: reflection,
+        profileName: selectionIdentity(document.gepaReflection),
     };
 }
 
 /**
- * GEPA 双模型已解析运行时配置契约。
+ * 一次 GEPA 运行所需的双模型配置。
  *
  * @remarks
- * 聚合 GEPA 优化运行生命周期所需的两个独立 LLM 运行时配置：
- * 1. `working`：负责在基准任务上执行 Agent 循环与工具调用，固定从 LazyGoal Home 的 `profiles/default.toml` 加载，不受用户活动 profile 变更干扰；
- * 2. `reflection`：负责根据失败轨迹生成变异 Prompt 反思文本，固定从 `[gepa].reflection_profile` 解析，且强制限制为 `prompt_only` 模式；
- * 两者在物理配置文件、模型凭据及运行时适配器上严格隔离，严禁同名与回退。
+ * `workingProfileName` 与 `reflectionProfileName` 是跨语言边界使用的连接身份字符串，
+ * 由 family 与实例名组成；两者相等意味着同一次运行没有物理隔离。
  *
  * @example
  * ```ts
- * const configs: GepaModelConfigs = {
- *     working: workingLlmConfig,
- *     reflection: reflectionLlmConfig,
- * };
+ * const configs = await loadGepaModelConfigs();
  * ```
  */
 export interface GepaModelConfigs {
-    /** 负责基准评测任务执行的 Working LM 配置（固定从 default.toml 加载）。 */
     readonly working: LLMConfig;
-    /** 负责 Prompt 变异反思的独立 Reflection LM 配置（固定从 reflection_profile 加载，模式为 prompt_only）。 */
     readonly reflection: LLMConfig;
-    /** Working LM 实际解析使用的 Profile 名称，当前固定为 `default`。 */
     readonly workingProfileName: string;
-    /** Reflection LM 实际解析使用的 Profile 名称，来自 `[gepa].reflection_profile`。 */
     readonly reflectionProfileName: string;
 }
 
 /**
- * 同时加载并校验 GEPA 运行所需的 Working LM 与 Reflection LM 双模型配置。
+ * 读取 GEPA 的 Working 与 Reflection 双模型配置。
  *
- * @remarks
- * 严格执行双模型配置隔离契约：
- * 1. Working LM 固定锁定解析 LazyGoal Home 的 `profiles/default.toml`，忽略 `config.toml` 中声明的 `[profile].active`；
- * 2. Reflection LM 强制读取 `config.toml` 中的 `[gepa].reflection_profile`，且强制覆盖为 `prompt_only` 模式；
- * 3. 若 Reflection Profile 缺失、同名为 default 或配置非法，在任何模型调用前快速失败。
- *
- * @param options - 配置加载选项。
- * @returns 包含独立 working 与 reflection 配置的对象。
- * @throws TomlConfigurationError 当配置语法错误、缺失必要 profile 或同名时。
- * @throws LLMConfigurationError 当缺少必要凭据时。
+ * @param options - 环境与路径。
+ * @returns 双模型配置与各自的身份字符串。
+ * @throws LLMConfigurationError 任一角色无法解析。
  * @example
  * ```ts
- * const configs = await loadGepaModelConfigs();
- * console.log(configs.workingProfileName, configs.reflectionProfileName);
+ * const configs = await loadGepaModelConfigs({ env });
  * ```
  */
 export async function loadGepaModelConfigs(options: LoadConfigOptions = {}): Promise<GepaModelConfigs> {
-    const reflectionRuntime = await loadReflectionRuntimeConfig(options);
-    const workingRuntime = await loadRuntimeConfig({
-        ...options,
-        cliArgs: {
-            ...options.cliArgs,
-            profile: "default",
-        },
-    });
+    const document = await readSettingsDocument(withSelectionOptions(options));
+    const working = resolveRuntimeLlm(document, options.cliArgs, options.selection);
+    const reflection = await loadReflectionRuntimeConfig(options);
     return {
-        working: workingRuntime.llm,
-        reflection: reflectionRuntime.llm,
-        workingProfileName: "default",
-        reflectionProfileName: reflectionRuntime.profileName,
+        working,
+        reflection: reflection.llm,
+        workingProfileName: workingSelectionIdentity(document, working),
+        reflectionProfileName: reflection.profileName,
     };
 }
 
-/** 配置声明的单个模型事实；不含凭据与端点。 */
-export interface RuntimeModelDeclaration {
-    readonly id: string;
-    readonly displayName: string;
-    readonly contextWindowTokens: number;
-    readonly maxOutputTokens: number;
-    readonly reasoning?: boolean | undefined;
-    readonly vision?: boolean | undefined;
-    readonly tools?: boolean | undefined;
-    readonly supportsRequiredToolChoice?: boolean | undefined;
-    readonly nativeStructuredOutput?: boolean | undefined;
+function withSelectionOptions(options: LoadConfigOptions): LoadConfigOptions & { env: NodeJS.ProcessEnv } {
+    return {
+        ...options,
+        env: options.env ?? process.env,
+    };
 }
 
-/** 配置声明的供应商事实；凭据只保留在已解析的 `llm` 连接中。 */
-export interface RuntimeProviderDeclaration {
-    /** 供应商标识，即 `providers.<family>.<name>` 中的 `name`。 */
-    readonly provider: string;
-    /** 适配器家族，即 `providers.<family>.<name>` 中的 `family`。 */
-    readonly family: string;
-    /** 端点覆盖；省略时由适配器使用默认端点。 */
-    readonly baseURL?: string | undefined;
-    /** 该供应商声明的模型列表。 */
-    readonly models: readonly RuntimeModelDeclaration[];
+function resolveSelection(
+    document: SettingsDocument | undefined,
+    cliArgs: CliConfigOverrides | undefined,
+    selectionOverride?: SettingsSelection,
+): SettingsSelection | undefined {
+    return selectionOverride ?? selectionFromCli(document, cliArgs) ?? document?.selection;
 }
 
-interface ProviderEntry {
-    readonly family: string;
-    readonly name: string;
-    readonly provider: ProviderTomlSection;
-}
-
-/** 只接受原生约束的原生供应商家族；请求驱动适配器不受此限制。 */
-const STRICT_OUTPUT_FAMILIES = new Set(["openai", "google", "openai-compatible"]);
-
-function findProviderEntry(providers: ProvidersTomlSection, name: string): ProviderEntry | undefined {
-    for (const [family, entries] of Object.entries(providers)) {
-        const provider = entries[name];
-        if (provider !== undefined) return { family, name, provider };
+function resolveRuntimeLlm(
+    document: SettingsDocument | undefined,
+    cliArgs: CliConfigOverrides | undefined,
+    selectionOverride?: SettingsSelection,
+): LLMConfig {
+    const selection = resolveSelection(document, cliArgs, selectionOverride);
+    if (selection === undefined || document === undefined) {
+        throw new LLMConfigurationError(
+            ["provider", "model"],
+            "No model selection configured; declare selection in settings.json, or set LLM_PROVIDER, LLM_MODEL and LLM_API_KEY.",
+        );
     }
-    return undefined;
+    const effective = cliArgs?.model === undefined ? selection : { ...selection, model: cliArgs.model };
+    return applyOverrides(resolveSelectionConfig(document, effective), cliArgs);
 }
 
-function toRuntimeProviders(providers: ProvidersTomlSection): RuntimeProviderDeclaration[] {
-    const declarations: RuntimeProviderDeclaration[] = [];
-    for (const [family, entries] of Object.entries(providers)) {
-        for (const [name, provider] of Object.entries(entries)) {
-            declarations.push({
-                provider: name,
-                family,
-                ...(provider.base_url === undefined ? {} : { baseURL: provider.base_url }),
-                models: (provider.models ?? []).map(model => ({
-                    id: model.id!,
-                    displayName: model.display_name ?? model.id!,
-                    contextWindowTokens: model.context_window!,
-                    maxOutputTokens: model.max_output_tokens!,
-                    ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-                    ...(model.vision === undefined ? {} : { vision: model.vision }),
-                    ...(model.tools === undefined ? {} : { tools: model.tools }),
-                    ...(model.supports_required_tool_choice === undefined
-                        ? {}
-                        : { supportsRequiredToolChoice: model.supports_required_tool_choice }),
-                    ...(model.native_structured_output === undefined
-                        ? {}
-                        : { nativeStructuredOutput: model.native_structured_output }),
-                })),
-            });
-        }
+function selectionFromCli(
+    document: SettingsDocument | undefined,
+    cliArgs: CliConfigOverrides | undefined,
+): SettingsSelection | undefined {
+    if (document === undefined || cliArgs?.provider === undefined) return undefined;
+    const connection = document.connections.find(candidate => candidate.name === cliArgs.provider);
+    if (connection === undefined) {
+        throw new LLMConfigurationError(
+            ["provider"],
+            `Unknown provider connection "${cliArgs.provider}"; declare it under providers.<family>.${cliArgs.provider}.`,
+        );
     }
-    return declarations;
+    const model = cliArgs.model ?? document.selection?.model ?? connection.models[0]?.id;
+    if (model === undefined) {
+        throw new LLMConfigurationError(["model"], `Connection "${cliArgs.provider}" declares no models.`);
+    }
+    return { family: connection.family, name: connection.name, model };
 }
+
+function applyOverrides(config: LLMConfig, cliArgs: CliConfigOverrides | undefined): LLMConfig {
+    if (cliArgs === undefined) return config;
+    const apiKey = cliArgs.apiKey?.trim();
+    const baseURL = cliArgs.baseUrl?.trim();
+    return {
+        ...config,
+        ...(apiKey === undefined || apiKey.length === 0 ? {} : { apiKey }),
+        ...(baseURL === undefined || baseURL.length === 0 ? {} : { baseURL }),
+    };
+}
+
+function workingSelectionIdentity(document: SettingsDocument | undefined, working: LLMConfig): string {
+    const selection = document?.selection;
+    if (selection !== undefined && selection.model === working.model && selection.name === working.provider) {
+        return selectionIdentity(selection);
+    }
+    return working.provider;
+}
+
+export type { RuntimeModelDeclaration, RuntimeProviderDeclaration };

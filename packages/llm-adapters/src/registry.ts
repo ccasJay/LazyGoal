@@ -17,7 +17,7 @@ import type { CatalogSource } from "../../model-catalog/src/index";
  * @example
  * ```ts
  * const definition: ProviderAdapterDefinition = {
- *     id: "openai", protocol: "chat-completions",
+ *     id: "openai", endpointOverridable: true, protocol: "chat-completions",
  *     catalog: createOpenAICatalogSource(), createAdapter: createOpenAIAdapter,
  * };
  * ```
@@ -25,6 +25,13 @@ import type { CatalogSource } from "../../model-catalog/src/index";
 export interface ProviderAdapterDefinition {
     /** 开放的供应商标识；不要求 `llm-core` 维护闭合清单。 */
     readonly id: ProviderId;
+    /**
+     * 该供应商是否接受连接级端点覆盖。
+     *
+     * @remarks
+     * 端点是否可覆盖属于供应商事实：配置解析只消费本字段，不维护第二份供应商清单。
+     */
+    readonly endpointOverridable: boolean;
     /** 该供应商模型使用的线格式协议。 */
     readonly protocol: ProtocolId;
     /** 该供应商的目录来源。 */

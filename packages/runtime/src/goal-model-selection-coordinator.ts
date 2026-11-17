@@ -107,7 +107,7 @@ export function isSafeWaitingPointForModelSwitching(goal: Goal): boolean {
 function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection {
     return {
         provider: selection.provider,
-        ...(selection.profileId === undefined ? {} : { profileId: selection.profileId }),
+        ...(selection.name === undefined ? {} : { name: selection.name }),
         modelId: selection.modelId,
         ...(selection.protocol === undefined ? {} : { protocol: selection.protocol }),
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),

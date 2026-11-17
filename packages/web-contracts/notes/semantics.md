@@ -7,7 +7,7 @@
 | BrowserGoalSession | 浏览器会话投影 DTO。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | Web wire Contract | 全部 Web HTTP、SSE 与浏览器 DTO 由 `wire.ts` 原生 TS 类型定义；Catalog 生成 Schema、校验器、Manifest 和类型化绑定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md)、[构建期 Catalog](../../../contracts/README.md) |
 | unknown / openObject | 任意 JSON 与开放对象的边界策略；未知字段剥离并产生有界诊断，载荷深度独立于生成结构预算。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
-| 跨字段不变量 | 结构解析后执行的 Plan Route、Activity、交互、Provider 与指标关系检查。 | [Web 传输契约](../README.md) | [不变量目录](../src/invariants) |
+| 跨字段不变量 | 结构解析后执行的 Plan Route、Activity、交互与指标关系检查。 | [Web 传输契约](../README.md) | [不变量目录](../src/invariants) |
 | UTF-16 文本上限 | wire 文本按 UTF-16 code unit 计数的唯一实现。 | [Web 传输契约](../README.md) | [utf16.ts](../src/invariants/utf16.ts) |
 | BrowserGoalList | Goal 列表响应信封：可读取摘要与无法读取的历史 Goal 数量。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserGoalSessionState | 只含当前 Run 状态的窄会话 DTO；消息、步骤和阶段历史明确由 Activity 提供。`continuation` 由后端投影普通消息续接可用性，浏览器不得自行推断来源或结算状态。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
@@ -35,7 +35,7 @@
 | SessionMetricsSnapshot | 会话指标响应 DTO；Context 容量与已结算用量分开表达，端到端计时语义归属指标投影模块。 | [Web 传输契约](../README.md) | [指标 DTO](../src/metrics.ts)、[指标投影模块](../../session-metrics/notes/overview.md) |
 | HealthzResponse | Goal Server `/healthz` 的固定存活响应 DTO，不包含业务或诊断状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserCreateGoalCommand | 创建 Goal 的 Web 命令。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
-| Provider model query | 未保存连接参数与仅含模型 ID/名称的响应；TS 类型驱动 Schema 生成、校验和未知字段提取。 | [Web 传输契约](../README.md) | [Provider DTO](../src/provider-settings.ts)、[生成绑定](../src/generated/provider-models-binding.ts) |
+| Provider 动作 DTO | 未保存连接参数、仅含模型 ID/名称的响应与连接测试结果；TS 类型驱动 Schema 生成、校验和未知字段提取。 | [Web 传输契约](../README.md) | [Provider DTO](../src/provider-settings.ts)、[生成绑定](../src/generated/provider-models-binding.ts) |
 | BrowserSessionStep.think | 显式 Think 的有界目标、可选已提交输出及截断标记；不计为新增 Runtime Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserActionReview | 只读审批预检的 wire 载荷与稳定拒绝码。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | 当前 Run 错误摘要 | 窄状态中的已保存失败原因；只属于当前 Run，不读取历史或暴露供应商原始响应。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |

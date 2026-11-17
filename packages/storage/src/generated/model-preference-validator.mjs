@@ -53,8 +53,8 @@ var require_ModelPreferenceFile_validator = __commonJS({
           }
           errors++;
         }
-        if (data.modelId === void 0) {
-          const err1 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/required", keyword: "required", params: { missingProperty: "modelId" }, message: "must have required property 'modelId'" };
+        if (data.family === void 0) {
+          const err1 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/required", keyword: "required", params: { missingProperty: "family" }, message: "must have required property 'family'" };
           if (vErrors === null) {
             vErrors = [err1];
           } else {
@@ -62,21 +62,18 @@ var require_ModelPreferenceFile_validator = __commonJS({
           }
           errors++;
         }
-        for (const key0 in data) {
-          if (!(key0 === "version" || key0 === "profileId" || key0 === "modelId")) {
-            const err2 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
-            if (vErrors === null) {
-              vErrors = [err2];
-            } else {
-              vErrors.push(err2);
-            }
-            errors++;
+        if (data.modelId === void 0) {
+          const err2 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/required", keyword: "required", params: { missingProperty: "modelId" }, message: "must have required property 'modelId'" };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
           }
+          errors++;
         }
-        if (data.version !== void 0) {
-          let data0 = data.version;
-          if (!(typeof data0 == "number" && isFinite(data0))) {
-            const err3 = { instancePath: instancePath + "/version", schemaPath: "#/definitions/ModelPreferenceFile/properties/version/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+        for (const key0 in data) {
+          if (!(key0 === "version" || key0 === "family" || key0 === "name" || key0 === "modelId")) {
+            const err3 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err3];
             } else {
@@ -84,8 +81,11 @@ var require_ModelPreferenceFile_validator = __commonJS({
             }
             errors++;
           }
-          if (1 !== data0) {
-            const err4 = { instancePath: instancePath + "/version", schemaPath: "#/definitions/ModelPreferenceFile/properties/version/const", keyword: "const", params: { allowedValue: 1 }, message: "must be equal to constant" };
+        }
+        if (data.version !== void 0) {
+          let data0 = data.version;
+          if (!(typeof data0 == "number" && isFinite(data0))) {
+            const err4 = { instancePath: instancePath + "/version", schemaPath: "#/definitions/ModelPreferenceFile/properties/version/type", keyword: "type", params: { type: "number" }, message: "must be number" };
             if (vErrors === null) {
               vErrors = [err4];
             } else {
@@ -93,57 +93,88 @@ var require_ModelPreferenceFile_validator = __commonJS({
             }
             errors++;
           }
+          if (1 !== data0) {
+            const err5 = { instancePath: instancePath + "/version", schemaPath: "#/definitions/ModelPreferenceFile/properties/version/const", keyword: "const", params: { allowedValue: 1 }, message: "must be equal to constant" };
+            if (vErrors === null) {
+              vErrors = [err5];
+            } else {
+              vErrors.push(err5);
+            }
+            errors++;
+          }
         }
-        if (data.profileId !== void 0) {
-          let data1 = data.profileId;
+        if (data.family !== void 0) {
+          let data1 = data.family;
           if (typeof data1 === "string") {
             if (func2(data1) < 1) {
-              const err5 = { instancePath: instancePath + "/profileId", schemaPath: "#/definitions/ModelPreferenceFile/properties/profileId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+              const err6 = { instancePath: instancePath + "/family", schemaPath: "#/definitions/ModelPreferenceFile/properties/family/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               if (vErrors === null) {
-                vErrors = [err5];
+                vErrors = [err6];
               } else {
-                vErrors.push(err5);
+                vErrors.push(err6);
               }
               errors++;
             }
           } else {
-            const err6 = { instancePath: instancePath + "/profileId", schemaPath: "#/definitions/ModelPreferenceFile/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err7 = { instancePath: instancePath + "/family", schemaPath: "#/definitions/ModelPreferenceFile/properties/family/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
-              vErrors = [err6];
+              vErrors = [err7];
             } else {
-              vErrors.push(err6);
+              vErrors.push(err7);
+            }
+            errors++;
+          }
+        }
+        if (data.name !== void 0) {
+          let data2 = data.name;
+          if (typeof data2 === "string") {
+            if (func2(data2) < 1) {
+              const err8 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/ModelPreferenceFile/properties/name/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+              if (vErrors === null) {
+                vErrors = [err8];
+              } else {
+                vErrors.push(err8);
+              }
+              errors++;
+            }
+          } else {
+            const err9 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/ModelPreferenceFile/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err9];
+            } else {
+              vErrors.push(err9);
             }
             errors++;
           }
         }
         if (data.modelId !== void 0) {
-          let data2 = data.modelId;
-          if (typeof data2 === "string") {
-            if (func2(data2) < 1) {
-              const err7 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/ModelPreferenceFile/properties/modelId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+          let data3 = data.modelId;
+          if (typeof data3 === "string") {
+            if (func2(data3) < 1) {
+              const err10 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/ModelPreferenceFile/properties/modelId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               if (vErrors === null) {
-                vErrors = [err7];
+                vErrors = [err10];
               } else {
-                vErrors.push(err7);
+                vErrors.push(err10);
               }
               errors++;
             }
           } else {
-            const err8 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/ModelPreferenceFile/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err11 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/ModelPreferenceFile/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
-              vErrors = [err8];
+              vErrors = [err11];
             } else {
-              vErrors.push(err8);
+              vErrors.push(err11);
             }
             errors++;
           }
         }
       } else {
-        const err9 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err12 = { instancePath, schemaPath: "#/definitions/ModelPreferenceFile/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err9];
+          vErrors = [err12];
         } else {
-          vErrors.push(err9);
+          vErrors.push(err12);
         }
         errors++;
       }

@@ -316,7 +316,7 @@ var require_BrowserModelCatalog_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "provider" || key0 === "profileId" || key0 === "sources" || key0 === "currentModelId" || key0 === "defaultModelNotice" || key0 === "models")) {
+          if (!(key0 === "provider" || key0 === "name" || key0 === "sources" || key0 === "currentModelId" || key0 === "defaultModelNotice" || key0 === "models")) {
             const err3 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err3];
@@ -348,11 +348,11 @@ var require_BrowserModelCatalog_validator = __commonJS({
             errors++;
           }
         }
-        if (data.profileId !== void 0) {
-          let data1 = data.profileId;
+        if (data.name !== void 0) {
+          let data1 = data.name;
           if (typeof data1 === "string") {
             if (!pattern0.test(data1)) {
-              const err6 = { instancePath: instancePath + "/profileId", schemaPath: "#/properties/profileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err6 = { instancePath: instancePath + "/name", schemaPath: "#/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err6];
               } else {
@@ -361,7 +361,7 @@ var require_BrowserModelCatalog_validator = __commonJS({
               errors++;
             }
           } else {
-            const err7 = { instancePath: instancePath + "/profileId", schemaPath: "#/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err7 = { instancePath: instancePath + "/name", schemaPath: "#/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err7];
             } else {
@@ -405,7 +405,7 @@ var require_BrowserModelCatalog_validator = __commonJS({
                   errors++;
                 }
                 for (const key1 in data3) {
-                  if (!(key1 === "profileId" || key1 === "kind" || key1 === "label" || key1 === "active")) {
+                  if (!(key1 === "name" || key1 === "kind" || key1 === "label" || key1 === "active")) {
                     const err11 = { instancePath: instancePath + "/sources/" + i0, schemaPath: "#/definitions/BrowserModelSourceRef/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err11];
@@ -415,11 +415,11 @@ var require_BrowserModelCatalog_validator = __commonJS({
                     errors++;
                   }
                 }
-                if (data3.profileId !== void 0) {
-                  let data4 = data3.profileId;
+                if (data3.name !== void 0) {
+                  let data4 = data3.name;
                   if (typeof data4 === "string") {
                     if (!pattern0.test(data4)) {
-                      const err12 = { instancePath: instancePath + "/sources/" + i0 + "/profileId", schemaPath: "#/definitions/BrowserModelSourceRef/properties/profileId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      const err12 = { instancePath: instancePath + "/sources/" + i0 + "/name", schemaPath: "#/definitions/BrowserModelSourceRef/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
                         vErrors = [err12];
                       } else {
@@ -428,7 +428,7 @@ var require_BrowserModelCatalog_validator = __commonJS({
                       errors++;
                     }
                   } else {
-                    const err13 = { instancePath: instancePath + "/sources/" + i0 + "/profileId", schemaPath: "#/definitions/BrowserModelSourceRef/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err13 = { instancePath: instancePath + "/sources/" + i0 + "/name", schemaPath: "#/definitions/BrowserModelSourceRef/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err13];
                     } else {

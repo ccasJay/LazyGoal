@@ -1,12 +1,13 @@
 ---
 feature: openai-compatible-generation-contract
-status: active
+status: needs-review
+status_reason: authorities 指向已删除的 llm-openai；兼容供应商现由 llm-adapters/src/openai-compatible.ts 与 wire-chat-completions 提供，需按新来源重新核验
 summary: 常规 Goal 的 openai-compatible 供应商按 Chat Completions 协议执行 Think 与 Decide，以封口内容块统一流式生成、单调用校验、持久化与重启后原生回放
 source_spec: specs/openai-compatible-generation-contract/
 distilled_at: 2026-11-16
 reviewed_at: 2026-11-16
 tags: [openai-compatible, chat-completions, content-blocks, streaming, tool-calling, native-replay, protocol-contract, llm]
-authorities: [packages/llm-openai/src/openai-compatible.ts, packages/llm/src/default-adapters.ts, packages/llm-core/src/types.ts, packages/runtime/src/runner.ts, packages/llm-openai/test/openai-stream.test.ts]
+authorities: [packages/llm/src/default-adapters.ts, packages/llm-core/src/types.ts, packages/runtime/src/runner.ts]
 ---
 
 # OpenAI-compatible 生成与原生回放契约
@@ -40,8 +41,8 @@ authorities: [packages/llm-openai/src/openai-compatible.ts, packages/llm/src/def
 ## Sources
 
 - S1: `specs/openai-compatible-generation-contract/spec.md`
-- S2: `packages/llm-openai/src/openai-compatible.ts`
+- S2: `packages/llm-adapters/src/openai-compatible.ts`
 - S3: `packages/llm/src/default-adapters.ts`
 - S4: `packages/runtime/src/runner.ts`
 - S5: `packages/llm-core/src/types.ts`
-- S6: `packages/llm-openai/test/openai-stream.test.ts`
+- S6: `packages/wire-chat-completions/test/chat-completions.test.ts`

@@ -22,10 +22,11 @@ export type {
 /**
  * 将当前 Provider 模型目录裁剪为浏览器白名单。
  *
- * @param provider - 当前进程配置的 Provider。
+ * @param provider - 模型描述中的目录来源标识，即模型声明的 `provider`。
  * @param currentModelId - 草稿默认或 Goal 已保存的模型 ID。
  * @param source - 已由本机模型目录完成兼容性判定的模型。
  * @param defaultModelNotice - 草稿偏好需要回退时的可见原因；Goal 目录省略。
+ * @param dimension - 当前目录所属连接与可选来源。
  * @returns 仅含当前 Provider 模型与明确列出的非敏感字段。
  */
 export function projectBrowserModelCatalog(
@@ -33,11 +34,11 @@ export function projectBrowserModelCatalog(
     currentModelId: string,
     source: readonly BrowserModelSource[],
     defaultModelNotice?: BrowserModelCatalog["defaultModelNotice"],
-    dimension?: { readonly profileId?: string | undefined; readonly sources?: readonly BrowserModelSourceRef[] | undefined },
+    dimension?: { readonly name?: string | undefined; readonly sources?: readonly BrowserModelSourceRef[] | undefined },
 ): BrowserModelCatalog {
     return {
         provider,
-        ...(dimension?.profileId === undefined ? {} : { profileId: dimension.profileId }),
+        ...(dimension?.name === undefined ? {} : { name: dimension.name }),
         ...(dimension?.sources === undefined ? {} : { sources: dimension.sources }),
         currentModelId,
         ...(defaultModelNotice === undefined ? {} : { defaultModelNotice }),
@@ -60,12 +61,12 @@ export function projectBrowserModelCatalog(
  * 从当前目录解析 Web 新 Goal 的默认模型与可见回退原因。
  *
  * @remarks
- * 已保存偏好只作为候选身份；当前 Provider 来源与模型可选性每次重新验证。
- * 偏好记录的档案标识与当前来源不一致（含档案被删除）时给出 `provider_changed`，
- * 同档案但模型不可选时给出 `model_unavailable`。配置默认模型也不可用时 `selected` 缺失，
+ * 已保存偏好只作为候选身份；当前连接与模型可选性每次重新验证。
+ * 偏好记录的 `(family, name)` 与当前连接不一致（含连接被删除或改写）时给出 `provider_changed`，
+ * 同连接但模型不可选时给出 `model_unavailable`。配置默认模型也不可用时 `selected` 缺失，
  * 页面和创建服务须要求明确选择。
  *
- * @param context - 当前配置的 Provider 种类与受管档案标识（未使用受管档案时省略）。
+ * @param context - 目录来源标识、适配器家族与当前连接实例名（环境变量启动连接省略）。
  * @param configuredModelId - 原配置默认模型 ID。
  * @param preference - 当前工作区已保存的明确选择。
  * @param source - 当前模型目录结果。
@@ -74,7 +75,8 @@ export function projectBrowserModelCatalog(
 export function resolveBrowserDraftModelCatalog(
     context: {
         readonly provider: string;
-        readonly profileId?: string | undefined;
+        readonly family: string;
+        readonly name?: string | undefined;
         readonly sources?: readonly BrowserModelSourceRef[] | undefined;
     },
     configuredModelId: string,
@@ -83,7 +85,9 @@ export function resolveBrowserDraftModelCatalog(
 ): { readonly catalog: BrowserModelCatalog; readonly selected: BrowserModelSource | undefined } {
     const selectable = (modelId: string) => source.find((model) =>
         model.provider === context.provider && model.id === modelId && model.selectable);
-    const sameSource = preference !== undefined && preference.profileId === context.profileId;
+    const sameSource = preference !== undefined
+        && preference.family === context.family
+        && preference.name === context.name;
     const preferred = sameSource ? selectable(preference.modelId) : undefined;
     const notice = preference === undefined ? undefined
         : !sameSource ? "provider_changed" as const
@@ -91,7 +95,7 @@ export function resolveBrowserDraftModelCatalog(
     const selected = preferred ?? selectable(configuredModelId);
     return {
         catalog: projectBrowserModelCatalog(context.provider, selected?.id ?? configuredModelId, source, notice, {
-            ...(context.profileId === undefined ? {} : { profileId: context.profileId }),
+            ...(context.name === undefined ? {} : { name: context.name }),
             ...(context.sources === undefined ? {} : { sources: context.sources }),
         }),
         selected,

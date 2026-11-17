@@ -46,74 +46,88 @@ import {
     browserPermissionExemptionRevokeBodyBinding,
     browserPermissionProfileCommandBinding,
     browserProviderModelQueryBinding,
-    browserProviderProfileInputBinding,
+    browserSettingsWriteInputBinding,
     browserSessionInputCommandBinding,
     isJsonValue,
     isRecord,
 } from "../../web-contracts/src/index";
 import { hasUtf16LengthAtMost } from "../../web-contracts/src/invariants/index";
 import type {
-    BrowserProviderProfileInput,
-    BrowserProviderProfileTestError,
-    BrowserProviderSettingsError,
+    BrowserProviderConnectionTestError,
+    BrowserProviderConnectionTestResult,
 } from "../../web-contracts/src/index";
 import type {
-    BrowserProviderProfileActivationResult,
-    BrowserProviderProfileDeleteResult,
-    BrowserProviderProfileTestResult,
-    BrowserProviderProfileWriteResult,
-    BrowserProviderSettingsReadResult,
+    BrowserSettingsError,
+    BrowserSettingsReadResult,
+    BrowserSettingsWriteInput,
+    BrowserSettingsWriteResult,
 } from "../../web-contracts/src/index";
 
 const MAX_COMMAND_BODY_BYTES = 16 * 1024;
 const MAX_SESSION_INPUT_BODY_BYTES = 512 * 1024;
 const MAX_GOAL_ID_LENGTH = 128;
 const MAX_COMMAND_TEXT_LENGTH = 4_000;
-const MAX_PROVIDER_LABEL_LENGTH = 200;
-const MAX_PROVIDER_KIND_LENGTH = 64;
+const MAX_PROVIDER_FAMILY_LENGTH = 64;
 const MAX_PROVIDER_API_KEY_LENGTH = 4_096;
 const MAX_PROVIDER_BASE_URL_LENGTH = 2_048;
 
 /**
- * 受管 Provider 档案管理端口。
+ * 设置文件的读写端口。
  *
  * @remarks
- * 实现方负责凭据持久化、掩码投影与连接测试；路由只做 wire 校验与错误分类。
- * 任何响应都不得包含明文凭据。
+ * 读取返回脱敏投影与版本令牌；写入按字段路径提交并携带令牌，冲突时失败且不改动磁盘。
  *
  * @example
  * ```ts
- * const port: BrowserProviderSettingsPort = {
- *     read: async () => ({ ok: true, settings: { profiles: [] } }),
- *     create: async () => ({ ok: false, error: "provider_profile_unavailable" }),
- *     update: async () => ({ ok: false, error: "provider_profile_not_found" }),
- *     remove: async () => ({ ok: false, error: "provider_profile_not_found" }),
- *     activate: async () => ({ ok: false, error: "provider_profile_not_found" }),
+ * const result = await settings.write({ expected: version, edits: [{ path: ["providers"], value: {} }] });
+ * ```
+ */
+export interface BrowserSettingsPort {
+    /** @returns 脱敏设置、版本令牌与结构诊断。 */
+    read(): Promise<BrowserSettingsReadResult>;
+    /**
+     * @param input - 已通过 wire 校验的令牌与编辑。
+     * @returns 新版本令牌或稳定失败分类。
+     */
+    write(input: BrowserSettingsWriteInput): Promise<BrowserSettingsWriteResult>;
+}
+
+/**
+ * Provider 动作端口。
+ *
+ * @remarks
+ * 在线列模型与连接测试是只读动作：不写入设置文件，不保存凭据，不返回明文。
+ * 连接测试按设置文件中的连接名解析凭据与端点。
+ *
+ * @example
+ * ```ts
+ * const port: BrowserProviderActionPort = {
  *     fetchModels: async () => ({ ok: false, error: "model_catalog_unavailable" }),
- *     test: async () => ({ ok: false, error: "provider_profile_not_found" }),
+ *     test: async () => ({ ok: false, error: "provider_connection_not_found" }),
  * };
  * ```
  */
-export interface BrowserProviderSettingsPort {
-    /** @returns 掩码后的档案列表、激活标识与只读回退来源。 */
-    read(): Promise<BrowserProviderSettingsReadResult>;
+export interface BrowserProviderActionPort {
     /**
-     * 拉取未保存连接的在线模型；不写入档案、偏好或凭据，不返回敏感响应。
-     * @param input - 经 wire 校验的表单连接参数。
+     * 拉取未保存连接的在线模型；不写入设置文件、偏好或凭据，不返回敏感响应。
+     * @param input - 经 wire 校验的表单连接参数；省略 `apiKey` 时按 `name` 取设置文件中的凭据。
      * @param signal - 请求取消信号。
      * @returns 在线列表或稳定失败分类。
      */
-    fetchModels(input: BrowserProviderModelQuery, signal: AbortSignal): Promise<BrowserProviderModels | { readonly ok: false; readonly error: BrowserProviderProfileTestError | "provider_profile_invalid" }>;
-    /** @param input - 已通过 wire 校验的档案输入。 */
-    create(input: BrowserProviderProfileInput): Promise<BrowserProviderProfileWriteResult>;
-    /** @param profileId - 目标档案；`input` 省略 `apiKey` 时保留原凭据。 */
-    update(profileId: string, input: BrowserProviderProfileInput): Promise<BrowserProviderProfileWriteResult>;
-    /** @returns 被删档案与"可能被 Goal 引用"提示；激活档案必须拒绝删除。 */
-    remove(profileId: string): Promise<BrowserProviderProfileDeleteResult>;
-    /** @returns 新的激活标识。 */
-    activate(profileId: string): Promise<BrowserProviderProfileActivationResult>;
-    /** @returns 在线模型数量；只做列表拉取，不发起生成请求。 */
-    test(profileId: string): Promise<BrowserProviderProfileTestResult>;
+    fetchModels(
+        input: BrowserProviderModelQuery,
+        signal: AbortSignal,
+    ): Promise<BrowserProviderModels | { readonly ok: false; readonly error: BrowserProviderConnectionTestError }>;
+    /**
+     * 按连接名测试已保存的连接，只拉取在线模型列表。
+     *
+     * @remarks
+     * 在线目录为空时视为该连接不可用，返回 `provider_connection_invalid`；不补静态目录。
+     *
+     * @param connectionName - 设置文件 `providers.<family>.<name>` 中的实例名。
+     * @returns 在线模型数量或稳定失败分类。
+     */
+    test(connectionName: string): Promise<BrowserProviderConnectionTestResult>;
 }
 
 /**
@@ -145,11 +159,13 @@ export interface BrowserGoalApiPort {
      */
     list(): Promise<BrowserGoalList>;
     /**
-     * 受管 Provider 档案管理；省略时不挂载设置路由。
+     * Provider 动作端点；省略时不挂载 `/api/providers/models` 与连接测试路由。
      *
      * @remarks 挂载后由调用方保证路由位于本机会话访问控制之后。
      */
-    readonly providerSettings?: BrowserProviderSettingsPort;
+    readonly providerActions?: BrowserProviderActionPort;
+    /** 设置文件的读写端口；省略时不挂载 `/api/settings`。 */
+    readonly settings?: BrowserSettingsPort;
     /**
      * 设置终态 Goal 的归档状态；不改变 Snapshot 或 Run 历史。
      * @param goalId - 正式工作区 Goal 身份。
@@ -208,16 +224,18 @@ export interface BrowserGoalApiPort {
      *
      * @param target - 省略时读取草稿目录；指定时必须匹配最新 Goal/Run。
      * @param signal - 浏览器断开时取消在线目录请求。
+     * @param name - 连接实例名；省略时使用启动连接。
      * @returns 白名单目录或稳定失败分类，不返回凭据或 Provider 原始响应。
      */
-    models(target?: { readonly goalId: string; readonly runId: string }, signal?: AbortSignal, providerProfileId?: string): Promise<BrowserModelCatalogReadResult>;
+    models(target?: { readonly goalId: string; readonly runId: string }, signal?: AbortSignal, name?: string): Promise<BrowserModelCatalogReadResult>;
     /**
      * 验证并保存当前工作区新 Goal 的默认模型身份。
      *
      * @param modelId - 当前 Provider 中须可选择的模型 ID。
+     * @param name - 连接实例名；省略时使用启动连接。
      * @returns 持久化成功或稳定失败；关闭期间拒绝写入，文件写入失败不得报告成功。
      */
-    setModelPreference(modelId: string, providerProfileId?: string): Promise<
+    setModelPreference(modelId: string, name?: string): Promise<
         { readonly ok: true; readonly modelId: string }
         | { readonly ok: false; readonly error: "model_not_selectable" | "model_catalog_unavailable" | "model_preference_unavailable" | "service_shutting_down" }
     >;
@@ -303,17 +321,17 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
 
     routes.get("/api/models", async (context) => {
         const query = new URL(context.req.url).searchParams;
-        const providerProfileIds = query.getAll("providerProfileId");
-        const providerProfileId = providerProfileIds[0];
+        const names = query.getAll("name");
+        const name = names[0];
         if (
             query.size > 1
-            || providerProfileIds.length > 1
-            || (providerProfileId !== undefined && !isWireId(providerProfileId, MAX_GOAL_ID_LENGTH))
+            || names.length > 1
+            || (name !== undefined && !isWireId(name, MAX_GOAL_ID_LENGTH))
         ) {
             return context.json({ error: "invalid_model_catalog_request" }, 400);
         }
         try {
-            const result = await source.models(undefined, context.req.raw.signal, providerProfileId);
+            const result = await source.models(undefined, context.req.raw.signal, name);
             return result.ok
                 ? context.json(result.catalog)
                 : context.json({ error: result.error }, modelCatalogErrorStatus(result.error));
@@ -326,22 +344,22 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         const goalId = context.req.param("goalId");
         const query = new URL(context.req.url).searchParams;
         const runIds = query.getAll("runId");
-        const providerProfileIds = query.getAll("providerProfileId");
+        const names = query.getAll("name");
         const runId = runIds[0];
-        const providerProfileId = providerProfileIds[0];
+        const name = names[0];
         if (
             !isWireId(goalId, MAX_GOAL_ID_LENGTH)
             || query.size > 2
             || runIds.length !== 1
-            || providerProfileIds.length > 1
-            || (providerProfileId !== undefined && !isWireId(providerProfileId, MAX_GOAL_ID_LENGTH))
+            || names.length > 1
+            || (name !== undefined && !isWireId(name, MAX_GOAL_ID_LENGTH))
             || runId === undefined
             || !isWireId(runId, 256)
         ) {
             return context.json({ error: "invalid_model_catalog_request" }, 400);
         }
         try {
-            const result = await source.models({ goalId, runId }, context.req.raw.signal, providerProfileId);
+            const result = await source.models({ goalId, runId }, context.req.raw.signal, name);
             return result.ok
                 ? context.json(result.catalog)
                 : context.json({ error: result.error, refresh: result.error === "stale_run" }, modelCatalogErrorStatus(result.error));
@@ -356,14 +374,14 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         const parsed = browserModelPreferenceCommandBinding.read(body.value, "strip");
         if (!parsed.ok
             || !hasUtf16LengthAtMost(parsed.data.modelId, 256)
-            || (parsed.data.providerProfileId !== undefined
-                && !isWireId(parsed.data.providerProfileId, MAX_GOAL_ID_LENGTH))) {
+            || (parsed.data.name !== undefined
+                && !isWireId(parsed.data.name, MAX_GOAL_ID_LENGTH))) {
             return context.json({ error: "invalid_model_preference" }, 400);
         }
         reportWireDiagnostic(parsed.diagnostic);
-        const { modelId, providerProfileId } = parsed.data;
+        const { modelId, name } = parsed.data;
         try {
-            const result = await source.setModelPreference(modelId, providerProfileId);
+            const result = await source.setModelPreference(modelId, name);
             if (result.ok) return context.json(result);
             return context.json({ error: result.error }, result.error === "model_not_selectable" ? 409 : 503);
         } catch {
@@ -380,8 +398,8 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         if (!parsed.ok
             || !isWireId(parsed.data.runId, 256)
             || !hasUtf16LengthAtMost(parsed.data.modelId, 256)
-            || (parsed.data.providerProfileId !== undefined
-                && !isWireId(parsed.data.providerProfileId, MAX_GOAL_ID_LENGTH))) {
+            || (parsed.data.name !== undefined
+                && !isWireId(parsed.data.name, MAX_GOAL_ID_LENGTH))) {
             return context.json({ error: "invalid_model_selection" }, 400);
         }
         reportWireDiagnostic(parsed.diagnostic);
@@ -833,113 +851,74 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         return response;
     });
 
-    const providerSettings = source.providerSettings;
-    if (providerSettings !== undefined) {
-        routes.get("/api/providers", async (context) => {
+    const settings = source.settings;
+    if (settings !== undefined) {
+        routes.get("/api/settings", async (context) => {
             try {
-                const result = await providerSettings.read();
-                if (result.ok) return context.json(result.settings);
-                return context.json({ error: result.error }, providerSettingsErrorStatus(result.error));
+                const result = await settings.read();
+                if (result.ok) return context.json(result);
+                return context.json({ error: result.error }, settingsErrorStatus(result.error));
             } catch {
-                return context.json({ error: "provider_profile_unavailable" }, 503);
+                return context.json({ error: "settings_unavailable" }, 503);
             }
         });
 
+        routes.patch("/api/settings", async (context) => {
+            const body = await readJsonBody(context.req.raw);
+            if (!body.ok) return context.json({ error: body.error }, body.status);
+            const parsed = browserSettingsWriteInputBinding.read(body.value, "strip");
+            if (!parsed.ok) return context.json({ error: "settings_invalid" }, 400);
+            try {
+                const result = await settings.write(parsed.data);
+                if (result.ok) return context.json(result);
+                return context.json(
+                    {
+                        error: result.error,
+                        ...(result.diagnostics === undefined ? {} : { diagnostics: result.diagnostics }),
+                    },
+                    settingsErrorStatus(result.error),
+                );
+            } catch {
+                return context.json({ error: "settings_unavailable" }, 503);
+            }
+        });
+    }
+
+    const providerActions = source.providerActions;
+    if (providerActions !== undefined) {
         routes.post("/api/providers/models", async (context) => {
             const parsedBody = await readJsonBody(context.req.raw);
             if (!parsedBody.ok) return context.json({ error: parsedBody.error }, parsedBody.status);
             const parsed = browserProviderModelQueryBinding.read(parsedBody.value, "strip");
             if (!parsed.ok
-                || !hasUtf16LengthAtMost(parsed.data.kind, MAX_PROVIDER_KIND_LENGTH)
+                || !hasUtf16LengthAtMost(parsed.data.family, MAX_PROVIDER_FAMILY_LENGTH)
+                || (parsed.data.name !== undefined
+                    && !isWireId(parsed.data.name, MAX_GOAL_ID_LENGTH))
                 || (parsed.data.apiKey !== undefined
                     && !hasUtf16LengthAtMost(parsed.data.apiKey, MAX_PROVIDER_API_KEY_LENGTH))
                 || (parsed.data.baseURL !== undefined
-                    && !hasUtf16LengthAtMost(parsed.data.baseURL, MAX_PROVIDER_BASE_URL_LENGTH))
-                || (parsed.data.profileId !== undefined
-                    && !isWireId(parsed.data.profileId, MAX_GOAL_ID_LENGTH))) {
-                return context.json({ error: "invalid_provider_profile" }, 400);
+                    && !hasUtf16LengthAtMost(parsed.data.baseURL, MAX_PROVIDER_BASE_URL_LENGTH))) {
+                return context.json({ error: "invalid_provider_query" }, 400);
             }
             reportWireDiagnostic(parsed.diagnostic);
             try {
-                const result = await providerSettings.fetchModels(parsed.data, context.req.raw.signal);
+                const result = await providerActions.fetchModels(parsed.data, context.req.raw.signal);
                 if (result.ok) return context.json(result);
-                return context.json({ error: result.error }, result.error === "provider_profile_invalid" ? 400 : providerProfileTestStatus(result.error));
+                return context.json({ error: result.error }, providerConnectionTestStatus(result.error));
             } catch {
                 return context.json({ error: "model_catalog_unavailable" }, 503);
             }
         });
 
-        routes.post("/api/providers", async (context) => {
-            const parsed = await parseProviderProfileInput(context.req.raw);
-            if (!parsed.ok) return context.json({ error: "invalid_provider_profile" }, 400);
-            try {
-                const result = await providerSettings.create(parsed.input);
-                if (result.ok) return context.json(result, 201);
-                return context.json(
-                    { error: result.error, ...(result.fields === undefined ? {} : { fields: result.fields }) },
-                    providerSettingsErrorStatus(result.error),
-                );
-            } catch {
-                return context.json({ error: "provider_profile_unavailable" }, 503);
+        routes.post("/api/providers/:connectionName/test", async (context) => {
+            const connectionName = context.req.param("connectionName");
+            if (!isWireId(connectionName, MAX_GOAL_ID_LENGTH)) {
+                return context.json({ error: "invalid_provider_query" }, 400);
             }
-        });
-
-        routes.patch("/api/providers/:providerProfileId", async (context) => {
-            const profileId = context.req.param("providerProfileId");
-            if (!isWireId(profileId, MAX_GOAL_ID_LENGTH)) {
-                return context.json({ error: "invalid_provider_profile" }, 400);
-            }
-            const parsed = await parseProviderProfileInput(context.req.raw);
-            if (!parsed.ok) return context.json({ error: "invalid_provider_profile" }, 400);
             try {
-                const result = await providerSettings.update(profileId, parsed.input);
+                const result = await providerActions.test(connectionName);
                 if (result.ok) return context.json(result);
-                return context.json(
-                    { error: result.error, ...(result.fields === undefined ? {} : { fields: result.fields }) },
-                    providerSettingsErrorStatus(result.error),
-                );
-            } catch {
-                return context.json({ error: "provider_profile_unavailable" }, 503);
-            }
-        });
-
-        routes.delete("/api/providers/:providerProfileId", async (context) => {
-            const profileId = context.req.param("providerProfileId");
-            if (!isWireId(profileId, MAX_GOAL_ID_LENGTH)) {
-                return context.json({ error: "invalid_provider_profile" }, 400);
-            }
-            try {
-                const result = await providerSettings.remove(profileId);
-                if (result.ok) return context.json(result);
-                return context.json({ error: result.error }, providerSettingsErrorStatus(result.error));
-            } catch {
-                return context.json({ error: "provider_profile_unavailable" }, 503);
-            }
-        });
-
-        routes.post("/api/providers/:providerProfileId/activate", async (context) => {
-            const profileId = context.req.param("providerProfileId");
-            if (!isWireId(profileId, MAX_GOAL_ID_LENGTH)) {
-                return context.json({ error: "invalid_provider_profile" }, 400);
-            }
-            try {
-                const result = await providerSettings.activate(profileId);
-                if (result.ok) return context.json(result);
-                return context.json({ error: result.error }, providerSettingsErrorStatus(result.error));
-            } catch {
-                return context.json({ error: "provider_profile_unavailable" }, 503);
-            }
-        });
-
-        routes.post("/api/providers/:providerProfileId/test", async (context) => {
-            const profileId = context.req.param("providerProfileId");
-            if (!isWireId(profileId, MAX_GOAL_ID_LENGTH)) {
-                return context.json({ error: "invalid_provider_profile" }, 400);
-            }
-            try {
-                const result = await providerSettings.test(profileId);
-                if (result.ok) return context.json(result);
-                return context.json({ error: result.error }, providerProfileTestStatus(result.error));
+                return context.json({ error: result.error }, providerConnectionTestStatus(result.error));
             } catch {
                 return context.json({ error: "model_catalog_unavailable" }, 503);
             }
@@ -969,25 +948,19 @@ function reportWireDiagnostic(diagnostic: {
     }
 }
 
-function providerSettingsErrorStatus(error: BrowserProviderSettingsError): 400 | 404 | 409 | 503 {    if (error === "provider_profile_not_found") return 404;
-    if (error === "provider_profile_invalid") return 400;
-    if (error === "provider_profile_conflict" || error === "provider_profile_active") return 409;
+function settingsErrorStatus(error: BrowserSettingsError): 400 | 409 | 503 {
+    if (error === "settings_conflict") return 409;
+    if (error === "settings_invalid" || error === "settings_path_not_writable") return 400;
     return 503;
 }
 
-function providerProfileTestStatus(error: BrowserProviderProfileTestError): 404 | 502 | 503 {
-    if (error === "provider_profile_not_found") return 404;
+function providerConnectionTestStatus(error: BrowserProviderConnectionTestError): 400 | 404 | 502 | 503 {
+    if (error === "provider_connection_invalid") return 400;
+    if (error === "provider_connection_not_found") return 404;
     if (error === "model_catalog_unavailable") return 503;
     return 502;
 }
 
-/**
- * 解析创建/更新档案的 wire 输入。
- *
- * @remarks
- * 只接受白名单字段；`label`、`kind`、`defaultModel` 必填。
- * 其余可选字段省略或为 `null` 时归一为缺省：`apiKey` 缺省表示保留原凭据，其余表示清空。
- */
 type ControlHttpStatus = 200 | 202 | 400 | 404 | 409 | 500 | 503;
 
 async function dispatchControlIntent(
@@ -1027,7 +1000,7 @@ async function dispatchControlIntent(
             const result = await source.selectModel(command.goalId, {
                 runId: command.runId,
                 modelId: command.modelId,
-                ...(command.providerProfileId === undefined ? {} : { providerProfileId: command.providerProfileId }),
+                ...(command.name === undefined ? {} : { name: command.name }),
                 persistAsDefault: command.persistAsDefault,
             });
             if (result.ok) return acceptedControl(command.intentId, { kind: "model_selection", result });
@@ -1120,31 +1093,6 @@ function controlErrorRefresh(error: string): boolean {
         || error === "model_switch_not_allowed" || error === "plan_mode_busy"
         || error === "goal_not_terminal" || error === "goal_has_pending_inputs"
         || error === "action_not_waiting" || error === "action_id_mismatch";
-}
-
-async function parseProviderProfileInput(
-    request: Request,
-): Promise<{ readonly ok: true; readonly input: BrowserProviderProfileInput } | { readonly ok: false }> {
-    const parsedBody = await readJsonBody(request);
-    if (!parsedBody.ok) return { ok: false };
-    const parsed = browserProviderProfileInputBinding.read(parsedBody.value, "strip");
-    if (!parsed.ok) return { ok: false };
-    reportWireDiagnostic(parsed.diagnostic);
-    const input = parsed.data;
-    if (!hasUtf16LengthAtMost(input.label, MAX_PROVIDER_LABEL_LENGTH)
-        || !hasUtf16LengthAtMost(input.kind, MAX_PROVIDER_KIND_LENGTH)
-        || !hasUtf16LengthAtMost(input.defaultModel, 256)
-        || (input.apiKey !== undefined
-            && !hasUtf16LengthAtMost(input.apiKey, MAX_PROVIDER_API_KEY_LENGTH))
-        || (input.baseURL !== undefined && input.baseURL !== null
-            && !hasUtf16LengthAtMost(input.baseURL, MAX_PROVIDER_BASE_URL_LENGTH))
-        || (input.contextWindowTokens !== undefined && input.contextWindowTokens !== null
-            && !Number.isSafeInteger(input.contextWindowTokens))
-        || (input.maxOutputTokens !== undefined && input.maxOutputTokens !== null
-            && !Number.isSafeInteger(input.maxOutputTokens))) {
-        return { ok: false };
-    }
-    return { ok: true, input };
 }
 
 function modelCatalogErrorStatus(error: Exclude<BrowserModelCatalogReadResult, { readonly ok: true }>["error"]): 404 | 409 | 502 | 503 {

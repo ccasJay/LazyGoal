@@ -125,7 +125,7 @@ export interface BrowserGoalCommandDependencies {
     readonly resolveModelSelection?: (
         modelId: string,
         current: GoalModelSelection,
-        providerProfileId?: string,
+        name?: string,
     ) => Promise<GoalModelSelection | undefined>;
     /** 在安全等待点或已结算终态持久化已验证的模型选择。 */
     readonly modelSelectionCoordinator?: GoalModelSelectionCoordinator;
@@ -203,7 +203,7 @@ export class BrowserGoalCommandService {
             selection = await this.dependencies.resolveModelSelection(
                 command.modelId,
                 goal.state.modelSelection,
-                command.providerProfileId,
+                command.name,
             );
         } catch {
             return { ok: false, error: "model_catalog_unavailable" };
@@ -238,7 +238,7 @@ export class BrowserGoalCommandService {
             runId: command.runId,
             selection: {
                 modelId: selection.modelId,
-                ...(selection.profileId === undefined ? {} : { providerProfileId: selection.profileId }),
+                ...(selection.name === undefined ? {} : { name: selection.name }),
             },
             ...(defaultPreference === undefined ? {} : { defaultPreference }),
         };

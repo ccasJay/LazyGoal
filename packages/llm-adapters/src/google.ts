@@ -74,6 +74,7 @@ export function createGoogleAdapter(config: LLMConfig): LLMAdapter {
 export function createGoogleProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "google",
+        endpointOverridable: true,
         protocol: GOOGLE_GENERATE_CONTENT_PROTOCOL,
         catalog: createGoogleCatalogSource(),
         createAdapter: createGoogleAdapter,

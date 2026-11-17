@@ -84,6 +84,7 @@ export function createOpenRouterAdapter(config: LLMConfig): LLMAdapter {
 export function createOpenRouterProviderAdapter(): ProviderAdapterDefinition {
     return {
         id: "openrouter",
+        endpointOverridable: false,
         protocol: CHAT_COMPLETIONS_PROTOCOL,
         catalog: createOpenRouterCatalogSource(),
         createAdapter: createOpenRouterAdapter,

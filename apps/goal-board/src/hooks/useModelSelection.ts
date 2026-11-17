@@ -87,7 +87,7 @@ export function useModelSelection({
         const generation = draftGeneration.current;
         draftLoadVersion.current += 1;
         try {
-          await browserApi.setModelPreference(modelId, catalog.profileId);
+          await browserApi.setModelPreference(modelId, catalog.name);
         } catch (error) {
           if (generation === draftGeneration.current && draftModelId === null)
             void loadDraftDefault(generation);
@@ -106,7 +106,7 @@ export function useModelSelection({
           goalId: target.goalId,
           runId: target.runId,
           modelId,
-          ...(catalog.profileId === undefined ? {} : { providerProfileId: catalog.profileId }),
+          ...(catalog.name === undefined ? {} : { name: catalog.name }),
           persistAsDefault: true,
         };
         modelSelectionIntent.current = intent;

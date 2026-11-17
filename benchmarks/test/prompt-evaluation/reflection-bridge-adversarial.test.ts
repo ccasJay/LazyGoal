@@ -403,42 +403,23 @@ test("[Adversarial] 退出码与单行 JSON 契约：无效请求返回退出码
 test("[Adversarial] 物理与逻辑隔离：绝不回退至 Working LM", async (t) => {
     const tempDir = await createTempDir(t, "adv-no-fallback-");
     const lazygoalHome = join(tempDir, ".config");
-    const profilesDir = join(lazygoalHome, "profiles");
-    await mkdir(profilesDir, { recursive: true });
-
-    // 构造配置：
-    // config.toml 声明 [gepa].reflection_profile = "reflection"
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[providers.openai.working]
-api_key = "sk-working-lm-key"
-[[providers.openai.working.models]]
-id = "gpt-4o-working-never-call"
-context_window = 128000
-max_output_tokens = 8192
-
-[providers.openai.reflection]
-api_key = "sk-reflection-lm-key"
-[[providers.openai.reflection.models]]
-id = "gpt-4o-reflection-failing"
-context_window = 128000
-max_output_tokens = 8192
-
-[gepa]
-reflection_profile = "reflection"
-`);
-
-    // default.toml (Working LM) 配置了可用的模型
-    await writeFile(join(profilesDir, "default.toml"), `
-[llm]
-provider = "working"
-model = "gpt-4o-working-never-call"
-`);
-
-    // reflection.toml 配置了一个会导致故障的 profile
-    await writeFile(join(profilesDir, "reflection.toml"), `
-[llm]
-provider = "reflection"
-model = "gpt-4o-reflection-failing"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "working": {
+        "apiKey": "sk-working-lm-key",
+        "models": [{ "id": "gpt-4o-working-never-call", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      },
+      "reflection": {
+        "apiKey": "sk-reflection-lm-key",
+        "models": [{ "id": "gpt-4o-reflection-failing", "contextWindow": 128000, "maxOutputTokens": 8192 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working-never-call" },
+  "gepa": { "reflection": { "family": "openai", "name": "reflection", "model": "gpt-4o-reflection-failing" } }
+}
 `);
 
     const reqFile = join(tempDir, "request.json");
@@ -468,9 +449,18 @@ model = "gpt-4o-reflection-failing"
     assert.equal(workingLmCalled, false, "严禁回退调用 Working LM");
 
     // 再次验证：即使 Reflection Profile 损坏，也直接报 invalid_request (code 2)，绝不回退到 default
-    await writeFile(join(lazygoalHome, "config.toml"), `
-[gepa]
-reflection_profile = "non-existent-profile"
+    await mkdir(lazygoalHome, { recursive: true });
+    await writeFile(join(lazygoalHome, "settings.json"), `{
+  "providers": {
+    "openai": {
+      "working": {
+        "apiKey": "sk-working-lm-key",
+        "models": [{ "id": "gpt-4o-working-never-call", "contextWindow": 128000 }]
+      }
+    }
+  },
+  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working-never-call" }
+}
 `);
 
     const errorsMissing: string[] = [];
@@ -485,7 +475,7 @@ reflection_profile = "non-existent-profile"
     assert.equal(errorsMissing.length, 1);
     const parsedMissing = JSON.parse(errorsMissing[0]!);
     assert.equal(parsedMissing.error, "invalid_request");
-    assert.match(parsedMissing.message, /Profile "non-existent-profile" 不存在/);
+    assert.match(parsedMissing.message, /reflection is not configured/);
 });
 
 // =========================================================================

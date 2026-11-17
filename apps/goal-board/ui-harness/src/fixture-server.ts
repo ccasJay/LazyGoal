@@ -14,7 +14,7 @@ import {
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
   browserPermissionProfileResultBinding,
-  browserProviderSettingsBinding,
+  browserSettingsReadResultBinding,
   browserTrajectoryDetailBinding,
   browserTrajectoryPageBinding,
   browserTrajectoryRunsBinding,
@@ -32,7 +32,6 @@ import {
   type BrowserModelCatalog,
   type BrowserPermissionExemptionSummary,
   type BrowserPermissionProfileResult,
-  type BrowserProviderSettings,
   type BrowserTrajectoryDetail,
   type BrowserTrajectoryPage,
   type BrowserTrajectoryRuns,
@@ -49,7 +48,7 @@ import {
   createDefaultModelCatalog,
   createDefaultPermissionExemptions,
   createDefaultPermissionProfileResult,
-  createDefaultProviderSettings,
+  createDefaultSettings,
   createDefaultTrajectoryDetail,
   createDefaultTrajectoryPage,
   createDefaultTrajectoryRuns,
@@ -463,14 +462,22 @@ export async function createFixtureServer(
       return;
     }
 
-    // 10. GET /api/providers
-    if (method === "GET" && path === "/api/providers") {
-      await handleEndpointMode<BrowserProviderSettings>(
-        res,
-        scenario.providerSettings,
-        browserProviderSettingsBinding,
-        createDefaultProviderSettings,
-      );
+    // 10.5 GET /api/settings
+    if (method === "GET" && path === "/api/settings") {
+      const config = scenario.settings;
+      const mode = config?.mode ?? "success";
+      if (mode === "loading") {
+        await new Promise((resolve) => setTimeout(resolve, config?.delayMs ?? 60_000));
+      }
+      if (mode === "error") {
+        res.writeHead(config?.errorStatus ?? 500, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: config?.errorCode ?? "settings_unavailable" }));
+        return;
+      }
+      const settings = mode === "empty" || config?.data === undefined
+        ? createDefaultSettings()
+        : config.data;
+      sendValidatedJson(res, browserSettingsReadResultBinding, { ok: true, settings });
       return;
     }
 

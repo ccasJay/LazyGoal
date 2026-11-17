@@ -8,7 +8,7 @@ import {
     browserGoalListItemBinding,
     browserGoalEventBinding,
     browserProviderModelQueryBinding,
-    browserProviderProfileTestResultBinding,
+    browserProviderConnectionTestResultBinding,
     browserSessionInputCommandBinding,
     browserSessionInputReceiptBinding,
     sessionMetricsValuesBinding,
@@ -99,7 +99,7 @@ test("generated integer annotations reject fractional known values", () => {
 
 test("Provider query and test result bindings preserve credentials and integer bounds", () => {
     const query = browserProviderModelQueryBinding.read({
-        kind: "openai",
+        family: "openai",
         apiKey: "sk-private",
         debug: "private",
     }, "strip");
@@ -108,10 +108,10 @@ test("Provider query and test result bindings preserve credentials and integer b
     assert.equal(query.data.apiKey, "sk-private");
     assert.equal("debug" in query.data, false);
     assert.deepEqual(query.diagnostic?.paths, ["/*"]);
-    assert.equal(browserProviderModelQueryBinding.read({ kind: "" }, "strip").ok, false);
-    assert.equal(browserProviderModelQueryBinding.read({ kind: "openai", apiKey: null }, "strip").ok, false);
+    assert.equal(browserProviderModelQueryBinding.read({ family: "" }, "strip").ok, false);
+    assert.equal(browserProviderModelQueryBinding.read({ family: "openai", apiKey: null }, "strip").ok, false);
 
-    const success = browserProviderProfileTestResultBinding.read({
+    const success = browserProviderConnectionTestResultBinding.read({
         ok: true,
         modelCount: 29,
         debug: "private",
@@ -119,14 +119,14 @@ test("Provider query and test result bindings preserve credentials and integer b
     assert.equal(success.ok, true);
     if (!success.ok) return;
     assert.equal("debug" in success.data, false);
-    assert.equal(browserProviderProfileTestResultBinding.read({ ok: true, modelCount: 0 }, "strip").ok, false);
-    assert.equal(browserProviderProfileTestResultBinding.read({ ok: true, modelCount: 1.5 }, "strip").ok, false);
+    assert.equal(browserProviderConnectionTestResultBinding.read({ ok: true, modelCount: 0 }, "strip").ok, false);
+    assert.equal(browserProviderConnectionTestResultBinding.read({ ok: true, modelCount: 1.5 }, "strip").ok, false);
     assert.equal(
-        browserProviderProfileTestResultBinding.read({ ok: true, modelCount: Number.MAX_SAFE_INTEGER + 1 }, "strip").ok,
+        browserProviderConnectionTestResultBinding.read({ ok: true, modelCount: Number.MAX_SAFE_INTEGER + 1 }, "strip").ok,
         false,
     );
     assert.equal(
-        browserProviderProfileTestResultBinding.read({ ok: false, error: "model_catalog_authentication" }, "strip").ok,
+        browserProviderConnectionTestResultBinding.read({ ok: false, error: "model_catalog_authentication" }, "strip").ok,
         true,
     );
 });

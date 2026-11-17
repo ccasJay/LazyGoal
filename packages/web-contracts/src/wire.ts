@@ -1431,112 +1431,128 @@ export type BrowserInteractionDetailResult =
             | "interaction_details_unavailable";
     };
 
-/** 受管 Provider 档案的非敏感投影。 */
-export interface BrowserProviderProfile {
+/** 设置文件的版本令牌。 */
+export interface BrowserSettingsVersion {
+    readonly mtimeMs: number;
+    /** @pattern ^[0-9a-f]{64}$ */
+    readonly sha256: string;
+}
+
+/** 设置文件中的一条结构诊断。 */
+export interface BrowserSettingsDiagnostic {
+    /** @pattern \S */
+    readonly path: string;
+    /** @pattern \S */
+    readonly message: string;
+}
+
+/** 设置文件中声明的模型事实。 */
+export interface BrowserSettingsModel {
     /** @pattern \S */
     readonly id: string;
     /** @pattern \S */
-    readonly label: string;
-    /** @pattern \S */
-    readonly kind: string;
-    /** @pattern \S */
-    readonly defaultModel: string;
-    readonly baseURL?: string;
-    readonly contextWindowTokens?: number;
+    readonly displayName: string;
+    /**
+     * @maximum 9007199254740991
+     * @minimum 1
+     */
+    readonly contextWindowTokens: number;
+    /**
+     * @maximum 9007199254740991
+     * @minimum 1
+     */
     readonly maxOutputTokens?: number;
-    readonly hasApiKey: boolean;
-    readonly apiKeyMask: string;
+    readonly reasoning?: boolean;
+    readonly vision?: boolean;
+    readonly tools?: boolean;
+    readonly supportsRequiredToolChoice?: boolean;
+    readonly nativeStructuredOutput?: boolean;
 }
 
-/** 只读的 `config.toml` 回退来源投影。 */
-export interface BrowserProviderFallback {
-    readonly source: "config";
-    readonly provider: string;
+/** 设置文件中声明的连接实例；凭据只以掩码呈现。 */
+export interface BrowserSettingsConnection {
+    /** @pattern \S */
+    readonly family: string;
+    /** @pattern \S */
+    readonly name: string;
+    /** @pattern \S */
+    readonly baseURL?: string;
+    readonly hasApiKey: boolean;
+    readonly apiKeyMask: string;
+    readonly models: readonly BrowserSettingsModel[];
+}
+
+/** 一次模型选择的坐标。 */
+export interface BrowserSettingsSelection {
+    /** @pattern \S */
+    readonly family: string;
+    /** @pattern \S */
+    readonly name: string;
+    /** @pattern \S */
     readonly model: string;
 }
 
-/** 设置页读取结果。 */
-export interface BrowserProviderSettings {
+/** 设置文件的脱敏投影。 */
+export interface BrowserSettings {
+    readonly version: BrowserSettingsVersion;
+    readonly providers: readonly BrowserSettingsConnection[];
+    readonly selection?: BrowserSettingsSelection;
+    readonly gepa?: { readonly reflection?: BrowserSettingsSelection };
+    readonly context?: {
+        readonly epochLimitTokens?: number;
+        readonly compactThresholdPercent?: number;
+    };
     /** @pattern \S */
-    readonly activeProfileId?: string;
-    readonly profiles: readonly BrowserProviderProfile[];
-    readonly fallback?: BrowserProviderFallback;
+    readonly executionMode?: string;
+    /** @pattern \S */
+    readonly workspaceRoot?: string;
+    readonly diagnostics: readonly BrowserSettingsDiagnostic[];
 }
 
-/** 设置操作的稳定失败分类。 */
-export type BrowserProviderSettingsError =
-    | "provider_profile_not_found"
-    | "provider_profile_conflict"
-    | "provider_profile_active"
-    | "provider_profile_invalid"
-    | "provider_profile_unavailable";
+/** 设置读写的稳定失败分类。 */
+export type BrowserSettingsError =
+    | "settings_conflict"
+    | "settings_invalid"
+    | "settings_path_not_writable"
+    | "settings_unavailable";
 
-/** 设置页读取结果。 */
-export type BrowserProviderSettingsReadResult =
-    | { readonly ok: true; readonly settings: BrowserProviderSettings }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
-/** 创建或部分更新档案的输入。 */
-export interface BrowserProviderProfileInput {
-    /** @pattern \S */
-    readonly label: string;
-    /** @pattern \S */
-    readonly kind: string;
-    /** @pattern \S */
-    readonly defaultModel: string;
-    /** @pattern \S */
-    readonly apiKey?: string;
-    /** @pattern \S */
-    readonly baseURL?: string | null;
-    /**
-     * @maximum 9007199254740991
-     * @minimum 1
-     */
-    readonly contextWindowTokens?: number | null;
-    /**
-     * @maximum 9007199254740991
-     * @minimum 1
-     */
-    readonly maxOutputTokens?: number | null;
+/** 一次按字段路径的修改；`value` 省略表示删除该字段。 */
+export interface BrowserSettingsEdit {
+    readonly path: readonly (string | number)[];
+    readonly value?: BrowserJsonValue;
 }
 
-/** 创建或更新结果。 */
-export type BrowserProviderProfileWriteResult =
-    | { readonly ok: true; readonly profile: BrowserProviderProfile }
+/** 提交修改的输入。 */
+export interface BrowserSettingsWriteInput {
+    readonly expected: BrowserSettingsVersion;
+    readonly edits: readonly BrowserSettingsEdit[];
+}
+
+/** 读取结果。 */
+export type BrowserSettingsReadResult =
+    | { readonly ok: true; readonly settings: BrowserSettings }
+    | { readonly ok: false; readonly error: BrowserSettingsError };
+
+/** 写入结果。 */
+export type BrowserSettingsWriteResult =
+    | { readonly ok: true; readonly version: BrowserSettingsVersion }
     | {
         readonly ok: false;
-        readonly error: BrowserProviderSettingsError;
-        readonly fields?: readonly string[];
+        readonly error: BrowserSettingsError;
+        readonly diagnostics?: readonly BrowserSettingsDiagnostic[];
     };
 
-/** 删除结果。 */
-export type BrowserProviderProfileDeleteResult =
-    | {
-        readonly ok: true;
-        readonly profile: BrowserProviderProfile;
-        readonly mayBeReferencedByGoals: boolean;
-    }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
-/** 激活结果。 */
-export type BrowserProviderProfileActivationResult =
-    | {
-        readonly ok: true;
-        /** @pattern \S */
-        readonly activeProfileId: string;
-    }
-    | { readonly ok: false; readonly error: BrowserProviderSettingsError };
-
-/** 连接测试的稳定失败分类。 */
-export type BrowserProviderProfileTestError =
-    | "provider_profile_not_found"
+/** 连接动作端点的稳定失败分类。 */
+export type BrowserProviderConnectionTestError =
+    | "provider_connection_not_found"
+    | "provider_connection_invalid"
     | "model_catalog_authentication"
     | "model_catalog_permission"
     | "model_catalog_protocol"
     | "model_catalog_unavailable";
 
 /** 连接测试结果。 */
-export type BrowserProviderProfileTestResult =
+export type BrowserProviderConnectionTestResult =
     | {
         readonly ok: true;
         /** @asType integer
@@ -1544,18 +1560,19 @@ export type BrowserProviderProfileTestResult =
          * @maximum 9007199254740991 */
         readonly modelCount: number;
     }
-    | { readonly ok: false; readonly error: BrowserProviderProfileTestError };
+    | { readonly ok: false; readonly error: BrowserProviderConnectionTestError };
 
 /** 未保存表单的在线模型查询。 */
 export interface BrowserProviderModelQuery {
     /** @pattern \S */
-    readonly kind: string;
+    readonly family: string;
+    /** 已保存连接名；省略时只使用请求携带的凭据。
+     * @pattern \S */
+    readonly name?: string;
     /** @pattern \S */
     readonly apiKey?: string;
     /** @pattern \S */
     readonly baseURL?: string;
-    /** @pattern \S */
-    readonly profileId?: string;
 }
 
 /** Provider 在线目录返回的单个模型标识与展示名称。 */
@@ -1613,8 +1630,9 @@ export interface BrowserModelSelectionCommand {
     readonly runId: string;
     /** @pattern \S */
     readonly modelId: string;
-    /** @pattern \S */
-    readonly providerProfileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+     * @pattern \S */
+    readonly name?: string;
     /** 是否同时保存为当前工作区默认模型；省略时只切换 Goal 模型。 */
     readonly persistAsDefault?: boolean;
 }
@@ -1624,7 +1642,7 @@ export interface BrowserModelSelectionCommit {
     /** @pattern \S */
     readonly modelId: string;
     /** @pattern \S */
-    readonly providerProfileId?: string;
+    readonly name?: string;
 }
 
 /** 可选的默认偏好子结果；未请求时省略。 */
@@ -1661,8 +1679,9 @@ export type BrowserModelSelectionResult =
 export interface BrowserModelPreferenceCommand {
     /** @pattern \S */
     readonly modelId: string;
-    /** @pattern \S */
-    readonly providerProfileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+     * @pattern \S */
+    readonly name?: string;
 }
 
 /** 设置工作区默认模型偏好结果。 */
@@ -2311,8 +2330,10 @@ export type BrowserModelCatalogError =
 
 /** 可供选择的模型来源。 */
 export interface BrowserModelSourceRef {
-    /** @pattern \S */
-    readonly profileId?: string;
+    /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`；环境变量启动连接省略。
+     * @pattern \S */
+    readonly name?: string;
+    /** 适配器家族标识。 */
     readonly kind: string;
     readonly label: string;
     readonly active: boolean;
@@ -2320,10 +2341,12 @@ export interface BrowserModelSourceRef {
 
 /** 完整模型目录投影。 */
 export interface BrowserModelCatalog {
-    /** @pattern \S */
+    /** 目录来源标识，即模型描述中的 `provider`。
+     * @pattern \S */
     readonly provider: string;
-    /** @pattern \S */
-    readonly profileId?: string;
+    /** 当前目录所属连接实例名；环境变量启动连接省略。
+     * @pattern \S */
+    readonly name?: string;
     readonly sources?: readonly BrowserModelSourceRef[];
     /** @pattern \S */
     readonly currentModelId: string;
@@ -2880,8 +2903,9 @@ export type BrowserControlIntentCommand =
         readonly runId: string;
         /** @pattern \S */
         readonly modelId: string;
-        /** @pattern \S */
-        readonly providerProfileId?: string;
+        /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
+         * @pattern \S */
+        readonly name?: string;
         readonly persistAsDefault: boolean;
     }
     | {
