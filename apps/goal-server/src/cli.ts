@@ -26,6 +26,7 @@ import { ModelCatalogError } from "../../../packages/model-catalog/src/index";
 import type { LlmModelDescriptor } from "../../../packages/model-catalog/src/index";
 import {
     RuntimeLifecycleUnavailableError,
+    SUPERVISOR_PROFILE_ID,
     type GoalModelSelection,
     type ModelPreference,
     type ModelPreferenceStore,
@@ -176,6 +177,7 @@ export async function runServerSession(
             env: process.env,
             notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
             readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
+            readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
             commitContinuation: ({ goalId, runId, inputId, content }) =>
                 root.commands.commitContinuation({ goalId, runId }, content, inputId),
         });
@@ -392,6 +394,14 @@ export async function runServerSession(
                 revokePermissionExemption: ({ ref, exemptionId }) =>
                     root.commands.revokeGrant({ ref, grantId: exemptionId }),
             },
+            supervisorProfile: () => root.profiles.get(SUPERVISOR_PROFILE_ID),
+            findSupervisorGoalId: async () => {
+                for (const entry of await supervisorGoals.listResumable()) {
+                    const candidate = await supervisorGoals.restore(entry.goalId);
+                    if (candidate?.definition.supervisor !== undefined) return candidate.id;
+                }
+                return undefined;
+            },
             modelSelectionCoordinator: root.goalModelSelectionCoordinator,
             resolveModelSelection,
             saveModelPreference: (selection) => preferenceStore.set({
@@ -483,6 +493,8 @@ export async function runServerSession(
             ),
             session: browserSessionPort,
             enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
+            promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
+            releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
             settings: {
                 read: async () => {

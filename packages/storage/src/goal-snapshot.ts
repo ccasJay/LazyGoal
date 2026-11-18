@@ -33,6 +33,13 @@ export interface GoalSnapshotProfileV1 {
     readonly toolIds: readonly string[];
 }
 
+/** Snapshot 中 Goal 的 supervisor 身份绑定。 */
+export interface GoalSnapshotSupervisorV1 {
+    readonly promotedAt: string;
+    readonly promotedBy: string;
+    readonly baseProfile: GoalSnapshotProfileV1;
+}
+
 /** Snapshot 中冻结的 Goal 协议组合与执行策略。 */
 export interface GoalSnapshotDefinitionV1 {
     /** Snapshot 中创建 Goal 的 Trigger 关联与冻结的 Tool 暴露范围。 */
@@ -62,6 +69,8 @@ export interface GoalSnapshotDefinitionV1 {
         readonly version: 1;
     };
     readonly profile: GoalSnapshotProfileV1;
+    /** supervisor 身份绑定；存在即表示该 Goal 当前持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: GoalSnapshotSupervisorV1;
     readonly executionPolicy: { readonly maxSteps: number };
 }
 
@@ -1057,6 +1066,12 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["definition", "profile", "name"], { minLength: 1 }),
     stringRule(["definition", "profile", "description"], { minLength: 1 }),
     arrayRule(["definition", "profile", "toolIds"], { items: "non-empty-string" }),
+    stringRule(["definition", "supervisor", "promotedAt"], { minLength: 1 }),
+    stringRule(["definition", "supervisor", "promotedBy"], { minLength: 1 }),
+    stringRule(["definition", "supervisor", "baseProfile", "id"], { minLength: 1 }),
+    stringRule(["definition", "supervisor", "baseProfile", "name"], { minLength: 1 }),
+    stringRule(["definition", "supervisor", "baseProfile", "description"], { minLength: 1 }),
+    arrayRule(["definition", "supervisor", "baseProfile", "toolIds"], { items: "non-empty-string" }),
     integerRule(["definition", "executionPolicy", "maxSteps"], { min: 0 }),
     stringRule(["state", "messages", "*", "messageId"], { minLength: 1 }),
     stringRule(["state", "messages", "*", "runId"], { minLength: 1 }),

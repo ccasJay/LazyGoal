@@ -14,6 +14,7 @@ import type {
     AskUserAnswer,
     AskUserQuestion,
 } from "./domain";
+import type { AgentProfile } from "./agent-profile";
 import { createRun, isRunEnded, resolveWaitingFor } from "./domain";
 import type { GoalUserAction } from "./trigger";
 export type { GoalUserAction } from "./trigger";
@@ -179,6 +180,7 @@ export type GoalProgressErrorCode =
     | "INVALID_CONTEXT_LOOKUP"
     | "CONTEXT_LOOKUP_CHAIN_LIMIT"
     | "PLAN_MODE_BUSY"
+    | "SUPERVISOR_BUSY"
     | "QUEUE_REVISION_MISMATCH"
     | "TOOL_NOT_AUTHORIZED"
     | "TOOL_NOT_FOUND"
@@ -660,6 +662,156 @@ export class GoalCoordinator {
             this.publishCommittedEvents(committed, committed.events);
             return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
         });
+    }
+
+    /**
+     * 把当前 Goal 提升为 workspace 的 supervisor。
+     *
+     * @remarks
+     * 只在已提交的 Run 边界执行：当前 Run 必须是 `created` 或已终态。提升把 Profile 与
+     * `authorization.toolIds` 一起替换，并把提升前的 Profile 存进绑定用于卸任。同一 Goal
+     * 重复提升是幂等的；跨 Goal 的单例判定由调用方在同一串行边界内完成。
+     *
+     * @param ref - 目标 Goal 与当前 Run 的稳定身份。
+     * @param input - supervisor Profile 与触发提升的稳定输入身份。
+     * @param control - 当前调用共享的可选中止控制。
+     * @returns 提升后的 Goal，或 Run 不在边界时的稳定拒绝。
+     * @throws Snapshot、Trajectory 或协议校验失败时传播原始异常。
+     * @example
+     * ```ts
+     * const result = await coordinator.promoteSupervisor({ goalId, runId }, { profile, promotedBy: "input-1" });
+     * ```
+     */
+    async promoteSupervisor(
+        ref: RunRef,
+        input: { readonly profile: AgentProfile; readonly promotedBy: string },
+        control?: ExecutionControl,
+    ): Promise<GoalProgressResult> {
+        return withGoalMutationGate(this.store, ref.goalId, async () => {
+            throwIfAborted(control);
+            const goal = await this.restore(ref, control);
+            throwIfAborted(control);
+            if (goal === undefined) return this.runNotFound(ref);
+            this.validateGoalProtocol(goal);
+
+            if (goal.definition.supervisor !== undefined) {
+                return { ok: true, kind: "terminal", phase: "executing", goal };
+            }
+            const status = goal.state.run.status;
+            if (status !== "created" && !isRunEnded(status)) return this.supervisorBusy();
+
+            const nextGoal: Goal = {
+                ...goal,
+                definition: {
+                    ...goal.definition,
+                    profile: cloneAgentProfile(input.profile),
+                    ...(goal.definition.triggerContext === undefined ? {} : {
+                        triggerContext: {
+                            ...goal.definition.triggerContext,
+                            authorization: {
+                                ...goal.definition.triggerContext.authorization,
+                                toolIds: [...input.profile.toolIds],
+                            },
+                        },
+                    }),
+                    supervisor: {
+                        promotedAt: new Date().toISOString(),
+                        promotedBy: input.promotedBy,
+                        baseProfile: cloneAgentProfile(goal.definition.profile),
+                    },
+                },
+            };
+            const committed = await this.checkpointCommitter.commit(nextGoal, {
+                facts: [{
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "supervisor_promoted",
+                    payload: {
+                        type: "supervisor_promoted",
+                        supervisorProfileId: input.profile.id,
+                        baseProfileId: goal.definition.profile.id,
+                    },
+                }],
+                ...(control === undefined ? {} : { control }),
+            });
+            this.publishCommittedEvents(committed, committed.events);
+            return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
+        });
+    }
+
+    /**
+     * 卸任当前 Goal 的 supervisor 身份。
+     *
+     * @remarks
+     * 在已提交的 Run 边界恢复 `baseProfile` 与对应 `authorization.toolIds`，并删除绑定。
+     * 没有绑定时是幂等成功；Run 正在执行或等待时拒绝，避免中途替换系统提示词。
+     *
+     * @param ref - 目标 Goal 与当前 Run 的稳定身份。
+     * @param control - 当前调用共享的可选中止控制。
+     * @returns 卸任后的 Goal，或 Run 不在边界时的稳定拒绝。
+     * @throws Snapshot、Trajectory 或协议校验失败时传播原始异常。
+     * @example
+     * ```ts
+     * const result = await coordinator.releaseSupervisor({ goalId, runId });
+     * ```
+     */
+    async releaseSupervisor(ref: RunRef, control?: ExecutionControl): Promise<GoalProgressResult> {
+        return withGoalMutationGate(this.store, ref.goalId, async () => {
+            throwIfAborted(control);
+            const goal = await this.restore(ref, control);
+            throwIfAborted(control);
+            if (goal === undefined) return this.runNotFound(ref);
+            this.validateGoalProtocol(goal);
+
+            const binding = goal.definition.supervisor;
+            if (binding === undefined) {
+                return { ok: true, kind: "terminal", phase: "executing", goal };
+            }
+            const status = goal.state.run.status;
+            if (status !== "created" && !isRunEnded(status)) return this.supervisorBusy();
+
+            const restored = cloneAgentProfile(binding.baseProfile);
+            const { supervisor: _binding, ...definition } = goal.definition;
+            const nextGoal: Goal = {
+                ...goal,
+                definition: {
+                    ...definition,
+                    profile: restored,
+                    ...(goal.definition.triggerContext === undefined ? {} : {
+                        triggerContext: {
+                            ...goal.definition.triggerContext,
+                            authorization: {
+                                ...goal.definition.triggerContext.authorization,
+                                toolIds: [...restored.toolIds],
+                            },
+                        },
+                    }),
+                },
+            };
+            const committed = await this.checkpointCommitter.commit(nextGoal, {
+                facts: [{
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "supervisor_released",
+                    payload: { type: "supervisor_released", profileId: binding.baseProfile.id },
+                }],
+                ...(control === undefined ? {} : { control }),
+            });
+            this.publishCommittedEvents(committed, committed.events);
+            return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
+        });
+    }
+
+    private supervisorBusy(): GoalProgressResult {
+        return {
+            ok: false,
+            error: {
+                code: "SUPERVISOR_BUSY",
+                message: "supervisor promotion requires a created or ended Run",
+            },
+        };
     }
 
     private planModeBusy(): GoalProgressResult {
@@ -2997,4 +3149,15 @@ export class GoalCoordinator {
             }
         }
     }
+}
+
+function cloneAgentProfile(profile: AgentProfile): AgentProfile {
+    return {
+        id: profile.id,
+        ...(profile.name === undefined ? {} : { name: profile.name }),
+        ...(profile.description === undefined ? {} : { description: profile.description }),
+        systemPrompt: profile.systemPrompt,
+        instructions: [...profile.instructions],
+        toolIds: [...profile.toolIds],
+    };
 }

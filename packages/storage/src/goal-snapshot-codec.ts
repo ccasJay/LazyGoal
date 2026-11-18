@@ -541,6 +541,13 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 version: 1 as const,
             },
             profile: encodeProfile(goal.definition.profile),
+            ...(goal.definition.supervisor === undefined ? {} : {
+                supervisor: {
+                    promotedAt: goal.definition.supervisor.promotedAt,
+                    promotedBy: goal.definition.supervisor.promotedBy,
+                    baseProfile: encodeProfile(goal.definition.supervisor.baseProfile),
+                },
+            }),
             executionPolicy: { maxSteps: goal.definition.executionPolicy.maxSteps },
         },
         state: {
@@ -1116,6 +1123,13 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             modelContextProtocol: { kind: "trajectory-layered", version: 1 },
             contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
             profile: decodeProfile(snapshot.definition.profile),
+            ...(snapshot.definition.supervisor === undefined ? {} : {
+                supervisor: {
+                    promotedAt: snapshot.definition.supervisor.promotedAt,
+                    promotedBy: snapshot.definition.supervisor.promotedBy,
+                    baseProfile: decodeProfile(snapshot.definition.supervisor.baseProfile),
+                },
+            }),
             executionPolicy: { maxSteps: snapshot.definition.executionPolicy.maxSteps },
         },
         state: {

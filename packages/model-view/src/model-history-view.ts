@@ -70,6 +70,8 @@ export type ModelTrajectoryEventType =
     | "state_committed"
     | "steer_input_applied"
     | "steer_input_received"
+    | "supervisor_promoted"
+    | "supervisor_released"
     | "task_approved"
     | "task_feedback_received"
     | "think_completed"

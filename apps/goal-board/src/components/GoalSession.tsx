@@ -1,4 +1,5 @@
 import { Button } from "./ui/button";
+import { BrowserApiError, browserApi } from "../api";
 import { dispatchBrowserInput } from "../types";
 import {
   AlertDialog,
@@ -40,7 +41,7 @@ import {
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
-import { MessageComposer, CurrentModelControl } from "./MessageComposer";
+import { MessageComposer, CurrentModelControl, SupervisorIndicator } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { SessionBoundary } from "./error-boundary";
@@ -148,6 +149,17 @@ export function GoalSession({
     onDiscardIntent,
   } = useRunControlContext();
 
+  const releaseSupervisor = async (): Promise<void> => {
+    if (session === null || commandBusy) return;
+    setCommandError(null);
+    try {
+      await browserApi.releaseSupervisor(session.goalId, { runId: session.currentRunId });
+      await refreshSelectedSession();
+    } catch (error: unknown) {
+      setCommandError(supervisorErrorMessage(error));
+    }
+  };
+
   /** 在会话输入框内先识别 Slash 命令，再决定是否作为普通消息提交。 */
   const submitSessionMessage = async (content: string): Promise<boolean> => {
     const dispatched = await dispatchBrowserInput(content);
@@ -158,6 +170,19 @@ export function GoalSession({
     if (dispatched.kind === "compact") {
       setContinuationText("");
       return compactSession();
+    }
+    if (dispatched.kind === "supervisor") {
+      if (session === null) return false;
+      setContinuationText("");
+      setCommandError(null);
+      try {
+        await browserApi.promoteSupervisor(session.goalId, { runId: session.currentRunId });
+        await refreshSelectedSession();
+        return true;
+      } catch (error: unknown) {
+        setCommandError(supervisorErrorMessage(error));
+        return false;
+      }
     }
     return onSubmitContinuation(content);
   };
@@ -744,6 +769,9 @@ export function GoalSession({
                   submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
                   footerControls={
                     <>
+                      {session.supervisor === true && (
+                        <SupervisorIndicator busy={commandBusy} onRelease={() => void releaseSupervisor()} />
+                      )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       <CurrentModelControl
                         label={currentModelName}
@@ -778,4 +806,20 @@ export function GoalSession({
       )}
     </section>
   );
+}
+
+function supervisorErrorMessage(error: unknown): string {
+  const code = error instanceof BrowserApiError ? error.code : "supervisor_failed";
+  switch (code) {
+    case "supervisor_busy":
+      return "Supervisor can only be promoted before the Run starts or after it ends.";
+    case "supervisor_exists":
+      return "Another Goal is already the supervisor in this workspace.";
+    case "supervisor_profile_unavailable":
+      return "The supervisor Profile is not available in the local agent profiles.";
+    case "stale_run":
+      return "This session moved to another Run. Reload and try again.";
+    default:
+      return "The local service could not promote this Goal to supervisor.";
+  }
 }

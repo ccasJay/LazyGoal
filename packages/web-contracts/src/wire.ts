@@ -474,6 +474,8 @@ export interface BrowserGoalSession {
     readonly runStatus: BrowserRunStatus;
     readonly currentRunMode: "normal" | "plan";
     readonly nextRunMode?: "plan";
+    /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: boolean;
     readonly execution?: BrowserGoalExecution;
     readonly messages: readonly BrowserSessionMessage[];
     readonly pendingSteers?: readonly BrowserPendingSteer[];
@@ -520,6 +522,8 @@ export interface BrowserGoalSessionState {
     readonly runStatus: BrowserRunStatus;
     readonly currentRunMode: "normal" | "plan";
     readonly nextRunMode?: "plan";
+    /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
+    readonly supervisor?: boolean;
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
@@ -1621,6 +1625,35 @@ export type BrowserGoalPlanModeResult =
             | "goal_busy"
             | "plan_mode_busy"
             | "plan_mode_failed"
+            | "service_shutting_down";
+    };
+
+/** 提升当前 Goal 为 supervisor 的命令。 */
+export interface BrowserGoalSupervisorCommand {
+    /** @pattern \S */
+    readonly runId: string;
+}
+
+/** 提升当前 Goal 为 supervisor 的结果。 */
+export type BrowserGoalSupervisorResult =
+    | {
+        readonly ok: true;
+        /** @pattern \S */
+        readonly goalId: string;
+        /** @pattern \S */
+        readonly runId: string;
+        readonly existing: boolean;
+    }
+    | {
+        readonly ok: false;
+        readonly error:
+            | "goal_not_found"
+            | "stale_run"
+            | "goal_busy"
+            | "supervisor_busy"
+            | "supervisor_exists"
+            | "supervisor_profile_unavailable"
+            | "supervisor_failed"
             | "service_shutting_down";
     };
 

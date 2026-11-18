@@ -3,7 +3,7 @@ import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowUp, ChevronDown, Folder } from "lucide-react";
+import { ArrowUp, ChevronDown, Folder, ShieldCheck, X } from "lucide-react";
 import { slashCommands } from "../types";
 import { resolveComposerKey } from "../session-controls";
 
@@ -12,6 +12,40 @@ export function InboxIcon() {
     <div className="empty-icon">
       <Folder size={26} />
     </div>
+  );
+}
+
+/**
+ * 会话输入框内的 supervisor 身份标识与卸任控件。
+ *
+ * @remarks 关闭控件在悬停或键盘聚焦时显现，始终保留在可聚焦树中，避免只能用鼠标操作。
+ */
+export function SupervisorIndicator({
+  busy,
+  onRelease,
+}: {
+  busy: boolean;
+  onRelease: () => void;
+}) {
+  return (
+    <span className="supervisor-indicator">
+      <span className="supervisor-indicator-label">
+        <ShieldCheck size={13} aria-hidden="true" />
+        Supervisor
+      </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        type="button"
+        className="supervisor-release"
+        aria-label="Release supervisor"
+        title="Release supervisor"
+        disabled={busy}
+        onClick={onRelease}
+      >
+        <X size={12} aria-hidden="true" />
+      </Button>
+    </span>
   );
 }
 

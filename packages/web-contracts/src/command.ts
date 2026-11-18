@@ -13,6 +13,8 @@ export type {
     BrowserGoalDeleteResult,
     BrowserGoalPlanModeCommand,
     BrowserGoalPlanModeResult,
+    BrowserGoalSupervisorCommand,
+    BrowserGoalSupervisorResult,
     BrowserModelPreferenceCommand,
     BrowserModelPreferenceOutcome,
     BrowserModelPreferenceResult,

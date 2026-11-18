@@ -50,3 +50,5 @@
 | BrowserExecutionUnitPage | 执行单元精确查询页：只含显式归属该单元的事件及本次水位。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryTimeline | 固定水位的事件总数、时间范围与分桶类型分布；不携带事件正文。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryDetail 关联 | 主事件之外的 Action／Observation／模型调用关联序号及 payload 引用；可见性仍由水位决定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| supervisor 会话标记 | 会话与会话状态投影用 `supervisor` 布尔字段表示当前 Goal 是否持有 supervisor 身份。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserGoalSupervisorCommand | 提升与卸任共用 `runId`；提升走 `POST /api/goals/:goalId/supervisor`，卸任走 `DELETE`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

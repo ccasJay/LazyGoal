@@ -12,7 +12,7 @@ var require_BrowserGoalSession_validator = __commonJS({
   "BrowserGoalSession-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "intent": { "type": "string" }, "currentRunId": { "type": "string", "pattern": "\\S" }, "runStatus": { "$ref": "#/definitions/BrowserRunStatus" }, "currentRunMode": { "type": "string", "enum": ["normal", "plan"] }, "nextRunMode": { "type": "string", "const": "plan" }, "execution": { "$ref": "#/definitions/BrowserGoalExecution" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/BrowserSessionMessage" } }, "pendingSteers": { "type": "array", "items": { "$ref": "#/definitions/BrowserPendingSteer" } }, "pendingMessages": { "type": "array", "items": { "$ref": "#/definitions/BrowserPendingMessage" } }, "queue": { "$ref": "#/definitions/BrowserQueueState" }, "interruption": { "$ref": "#/definitions/BrowserInterruption" }, "runs": { "type": "array", "items": { "$ref": "#/definitions/BrowserSessionRun" } }, "goalPlan": { "$ref": "#/definitions/BrowserGoalPlan" }, "interaction": { "$ref": "#/definitions/BrowserInteractionView" }, "pendingAction": { "$ref": "#/definitions/BrowserPendingAction" }, "historyTruncated": { "type": "boolean" } }, "required": ["goalId", "intent", "currentRunId", "runStatus", "currentRunMode", "messages", "runs", "historyTruncated"], "additionalProperties": false, "description": "\u5B8C\u6574 Goal \u4F1A\u8BDD\u8BE6\u60C5\u7684\u4F20\u8F93\u5BF9\u8C61\u3002" };
+    var schema12 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "intent": { "type": "string" }, "currentRunId": { "type": "string", "pattern": "\\S" }, "runStatus": { "$ref": "#/definitions/BrowserRunStatus" }, "currentRunMode": { "type": "string", "enum": ["normal", "plan"] }, "nextRunMode": { "type": "string", "const": "plan" }, "supervisor": { "type": "boolean", "description": "\u5F53\u524D Goal \u662F\u5426\u6301\u6709 workspace \u7684 supervisor \u8EAB\u4EFD\u3002" }, "execution": { "$ref": "#/definitions/BrowserGoalExecution" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/BrowserSessionMessage" } }, "pendingSteers": { "type": "array", "items": { "$ref": "#/definitions/BrowserPendingSteer" } }, "pendingMessages": { "type": "array", "items": { "$ref": "#/definitions/BrowserPendingMessage" } }, "queue": { "$ref": "#/definitions/BrowserQueueState" }, "interruption": { "$ref": "#/definitions/BrowserInterruption" }, "runs": { "type": "array", "items": { "$ref": "#/definitions/BrowserSessionRun" } }, "goalPlan": { "$ref": "#/definitions/BrowserGoalPlan" }, "interaction": { "$ref": "#/definitions/BrowserInteractionView" }, "pendingAction": { "$ref": "#/definitions/BrowserPendingAction" }, "historyTruncated": { "type": "boolean" } }, "required": ["goalId", "intent", "currentRunId", "runStatus", "currentRunMode", "messages", "runs", "historyTruncated"], "additionalProperties": false, "description": "\u5B8C\u6574 Goal \u4F1A\u8BDD\u8BE6\u60C5\u7684\u4F20\u8F93\u5BF9\u8C61\u3002" };
     var schema13 = { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"], "description": "Run \u751F\u547D\u5468\u671F\u72B6\u6001\u3002" };
     var schema20 = { "type": "object", "properties": { "revision": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "paused": { "type": "boolean" }, "pauseReason": { "type": "string", "enum": ["run_failed", "user_interrupt"] } }, "required": ["revision", "paused"], "additionalProperties": false, "description": "\u6D88\u606F\u961F\u5217\u4FEE\u8BA2\u4E0E\u6682\u505C\u4E8B\u5B9E\u3002" };
     var schema21 = { "type": "object", "properties": { "requestId": { "type": "string", "pattern": "\\S" }, "status": { "type": "string", "enum": ["requested", "finished"] }, "outcomeUnknown": { "type": "boolean" } }, "required": ["requestId", "status"], "additionalProperties": false, "description": "\u5DF2\u53D7\u7406\u7684\u7528\u6237\u7EC8\u6B62\u53CA\u53D6\u6D88\u7ED3\u7B97\u72B6\u6001\u3002" };
@@ -3246,24 +3246,9 @@ var require_BrowserGoalSession_validator = __commonJS({
             errors++;
           }
         }
-        if (data.execution !== void 0) {
-          if (!validate12(data.execution, { instancePath: instancePath + "/execution", parentData: data, parentDataProperty: "execution", rootData })) {
-            vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
-            errors = vErrors.length;
-          }
-        }
-        if (data.messages !== void 0) {
-          let data7 = data.messages;
-          if (Array.isArray(data7)) {
-            const len0 = data7.length;
-            for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate14(data7[i0], { instancePath: instancePath + "/messages/" + i0, parentData: data7, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
-                errors = vErrors.length;
-              }
-            }
-          } else {
-            const err20 = { instancePath: instancePath + "/messages", schemaPath: "#/properties/messages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        if (data.supervisor !== void 0) {
+          if (typeof data.supervisor !== "boolean") {
+            const err20 = { instancePath: instancePath + "/supervisor", schemaPath: "#/properties/supervisor/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err20];
             } else {
@@ -3272,24 +3257,41 @@ var require_BrowserGoalSession_validator = __commonJS({
             errors++;
           }
         }
+        if (data.execution !== void 0) {
+          if (!validate12(data.execution, { instancePath: instancePath + "/execution", parentData: data, parentDataProperty: "execution", rootData })) {
+            vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
+            errors = vErrors.length;
+          }
+        }
+        if (data.messages !== void 0) {
+          let data8 = data.messages;
+          if (Array.isArray(data8)) {
+            const len0 = data8.length;
+            for (let i0 = 0; i0 < len0; i0++) {
+              if (!validate14(data8[i0], { instancePath: instancePath + "/messages/" + i0, parentData: data8, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
+                errors = vErrors.length;
+              }
+            }
+          } else {
+            const err21 = { instancePath: instancePath + "/messages", schemaPath: "#/properties/messages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err21];
+            } else {
+              vErrors.push(err21);
+            }
+            errors++;
+          }
+        }
         if (data.pendingSteers !== void 0) {
-          let data9 = data.pendingSteers;
-          if (Array.isArray(data9)) {
-            const len1 = data9.length;
+          let data10 = data.pendingSteers;
+          if (Array.isArray(data10)) {
+            const len1 = data10.length;
             for (let i1 = 0; i1 < len1; i1++) {
-              let data10 = data9[i1];
-              if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
-                if (data10.messageId === void 0) {
-                  const err21 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/required", keyword: "required", params: { missingProperty: "messageId" }, message: "must have required property 'messageId'" };
-                  if (vErrors === null) {
-                    vErrors = [err21];
-                  } else {
-                    vErrors.push(err21);
-                  }
-                  errors++;
-                }
-                if (data10.content === void 0) {
-                  const err22 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
+              let data11 = data10[i1];
+              if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                if (data11.messageId === void 0) {
+                  const err22 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/required", keyword: "required", params: { missingProperty: "messageId" }, message: "must have required property 'messageId'" };
                   if (vErrors === null) {
                     vErrors = [err22];
                   } else {
@@ -3297,42 +3299,40 @@ var require_BrowserGoalSession_validator = __commonJS({
                   }
                   errors++;
                 }
-                for (const key1 in data10) {
+                if (data11.content === void 0) {
+                  const err23 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
+                  if (vErrors === null) {
+                    vErrors = [err23];
+                  } else {
+                    vErrors.push(err23);
+                  }
+                  errors++;
+                }
+                for (const key1 in data11) {
                   if (!(key1 === "messageId" || key1 === "content")) {
-                    const err23 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                    const err24 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err23];
+                      vErrors = [err24];
                     } else {
-                      vErrors.push(err23);
+                      vErrors.push(err24);
                     }
                     errors++;
                   }
                 }
-                if (data10.messageId !== void 0) {
-                  let data11 = data10.messageId;
-                  if (typeof data11 === "string") {
-                    if (!pattern0.test(data11)) {
-                      const err24 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/messageId", schemaPath: "#/definitions/BrowserPendingSteer/properties/messageId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                if (data11.messageId !== void 0) {
+                  let data12 = data11.messageId;
+                  if (typeof data12 === "string") {
+                    if (!pattern0.test(data12)) {
+                      const err25 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/messageId", schemaPath: "#/definitions/BrowserPendingSteer/properties/messageId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err24];
+                        vErrors = [err25];
                       } else {
-                        vErrors.push(err24);
+                        vErrors.push(err25);
                       }
                       errors++;
                     }
                   } else {
-                    const err25 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/messageId", schemaPath: "#/definitions/BrowserPendingSteer/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err25];
-                    } else {
-                      vErrors.push(err25);
-                    }
-                    errors++;
-                  }
-                }
-                if (data10.content !== void 0) {
-                  if (typeof data10.content !== "string") {
-                    const err26 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/content", schemaPath: "#/definitions/BrowserPendingSteer/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err26 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/messageId", schemaPath: "#/definitions/BrowserPendingSteer/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err26];
                     } else {
@@ -3341,44 +3341,46 @@ var require_BrowserGoalSession_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data11.content !== void 0) {
+                  if (typeof data11.content !== "string") {
+                    const err27 = { instancePath: instancePath + "/pendingSteers/" + i1 + "/content", schemaPath: "#/definitions/BrowserPendingSteer/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err27];
+                    } else {
+                      vErrors.push(err27);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err27 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err28 = { instancePath: instancePath + "/pendingSteers/" + i1, schemaPath: "#/definitions/BrowserPendingSteer/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err27];
+                  vErrors = [err28];
                 } else {
-                  vErrors.push(err27);
+                  vErrors.push(err28);
                 }
                 errors++;
               }
             }
           } else {
-            const err28 = { instancePath: instancePath + "/pendingSteers", schemaPath: "#/properties/pendingSteers/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err29 = { instancePath: instancePath + "/pendingSteers", schemaPath: "#/properties/pendingSteers/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err28];
+              vErrors = [err29];
             } else {
-              vErrors.push(err28);
+              vErrors.push(err29);
             }
             errors++;
           }
         }
         if (data.pendingMessages !== void 0) {
-          let data13 = data.pendingMessages;
-          if (Array.isArray(data13)) {
-            const len2 = data13.length;
+          let data14 = data.pendingMessages;
+          if (Array.isArray(data14)) {
+            const len2 = data14.length;
             for (let i2 = 0; i2 < len2; i2++) {
-              let data14 = data13[i2];
-              if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
-                if (data14.inputId === void 0) {
-                  const err29 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
-                  if (vErrors === null) {
-                    vErrors = [err29];
-                  } else {
-                    vErrors.push(err29);
-                  }
-                  errors++;
-                }
-                if (data14.content === void 0) {
-                  const err30 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
+              let data15 = data14[i2];
+              if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
+                if (data15.inputId === void 0) {
+                  const err30 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
                   if (vErrors === null) {
                     vErrors = [err30];
                   } else {
@@ -3386,42 +3388,40 @@ var require_BrowserGoalSession_validator = __commonJS({
                   }
                   errors++;
                 }
-                for (const key2 in data14) {
+                if (data15.content === void 0) {
+                  const err31 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
+                  if (vErrors === null) {
+                    vErrors = [err31];
+                  } else {
+                    vErrors.push(err31);
+                  }
+                  errors++;
+                }
+                for (const key2 in data15) {
                   if (!(key2 === "inputId" || key2 === "content")) {
-                    const err31 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+                    const err32 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err31];
+                      vErrors = [err32];
                     } else {
-                      vErrors.push(err31);
+                      vErrors.push(err32);
                     }
                     errors++;
                   }
                 }
-                if (data14.inputId !== void 0) {
-                  let data15 = data14.inputId;
-                  if (typeof data15 === "string") {
-                    if (!pattern0.test(data15)) {
-                      const err32 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/inputId", schemaPath: "#/definitions/BrowserPendingMessage/properties/inputId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                if (data15.inputId !== void 0) {
+                  let data16 = data15.inputId;
+                  if (typeof data16 === "string") {
+                    if (!pattern0.test(data16)) {
+                      const err33 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/inputId", schemaPath: "#/definitions/BrowserPendingMessage/properties/inputId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err32];
+                        vErrors = [err33];
                       } else {
-                        vErrors.push(err32);
+                        vErrors.push(err33);
                       }
                       errors++;
                     }
                   } else {
-                    const err33 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/inputId", schemaPath: "#/definitions/BrowserPendingMessage/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err33];
-                    } else {
-                      vErrors.push(err33);
-                    }
-                    errors++;
-                  }
-                }
-                if (data14.content !== void 0) {
-                  if (typeof data14.content !== "string") {
-                    const err34 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/content", schemaPath: "#/definitions/BrowserPendingMessage/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err34 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/inputId", schemaPath: "#/definitions/BrowserPendingMessage/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err34];
                     } else {
@@ -3430,40 +3430,42 @@ var require_BrowserGoalSession_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data15.content !== void 0) {
+                  if (typeof data15.content !== "string") {
+                    const err35 = { instancePath: instancePath + "/pendingMessages/" + i2 + "/content", schemaPath: "#/definitions/BrowserPendingMessage/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err35];
+                    } else {
+                      vErrors.push(err35);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err35 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err36 = { instancePath: instancePath + "/pendingMessages/" + i2, schemaPath: "#/definitions/BrowserPendingMessage/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err35];
+                  vErrors = [err36];
                 } else {
-                  vErrors.push(err35);
+                  vErrors.push(err36);
                 }
                 errors++;
               }
             }
           } else {
-            const err36 = { instancePath: instancePath + "/pendingMessages", schemaPath: "#/properties/pendingMessages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err37 = { instancePath: instancePath + "/pendingMessages", schemaPath: "#/properties/pendingMessages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err36];
+              vErrors = [err37];
             } else {
-              vErrors.push(err36);
+              vErrors.push(err37);
             }
             errors++;
           }
         }
         if (data.queue !== void 0) {
-          let data17 = data.queue;
-          if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
-            if (data17.revision === void 0) {
-              const err37 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/required", keyword: "required", params: { missingProperty: "revision" }, message: "must have required property 'revision'" };
-              if (vErrors === null) {
-                vErrors = [err37];
-              } else {
-                vErrors.push(err37);
-              }
-              errors++;
-            }
-            if (data17.paused === void 0) {
-              const err38 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/required", keyword: "required", params: { missingProperty: "paused" }, message: "must have required property 'paused'" };
+          let data18 = data.queue;
+          if (data18 && typeof data18 == "object" && !Array.isArray(data18)) {
+            if (data18.revision === void 0) {
+              const err38 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/required", keyword: "required", params: { missingProperty: "revision" }, message: "must have required property 'revision'" };
               if (vErrors === null) {
                 vErrors = [err38];
               } else {
@@ -3471,21 +3473,18 @@ var require_BrowserGoalSession_validator = __commonJS({
               }
               errors++;
             }
-            for (const key3 in data17) {
-              if (!(key3 === "revision" || key3 === "paused" || key3 === "pauseReason")) {
-                const err39 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
-                if (vErrors === null) {
-                  vErrors = [err39];
-                } else {
-                  vErrors.push(err39);
-                }
-                errors++;
+            if (data18.paused === void 0) {
+              const err39 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/required", keyword: "required", params: { missingProperty: "paused" }, message: "must have required property 'paused'" };
+              if (vErrors === null) {
+                vErrors = [err39];
+              } else {
+                vErrors.push(err39);
               }
+              errors++;
             }
-            if (data17.revision !== void 0) {
-              let data18 = data17.revision;
-              if (!(typeof data18 == "number" && (!(data18 % 1) && !isNaN(data18)) && isFinite(data18))) {
-                const err40 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            for (const key3 in data18) {
+              if (!(key3 === "revision" || key3 === "paused" || key3 === "pauseReason")) {
+                const err40 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err40];
                 } else {
@@ -3493,18 +3492,21 @@ var require_BrowserGoalSession_validator = __commonJS({
                 }
                 errors++;
               }
-              if (typeof data18 == "number" && isFinite(data18)) {
-                if (data18 > 9007199254740991 || isNaN(data18)) {
-                  const err41 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-                  if (vErrors === null) {
-                    vErrors = [err41];
-                  } else {
-                    vErrors.push(err41);
-                  }
-                  errors++;
+            }
+            if (data18.revision !== void 0) {
+              let data19 = data18.revision;
+              if (!(typeof data19 == "number" && (!(data19 % 1) && !isNaN(data19)) && isFinite(data19))) {
+                const err41 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                if (vErrors === null) {
+                  vErrors = [err41];
+                } else {
+                  vErrors.push(err41);
                 }
-                if (data18 < 0 || isNaN(data18)) {
-                  const err42 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+                errors++;
+              }
+              if (typeof data19 == "number" && isFinite(data19)) {
+                if (data19 > 9007199254740991 || isNaN(data19)) {
+                  const err42 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
                   if (vErrors === null) {
                     vErrors = [err42];
                   } else {
@@ -3512,23 +3514,20 @@ var require_BrowserGoalSession_validator = __commonJS({
                   }
                   errors++;
                 }
-              }
-            }
-            if (data17.paused !== void 0) {
-              if (typeof data17.paused !== "boolean") {
-                const err43 = { instancePath: instancePath + "/queue/paused", schemaPath: "#/definitions/BrowserQueueState/properties/paused/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                if (vErrors === null) {
-                  vErrors = [err43];
-                } else {
-                  vErrors.push(err43);
+                if (data19 < 0 || isNaN(data19)) {
+                  const err43 = { instancePath: instancePath + "/queue/revision", schemaPath: "#/definitions/BrowserQueueState/properties/revision/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+                  if (vErrors === null) {
+                    vErrors = [err43];
+                  } else {
+                    vErrors.push(err43);
+                  }
+                  errors++;
                 }
-                errors++;
               }
             }
-            if (data17.pauseReason !== void 0) {
-              let data20 = data17.pauseReason;
-              if (typeof data20 !== "string") {
-                const err44 = { instancePath: instancePath + "/queue/pauseReason", schemaPath: "#/definitions/BrowserQueueState/properties/pauseReason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (data18.paused !== void 0) {
+              if (typeof data18.paused !== "boolean") {
+                const err44 = { instancePath: instancePath + "/queue/paused", schemaPath: "#/definitions/BrowserQueueState/properties/paused/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
                 if (vErrors === null) {
                   vErrors = [err44];
                 } else {
@@ -3536,8 +3535,11 @@ var require_BrowserGoalSession_validator = __commonJS({
                 }
                 errors++;
               }
-              if (!(data20 === "run_failed" || data20 === "user_interrupt")) {
-                const err45 = { instancePath: instancePath + "/queue/pauseReason", schemaPath: "#/definitions/BrowserQueueState/properties/pauseReason/enum", keyword: "enum", params: { allowedValues: schema20.properties.pauseReason.enum }, message: "must be equal to one of the allowed values" };
+            }
+            if (data18.pauseReason !== void 0) {
+              let data21 = data18.pauseReason;
+              if (typeof data21 !== "string") {
+                const err45 = { instancePath: instancePath + "/queue/pauseReason", schemaPath: "#/definitions/BrowserQueueState/properties/pauseReason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err45];
                 } else {
@@ -3545,31 +3547,31 @@ var require_BrowserGoalSession_validator = __commonJS({
                 }
                 errors++;
               }
+              if (!(data21 === "run_failed" || data21 === "user_interrupt")) {
+                const err46 = { instancePath: instancePath + "/queue/pauseReason", schemaPath: "#/definitions/BrowserQueueState/properties/pauseReason/enum", keyword: "enum", params: { allowedValues: schema20.properties.pauseReason.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err46];
+                } else {
+                  vErrors.push(err46);
+                }
+                errors++;
+              }
             }
           } else {
-            const err46 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err47 = { instancePath: instancePath + "/queue", schemaPath: "#/definitions/BrowserQueueState/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err46];
+              vErrors = [err47];
             } else {
-              vErrors.push(err46);
+              vErrors.push(err47);
             }
             errors++;
           }
         }
         if (data.interruption !== void 0) {
-          let data21 = data.interruption;
-          if (data21 && typeof data21 == "object" && !Array.isArray(data21)) {
-            if (data21.requestId === void 0) {
-              const err47 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
-              if (vErrors === null) {
-                vErrors = [err47];
-              } else {
-                vErrors.push(err47);
-              }
-              errors++;
-            }
-            if (data21.status === void 0) {
-              const err48 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+          let data22 = data.interruption;
+          if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
+            if (data22.requestId === void 0) {
+              const err48 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
               if (vErrors === null) {
                 vErrors = [err48];
               } else {
@@ -3577,43 +3579,40 @@ var require_BrowserGoalSession_validator = __commonJS({
               }
               errors++;
             }
-            for (const key4 in data21) {
+            if (data22.status === void 0) {
+              const err49 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+              if (vErrors === null) {
+                vErrors = [err49];
+              } else {
+                vErrors.push(err49);
+              }
+              errors++;
+            }
+            for (const key4 in data22) {
               if (!(key4 === "requestId" || key4 === "status" || key4 === "outcomeUnknown")) {
-                const err49 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
+                const err50 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
-                  vErrors = [err49];
+                  vErrors = [err50];
                 } else {
-                  vErrors.push(err49);
+                  vErrors.push(err50);
                 }
                 errors++;
               }
             }
-            if (data21.requestId !== void 0) {
-              let data22 = data21.requestId;
-              if (typeof data22 === "string") {
-                if (!pattern0.test(data22)) {
-                  const err50 = { instancePath: instancePath + "/interruption/requestId", schemaPath: "#/definitions/BrowserInterruption/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+            if (data22.requestId !== void 0) {
+              let data23 = data22.requestId;
+              if (typeof data23 === "string") {
+                if (!pattern0.test(data23)) {
+                  const err51 = { instancePath: instancePath + "/interruption/requestId", schemaPath: "#/definitions/BrowserInterruption/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                   if (vErrors === null) {
-                    vErrors = [err50];
+                    vErrors = [err51];
                   } else {
-                    vErrors.push(err50);
+                    vErrors.push(err51);
                   }
                   errors++;
                 }
               } else {
-                const err51 = { instancePath: instancePath + "/interruption/requestId", schemaPath: "#/definitions/BrowserInterruption/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err51];
-                } else {
-                  vErrors.push(err51);
-                }
-                errors++;
-              }
-            }
-            if (data21.status !== void 0) {
-              let data23 = data21.status;
-              if (typeof data23 !== "string") {
-                const err52 = { instancePath: instancePath + "/interruption/status", schemaPath: "#/definitions/BrowserInterruption/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                const err52 = { instancePath: instancePath + "/interruption/requestId", schemaPath: "#/definitions/BrowserInterruption/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err52];
                 } else {
@@ -3621,8 +3620,11 @@ var require_BrowserGoalSession_validator = __commonJS({
                 }
                 errors++;
               }
-              if (!(data23 === "requested" || data23 === "finished")) {
-                const err53 = { instancePath: instancePath + "/interruption/status", schemaPath: "#/definitions/BrowserInterruption/properties/status/enum", keyword: "enum", params: { allowedValues: schema21.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            }
+            if (data22.status !== void 0) {
+              let data24 = data22.status;
+              if (typeof data24 !== "string") {
+                const err53 = { instancePath: instancePath + "/interruption/status", schemaPath: "#/definitions/BrowserInterruption/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err53];
                 } else {
@@ -3630,10 +3632,8 @@ var require_BrowserGoalSession_validator = __commonJS({
                 }
                 errors++;
               }
-            }
-            if (data21.outcomeUnknown !== void 0) {
-              if (typeof data21.outcomeUnknown !== "boolean") {
-                const err54 = { instancePath: instancePath + "/interruption/outcomeUnknown", schemaPath: "#/definitions/BrowserInterruption/properties/outcomeUnknown/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+              if (!(data24 === "requested" || data24 === "finished")) {
+                const err54 = { instancePath: instancePath + "/interruption/status", schemaPath: "#/definitions/BrowserInterruption/properties/status/enum", keyword: "enum", params: { allowedValues: schema21.properties.status.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err54];
                 } else {
@@ -3642,32 +3642,43 @@ var require_BrowserGoalSession_validator = __commonJS({
                 errors++;
               }
             }
+            if (data22.outcomeUnknown !== void 0) {
+              if (typeof data22.outcomeUnknown !== "boolean") {
+                const err55 = { instancePath: instancePath + "/interruption/outcomeUnknown", schemaPath: "#/definitions/BrowserInterruption/properties/outcomeUnknown/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                if (vErrors === null) {
+                  vErrors = [err55];
+                } else {
+                  vErrors.push(err55);
+                }
+                errors++;
+              }
+            }
           } else {
-            const err55 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err56 = { instancePath: instancePath + "/interruption", schemaPath: "#/definitions/BrowserInterruption/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err55];
+              vErrors = [err56];
             } else {
-              vErrors.push(err55);
+              vErrors.push(err56);
             }
             errors++;
           }
         }
         if (data.runs !== void 0) {
-          let data25 = data.runs;
-          if (Array.isArray(data25)) {
-            const len3 = data25.length;
+          let data26 = data.runs;
+          if (Array.isArray(data26)) {
+            const len3 = data26.length;
             for (let i3 = 0; i3 < len3; i3++) {
-              if (!validate16(data25[i3], { instancePath: instancePath + "/runs/" + i3, parentData: data25, parentDataProperty: i3, rootData })) {
+              if (!validate16(data26[i3], { instancePath: instancePath + "/runs/" + i3, parentData: data26, parentDataProperty: i3, rootData })) {
                 vErrors = vErrors === null ? validate16.errors : vErrors.concat(validate16.errors);
                 errors = vErrors.length;
               }
             }
           } else {
-            const err56 = { instancePath: instancePath + "/runs", schemaPath: "#/properties/runs/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err57 = { instancePath: instancePath + "/runs", schemaPath: "#/properties/runs/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err56];
+              vErrors = [err57];
             } else {
-              vErrors.push(err56);
+              vErrors.push(err57);
             }
             errors++;
           }
@@ -3692,21 +3703,21 @@ var require_BrowserGoalSession_validator = __commonJS({
         }
         if (data.historyTruncated !== void 0) {
           if (typeof data.historyTruncated !== "boolean") {
-            const err57 = { instancePath: instancePath + "/historyTruncated", schemaPath: "#/properties/historyTruncated/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            const err58 = { instancePath: instancePath + "/historyTruncated", schemaPath: "#/properties/historyTruncated/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
-              vErrors = [err57];
+              vErrors = [err58];
             } else {
-              vErrors.push(err57);
+              vErrors.push(err58);
             }
             errors++;
           }
         }
       } else {
-        const err58 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err59 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err58];
+          vErrors = [err59];
         } else {
-          vErrors.push(err58);
+          vErrors.push(err59);
         }
         errors++;
       }

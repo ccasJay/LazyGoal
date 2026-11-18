@@ -48,3 +48,4 @@
 | 轨迹不透明游标 | 绑定 Run、水位与过滤条件；跨水位或跨过滤复用返回 `invalid_trajectory_cursor`，不静默改写可见边界。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹执行单元查询 | 定位只返回首条已提交序号；单元分页只返回显式携带该 `executionUnitId` 的事件，不混入上下文邻居。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹时间线聚合 | 按固定水位分桶返回事件计数与类型分布，不加载事件正文；超出上限返回 `trajectory_timeline_too_large`。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
+| supervisor 管理命令 | 提升与卸任经 Goal 管理服务串行执行；Run 不在边界、已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码。 | [浏览器服务边界](../README.md) | [管理服务](../src/browser-goal-command-service.ts)、[路由](../src/browser-goal-routes.ts) |

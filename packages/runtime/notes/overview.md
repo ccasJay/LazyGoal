@@ -13,6 +13,8 @@ Runtime 是控制平面：拥有 Goal/Run/Step 状态、Run 模式与 GoalPlan�
 | --- | --- | --- |
 | [Domain](../src/domain.ts) | Goal definition/state、Run 模式与获批 Task、Action/Observation 和交互等待契约 | I/O 和模型调用 |
 | [Launcher](../src/launcher.ts) | 校验输入与协议、冻结 Profile、创建并保存 Goal、启动 Coordinator | 恢复已有 Goal |
+
+`GoalCoordinator.promoteSupervisor` 与 `releaseSupervisor` 只在已提交的 Run 边界改写 `definition`：提升把 `profile` 与 `triggerContext.authorization.toolIds` 一起替换并写入 `definition.supervisor`，卸任恢复提升前的 Profile 并删除绑定。`definition` 因此不再是全域不可变的输入，而是「可在 Run 边界整体替换」的定义。Launcher 拒绝以 `supervisor` Profile 新建 Goal，该 Profile 只能由提升写入。两条命令各写一条 `supervisor_promoted` / `supervisor_released` 轨迹事实，Run 终态不清除绑定。
 | [GoalCoordinator](../src/goal-coordinator.ts) | 统一推进、Run 模式选择、以最新 Snapshot 提交 waiting resume、越界审批与边界豁免撤销、权限档位读写、completed continue、委派 Scheduler | 直接执行 Tool，或在 Goal mutation Gate 内等待 Run 完成 |
 | [Runner](../src/runner.ts) | 保持 RunScheduler 调度入口并委派执行器 | Goal 状态推进和恢复读取实现 |
 | [RunExecutor](../src/runner.ts) | 持有单次活动执行的最新已提交 Goal，负责模型决策、工作区权限边界判定、Action/Observation、PTC、Evidence 和 Run 转换；失败终态与队列暂停在同一 Snapshot 提交 | 供应商协议和 UI |

@@ -43,6 +43,7 @@ import {
   type BrowserGoalListItem,
   type BrowserGoalEvent,
   type BrowserGoalPlanModeCommand,
+  type BrowserGoalSupervisorCommand,
   type BrowserGoalSession,
   type BrowserGoalSessionState,
   type BrowserInteractionDetailResult,
@@ -348,6 +349,33 @@ export const browserApi = {
       `/api/goals/${encodeURIComponent(goalId)}/plan-mode`,
       command,
       acceptedCommandBinding,
+    );
+  },
+
+  promoteSupervisor(
+    goalId: string,
+    command: BrowserGoalSupervisorCommand,
+  ): Promise<AcceptedCommand> {
+    return postContract(
+      `/api/goals/${encodeURIComponent(goalId)}/supervisor`,
+      command,
+      acceptedCommandBinding,
+    );
+  },
+
+  releaseSupervisor(
+    goalId: string,
+    command: BrowserGoalSupervisorCommand,
+  ): Promise<AcceptedCommand> {
+    return requestContract(
+      `/api/goals/${encodeURIComponent(goalId)}/supervisor`,
+      acceptedCommandBinding,
+      undefined,
+      {
+        method: "DELETE",
+        headers: authorizedHeaders({ "content-type": "application/json" }),
+        body: JSON.stringify(command),
+      },
     );
   },
 

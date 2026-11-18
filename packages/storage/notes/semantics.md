@@ -32,3 +32,5 @@
 | TriggerStore | 按 Trigger ID 保存不可变事件；分别持久化路由位、准入失败分类、冻结 Goal 创建意图、宿主确认的创建来源、按终态唯一的续接占位、FIFO Worker 状态与恢复记录，权限请求与已应用回复可原子标记路由。 | [持久化实现](../README.md) | [Trigger 契约](../../runtime/src/trigger.ts)、[TriggerStore](../src/trigger-store.ts) |
 | Action 权限 Trigger | `permission.requested` 携带 Run、Action、交互与提交修订，Worker 身份位于 source；`permission.decided` 仅携带决定并通过 `goalId`/`replyTo` 关联请求。失败原因留在待处理请求上。 | [持久化实现](../README.md) | [Trigger 契约](../../runtime/src/trigger.ts)、[权限投影 Codec](../src/trigger-permission-codec.ts) |
 | GoalTriggerContext 快照 | 随 Goal 保存创建它的 Trigger ID、冻结的工作区与工具暴露范围；资源边界由 workspace 级权限档位在执行期决定。 | [Runtime](../../runtime/README.md) | [Snapshot DTO](../src/goal-snapshot.ts)、[领域契约](../../runtime/src/domain.ts) |
+| Profile 目录列举 | 加载目录下全部 `.json` 普通文件并按 `id` 升序返回；任一条目非法即失败，不跳过。 | [持久化实现](../README.md) | [Profile Store](../src/json-file-agent-profile-store.ts) |
+| supervisor 快照字段 | 快照 `definition.supervisor` 保存提升时刻、触发身份与提升前 Profile；Run 终态不自动清除，删除 Goal 时随快照消失。 | [持久化实现](../README.md) | [Snapshot DTO](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts) |

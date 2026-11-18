@@ -1,4 +1,5 @@
 import type {
+    AgentProfile,
     Goal,
     GoalModelSelection,
     GoalModelSelectionCoordinator,
@@ -24,6 +25,8 @@ import type {
     BrowserActionReviewResult,
     BrowserGoalPlanModeCommand,
     BrowserGoalPlanModeResult,
+    BrowserGoalSupervisorCommand,
+    BrowserGoalSupervisorResult,
     BrowserInteractionDetail,
     BrowserInteractionDetailResult,
     BrowserModelPreferenceOutcome,
@@ -43,6 +46,8 @@ export type {
     BrowserActionReviewResult,
     BrowserGoalPlanModeCommand,
     BrowserGoalPlanModeResult,
+    BrowserGoalSupervisorCommand,
+    BrowserGoalSupervisorResult,
     BrowserInteractionDetail,
     BrowserInteractionDetailResult,
     BrowserModelSelectionCommand,
@@ -70,6 +75,23 @@ export type {
  * ```
  */
 export interface BrowserGoalCoordinator {
+    /**
+     * 依据当前 Goal/Run 身份把该 Goal 提升为 workspace 的 supervisor。
+     *
+     * @remarks 省略时提升路由返回稳定失败，不提供替代路径。
+     */
+    /** 依据当前 Goal/Run 身份卸任该 Goal 的 supervisor 身份。 */
+    releaseSupervisor?(
+        ref: Parameters<GoalCoordinator["releaseSupervisor"]>[0],
+        control?: Parameters<GoalCoordinator["releaseSupervisor"]>[1],
+    ): ReturnType<GoalCoordinator["releaseSupervisor"]>;
+
+    promoteSupervisor?(
+        ref: Parameters<GoalCoordinator["promoteSupervisor"]>[0],
+        input: Parameters<GoalCoordinator["promoteSupervisor"]>[1],
+        control?: Parameters<GoalCoordinator["promoteSupervisor"]>[2],
+    ): ReturnType<GoalCoordinator["promoteSupervisor"]>;
+
     /** 依据当前 Goal/Run 身份选择 Plan Mode，并遵守 Runtime 的 Run 状态限制。 */
     enterPlanMode(
         ref: Parameters<GoalCoordinator["enterPlanMode"]>[0],
@@ -133,6 +155,10 @@ export interface BrowserGoalCommandDependencies {
     readonly saveModelPreference?: (selection: GoalModelSelection) => Promise<void>;
     /** 读取 Runtime 会话所有者的当前活动 Goal；用于 busy 判定。 */
     readonly readActiveGoalId?: () => string | undefined;
+    /** 当前加载的 supervisor Profile；缺失时提升返回稳定错误。 */
+    readonly supervisorProfile?: () => AgentProfile | undefined;
+    /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
+    readonly findSupervisorGoalId?: () => Promise<string | undefined>;
     /** 与宿主关闭共享的可选信号；中止后拒绝尚未开始的写命令。 */
     readonly control?: { readonly signal?: AbortSignal };
 }
@@ -155,6 +181,8 @@ export class BrowserGoalCommandService {
     /**
      * @param dependencies - 正式 Snapshot 读取、管理 Coordinator 与 Runtime 活动事实读取。
      */
+    private supervisorOperations: Promise<unknown> = Promise.resolve();
+
     constructor(private readonly dependencies: BrowserGoalCommandDependencies) {}
 
     /**
@@ -242,6 +270,120 @@ export class BrowserGoalCommandService {
             },
             ...(defaultPreference === undefined ? {} : { defaultPreference }),
         };
+    }
+
+    /**
+     * 将当前 Goal 提升为 workspace 的 supervisor。
+     *
+     * @remarks
+     * 提升在进程内串行执行：先确认没有其他非终态 supervisor，再把 Profile 与授权写入
+     * 一次快照提交。Run 必须处于 `created` 或已终态，否则返回稳定拒绝。
+     *
+     * @param goalId - 路径中的 Goal 稳定身份。
+     * @param command - 带当前 Run 身份的提升命令。
+     * @returns 提升完成后的受理结果或稳定拒绝码。
+     * @throws 正式 Snapshot 读取或协调器持久化失败时拒绝。
+     */
+    async promoteSupervisor(
+        goalId: string,
+        command: BrowserGoalSupervisorCommand,
+    ): Promise<BrowserGoalSupervisorResult> {
+        return this.serializeSupervisorOperation(async () => {
+            if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+            const active = this.dependencies.readActiveGoalId?.();
+            if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
+            const goal = await this.dependencies.store.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "goal_not_found" };
+            if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
+            if (goal.definition.supervisor !== undefined) {
+                return { ok: true, goalId, runId: command.runId, existing: true };
+            }
+            const status = goal.state.run.status;
+            if (status !== "created" && !isRunEnded(status)) {
+                return { ok: false, error: "supervisor_busy" };
+            }
+            const profile = this.dependencies.supervisorProfile?.();
+            if (profile === undefined) return { ok: false, error: "supervisor_profile_unavailable" };
+            const findSupervisorGoalId = this.dependencies.findSupervisorGoalId;
+            if (findSupervisorGoalId === undefined) return { ok: false, error: "supervisor_failed" };
+            if (await findSupervisorGoalId() !== undefined) return { ok: false, error: "supervisor_exists" };
+            if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+            if (this.dependencies.coordinator.promoteSupervisor === undefined) {
+                return { ok: false, error: "supervisor_failed" };
+            }
+            try {
+                const result = await this.dependencies.coordinator.promoteSupervisor(
+                    { goalId, runId: command.runId },
+                    { profile, promotedBy: command.runId },
+                );
+                return result.ok
+                    ? { ok: true, goalId, runId: command.runId, existing: false }
+                    : {
+                        ok: false,
+                        error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
+                            : result.error.code === "SUPERVISOR_BUSY" ? "supervisor_busy"
+                                : "supervisor_failed",
+                    };
+            } catch {
+                return { ok: false, error: "supervisor_failed" };
+            }
+        });
+    }
+
+    /**
+     * 卸任当前 Goal 的 supervisor 身份。
+     *
+     * @remarks
+     * 没有绑定时返回 `existing: true`，不写快照。Run 不在边界时返回稳定拒绝。
+     *
+     * @param goalId - 路径中的 Goal 稳定身份。
+     * @param command - 带当前 Run 身份的卸任命令。
+     * @returns 卸任完成后的受理结果或稳定拒绝码。
+     * @throws 正式 Snapshot 读取或协调器持久化失败时拒绝。
+     */
+    async releaseSupervisor(
+        goalId: string,
+        command: BrowserGoalSupervisorCommand,
+    ): Promise<BrowserGoalSupervisorResult> {
+        return this.serializeSupervisorOperation(async () => {
+            if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+            const active = this.dependencies.readActiveGoalId?.();
+            if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
+            const goal = await this.dependencies.store.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "goal_not_found" };
+            if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
+            if (goal.definition.supervisor === undefined) {
+                return { ok: true, goalId, runId: command.runId, existing: true };
+            }
+            const status = goal.state.run.status;
+            if (status !== "created" && !isRunEnded(status)) {
+                return { ok: false, error: "supervisor_busy" };
+            }
+            if (this.dependencies.coordinator.releaseSupervisor === undefined) {
+                return { ok: false, error: "supervisor_failed" };
+            }
+            try {
+                const result = await this.dependencies.coordinator.releaseSupervisor(
+                    { goalId, runId: command.runId },
+                );
+                return result.ok
+                    ? { ok: true, goalId, runId: command.runId, existing: false }
+                    : {
+                        ok: false,
+                        error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
+                            : result.error.code === "SUPERVISOR_BUSY" ? "supervisor_busy"
+                                : "supervisor_failed",
+                    };
+            } catch {
+                return { ok: false, error: "supervisor_failed" };
+            }
+        });
+    }
+
+    private serializeSupervisorOperation<T>(operation: () => Promise<T>): Promise<T> {
+        const next = this.supervisorOperations.then(operation, operation);
+        this.supervisorOperations = next.then(() => undefined, () => undefined);
+        return next;
     }
 
     /**

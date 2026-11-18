@@ -38,7 +38,238 @@ var require_GoalSnapshotV1_validator = __commonJS({
   "GoalSnapshotV1-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema14 = { "type": "object", "properties": { "triggerContext": { "type": "object", "properties": { "triggerId": { "type": "string" }, "authorization": { "type": "object", "properties": { "workspace": { "type": "object", "properties": { "mode": { "type": "string", "enum": ["shared", "worktree"] }, "projectRoot": { "type": "string" }, "executionRoot": { "type": "string" }, "branch": { "type": "string" }, "baseBranch": { "type": "string" }, "baseCommit": { "type": "string" } }, "required": ["mode", "projectRoot", "executionRoot"], "additionalProperties": false }, "toolIds": { "type": "array", "items": { "type": "string" } } }, "required": ["workspace", "toolIds"], "additionalProperties": false } }, "required": ["triggerId", "authorization"], "additionalProperties": false, "description": "Snapshot \u4E2D\u521B\u5EFA Goal \u7684 Trigger \u5173\u8054\u4E0E\u51BB\u7ED3\u7684 Tool \u66B4\u9732\u8303\u56F4\u3002" }, "intent": { "type": "string" }, "promptBundleVersion": { "type": "number", "const": 1 }, "memoryProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "structured" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "modelContextProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "trajectory-layered" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "contextRetrievalProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "bm25-lite" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "profile": { "$ref": "#/definitions/GoalSnapshotProfileV1" }, "executionPolicy": { "type": "object", "properties": { "maxSteps": { "type": "number" } }, "required": ["maxSteps"], "additionalProperties": false } }, "required": ["intent", "promptBundleVersion", "memoryProtocol", "modelContextProtocol", "contextRetrievalProtocol", "profile", "executionPolicy"], "additionalProperties": false, "description": "Snapshot \u4E2D\u51BB\u7ED3\u7684 Goal \u534F\u8BAE\u7EC4\u5408\u4E0E\u6267\u884C\u7B56\u7565\u3002" };
+    var schema14 = { "type": "object", "properties": { "triggerContext": { "type": "object", "properties": { "triggerId": { "type": "string" }, "authorization": { "type": "object", "properties": { "workspace": { "type": "object", "properties": { "mode": { "type": "string", "enum": ["shared", "worktree"] }, "projectRoot": { "type": "string" }, "executionRoot": { "type": "string" }, "branch": { "type": "string" }, "baseBranch": { "type": "string" }, "baseCommit": { "type": "string" } }, "required": ["mode", "projectRoot", "executionRoot"], "additionalProperties": false }, "toolIds": { "type": "array", "items": { "type": "string" } } }, "required": ["workspace", "toolIds"], "additionalProperties": false } }, "required": ["triggerId", "authorization"], "additionalProperties": false, "description": "Snapshot \u4E2D\u521B\u5EFA Goal \u7684 Trigger \u5173\u8054\u4E0E\u51BB\u7ED3\u7684 Tool \u66B4\u9732\u8303\u56F4\u3002" }, "intent": { "type": "string" }, "promptBundleVersion": { "type": "number", "const": 1 }, "memoryProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "structured" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "modelContextProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "trajectory-layered" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "contextRetrievalProtocol": { "type": "object", "properties": { "kind": { "type": "string", "const": "bm25-lite" }, "version": { "type": "number", "const": 1 } }, "required": ["kind", "version"], "additionalProperties": false }, "profile": { "$ref": "#/definitions/GoalSnapshotProfileV1" }, "supervisor": { "$ref": "#/definitions/GoalSnapshotSupervisorV1", "description": "supervisor \u8EAB\u4EFD\u7ED1\u5B9A\uFF1B\u5B58\u5728\u5373\u8868\u793A\u8BE5 Goal \u5F53\u524D\u6301\u6709 workspace \u7684 supervisor \u8EAB\u4EFD\u3002" }, "executionPolicy": { "type": "object", "properties": { "maxSteps": { "type": "number" } }, "required": ["maxSteps"], "additionalProperties": false } }, "required": ["intent", "promptBundleVersion", "memoryProtocol", "modelContextProtocol", "contextRetrievalProtocol", "profile", "executionPolicy"], "additionalProperties": false, "description": "Snapshot \u4E2D\u51BB\u7ED3\u7684 Goal \u534F\u8BAE\u7EC4\u5408\u4E0E\u6267\u884C\u7B56\u7565\u3002" };
+    var func2 = Object.prototype.hasOwnProperty;
+    function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+      let vErrors = null;
+      let errors = 0;
+      if (data && typeof data == "object" && !Array.isArray(data)) {
+        if (data.promotedAt === void 0) {
+          const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "promotedAt" }, message: "must have required property 'promotedAt'" };
+          if (vErrors === null) {
+            vErrors = [err0];
+          } else {
+            vErrors.push(err0);
+          }
+          errors++;
+        }
+        if (data.promotedBy === void 0) {
+          const err1 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "promotedBy" }, message: "must have required property 'promotedBy'" };
+          if (vErrors === null) {
+            vErrors = [err1];
+          } else {
+            vErrors.push(err1);
+          }
+          errors++;
+        }
+        if (data.baseProfile === void 0) {
+          const err2 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "baseProfile" }, message: "must have required property 'baseProfile'" };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
+          }
+          errors++;
+        }
+        for (const key0 in data) {
+          if (!(key0 === "promotedAt" || key0 === "promotedBy" || key0 === "baseProfile")) {
+            const err3 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+            if (vErrors === null) {
+              vErrors = [err3];
+            } else {
+              vErrors.push(err3);
+            }
+            errors++;
+          }
+        }
+        if (data.promotedAt !== void 0) {
+          if (typeof data.promotedAt !== "string") {
+            const err4 = { instancePath: instancePath + "/promotedAt", schemaPath: "#/properties/promotedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err4];
+            } else {
+              vErrors.push(err4);
+            }
+            errors++;
+          }
+        }
+        if (data.promotedBy !== void 0) {
+          if (typeof data.promotedBy !== "string") {
+            const err5 = { instancePath: instancePath + "/promotedBy", schemaPath: "#/properties/promotedBy/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err5];
+            } else {
+              vErrors.push(err5);
+            }
+            errors++;
+          }
+        }
+        if (data.baseProfile !== void 0) {
+          let data2 = data.baseProfile;
+          if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
+            if (data2.id === void 0) {
+              const err6 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+            if (data2.systemPrompt === void 0) {
+              const err7 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/required", keyword: "required", params: { missingProperty: "systemPrompt" }, message: "must have required property 'systemPrompt'" };
+              if (vErrors === null) {
+                vErrors = [err7];
+              } else {
+                vErrors.push(err7);
+              }
+              errors++;
+            }
+            if (data2.instructions === void 0) {
+              const err8 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/required", keyword: "required", params: { missingProperty: "instructions" }, message: "must have required property 'instructions'" };
+              if (vErrors === null) {
+                vErrors = [err8];
+              } else {
+                vErrors.push(err8);
+              }
+              errors++;
+            }
+            if (data2.toolIds === void 0) {
+              const err9 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/required", keyword: "required", params: { missingProperty: "toolIds" }, message: "must have required property 'toolIds'" };
+              if (vErrors === null) {
+                vErrors = [err9];
+              } else {
+                vErrors.push(err9);
+              }
+              errors++;
+            }
+            for (const key1 in data2) {
+              if (!(key1 === "id" || key1 === "name" || key1 === "description" || key1 === "systemPrompt" || key1 === "instructions" || key1 === "toolIds")) {
+                const err10 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                if (vErrors === null) {
+                  vErrors = [err10];
+                } else {
+                  vErrors.push(err10);
+                }
+                errors++;
+              }
+            }
+            if (data2.id !== void 0) {
+              if (typeof data2.id !== "string") {
+                const err11 = { instancePath: instancePath + "/baseProfile/id", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err11];
+                } else {
+                  vErrors.push(err11);
+                }
+                errors++;
+              }
+            }
+            if (data2.name !== void 0) {
+              if (typeof data2.name !== "string") {
+                const err12 = { instancePath: instancePath + "/baseProfile/name", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err12];
+                } else {
+                  vErrors.push(err12);
+                }
+                errors++;
+              }
+            }
+            if (data2.description !== void 0) {
+              if (typeof data2.description !== "string") {
+                const err13 = { instancePath: instancePath + "/baseProfile/description", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/description/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err13];
+                } else {
+                  vErrors.push(err13);
+                }
+                errors++;
+              }
+            }
+            if (data2.systemPrompt !== void 0) {
+              if (typeof data2.systemPrompt !== "string") {
+                const err14 = { instancePath: instancePath + "/baseProfile/systemPrompt", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/systemPrompt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err14];
+                } else {
+                  vErrors.push(err14);
+                }
+                errors++;
+              }
+            }
+            if (data2.instructions !== void 0) {
+              let data7 = data2.instructions;
+              if (Array.isArray(data7)) {
+                const len0 = data7.length;
+                for (let i0 = 0; i0 < len0; i0++) {
+                  if (typeof data7[i0] !== "string") {
+                    const err15 = { instancePath: instancePath + "/baseProfile/instructions/" + i0, schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/instructions/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err15];
+                    } else {
+                      vErrors.push(err15);
+                    }
+                    errors++;
+                  }
+                }
+              } else {
+                const err16 = { instancePath: instancePath + "/baseProfile/instructions", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/instructions/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                if (vErrors === null) {
+                  vErrors = [err16];
+                } else {
+                  vErrors.push(err16);
+                }
+                errors++;
+              }
+            }
+            if (data2.toolIds !== void 0) {
+              let data9 = data2.toolIds;
+              if (Array.isArray(data9)) {
+                const len1 = data9.length;
+                for (let i1 = 0; i1 < len1; i1++) {
+                  if (typeof data9[i1] !== "string") {
+                    const err17 = { instancePath: instancePath + "/baseProfile/toolIds/" + i1, schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/toolIds/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err17];
+                    } else {
+                      vErrors.push(err17);
+                    }
+                    errors++;
+                  }
+                }
+              } else {
+                const err18 = { instancePath: instancePath + "/baseProfile/toolIds", schemaPath: "#/definitions/GoalSnapshotProfileV1/properties/toolIds/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                if (vErrors === null) {
+                  vErrors = [err18];
+                } else {
+                  vErrors.push(err18);
+                }
+                errors++;
+              }
+            }
+          } else {
+            const err19 = { instancePath: instancePath + "/baseProfile", schemaPath: "#/definitions/GoalSnapshotProfileV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err19];
+            } else {
+              vErrors.push(err19);
+            }
+            errors++;
+          }
+        }
+      } else {
+        const err20 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        if (vErrors === null) {
+          vErrors = [err20];
+        } else {
+          vErrors.push(err20);
+        }
+        errors++;
+      }
+      validate13.errors = vErrors;
+      return errors === 0;
+    }
     function validate12(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -107,7 +338,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "triggerContext" || key0 === "intent" || key0 === "promptBundleVersion" || key0 === "memoryProtocol" || key0 === "modelContextProtocol" || key0 === "contextRetrievalProtocol" || key0 === "profile" || key0 === "executionPolicy")) {
+          if (!func2.call(schema14.properties, key0)) {
             const err7 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err7];
@@ -802,10 +1033,16 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
         }
+        if (data.supervisor !== void 0) {
+          if (!validate13(data.supervisor, { instancePath: instancePath + "/supervisor", parentData: data, parentDataProperty: "supervisor", rootData })) {
+            vErrors = vErrors === null ? validate13.errors : vErrors.concat(validate13.errors);
+            errors = vErrors.length;
+          }
+        }
         if (data.executionPolicy !== void 0) {
-          let data32 = data.executionPolicy;
-          if (data32 && typeof data32 == "object" && !Array.isArray(data32)) {
-            if (data32.maxSteps === void 0) {
+          let data33 = data.executionPolicy;
+          if (data33 && typeof data33 == "object" && !Array.isArray(data33)) {
+            if (data33.maxSteps === void 0) {
               const err72 = { instancePath: instancePath + "/executionPolicy", schemaPath: "#/properties/executionPolicy/required", keyword: "required", params: { missingProperty: "maxSteps" }, message: "must have required property 'maxSteps'" };
               if (vErrors === null) {
                 vErrors = [err72];
@@ -814,7 +1051,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
               errors++;
             }
-            for (const key8 in data32) {
+            for (const key8 in data33) {
               if (!(key8 === "maxSteps")) {
                 const err73 = { instancePath: instancePath + "/executionPolicy", schemaPath: "#/properties/executionPolicy/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
@@ -825,9 +1062,9 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
             }
-            if (data32.maxSteps !== void 0) {
-              let data33 = data32.maxSteps;
-              if (!(typeof data33 == "number" && isFinite(data33))) {
+            if (data33.maxSteps !== void 0) {
+              let data34 = data33.maxSteps;
+              if (!(typeof data34 == "number" && isFinite(data34))) {
                 const err74 = { instancePath: instancePath + "/executionPolicy/maxSteps", schemaPath: "#/properties/executionPolicy/properties/maxSteps/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                 if (vErrors === null) {
                   vErrors = [err74];
@@ -859,13 +1096,12 @@ var require_GoalSnapshotV1_validator = __commonJS({
       validate12.errors = vErrors;
       return errors === 0;
     }
-    var schema16 = { "type": "object", "properties": { "nextRunMode": { "type": "string", "const": "plan" }, "commitRevision": { "type": "number", "description": "Goal \u7EA7\u5355\u8C03\u63D0\u4EA4\u4FEE\u8BA2\uFF1B\u7701\u7565\u7B49\u540C 0\u3002" }, "inputLedger": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionInputV1" }, "description": "\u5DF2\u53D7\u7406\u8F93\u5165\u8D26\u672C\uFF1B\u7701\u7565\u8868\u793A\u5C1A\u672A\u53D7\u7406\u8F93\u5165\u3002" }, "messageQueue": { "$ref": "#/definitions/GoalSnapshotMessageQueueV1", "description": "\u5F85\u5904\u7406\u666E\u901A\u6D88\u606F\u961F\u5217\uFF1B\u7701\u7565\u8868\u793A\u7A7A\u961F\u5217\u3002" }, "workflow": { "$ref": "#/definitions/GoalSnapshotWorkflowV1" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotMessageV1" } }, "run": { "$ref": "#/definitions/GoalSnapshotRunStateV1" }, "modelSelection": { "$ref": "#/definitions/GoalSnapshotModelSelectionV1" }, "goalPlan": { "$ref": "#/definitions/GoalSnapshotGoalPlanV1" }, "completedRuns": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletedRunV1" } } }, "required": ["workflow", "messages", "run", "modelSelection", "completedRuns"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Goal \u72B6\u6001\u3002" };
-    var schema17 = { "type": "object", "properties": { "inputId": { "type": "string" }, "kind": { "type": "string", "enum": ["message", "steer", "interrupt", "respond", "resume", "queue_control", "compact"] }, "digest": { "type": "string" }, "sequence": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "applied", "cleared"] }, "admittedAtRevision": { "type": "number" }, "targetRunId": { "type": "string" }, "appliedRunId": { "type": "string" }, "messageIndex": { "type": "number" } }, "required": ["inputId", "kind", "digest", "sequence", "status", "admittedAtRevision"], "additionalProperties": false, "description": "Snapshot \u4E2D\u4E00\u6761\u5DF2\u53D7\u7406\u8F93\u5165\u7684\u8D26\u672C\u8BB0\u5F55\u3002" };
-    var schema64 = { "type": "object", "properties": { "provider": { "type": "string" }, "name": { "type": "string" }, "modelId": { "type": "string" }, "protocol": { "type": "string", "description": "\u670D\u52A1\u7AEF\u76EE\u5F55\u89E3\u6790\u7684\u7EBF\u683C\u5F0F\u534F\u8BAE\uFF1B\u6062\u590D\u540E\u6309\u6CE8\u518C\u8868\u5206\u53D1\u3002" }, "contextWindowTokens": { "type": "number" }, "maxOutputTokens": { "type": "number" }, "reasoning": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u652F\u6301\u63A8\u7406\u5185\u5BB9\u3002" }, "vision": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u63A5\u53D7\u56FE\u50CF\u7B49\u89C6\u89C9\u8F93\u5165\u3002" }, "supportsRequiredToolChoice": { "type": "boolean", "description": "Chat Completions \u8DEF\u5F84\u662F\u5426\u63A5\u53D7 `tool_choice: required`\u3002" }, "inputEstimator": { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "character-v1" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "token-encoding" }, "encoding": { "type": "string", "enum": ["cl100k_base", "o200k_base"] } }, "required": ["kind", "encoding"], "additionalProperties": false }] } }, "required": ["provider", "modelId", "inputEstimator"], "additionalProperties": false, "description": "Snapshot v1 \u4E2D\u6301\u4E45\u5316\u7684\u6A21\u578B\u9009\u62E9\u4E0E\u7EBF\u683C\u5F0F\u534F\u8BAE\u3002" };
-    var schema67 = { "type": "object", "properties": { "runId": { "type": "string", "description": "\u5DF2\u5F52\u6863 Run \u7684\u7A33\u5B9A\u8EAB\u4EFD\u3002" }, "status": { "type": "string", "enum": ["completed", "failed", "cancelled"], "description": "\u5DF2\u5F52\u6863 Run \u7684\u771F\u5B9E\u7EC8\u6001\u3002" }, "stepCount": { "type": "number", "description": "\u5F52\u6863\u65F6\u5DF2\u63D0\u4EA4\u7684 Step \u6570\u91CF\u3002" }, "committedThroughSequence": { "type": "number", "description": "\u8BE5 Run \u7684\u8F68\u8FF9\u53EF\u89C1\u8FB9\u754C\u3002" }, "messageRange": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" } }, "required": ["start", "end"], "additionalProperties": false, "description": "\u8BE5 Run \u5728 Goal \u6D88\u606F\u6570\u7EC4\u4E2D\u7684\u534A\u5F00\u533A\u95F4\u3002" }, "continuation": { "type": "object", "properties": { "messageId": { "type": "string" }, "content": { "type": "string" }, "nextRunId": { "type": "string" } }, "required": ["messageId", "content", "nextRunId"], "additionalProperties": false, "description": "\u6D4F\u89C8\u5668\u7EED\u5199\u7684\u6301\u4E45\u5316\u5E42\u7B49\u6536\u636E\u3002" } }, "required": ["runId", "status", "stepCount", "committedThroughSequence", "messageRange"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5DF2\u5F52\u6863 Run \u7684\u6700\u5C0F\u5386\u53F2\u6458\u8981\u3002" };
-    var func2 = Object.prototype.hasOwnProperty;
-    var schema18 = { "type": "object", "properties": { "revision": { "type": "number" }, "items": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionQueueItemV1" } }, "pause": { "type": "object", "properties": { "reason": { "type": "string", "enum": ["run_failed", "user_interrupt"] }, "runId": { "type": "string" } }, "required": ["reason", "runId"], "additionalProperties": false } }, "required": ["revision", "items"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u5F85\u5904\u7406\u6D88\u606F\u961F\u5217\u3001\u4FEE\u8BA2\u4E0E\u6682\u505C\u72B6\u6001\u3002" };
-    function validate15(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema18 = { "type": "object", "properties": { "nextRunMode": { "type": "string", "const": "plan" }, "commitRevision": { "type": "number", "description": "Goal \u7EA7\u5355\u8C03\u63D0\u4EA4\u4FEE\u8BA2\uFF1B\u7701\u7565\u7B49\u540C 0\u3002" }, "inputLedger": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionInputV1" }, "description": "\u5DF2\u53D7\u7406\u8F93\u5165\u8D26\u672C\uFF1B\u7701\u7565\u8868\u793A\u5C1A\u672A\u53D7\u7406\u8F93\u5165\u3002" }, "messageQueue": { "$ref": "#/definitions/GoalSnapshotMessageQueueV1", "description": "\u5F85\u5904\u7406\u666E\u901A\u6D88\u606F\u961F\u5217\uFF1B\u7701\u7565\u8868\u793A\u7A7A\u961F\u5217\u3002" }, "workflow": { "$ref": "#/definitions/GoalSnapshotWorkflowV1" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotMessageV1" } }, "run": { "$ref": "#/definitions/GoalSnapshotRunStateV1" }, "modelSelection": { "$ref": "#/definitions/GoalSnapshotModelSelectionV1" }, "goalPlan": { "$ref": "#/definitions/GoalSnapshotGoalPlanV1" }, "completedRuns": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletedRunV1" } } }, "required": ["workflow", "messages", "run", "modelSelection", "completedRuns"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Goal \u72B6\u6001\u3002" };
+    var schema19 = { "type": "object", "properties": { "inputId": { "type": "string" }, "kind": { "type": "string", "enum": ["message", "steer", "interrupt", "respond", "resume", "queue_control", "compact"] }, "digest": { "type": "string" }, "sequence": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "applied", "cleared"] }, "admittedAtRevision": { "type": "number" }, "targetRunId": { "type": "string" }, "appliedRunId": { "type": "string" }, "messageIndex": { "type": "number" } }, "required": ["inputId", "kind", "digest", "sequence", "status", "admittedAtRevision"], "additionalProperties": false, "description": "Snapshot \u4E2D\u4E00\u6761\u5DF2\u53D7\u7406\u8F93\u5165\u7684\u8D26\u672C\u8BB0\u5F55\u3002" };
+    var schema66 = { "type": "object", "properties": { "provider": { "type": "string" }, "name": { "type": "string" }, "modelId": { "type": "string" }, "protocol": { "type": "string", "description": "\u670D\u52A1\u7AEF\u76EE\u5F55\u89E3\u6790\u7684\u7EBF\u683C\u5F0F\u534F\u8BAE\uFF1B\u6062\u590D\u540E\u6309\u6CE8\u518C\u8868\u5206\u53D1\u3002" }, "contextWindowTokens": { "type": "number" }, "maxOutputTokens": { "type": "number" }, "reasoning": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u652F\u6301\u63A8\u7406\u5185\u5BB9\u3002" }, "vision": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u63A5\u53D7\u56FE\u50CF\u7B49\u89C6\u89C9\u8F93\u5165\u3002" }, "supportsRequiredToolChoice": { "type": "boolean", "description": "Chat Completions \u8DEF\u5F84\u662F\u5426\u63A5\u53D7 `tool_choice: required`\u3002" }, "inputEstimator": { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "character-v1" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "token-encoding" }, "encoding": { "type": "string", "enum": ["cl100k_base", "o200k_base"] } }, "required": ["kind", "encoding"], "additionalProperties": false }] } }, "required": ["provider", "modelId", "inputEstimator"], "additionalProperties": false, "description": "Snapshot v1 \u4E2D\u6301\u4E45\u5316\u7684\u6A21\u578B\u9009\u62E9\u4E0E\u7EBF\u683C\u5F0F\u534F\u8BAE\u3002" };
+    var schema69 = { "type": "object", "properties": { "runId": { "type": "string", "description": "\u5DF2\u5F52\u6863 Run \u7684\u7A33\u5B9A\u8EAB\u4EFD\u3002" }, "status": { "type": "string", "enum": ["completed", "failed", "cancelled"], "description": "\u5DF2\u5F52\u6863 Run \u7684\u771F\u5B9E\u7EC8\u6001\u3002" }, "stepCount": { "type": "number", "description": "\u5F52\u6863\u65F6\u5DF2\u63D0\u4EA4\u7684 Step \u6570\u91CF\u3002" }, "committedThroughSequence": { "type": "number", "description": "\u8BE5 Run \u7684\u8F68\u8FF9\u53EF\u89C1\u8FB9\u754C\u3002" }, "messageRange": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" } }, "required": ["start", "end"], "additionalProperties": false, "description": "\u8BE5 Run \u5728 Goal \u6D88\u606F\u6570\u7EC4\u4E2D\u7684\u534A\u5F00\u533A\u95F4\u3002" }, "continuation": { "type": "object", "properties": { "messageId": { "type": "string" }, "content": { "type": "string" }, "nextRunId": { "type": "string" } }, "required": ["messageId", "content", "nextRunId"], "additionalProperties": false, "description": "\u6D4F\u89C8\u5668\u7EED\u5199\u7684\u6301\u4E45\u5316\u5E42\u7B49\u6536\u636E\u3002" } }, "required": ["runId", "status", "stepCount", "committedThroughSequence", "messageRange"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5DF2\u5F52\u6863 Run \u7684\u6700\u5C0F\u5386\u53F2\u6458\u8981\u3002" };
+    var schema20 = { "type": "object", "properties": { "revision": { "type": "number" }, "items": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionQueueItemV1" } }, "pause": { "type": "object", "properties": { "reason": { "type": "string", "enum": ["run_failed", "user_interrupt"] }, "runId": { "type": "string" } }, "required": ["reason", "runId"], "additionalProperties": false } }, "required": ["revision", "items"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u5F85\u5904\u7406\u6D88\u606F\u961F\u5217\u3001\u4FEE\u8BA2\u4E0E\u6682\u505C\u72B6\u6001\u3002" };
+    function validate17(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -1053,7 +1289,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data7 === "run_failed" || data7 === "user_interrupt")) {
-                const err17 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/enum", keyword: "enum", params: { allowedValues: schema18.properties.pause.properties.reason.enum }, message: "must be equal to one of the allowed values" };
+                const err17 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/enum", keyword: "enum", params: { allowedValues: schema20.properties.pause.properties.reason.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err17];
                 } else {
@@ -1092,11 +1328,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate15.errors = vErrors;
+      validate17.errors = vErrors;
       return errors === 0;
     }
-    var schema21 = { "anyOf": [{ "type": "object", "properties": { "role": { "type": "string", "const": "user" }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "content", "messageId", "runId", "position", "source"], "additionalProperties": false }, { "type": "object", "properties": { "role": { "type": "string", "const": "assistant" }, "assistant": { "type": "object", "properties": { "profileId": { "type": "string" } }, "required": ["profileId"], "additionalProperties": false }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "purpose": { "type": "string", "enum": ["process", "answer", "notice"] }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "assistant", "content", "messageId", "runId", "position", "purpose", "source"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u6309\u65F6\u95F4\u987A\u5E8F\u4FDD\u5B58\u7684\u771F\u5B9E\u4F1A\u8BDD\u6D88\u606F\u3002" };
-    function validate17(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema23 = { "anyOf": [{ "type": "object", "properties": { "role": { "type": "string", "const": "user" }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "content", "messageId", "runId", "position", "source"], "additionalProperties": false }, { "type": "object", "properties": { "role": { "type": "string", "const": "assistant" }, "assistant": { "type": "object", "properties": { "profileId": { "type": "string" } }, "required": ["profileId"], "additionalProperties": false }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "purpose": { "type": "string", "enum": ["process", "answer", "notice"] }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "assistant", "content", "messageId", "runId", "position", "purpose", "source"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u6309\u65F6\u95F4\u987A\u5E8F\u4FDD\u5B58\u7684\u771F\u5B9E\u4F1A\u8BDD\u6D88\u606F\u3002" };
+    function validate19(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -2232,7 +2468,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
             if (!(data35 === "process" || data35 === "answer" || data35 === "notice")) {
-              const err105 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/enum", keyword: "enum", params: { allowedValues: schema21.anyOf[1].properties.purpose.enum }, message: "must be equal to one of the allowed values" };
+              const err105 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/enum", keyword: "enum", params: { allowedValues: schema23.anyOf[1].properties.purpose.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err105];
               } else {
@@ -2942,15 +3178,15 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate17.errors = vErrors;
+      validate19.errors = vErrors;
       return errors === 0;
     }
-    var schema26 = { "type": "object", "properties": { "id": { "type": "string" }, "mode": { "type": "string", "enum": ["normal", "plan"] }, "approvedTask": { "$ref": "#/definitions/GoalSnapshotTaskV1" }, "status": { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"] }, "stepCount": { "type": "number" }, "exposedToolIds": { "type": "array", "items": { "type": "string" }, "description": "\u5F53\u524D Run \u5DF2\u5411\u6A21\u578B\u66B4\u9732\u5B8C\u6574 Schema \u7684\u5DE5\u5177 ID\u3002" }, "committedThroughSequence": { "type": "number", "description": "Trajectory \u53EF\u89C1\u9AD8\u6C34\u4F4D\uFF1B\u5305\u542B\u5DF2\u63D0\u4EA4\u7684\u6A21\u578B\u4E0A\u4E0B\u6587 frame\u3002" }, "memoryRevision": { "$ref": "#/definitions/GoalSnapshotMemoryRevisionV1" }, "currentStage": { "$ref": "#/definitions/GoalSnapshotRunStageV1", "description": "Snapshot \u4E2D\u5F53\u524D\u6D3B\u52A8\u6216\u6700\u65B0\u5DF2\u63A5\u53D7\u7684 Run \u5185\u90E8\u9636\u6BB5\u3002" }, "planRoute": { "$ref": "#/definitions/GoalSnapshotPlanRouteV1", "description": "\u5DF2\u6279\u51C6 Plan Run \u7684\u5B8C\u6574\u8DEF\u7EBF\uFF1B\u666E\u901A Run \u548C\u5F85\u5BA1\u6279 Run \u7701\u7565\u3002" }, "lastStep": { "$ref": "#/definitions/GoalSnapshotStepRecordV1" }, "pendingAction": { "$ref": "#/definitions/GoalSnapshotPendingActionV1" }, "pendingActionBatch": { "$ref": "#/definitions/GoalSnapshotPendingActionBatchV1", "description": "\u591A\u8C03\u7528\u6279\u6B21\u4E2D\u5C1A\u672A\u6682\u5B58\u7684\u540E\u7EED\u51B3\u7B56\uFF1B\u4E0E `pendingAction` \u5171\u540C\u6784\u6210\u6062\u590D\u70B9\u3002" }, "pendingProgram": { "$ref": "#/definitions/GoalSnapshotPendingProgramV1" }, "pendingInteraction": { "$ref": "#/definitions/GoalSnapshotPendingInteractionV1" }, "pendingThink": { "$ref": "#/definitions/GoalSnapshotPendingThinkV1" }, "pendingModelRepair": { "$ref": "#/definitions/GoalSnapshotPendingModelRepairV1" }, "steerInputs": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSteerInputV1" } }, "interruption": { "$ref": "#/definitions/GoalSnapshotRunInterruptionV1" }, "stopReason": { "$ref": "#/definitions/GoalSnapshotStopReasonV1" }, "contextEpoch": { "$ref": "#/definitions/GoalSnapshotContextEpochV1" } }, "required": ["id", "mode", "status", "stepCount", "exposedToolIds", "committedThroughSequence", "contextEpoch"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Run \u72B6\u6001\u3002" };
-    var schema59 = { "type": "object", "properties": { "goalId": { "type": "string" }, "runId": { "type": "string" }, "stepOrdinal": { "type": "number" }, "executionUnitId": { "type": "string" }, "stage": { "type": "string", "enum": ["decide", "think"] }, "inputBoundary": { "type": "string" }, "attemptsStarted": { "type": "number" }, "continuationsStarted": { "type": "number", "description": "\u4E0D\u63A8\u8FDB\u7C7B\u8C03\u7528\u6570\uFF1B\u4E0E `attemptsStarted` \u72EC\u7ACB\u8BA1\u6570\u3002" }, "latestFailureClass": { "type": "string", "enum": ["non_advancing", "protocol"], "description": "\u6700\u8FD1\u4E00\u6B21\u5931\u8D25\u7684\u7C7B\u522B\uFF1B\u51B3\u5B9A\u4E0B\u4E00\u6B21\u8C03\u7528\u8BA1\u5165\u54EA\u4E2A\u9884\u7B97\u3002" }, "latestAttemptEventId": { "type": "string" }, "latestFeedbackEventId": { "type": "string" }, "thinkRequestId": { "type": "string" } }, "required": ["goalId", "runId", "stepOrdinal", "executionUnitId", "stage", "inputBoundary", "attemptsStarted", "latestAttemptEventId"], "additionalProperties": false, "description": "Snapshot \u4E2D\u53EF\u6062\u590D\u7684\u6A21\u578B\u8F93\u51FA\u4FEE\u590D\u5C1D\u8BD5\u6307\u9488\u3002" };
-    var schema62 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "max_steps_exceeded" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "execution_error" }, "code": { "type": "string", "enum": ["TOOL_NOT_AUTHORIZED", "TOOL_NOT_FOUND", "INVALID_TOOL_INPUT", "INVALID_MEMORY_PATCH", "INVALID_AGENT_DECISION", "COMPLETION_REVIEW_INPUT_TOO_LARGE", "MODEL_REQUEST_FAILED", "CONTEXT_WINDOW_EXCEEDED", "CONTEXT_WINDOW_RECOVERY_FAILED", "TOOL_EXECUTION_ERROR"] }, "message": { "type": "string" } }, "required": ["kind", "code", "message"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u975E Step \u81EA\u8EAB\u5BFC\u81F4\u7684 Run \u7EC8\u6B62\u539F\u56E0\u3002" };
-    var func9 = require_ucs2length().default;
-    var schema29 = { "type": "object", "properties": { "expectToolId": { "type": "string" }, "expectOutcome": { "type": "string", "enum": ["success", "failure"] } }, "required": ["expectToolId", "expectOutcome"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5355\u6761\u5B8C\u6210\u6761\u4EF6\u7684\u9A8C\u6536\u58F0\u660E\u3002" };
-    function validate21(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema28 = { "type": "object", "properties": { "id": { "type": "string" }, "mode": { "type": "string", "enum": ["normal", "plan"] }, "approvedTask": { "$ref": "#/definitions/GoalSnapshotTaskV1" }, "status": { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"] }, "stepCount": { "type": "number" }, "exposedToolIds": { "type": "array", "items": { "type": "string" }, "description": "\u5F53\u524D Run \u5DF2\u5411\u6A21\u578B\u66B4\u9732\u5B8C\u6574 Schema \u7684\u5DE5\u5177 ID\u3002" }, "committedThroughSequence": { "type": "number", "description": "Trajectory \u53EF\u89C1\u9AD8\u6C34\u4F4D\uFF1B\u5305\u542B\u5DF2\u63D0\u4EA4\u7684\u6A21\u578B\u4E0A\u4E0B\u6587 frame\u3002" }, "memoryRevision": { "$ref": "#/definitions/GoalSnapshotMemoryRevisionV1" }, "currentStage": { "$ref": "#/definitions/GoalSnapshotRunStageV1", "description": "Snapshot \u4E2D\u5F53\u524D\u6D3B\u52A8\u6216\u6700\u65B0\u5DF2\u63A5\u53D7\u7684 Run \u5185\u90E8\u9636\u6BB5\u3002" }, "planRoute": { "$ref": "#/definitions/GoalSnapshotPlanRouteV1", "description": "\u5DF2\u6279\u51C6 Plan Run \u7684\u5B8C\u6574\u8DEF\u7EBF\uFF1B\u666E\u901A Run \u548C\u5F85\u5BA1\u6279 Run \u7701\u7565\u3002" }, "lastStep": { "$ref": "#/definitions/GoalSnapshotStepRecordV1" }, "pendingAction": { "$ref": "#/definitions/GoalSnapshotPendingActionV1" }, "pendingActionBatch": { "$ref": "#/definitions/GoalSnapshotPendingActionBatchV1", "description": "\u591A\u8C03\u7528\u6279\u6B21\u4E2D\u5C1A\u672A\u6682\u5B58\u7684\u540E\u7EED\u51B3\u7B56\uFF1B\u4E0E `pendingAction` \u5171\u540C\u6784\u6210\u6062\u590D\u70B9\u3002" }, "pendingProgram": { "$ref": "#/definitions/GoalSnapshotPendingProgramV1" }, "pendingInteraction": { "$ref": "#/definitions/GoalSnapshotPendingInteractionV1" }, "pendingThink": { "$ref": "#/definitions/GoalSnapshotPendingThinkV1" }, "pendingModelRepair": { "$ref": "#/definitions/GoalSnapshotPendingModelRepairV1" }, "steerInputs": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSteerInputV1" } }, "interruption": { "$ref": "#/definitions/GoalSnapshotRunInterruptionV1" }, "stopReason": { "$ref": "#/definitions/GoalSnapshotStopReasonV1" }, "contextEpoch": { "$ref": "#/definitions/GoalSnapshotContextEpochV1" } }, "required": ["id", "mode", "status", "stepCount", "exposedToolIds", "committedThroughSequence", "contextEpoch"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Run \u72B6\u6001\u3002" };
+    var schema61 = { "type": "object", "properties": { "goalId": { "type": "string" }, "runId": { "type": "string" }, "stepOrdinal": { "type": "number" }, "executionUnitId": { "type": "string" }, "stage": { "type": "string", "enum": ["decide", "think"] }, "inputBoundary": { "type": "string" }, "attemptsStarted": { "type": "number" }, "continuationsStarted": { "type": "number", "description": "\u4E0D\u63A8\u8FDB\u7C7B\u8C03\u7528\u6570\uFF1B\u4E0E `attemptsStarted` \u72EC\u7ACB\u8BA1\u6570\u3002" }, "latestFailureClass": { "type": "string", "enum": ["non_advancing", "protocol"], "description": "\u6700\u8FD1\u4E00\u6B21\u5931\u8D25\u7684\u7C7B\u522B\uFF1B\u51B3\u5B9A\u4E0B\u4E00\u6B21\u8C03\u7528\u8BA1\u5165\u54EA\u4E2A\u9884\u7B97\u3002" }, "latestAttemptEventId": { "type": "string" }, "latestFeedbackEventId": { "type": "string" }, "thinkRequestId": { "type": "string" } }, "required": ["goalId", "runId", "stepOrdinal", "executionUnitId", "stage", "inputBoundary", "attemptsStarted", "latestAttemptEventId"], "additionalProperties": false, "description": "Snapshot \u4E2D\u53EF\u6062\u590D\u7684\u6A21\u578B\u8F93\u51FA\u4FEE\u590D\u5C1D\u8BD5\u6307\u9488\u3002" };
+    var schema64 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "max_steps_exceeded" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "execution_error" }, "code": { "type": "string", "enum": ["TOOL_NOT_AUTHORIZED", "TOOL_NOT_FOUND", "INVALID_TOOL_INPUT", "INVALID_MEMORY_PATCH", "INVALID_AGENT_DECISION", "COMPLETION_REVIEW_INPUT_TOO_LARGE", "MODEL_REQUEST_FAILED", "CONTEXT_WINDOW_EXCEEDED", "CONTEXT_WINDOW_RECOVERY_FAILED", "TOOL_EXECUTION_ERROR"] }, "message": { "type": "string" } }, "required": ["kind", "code", "message"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u975E Step \u81EA\u8EAB\u5BFC\u81F4\u7684 Run \u7EC8\u6B62\u539F\u56E0\u3002" };
+    var func10 = require_ucs2length().default;
+    var schema31 = { "type": "object", "properties": { "expectToolId": { "type": "string" }, "expectOutcome": { "type": "string", "enum": ["success", "failure"] } }, "required": ["expectToolId", "expectOutcome"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5355\u6761\u5B8C\u6210\u6761\u4EF6\u7684\u9A8C\u6536\u58F0\u660E\u3002" };
+    function validate23(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -3040,7 +3276,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data3 === "success" || data3 === "failure")) {
-                const err8 = { instancePath: instancePath + "/acceptance/expectOutcome", schemaPath: "#/definitions/GoalSnapshotCompletionAcceptanceV1/properties/expectOutcome/enum", keyword: "enum", params: { allowedValues: schema29.properties.expectOutcome.enum }, message: "must be equal to one of the allowed values" };
+                const err8 = { instancePath: instancePath + "/acceptance/expectOutcome", schemaPath: "#/definitions/GoalSnapshotCompletionAcceptanceV1/properties/expectOutcome/enum", keyword: "enum", params: { allowedValues: schema31.properties.expectOutcome.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err8];
                 } else {
@@ -3068,10 +3304,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate21.errors = vErrors;
+      validate23.errors = vErrors;
       return errors === 0;
     }
-    function validate20(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate22(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -3120,8 +3356,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data1)) {
             const len0 = data1.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate21(data1[i0], { instancePath: instancePath + "/completionCriteria/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate21.errors : vErrors.concat(validate21.errors);
+              if (!validate23(data1[i0], { instancePath: instancePath + "/completionCriteria/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate23.errors : vErrors.concat(validate23.errors);
                 errors = vErrors.length;
               }
             }
@@ -3144,11 +3380,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate20.errors = vErrors;
+      validate22.errors = vErrors;
       return errors === 0;
     }
-    var schema31 = { "type": "object", "properties": { "stageId": { "type": "string" }, "revision": { "type": "number" }, "status": { "type": "string", "enum": ["executing", "accepted"] }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "previousStageResultRef": { "$ref": "#/definitions/GoalSnapshotPreviousStageResultRefV1" }, "latestReviewRejection": { "$ref": "#/definitions/GoalSnapshotStageRejectionV1" }, "acceptedSequence": { "type": "number" } }, "required": ["stageId", "revision", "status", "target", "acceptanceCriteria"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5F53\u524D\u6D3B\u52A8\u9636\u6BB5\u7684\u72B6\u6001\u3002" };
-    function validate24(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema33 = { "type": "object", "properties": { "stageId": { "type": "string" }, "revision": { "type": "number" }, "status": { "type": "string", "enum": ["executing", "accepted"] }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "previousStageResultRef": { "$ref": "#/definitions/GoalSnapshotPreviousStageResultRefV1" }, "latestReviewRejection": { "$ref": "#/definitions/GoalSnapshotStageRejectionV1" }, "acceptedSequence": { "type": "number" } }, "required": ["stageId", "revision", "status", "target", "acceptanceCriteria"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5F53\u524D\u6D3B\u52A8\u9636\u6BB5\u7684\u72B6\u6001\u3002" };
+    function validate26(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -3243,7 +3479,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data2 === "executing" || data2 === "accepted")) {
-            const err9 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema31.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err9 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema33.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {
@@ -3430,11 +3666,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate24.errors = vErrors;
+      validate26.errors = vErrors;
       return errors === 0;
     }
-    var schema35 = { "type": "object", "properties": { "stageId": { "type": "string" }, "revision": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "executing", "accepted"] }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "acceptedSequence": { "type": "number" } }, "required": ["stageId", "revision", "status", "target", "acceptanceCriteria"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5355\u4E2A Plan Run \u8DEF\u7EBF\u9636\u6BB5\u3002" };
-    function validate26(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema37 = { "type": "object", "properties": { "stageId": { "type": "string" }, "revision": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "executing", "accepted"] }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "acceptedSequence": { "type": "number" } }, "required": ["stageId", "revision", "status", "target", "acceptanceCriteria"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5355\u4E2A Plan Run \u8DEF\u7EBF\u9636\u6BB5\u3002" };
+    function validate28(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -3630,7 +3866,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data8 === "pending" || data8 === "executing" || data8 === "accepted")) {
-                    const err18 = { instancePath: instancePath + "/stages/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotPlanRouteStageV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema35.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    const err18 = { instancePath: instancePath + "/stages/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotPlanRouteStageV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema37.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err18];
                     } else {
@@ -3716,11 +3952,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate26.errors = vErrors;
+      validate28.errors = vErrors;
       return errors === 0;
     }
-    var wrapper0 = { validate: validate30 };
-    function validate30(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var wrapper0 = { validate: validate32 };
+    function validate32(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -3840,10 +4076,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate30.errors = vErrors;
+      validate32.errors = vErrors;
       return errors === 0;
     }
-    function validate29(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate31(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -3908,8 +4144,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.input !== void 0) {
-          if (!validate30(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
-            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+          if (!validate32(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
+            vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
             errors = vErrors.length;
           }
         }
@@ -3922,10 +4158,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate29.errors = vErrors;
+      validate31.errors = vErrors;
       return errors === 0;
     }
-    function validate33(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate35(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -3992,8 +4228,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.output !== void 0) {
-          if (!validate30(data.output, { instancePath: instancePath + "/output", parentData: data, parentDataProperty: "output", rootData })) {
-            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+          if (!validate32(data.output, { instancePath: instancePath + "/output", parentData: data, parentDataProperty: "output", rootData })) {
+            vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
             errors = vErrors.length;
           }
         }
@@ -4124,8 +4360,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
             }
           }
           if (data.details !== void 0) {
-            if (!validate30(data.details, { instancePath: instancePath + "/details", parentData: data, parentDataProperty: "details", rootData })) {
-              vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+            if (!validate32(data.details, { instancePath: instancePath + "/details", parentData: data, parentDataProperty: "details", rootData })) {
+              vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
               errors = vErrors.length;
             }
           }
@@ -4235,13 +4471,13 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate33.errors = vErrors;
+      validate35.errors = vErrors;
       return errors === 0;
     }
-    var schema40 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "complete" }, "summary": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "summary", "evidenceSequences"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "complete" }, "summary": { "type": "string" }, "completionEvidence": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletionEvidenceV1" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "summary", "completionEvidence"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "wait" }, "reason": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "reason"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "fail" }, "error": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "error"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "context_lookup" }, "operation": { "type": "string", "enum": ["history_search", "directory_browse", "directory_search", "source_expand"] }, "need": { "type": "string", "enum": ["conversation_history", "historical_execution", "decision_rationale"] }, "question": { "type": "string" }, "filters": { "$ref": "#/definitions/GoalSnapshotContextLookupFiltersV1" }, "query": { "type": "string" }, "cursor": { "type": "string" }, "limit": { "type": "number" }, "category": { "type": "string" }, "sourceRef": { "type": "string" }, "offset": { "type": "number" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "tool_discovery" }, "query": { "type": "string" } }, "required": ["kind", "query"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "goal_plan_update" }, "baseRevision": { "type": "number" }, "operations": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotGoalPlanPatchOperationV1" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "baseRevision", "operations"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_stage_update" }, "stageId": { "type": "string" }, "baseRevision": { "type": "number" }, "reason": { "type": "string" }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "target", "acceptanceCriteria"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_stage_complete" }, "stageId": { "type": "string" }, "summary": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "stageId", "summary"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_plan_route_update" }, "baseRevision": { "type": "number" }, "reason": { "type": "string" }, "route": { "$ref": "#/definitions/GoalSnapshotPlanRouteCandidateV1" }, "approvalRequest": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "baseRevision", "reason", "route"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u7684\u7ED3\u6784\u5316 Agent Decision \u7ED3\u679C\u3002" };
-    var schema45 = { "anyOf": [{ "type": "object", "properties": { "type": { "type": "string", "const": "add" }, "content": { "type": "string" }, "position": { "type": "number" } }, "required": ["type", "content"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update" }, "id": { "type": "string" }, "content": { "type": "string" }, "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"] }, "evidenceSequences": { "type": "array", "items": { "type": "number" } } }, "required": ["type", "id"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "reorder" }, "id": { "type": "string" }, "position": { "type": "number" } }, "required": ["type", "id", "position"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "cancel" }, "id": { "type": "string" } }, "required": ["type", "id"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u53EF\u56DE\u653E\u7684 GoalPlan \u589E\u91CF\u64CD\u4F5C\u3002" };
-    var schema42 = { "anyOf": [{ "type": "object", "properties": { "type": { "type": "string", "const": "upsert_fact" }, "fact": { "type": "object", "properties": { "subject": { "type": "string" }, "predicate": { "type": "string" }, "value": { "$ref": "#/definitions/SnapshotJsonValue" }, "stability": { "type": "string", "enum": ["stable", "last_observed"] }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["subject", "predicate", "value", "stability", "evidenceSequences"], "additionalProperties": false } }, "required": ["type", "fact"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "retire_fact" }, "fact": { "type": "object", "properties": { "id": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } } }, "required": ["id", "evidenceSequences"], "additionalProperties": false } }, "required": ["type", "fact"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "create_hypothesis" }, "hypothesis": { "type": "object", "properties": { "statement": { "type": "string" }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["statement"], "additionalProperties": false } }, "required": ["type", "hypothesis"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update_hypothesis" }, "hypothesis": { "type": "object", "properties": { "id": { "type": "string" }, "statement": { "type": "string" }, "status": { "type": "string", "enum": ["active", "resolved", "superseded"] } }, "required": ["id"], "additionalProperties": false } }, "required": ["type", "hypothesis"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "create_blocker" }, "blocker": { "type": "object", "properties": { "description": { "type": "string" }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["description"], "additionalProperties": false } }, "required": ["type", "blocker"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update_blocker" }, "blocker": { "type": "object", "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "status": { "type": "string", "enum": ["active", "resolved", "superseded"] } }, "required": ["id"], "additionalProperties": false } }, "required": ["type", "blocker"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u7684\u4E00\u6761 Memory Patch \u64CD\u4F5C\u3002" };
-    function validate39(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema42 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "complete" }, "summary": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "summary", "evidenceSequences"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "complete" }, "summary": { "type": "string" }, "completionEvidence": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletionEvidenceV1" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "summary", "completionEvidence"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "wait" }, "reason": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "reason"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "fail" }, "error": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "error"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "context_lookup" }, "operation": { "type": "string", "enum": ["history_search", "directory_browse", "directory_search", "source_expand"] }, "need": { "type": "string", "enum": ["conversation_history", "historical_execution", "decision_rationale"] }, "question": { "type": "string" }, "filters": { "$ref": "#/definitions/GoalSnapshotContextLookupFiltersV1" }, "query": { "type": "string" }, "cursor": { "type": "string" }, "limit": { "type": "number" }, "category": { "type": "string" }, "sourceRef": { "type": "string" }, "offset": { "type": "number" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "tool_discovery" }, "query": { "type": "string" } }, "required": ["kind", "query"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "goal_plan_update" }, "baseRevision": { "type": "number" }, "operations": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotGoalPlanPatchOperationV1" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "baseRevision", "operations"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_stage_update" }, "stageId": { "type": "string" }, "baseRevision": { "type": "number" }, "reason": { "type": "string" }, "target": { "type": "string" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "target", "acceptanceCriteria"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_stage_complete" }, "stageId": { "type": "string" }, "summary": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "stageId", "summary"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "run_plan_route_update" }, "baseRevision": { "type": "number" }, "reason": { "type": "string" }, "route": { "$ref": "#/definitions/GoalSnapshotPlanRouteCandidateV1" }, "approvalRequest": { "type": "string" }, "memoryPatch": { "$ref": "#/definitions/GoalSnapshotMemoryPatchV1" } }, "required": ["kind", "baseRevision", "reason", "route"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u7684\u7ED3\u6784\u5316 Agent Decision \u7ED3\u679C\u3002" };
+    var schema47 = { "anyOf": [{ "type": "object", "properties": { "type": { "type": "string", "const": "add" }, "content": { "type": "string" }, "position": { "type": "number" } }, "required": ["type", "content"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update" }, "id": { "type": "string" }, "content": { "type": "string" }, "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"] }, "evidenceSequences": { "type": "array", "items": { "type": "number" } } }, "required": ["type", "id"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "reorder" }, "id": { "type": "string" }, "position": { "type": "number" } }, "required": ["type", "id", "position"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "cancel" }, "id": { "type": "string" } }, "required": ["type", "id"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u53EF\u56DE\u653E\u7684 GoalPlan \u589E\u91CF\u64CD\u4F5C\u3002" };
+    var schema44 = { "anyOf": [{ "type": "object", "properties": { "type": { "type": "string", "const": "upsert_fact" }, "fact": { "type": "object", "properties": { "subject": { "type": "string" }, "predicate": { "type": "string" }, "value": { "$ref": "#/definitions/SnapshotJsonValue" }, "stability": { "type": "string", "enum": ["stable", "last_observed"] }, "evidenceSequences": { "type": "array", "items": { "type": "number" } }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["subject", "predicate", "value", "stability", "evidenceSequences"], "additionalProperties": false } }, "required": ["type", "fact"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "retire_fact" }, "fact": { "type": "object", "properties": { "id": { "type": "string" }, "evidenceSequences": { "type": "array", "items": { "type": "number" } } }, "required": ["id", "evidenceSequences"], "additionalProperties": false } }, "required": ["type", "fact"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "create_hypothesis" }, "hypothesis": { "type": "object", "properties": { "statement": { "type": "string" }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["statement"], "additionalProperties": false } }, "required": ["type", "hypothesis"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update_hypothesis" }, "hypothesis": { "type": "object", "properties": { "id": { "type": "string" }, "statement": { "type": "string" }, "status": { "type": "string", "enum": ["active", "resolved", "superseded"] } }, "required": ["id"], "additionalProperties": false } }, "required": ["type", "hypothesis"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "create_blocker" }, "blocker": { "type": "object", "properties": { "description": { "type": "string" }, "scope": { "type": "string", "enum": ["goal", "phase"] } }, "required": ["description"], "additionalProperties": false } }, "required": ["type", "blocker"], "additionalProperties": false }, { "type": "object", "properties": { "type": { "type": "string", "const": "update_blocker" }, "blocker": { "type": "object", "properties": { "id": { "type": "string" }, "description": { "type": "string" }, "status": { "type": "string", "enum": ["active", "resolved", "superseded"] } }, "required": ["id"], "additionalProperties": false } }, "required": ["type", "blocker"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u7684\u4E00\u6761 Memory Patch \u64CD\u4F5C\u3002" };
+    function validate41(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -4380,8 +4616,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
             if (data1.value !== void 0) {
-              if (!validate30(data1.value, { instancePath: instancePath + "/fact/value", parentData: data1, parentDataProperty: "value", rootData })) {
-                vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+              if (!validate32(data1.value, { instancePath: instancePath + "/fact/value", parentData: data1, parentDataProperty: "value", rootData })) {
+                vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
                 errors = vErrors.length;
               }
             }
@@ -4397,7 +4633,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data5 === "stable" || data5 === "last_observed")) {
-                const err14 = { instancePath: instancePath + "/fact/stability", schemaPath: "#/anyOf/0/properties/fact/properties/stability/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[0].properties.fact.properties.stability.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/fact/stability", schemaPath: "#/anyOf/0/properties/fact/properties/stability/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[0].properties.fact.properties.stability.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -4444,7 +4680,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data8 === "goal" || data8 === "phase")) {
-                const err18 = { instancePath: instancePath + "/fact/scope", schemaPath: "#/anyOf/0/properties/fact/properties/scope/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[0].properties.fact.properties.scope.enum }, message: "must be equal to one of the allowed values" };
+                const err18 = { instancePath: instancePath + "/fact/scope", schemaPath: "#/anyOf/0/properties/fact/properties/scope/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[0].properties.fact.properties.scope.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err18];
                 } else {
@@ -4716,7 +4952,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data17 === "goal" || data17 === "phase")) {
-                    const err43 = { instancePath: instancePath + "/hypothesis/scope", schemaPath: "#/anyOf/2/properties/hypothesis/properties/scope/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[2].properties.hypothesis.properties.scope.enum }, message: "must be equal to one of the allowed values" };
+                    const err43 = { instancePath: instancePath + "/hypothesis/scope", schemaPath: "#/anyOf/2/properties/hypothesis/properties/scope/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[2].properties.hypothesis.properties.scope.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err43];
                     } else {
@@ -4856,7 +5092,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                       errors++;
                     }
                     if (!(data22 === "active" || data22 === "resolved" || data22 === "superseded")) {
-                      const err56 = { instancePath: instancePath + "/hypothesis/status", schemaPath: "#/anyOf/3/properties/hypothesis/properties/status/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[3].properties.hypothesis.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                      const err56 = { instancePath: instancePath + "/hypothesis/status", schemaPath: "#/anyOf/3/properties/hypothesis/properties/status/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[3].properties.hypothesis.properties.status.enum }, message: "must be equal to one of the allowed values" };
                       if (vErrors === null) {
                         vErrors = [err56];
                       } else {
@@ -4985,7 +5221,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                         errors++;
                       }
                       if (!(data26 === "goal" || data26 === "phase")) {
-                        const err68 = { instancePath: instancePath + "/blocker/scope", schemaPath: "#/anyOf/4/properties/blocker/properties/scope/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[4].properties.blocker.properties.scope.enum }, message: "must be equal to one of the allowed values" };
+                        const err68 = { instancePath: instancePath + "/blocker/scope", schemaPath: "#/anyOf/4/properties/blocker/properties/scope/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[4].properties.blocker.properties.scope.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err68];
                         } else {
@@ -5125,7 +5361,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                           errors++;
                         }
                         if (!(data31 === "active" || data31 === "resolved" || data31 === "superseded")) {
-                          const err81 = { instancePath: instancePath + "/blocker/status", schemaPath: "#/anyOf/5/properties/blocker/properties/status/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[5].properties.blocker.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                          const err81 = { instancePath: instancePath + "/blocker/status", schemaPath: "#/anyOf/5/properties/blocker/properties/status/enum", keyword: "enum", params: { allowedValues: schema44.anyOf[5].properties.blocker.properties.status.enum }, message: "must be equal to one of the allowed values" };
                           if (vErrors === null) {
                             vErrors = [err81];
                           } else {
@@ -5178,10 +5414,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate39.errors = vErrors;
+      validate41.errors = vErrors;
       return errors === 0;
     }
-    function validate38(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate40(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -5240,8 +5476,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data1)) {
             const len0 = data1.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate39(data1[i0], { instancePath: instancePath + "/operations/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate39.errors : vErrors.concat(validate39.errors);
+              if (!validate41(data1[i0], { instancePath: instancePath + "/operations/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate41.errors : vErrors.concat(validate41.errors);
                 errors = vErrors.length;
               }
             }
@@ -5264,10 +5500,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate38.errors = vErrors;
+      validate40.errors = vErrors;
       return errors === 0;
     }
-    function validate49(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate51(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -5392,10 +5628,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate49.errors = vErrors;
+      validate51.errors = vErrors;
       return errors === 0;
     }
-    function validate37(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate39(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -5499,8 +5735,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.memoryPatch !== void 0) {
-          if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-            vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+          if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+            vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
             errors = vErrors.length;
           }
         }
@@ -5683,8 +5919,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
             }
           }
           if (data.memoryPatch !== void 0) {
-            if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-              vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+            if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+              vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
               errors = vErrors.length;
             }
           }
@@ -5764,8 +6000,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
             if (data.memoryPatch !== void 0) {
-              if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+              if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                 errors = vErrors.length;
               }
             }
@@ -5845,8 +6081,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
               }
               if (data.memoryPatch !== void 0) {
-                if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                  vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+                if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                  vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                   errors = vErrors.length;
                 }
               }
@@ -5874,7 +6110,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
                 for (const key5 in data) {
-                  if (!func2.call(schema40.anyOf[4].properties, key5)) {
+                  if (!func2.call(schema42.anyOf[4].properties, key5)) {
                     const err41 = { instancePath, schemaPath: "#/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err41];
@@ -5917,7 +6153,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data20 === "history_search" || data20 === "directory_browse" || data20 === "directory_search" || data20 === "source_expand")) {
-                    const err45 = { instancePath: instancePath + "/operation", schemaPath: "#/anyOf/4/properties/operation/enum", keyword: "enum", params: { allowedValues: schema40.anyOf[4].properties.operation.enum }, message: "must be equal to one of the allowed values" };
+                    const err45 = { instancePath: instancePath + "/operation", schemaPath: "#/anyOf/4/properties/operation/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[4].properties.operation.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err45];
                     } else {
@@ -5938,7 +6174,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data21 === "conversation_history" || data21 === "historical_execution" || data21 === "decision_rationale")) {
-                    const err47 = { instancePath: instancePath + "/need", schemaPath: "#/anyOf/4/properties/need/enum", keyword: "enum", params: { allowedValues: schema40.anyOf[4].properties.need.enum }, message: "must be equal to one of the allowed values" };
+                    const err47 = { instancePath: instancePath + "/need", schemaPath: "#/anyOf/4/properties/need/enum", keyword: "enum", params: { allowedValues: schema42.anyOf[4].properties.need.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err47];
                     } else {
@@ -6633,7 +6869,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                                   errors++;
                                 }
                                 if (!(data59 === "pending" || data59 === "in_progress" || data59 === "completed" || data59 === "cancelled")) {
-                                  const err108 = { instancePath: instancePath + "/operations/" + i10 + "/status", schemaPath: "#/definitions/GoalSnapshotGoalPlanPatchOperationV1/anyOf/1/properties/status/enum", keyword: "enum", params: { allowedValues: schema45.anyOf[1].properties.status.enum }, message: "must be equal to one of the allowed values" };
+                                  const err108 = { instancePath: instancePath + "/operations/" + i10 + "/status", schemaPath: "#/definitions/GoalSnapshotGoalPlanPatchOperationV1/anyOf/1/properties/status/enum", keyword: "enum", params: { allowedValues: schema47.anyOf[1].properties.status.enum }, message: "must be equal to one of the allowed values" };
                                   if (vErrors === null) {
                                     vErrors = [err108];
                                   } else {
@@ -6883,8 +7119,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                       }
                     }
                     if (data.memoryPatch !== void 0) {
-                      if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                        vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+                      if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                        vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                         errors = vErrors.length;
                       }
                     }
@@ -7032,8 +7268,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                         }
                       }
                       if (data.memoryPatch !== void 0) {
-                        if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                          vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+                        if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                          vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                           errors = vErrors.length;
                         }
                       }
@@ -7159,8 +7395,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                           }
                         }
                         if (data.memoryPatch !== void 0) {
-                          if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                            vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+                          if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                            vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                             errors = vErrors.length;
                           }
                         }
@@ -7270,8 +7506,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                             }
                           }
                           if (data.route !== void 0) {
-                            if (!validate49(data.route, { instancePath: instancePath + "/route", parentData: data, parentDataProperty: "route", rootData })) {
-                              vErrors = vErrors === null ? validate49.errors : vErrors.concat(validate49.errors);
+                            if (!validate51(data.route, { instancePath: instancePath + "/route", parentData: data, parentDataProperty: "route", rootData })) {
+                              vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
                               errors = vErrors.length;
                             }
                           }
@@ -7287,8 +7523,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
                             }
                           }
                           if (data.memoryPatch !== void 0) {
-                            if (!validate38(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
-                              vErrors = vErrors === null ? validate38.errors : vErrors.concat(validate38.errors);
+                            if (!validate40(data.memoryPatch, { instancePath: instancePath + "/memoryPatch", parentData: data, parentDataProperty: "memoryPatch", rootData })) {
+                              vErrors = vErrors === null ? validate40.errors : vErrors.concat(validate40.errors);
                               errors = vErrors.length;
                             }
                           }
@@ -7330,10 +7566,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate37.errors = vErrors;
+      validate39.errors = vErrors;
       return errors === 0;
     }
-    function validate28(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate30(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -7400,14 +7636,14 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.action !== void 0) {
-          if (!validate29(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
-            vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+          if (!validate31(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
+            vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
             errors = vErrors.length;
           }
         }
         if (data.observation !== void 0) {
-          if (!validate33(data.observation, { instancePath: instancePath + "/observation", parentData: data, parentDataProperty: "observation", rootData })) {
-            vErrors = vErrors === null ? validate33.errors : vErrors.concat(validate33.errors);
+          if (!validate35(data.observation, { instancePath: instancePath + "/observation", parentData: data, parentDataProperty: "observation", rootData })) {
+            vErrors = vErrors === null ? validate35.errors : vErrors.concat(validate35.errors);
             errors = vErrors.length;
           }
         }
@@ -7476,8 +7712,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
             }
           }
           if (data.result !== void 0) {
-            if (!validate37(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-              vErrors = vErrors === null ? validate37.errors : vErrors.concat(validate37.errors);
+            if (!validate39(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+              vErrors = vErrors === null ? validate39.errors : vErrors.concat(validate39.errors);
               errors = vErrors.length;
             }
           }
@@ -7511,12 +7747,12 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate28.errors = vErrors;
+      validate30.errors = vErrors;
       return errors === 0;
     }
-    var schema48 = { "type": "object", "properties": { "action": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" }, "status": { "type": "string", "enum": ["approved", "awaiting_approval", "outcome_unknown"] }, "executionUnitId": { "type": "string", "description": "\u6682\u5B58\u8BE5 Action \u7684\u6267\u884C\u5355\u5143\uFF1B\u6062\u590D\u6267\u884C\u540E\u7EE7\u7EED\u4F7F\u7528\u540C\u4E00\u8EAB\u4EFD\u3002" }, "attemptsStarted": { "type": "number" }, "approvalScope": { "type": "string", "enum": ["action", "goal", "workspace"] }, "grantId": { "type": "string" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "effectiveSandboxScope": { "type": "object", "properties": { "extraFiles": { "type": "array", "items": { "type": "object", "properties": { "canonicalPath": { "type": "string" }, "access": { "type": "string", "enum": ["read", "write"] }, "kind": { "type": "string", "enum": ["file", "directory_tree"] } }, "required": ["canonicalPath", "access", "kind"], "additionalProperties": false } }, "network": { "type": "string", "enum": ["none", "all_outbound"] } }, "required": ["extraFiles", "network"], "additionalProperties": false }, "approvalInputId": { "type": "string", "description": "\u6279\u51C6\u8BE5 Action \u7684\u7A33\u5B9A\u51B3\u5B9A\u8EAB\u4EFD\uFF1B\u6301\u7EED\u6388\u6743\u6309\u8BE5\u8EAB\u4EFD\u6682\u5B58\u4E0E\u6FC0\u6D3B\u3002" }, "executionVersion": { "$ref": "#/definitions/GoalSnapshotExecutionVersionV1", "description": "\u5DF2\u83B7\u6279 Action \u7684\u6700\u7EC8\u6267\u884C\u7248\u672C\uFF1B\u672A\u4FEE\u8BA2\u7684\u6279\u51C6\u7701\u7565\u3002" }, "recoveryRef": { "type": "string", "description": "\u7ED3\u679C\u672A\u77E5\u7B49\u5F85\u7684\u6062\u590D\u8EAB\u4EFD\uFF1B\u8DE8\u91CD\u542F\u7A33\u5B9A\u3002" } }, "required": ["action", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u672A\u5B8C\u6210 Action\u3002" };
-    var schema49 = { "type": "object", "properties": { "original": { "type": "object", "properties": { "actionId": { "type": "string" }, "toolId": { "type": "string" }, "input": { "$ref": "#/definitions/SnapshotJsonValue" } }, "required": ["actionId", "toolId", "input"], "additionalProperties": false, "description": "\u539F\u8BF7\u6C42\u7684\u7A33\u5B9A\u5F15\u7528\u4E0E\u539F\u59CB\u53C2\u6570\uFF1B\u4E0D\u88AB\u4FEE\u8BA2\u8986\u76D6\u3002" }, "input": { "$ref": "#/definitions/SnapshotJsonValue", "description": "\u6700\u7EC8 canonical \u6267\u884C\u53C2\u6570\u3002" }, "reviewRef": { "type": "string", "description": "\u7ED1\u5B9A\u7684\u5BA1\u9605\u6307\u7EB9\u3002" }, "scope": { "type": "string", "enum": ["action", "goal", "workspace"], "description": "\u5B9E\u9645\u83B7\u6279\u7684\u6388\u6743\u671F\u9650\u3002" }, "revision": { "type": "object", "properties": { "source": { "type": "string", "enum": ["user", "host"] } }, "required": ["source"], "additionalProperties": false, "description": "\u4FEE\u8BA2\u6765\u6E90\uFF1B\u672A\u4FEE\u8BA2\u7684\u6279\u51C6\u7701\u7565\u3002" } }, "required": ["original", "input", "reviewRef", "scope"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5DF2\u83B7\u6279 Action \u7684\u6700\u7EC8\u6267\u884C\u7248\u672C\u3002" };
-    function validate56(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema50 = { "type": "object", "properties": { "action": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" }, "status": { "type": "string", "enum": ["approved", "awaiting_approval", "outcome_unknown"] }, "executionUnitId": { "type": "string", "description": "\u6682\u5B58\u8BE5 Action \u7684\u6267\u884C\u5355\u5143\uFF1B\u6062\u590D\u6267\u884C\u540E\u7EE7\u7EED\u4F7F\u7528\u540C\u4E00\u8EAB\u4EFD\u3002" }, "attemptsStarted": { "type": "number" }, "approvalScope": { "type": "string", "enum": ["action", "goal", "workspace"] }, "grantId": { "type": "string" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "effectiveSandboxScope": { "type": "object", "properties": { "extraFiles": { "type": "array", "items": { "type": "object", "properties": { "canonicalPath": { "type": "string" }, "access": { "type": "string", "enum": ["read", "write"] }, "kind": { "type": "string", "enum": ["file", "directory_tree"] } }, "required": ["canonicalPath", "access", "kind"], "additionalProperties": false } }, "network": { "type": "string", "enum": ["none", "all_outbound"] } }, "required": ["extraFiles", "network"], "additionalProperties": false }, "approvalInputId": { "type": "string", "description": "\u6279\u51C6\u8BE5 Action \u7684\u7A33\u5B9A\u51B3\u5B9A\u8EAB\u4EFD\uFF1B\u6301\u7EED\u6388\u6743\u6309\u8BE5\u8EAB\u4EFD\u6682\u5B58\u4E0E\u6FC0\u6D3B\u3002" }, "executionVersion": { "$ref": "#/definitions/GoalSnapshotExecutionVersionV1", "description": "\u5DF2\u83B7\u6279 Action \u7684\u6700\u7EC8\u6267\u884C\u7248\u672C\uFF1B\u672A\u4FEE\u8BA2\u7684\u6279\u51C6\u7701\u7565\u3002" }, "recoveryRef": { "type": "string", "description": "\u7ED3\u679C\u672A\u77E5\u7B49\u5F85\u7684\u6062\u590D\u8EAB\u4EFD\uFF1B\u8DE8\u91CD\u542F\u7A33\u5B9A\u3002" } }, "required": ["action", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u672A\u5B8C\u6210 Action\u3002" };
+    var schema51 = { "type": "object", "properties": { "original": { "type": "object", "properties": { "actionId": { "type": "string" }, "toolId": { "type": "string" }, "input": { "$ref": "#/definitions/SnapshotJsonValue" } }, "required": ["actionId", "toolId", "input"], "additionalProperties": false, "description": "\u539F\u8BF7\u6C42\u7684\u7A33\u5B9A\u5F15\u7528\u4E0E\u539F\u59CB\u53C2\u6570\uFF1B\u4E0D\u88AB\u4FEE\u8BA2\u8986\u76D6\u3002" }, "input": { "$ref": "#/definitions/SnapshotJsonValue", "description": "\u6700\u7EC8 canonical \u6267\u884C\u53C2\u6570\u3002" }, "reviewRef": { "type": "string", "description": "\u7ED1\u5B9A\u7684\u5BA1\u9605\u6307\u7EB9\u3002" }, "scope": { "type": "string", "enum": ["action", "goal", "workspace"], "description": "\u5B9E\u9645\u83B7\u6279\u7684\u6388\u6743\u671F\u9650\u3002" }, "revision": { "type": "object", "properties": { "source": { "type": "string", "enum": ["user", "host"] } }, "required": ["source"], "additionalProperties": false, "description": "\u4FEE\u8BA2\u6765\u6E90\uFF1B\u672A\u4FEE\u8BA2\u7684\u6279\u51C6\u7701\u7565\u3002" } }, "required": ["original", "input", "reviewRef", "scope"], "additionalProperties": false, "description": "Snapshot \u4E2D\u5DF2\u83B7\u6279 Action \u7684\u6700\u7EC8\u6267\u884C\u7248\u672C\u3002" };
+    function validate58(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -7631,8 +7867,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
             if (data0.input !== void 0) {
-              if (!validate30(data0.input, { instancePath: instancePath + "/original/input", parentData: data0, parentDataProperty: "input", rootData })) {
-                vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+              if (!validate32(data0.input, { instancePath: instancePath + "/original/input", parentData: data0, parentDataProperty: "input", rootData })) {
+                vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
                 errors = vErrors.length;
               }
             }
@@ -7647,8 +7883,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.input !== void 0) {
-          if (!validate30(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
-            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+          if (!validate32(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
+            vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
             errors = vErrors.length;
           }
         }
@@ -7675,7 +7911,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data6 === "action" || data6 === "goal" || data6 === "workspace")) {
-            const err14 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/enum", keyword: "enum", params: { allowedValues: schema49.properties.scope.enum }, message: "must be equal to one of the allowed values" };
+            const err14 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/enum", keyword: "enum", params: { allowedValues: schema51.properties.scope.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err14];
             } else {
@@ -7719,7 +7955,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data8 === "user" || data8 === "host")) {
-                const err18 = { instancePath: instancePath + "/revision/source", schemaPath: "#/properties/revision/properties/source/enum", keyword: "enum", params: { allowedValues: schema49.properties.revision.properties.source.enum }, message: "must be equal to one of the allowed values" };
+                const err18 = { instancePath: instancePath + "/revision/source", schemaPath: "#/properties/revision/properties/source/enum", keyword: "enum", params: { allowedValues: schema51.properties.revision.properties.source.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err18];
                 } else {
@@ -7747,10 +7983,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate56.errors = vErrors;
+      validate58.errors = vErrors;
       return errors === 0;
     }
-    function validate54(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate56(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -7773,7 +8009,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!func2.call(schema48.properties, key0)) {
+          if (!func2.call(schema50.properties, key0)) {
             const err2 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err2];
@@ -7784,8 +8020,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.action !== void 0) {
-          if (!validate29(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
-            vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+          if (!validate31(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
+            vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
             errors = vErrors.length;
           }
         }
@@ -7801,7 +8037,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data1 === "approved" || data1 === "awaiting_approval" || data1 === "outcome_unknown")) {
-            const err4 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema48.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err4 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema50.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err4];
             } else {
@@ -7845,7 +8081,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data4 === "action" || data4 === "goal" || data4 === "workspace")) {
-            const err8 = { instancePath: instancePath + "/approvalScope", schemaPath: "#/properties/approvalScope/enum", keyword: "enum", params: { allowedValues: schema48.properties.approvalScope.enum }, message: "must be equal to one of the allowed values" };
+            const err8 = { instancePath: instancePath + "/approvalScope", schemaPath: "#/properties/approvalScope/enum", keyword: "enum", params: { allowedValues: schema50.properties.approvalScope.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {
@@ -7877,7 +8113,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data6 === "tool" || data6 === "sandbox")) {
-            const err11 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema48.properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
+            const err11 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema50.properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err11];
             } else {
@@ -7986,7 +8222,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                         errors++;
                       }
                       if (!(data11 === "read" || data11 === "write")) {
-                        const err21 = { instancePath: instancePath + "/effectiveSandboxScope/extraFiles/" + i0 + "/access", schemaPath: "#/properties/effectiveSandboxScope/properties/extraFiles/items/properties/access/enum", keyword: "enum", params: { allowedValues: schema48.properties.effectiveSandboxScope.properties.extraFiles.items.properties.access.enum }, message: "must be equal to one of the allowed values" };
+                        const err21 = { instancePath: instancePath + "/effectiveSandboxScope/extraFiles/" + i0 + "/access", schemaPath: "#/properties/effectiveSandboxScope/properties/extraFiles/items/properties/access/enum", keyword: "enum", params: { allowedValues: schema50.properties.effectiveSandboxScope.properties.extraFiles.items.properties.access.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err21];
                         } else {
@@ -8007,7 +8243,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                         errors++;
                       }
                       if (!(data12 === "file" || data12 === "directory_tree")) {
-                        const err23 = { instancePath: instancePath + "/effectiveSandboxScope/extraFiles/" + i0 + "/kind", schemaPath: "#/properties/effectiveSandboxScope/properties/extraFiles/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema48.properties.effectiveSandboxScope.properties.extraFiles.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                        const err23 = { instancePath: instancePath + "/effectiveSandboxScope/extraFiles/" + i0 + "/kind", schemaPath: "#/properties/effectiveSandboxScope/properties/extraFiles/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema50.properties.effectiveSandboxScope.properties.extraFiles.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err23];
                         } else {
@@ -8048,7 +8284,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data13 === "none" || data13 === "all_outbound")) {
-                const err27 = { instancePath: instancePath + "/effectiveSandboxScope/network", schemaPath: "#/properties/effectiveSandboxScope/properties/network/enum", keyword: "enum", params: { allowedValues: schema48.properties.effectiveSandboxScope.properties.network.enum }, message: "must be equal to one of the allowed values" };
+                const err27 = { instancePath: instancePath + "/effectiveSandboxScope/network", schemaPath: "#/properties/effectiveSandboxScope/properties/network/enum", keyword: "enum", params: { allowedValues: schema50.properties.effectiveSandboxScope.properties.network.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err27];
                 } else {
@@ -8079,8 +8315,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.executionVersion !== void 0) {
-          if (!validate56(data.executionVersion, { instancePath: instancePath + "/executionVersion", parentData: data, parentDataProperty: "executionVersion", rootData })) {
-            vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
+          if (!validate58(data.executionVersion, { instancePath: instancePath + "/executionVersion", parentData: data, parentDataProperty: "executionVersion", rootData })) {
+            vErrors = vErrors === null ? validate58.errors : vErrors.concat(validate58.errors);
             errors = vErrors.length;
           }
         }
@@ -8104,10 +8340,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate54.errors = vErrors;
+      validate56.errors = vErrors;
       return errors === 0;
     }
-    function validate61(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate63(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -8156,8 +8392,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data1)) {
             const len0 = data1.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate29(data1[i0], { instancePath: instancePath + "/remaining/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+              if (!validate31(data1[i0], { instancePath: instancePath + "/remaining/" + i0, parentData: data1, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
                 errors = vErrors.length;
               }
             }
@@ -8180,11 +8416,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate61.errors = vErrors;
+      validate63.errors = vErrors;
       return errors === 0;
     }
-    var schema51 = { "type": "object", "properties": { "programId": { "type": "string" }, "action": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" }, "executionUnitId": { "type": "string" }, "codeHash": { "type": "string" }, "workerHash": { "type": "string" }, "nodeVersion": { "type": "string" }, "fixedTime": { "type": "number" }, "seed": { "type": "number" }, "nextCallIndex": { "type": "number" }, "resultBytes": { "type": "number" }, "pendingStop": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"], "additionalProperties": false } }, "required": ["programId", "action", "executionUnitId", "codeHash", "workerHash", "nodeVersion", "fixedTime", "seed", "nextCallIndex", "resultBytes"], "additionalProperties": false, "description": "\u5F53\u524D\u7A0B\u5E8F\u7684\u7236 Action \u4E0E\u6062\u590D\u8EAB\u4EFD\uFF1B\u4E2D\u95F4\u7ED3\u679C\u4ECD\u53EA\u5B58 Trajectory\u3002" };
-    function validate64(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema53 = { "type": "object", "properties": { "programId": { "type": "string" }, "action": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" }, "executionUnitId": { "type": "string" }, "codeHash": { "type": "string" }, "workerHash": { "type": "string" }, "nodeVersion": { "type": "string" }, "fixedTime": { "type": "number" }, "seed": { "type": "number" }, "nextCallIndex": { "type": "number" }, "resultBytes": { "type": "number" }, "pendingStop": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"], "additionalProperties": false } }, "required": ["programId", "action", "executionUnitId", "codeHash", "workerHash", "nodeVersion", "fixedTime", "seed", "nextCallIndex", "resultBytes"], "additionalProperties": false, "description": "\u5F53\u524D\u7A0B\u5E8F\u7684\u7236 Action \u4E0E\u6062\u590D\u8EAB\u4EFD\uFF1B\u4E2D\u95F4\u7ED3\u679C\u4ECD\u53EA\u5B58 Trajectory\u3002" };
+    function validate66(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -8279,7 +8515,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!func2.call(schema51.properties, key0)) {
+          if (!func2.call(schema53.properties, key0)) {
             const err10 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err10];
@@ -8301,8 +8537,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.action !== void 0) {
-          if (!validate29(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
-            vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+          if (!validate31(data.action, { instancePath: instancePath + "/action", parentData: data, parentDataProperty: "action", rootData })) {
+            vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
             errors = vErrors.length;
           }
         }
@@ -8471,11 +8707,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate64.errors = vErrors;
+      validate66.errors = vErrors;
       return errors === 0;
     }
-    var schema53 = { "type": "object", "properties": { "kind": { "type": "string", "const": "ask_user" }, "requestId": { "type": "string" }, "mode": { "type": "string", "enum": ["plan", "execution"] }, "questions": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotAskUserQuestionV1" } }, "routeRevision": { "$ref": "#/definitions/GoalSnapshotPendingPlanRouteRevisionApprovalV1" } }, "required": ["kind", "requestId", "mode", "questions"], "additionalProperties": false, "description": "Snapshot \u4E2D\u6301\u4E45\u5316\u7B49\u5F85 AskUser \u95EE\u7B54\u5B8C\u6210\u7684\u6302\u8D77\u4EA4\u4E92\u3002" };
-    function validate69(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema55 = { "type": "object", "properties": { "kind": { "type": "string", "const": "ask_user" }, "requestId": { "type": "string" }, "mode": { "type": "string", "enum": ["plan", "execution"] }, "questions": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotAskUserQuestionV1" } }, "routeRevision": { "$ref": "#/definitions/GoalSnapshotPendingPlanRouteRevisionApprovalV1" } }, "required": ["kind", "requestId", "mode", "questions"], "additionalProperties": false, "description": "Snapshot \u4E2D\u6301\u4E45\u5316\u7B49\u5F85 AskUser \u95EE\u7B54\u5B8C\u6210\u7684\u6302\u8D77\u4EA4\u4E92\u3002" };
+    function validate71(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -8677,10 +8913,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate69.errors = vErrors;
+      validate71.errors = vErrors;
       return errors === 0;
     }
-    function validate71(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate73(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -8753,8 +8989,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.candidate !== void 0) {
-          if (!validate49(data.candidate, { instancePath: instancePath + "/candidate", parentData: data, parentDataProperty: "candidate", rootData })) {
-            vErrors = vErrors === null ? validate49.errors : vErrors.concat(validate49.errors);
+          if (!validate51(data.candidate, { instancePath: instancePath + "/candidate", parentData: data, parentDataProperty: "candidate", rootData })) {
+            vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
             errors = vErrors.length;
           }
         }
@@ -8800,10 +9036,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate71.errors = vErrors;
+      validate73.errors = vErrors;
       return errors === 0;
     }
-    function validate68(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate70(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -8898,7 +9134,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data2 === "plan" || data2 === "execution")) {
-            const err9 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema53.properties.mode.enum }, message: "must be equal to one of the allowed values" };
+            const err9 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema55.properties.mode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {
@@ -8912,8 +9148,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data3)) {
             const len0 = data3.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate69(data3[i0], { instancePath: instancePath + "/questions/" + i0, parentData: data3, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate69.errors : vErrors.concat(validate69.errors);
+              if (!validate71(data3[i0], { instancePath: instancePath + "/questions/" + i0, parentData: data3, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate71.errors : vErrors.concat(validate71.errors);
                 errors = vErrors.length;
               }
             }
@@ -8928,8 +9164,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.routeRevision !== void 0) {
-          if (!validate71(data.routeRevision, { instancePath: instancePath + "/routeRevision", parentData: data, parentDataProperty: "routeRevision", rootData })) {
-            vErrors = vErrors === null ? validate71.errors : vErrors.concat(validate71.errors);
+          if (!validate73(data.routeRevision, { instancePath: instancePath + "/routeRevision", parentData: data, parentDataProperty: "routeRevision", rootData })) {
+            vErrors = vErrors === null ? validate73.errors : vErrors.concat(validate73.errors);
             errors = vErrors.length;
           }
         }
@@ -8942,10 +9178,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate68.errors = vErrors;
+      validate70.errors = vErrors;
       return errors === 0;
     }
-    function validate75(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate77(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -9038,14 +9274,14 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.proposal !== void 0) {
-          if (!validate20(data.proposal, { instancePath: instancePath + "/proposal", parentData: data, parentDataProperty: "proposal", rootData })) {
-            vErrors = vErrors === null ? validate20.errors : vErrors.concat(validate20.errors);
+          if (!validate22(data.proposal, { instancePath: instancePath + "/proposal", parentData: data, parentDataProperty: "proposal", rootData })) {
+            vErrors = vErrors === null ? validate22.errors : vErrors.concat(validate22.errors);
             errors = vErrors.length;
           }
         }
         if (data.planRouteCandidate !== void 0) {
-          if (!validate49(data.planRouteCandidate, { instancePath: instancePath + "/planRouteCandidate", parentData: data, parentDataProperty: "planRouteCandidate", rootData })) {
-            vErrors = vErrors === null ? validate49.errors : vErrors.concat(validate49.errors);
+          if (!validate51(data.planRouteCandidate, { instancePath: instancePath + "/planRouteCandidate", parentData: data, parentDataProperty: "planRouteCandidate", rootData })) {
+            vErrors = vErrors === null ? validate51.errors : vErrors.concat(validate51.errors);
             errors = vErrors.length;
           }
         }
@@ -9069,25 +9305,25 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate75.errors = vErrors;
+      validate77.errors = vErrors;
       return errors === 0;
     }
-    function validate67(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate69(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
       let valid0 = false;
       const _errs1 = errors;
-      if (!validate68(data, { instancePath, parentData, parentDataProperty, rootData })) {
-        vErrors = vErrors === null ? validate68.errors : vErrors.concat(validate68.errors);
+      if (!validate70(data, { instancePath, parentData, parentDataProperty, rootData })) {
+        vErrors = vErrors === null ? validate70.errors : vErrors.concat(validate70.errors);
         errors = vErrors.length;
       }
       var _valid0 = _errs1 === errors;
       valid0 = valid0 || _valid0;
       if (!valid0) {
         const _errs2 = errors;
-        if (!validate75(data, { instancePath, parentData, parentDataProperty, rootData })) {
-          vErrors = vErrors === null ? validate75.errors : vErrors.concat(validate75.errors);
+        if (!validate77(data, { instancePath, parentData, parentDataProperty, rootData })) {
+          vErrors = vErrors === null ? validate77.errors : vErrors.concat(validate77.errors);
           errors = vErrors.length;
         }
         var _valid0 = _errs2 === errors;
@@ -9111,11 +9347,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       }
-      validate67.errors = vErrors;
+      validate69.errors = vErrors;
       return errors === 0;
     }
-    var schema61 = { "type": "object", "properties": { "requestId": { "type": "string" }, "status": { "type": "string", "enum": ["requested", "finished"] }, "interruptedActions": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" } }, "outcomeUnknown": { "type": "boolean" } }, "required": ["requestId", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u7528\u6237 Interrupt \u8BF7\u6C42\u53CA\u53D6\u6D88\u7ED3\u7B97\u72B6\u6001\u3002" };
-    function validate80(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema63 = { "type": "object", "properties": { "requestId": { "type": "string" }, "status": { "type": "string", "enum": ["requested", "finished"] }, "interruptedActions": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotToolCallActionV1" } }, "outcomeUnknown": { "type": "boolean" } }, "required": ["requestId", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u7528\u6237 Interrupt \u8BF7\u6C42\u53CA\u53D6\u6D88\u7ED3\u7B97\u72B6\u6001\u3002" };
+    function validate82(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -9171,7 +9407,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data1 === "requested" || data1 === "finished")) {
-            const err5 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema61.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err5 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema63.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err5];
             } else {
@@ -9185,8 +9421,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data2)) {
             const len0 = data2.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate29(data2[i0], { instancePath: instancePath + "/interruptedActions/" + i0, parentData: data2, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+              if (!validate31(data2[i0], { instancePath: instancePath + "/interruptedActions/" + i0, parentData: data2, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
                 errors = vErrors.length;
               }
             }
@@ -9220,10 +9456,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate80.errors = vErrors;
+      validate82.errors = vErrors;
       return errors === 0;
     }
-    function validate19(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate21(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -9291,7 +9527,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!func2.call(schema26.properties, key0)) {
+          if (!func2.call(schema28.properties, key0)) {
             const err7 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err7];
@@ -9324,7 +9560,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data1 === "normal" || data1 === "plan")) {
-            const err10 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema26.properties.mode.enum }, message: "must be equal to one of the allowed values" };
+            const err10 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema28.properties.mode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err10];
             } else {
@@ -9334,8 +9570,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.approvedTask !== void 0) {
-          if (!validate20(data.approvedTask, { instancePath: instancePath + "/approvedTask", parentData: data, parentDataProperty: "approvedTask", rootData })) {
-            vErrors = vErrors === null ? validate20.errors : vErrors.concat(validate20.errors);
+          if (!validate22(data.approvedTask, { instancePath: instancePath + "/approvedTask", parentData: data, parentDataProperty: "approvedTask", rootData })) {
+            vErrors = vErrors === null ? validate22.errors : vErrors.concat(validate22.errors);
             errors = vErrors.length;
           }
         }
@@ -9351,7 +9587,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
           if (!(data3 === "created" || data3 === "running" || data3 === "waiting" || data3 === "completed" || data3 === "failed" || data3 === "cancelled")) {
-            const err12 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema26.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err12 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema28.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err12];
             } else {
@@ -9475,44 +9711,44 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.currentStage !== void 0) {
-          if (!validate24(data.currentStage, { instancePath: instancePath + "/currentStage", parentData: data, parentDataProperty: "currentStage", rootData })) {
-            vErrors = vErrors === null ? validate24.errors : vErrors.concat(validate24.errors);
-            errors = vErrors.length;
-          }
-        }
-        if (data.planRoute !== void 0) {
-          if (!validate26(data.planRoute, { instancePath: instancePath + "/planRoute", parentData: data, parentDataProperty: "planRoute", rootData })) {
+          if (!validate26(data.currentStage, { instancePath: instancePath + "/currentStage", parentData: data, parentDataProperty: "currentStage", rootData })) {
             vErrors = vErrors === null ? validate26.errors : vErrors.concat(validate26.errors);
             errors = vErrors.length;
           }
         }
-        if (data.lastStep !== void 0) {
-          if (!validate28(data.lastStep, { instancePath: instancePath + "/lastStep", parentData: data, parentDataProperty: "lastStep", rootData })) {
+        if (data.planRoute !== void 0) {
+          if (!validate28(data.planRoute, { instancePath: instancePath + "/planRoute", parentData: data, parentDataProperty: "planRoute", rootData })) {
             vErrors = vErrors === null ? validate28.errors : vErrors.concat(validate28.errors);
             errors = vErrors.length;
           }
         }
+        if (data.lastStep !== void 0) {
+          if (!validate30(data.lastStep, { instancePath: instancePath + "/lastStep", parentData: data, parentDataProperty: "lastStep", rootData })) {
+            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+            errors = vErrors.length;
+          }
+        }
         if (data.pendingAction !== void 0) {
-          if (!validate54(data.pendingAction, { instancePath: instancePath + "/pendingAction", parentData: data, parentDataProperty: "pendingAction", rootData })) {
-            vErrors = vErrors === null ? validate54.errors : vErrors.concat(validate54.errors);
+          if (!validate56(data.pendingAction, { instancePath: instancePath + "/pendingAction", parentData: data, parentDataProperty: "pendingAction", rootData })) {
+            vErrors = vErrors === null ? validate56.errors : vErrors.concat(validate56.errors);
             errors = vErrors.length;
           }
         }
         if (data.pendingActionBatch !== void 0) {
-          if (!validate61(data.pendingActionBatch, { instancePath: instancePath + "/pendingActionBatch", parentData: data, parentDataProperty: "pendingActionBatch", rootData })) {
-            vErrors = vErrors === null ? validate61.errors : vErrors.concat(validate61.errors);
+          if (!validate63(data.pendingActionBatch, { instancePath: instancePath + "/pendingActionBatch", parentData: data, parentDataProperty: "pendingActionBatch", rootData })) {
+            vErrors = vErrors === null ? validate63.errors : vErrors.concat(validate63.errors);
             errors = vErrors.length;
           }
         }
         if (data.pendingProgram !== void 0) {
-          if (!validate64(data.pendingProgram, { instancePath: instancePath + "/pendingProgram", parentData: data, parentDataProperty: "pendingProgram", rootData })) {
-            vErrors = vErrors === null ? validate64.errors : vErrors.concat(validate64.errors);
+          if (!validate66(data.pendingProgram, { instancePath: instancePath + "/pendingProgram", parentData: data, parentDataProperty: "pendingProgram", rootData })) {
+            vErrors = vErrors === null ? validate66.errors : vErrors.concat(validate66.errors);
             errors = vErrors.length;
           }
         }
         if (data.pendingInteraction !== void 0) {
-          if (!validate67(data.pendingInteraction, { instancePath: instancePath + "/pendingInteraction", parentData: data, parentDataProperty: "pendingInteraction", rootData })) {
-            vErrors = vErrors === null ? validate67.errors : vErrors.concat(validate67.errors);
+          if (!validate69(data.pendingInteraction, { instancePath: instancePath + "/pendingInteraction", parentData: data, parentDataProperty: "pendingInteraction", rootData })) {
+            vErrors = vErrors === null ? validate69.errors : vErrors.concat(validate69.errors);
             errors = vErrors.length;
           }
         }
@@ -9737,7 +9973,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
             for (const key3 in data25) {
-              if (!func2.call(schema59.properties, key3)) {
+              if (!func2.call(schema61.properties, key3)) {
                 const err45 = { instancePath: instancePath + "/pendingModelRepair", schemaPath: "#/definitions/GoalSnapshotPendingModelRepairV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err45];
@@ -9804,7 +10040,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data30 === "decide" || data30 === "think")) {
-                const err51 = { instancePath: instancePath + "/pendingModelRepair/stage", schemaPath: "#/definitions/GoalSnapshotPendingModelRepairV1/properties/stage/enum", keyword: "enum", params: { allowedValues: schema59.properties.stage.enum }, message: "must be equal to one of the allowed values" };
+                const err51 = { instancePath: instancePath + "/pendingModelRepair/stage", schemaPath: "#/definitions/GoalSnapshotPendingModelRepairV1/properties/stage/enum", keyword: "enum", params: { allowedValues: schema61.properties.stage.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err51];
                 } else {
@@ -9860,7 +10096,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
               if (!(data34 === "non_advancing" || data34 === "protocol")) {
-                const err56 = { instancePath: instancePath + "/pendingModelRepair/latestFailureClass", schemaPath: "#/definitions/GoalSnapshotPendingModelRepairV1/properties/latestFailureClass/enum", keyword: "enum", params: { allowedValues: schema59.properties.latestFailureClass.enum }, message: "must be equal to one of the allowed values" };
+                const err56 = { instancePath: instancePath + "/pendingModelRepair/latestFailureClass", schemaPath: "#/definitions/GoalSnapshotPendingModelRepairV1/properties/latestFailureClass/enum", keyword: "enum", params: { allowedValues: schema61.properties.latestFailureClass.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err56];
                 } else {
@@ -10141,8 +10377,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.interruption !== void 0) {
-          if (!validate80(data.interruption, { instancePath: instancePath + "/interruption", parentData: data, parentDataProperty: "interruption", rootData })) {
-            vErrors = vErrors === null ? validate80.errors : vErrors.concat(validate80.errors);
+          if (!validate82(data.interruption, { instancePath: instancePath + "/interruption", parentData: data, parentDataProperty: "interruption", rootData })) {
+            vErrors = vErrors === null ? validate82.errors : vErrors.concat(validate82.errors);
             errors = vErrors.length;
           }
         }
@@ -10278,7 +10514,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
                 if (!(data50 === "TOOL_NOT_AUTHORIZED" || data50 === "TOOL_NOT_FOUND" || data50 === "INVALID_TOOL_INPUT" || data50 === "INVALID_MEMORY_PATCH" || data50 === "INVALID_AGENT_DECISION" || data50 === "COMPLETION_REVIEW_INPUT_TOO_LARGE" || data50 === "MODEL_REQUEST_FAILED" || data50 === "CONTEXT_WINDOW_EXCEEDED" || data50 === "CONTEXT_WINDOW_RECOVERY_FAILED" || data50 === "TOOL_EXECUTION_ERROR")) {
-                  const err93 = { instancePath: instancePath + "/stopReason/code", schemaPath: "#/definitions/GoalSnapshotStopReasonV1/anyOf/1/properties/code/enum", keyword: "enum", params: { allowedValues: schema62.anyOf[1].properties.code.enum }, message: "must be equal to one of the allowed values" };
+                  const err93 = { instancePath: instancePath + "/stopReason/code", schemaPath: "#/definitions/GoalSnapshotStopReasonV1/anyOf/1/properties/code/enum", keyword: "enum", params: { allowedValues: schema64.anyOf[1].properties.code.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err93];
                   } else {
@@ -10439,7 +10675,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
             if (data52.compactionSourceRunId !== void 0) {
               let data57 = data52.compactionSourceRunId;
               if (typeof data57 === "string") {
-                if (func9(data57) < 1) {
+                if (func10(data57) < 1) {
                   const err107 = { instancePath: instancePath + "/contextEpoch/compactionSourceRunId", schemaPath: "#/definitions/GoalSnapshotContextEpochV1/properties/compactionSourceRunId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   if (vErrors === null) {
                     vErrors = [err107];
@@ -10477,11 +10713,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate19.errors = vErrors;
+      validate21.errors = vErrors;
       return errors === 0;
     }
-    var schema66 = { "type": "object", "properties": { "id": { "type": "string" }, "content": { "type": "string" }, "position": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"] } }, "required": ["id", "content", "position", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 GoalPlan Todo\u3002" };
-    function validate84(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema68 = { "type": "object", "properties": { "id": { "type": "string" }, "content": { "type": "string" }, "position": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"] } }, "required": ["id", "content", "position", "status"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 GoalPlan Todo\u3002" };
+    function validate86(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -10626,7 +10862,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data6 === "pending" || data6 === "in_progress" || data6 === "completed" || data6 === "cancelled")) {
-                    const err13 = { instancePath: instancePath + "/items/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotGoalPlanItemV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema66.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    const err13 = { instancePath: instancePath + "/items/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotGoalPlanItemV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema68.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err13];
                     } else {
@@ -10664,10 +10900,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate84.errors = vErrors;
+      validate86.errors = vErrors;
       return errors === 0;
     }
-    function validate14(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate16(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -10717,7 +10953,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!func2.call(schema16.properties, key0)) {
+          if (!func2.call(schema18.properties, key0)) {
             const err5 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err5];
@@ -10822,7 +11058,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
                 for (const key1 in data3) {
-                  if (!func2.call(schema17.properties, key1)) {
+                  if (!func2.call(schema19.properties, key1)) {
                     const err15 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err15];
@@ -10855,7 +11091,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data5 === "message" || data5 === "steer" || data5 === "interrupt" || data5 === "respond" || data5 === "resume" || data5 === "queue_control" || data5 === "compact")) {
-                    const err18 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema17.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                    const err18 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema19.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err18];
                     } else {
@@ -10899,7 +11135,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data8 === "pending" || data8 === "applied" || data8 === "cleared")) {
-                    const err22 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema17.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    const err22 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema19.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err22];
                     } else {
@@ -10975,8 +11211,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.messageQueue !== void 0) {
-          if (!validate15(data.messageQueue, { instancePath: instancePath + "/messageQueue", parentData: data, parentDataProperty: "messageQueue", rootData })) {
-            vErrors = vErrors === null ? validate15.errors : vErrors.concat(validate15.errors);
+          if (!validate17(data.messageQueue, { instancePath: instancePath + "/messageQueue", parentData: data, parentDataProperty: "messageQueue", rootData })) {
+            vErrors = vErrors === null ? validate17.errors : vErrors.concat(validate17.errors);
             errors = vErrors.length;
           }
         }
@@ -11039,8 +11275,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           if (Array.isArray(data16)) {
             const len1 = data16.length;
             for (let i1 = 0; i1 < len1; i1++) {
-              if (!validate17(data16[i1], { instancePath: instancePath + "/messages/" + i1, parentData: data16, parentDataProperty: i1, rootData })) {
-                vErrors = vErrors === null ? validate17.errors : vErrors.concat(validate17.errors);
+              if (!validate19(data16[i1], { instancePath: instancePath + "/messages/" + i1, parentData: data16, parentDataProperty: i1, rootData })) {
+                vErrors = vErrors === null ? validate19.errors : vErrors.concat(validate19.errors);
                 errors = vErrors.length;
               }
             }
@@ -11055,8 +11291,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.run !== void 0) {
-          if (!validate19(data.run, { instancePath: instancePath + "/run", parentData: data, parentDataProperty: "run", rootData })) {
-            vErrors = vErrors === null ? validate19.errors : vErrors.concat(validate19.errors);
+          if (!validate21(data.run, { instancePath: instancePath + "/run", parentData: data, parentDataProperty: "run", rootData })) {
+            vErrors = vErrors === null ? validate21.errors : vErrors.concat(validate21.errors);
             errors = vErrors.length;
           }
         }
@@ -11091,7 +11327,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
             for (const key3 in data19) {
-              if (!func2.call(schema64.properties, key3)) {
+              if (!func2.call(schema66.properties, key3)) {
                 const err38 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err38];
@@ -11325,7 +11561,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                       errors++;
                     }
                     if (!(data32 === "cl100k_base" || data32 === "o200k_base")) {
-                      const err59 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/enum", keyword: "enum", params: { allowedValues: schema64.properties.inputEstimator.anyOf[1].properties.encoding.enum }, message: "must be equal to one of the allowed values" };
+                      const err59 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/enum", keyword: "enum", params: { allowedValues: schema66.properties.inputEstimator.anyOf[1].properties.encoding.enum }, message: "must be equal to one of the allowed values" };
                       if (vErrors === null) {
                         vErrors = [err59];
                       } else {
@@ -11376,8 +11612,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.goalPlan !== void 0) {
-          if (!validate84(data.goalPlan, { instancePath: instancePath + "/goalPlan", parentData: data, parentDataProperty: "goalPlan", rootData })) {
-            vErrors = vErrors === null ? validate84.errors : vErrors.concat(validate84.errors);
+          if (!validate86(data.goalPlan, { instancePath: instancePath + "/goalPlan", parentData: data, parentDataProperty: "goalPlan", rootData })) {
+            vErrors = vErrors === null ? validate86.errors : vErrors.concat(validate86.errors);
             errors = vErrors.length;
           }
         }
@@ -11467,7 +11703,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                   if (!(data37 === "completed" || data37 === "failed" || data37 === "cancelled")) {
-                    const err71 = { instancePath: instancePath + "/completedRuns/" + i2 + "/status", schemaPath: "#/definitions/GoalSnapshotCompletedRunV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema67.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    const err71 = { instancePath: instancePath + "/completedRuns/" + i2 + "/status", schemaPath: "#/definitions/GoalSnapshotCompletedRunV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema69.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err71];
                     } else {
@@ -11679,7 +11915,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
         }
         errors++;
       }
-      validate14.errors = vErrors;
+      validate16.errors = vErrors;
       return errors === 0;
     }
     function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -11805,8 +12041,8 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.state !== void 0) {
-          if (!validate14(data.state, { instancePath: instancePath + "/state", parentData: data, parentDataProperty: "state", rootData })) {
-            vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
+          if (!validate16(data.state, { instancePath: instancePath + "/state", parentData: data, parentDataProperty: "state", rootData })) {
+            vErrors = vErrors === null ? validate16.errors : vErrors.concat(validate16.errors);
             errors = vErrors.length;
           }
         }

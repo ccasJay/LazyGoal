@@ -23,6 +23,7 @@ import {
     type InteractionHandlerAttachOptions,
     type InteractionHandlerAttachResult,
     type SessionInteractionHandlers,
+    SUPERVISOR_PROFILE_ID,
     type AgentProfile,
     type AgentProfileRegistry,
     type Goal,
@@ -135,6 +136,8 @@ import {
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
 import { NotifyingGoalStore } from "../notifying-goal-store";
+import { assertSupervisorProfile } from "./supervisor-profile";
+import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 import {
     createExecutionComponents,
     type ExecutionCommands,
@@ -757,7 +760,7 @@ async function assembleRuntimeComposition(
         thresholdPercent: contextConfig?.compactThresholdPercent,
     });
     const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? process.cwd());
-    const workspaceIdentityRoot = await resolveWorkspaceRoot(options.workspaceIdentityRoot ?? workspaceRoot);
+    const workspaceIdentityRoot = await resolveWorkspaceIdentityRoot(options.workspaceIdentityRoot ?? workspaceRoot);
     const workspaceHomePaths = await resolveWorkspaceHomePaths(homePaths, workspaceIdentityRoot);
     const dataDirectory = options.dataDirectory !== undefined
         ? resolve(options.dataDirectory)
@@ -777,10 +780,11 @@ async function assembleRuntimeComposition(
         };
     } else {
         const profileStore = new JsonFileAgentProfileStore(profilesDirectory);
-        const loadedProfile = await profileStore.load(DEFAULT_PROFILE_ID);
+        const loadedProfiles = await profileStore.list();
+        const loadedDefault = loadedProfiles.find((candidate) => candidate.id === DEFAULT_PROFILE_ID);
 
-        if (loadedProfile !== undefined) {
-            profile = loadedProfile;
+        if (loadedDefault !== undefined) {
+            profile = loadedDefault;
         } else {
             const hasHomeConfig = existsSync(homePaths.settingsFile);
             if (!hasHomeConfig) {
@@ -801,9 +805,11 @@ async function assembleRuntimeComposition(
             };
         }
 
+        const registry = new Map(loadedProfiles.map((candidate) => [candidate.id, candidate] as const));
+        registry.set(profile.id, profile);
         profiles = {
             get(profileId: string): AgentProfile | undefined {
-                return profileId === profile.id ? profile : undefined;
+                return registry.get(profileId);
             },
         };
     }
@@ -842,6 +848,15 @@ async function assembleRuntimeComposition(
         );
     }
 
+    const supervisorProfile = profiles.get(SUPERVISOR_PROFILE_ID);
+    if (supervisorProfile !== undefined) {
+        assertSupervisorProfile(
+            supervisorProfile,
+            toolRegistry,
+            join(profilesDirectory, `${SUPERVISOR_PROFILE_ID}.json`),
+        );
+    }
+
     if (options.dataDirectory === undefined) {
         await ensureSecureHomeDirectories(homePaths);
         if (existsSync(homePaths.settingsFile)) {
@@ -850,7 +865,7 @@ async function assembleRuntimeComposition(
         if (existsSync(profilePath)) {
             await ensureSecureConfigFile(profilePath);
         }
-        await ensureWorkspaceManifest(workspaceHomePaths, workspaceRoot);
+        await ensureWorkspaceManifest(workspaceHomePaths, workspaceIdentityRoot);
         if (dataDirectory === workspaceHomePaths.workspaceDirectory) {
             await ensureSecureWorkspaceDirectories(workspaceHomePaths);
         }

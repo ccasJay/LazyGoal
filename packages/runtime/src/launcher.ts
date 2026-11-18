@@ -1,3 +1,4 @@
+import { SUPERVISOR_PROFILE_ID } from "./agent-profile";
 import type { AgentProfileRegistry } from "./agent-profile";
 import {
     createGoal,
@@ -241,6 +242,16 @@ export async function createGoalCheckpoint(
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
     });
+
+    if (request.profileId === SUPERVISOR_PROFILE_ID) {
+        return {
+            ok: false,
+            error: {
+                code: "PROFILE_NOT_FOUND",
+                message: `Profile "${request.profileId}" is reserved for supervisor promotion and cannot create a Goal`,
+            },
+        };
+    }
 
     const profile = dependencies.profiles.get(request.profileId);
     throwIfAborted(control);

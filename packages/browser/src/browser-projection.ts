@@ -269,6 +269,7 @@ export async function readBrowserGoalSession(
         runStatus: currentRun.status,
         currentRunMode: currentRun.mode,
         ...(goal.state.nextRunMode === undefined ? {} : { nextRunMode: goal.state.nextRunMode }),
+        ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         execution: {
             state: executionState,
             committedThroughSequence: currentRun.committedThroughSequence ?? 0,
@@ -349,6 +350,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
         runStatus: currentRun.status,
         currentRunMode: currentRun.mode,
         ...(goal.state.nextRunMode === undefined ? {} : { nextRunMode: goal.state.nextRunMode }),
+        ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         currentRunStepCount: currentRun.stepCount,
         ...(terminalDetail === undefined ? {} : { currentRunTerminalDetail: terminalDetail }),
         ...(planRoute === undefined ? {} : { currentPlanRoute: planRoute }),
