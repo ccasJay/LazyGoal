@@ -314,6 +314,8 @@ export function useGoalBoardApp() {
     revokeExemption,
     onDeleteGoal: handleDeleteGoal,
     modelPickerTarget: modelSelectionManager.modelPickerTarget,
+    currentModelCatalog: modelSelectionManager.currentModelCatalog,
+    draftModelCatalog: sessionManager.draftModelCatalog,
     draftModelId: sessionManager.draftModelId,
     setModelPickerTarget: modelSelectionManager.setModelPickerTarget,
     onSelectModel: async (model: BrowserModelOption, catalog: BrowserModelCatalog) => {

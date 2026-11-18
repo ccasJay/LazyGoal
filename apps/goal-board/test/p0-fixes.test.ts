@@ -19,7 +19,8 @@ test("style.css contains fixed jump and command-notice styles", () => {
   const css = fs.readFileSync(cssPath, "utf-8");
 
   // 1. sticky chrome keeps a hairline border token
-  assert.ok(css.includes("--border-width: 0.5px"));
+  const theme = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui.css"), "utf-8");
+  assert.ok(theme.includes("--border-width: 0.5px"));
   assert.ok(css.includes("border-bottom: var(--border-width) solid var(--line)"));
   assert.ok(css.includes("background: var(--panel)"));
 

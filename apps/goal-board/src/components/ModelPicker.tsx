@@ -16,26 +16,33 @@ import { type ModelPickerTarget, errorMessage } from "../types";
 export function ModelPicker({
   target,
   selectedId,
+  initialCatalog,
   onSelect,
   onClose,
   onDone,
 }: {
   target: ModelPickerTarget;
   selectedId: string | null;
+  /** 已加载的当前目录；命中时打开选择器不再重复请求。 */
+  initialCatalog?: BrowserModelCatalog | null;
   onSelect: (model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void>;
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [catalog, setCatalog] = useState<BrowserModelCatalog | null>(null);
+  const [catalog, setCatalog] = useState<BrowserModelCatalog | null>(initialCatalog ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const mounted = useRef(true);
+  const skipInitialFetch = useRef(initialCatalog != null);
   const [search, setSearch] = useState("");
   const [sourceName, setSourceName] = useState<string | null | undefined>(undefined);
-  const sourceInitialised = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
+    if (skipInitialFetch.current && sourceName === undefined) {
+      skipInitialFetch.current = false;
+      return;
+    }
     setCatalog(null);
     setError(null);
     const controller = new AbortController();
@@ -49,10 +56,6 @@ export function ModelPicker({
     ).then((result) => {
       if (controller.signal.aborted || !mounted.current) return;
       setCatalog(result);
-      if (!sourceInitialised.current) {
-        sourceInitialised.current = true;
-        if (result.name !== undefined && result.name !== sourceName) setSourceName(result.name);
-      }
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted && mounted.current) setError(errorMessage(failure));
     });
