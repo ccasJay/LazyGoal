@@ -104,6 +104,8 @@ export interface CatalogDiscoverOptions {
  * 由适配器声明，`model-catalog` 只负责合并、排序、可选性与降级判定。
  * `protocol` 是执行该供应商模型所需的线格式协议；是否已实现由组合根注入。
  * `requireLiveCapacity` 表示在线模型即使未被 Token 预算要求，也必须具备容量元数据。
+ * `includeStaticModelsWhenLive` 表示在线发现成功时仍保留未出现在在线列表中的静态模型，
+ * 用于用户显式配置的连接，避免自定义端点未返回的已配置模型被隐藏。
  *
  * @example
  * ```ts
@@ -119,6 +121,7 @@ export interface CatalogSource {
     readonly protocol: ProtocolId;
     readonly staticModels: readonly CatalogModel[];
     readonly requireLiveCapacity?: boolean | undefined;
+    readonly includeStaticModelsWhenLive?: boolean | undefined;
     discover?(
         config: LLMConfig,
         options?: CatalogDiscoverOptions,

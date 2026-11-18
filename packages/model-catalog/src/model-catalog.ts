@@ -143,7 +143,9 @@ export function sortModelDescriptors(
  *
  * @remarks
  * 在线列表成功时以其模型集合为准，并用同供应商静态元数据补全缺失字段；
- * 超时、不可用与不支持发现时降级到静态目录；鉴权、权限、协议错误与取消不降级。
+ * 声明 `includeStaticModelsWhenLive` 的来源会追加未出现在在线列表中的静态模型，
+ * 并标记为 `configured`。超时、不可用与不支持发现时降级到静态目录；
+ * 鉴权、权限、协议错误与取消不降级。
  */
 export class DefaultLlmModelCatalog implements LlmModelCatalog {
     private readonly sources: ReadonlyMap<string, CatalogSource>;
@@ -251,6 +253,13 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
                 ...(unavailableReason === undefined ? {} : { unavailableReason }),
             });
         }
+        if (source.includeStaticModelsWhenLive === true) {
+            for (const staticModel of source.staticModels) {
+                if (seenIds.has(staticModel.id)) continue;
+                seenIds.add(staticModel.id);
+                results.push(this.staticDescriptor(config, source, staticModel, requireTokenCapacity, "configured"));
+            }
+        }
         return sortModelDescriptors(results, config.model);
     }
 
@@ -303,6 +312,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
         source: CatalogSource,
         model: CatalogModel,
         requireTokenCapacity: boolean,
+        availabilitySource: "catalog" | "configured" = "catalog",
     ): LlmModelDescriptor {
         const contextWindowTokens = readPositive(model.contextWindowTokens);
         const maxOutputTokens = contextWindowTokens !== undefined && model.maxOutputTokens !== undefined
@@ -328,8 +338,8 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             ...(model.supportsRequiredToolChoice === undefined
                 ? {}
                 : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
-            availabilitySource: "catalog",
-            metadataSource: "catalog",
+            availabilitySource,
+            metadataSource: availabilitySource,
             selectable,
             ...(unavailableReason === undefined ? {} : { unavailableReason }),
         };
