@@ -167,7 +167,7 @@ export async function checkDocs(projectRoot = defaultRoot) {
     const errors = [];
     const units = await documentUnits(root);
     const owners = new Set(units.map(unit => join(unit, "README.md")));
-    const sources = new Set([join(root, "README.md"), join(root, "AGENTS.md"), join(root, "CLAUDE.md")]);
+    const sources = new Set([join(root, "README.md"), join(root, "AGENTS.md")]);
     const cached = new Map();
     if (!existsSync(join(root, "README.md")) || !(await readFile(join(root, "README.md"), "utf8")).trim()) {
         errors.push("README.md: 项目说明入口不存在或为空");

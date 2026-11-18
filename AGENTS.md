@@ -6,67 +6,23 @@ LazyGoal is a goal-driven, resumable agent runtime. It turns user intent into a 
 
 ## Repository Layout
 
-* Update this section whenever the repository layout changes.
+Module inventory is owned by the root `README.md`, and `npm run check:docs` discovers modules from the filesystem. This section records only the role of each top-level directory, so it stays stable as modules are added or removed.
 
 ```text
-.agents/skills/ Repository-specific agent workflows
+bin/               CLI entrypoint and executable wiring for `lazygoal`
+scripts/           Validation, generation, and maintenance utilities
+packages/          Private `@lazygoal/*` source units; inventory in the root README
+apps/              Standalone user-facing client applications; inventory in the root README
+benchmarks/        Explicit headless benchmark evaluation; inventory in the root README
+prompt-evaluation/ External prompt optimization integrations; inventory in the root README
+contracts/         Build-time data contract Catalog and generation index
+specs/             Feature requirements, designs, and implementation task checklists
+project-memory/    Durable summaries of completed and verified feature specifications
+.agents/skills/    Repository-specific agent workflows
 .github/workflows/ GitHub Actions CI checks
-bin/             CLI entrypoint and executable wiring for `lazygoal`
-scripts/         Repository maintenance and validation utilities
-apps/            Standalone user-facing client applications
-  goal-board/     React browser shell (`@lazygoal/goal-board`) for `lazygoal web`
-  goal-server/    Standalone HTTP service and Composition Root (`@lazygoal/goal-server`)
-benchmarks/      Explicit headless benchmark evaluation
-  src/            Shared Headless Composition Root and persistence wiring
-  alfworld/       ALFWorld TextWorld tasks, sidecar, tools, and reports
-  swebench/       SWE-bench ACP Worker, Verified containers, patch export, and official grading
-  gaia/           GAIA tasks, attachments, answer scoring
-  tua-bench/      TUA terminal tasks, verifier reward
-  context/        Native checkpoint capture, frozen scripts, paired recovery evaluation
-prompt-evaluation/ External prompt optimization integrations
-  gepa/            Official GEPA adapter for LazyGoal Prompt Evaluation
-  harness2/        Standalone Harness2 Propose-Probe-Compose framework and prompt optimizer
-packages/        Private `@lazygoal/*` workspaces
-  contracts/      Deterministic JSON primitives, shared JSON types, and validation diagnostics
-  contract-binding/ Type-safe runtime binding for generated TS data contracts
-  context-budget/ Model input metering, budget allocation, unit selection, and stable serialization
-  execution-control/ Process-local cancellation primitives and transient model failure protocols
-  model-contracts/ Model output contracts, wire projection, schema compilation, and conversation protocols
-  model-view/     Model-visible input and history result DTOs
-  model-context/  Runtime-to-model projection, committed history assembly, Hot/Warm composition
-  model-request/  Stage request construction, message assembly, and section update plans
-  model-response/ Text and native stage response decoding, identity checks, and protocol errors
-  model-call/     Single model call execution, input recording, metrics, and stream collection
-  model-execution/ Stage coordination, model execution binding, and stage feedback conversion
-  prompt-renderer/ In-memory template compilation, deterministic rendering, and section registry mechanism
-  prompt-bundle/  Current prompt template source of truth, default manifest, and default renderer assembly
-  working-memory/ Structured working memory domain contracts, patch validation, reduction, and lifecycle
-  config/       LazyGoal Home/workspace paths, TOML/Profile parsing, and validated runtime configuration
-  web-contracts/  Browser HTTP/SSE wire DTOs and boundary validation
-  agent/         Default model executor assembly
-  execution-stream/ Process-local Goal/Run events and bounded subscriptions
-  http/          Reusable loopback HTTP service lifecycle and route mounting
-  browser/       Local browser session access control and static page routes
-  llm-core/       Provider-agnostic LLM call contracts, SSE framing, JSON text repair, shared model configuration, normalized usage, and failure classification
-  wire-chat-completions/ Chat Completions request shape, SSE event mapping, and protocol error classification
-  wire-anthropic-messages/ Anthropic Messages request shape, thinking-signature replay, SSE mapping, and protocol errors
-  wire-google-generate-content/ Google GenerateContent schema projection, sentinels, SSE mapping, and protocol errors
-  llm-adapters/   Provider facts: endpoints, authentication, catalog sources, protocol declarations, and request-driven adapters
-  llm-google/     Thin native Gemini adapter delegating to wire-google-generate-content
-  model-catalog/  Injected catalog merge, sorting, selectability, and degradation
-  llm/           Default LLM adapter assembly: three factories and Think/Decide stage pairs
-  runtime/       Goal domain, persistence ports, scheduling, execution loop, and shutdown control
-  session-metrics/ Session and Run metric projections, persistence reads, and HTTP routes
-  storage/       Persistence DTOs, schemas, codecs, errors, and JSON stores for Runtime ports
-  sandbox/       Workspace path boundaries, canonical capability contracts, and macOS Seatbelt isolation
-  process-runtime/ Host-owned long-process sessions: admission, quotas, output settlement, stop, and owned-handle shutdown
-  tool-core/     Tool definition, input validation closure, execution registry, and retryable failures
-  tools/         Agent tools such as filesystem, shell, and workspace utilities
-README.md       Project entry and navigation; each module owns README and notes/
-contracts/       Build-time data contract Catalog and generation index
-specs/           Feature requirements, designs, and implementation task checklists
-project-memory/  Durable summaries of completed and verified feature specifications
-`~/.lazygoal/`  LazyGoal Home runtime data; workspace-scoped Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs
+`~/.lazygoal/`     Runtime data outside the repository: `settings.json` (sole configuration authority, holds credentials), `agent-profiles/`, and workspace-scoped Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs
+build/ dist/ lib/  Build outputs; excluded from module resolution and dependency checks
+.worktrees/        Disposable Git worktrees; never a source of truth
 ```
 
 ## Core Rules
@@ -75,7 +31,6 @@ project-memory/  Durable summaries of completed and verified feature specificati
 * Trust TypeScript at typed same-process boundaries. Do not add runtime validation, fallback behavior, or hostile-input tests solely for values the static interface requires; validate at parser/config, queued, model/tool JSON, durable/file, worker, process, and wire boundaries
 * Never implement a feature unless it is explicitly requested by the user or defined by a clear specification.
 * Do not silently expand the requested scope. If adjacent work is required for correctness, keep it minimal and explain why it is necessary.
-* Do not skip, shorten, weaken, or bypass tests merely to finish a task faster.
 * Prefer the smallest implementation that satisfies the current requirement and preserves existing architectural boundaries.
 * **UI Components:** Use shadcn/ui as the default component library. Before implementing custom components, check whether suitable shadcn/ui or existing reusable UI components are available; reuse or customize them whenever possible. Follow the existing project styling conventions. Create custom components only when those options cannot meet the requirement.
 * Do not introduce abstractions, compatibility layers, fallback paths, or configuration options without a demonstrated current requirement.
@@ -85,6 +40,13 @@ project-memory/  Durable summaries of completed and verified feature specificati
 * Commit messages must be concise and written in Chinese. Use the format:
   `feat(scope): 精确的功能描述`  , DO NOT use this `功能 ：精确的功能描述`
   Use the appropriate conventional commit type when `feat` is not suitable.
+* Above all, be thorough in producing high-quality, correct code that completely fulfills the user's task. Keep the code easy to read and verify that the user-requested outcome works as they intend. Follow these instructions when coding:
+
+(a) Reuse existing logic in the user's repo when you can. You should reuse existing classes, methods, representations, and APIs in the codebase as long as they preserve correctness. Before consolidating or removing code, preserve the behavior its callers rely on unless the task requires changing it.
+(b) Skip new tests unless requested, required by the repo, or needed to catch a specific regression existing tests would miss.
+(c) Make sure that code is human readable. Do not use fewer lines, shorter variable names, minified formatting, or dense one-liners as substitutes for simplicity. Ensure that comments and variable names are readable and understandable to a human. Code-golfed expressions count as overly complex when they encode many branches, conditions, or hidden assumptions.
+(d) Avoid unnecessary indirection and abstraction. Helper functions, utility functions, and class abstractions can add cognitive complexity even when they do not add branches.
+
 
 ### Development-Phase Compatibility Policy
 

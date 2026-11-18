@@ -20,7 +20,6 @@ async function project() {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-docs-"));
     await put(root, "README.md", "# 项目\n\n[包](packages/sample/README.md)\n");
     await put(root, "AGENTS.md", "# 项目规则\n");
-    await put(root, "CLAUDE.md", "# 使用规则\n");
     await put(root, "packages/sample/package.json", '{"name":"sample"}\n');
     await put(root, "packages/sample/README.md", "# 示例包\n\n[说明](notes/overview.md) · [语义](notes/semantics.md)\n");
     await put(root, "packages/sample/src/index.ts", "export const item = 1;\n");
