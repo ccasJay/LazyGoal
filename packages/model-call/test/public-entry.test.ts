@@ -75,6 +75,7 @@ test("仅注入确定性 Adapter 与请求即可完成一次调用并发布既�
     assert.equal(typeof result.callId, "string");
     assert.equal(adapter.calls, 1);
     assert.equal(adapter.requests[0]?.sessionId, "goal-call");
+    assert.equal(adapter.requests[0]?.promptCacheAffinity, "goal-call");
     // 无流式能力时按整块方式观察：开始状态在 generate 之后补齐，不伪造增量。
     assert.deepEqual(events.map((event) => event.kind), [
         "model_started",
@@ -82,6 +83,19 @@ test("仅注入确定性 Adapter 与请求即可完成一次调用并发布既�
         "model_block_completed",
         "model_completed",
     ]);
+});
+
+test("缓存亲和标识跨 Run 保持一致，并按 Goal 区分", async () => {
+    const adapter = new ScriptedAdapter(() => textResponse("answer"));
+    const calls = [
+        context({ goalId: "goal-a", runId: "run-1" }),
+        context({ goalId: "goal-a", runId: "run-2" }),
+        context({ goalId: "goal-b", runId: "run-3" }),
+    ];
+    for (const ctx of calls) {
+        await callModel({ adapter }, { context: ctx, request: REQUEST, stage: "decide" });
+    }
+    assert.deepEqual(adapter.requests.map(request => request.promptCacheAffinity), ["goal-a", "goal-a", "goal-b"]);
 });
 
 test("输入记录失败阻止 Adapter 调用，取消时不调用 Adapter", async () => {

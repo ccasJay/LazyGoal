@@ -13,3 +13,4 @@
 | 终态校验 | 只接受 `STOP`，拒绝 `MAX_TOKENS`、安全阻断与未知结束原因。 | [Google GenerateContent 线格式](../README.md) | [事件映射](../src/events.ts) |
 | 协议错误 | 不完整响应的稳定分类；通用传输分类归 `llm-core`。 | [Google GenerateContent 线格式](../README.md) | [错误分类](../src/errors.ts) |
 | SSE 分帧 | 字节流到 `ServerSentEvent` 的增量切分，归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [SSE 分帧](../../llm-core/src/sse.ts) |
+| 隐式缓存 | 请求使用供应商隐式缓存行为，亲和标识与断点均不参与请求编码。 | [Google GenerateContent 线格式](../README.md) | [请求构造](../src/request.ts) |

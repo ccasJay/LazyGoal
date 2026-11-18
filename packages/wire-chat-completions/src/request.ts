@@ -45,6 +45,8 @@ export interface ChatCompletionsRequestOptions {
     readonly nativeStructuredOutput?: boolean;
     /** 是否接受 `tool_choice: "required"`；缺省为 `true`，不支持时降级为 `"auto"`。 */
     readonly supportsRequiredToolChoice?: boolean;
+    /** 连接声明的缓存亲和投影；缺省时省略供应商专用字段。 */
+    readonly cacheAffinityProjection?: "prompt_cache_key" | "x-session-id";
 }
 
 /** Chat Completions 请求体；只包含本次请求实际声明的字段。 */
@@ -52,6 +54,8 @@ export interface ChatCompletionsRequestBody {
     readonly model: string;
     readonly messages: readonly ChatCompletionsMessage[];
     readonly max_tokens?: number;
+    /** 连接支持请求体分组且调用方提供非空标识时发送。 */
+    readonly prompt_cache_key?: string;
     readonly response_format?: {
         readonly type: "json_schema";
         readonly json_schema: {
@@ -83,7 +87,7 @@ export interface ChatCompletionsStreamRequestBody extends ChatCompletionsRequest
  * 构造非流式 Chat Completions 请求体。
  *
  * @remarks
- * 消息顺序与角色原样保留；只有请求显式声明的输出上限、结构化输出、工具与并行策略会进入请求体。
+ * 消息顺序与角色原样保留；只有请求显式声明的输出上限、结构化输出、工具与并行策略会进入请求体；连接支持时同时投影缓存亲和标识。
  * 携带工具时省略原生结构约束，与既有实现一致。
  *
  * @param request - 供应商无关的生成请求。
@@ -105,6 +109,9 @@ export function buildChatCompletionsRequest(
     return {
         model: options.model,
         messages: toChatCompletionsMessages(request.messages, options.identity),
+        ...(options.cacheAffinityProjection === "prompt_cache_key" && request.promptCacheAffinity
+            ? { prompt_cache_key: request.promptCacheAffinity }
+            : {}),
         ...(maxOutputTokens === undefined ? {} : { max_tokens: maxOutputTokens }),
         ...(request.structuredOutput !== undefined && !hasTools && options.nativeStructuredOutput !== false
             ? { response_format: toResponseFormat(request.structuredOutput) }

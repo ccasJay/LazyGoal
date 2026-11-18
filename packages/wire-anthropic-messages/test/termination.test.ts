@@ -4,11 +4,12 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import {
+    generateAnthropicMessages,
     streamAnthropicMessages,
     type AnthropicMessagesConnection,
 } from "../src/client";
 import { AnthropicMessagesIncompleteError, AnthropicMessagesRefusalError } from "../src/errors";
-import type { LLMRequest, NativeConversationIdentity } from "../../llm-core/src/index";
+import { readNormalizedUsage, type LLMRequest, type NativeConversationIdentity } from "../../llm-core/src/index";
 
 const identity: NativeConversationIdentity = {
     provider: "anthropic",
@@ -221,4 +222,58 @@ describe("Anthropic Messages wire stream", () => {
         assert.equal(capturedHeaders["anthropic-version"], "2023-06-01");
         void decideRequest;
     });
+});
+
+test("流式与非流式都发送 system 断点，缓存写入与读取计入总输入", async () => {
+    const usage = {
+        input_tokens: 12, output_tokens: 1, cache_creation_input_tokens: 240, cache_read_input_tokens: 920,
+    };
+    const request: LLMRequest = {
+        messages: [{ role: "system", content: "稳定指令" }, { role: "user", content: "检查" }],
+        promptCacheBreakpoints: [{ after: "system" }],
+    };
+    const connection: AnthropicMessagesConnection = {
+        url: "https://api.anthropic.com/v1/messages",
+        headers: {},
+        model: identity.model,
+        identity,
+        supportsSystemCacheBreakpoint: true,
+    };
+    const start = { type: "message_start", message: { usage } };
+    const finish = { ...MESSAGE_DELTA("end_turn", 7), usage: { output_tokens: 7, cache_read_input_tokens: 920 } };
+    const frames = sse([
+        start,
+        BLOCK_START(0, { type: "text", text: "ok" }),
+        BLOCK_STOP(0),
+        finish,
+        MESSAGE_STOP,
+    ]);
+    const bodies: unknown[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (_input, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return bodies.length === 1
+            ? new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage }))
+            : new Response(frames.join(""), { headers: { "Content-Type": "text/event-stream" } });
+    };
+    try {
+        const response = await generateAnthropicMessages(connection, request);
+        assert.deepEqual(readNormalizedUsage(response.providerMetadata), {
+            inputTokens: 1172, cachedInputTokens: 920, outputTokens: 1,
+        });
+        let streamedUsage: unknown;
+        for await (const event of streamAnthropicMessages(connection, request)) {
+            if (event.kind === "completed") streamedUsage = readNormalizedUsage(event.response.providerMetadata);
+        }
+        assert.deepEqual(streamedUsage, { inputTokens: 1172, cachedInputTokens: 920, outputTokens: 7 });
+        const body = {
+            model: identity.model,
+            max_tokens: 8192,
+            messages: [{ role: "user", content: [{ type: "text", text: "检查" }] }],
+            system: [{ type: "text", text: "稳定指令", cache_control: { type: "ephemeral" } }],
+        };
+        assert.deepEqual(bodies, [body, { ...body, stream: true }]);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
 });

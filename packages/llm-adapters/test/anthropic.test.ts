@@ -21,6 +21,7 @@ test("adapter declares Anthropic endpoint facts, version header and native ident
     assert.equal(connection.headers["x-api-key"], "secret");
     assert.equal(connection.headers["anthropic-version"], ANTHROPIC_VERSION);
     assert.equal(connection.model, "claude-sonnet-4-5");
+    assert.equal(connection.supportsSystemCacheBreakpoint, true);
     assert.deepEqual(messages.nativeConversationIdentity, {
         provider: "anthropic",
         endpoint: DEFAULT_ANTHROPIC_BASE_URL,
@@ -37,6 +38,7 @@ test("explicit base URL replaces the endpoint prefix of url and identity", () =>
     const connection = adapter.connection;
     assert.equal(connection.url, "https://gateway.example/anthropic/v1/messages");
     assert.equal(adapter.nativeConversationIdentity.endpoint, "https://gateway.example/anthropic/v1");
+    assert.equal(connection.supportsSystemCacheBreakpoint, false);
 });
 
 test("adapter factory rejects connections from other providers", () => {

@@ -8,95 +8,84 @@ supersedes: []
 superseded_by: null
 ---
 
-# 提示词缓存亲和性契约
+# 提示词缓存亲和性与断点
 
 ## 目标与范围
 
-Goal 执行的每次模型请求携带该 Goal 的稳定缓存亲和标识，使支持该机制的供应商把它用于缓存路由，同一 Goal 的全部 Run 与续聊共用同一标识。
-不实现缓存断点、TTL、缓存写入计量与用量归一化，不改变任何指标数值或持久化结构；Anthropic 与 Google 不投影该标识。
+首版为 Mistral、OpenAI 和 OpenRouter 投影 Goal 级缓存亲和标识，为 Anthropic 投影执行 Step 的 system 末尾断点，并沿用 Gemini 的隐式缓存行为。
+真实调用验收使用当前 Mistral 官方连接，其他供应商通过本地请求体与请求头测试验收。
 
 ## 结构图
 
 ```mermaid
-flowchart TD
-    G["Goal 执行路径"]
-    R["LLMRequest.promptCacheAffinity<br/>取值 = goalId"]
-    W{"线格式投影"}
-    C["chat-completions<br/>请求体 prompt_cache_key"]
-    A["anthropic-messages<br/>不投影"]
-    B["google-generate-content<br/>不投影"]
-    P["供应商缓存路由"]
-    N["缓存行为保持现状"]
-    T["Diagnostic Trace<br/>保留原值"]
-
-    G -->|"发起调用"| R
-    R --> W
-    W -->|"已声明支持"| C
-    W -->|"无客户端标识"| A
-    W -->|"无请求级标识"| B
-    C --> P
-    A --> N
-    B --> N
-    R -.->|"请求记录"| T
+flowchart LR
+    G["Goal 模型调用"] --> A["共享请求 · Goal 亲和标识"]
+    A --> P{"按连接能力投影"}
+    P -->|"Mistral / OpenAI 官方端点"| O["请求体 · prompt_cache_key"]
+    P -->|"OpenRouter 官方端点"| R["请求头 · x-session-id"]
+    S["执行 Step 请求装配"] --> B["共享断点 · system 末尾"]
+    B --> P
+    P -->|"Anthropic 官方端点"| C["system 文本块 · cache_control"]
+    P -->|"缺省或能力未声明"| N["沿用连接的默认缓存行为"]
 ```
 
 ## 用户故事
 
-- **S1** 作为 Goal 执行路径，我希望每次模型请求携带该 Goal 的稳定亲和标识，以便支持的供应商把同一 Goal 的请求路由到同一份缓存。
-- **S2** 作为仓库维护者，我希望该标识只影响出站请求投影，以便它能在不改变用量与指标的前提下独立验收与回退。
+- **S1** 作为 Goal 执行者，我希望同一 Goal 的模型调用携带稳定亲和标识，以便支持的供应商按 Goal 分组。
+- **S2** 作为维护者，我希望缓存投影遵循连接声明与既有诊断边界，以便接入不同供应商时维持请求兼容。
+- **S5** 作为 Goal 执行者，我希望显式标记执行 Step 的 system 前缀终点，以便支持的供应商复用相同前缀。
 
 ## 验收标准
 
 | ID | 故事 | 类型 | 当 | 系统应 | 验证 |
 |---|---|---|---|---|---|
-| R1.1 | S1 | 事件 | Goal 执行发起一次模型调用时 | 出站请求的 `promptCacheAffinity` 等于该 Goal 的 `goalId` | `npx tsx --test packages/model-call/test/*.test.ts` |
-| R1.2 | S1 | 状态 | 同一 Goal 的后续 Run 或续聊再次发起调用时 | 仍然使用同一 `goalId` 作为该值 | `npx tsx --test packages/model-call/test/*.test.ts` |
-| R1.3 | S2 | 可选 | 调用方未提供该值时 | 请求省略该字段，不写空字符串或占位值 | `npx tsx --test packages/model-call/test/*.test.ts` |
-| R2.1 | S1 | 事件 | Chat Completions 请求体构造且请求带有该值时 | 请求体写入 `prompt_cache_key`，值原样透传 | `npx tsx --test packages/wire-chat-completions/test/*.test.ts` |
-| R2.2 | S2 | 可选 | 请求未带该值时 | 请求体不包含 `prompt_cache_key` | `npx tsx --test packages/wire-chat-completions/test/*.test.ts` |
-| R2.3 | S1 | 状态 | 调用以流式方式发起时 | 流式请求体同样携带该值，且响应解析与现有流结构不变 | `npx tsx --test packages/wire-chat-completions/test/*.test.ts` |
-| R3.1 | S2 | 异常 | 协议为 Anthropic Messages 时 | 请求体不新增 `cache_control` 或其他缓存字段 | `npx tsx --test packages/wire-anthropic-messages/test/*.test.ts` |
-| R3.2 | S2 | 异常 | 协议为 Google GenerateContent 时 | 请求体不新增 `cachedContent` 或其他缓存字段 | `npx tsx --test packages/wire-google-generate-content/test/*.test.ts` |
-| R3.3 | S1 | 状态 | 连接来自配置的 openai-compatible 实例时 | 与内置 Chat Completions 供应商同样投影 `prompt_cache_key` | `npx tsx --test packages/llm-adapters/test/*.test.ts` |
-| R4.1 | S2 | 状态 | 记录诊断请求时 | 该值按原样保留在请求记录中，不被脱敏替换 | `npx tsx --test packages/model-call/test/*.test.ts` |
+| R1.1 | S1 | 事件 | Goal 发起模型调用 | 传给 Adapter 的 `promptCacheAffinity` 等于该 Goal 的 `goalId` | `npx tsx --test packages/model-call/test/*.test.ts` |
+| R1.2 | S1 | 状态 | 同一 Goal 跨 Run 或续聊，或另一 Goal 发起调用 | 同一 Goal 保持同值，不同 Goal 使用各自标识 | Goal 执行集成测试 |
+| R1.3 | S1 | 可选 | 调用缺少 Goal 身份且调用方未显式提供亲和标识 | 共享请求省略该字段 | 模型调用与直接 Adapter 调用测试 |
+| R2.1 | S1 | 事件 | 声明支持亲和性的 Chat Completions 连接收到非空标识 | Mistral 与 OpenAI 在请求体原样发送 `prompt_cache_key`，OpenRouter 在请求头原样发送 `x-session-id` | `npx tsx --test packages/wire-chat-completions/test/*.test.ts` |
+| R2.2 | S2 | 可选 | Chat Completions 请求缺少亲和值、值为空，或连接未声明支持 | 省略本功能的 `prompt_cache_key` 与 `x-session-id` 投影 | Chat Completions 请求体测试 |
+| R2.3 | S2 | 状态 | 支持亲和标识的调用采用流式方式 | 应用同一亲和标识投影规则，并沿用原有 `includeUsage` 与流响应行为 | Chat Completions 流式请求及响应测试 |
+| R3.1 | S2 | 状态 | Anthropic Messages 收到亲和标识但没有可投影的断点 | 沿用原有 system 编码，省略 `cache_control` | Anthropic 请求体测试 |
+| R3.2 | S2 | 状态 | Google GenerateContent 收到亲和标识或断点 | 继续使用隐式缓存，请求省略 `cachedContent` | Google 请求体测试 |
+| R3.3 | S2 | 状态 | 解析连接能力 | 现有 openai-compatible 工厂只为 `https://api.mistral.ai/v1` 启用亲和性；OpenAI、OpenRouter 和 Anthropic 工厂只为各自官方端点启用相应能力；按规范化 Base URL 判定 | `npx tsx --test packages/llm-adapters/test/*.test.ts` |
+| R4.1 | S2 | 状态 | 记录 Goal 模型请求诊断 | 通过 Trace 外层 `goalId` 关联亲和标识，模型输入记录沿用现有结构 | `npx tsx --test packages/model-call/test/llm-diagnostic-trace.test.ts packages/model-call/test/model-input-recording.test.ts` |
+| R5.1 | S5 | 事件 | 装配最终执行 Step 请求 | 非空 system 消息末尾生成一个逻辑断点；完成审查及其他调用默认省略 | `npx tsx --test packages/model-request/test/*.test.ts` |
+| R5.2 | S5 | 事件 | Anthropic 官方连接收到可映射的 system 断点 | 流式和非流式均在 system 末尾的 text 块写入 `cache_control: { type: "ephemeral" }`，正文与顺序保持一致；响应总输入计入普通输入、缓存写入与缓存读取，读量继续单独报告 | Anthropic 请求构造、mock HTTP 和流式／非流式用量 fixture |
 
-组合：Goal 执行到 Chat Completions 请求体的完整投影（`npm test`，在最终验证阶段执行）。
+组合：执行 `npm test` 验证跨 Run 与 Provider 投影。使用当前 Mistral 官方连接和固定合成 Prompt，在同一 Goal 下发起两次限量真实模型调用，验证请求成功及出站 key 一致，记录供应商返回的缓存 token（若有）。
 
 ## 决策
 
 | 决策 | 理由 | 放弃 |
 |---|---|---|
-| `LLMRequest.promptCacheAffinity?: string` 由 `callModel` 填入 `context.goalId` | `callModel` 是 Goal 身份与出站请求的唯一交汇处，请求装配层无需感知供应商缓存 | 复用既有 `sessionId`（值同为 `goalId`）：它承载原生对话续接语义，合并会让缓存路由与对话身份无法独立演进或独立关闭 |
-| 以「亲和性」而非「键」命名该契约 | 供应商文档将其定义为提高命中概率的提示，OpenAI 在 GPT-5.6 之后更把它降级为计费分组而非命中优化 | `promptCacheKey` 绑定单一供应商字段；`PromptCachePolicy` 对象承载尚未实现的断点与 TTL |
-| 仅 chat-completions 投影为 `prompt_cache_key`，Anthropic 与 Google 忽略该值 | 两家都没有客户端可指定的缓存标识：Anthropic 用 `cache_control` 断点加服务端前缀哈希，Google 用显式缓存资源或默认开启的隐式缓存 | 为 Anthropic 投影顶层 `cache_control`：那是「开启缓存」而非亲和性，会产生 1.25x 写入费用，且用量归一化未修时命中率会显示错误值 |
-| 缺省即不发送：无值时不写空字符串或占位值；无 Goal 身份的调用路径（GEPA 反射、评测适配器）不设置该值 | 空字符串在供应商侧不是有效标识且会掩盖「未启用」；这些路径没有 Goal 身份，缓存分组策略尚未定义 | 增加供应商能力标志位；为无 Goal 身份路径生成合成标识 |
-| 请求侧亲和标识归本 Spec，前缀稳定性归 `prompt-cache-alignment`，用量记录与命中率投影归 `model-usage-recording` 与 `session-metrics-projection` | 三份既有 Spec 均已实现且各自拥有数据归属，本 Spec 只新增出站字段，可与之并行验收 | 在本 Spec 内一并修改用量语义或指标公式 |
+| `LLMRequest.promptCacheAffinity?: string` 由 `callModel` 根据 Goal 身份注入 | 稳定标识由 Goal 调用层提供，各连接自行映射 | 复用 `sessionId` 会耦合会话身份与缓存分组 |
+| 连接工厂声明亲和投影方式，Chat Completions 线格式负责请求体或请求头编码 | Mistral 与 OpenAI 接受调用方分组值；OpenRouter 将会话值用于上游粘性路由。[Mistral Chat API](https://docs.mistral.ai/api/endpoint/chat) · [OpenAI 缓存文档](https://developers.openai.com/api/docs/guides/prompt-caching) · [OpenRouter sticky routing](https://openrouter.ai/blog/tutorials/prompt-caching-sticky-routing/) | 按协议、模型厂牌、连接别名推断能力 |
+| `model-request` 在最终执行 Step 请求中设置独立的可选 `LLMRequest.promptCacheBreakpoints`，首版只支持一个 `{ after: "system" }` | 按本次请求的逻辑前缀定位，与调用分组及历史索引无关 | 用 Goal 标识选择断点，或使用供应商块索引 |
+| Anthropic 保留现有合并后的 system 文本，在单个 text 块上承载断点 | 流式与非流式复用投影，保留现有正文和换行。[Anthropic 缓存文档](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | 顶层自动断点，由供应商选择落点 |
+| Gemini 沿用隐式缓存。显式缓存另行设计资源选择和生命周期 | `cachedContent` 引用已创建的对象，其有效性受模型、内容和 TTL 约束。[Gemini 缓存文档](https://ai.google.dev/gemini-api/docs/caching) | 将 `goalId` 当作缓存资源名 |
 
 ## 风险与否定性保证
 
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
-| medium | 跨包公共接口 `LLMRequest` 新增字段，并改变所有 Goal 调用的出站请求体；严格的 openai-compatible 网关可能拒绝未知字段 | 在真实第三方网关发起付费请求前需显式授权 |
-| low | 该值取自 `goalId`，会随请求进入 Diagnostic Trace 与模型输入记录 | 无 |
-| low | 该值只是提示，本 Spec 不使缓存命中可观测 | 无 |
+| medium | 未知网关可能拒绝新增字段，OpenRouter 会优先复用同一上游 | 非 Mistral 的首版验收使用 mock HTTP |
+| medium | Anthropic 显式断点可能产生缓存写入费用 | 测试使用替身；正常运行按连接能力投影 |
+| medium | 当前 Mistral 托管模型的缓存命中取决于实际前缀、服务端状态和路由 | 仅使用已指定的 Mistral 官方连接做两次限量真实调用 |
 
-否定性保证：不改变 `cacheHitRate`、token 用量、缓存写入计费与任何持久化结构；不发送 `cache_control`、`cachedContent` 或 `stream_options`。
+Anthropic 在适配边界合并缓存计数后归一化总输入，其他供应商沿用原有解析。指标公式和持久化结构保持现有语义。供应商返回的缓存用量可随实际命中变化。
 
 ## 任务
 
-- [ ] //TODO 1. 在共享请求契约新增可选 `promptCacheAffinity` 并补齐中文 TSDoc 与最小示例 → R1.3；检查：`npx tsc --noEmit`
-- [ ] //TODO 2. 在有 Goal 身份的调用路径上以 `goalId` 填充该字段 → R1.1、R1.2、R1.3；检查：`npx tsx --test packages/model-call/test/*.test.ts`
-- [ ] //TODO 3. 让 Chat Completions 非流式请求体投影 `prompt_cache_key`，无非空值时省略 → R2.1、R2.2；检查：`npx tsx --test packages/wire-chat-completions/test/*.test.ts`
-- [ ] //TODO 4. 让流式请求体同样携带该字段且保持现有流结构 → R2.3；检查：`npx tsx --test packages/wire-chat-completions/test/*.test.ts`
-- [ ] //TODO 5. 确认配置的 openai-compatible 连接走同一投影 → R3.3；检查：`npx tsx --test packages/llm-adapters/test/*.test.ts`
-- [ ] //TODO 6. 固定 Anthropic Messages 忽略该字段的行为 → R3.1；检查：`npx tsx --test packages/wire-anthropic-messages/test/*.test.ts`
-- [ ] //TODO 7. 固定 Google GenerateContent 忽略该字段的行为 → R3.2；检查：`npx tsx --test packages/wire-google-generate-content/test/*.test.ts`
-- [ ] //TODO 8. 确认诊断请求记录保留该值原样 → R4.1；检查：`npx tsx --test packages/model-call/test/*.test.ts`
-- [ ] //TODO 9. 同步 `llm-core`、`wire-chat-completions` 与 `llm-adapters` 的 overview 与语义表 → R2.1；检查：`npm run check:docs`
+- [x] //TODO 1. 在共享请求契约与 Goal 调用中接入亲和标识并补齐中文 TSDoc → R1.1、R1.2、R1.3、R4.1；检查：`npx tsc --noEmit`
+- [x] //TODO 2. 贯通 Mistral、OpenAI 和 OpenRouter 连接声明与流式、非流式亲和投影 → R2.1、R2.2、R2.3、R3.3；检查：`npx tsx --test packages/wire-chat-completions/test/chat-completions.test.ts`
+- [x] //TODO 3. 在最终执行 Step 标记 system 末尾并补齐中文 TSDoc → R5.1；检查：`npx tsx --test packages/model-request/test/prompt-cache-alignment.test.ts`
+- [x] //TODO 4. 贯通 Anthropic system 断点投影与总输入归一化 → R3.1、R3.3、R5.2；检查：`npx tsx --test packages/wire-anthropic-messages/test/*.test.ts`
+- [x] //TODO 5. 新增 Gemini 请求体测试验证隐式缓存路径 → R3.2；检查：`npx tsx --test packages/wire-google-generate-content/test/request.test.ts`
+- [x] //TODO 6. 同步受影响模块的 overview 和语义表 → R1.1、R2.1、R3.3、R5.1、R5.2；检查：`npm run check:docs`
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：failed
+- 验证：09bd4e64 · 2026-11-18T17:19:39+08:00
+- 结果：R1.1–R5.2 本地相关测试 285/285 通过。Mistral 官方模型两次 HTTP 200，同 Goal 跨 Run 出站 key 一致，缓存读取分别为 0、1664，总输入各 1790。契约生成、类型、文档、依赖和 GEPA 199 项通过；全量 TS 3069/3070，独立脚本 100/101。
+- 未决：dev 基线 7eae24f6 可复现两个全量失败：Node 26 下 json-file-write 测试的 FileHandle 未显式关闭，契约目录测试期望 18 个边界而实际为 17。

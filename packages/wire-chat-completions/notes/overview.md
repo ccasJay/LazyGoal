@@ -1,5 +1,7 @@
 # Chat Completions 线格式模块说明
 
+流式与非流式按连接能力发送请求体 `prompt_cache_key` 或请求头 `x-session-id`。
+
 ## 职责
 
 把 OpenAI Chat Completions 协议转换为 `llm-core` 的中性请求与响应契约。本包不持有端点、凭据与供应商分支：适配器提供完整 URL与请求头，能力开关由模型事实决定。

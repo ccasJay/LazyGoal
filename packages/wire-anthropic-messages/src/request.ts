@@ -37,7 +37,12 @@ export interface AnthropicMessagesRequestBody {
     readonly model: string;
     readonly max_tokens: number;
     readonly messages: readonly AnthropicMessagesRequestMessage[];
-    readonly system?: string;
+    /** 已合并的 system 文本；显式断点落在包含同一文本的块末尾。 */
+    readonly system?: string | readonly {
+        readonly type: "text";
+        readonly text: string;
+        readonly cache_control: { readonly type: "ephemeral" };
+    }[];
     readonly tools?: readonly {
         readonly name: string;
         readonly description: string;
@@ -56,6 +61,8 @@ export interface AnthropicMessagesRequestOptions {
     readonly modelMaxTokens?: number;
     /** 历史回放的原生对话身份。 */
     readonly identity: NativeConversationIdentity;
+    /** 连接是否可以在 system 文本块上写入显式缓存断点。 */
+    readonly supportsSystemCacheBreakpoint?: boolean;
 }
 
 /** Anthropic Messages 对输出上限的缺省值。 */
@@ -87,6 +94,10 @@ export function buildAnthropicMessagesRequest(
 ): AnthropicMessagesRequestBody {
     const system: string[] = [];
     const messages = toAnthropicMessages(request.messages, options.identity, system);
+    const systemText = system.join("\n");
+    const markSystemEnd = options.supportsSystemCacheBreakpoint === true
+        && request.promptCacheBreakpoints?.[0]?.after === "system"
+        && system.some(text => text.length > 0);
     const maxTokens = request.maxOutputTokens ?? options.defaultMaxOutputTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS;
     if (!Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
         throw new LLMRequestModeMismatchError(`Anthropic Messages requires a positive max_tokens, got ${maxTokens}`);
@@ -100,7 +111,11 @@ export function buildAnthropicMessagesRequest(
         model: options.model,
         max_tokens: maxTokens,
         messages,
-        ...(system.length === 0 ? {} : { system: system.join("\n") }),
+        ...(system.length === 0 ? {} : {
+            system: markSystemEnd
+                ? [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }]
+                : systemText,
+        }),
         ...(request.tools !== undefined && request.tools.length > 0 ? toToolFields(request) : {}),
     };
 }

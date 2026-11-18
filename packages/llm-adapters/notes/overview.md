@@ -1,5 +1,7 @@
 # 供应商适配层模块说明
 
+仅官方连接启用供应商缓存投影。Mistral／OpenAI 使用请求体 key，OpenRouter 使用粘性路由头，Anthropic 支持 system 断点。
+
 ## 职责
 
 集中供应商专属事实，避免线格式与目录算法出现供应商分支：

@@ -1,5 +1,7 @@
 # 模型请求准备
 
+在最终执行 Step 请求的非空 system 前缀末尾标记单个断点。
+
 本包把 Goal、[模型视图](../../model-view/README.md)、注入 Renderer 与 [已提交历史组装](../../model-context/README.md) 转换为与本次请求绑定契约的单轮 LLM 请求；它不调用 Provider、不写调用记录、不提交 frame，也不依赖执行器或默认 Bundle。公开入口是 [src/index.ts](../src/index.ts)。
 
 ## 单轮请求

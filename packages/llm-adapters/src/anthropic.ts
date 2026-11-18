@@ -110,6 +110,7 @@ export function createAnthropicAdapter(config: LLMConfig): LLMAdapter {
     const endpoint = (config.baseURL ?? DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
     return new AnthropicMessagesAdapter({
         url: `${endpoint}/messages`,
+        supportsSystemCacheBreakpoint: endpoint === DEFAULT_ANTHROPIC_BASE_URL,
         headers: {
             "x-api-key": config.apiKey,
             "anthropic-version": ANTHROPIC_VERSION,

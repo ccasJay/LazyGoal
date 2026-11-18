@@ -2983,7 +2983,12 @@
             }
           }
         ],
-        "toolChoice": "required"
+        "toolChoice": "required",
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
+          }
+        ]
       },
       "bundle": {
         "name": "plan_mode_approved_executing_agent_decision",
@@ -7998,6 +8003,11 @@
           {
             "role": "user",
             "content": "{\n  \"phase\": \"executing\",\n  \"execution\": {\n    \"stepCount\": 0\n  },\n  \"trajectoryContext\": {\n    \"hot\": []\n  }\n}"
+          }
+        ],
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
           }
         ]
       },
@@ -14742,7 +14752,12 @@
             }
           }
         ],
-        "toolChoice": "required"
+        "toolChoice": "required",
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
+          }
+        ]
       },
       "bundle": {
         "name": "plan_mode_unapproved_executing_agent_decision",
@@ -20153,7 +20168,12 @@
             }
           }
         ],
-        "toolChoice": "required"
+        "toolChoice": "required",
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
+          }
+        ]
       },
       "bundle": {
         "name": "plan_mode_approved_executing_agent_decision",
@@ -28100,7 +28120,12 @@
             }
           }
         ],
-        "toolChoice": "required"
+        "toolChoice": "required",
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
+          }
+        ]
       },
       "bundle": {
         "name": "plan_mode_approved_executing_agent_decision",
@@ -33108,6 +33133,11 @@
             {
               "role": "user",
               "content": "{\n  \"phase\": \"executing\",\n  \"execution\": {\n    \"stepCount\": 0\n  },\n  \"trajectoryContext\": {\n    \"hot\": []\n  }\n}"
+            }
+          ],
+          "promptCacheBreakpoints": [
+            {
+              "after": "system"
             }
           ]
         },
@@ -40975,7 +41005,12 @@
               }
             }
           ],
-          "toolChoice": "required"
+          "toolChoice": "required",
+          "promptCacheBreakpoints": [
+            {
+              "after": "system"
+            }
+          ]
         },
         "bundle": {
           "name": "plan_mode_approved_executing_agent_decision",
@@ -49273,7 +49308,13 @@
           }
         ],
         "toolChoice": "required",
-        "sessionId": "baseline-goal"
+        "promptCacheBreakpoints": [
+          {
+            "after": "system"
+          }
+        ],
+        "sessionId": "baseline-goal",
+        "promptCacheAffinity": "baseline-goal"
       }
     }
   },

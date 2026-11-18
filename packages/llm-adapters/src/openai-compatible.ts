@@ -65,6 +65,7 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
         model: config.model,
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
+        ...(endpoint === "https://api.mistral.ai/v1" ? { cacheAffinityProjection: "prompt_cache_key" as const } : {}),
         nativeStructuredOutput: config.nativeStructuredOutput ?? true,
         supportsRequiredToolChoice: config.supportsRequiredToolChoice ?? true,
         toolCallIds: { generateMissing: "keep", streamMissing: "reject" },

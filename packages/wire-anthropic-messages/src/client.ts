@@ -58,6 +58,8 @@ export interface AnthropicMessagesConnection {
     readonly modelMaxTokens?: number;
     /** 历史回放的原生对话身份。 */
     readonly identity: NativeConversationIdentity;
+    /** 声明本连接支持 system 文本块的显式缓存断点。 */
+    readonly supportsSystemCacheBreakpoint?: boolean;
     /** 缺失供应商调用身份的处理策略；缺省为拒绝。 */
     readonly toolCallIds?: AnthropicToolCallIdPolicy;
 }
@@ -138,7 +140,7 @@ export async function* streamAnthropicMessages(
         const response = await fetch(connection.url, {
             method: "POST",
             headers: { ...requestHeaders(connection), Accept: "text/event-stream" },
-            body: JSON.stringify(buildAnthropicMessagesRequest(request, requestOptions(connection))),
+            body: JSON.stringify({ ...buildAnthropicMessagesRequest(request, requestOptions(connection)), stream: true }),
             ...(control?.signal === undefined ? {} : { signal: control.signal }),
         });
         if (!response.ok) throw await toHttpFailure(response);
@@ -173,6 +175,7 @@ function requestOptions(connection: AnthropicMessagesConnection): AnthropicMessa
         ...(connection.maxOutputTokens === undefined ? {} : { defaultMaxOutputTokens: connection.maxOutputTokens }),
         ...(connection.modelMaxTokens === undefined ? {} : { modelMaxTokens: connection.modelMaxTokens }),
         identity: connection.identity,
+        ...(connection.supportsSystemCacheBreakpoint === true ? { supportsSystemCacheBreakpoint: true } : {}),
     };
 }
 

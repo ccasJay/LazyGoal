@@ -1,5 +1,7 @@
 # Google GenerateContent 线格式模块说明
 
+请求使用供应商隐式缓存行为，亲和标识与断点均不参与请求编码。
+
 ## 职责
 
 把 Google GenerateContent 协议转换为 `llm-core` 的中性请求与响应契约。本包不持有端点、凭据与供应商分支：适配器提供端点前缀与认证头（`x-goog-api-key`）。

@@ -82,7 +82,7 @@ async function readBody(request: IncomingMessage): Promise<Record<string, any>> 
 }
 
 test("流式映射分片文本、两个工具索引、晚到身份与用量尾部", async () => {
-    const request = { messages: [{ role: "user", content: "开始" }], tools: TOOLS, toolChoice: "required", includeUsage: true } satisfies LLMRequest;
+    const request = { messages: [{ role: "user", content: "开始" }], tools: TOOLS, toolChoice: "required", includeUsage: true, promptCacheAffinity: "goal-step" } satisfies LLMRequest;
     const recorded: Record<string, any>[] = [];
     let releaseTail!: () => void;
     const tailReleased = new Promise<void>(resolve => { releaseTail = resolve; });
@@ -111,7 +111,7 @@ test("流式映射分片文本、两个工具索引、晚到身份与用量尾�
         const events: LLMStreamEvent[] = [];
         const tracker = createContentBlockStreamTracker();
         let released = false;
-        for await (const event of streamChatCompletions(connection(baseURL), request)) {
+        for await (const event of streamChatCompletions(connection(baseURL, { cacheAffinityProjection: "prompt_cache_key" }), request)) {
             tracker.accept(event);
             events.push(event);
             if (!released && events.some(item => item.kind === "content_block_delta")) {
@@ -146,6 +146,7 @@ test("流式映射分片文本、两个工具索引、晚到身份与用量尾�
 
     assert.equal(recorded.length, 1, "流式调用只发起一次网络请求");
     assert.equal(recorded[0]?.stream, true);
+    assert.equal(recorded[0]?.prompt_cache_key, "goal-step");
     assert.deepEqual(recorded[0]?.stream_options, { include_usage: true });
     assert.equal(recorded[0]?.tool_choice, "required");
     assert.equal(recorded[0]?.parallel_tool_calls, undefined);
@@ -454,4 +455,14 @@ test("构造请求保留消息角色、工具与流式字段", () => {
             json_schema: { name: "answer", schema: { type: "object" }, strict: true },
         },
     });
+});
+
+test("缓存亲和标识为空或连接未声明能力时省略请求体字段", () => {
+    const options = connection("https://example.test");
+    const request: LLMRequest = { messages: [], promptCacheAffinity: "goal-1" };
+    assert.equal(buildChatCompletionsRequest(request, options).prompt_cache_key, undefined);
+    assert.equal(buildChatCompletionsRequest({ ...request, promptCacheAffinity: "" }, {
+        ...options,
+        cacheAffinityProjection: "prompt_cache_key",
+    }).prompt_cache_key, undefined);
 });
