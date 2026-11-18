@@ -294,7 +294,7 @@ export function GoalSession({
               </Button>
             </header>
             {fullSession === null ? (
-              <div className="session-empty" role={fullSessionError ? "alert" : undefined}>
+              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
                 <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
                 {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
               </div>
@@ -317,7 +317,7 @@ export function GoalSession({
 
       {draftSessionOpen ? (
         <>
-          {sessionError && <div className="command-error" role="alert">
+          {sessionError && <div className="ui-feedback command-error" role="alert">
             <p>{sessionError}</p>
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
           </div>}
@@ -330,7 +330,7 @@ export function GoalSession({
             )}
           </div>
           {commandError && (
-            <div className="command-error" role="alert">
+            <div className="ui-feedback command-error" role="alert">
               <span>{commandError}</span>
               {draftGoalBusy && <Popover>
                 <PopoverTrigger asChild><Button variant="outline" size="sm" type="button">View running Goals</Button></PopoverTrigger>
@@ -364,12 +364,12 @@ export function GoalSession({
             </div>
           )}
           {draftModelCatalog !== null && draftModelId === null && (
-            <div className="command-error" role="alert">
+            <div className="ui-feedback command-error" role="alert">
               Configured default model is unavailable. Choose another model.
             </div>
           )}
           {draftModelError !== null && (
-            <div className="command-error" role="alert">
+            <div className="ui-feedback command-error" role="alert">
               <span>{draftModelError}</span>
               <Button variant="ghost" size="sm" type="button" onClick={() => void loadDraftDefault(0)}>
                 Retry
@@ -400,12 +400,12 @@ export function GoalSession({
           </div>
         </>
       ) : sessionLoading && session === null ? (
-        <div className="session-empty">
+        <div className="ui-empty session-empty">
           <span className="loading-mark" />
           <p>Loading the latest saved session…</p>
         </div>
       ) : sessionError && session === null ? (
-        <div className="session-empty" role="alert">
+        <div className="ui-empty session-empty" role="alert">
           <CircleHelp size={24} />
           <p>{sessionError}</p>
           <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>
@@ -413,12 +413,12 @@ export function GoalSession({
           </Button>
         </div>
       ) : session === null ? (
-        <div className="session-empty">
+        <div className="ui-empty session-empty">
           <p>Loading session…</p>
         </div>
       ) : (
         <>
-          {sessionError && <div className="command-error" role="alert">
+          {sessionError && <div className="ui-feedback command-error" role="alert">
             <p>{sessionError}</p>
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
           </div>}
@@ -435,7 +435,7 @@ export function GoalSession({
             boardContent
           ) : sessionTab === "Trajectory" ? (
             fullSession === null ? (
-              <div className="session-empty" role={fullSessionError ? "alert" : undefined}>
+              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
                 <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
                 {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Trajectory</Button>}
               </div>
@@ -450,7 +450,7 @@ export function GoalSession({
             )
           ) : sessionTab === "Plan" ? (
             fullSession === null ? (
-              <div className="session-empty" role={fullSessionError ? "alert" : undefined}>
+              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
                 <p>{fullSessionLoading ? "Loading Plan…" : fullSessionError ?? "Plan is not loaded."}</p>
                 {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Plan</Button>}
               </div>
@@ -531,9 +531,9 @@ export function GoalSession({
                   >
                     {activityPage === null ? (
                       activityError === null ? (
-                        <div className="session-empty"><p>Loading Activity…</p></div>
+                        <div className="ui-empty session-empty"><p>Loading Activity…</p></div>
                       ) : (
-                        <div className="session-empty" role="alert">
+                        <div className="ui-empty session-empty" role="alert">
                           <CircleHelp size={24} />
                           <p>{activityError}</p>
                           <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>
@@ -588,7 +588,7 @@ export function GoalSession({
           )}
 
           {sessionTab !== "Board" && commandError && (
-            <div className="command-error" role="alert">
+            <div className="ui-feedback command-error" role="alert">
               <span>{commandError}</span>
               {modelPreferenceRetry !== null && (
                 <Button variant="ghost" size="sm" type="button" onClick={() => void retryModelPreference()}>

@@ -77,7 +77,7 @@ export function GoalBoard({
 
   return (
     <section className="board-area">
-      <div className="toolbar">
+      <div className="ui-toolbar toolbar">
         <strong className="board-title">
           {archivedView ? "Archived" : "All goals"}{" "}
           <span>
@@ -86,7 +86,7 @@ export function GoalBoard({
               : totalCount}
           </span>
         </strong>
-        <div className="view-segmented" role="group" aria-label="Goal visibility">
+        <div className="ui-segmented view-segmented" role="group" aria-label="Goal visibility">
           <Button variant="ghost" size="sm" type="button" aria-pressed={!archivedView} onClick={() => { setArchivedView(false); setChosenStatus(null); }}>Active</Button>
           <Button variant="ghost" size="sm" type="button" aria-pressed={archivedView} onClick={() => { setArchivedView(true); setChosenStatus(null); }}>Archived ({goals.filter((goal) => goal.archived).length})</Button>
         </div>
@@ -120,7 +120,7 @@ export function GoalBoard({
         </Button>
       </div>
       {sessionError && selectedGoalId === null && (
-        <div className="page-error" role="alert">
+        <div className="ui-feedback page-error" role="alert">
           <span>{sessionError}</span>
           {browserApi.hasAccessToken && (
             <Button variant="ghost" size="sm" onClick={() => void onRefreshGoals()}>Retry</Button>
@@ -128,7 +128,7 @@ export function GoalBoard({
         </div>
       )}
       {manageError && (
-        <div className="page-error" role="alert">
+        <div className="ui-feedback page-error" role="alert">
           <span>{manageError}</span>
           <Button variant="ghost" size="sm" onClick={onClearManageError}>Dismiss</Button>
         </div>
@@ -153,12 +153,12 @@ export function GoalBoard({
         </div>
       )}
       {goalsLoading ? (
-        <div className="board-empty">
+        <div className="ui-empty board-empty">
           <span className="loading-mark" />
           <p>Loading saved Goals…</p>
         </div>
       ) : goals.filter((goal) => goal.archived === archivedView).length === 0 && !sessionError ? (
-        <div className="board-empty">
+        <div className="ui-empty board-empty">
           <InboxIcon />
           <h2>
             {archivedView
@@ -181,7 +181,7 @@ export function GoalBoard({
           )}
         </div>
       ) : visibleGoals.length === 0 && !sessionError ? (
-        <div className="board-empty">
+        <div className="ui-empty board-empty">
           <Search size={26} />
           <h2>No matching Goals</h2>
           <p>Clear the search to see saved Goals.</p>

@@ -8,7 +8,7 @@ import {
 import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessionWaitingScenario } from "./session-scenarios";
 import { sessionCommandScenario } from "./session-command-scenario";
 import { trajectoryScenario } from "./trajectory-scenarios";
-import { settingsScenario } from "./settings-scenarios";
+import { settingsPresetUnconfiguredScenario, settingsScenario } from "./settings-scenarios";
 
 export * from "./board-scenarios";
 export * from "./session-scenarios";
@@ -28,4 +28,5 @@ export const allScenarios: Record<string, FixtureScenario> = {
   "session-command": sessionCommandScenario,
   "trajectory-default": trajectoryScenario,
   "settings-default": settingsScenario,
+  "settings-preset-unconfigured": settingsPresetUnconfiguredScenario,
 };

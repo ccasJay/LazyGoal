@@ -1,12 +1,31 @@
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, Plus, Search } from "lucide-react";
 
 import { browserApi, BrowserApiError } from "../api";
+import {
+  PROVIDER_PRESETS,
+  PROVIDER_PROTOCOLS,
+  matchProviderPresets,
+  providerFamilyAcceptsEndpoint,
+  providerFamilyLabel,
+  providerFamilyRequiresEndpoint,
+  providerProtocolLabel,
+  uniqueConnectionName,
+  type ProviderPreset,
+  type ProviderProtocol,
+} from "../provider-presets";
 import {
   buildConnectionDeleteEdit,
   buildConnectionEdit,
@@ -47,10 +66,15 @@ type SettingsSectionDefinition = {
   readonly footer?: ReactNode;
 };
 
+/** AI 页发起创建时的目标：协议或预设。 */
+export type ProviderCreateTarget =
+  | { readonly kind: "protocol"; readonly protocol: ProviderProtocol }
+  | { readonly kind: "preset"; readonly preset: ProviderPreset };
+
 type EditorState =
   | { readonly kind: "list" }
   | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft }
-  | { readonly kind: "create"; readonly draft: SettingsConnectionDraft };
+  | { readonly kind: "create"; readonly draft: SettingsConnectionDraft; readonly target: ProviderCreateTarget };
 
 /** 设置分组标题；可带一个右侧动作。 */
 function SettingsGroup(props: { readonly label: string; readonly children?: ReactNode }) {
@@ -146,58 +170,130 @@ export function SettingsDiagnostics(props: {
 }
 
 /**
- * Provider 列表：按适配器家族分组展示 `settings.json` 中声明的连接。
+ * AI 页：供应商预设与 `settings.json` 中已声明连接的统一列表。
  *
  * @remarks
+ * 预设按端点匹配既有连接；未匹配的连接保持可见，并按适配器家族展示。
  * 凭据只以“已保存”与掩码呈现，列表数据本身不含明文。
  */
-export function ProvidersSection(props: {
+export function AiSection(props: {
   readonly connections: readonly BrowserSettingsConnection[];
-  readonly onAdd: () => void;
+  readonly presets: readonly ProviderPreset[];
+  readonly onAdd: (target: ProviderCreateTarget) => void;
   readonly onEdit: (connection: BrowserSettingsConnection) => void;
 }) {
-  const groups = groupConnections(props.connections);
+  const { matched, others } = matchProviderPresets(props.connections, props.presets);
   return <>
-    <h3 className="settings-page-title">Providers</h3>
-    <p className="settings-page-sub">Connections declared in settings.json. Changes are written back to the same file.</p>
-    <SettingsGroup label="Connections">
-      <Button variant="ghost" size="sm" type="button" className="primary" onClick={props.onAdd}>
-        <Plus size={14} aria-hidden="true" />Add connection
-      </Button>
-    </SettingsGroup>
-    {groups.map(([family, connections]) => <div key={family} data-testid={`settings-family-${family}`}>
-      <SettingsGroup label={family} />
-      <ul className="settings-providers">
-        {connections.map(connection => <li key={connection.name} className="settings-provider-card"
-          data-testid={`settings-connection-${connection.family}-${connection.name}`}>
-          <div className="settings-row settings-provider-row">
-            <div className="settings-row-main">
-              <div className="settings-provider-heading">
-                <strong>{connection.name}</strong>
-                <span className={`settings-key-dot ${connection.hasApiKey ? "is-saved" : "is-missing"}`} role="img"
-                  aria-label={connection.hasApiKey ? "Credential saved" : "No credential saved"}
-                  title={connection.hasApiKey ? "Credential saved" : "No credential saved"} />
-              </div>
-              <p className="settings-row-desc">{connection.baseURL ?? "Provider default endpoint"}</p>
-              <p className="settings-row-desc">{connection.models.length} {connection.models.length === 1 ? "model" : "models"}</p>
-              {connection.hasApiKey
-                ? <p className="settings-source-note">
-                  Credential saved{connection.apiKeyMask.length === 0 ? "" : <span className="settings-credential-mask"> ({connection.apiKeyMask})</span>}
-                </p>
-                : <p className="settings-row-warning">No credential saved.</p>}
+    <div className="settings-page-head">
+      <div>
+        <h3 className="settings-page-title">AI</h3>
+        <p className="settings-page-sub">Model providers available to goals. Changes are written to settings.json.</p>
+      </div>
+      <AddProviderMenu onSelect={props.onAdd} />
+    </div>
+    <ul className="settings-provider-list">
+      {props.presets.map(preset => {
+        const connection = matched.get(preset.id);
+        return <li key={preset.id} className="settings-provider-entry" data-testid={`settings-preset-${preset.id}`}>
+          <div className="settings-provider-entry-main">
+            <div className="settings-provider-heading">
+              <ProviderPresetIcon preset={preset} />
+              <strong>{preset.name}</strong>
+              {connection !== undefined && <span className="settings-provider-state">Configured</span>}
             </div>
-            <div className="settings-row-control">
-              <Button variant="ghost" size="sm" type="button" className="secondary" aria-label={`Edit ${connection.name}`}
-                onClick={() => props.onEdit(connection)}>
-                Edit<ChevronRight size={13} aria-hidden="true" />
-              </Button>
+            <div className="settings-provider-api">
+              <p className="settings-provider-subhead">API key</p>
+              <p className="settings-row-desc">
+                Get an API key from the {preset.name} console.{" "}
+                <a className="settings-provider-link" href={preset.apiKeyURL} target="_blank" rel="noopener noreferrer">
+                  Open API keys<ExternalLink size={12} aria-hidden="true" />
+                </a>
+              </p>
             </div>
           </div>
-        </li>)}
-      </ul>
-    </div>)}
-    {props.connections.length === 0 && <p className="settings-empty-note">No connections are declared.</p>}
+          <div className="settings-row-control">
+            <Button variant="ghost" size="sm" type="button" className="secondary"
+              aria-label={connection === undefined ? `Set up ${preset.name}` : `Configure ${preset.name}`}
+              onClick={() => connection === undefined ? props.onAdd({ kind: "preset", preset }) : props.onEdit(connection)}>
+              {connection === undefined ? "Set up" : "Configure"}<ChevronRight size={13} aria-hidden="true" />
+            </Button>
+          </div>
+        </li>;
+      })}
+      {others.map(connection => <li key={`${connection.family}/${connection.name}`} className="settings-provider-entry"
+        data-testid={`settings-connection-${connection.family}-${connection.name}`}>
+        <div className="settings-provider-entry-main">
+          <div className="settings-provider-heading">
+            <strong>{providerFamilyLabel(connection.family)}</strong>
+          </div>
+          <ConnectionFacts connection={connection} />
+        </div>
+        <div className="settings-row-control">
+          <Button variant="ghost" size="sm" type="button" className="secondary"
+            aria-label={`Configure ${connection.name}`} onClick={() => props.onEdit(connection)}>
+            Configure<ChevronRight size={13} aria-hidden="true" />
+          </Button>
+        </div>
+      </li>)}
+    </ul>
+    {props.presets.length === 0 && others.length === 0 && <p className="settings-empty-note">No providers are available.</p>}
   </>;
+}
+
+/** 预设供应商的品牌图标；未登记图标的预设不渲染。 */
+function ProviderPresetIcon(props: { readonly preset: ProviderPreset }) {
+  switch (props.preset.icon) {
+    case "mistral":
+      return <svg className="settings-provider-icon" viewBox="0 0 129 91" aria-hidden="true" focusable="false">
+        <rect x="18.292" y="0" width="18.293" height="18.123" fill="#ffd800" />
+        <rect x="91.473" y="0" width="18.293" height="18.123" fill="#ffd800" />
+        <rect x="18.292" y="18.121" width="36.586" height="18.123" fill="#ffaf00" />
+        <rect x="73.181" y="18.121" width="36.586" height="18.123" fill="#ffaf00" />
+        <rect x="18.292" y="36.243" width="91.476" height="18.122" fill="#ff8205" />
+        <rect x="18.292" y="54.37" width="18.293" height="18.123" fill="#fa500f" />
+        <rect x="54.883" y="54.37" width="18.293" height="18.123" fill="#fa500f" />
+        <rect x="91.473" y="54.37" width="18.293" height="18.123" fill="#fa500f" />
+        <rect x="0" y="72.504" width="54.89" height="18.123" fill="#e10500" />
+        <rect x="73.181" y="72.504" width="54.89" height="18.123" fill="#e10500" />
+      </svg>;
+    default:
+      return null;
+  }
+}
+
+/** 一个已声明连接的端点、实例名、模型数与凭据状态。 */
+function ConnectionFacts(props: { readonly connection: BrowserSettingsConnection }) {  const { connection } = props;
+  return <>
+    <p className="settings-row-desc">{connection.baseURL ?? "Provider default endpoint"}</p>
+    <p className="settings-provider-meta">
+      <span>Connection {connection.name}</span>
+      <span>{connection.models.length} {connection.models.length === 1 ? "model" : "models"}</span>
+      {connection.hasApiKey
+        ? <span>Credential saved{connection.apiKeyMask.length === 0 ? "" : <span className="settings-credential-mask"> ({connection.apiKeyMask})</span>}</span>
+        : <span className="settings-row-warning">No credential saved.</span>}
+    </p>
+  </>;
+}
+
+/** Add Provider：先选择线格式协议，再由调用方进入创建页。 */
+function AddProviderMenu(props: { readonly onSelect: (target: ProviderCreateTarget) => void }) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button variant="ghost" size="sm" type="button" className="primary">
+        <Plus size={14} aria-hidden="true" />Add Provider
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="settings-add-menu">
+      <DropdownMenuLabel>Protocol</DropdownMenuLabel>
+      {PROVIDER_PROTOCOLS.map(protocol => <DropdownMenuItem key={protocol.family}
+        onSelect={() => props.onSelect({ kind: "protocol", protocol })}>
+        <span className="settings-add-item">
+          <span>{protocol.label}</span>
+          <span className="settings-add-item-desc">{protocol.description}</span>
+        </span>
+      </DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 /**
@@ -209,6 +305,12 @@ export function ProvidersSection(props: {
 export function ProviderEditor(props: {
   readonly draft: SettingsConnectionDraft;
   readonly creating: boolean;
+  /** 创建页标题；编辑页使用连接名。 */
+  readonly title: string;
+  /** 创建页展示的协议名称。 */
+  readonly protocolLabel: string;
+  /** 该协议是否必须声明端点。 */
+  readonly requiresEndpoint: boolean;
   readonly busy: boolean;
   readonly conflict?: string | undefined;
   readonly onChange: (draft: SettingsConnectionDraft) => void;
@@ -216,7 +318,6 @@ export function ProviderEditor(props: {
 }) {
   const fieldId = useId();
   const [revealed, setRevealed] = useState(false);
-  const familyId = `${fieldId}-family`;
   const nameId = `${fieldId}-name`;
   const urlId = `${fieldId}-url`;
   const keyId = `${fieldId}-key`;
@@ -230,41 +331,39 @@ export function ProviderEditor(props: {
   const removeModel = (index: number) => {
     props.onChange({ ...props.draft, models: props.draft.models.filter((_, current) => current !== index) });
   };
+  const acceptsEndpoint = providerFamilyAcceptsEndpoint(props.draft.family);
 
   return (
     <form className="settings-provider-form" data-testid="settings-provider-form"
-      aria-label={props.creating ? "Add connection" : `Edit ${props.draft.name}`}
+      aria-label={props.creating ? props.title : `Edit ${props.draft.name}`}
       onSubmit={(event: FormEvent<HTMLFormElement>) => event.preventDefault()}>
       <button className="settings-back" type="button" onClick={props.onCancel}>
-        <ChevronLeft size={13} aria-hidden="true" />Providers
+        <ChevronLeft size={13} aria-hidden="true" />AI
       </button>
-      <h3 className="settings-page-title">{props.creating ? "Add connection" : props.draft.name}</h3>
-      {props.conflict !== undefined && <p className="settings-notice settings-error" role="alert">{props.conflict}</p>}
+      <h3 className="settings-page-title">{props.creating ? props.title : props.draft.name}</h3>
+      {props.conflict !== undefined && <p className="ui-feedback settings-notice settings-error" role="alert">{props.conflict}</p>}
       <FieldSet className="settings-fields" disabled={props.busy}>
-        {props.creating ? <>
-          <SettingsGroup label="Identity" />
-          <SettingsRow title="Provider family" htmlFor={familyId}
-            description="Must be a provider family the server has registered.">
-            <Input id={familyId} className="settings-input" value={props.draft.family} placeholder="e.g. openai" required
-              onChange={event => update({ family: event.target.value })} />
-          </SettingsRow>
-          <SettingsRow title="Connection name" htmlFor={nameId}
+        <SettingsGroup label="Identity" />
+        {props.creating
+          ? <SettingsRow title="Protocol"><span className="settings-value">{props.protocolLabel}</span></SettingsRow>
+          : <SettingsRow title="Provider family"><span className="settings-value">{props.draft.family}</span></SettingsRow>}
+        {props.creating
+          ? <SettingsRow title="Connection name" htmlFor={nameId}
             description="Identifies this connection under its family and must be unique there.">
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
           </SettingsRow>
-        </> : <>
-          <SettingsGroup label="Identity" />
-          <SettingsRow title="Provider family"><span className="settings-value">{props.draft.family}</span></SettingsRow>
-          <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>
-        </>}
+          : <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>}
 
         <SettingsGroup label="Connection" />
-        <SettingsRow title="Endpoint override" htmlFor={urlId}
-          description="Leave blank to use the provider default. Only families that accept an override use this value.">
+        {acceptsEndpoint && <SettingsRow title={props.requiresEndpoint ? "Endpoint" : "Endpoint override"} htmlFor={urlId}
+          description={props.requiresEndpoint
+            ? "Required. The API base URL, for example https://api.example.com/v1."
+            : "Leave blank to use the provider default. Only families that accept an override use this value."}>
           <Input id={urlId} className="settings-input" type="url" value={props.draft.baseURL}
-            placeholder="https://gateway.example/v1" onChange={event => update({ baseURL: event.target.value })} />
-        </SettingsRow>
+            placeholder="https://api.example.com/v1" required={props.requiresEndpoint}
+            onChange={event => update({ baseURL: event.target.value })} />
+        </SettingsRow>}
         <SettingsRow title="API key" htmlFor={keyId}
           description={props.draft.hasApiKey
             ? "A key is saved. Leave blank to keep it."
@@ -445,7 +544,7 @@ export function AppearanceSection(props: {
     <SettingsGroup label="Layout" />
     <SettingsRow title="Activity width" titleId={`${widthId}-label`}
       description="Applies to Activity and the message composer in this browser.">
-      <RadioGroup className="settings-segmented" aria-labelledby={`${widthId}-label`} value={props.appearance.activityWidth}
+      <RadioGroup className="ui-segmented settings-segmented" aria-labelledby={`${widthId}-label`} value={props.appearance.activityWidth}
         onValueChange={value => {
           if (value === "standard" || value === "wide") props.appearance.onActivityWidthChange(value);
         }}>
@@ -482,7 +581,7 @@ export function SettingsPage(props: {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [conflict, setConflict] = useState<string | undefined>(undefined);
   const [rejected, setRejected] = useState<{ readonly title: string; readonly diagnostics: readonly BrowserSettingsDiagnostic[] } | undefined>(undefined);
-  const [section, setSection] = useState("providers");
+  const [section, setSection] = useState("ai");
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState>({ kind: "list" });
 
@@ -540,7 +639,10 @@ export function SettingsPage(props: {
     ? settings.providers.find(connection => connection.family === editor.draft.family && connection.name === editor.draft.name)
     : undefined;
   const missing = editor.kind === "edit" && original === undefined;
-  const plan = editor.kind === "list" ? undefined : buildConnectionEdit(original, editor.draft);
+  const plan = editor.kind === "list" ? undefined
+    : providerFamilyRequiresEndpoint(editor.draft.family) && editor.draft.baseURL.trim().length === 0
+      ? { kind: "invalid" as const, message: "An endpoint is required for the OpenAI compatible protocol." }
+      : buildConnectionEdit(original, editor.draft);
 
   const saveEditor = async () => {
     if (editor.kind === "list" || plan === undefined || plan.kind === "invalid") return;
@@ -569,24 +671,46 @@ export function SettingsPage(props: {
     setEditor({ kind: "edit", draft: createConnectionDraft(connection) });
   };
 
-  const startCreate = () => {
+  const startCreate = (target: ProviderCreateTarget) => {
     setQuery("");
     setNotice(undefined);
     setConflict(undefined);
     setRejected(undefined);
-    setEditor({ kind: "create", draft: createConnectionDraft() });
+    const connections = settings?.providers ?? [];
+    const draft: SettingsConnectionDraft = target.kind === "preset"
+      ? {
+        family: target.preset.family,
+        name: uniqueConnectionName(target.preset.id, connections),
+        baseURL: target.preset.baseURL ?? "",
+        apiKey: "",
+        hasApiKey: false,
+        models: [],
+      }
+      : {
+        family: target.protocol.family,
+        name: "",
+        baseURL: "",
+        apiKey: "",
+        hasApiKey: false,
+        models: [],
+      };
+    setEditor({ kind: "create", draft, target });
   };
 
   const selectSection = (value: string) => {
     setSection(value);
     setQuery("");
-    if (value !== "providers") closeEditor();
+    if (value !== "ai") closeEditor();
   };
 
   const normalizedQuery = query.trim().toLowerCase();
   const matches = (text: string) => normalizedQuery.length === 0 || text.toLowerCase().includes(normalizedQuery);
+  const visiblePresets = PROVIDER_PRESETS.filter(preset =>
+    matches([preset.name, preset.description, preset.protocol.label, preset.baseURL ?? ""].join(" ")));
   const visibleConnections = settings === undefined ? [] : settings.providers.filter(connection =>
     matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
+  const aiEntries = matchProviderPresets(visibleConnections, visiblePresets);
+  const aiMatchCount = visiblePresets.length + aiEntries.others.length;
   const blocked = settings !== undefined && settings.diagnostics.length > 0;
   const modelsText = [
     "models default selection gepa reflection",
@@ -615,8 +739,8 @@ export function SettingsPage(props: {
       title={`settings.json reports ${settings.diagnostics.length} ${settings.diagnostics.length === 1 ? "issue" : "issues"}. Saving is disabled until ${settings.diagnostics.length === 1 ? "it is" : "they are"} fixed.`}
       diagnostics={settings.diagnostics} />
     {rejected !== undefined && <SettingsDiagnostics title={rejected.title} diagnostics={rejected.diagnostics} />}
-    {error !== undefined && <p className="settings-notice settings-error" role="alert">{error}</p>}
-    {notice !== undefined && <p className="settings-notice" role="status">{notice}</p>}
+    {error !== undefined && <p className="ui-feedback settings-notice settings-error" role="alert">{error}</p>}
+    {notice !== undefined && <p className="ui-feedback settings-notice" role="status">{notice}</p>}
   </>;
 
   const appearance = {
@@ -628,8 +752,8 @@ export function SettingsPage(props: {
   const sections: readonly SettingsSectionDefinition[] = settings === undefined
     ? [
       {
-        value: "providers",
-        label: "Providers",
+        value: "ai",
+        label: "AI",
         matchCount: 1,
         searchable: false,
         content: <p className={`settings-notice${error === undefined ? "" : " settings-error"}`} role={error === undefined ? "status" : "alert"}>
@@ -648,19 +772,25 @@ export function SettingsPage(props: {
     ]
     : [
       editor.kind === "list" ? {
-        value: "providers",
-        label: "Providers",
-        matchCount: visibleConnections.length,
+        value: "ai",
+        label: "AI",
+        matchCount: aiMatchCount,
         searchable: true,
-        content: <ProvidersSection connections={visibleConnections} onAdd={startCreate} onEdit={startEdit} />,
+        content: <AiSection connections={visibleConnections} presets={visiblePresets} onAdd={startCreate} onEdit={startEdit} />,
         footer: listFooter,
       } : {
-        value: "providers",
-        label: "Providers",
+        value: "ai",
+        label: "AI",
         matchCount: 1,
         searchable: false,
-        content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"} busy={busy}
-          conflict={conflict} onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
+        content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"}
+          title={editor.kind === "create" && editor.target.kind === "preset" ? `Add ${editor.target.preset.name}` : "Add provider"}
+          protocolLabel={editor.kind === "create"
+            ? editor.target.kind === "preset" ? editor.target.preset.protocol.label : editor.target.protocol.label
+            : providerProtocolLabel(editor.draft.family)}
+          requiresEndpoint={providerFamilyRequiresEndpoint(editor.draft.family)}
+          busy={busy} conflict={conflict}
+          onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
         footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}
           missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
           onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,
@@ -717,17 +847,4 @@ export function SettingsPage(props: {
 function describeError(cause: unknown): string {
   if (cause instanceof BrowserApiError) return settingsErrorText(cause.code);
   return settingsErrorText("settings_unavailable");
-}
-
-/** 按 family 分组并稳定排序；调用方保持 `settings.providers` 的原始顺序不作为展示约定。 */
-function groupConnections(connections: readonly BrowserSettingsConnection[]): readonly [string, readonly BrowserSettingsConnection[]][] {
-  const groups = new Map<string, BrowserSettingsConnection[]>();
-  for (const connection of connections) {
-    const list = groups.get(connection.family);
-    if (list === undefined) groups.set(connection.family, [connection]);
-    else list.push(connection);
-  }
-  return [...groups.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([family, list]) => [family, [...list].sort((left, right) => left.name.localeCompare(right.name))] as const);
 }

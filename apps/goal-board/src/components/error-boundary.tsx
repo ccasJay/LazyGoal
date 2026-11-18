@@ -49,7 +49,7 @@ export class SessionBoundary extends Component<SessionBoundaryProps, SessionBoun
     if (this.state.error !== undefined) {
       const { label, onReload } = this.props;
       return (
-        <div className="session-empty" role="alert" aria-label={label}>
+        <div className="ui-empty session-empty" role="alert" aria-label={label}>
           <CircleHelp size={24} />
           <p>The view hit an unexpected rendering error. The underlying Goal data is still saved.</p>
           <Button variant="ghost" size="sm" className="secondary" onClick={onReload}>Reload session</Button>

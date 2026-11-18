@@ -10,12 +10,16 @@ description: 在 LazyGoal 中设计、实现或审查 Web 界面的布局、视�
 ## 组件与样式来源
 
 - 遵循根 `AGENTS.md`，优先复用现有组件和 shadcn/ui；涉及组件实现时同时使用 `shadcn` 技能。
-- 从当前主题和组件查找已有实现，优先修改其来源，避免叠加相互覆盖的样式。主要入口为 [主题映射](../../../apps/goal-board/src/ui.css)、[共享样式](../../../apps/goal-board/src/style.css)、[工作区样式](../../../apps/goal-board/src/workspace.css) 和 [轨迹样式](../../../apps/goal-board/src/trajectory.css)。
+- 修改任意界面样式前，先检查下述共享体系与实际调用方，判断应复用、修改或新增共享 token、语义样式、组件或模式；只有业务专有布局或交互才留在视图样式中。修改共享来源后检查所有受影响视图，删除被替代的重复覆盖，不用新覆盖掩盖旧规则。
+- **Design Tokens 与语义样式：** [ui.css](../../../apps/goal-board/src/ui.css) 是 Radix 色阶、语义前景／表面／边框／交互状态、字号、4／8／12／16／24px 间距、4／6／10px 圆角、边框、浮层阴影和动效的权威来源，并映射至 Tailwind／shadcn。组件使用语义变量；只在真实复用或统一调整时新增 token，不为每个局部尺寸建立变量。轨迹事件色在 [trajectory.css](../../../apps/goal-board/src/trajectory.css) 内独立定义；Logo 与用户内容不改色。
+- **Components：** 先复用 [components/ui](../../../apps/goal-board/src/components/ui/button.tsx) 中的 shadcn/Radix 按钮、输入、选择、弹层、菜单和反馈组件，再考虑扩展其变体；共享外观和焦点应在组件来源维护，业务状态及提交行为留给调用方。
+- **Patterns：** [patterns.css](../../../apps/goal-board/src/patterns.css) 定义 `ui-toolbar`、`ui-segmented`、`ui-empty` 和 `ui-feedback` 的跨视图外观。模式只统一视觉与布局，不替代原生按钮组、单选或 Tabs 的语义和键盘行为；弹窗使用现有 Dialog，复合输入只在外层显示焦点。各视图专属尺寸与结构分别留在 [style.css](../../../apps/goal-board/src/style.css)、[workspace.css](../../../apps/goal-board/src/workspace.css) 和 [trajectory.css](../../../apps/goal-board/src/trajectory.css)。
+- 维护与使用示例见 [共享样式说明](../../../apps/goal-board/notes/overview.md#共享样式体系)。
 - 文案同时遵循 [lg-prose-standard](../lg-prose-standard/SKILL.md)。本技能中的界面约束优先于通用设计技能中的装饰性建议。
 
 ## 配色
 
-- 使用 Radix Colors，通过现有语义变量管理背景、文字、边框、交互和状态颜色。保留 LazyGoal 的绿色(或开发者后续加入的新主题色)品牌方向，不在组件中散落硬编码色值。
+- 使用 Radix Colors，通过现有语义变量管理背景、文字、边框、交互和状态颜色。主界面采用灰白主题，轨迹事件保留语义区分色，Logo 保持原样；不在组件中散落硬编码色值。
 - 按官方色阶用途区分默认、悬停、按下、选中、禁用和聚焦状态，并检查实际前景与背景组合的对比度；不能仅凭色阶编号认定可读。
 - 成功、警告、失败和品牌选中态应有明确语义。状态同时有文字或图标表达，避免只靠颜色区分。
 - Logo、图片及用户内容自带的颜色保持原样，不机械替换为主题色。

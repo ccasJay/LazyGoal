@@ -59,13 +59,9 @@
 }
 .tr-toolbar{
   height:36px;
-  display:flex;
-  align-items:center;
   gap:15px;
-  padding:0 16px;
-  border-bottom:var(--border-width) solid var(--line);
+  padding:0 var(--space-4);
   flex-shrink:0;
-  font-size: var(--font-size-xs);
   color:var(--muted);
 }
 .tr-toolbar>button{
@@ -1004,7 +1000,6 @@
 .tr-feedback-summary-trigger:hover{
   text-decoration:underline;
 }
-.tr-segmented button:focus-visible,
 .tr-compact-toggle:focus-visible,
 .tr-fit:focus-visible,
 .tr-feedback-summary-trigger:focus-visible{

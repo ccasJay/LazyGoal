@@ -30,7 +30,7 @@ test("caught render errors render the recovery card and log diagnostics", async 
       state: derived,
     });
     const fallback = boundary.render() as React.ReactElement<{ className?: string }>;
-    assert.equal(fallback.props.className, "session-empty");
+    assert.ok(fallback.props.className?.split(/\s+/).includes("session-empty"));
 
     boundary.componentDidCatch(new Error("boom"), { componentStack: "components stack" } as React.ErrorInfo);
     assert.equal(consoleErrorCalls.length, 1, "error and component stack must reach the console");

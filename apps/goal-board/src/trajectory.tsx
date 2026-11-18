@@ -355,11 +355,11 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       onRangeChange={changeTimelineRange}
       onZoomChange={value => setTimelineZoom(Math.max(1, Math.min(4, value)))}
     />
-      <div className="tr-toolbar">
+      <div className="ui-toolbar tr-toolbar">
       <NativeSelect id="trajectory-category-select" name="category" aria-label="Filter trajectory events" value={category} onChange={event => { setCategory(event.target.value); setInspection(null); resetWindow(); }}>{categoryLabels.map(label => <option key={label}>{label}</option>)}</NativeSelect>
       <Button variant="ghost" size="sm" className="tr-steps-toggle" aria-pressed={showSteps} onClick={() => setShowSteps(!showSteps)}><ListTree size={14} aria-hidden="true"/>Steps</Button>
       <div className="tr-timeline-controls" role="group" aria-label="Timeline projection">
-        <div className="tr-segmented">
+        <div className="ui-segmented tr-segmented">
           <button aria-pressed={timelineMode === "time"} disabled={!validTimes} title={validTimes ? "Use recorded time" : "Recorded timing unavailable"} onClick={() => { setTimelineMode("time"); setTimelineCompact(false); setTimelineZoom(1); }}>Time</button>
           <button aria-pressed={timelineMode === "sequence"} onClick={() => { setTimelineMode("sequence"); setTimelineCompact(false); setTimelineZoom(1); }}>Sequence</button>
         </div>
