@@ -467,7 +467,9 @@ function renderFinalRequest<Result = AgentDecision>(
         toolDeclarations: readonly SystemToolDeclaration<unknown>[],
         targetView: ModelInferenceView,
     ): ModelOutputRequestPlan<Result> => ({
-        request: req,
+        request: req.messages[0]?.role === "system" && req.messages[0].content.length > 0
+            ? { ...req, promptCacheBreakpoints: [{ after: "system" }] }
+            : req,
         bundle,
         toolDeclarations,
         modelContextFrame: {

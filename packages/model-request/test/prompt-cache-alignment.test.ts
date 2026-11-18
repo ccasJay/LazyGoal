@@ -127,6 +127,7 @@ test("同一 Goal 在 Executing 阶段连续执行 10 步，Goal-stable 根前�
 
         const systemMessage = request.messages[0]!;
         assert.equal(systemMessage.role, "system");
+        assert.deepEqual(request.promptCacheBreakpoints, [{ after: "system" }]);
         const dynamicText = dynamicSectionText(request);
         assert.match(dynamicText, /Approved Goal Task Contract:/);
         assert.match(dynamicText, /Objective: 完成前缀对齐验证/);
