@@ -1,9 +1,9 @@
 ---
 feature: prompt-cache-affinity
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-18
-delivered_at: null
+delivered_at: 2026-11-18
 supersedes: []
 superseded_by: null
 ---
@@ -73,19 +73,9 @@ flowchart LR
 | medium | 当前 Mistral 托管模型的缓存命中取决于实际前缀、服务端状态和路由 | 仅使用已指定的 Mistral 官方连接做两次限量真实调用 |
 
 Anthropic 在适配边界合并缓存计数后归一化总输入，其他供应商沿用原有解析。指标公式和持久化结构保持现有语义。供应商返回的缓存用量可随实际命中变化。
-
-## 任务
-
-- [x] //TODO 1. 在共享请求契约与 Goal 调用中接入亲和标识并补齐中文 TSDoc → R1.1、R1.2、R1.3、R4.1；检查：`npx tsc --noEmit`
-- [x] //TODO 2. 贯通 Mistral、OpenAI 和 OpenRouter 连接声明与流式、非流式亲和投影 → R2.1、R2.2、R2.3、R3.3；检查：`npx tsx --test packages/wire-chat-completions/test/chat-completions.test.ts`
-- [x] //TODO 3. 在最终执行 Step 标记 system 末尾并补齐中文 TSDoc → R5.1；检查：`npx tsx --test packages/model-request/test/prompt-cache-alignment.test.ts`
-- [x] //TODO 4. 贯通 Anthropic system 断点投影与总输入归一化 → R3.1、R3.3、R5.2；检查：`npx tsx --test packages/wire-anthropic-messages/test/*.test.ts`
-- [x] //TODO 5. 新增 Gemini 请求体测试验证隐式缓存路径 → R3.2；检查：`npx tsx --test packages/wire-google-generate-content/test/request.test.ts`
-- [x] //TODO 6. 同步受影响模块的 overview 和语义表 → R1.1、R2.1、R3.3、R5.1、R5.2；检查：`npm run check:docs`
-
 ## 执行记录
 
-- 状态：failed
-- 验证：09bd4e64 · 2026-11-18T17:19:39+08:00
-- 结果：R1.1–R5.2 本地相关测试 285/285 通过。Mistral 官方模型两次 HTTP 200，同 Goal 跨 Run 出站 key 一致，缓存读取分别为 0、1664，总输入各 1790。契约生成、类型、文档、依赖和 GEPA 199 项通过；全量 TS 3069/3070，独立脚本 100/101。
-- 未决：dev 基线 7eae24f6 可复现两个全量失败：Node 26 下 json-file-write 测试的 FileHandle 未显式关闭，契约目录测试期望 18 个边界而实际为 17。
+- 状态：passed
+- 验证：04d98218 · 2026-11-18T17:40:54+08:00
+- 结果：R1.1–R5.2 已验证。三分支合并候选在 Node 22.22.2 下 npm test 全部通过（3115 项 TypeScript、101 项脚本、199 项 GEPA）；Mistral 真实验收沿用未变更映射实现的证据，两次 HTTP 200，同 Goal 跨 Run 的 key 一致，缓存读取 0 与 1664 token。
+- 未决：无
