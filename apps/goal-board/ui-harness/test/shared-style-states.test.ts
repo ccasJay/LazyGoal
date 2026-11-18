@@ -51,6 +51,27 @@ test("goal cards align while allowing extra content to grow", { timeout: 30_000 
   } finally { await env.cleanup(); }
 });
 
+test("model picker opens without an entry animation", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "session" });
+  try {
+    const { page } = env;
+    const trigger = page.getByRole("button", { name: /Change model/ });
+    await trigger.waitFor();
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "Choose model" });
+    await dialog.waitFor();
+    const animation = await dialog.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { name: style.animationName, duration: style.animationDuration };
+    });
+    assert.equal(animation.name, "none");
+    assert.equal(animation.duration, "0s");
+    const overlay = page.locator('[data-slot="dialog-overlay"]');
+    assert.equal(await overlay.evaluate(element => getComputedStyle(element).animationName), "none");
+    assert.equal(env.diagnostics.hasFailures(), false);
+  } finally { await env.cleanup(); }
+});
+
 test("trajectory event colors remain local and semantic", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "trajectory" });
   try {
@@ -75,6 +96,32 @@ test("trajectory event colors remain local and semantic", { timeout: 30_000 }, a
       assert.equal(await time.getAttribute("aria-pressed"), "false");
     }
     assert.equal(await sequence.getAttribute("aria-pressed"), "true");
+    assert.equal(env.diagnostics.hasFailures(), false);
+  } finally { await env.cleanup(); }
+});
+
+test("shared tokens drive board controls and the composer has one focus boundary", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "board" });
+  try {
+    const { page } = env;
+    const active = page.getByRole("button", { name: "Active", exact: true });
+    const originalColor = await active.evaluate(element => getComputedStyle(element).backgroundColor);
+    await page.evaluate(() => document.documentElement.style.setProperty("--accent-selected", "rgb(100, 110, 120)"));
+    assert.equal(await active.evaluate(element => getComputedStyle(element).backgroundColor), "rgb(100, 110, 120)");
+    assert.notEqual(originalColor, "rgb(100, 110, 120)");
+    await page.getByRole("textbox", { name: "Filter goals" }).fill("no-such-goal");
+    assert.equal(await page.locator(".ui-empty.board-empty").isVisible(), true);
+    await page.getByRole("button", { name: "New goal", exact: true }).click();
+    const input = page.getByRole("textbox", { name: "Goal intent" });
+    await input.focus();
+    const focus = await input.evaluate(element => ({
+      input: getComputedStyle(element).outlineStyle,
+      group: getComputedStyle(element.closest(".composer")!).outlineStyle,
+      focusLine: getComputedStyle(element.closest(".composer")!).borderBottomStyle,
+    }));
+    assert.equal(focus.input, "none");
+    assert.equal(focus.group, "none");
+    assert.equal(focus.focusLine, "solid");
     assert.equal(env.diagnostics.hasFailures(), false);
   } finally { await env.cleanup(); }
 });

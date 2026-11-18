@@ -63,27 +63,140 @@ async function render(element: React.ReactElement): Promise<string> {
   return renderToStaticMarkup(element);
 }
 
-test("providers are grouped by family with credential masks and no plaintext", async () => {
-  const { ProvidersSection } = await import("../src/components/SettingsPage");
-  const html = await render(<ProvidersSection connections={settings.providers} onAdd={noop} onEdit={noop} />);
+test("AI providers list presets with icons and API key links", async () => {
+  const { AiSection } = await import("../src/components/SettingsPage");
+  const { PROVIDER_PRESETS } = await import("../src/provider-presets");
+  const html = await render(<AiSection connections={settings.providers} presets={PROVIDER_PRESETS} onAdd={noop} onEdit={noop} />);
 
-  assert.match(html, /data-testid="settings-family-openai"/);
-  assert.match(html, /data-testid="settings-family-google"/);
-  assert.match(html, /data-testid="settings-connection-openai-mistral"/);
-  assert.match(html, /mistral/);
-  assert.match(html, /https:\/\/api\.mistral\.ai\/v1/);
+  assert.match(html, /settings-preset-mistral/);
+  assert.match(html, /Mistral AI/);
+  assert.match(html, /Configured/);
+  assert.match(html, /<svg class="settings-provider-icon"[^>]*viewBox="0 0 129 91"/);
+  assert.match(html, /API key/);
+  assert.match(html, /https:\/\/console\.mistral\.ai\/api-keys/);
+  assert.match(html, /Open API keys/);
+
+  // 预设行只展示图标、API key 链接与操作，不展示连接细节。
+  const presetRow = html.slice(
+    html.indexOf('data-testid="settings-preset-mistral"'),
+    html.indexOf('data-testid="settings-connection-openai-local"'),
+  );
+  assert.doesNotMatch(presetRow, /https:\/\/api\.mistral\.ai\/v1/);
+  assert.doesNotMatch(presetRow, /Connection mistral/);
+  assert.doesNotMatch(presetRow, /sk-\.\.\.9f2c/);
+  assert.doesNotMatch(presetRow, /1 model/);
+
+  // 非预设连接继续展示端点、模型数与凭据状态。
+  assert.match(html, /settings-connection-openai-local/);
+  assert.match(html, /settings-connection-google-gemini/);
   assert.match(html, /Provider default endpoint/);
-  assert.match(html, /1 model/);
   assert.match(html, /0 models/);
-  assert.match(html, /Credential saved/);
-  assert.match(html, /sk-\.\.\.9f2c/);
-  assert.match(html, /AIza\.\.\.77ab/);
   assert.match(html, /No credential saved\./);
-  assert.match(html, /aria-label="Edit mistral"/);
+  assert.match(html, /AIza\.\.\.77ab/);
+  assert.match(html, /aria-label="Configure Mistral AI"/);
+  assert.match(html, /aria-label="Configure local"/);
+  assert.match(html, /aria-label="Configure gemini"/);
 
   // 列表只呈现掩码，不携带任何明文凭据字段。
   assert.equal(html.includes("apiKey"), false);
   assert.equal(html.includes("sk-live-plaintext"), false);
+});
+
+test("an unconfigured preset offers setup with its own action", async () => {
+  const { AiSection } = await import("../src/components/SettingsPage");
+  const { PROVIDER_PRESETS } = await import("../src/provider-presets");
+  const html = await render(<AiSection connections={[localConnection]} presets={PROVIDER_PRESETS} onAdd={noop} onEdit={noop} />);
+
+  assert.match(html, /settings-preset-mistral/);
+  assert.match(html, /settings-provider-icon/);
+  assert.match(html, /https:\/\/console\.mistral\.ai\/api-keys/);
+  assert.match(html, /aria-label="Set up Mistral AI"/);
+  assert.doesNotMatch(html, /Configured/);
+  assert.doesNotMatch(html, /Not configured\./);
+});
+
+test("presets match existing endpoints and generate unique connection names", async () => {
+  const { PROVIDER_PRESETS, matchProviderPresets, uniqueConnectionName } = await import("../src/provider-presets");
+
+  assert.equal(PROVIDER_PRESETS[0]?.icon, "mistral");
+  assert.equal(PROVIDER_PRESETS[0]?.apiKeyURL, "https://console.mistral.ai/api-keys");
+
+  const { matched, others } = matchProviderPresets(settings.providers, PROVIDER_PRESETS);
+  assert.equal(matched.get("mistral")?.name, "mistral");
+  assert.deepEqual(others.map(connection => connection.name), ["local", "gemini"]);
+
+  assert.equal(uniqueConnectionName("mistral", settings.providers), "mistral-2");
+  assert.equal(uniqueConnectionName("gemini", settings.providers), "gemini-2");
+  assert.equal(uniqueConnectionName("new", settings.providers), "new");
+
+  // 端点尾部斜杠不影响预设匹配。
+  const trailing = { ...mistralConnection, baseURL: "https://api.mistral.ai/v1/" };
+  assert.equal(matchProviderPresets([trailing], PROVIDER_PRESETS).matched.get("mistral")?.name, "mistral");
+});
+
+test("add provider protocols map to registered families", async () => {
+  const { PROVIDER_PROTOCOLS } = await import("../src/provider-presets");
+  assert.deepEqual(PROVIDER_PROTOCOLS.map(protocol => protocol.family), ["openai-compatible", "anthropic", "google"]);
+  assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "openai-compatible")?.requiresEndpoint, true);
+  assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "anthropic")?.requiresEndpoint, false);
+  assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "google")?.requiresEndpoint, false);
+});
+
+test("creating from a protocol shows the chosen protocol and requires its endpoint", async () => {
+  const { ProviderEditor } = await import("../src/components/SettingsPage");
+  const html = await render(<ProviderEditor
+    draft={{ family: "openai-compatible", name: "gateway", baseURL: "", apiKey: "", hasApiKey: false, models: [] }}
+    creating
+    title="Add provider"
+    protocolLabel="OpenAI compatible"
+    requiresEndpoint
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(html, /Add provider/);
+  assert.match(html, /OpenAI compatible/);
+  assert.match(html, /Required\. The API base URL/);
+  assert.match(html, /placeholder="https:\/\/api\.example\.com\/v1"/);
+
+  const preset = await render(<ProviderEditor
+    draft={{ family: "openai-compatible", name: "mistral", baseURL: "https://api.mistral.ai/v1", apiKey: "", hasApiKey: false, models: [] }}
+    creating
+    title="Add Mistral AI"
+    protocolLabel="OpenAI compatible"
+    requiresEndpoint
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(preset, /Add Mistral AI/);
+  assert.match(preset, /value="https:\/\/api\.mistral\.ai\/v1"/);
+  assert.match(preset, /value="mistral"/);
+
+  const anthropic = await render(<ProviderEditor
+    draft={{ family: "anthropic", name: "work", baseURL: "", apiKey: "", hasApiKey: false, models: [] }}
+    creating
+    title="Add provider"
+    protocolLabel="Anthropic"
+    requiresEndpoint={false}
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(anthropic, /Anthropic/);
+  assert.doesNotMatch(anthropic, /Endpoint override|Required\. The API base URL/);
+
+  const google = await render(<ProviderEditor
+    draft={{ family: "google", name: "gemini", baseURL: "", apiKey: "", hasApiKey: false, models: [] }}
+    creating
+    title="Add provider"
+    protocolLabel="Google"
+    requiresEndpoint={false}
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(google, /Endpoint override/);
 });
 
 test("editing a model capacity submits one field path edit", async () => {
@@ -227,6 +340,9 @@ test("a settings conflict reloads the file and the editor keeps the draft", asyn
       models: [{ source: mistralConnection.models[0], id: "mistral-large-latest", contextWindow: "200000", maxOutputTokens: "8192" }],
     }}
     creating={false}
+    title="Edit mistral"
+    protocolLabel="OpenAI"
+    requiresEndpoint={false}
     busy={false}
     conflict="The settings file changed outside this page."
     onChange={noop}

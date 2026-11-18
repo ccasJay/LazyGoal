@@ -4,7 +4,7 @@ import { createFixtureServer } from "../src/fixture-server";
 import type { FixtureScenario } from "../src/fixture-types";
 import { sessionWaitingScenario } from "../src/scenarios/session-scenarios";
 import { trajectoryScenario } from "../src/scenarios/trajectory-scenarios";
-import { settingsScenario } from "../src/scenarios/settings-scenarios";
+import { settingsPresetUnconfiguredScenario, settingsScenario } from "../src/scenarios/settings-scenarios";
 
 test("session waiting scenario serves valid envelopes, activity, and interaction details", async () => {
   const server = await createFixtureServer({ scenario: sessionWaitingScenario });
@@ -137,6 +137,23 @@ test("settings scenario serves the settings file, models, and permission profile
     assert.equal(profileData.profile.reviewer, "user");
     assert.deepEqual(profileData.profile.writableRoots, []);
     assert.equal(profileData.revision, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test("settings preset scenario removes the matching Mistral connection", async () => {
+  const server = await createFixtureServer({ scenario: settingsPresetUnconfiguredScenario });
+  try {
+    const res = await fetch(`${server.origin}/api/settings`);
+    assert.equal(res.status, 200);
+    const data = (await res.json()) as {
+      ok: boolean;
+      settings: { providers: Array<{ name: string; baseURL?: string }> };
+    };
+    assert.equal(data.ok, true);
+    assert.equal(data.settings.providers.length, 2);
+    assert.equal(data.settings.providers.some(provider => provider.baseURL === "https://api.mistral.ai/v1"), false);
   } finally {
     await server.close();
   }

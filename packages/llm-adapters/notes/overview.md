@@ -17,7 +17,7 @@
 
 ## 数据流
 
-`model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。
+`model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；配置实例声明 `includeStaticModelsWhenLive`，使在线列表未返回的已配置模型仍保留为可选；本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。
 
 ## 依赖与限制
 

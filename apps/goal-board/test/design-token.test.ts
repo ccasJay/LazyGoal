@@ -9,7 +9,7 @@ async function readSource(...segments: string[]): Promise<string> {
 }
 
 test("design tokens define the three font size tiers", async () => {
-  const style = await readSource("..", "src", "style.css");
+  const style = await readSource("..", "src", "ui.css");
   assert.match(style, /--font-size-xs: 12px;/);
   assert.match(style, /--font-size-base: 14px;/);
   assert.match(style, /--font-size-title: 18px;/);

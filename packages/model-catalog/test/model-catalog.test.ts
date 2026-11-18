@@ -51,6 +51,46 @@ test("在线 ID 决定可用集合，静态元数据补全缺失字段", async (
     assert.equal(merged?.protocol, "chat-completions");
 });
 
+test("声明保留静态模型的来源在在线成功时追加未在线模型", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            provider: "openai-compatible",
+            staticModels: [{
+                id: "gateway-model",
+                displayName: "Gateway Model",
+                contextWindowTokens: 64_000,
+                maxOutputTokens: 8_000,
+            }],
+            includeStaticModelsWhenLive: true,
+            discover: async () => [{ id: "live-model" }],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list({
+        provider: "openai-compatible",
+        model: "gateway-model",
+        apiKey: "test-key",
+        baseURL: "https://gateway.example.test/v1",
+    });
+    assert.deepEqual(models.map(model => model.id).sort(), ["gateway-model", "live-model"]);
+    const configured = models.find(model => model.id === "gateway-model");
+    assert.equal(configured?.availabilitySource, "configured");
+    assert.equal(configured?.metadataSource, "configured");
+    assert.equal(configured?.selectable, true);
+});
+
+test("未声明保留静态模型的来源仍以在线 ID 集合为准", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            staticModels: [{ id: "gpt-4o" }, { id: "gpt-3.5" }],
+            discover: async () => [{ id: "gpt-4o" }],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list(OPENAI_CONFIG);
+    assert.deepEqual(models.map(model => model.id), ["gpt-4o"]);
+});
+
 test("在线重复 ID 去重且当前模型排在首位", async () => {
     const catalog = createLlmModelCatalog({
         sources: [source({

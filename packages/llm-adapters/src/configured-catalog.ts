@@ -28,6 +28,7 @@ export function createConfiguredCatalogSource(
         provider,
         protocol: definition.protocol,
         staticModels: models,
+        includeStaticModelsWhenLive: true,
         ...(definition.catalog.requireLiveCapacity === undefined
             ? {}
             : { requireLiveCapacity: definition.catalog.requireLiveCapacity }),

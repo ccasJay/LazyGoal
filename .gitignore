@@ -39,3 +39,4 @@ apps/goal-board/ui-drafts/
 # Repository-installed agent skills
 .agents/skills/shadcn/
 .agents/skills/materials-*/
+.agents/skills/zed-agent-thread-ui/

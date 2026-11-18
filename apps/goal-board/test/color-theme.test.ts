@@ -5,7 +5,7 @@ import { amber, gray, green, mint, ruby, sage, violet } from "@radix-ui/colors";
 
 const palette = new Map(Object.entries({ ...amber, ...gray, ...green, ...mint, ...ruby, ...sage, ...violet })
   .map(([name, value]) => [`--${name.replace(/(\d+)$/, "-$1")}`, value]));
-const style = await readFile(new URL("../src/style.css", import.meta.url), "utf8");
+const style = await readFile(new URL("../src/ui.css", import.meta.url), "utf8");
 const aliases = new Map([...style.matchAll(/(--[\w-]+):\s*var\((--[\w-]+)\);/g)]
   .map(match => [match[1]!, match[2]!]));
 

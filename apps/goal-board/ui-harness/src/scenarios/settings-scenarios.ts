@@ -113,7 +113,7 @@ const settingsFile: BrowserSettings = {
   diagnostics: [],
 };
 
-/** 具有配置 Providers 与模型的 Settings 场景。 */
+/** 具有 AI 供应商预设、已声明连接与模型的 Settings 场景。 */
 export const settingsScenario: FixtureScenario = {
   id: "settings-default",
   description: "Settings view with declared provider connections, model selection, and read-only sections",
@@ -132,5 +132,19 @@ export const settingsScenario: FixtureScenario = {
   },
   models: {
     data: settingsModels,
+  },
+};
+
+/** 未配置 Mistral AI 预设、仅保留其他连接的 Settings 场景。 */
+export const settingsPresetUnconfiguredScenario: FixtureScenario = {
+  ...settingsScenario,
+  id: "settings-preset-unconfigured",
+  description: "Settings view with the Mistral AI preset unconfigured",
+  settings: {
+    data: {
+      ...settingsFile,
+      providers: settingsFile.providers.filter(connection => connection.baseURL !== "https://api.mistral.ai/v1"),
+      selection: { family: "anthropic", name: "work", model: "claude-sonnet-4" },
+    },
   },
 };

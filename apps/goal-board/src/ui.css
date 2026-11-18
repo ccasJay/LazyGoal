@@ -9,6 +9,65 @@
 @import "@radix-ui/colors/black-alpha.css";
 @source "./";
 
+:root {
+  --border-width: 0.5px;
+  --radius-small: 4px;
+  --radius-control: 6px;
+  --radius-overlay: 10px;
+  --panel: var(--gray-1);
+  --surface: var(--gray-2);
+  --surface-raised: var(--gray-3);
+  --surface-hover: var(--gray-4);
+  --surface-active: var(--gray-5);
+  --line: var(--gray-6);
+  --control-border: var(--gray-10);
+  --control-border-hover: var(--gray-11);
+  --accent: var(--gray-5);
+  --accent-hover: var(--gray-6);
+  --accent-ink: var(--gray-11);
+  --accent-contrast: var(--gray-12);
+  --accent-soft: var(--gray-3);
+  --accent-selected: var(--gray-4);
+  --accent-border: var(--gray-8);
+  --focus-ring: var(--gray-11);
+  --text: var(--gray-12);
+  --text-secondary: var(--gray-12);
+  --muted: var(--gray-11);
+  --subtle: var(--gray-11);
+  --surface-wash: var(--gray-a3);
+  --success: var(--gray-12);
+  --success-soft: var(--gray-3);
+  --success-border: var(--gray-7);
+  --warning: var(--gray-12);
+  --warning-soft: var(--gray-3);
+  --warning-border: var(--gray-7);
+  --danger: var(--gray-11);
+  --danger-soft: var(--gray-3);
+  --danger-border: var(--gray-7);
+  --danger-solid: var(--gray-11);
+  --danger-hover: var(--gray-12);
+  --solid-contrast: var(--gray-1);
+  --event-model: var(--gray-11);
+  --event-model-soft: var(--gray-3);
+  --shadow: var(--black-a1);
+  --shadow-strong: var(--black-a3);
+  --overlay: var(--black-a4);
+  --font-size-xs: 12px;
+  --font-size-base: 14px;
+  --font-size-title: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 600;
+  --line-height-body: 1.5;
+  --shadow-overlay: 0 8px 24px var(--shadow-strong);
+  --motion-fast: 150ms;
+}
+
+
 @theme inline {
   --text-xs: var(--font-size-xs);
   --text-sm: var(--font-size-base);

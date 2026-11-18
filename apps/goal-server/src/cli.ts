@@ -27,6 +27,8 @@ import type { LlmModelDescriptor } from "../../../packages/model-catalog/src/ind
 import {
     RuntimeLifecycleUnavailableError,
     type GoalModelSelection,
+    type ModelPreference,
+    type ModelPreferenceStore,
 } from "../../../packages/runtime/src/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -94,6 +96,23 @@ export interface CliRunOptions extends CompositionRootOptions {
 export type CliCommand =
     | { readonly kind: "browser" }
     | { readonly kind: "legacy"; readonly command: string };
+
+/**
+ * 读取工作区模型偏好；文件损坏或来自不兼容版本时视为未设置。
+ *
+ * @remarks
+ * 偏好只影响草稿默认模型，不应让整个模型目录不可用。读取失败时返回 `undefined`，
+ * 调用方按配置默认模型继续构建目录。
+ */
+export async function readOptionalModelPreference(
+    store: Pick<ModelPreferenceStore, "get">,
+): Promise<ModelPreference | undefined> {
+    try {
+        return await store.get();
+    } catch {
+        return undefined;
+    }
+}
 
 export function parseCliArgs(argv: readonly string[]): CliCommand {
     if (argv.length === 0) {
@@ -272,7 +291,7 @@ export async function runServerSession(
             readonly catalog: BrowserModelCatalog;
             readonly selection: GoalModelSelection | undefined;
         }> => {
-            const preference = requestedName === undefined ? await preferenceStore.get() : undefined;
+            const preference = requestedName === undefined ? await readOptionalModelPreference(preferenceStore) : undefined;
             // 偏好记录的连接已不可解析时回到启动连接，并由投影给出 provider_changed；
             // 显式请求的连接无法解析则直接失败。
             const requested = requestedName ?? preference?.name;
