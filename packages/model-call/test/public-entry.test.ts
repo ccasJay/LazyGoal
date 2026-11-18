@@ -75,6 +75,7 @@ test("仅注入确定性 Adapter 与请求即可完成一次调用并发布既�
     assert.equal(typeof result.callId, "string");
     assert.equal(adapter.calls, 1);
     assert.equal(adapter.requests[0]?.sessionId, "goal-call");
+    assert.equal(adapter.requests[0]?.promptCacheAffinity, "goal-call");
     // 无流式能力时按整块方式观察：开始状态在 generate 之后补齐，不伪造增量。
     assert.deepEqual(events.map((event) => event.kind), [
         "model_started",

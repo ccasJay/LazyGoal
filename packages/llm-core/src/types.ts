@@ -102,6 +102,8 @@ export interface LLMRequest {
      * 省略时适配器保持既有请求形态，不发送任何会话头。
      */
     readonly sessionId?: string;
+    /** 跨请求的提示词缓存分组标识；仅在连接支持分组时投影，缺省时沿用供应商缓存行为。 */
+    readonly promptCacheAffinity?: string;
 }
 
 /**

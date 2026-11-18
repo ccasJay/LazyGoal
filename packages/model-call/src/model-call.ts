@@ -157,6 +157,7 @@ export async function callModel(
     const providerRequest = {
         ...input.request,
         sessionId: context.goalId,
+        promptCacheAffinity: context.goalId,
         ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
     };
     const diagnosticMessages = providerRequest.messages.map(message => {
