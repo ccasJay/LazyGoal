@@ -151,3 +151,24 @@ test("tool_choice maps required to any, none to none and defaults to auto", () =
     // maps required to any per mapped in the first test
     assert.equal(defaultChoice.tools?.length, 1);
 });
+
+test("system 明确断点保留合并后的正文，亲和标识不会单独开启缓存", () => {
+    const options = { model: identity.model, identity, supportsSystemCacheBreakpoint: true };
+    const request: LLMRequest = {
+        messages: [
+            { role: "system", content: "第一行" },
+            { role: "system", content: "第二行" },
+            { role: "user", content: "动态输入" },
+        ],
+        promptCacheAffinity: "goal-1",
+    };
+    assert.equal(buildAnthropicMessagesRequest(request, options).system, "第一行\n第二行");
+    const marked: LLMRequest = { ...request, promptCacheBreakpoints: [{ after: "system" }] };
+    const projected = buildAnthropicMessagesRequest(marked, options);
+    assert.deepEqual(projected.system, [{
+        type: "text", text: "第一行\n第二行", cache_control: { type: "ephemeral" },
+    }]);
+    assert.deepEqual(projected.messages, [{ role: "user", content: [{ type: "text", text: "动态输入" }] }]);
+    assert.equal(buildAnthropicMessagesRequest(marked, { ...options, supportsSystemCacheBreakpoint: false }).system, "第一行\n第二行");
+    assert.equal(buildAnthropicMessagesRequest({ ...marked, messages: [] }, options).system, undefined);
+});

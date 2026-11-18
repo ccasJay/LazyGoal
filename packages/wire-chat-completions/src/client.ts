@@ -66,7 +66,7 @@ export interface ChatCompletionsConnection {
     /** 会话身份头名称；请求提供 `sessionId` 时写入该头。 */
     readonly sessionHeader?: string;
     /** 连接声明的缓存亲和投影，独立于对话续接头。 */
-    readonly cacheAffinityProjection?: ChatCompletionsRequestOptions["cacheAffinityProjection"];
+    readonly cacheAffinityProjection?: NonNullable<ChatCompletionsRequestOptions["cacheAffinityProjection"]>;
     /** 缺失供应商调用身份的处理策略；缺省为官方 OpenAI 的分配策略。 */
     readonly toolCallIds?: ChatCompletionsToolCallIdPolicy;
 }

@@ -105,7 +105,7 @@ export interface LLMRequest {
     /** 跨请求的提示词缓存分组标识；仅在连接支持分组时投影，缺省时沿用供应商缓存行为。 */
     readonly promptCacheAffinity?: string;
     /** 本次请求可复用前缀的结束位置；当前最多一个、位于整个 system 前缀之后。 */
-    readonly promptCacheBreakpoints?: readonly { readonly after: "system" }[];
+    readonly promptCacheBreakpoints?: readonly [breakpoint?: { readonly after: "system" }];
 }
 
 /**

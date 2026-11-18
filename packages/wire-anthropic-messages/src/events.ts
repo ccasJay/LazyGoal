@@ -75,7 +75,7 @@ export function toAnthropicMessagesResponse(body: unknown, options: AnthropicMes
         message: "non-stream",
     });
     assertAcceptedStopReason(stopReason, options.request, toolCalls.length);
-    const usage = extractUsage(root.usage);
+    const usage = normalizeUsage(readUsageParts(root.usage));
 
     const blocks = toNormalizedBlocks(nativeBlocks, options);
     const requestId = readOptionalString(root.id);
@@ -121,7 +121,7 @@ export class AnthropicMessagesStreamAssembler {
     private sawEvent = false;
     private requestId: string | undefined;
     private model: string | undefined;
-    private usage: NormalizedUsage | undefined;
+    private usageParts: AnthropicUsageParts = {};
 
     /** @param options - 请求与供应商事实。 */
     constructor(private readonly options: AnthropicMessagesResponseOptions) {}
@@ -141,7 +141,7 @@ export class AnthropicMessagesStreamAssembler {
                 const message = asRecord(root.message);
                 this.requestId ??= readOptionalString(message?.id);
                 this.model ??= readOptionalString(message?.model);
-                this.usage = extractUsage(message?.usage) ?? this.usage;
+                this.usageParts = { ...this.usageParts, ...readUsageParts(message?.usage) };
                 return [];
             }
             case "content_block_start": {
@@ -260,7 +260,7 @@ export class AnthropicMessagesStreamAssembler {
                     this.stopReason = chunkStop;
                     if (chunkStop === "refusal") throw new AnthropicMessagesRefusalError();
                 }
-                this.usage = mergeUsage(this.usage, root.usage);
+                this.usageParts = { ...this.usageParts, ...readUsageParts(root.usage) };
                 return [];
             }
             case "message_stop":
@@ -295,6 +295,7 @@ export class AnthropicMessagesStreamAssembler {
         assertAcceptedStopReason(this.stopReason, this.options.request, this.toolUseCount());
 
         const blocks = toNormalizedBlocks(this.nativeBlocks, this.options);
+        const usage = normalizeUsage(this.usageParts);
         const events: LLMStreamEvent[] = blocks.map(block => ({
             kind: "content_block_completed" as const, delivery: "incremental" as const, block,
         }));
@@ -307,7 +308,7 @@ export class AnthropicMessagesStreamAssembler {
                     ...(this.requestId === undefined ? {} : { requestId: this.requestId }),
                     model: this.model ?? this.options.identity.model,
                     stopReason: this.stopReason,
-                    ...(this.usage === undefined ? {} : { usage: this.usage }),
+                    ...(usage === undefined ? {} : { usage }),
                 },
             },
         });
@@ -416,50 +417,39 @@ function normalizeStructuredText(text: string, request: LLMRequest): string {
     return parseJsonText(text).ok ? repairJsonText(payload) : text;
 }
 
-/** 用量从 `usage` 顶层字段提取；核心计数非法时全局缺省，不伪造 0。 */
-function extractUsage(value: unknown): NormalizedUsage | undefined {
-    const usage = asRecord(value);
-    if (usage === undefined) return undefined;
-    const inputTokens = toSafeTokenCount(usage.input_tokens);
-    const outputTokens = toSafeTokenCount(usage.output_tokens);
-    if (inputTokens === undefined || outputTokens === undefined) return undefined;
-    const cachedInputTokens = toSafeTokenCount(usage.cache_read_input_tokens);
-    return cachedInputTokens === undefined
-        ? { inputTokens, outputTokens }
-        : { inputTokens, outputTokens, cachedInputTokens };
-}
+type AnthropicUsageParts = {
+    readonly uncachedInputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cacheWriteTokens?: number;
+    readonly cachedInputTokens?: number;
+};
 
-/** 部分上报读取：只读取当前对象里合法的非负计数，供流内合并。 */
-function extractPartialUsage(value: unknown): { readonly inputTokens?: number; readonly outputTokens?: number; readonly cachedInputTokens?: number } {
+function readUsageParts(value: unknown): AnthropicUsageParts {
     const usage = asRecord(value);
     if (usage === undefined) return {};
-    const inputTokens = toSafeTokenCount(usage.input_tokens);
+    const uncachedInputTokens = toSafeTokenCount(usage.input_tokens);
     const outputTokens = toSafeTokenCount(usage.output_tokens);
+    const cacheWriteTokens = toSafeTokenCount(usage.cache_creation_input_tokens);
     const cachedInputTokens = toSafeTokenCount(usage.cache_read_input_tokens);
     return {
-        ...(inputTokens === undefined ? {} : { inputTokens }),
+        ...(uncachedInputTokens === undefined ? {} : { uncachedInputTokens }),
         ...(outputTokens === undefined ? {} : { outputTokens }),
+        ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
         ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
     };
 }
 
-/** 合并 message_start 与 message_delta 的上报：终态侧携带的非零值优先。 */
-function mergeUsage(earlier: NormalizedUsage | undefined, value: unknown): NormalizedUsage | undefined {
-    const partial = extractPartialUsage(value);
-    if (earlier === undefined) {
-        const inputTokens = partial.inputTokens ?? 0;
-        const outputTokens = partial.outputTokens ?? 0;
-        if (partial.inputTokens === undefined && partial.outputTokens === undefined) return undefined;
-        return partial.cachedInputTokens === undefined
-            ? { inputTokens, outputTokens }
-            : { inputTokens, outputTokens, cachedInputTokens: partial.cachedInputTokens };
-    }
-    const merged = {
-        inputTokens: partial.inputTokens ?? earlier.inputTokens,
-        outputTokens: partial.outputTokens ?? earlier.outputTokens,
+/** 流式分片先按原始计数合并，再统一累加普通输入、缓存写入和缓存读取。 */
+function normalizeUsage(parts: AnthropicUsageParts): NormalizedUsage | undefined {
+    const { uncachedInputTokens, outputTokens, cacheWriteTokens, cachedInputTokens } = parts;
+    if (uncachedInputTokens === undefined || outputTokens === undefined) return undefined;
+    const inputTokens = toSafeTokenCount(uncachedInputTokens + (cacheWriteTokens ?? 0) + (cachedInputTokens ?? 0));
+    if (inputTokens === undefined) return undefined;
+    return {
+        inputTokens,
+        outputTokens,
+        ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
     };
-    const cachedInputTokens = partial.cachedInputTokens ?? earlier.cachedInputTokens;
-    return cachedInputTokens === undefined ? merged : { ...merged, cachedInputTokens };
 }
 
 function readNativeBlocks(
