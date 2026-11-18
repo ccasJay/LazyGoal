@@ -20,3 +20,4 @@
 | SSE 分帧 | 字节或文本流到 `ServerSentEvent` 的增量切分；支持任意分片边界。 | [LLM 核心契约](../README.md) | [SSE](../src/sse.ts) |
 | 文本转 JSON | 严格提取裸 JSON 或完整代码块，并修复无语义歧义的末尾逗号与不可见字符。 | [LLM 核心契约](../README.md) | [JSON 文本](../src/json-text.ts) |
 | 传输错误 | 非 2xx 响应的状态码、供应商错误代码与重试提示；通用分类器据此收窄。 | [LLM 核心契约](../README.md) | [传输错误](../src/http-error.ts) |
+| 提示词缓存请求 | 亲和标识用于跨请求分组，断点定位本次请求的可复用前缀末尾。 | [LLM 核心契约](../README.md) | [共享请求](../src/types.ts) |

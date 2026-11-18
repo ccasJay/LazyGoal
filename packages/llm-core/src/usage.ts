@@ -14,7 +14,7 @@
  * ```
  */
 export type NormalizedUsage = {
-    /** 输入侧(OpenAI prompt / Gemini prompt)token 数。 */
+    /** 完整输入的 token 数，包含缓存读取及写入的输入。 */
     readonly inputTokens: number;
     /** 输出侧(OpenAI completion / Gemini candidates)token 数。 */
     readonly outputTokens: number;

@@ -85,6 +85,19 @@ test("仅注入确定性 Adapter 与请求即可完成一次调用并发布既�
     ]);
 });
 
+test("缓存亲和标识跨 Run 保持一致，并按 Goal 区分", async () => {
+    const adapter = new ScriptedAdapter(() => textResponse("answer"));
+    const calls = [
+        context({ goalId: "goal-a", runId: "run-1" }),
+        context({ goalId: "goal-a", runId: "run-2" }),
+        context({ goalId: "goal-b", runId: "run-3" }),
+    ];
+    for (const ctx of calls) {
+        await callModel({ adapter }, { context: ctx, request: REQUEST, stage: "decide" });
+    }
+    assert.deepEqual(adapter.requests.map(request => request.promptCacheAffinity), ["goal-a", "goal-a", "goal-b"]);
+});
+
 test("输入记录失败阻止 Adapter 调用，取消时不调用 Adapter", async () => {
     let calls = 0;
     const adapter = new ScriptedAdapter(() => { calls += 1; return textResponse("unused"); });

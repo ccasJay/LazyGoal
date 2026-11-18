@@ -12,3 +12,4 @@
 | 协议错误 | 不完整响应与模型拒绝的稳定分类；通用传输分类归 `llm-core`。 | [Chat Completions 线格式](../README.md) | [错误分类](../src/errors.ts) |
 | 文本转 JSON 兜底 | 供应商无原生结构约束时，用 `llm-core` 的提取与修复归一化正文。 | [LLM 核心契约](../../llm-core/README.md) | [事件映射](../src/events.ts) |
 | SSE 分帧 | 字节流到 `ServerSentEvent` 的增量切分，归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [SSE 分帧](../../llm-core/src/sse.ts) |
+| 缓存亲和投影 | 流式与非流式按连接能力发送请求体 `prompt_cache_key` 或请求头 `x-session-id`。 | [Chat Completions 线格式](../README.md) | [连接投影](../src/client.ts) |
