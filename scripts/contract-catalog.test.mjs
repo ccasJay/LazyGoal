@@ -18,7 +18,7 @@ test("catalog registers only generated boundary roots and carries no migration l
     assert.deepEqual(Object.keys(catalog), ["schemaVersion", "boundaries", "dynamicCompositions", "entries"]);
     assert.ok(catalog.entries.length > 0);
     assert.equal(collectEnabledContractEntries(catalog).length, catalog.entries.length);
-    assert.equal(catalog.boundaries.length, 18);
+    assert.equal(catalog.boundaries.length, 17);
     assert.equal(catalog.dynamicCompositions.length, 3);
     for (const entry of catalog.entries) {
         assert.ok(!("status" in entry) && !("disposition" in entry) && !("inventory" in entry), entry.key);
