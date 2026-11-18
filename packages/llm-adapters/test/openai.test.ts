@@ -6,6 +6,7 @@ import {
     ChatCompletionsAdapter,
     DEFAULT_OPENAI_BASE_URL,
     createOpenAIAdapter,
+    createOpenAICompatibleAdapter,
     createOpenAIProviderAdapter,
 } from "../src/index";
 
@@ -46,6 +47,7 @@ test("OpenAI 请求发往官方端点、携带原生结构约束并回放 reason
     try {
         const response = await createOpenAIAdapter(CONFIG).generate({
             messages: [{ role: "user", content: "hi" }],
+            promptCacheAffinity: "goal-1",
             structuredOutput: { name: "answer", schema: { type: "object" } },
         });
         continuation = response.continuation;
@@ -55,6 +57,7 @@ test("OpenAI 请求发往官方端点、携带原生结构约束并回放 reason
     assert.ok(captured);
     assert.equal(captured.url, `${DEFAULT_OPENAI_BASE_URL}/chat/completions`);
     assert.equal(captured.headers.Authorization, "Bearer openai-key");
+    assert.equal(captured.body.prompt_cache_key, "goal-1");
     assert.deepEqual(captured.body.response_format, {
         type: "json_schema",
         json_schema: { name: "answer", schema: { type: "object" }, strict: true },
@@ -77,4 +80,20 @@ test("OpenAI 端点覆盖只改变连接地址", async () => {
         globalThis.fetch = originalFetch;
     }
     assert.equal(capturedUrl, "https://gateway.example.test/v1/chat/completions");
+});
+
+test("兼容连接只在 Mistral 官方端点开启缓存亲和，与连接和模型名称无关", () => {
+    const config = { provider: "main", model: "deepseek-v4-1-flash-1017", apiKey: "test" };
+    for (const [baseURL, expected] of [
+        ["https://api.mistral.ai/v1/", "prompt_cache_key"],
+        ["https://api.mistral.ai.example/v1", undefined],
+        ["https://gateway.example/v1", undefined],
+    ] as const) {
+        const adapter = createOpenAICompatibleAdapter({ ...config, baseURL });
+        assert.ok(adapter instanceof ChatCompletionsAdapter);
+        assert.equal(adapter.connection.cacheAffinityProjection, expected);
+    }
+    const custom = createOpenAIAdapter({ ...CONFIG, baseURL: "https://gateway.example/v1" });
+    assert.ok(custom instanceof ChatCompletionsAdapter);
+    assert.equal(custom.connection.cacheAffinityProjection, undefined);
 });

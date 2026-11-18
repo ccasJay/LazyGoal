@@ -77,7 +77,7 @@ Anthropic 在适配边界合并缓存计数后归一化总输入，其他供应�
 ## 任务
 
 - [x] //TODO 1. 在共享请求契约与 Goal 调用中接入亲和标识并补齐中文 TSDoc → R1.1、R1.2、R1.3、R4.1；检查：`npx tsc --noEmit`
-- [ ] //TODO 2. 贯通 Mistral、OpenAI 和 OpenRouter 连接声明与流式、非流式亲和投影 → R2.1、R2.2、R2.3、R3.3；检查：`npx tsx --test packages/wire-chat-completions/test/chat-completions.test.ts`
+- [x] //TODO 2. 贯通 Mistral、OpenAI 和 OpenRouter 连接声明与流式、非流式亲和投影 → R2.1、R2.2、R2.3、R3.3；检查：`npx tsx --test packages/wire-chat-completions/test/chat-completions.test.ts`
 - [ ] //TODO 3. 在最终执行 Step 标记 system 末尾并补齐中文 TSDoc → R5.1；检查：`npx tsx --test packages/model-request/test/prompt-cache-alignment.test.ts`
 - [ ] //TODO 4. 贯通 Anthropic system 断点投影与总输入归一化 → R3.1、R3.3、R5.2；检查：`npx tsx --test packages/wire-anthropic-messages/test/*.test.ts`
 - [ ] //TODO 5. 新增 Gemini 请求体测试验证隐式缓存路径 → R3.2；检查：`npx tsx --test packages/wire-google-generate-content/test/request.test.ts`
