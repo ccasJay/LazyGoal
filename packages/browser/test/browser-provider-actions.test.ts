@@ -74,7 +74,17 @@ async function withRoutes(
 test("受管档案 CRUD 路由已不存在，设置与动作端点仍可用", async () => {
     const tested: string[] = [];
     await withRoutes(unusedActions({
-        fetchModels: async () => ({ ok: true, models: [{ id: "m-1", name: "Model" }] }),
+        fetchModels: async () => ({
+            ok: true,
+            models: [{
+                id: "m-1",
+                name: "Model",
+                contextWindowTokens: 1_048_576,
+                maxOutputTokens: 128_000,
+                isTextGeneration: true,
+                supportsTools: true,
+            }],
+        }),
         test: async (connectionName) => {
             tested.push(connectionName);
             return { ok: true, modelCount: 2 };
@@ -106,7 +116,17 @@ test("受管档案 CRUD 路由已不存在，设置与动作端点仍可用", as
             body: JSON.stringify({ family: "openai" }),
         });
         assert.equal(models.status, 200);
-        assert.deepEqual(await models.json(), { ok: true, models: [{ id: "m-1", name: "Model" }] });
+        assert.deepEqual(await models.json(), {
+            ok: true,
+            models: [{
+                id: "m-1",
+                name: "Model",
+                contextWindowTokens: 1_048_576,
+                maxOutputTokens: 128_000,
+                isTextGeneration: true,
+                supportsTools: true,
+            }],
+        });
 
         const connectionTest = await fetch(`${base}/api/providers/main/test`, { method: "POST", headers: authorize });
         assert.equal(connectionTest.status, 200);

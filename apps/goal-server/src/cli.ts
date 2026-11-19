@@ -612,7 +612,14 @@ export async function runServerSession(
                         );
                         return {
                             ok: true as const,
-                            models: models.map(model => ({ id: model.id, name: model.displayName ?? model.id })),
+                            models: models.map(model => ({
+                                id: model.id,
+                                name: model.displayName ?? model.id,
+                                ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
+                                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+                                ...(model.isTextGeneration === undefined ? {} : { isTextGeneration: model.isTextGeneration }),
+                                ...(model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools }),
+                            })),
                         };
                     } catch (error) {
                         return { ok: false as const, error: modelCatalogFailure(error) };
