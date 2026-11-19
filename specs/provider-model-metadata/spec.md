@@ -93,7 +93,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
+- 状态：passed
+- 验证：f846cd6e · 2026-11-19T21:59:56+08:00
+- 结果：R1.1-R3.4 全部覆盖：npm test 全量通过（3126 项测试 + 101 项脚本测试）；UI harness 61 项、视觉回归 4 项通过；真实 Mistral 探针经 --use-env-proxy 返回 62 个模型，deepseek-v4-1-flash-1017 的 context=1048576 且可选，mistral-embed-2312、mistral-ocr-4、voxtral-mini-2602 均因非文本不可选。
 - 未决：无
