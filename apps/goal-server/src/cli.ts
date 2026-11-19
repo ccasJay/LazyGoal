@@ -21,9 +21,8 @@ import {
     type BrowserPermissionExemptionSummary,
     type BrowserSessionAccess,
 } from "../../../packages/browser/src/index";
-import { DefaultProviderModelFetcher, resolveOpenCodeGoExecutionMetadata } from "../../../packages/llm-adapters/src/index";
-import { ModelCatalogError } from "../../../packages/model-catalog/src/index";
-import type { LlmModelDescriptor } from "../../../packages/model-catalog/src/index";
+import { resolveOpenCodeGoExecutionMetadata } from "../../../packages/llm-adapters/src/index";
+import { ModelCatalogError, type LlmModelDescriptor } from "../../../packages/llm-core/src/index";
 import {
     RuntimeLifecycleUnavailableError,
     SUPERVISOR_PROFILE_ID,
@@ -590,20 +589,25 @@ export async function runServerSession(
             },
             providerActions: {
                 fetchModels: async (input, signal) => {
+                    const saved = input.name === undefined ? undefined : await readSettingsConnection(input.name);
+                    const baseURL = input.baseURL ?? saved?.baseURL;
                     if (!root.hasProviderFamily(input.family)
                         || (input.baseURL !== undefined && (!root.acceptsEndpointOverride(input.family) || !isAcceptableBaseUrl(input.baseURL)))
-                        || (input.family === "openai-compatible" && input.baseURL === undefined)) {
+                        || (input.family === "openai-compatible" && baseURL === undefined)) {
                         return { ok: false as const, error: "provider_connection_invalid" as const };
                     }
-                    const saved = input.name === undefined ? undefined : await readSettingsConnection(input.name);
                     if (input.name !== undefined && (saved === undefined || saved.family !== input.family)) {
                         return { ok: false as const, error: "provider_connection_not_found" as const };
                     }
                     const apiKey = input.apiKey ?? saved?.apiKey;
                     if (apiKey === undefined) return { ok: false as const, error: "provider_connection_invalid" as const };
                     try {
-                        const models = await new DefaultProviderModelFetcher().fetchModels(
-                            { provider: input.family, apiKey, ...(input.baseURL === undefined ? {} : { baseURL: input.baseURL }) },
+                        const models = await root.modelCatalog.discover(
+                            {
+                                provider: input.family,
+                                apiKey,
+                                ...(baseURL === undefined ? {} : { baseURL }),
+                            },
                             { signal },
                         );
                         return {
@@ -618,7 +622,7 @@ export async function runServerSession(
                     const connection = await readSettingsConnection(connectionName);
                     if (connection === undefined) return { ok: false as const, error: "provider_connection_not_found" as const };
                     try {
-                        const models = await new DefaultProviderModelFetcher().fetchModels({
+                        const models = await root.modelCatalog.discover({
                             provider: connection.family,
                             apiKey: connection.apiKey,
                             ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
