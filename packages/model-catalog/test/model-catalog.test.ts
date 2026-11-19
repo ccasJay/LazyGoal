@@ -202,6 +202,45 @@ test("OpenCode Go 要求在线模型具备容量元数据", async () => {
     assert.equal(models[0]?.selectable, false);
 });
 
+test("在线与静态能力事实共同决定可选性，并保留在线容量优先", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            staticModels: [{
+                id: "chat-model",
+                displayName: "Chat",
+                contextWindowTokens: 128_000,
+                maxOutputTokens: 16_384,
+            }],
+            discover: async () => [
+                { id: "ocr-model", isTextGeneration: false, supportsTools: true },
+                { id: "chat-model", contextWindowTokens: 200_000, supportsTools: true },
+                { id: "no-tools", isTextGeneration: true, supportsTools: false },
+            ],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list({ ...OPENAI_CONFIG, model: "chat-model" });
+    const byId = new Map(models.map(model => [model.id, model]));
+    assert.equal(byId.get("ocr-model")?.selectable, false);
+    assert.equal(byId.get("ocr-model")?.unavailableReason, "Model does not support text generation.");
+    assert.equal(byId.get("no-tools")?.selectable, false);
+    assert.equal(byId.get("no-tools")?.unavailableReason, "Model does not support tool calls.");
+    assert.equal(byId.get("chat-model")?.contextWindowTokens, 200_000);
+    assert.equal(byId.get("chat-model")?.maxOutputTokens, 16_384);
+});
+
+test("静态声明的能力事实同样参与可选性判定", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            staticModels: [{ id: "static-no-tools", supportsTools: false }],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list(OPENAI_CONFIG);
+    assert.equal(models[0]?.selectable, false);
+    assert.equal(models[0]?.unavailableReason, "Model does not support tool calls.");
+});
+
 test("发现入口按连接读取在线模型，无在线发现时返回静态模型", async () => {
     let received: ModelDiscoveryConnection | undefined;
     const catalog = createLlmModelCatalog({

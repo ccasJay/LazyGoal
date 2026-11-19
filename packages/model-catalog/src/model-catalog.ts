@@ -266,6 +266,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             const vision = raw.vision ?? staticModel?.vision ?? false;
             const supportsRequiredToolChoice = raw.supportsRequiredToolChoice ?? staticModel?.supportsRequiredToolChoice;
             const isTextGeneration = raw.isTextGeneration ?? staticModel?.isTextGeneration;
+            const supportsTools = raw.supportsTools ?? staticModel?.supportsTools;
 
             let metadataSource: LlmModelDescriptor["metadataSource"];
             const liveFieldCount = (raw.displayName === undefined ? 0 : 1)
@@ -285,7 +286,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
                 id: raw.id,
                 protocolImplemented: this.options.isProtocolImplemented(source.protocol),
                 ...(isTextGeneration === undefined ? {} : { isTextGeneration }),
-                ...(raw.supportsTools === undefined ? {} : { supportsTools: raw.supportsTools }),
+                ...(supportsTools === undefined ? {} : { supportsTools }),
                 ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
                 ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
                 requireTokenCapacity: requireTokenCapacity || source.requireLiveCapacity === true,
@@ -376,6 +377,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             id: model.id,
             protocolImplemented: this.options.isProtocolImplemented(source.protocol),
             ...(model.isTextGeneration === undefined ? {} : { isTextGeneration: model.isTextGeneration }),
+            ...(model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools }),
             ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
             ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
             requireTokenCapacity,
