@@ -77,6 +77,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：pending-human
-- 验证：9b8ba3a4 · 2026-11-20T06:00:59+08:00
+- 验证：793dc33b · 2026-11-20T06:02:07+08:00
 - 结果：R1.1-R1.4、R2.1-R2.4 实现完成；npm test 3134/3135 通过；check:dependencies、contracts:generate --check、check:docs、build:web、npx tsc --noEmit 通过；apps/goal-board/e2e/goal-board-streaming.test.mjs 与 streaming-session.test.mjs 通过
 - 未决：npm test 唯一失败用例「重开 JSON Snapshot 后 pendingStop 的获批 Action...」在基线提交 303b0b67 同样失败，与本改动无关；e2e 中 board/session-output/run-stages 等文件在本机亦为基线既有失败，完整 npm run test:web-e2e 无法取得全绿证据，需要人工复核浏览器端逐字增量与接管时序
