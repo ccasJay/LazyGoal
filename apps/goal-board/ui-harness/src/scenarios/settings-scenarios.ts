@@ -133,6 +133,34 @@ export const settingsScenario: FixtureScenario = {
   models: {
     data: settingsModels,
   },
+  providerModels: {
+    data: {
+      ok: true,
+      models: [
+        {
+          id: "mistral-medium-latest",
+          name: "Mistral Medium",
+          contextWindowTokens: 262_144,
+          isTextGeneration: true,
+          supportsTools: true,
+        },
+        {
+          id: "mistral-large-latest",
+          name: "Mistral Large",
+          contextWindowTokens: 131_072,
+          maxOutputTokens: 8_192,
+          isTextGeneration: true,
+          supportsTools: true,
+        },
+        {
+          id: "mistral-embed",
+          name: "Mistral Embed",
+          isTextGeneration: false,
+          supportsTools: false,
+        },
+      ],
+    },
+  },
 };
 
 /** 未配置 Mistral AI 预设、仅保留其他连接的 Settings 场景。 */

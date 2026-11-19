@@ -1,4 +1,5 @@
 import { Button } from "./ui/button";
+import { Command, CommandInput, CommandItem, CommandList } from "./ui/command";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,12 +9,14 @@ import {
 } from "./ui/dropdown-menu";
 import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, Plus, Search } from "lucide-react";
 
 import { browserApi, BrowserApiError } from "../api";
+import { errorMessage } from "../types";
 import {
   PROVIDER_PRESETS,
   PROVIDER_PROTOCOLS,
@@ -31,7 +34,9 @@ import {
   buildConnectionDeleteEdit,
   buildConnectionEdit,
   createConnectionDraft,
+  createDiscoveredModelDraft,
   createModelDraft,
+  isDiscoverableProviderModel,
   saveSettingsEdits,
   settingsErrorText,
   type SettingsClient,
@@ -40,6 +45,7 @@ import {
   type SettingsModelDraft,
 } from "../settings-draft";
 import type {
+  BrowserProviderModel,
   BrowserSettings,
   BrowserSettingsConnection,
   BrowserSettingsDiagnostic,
@@ -339,6 +345,66 @@ export function ProviderEditor(props: {
   const removeModel = (index: number) => {
     props.onChange({ ...props.draft, models: props.draft.models.filter((_, current) => current !== index) });
   };
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
+  const [browseModels, setBrowseModels] = useState<readonly BrowserProviderModel[] | null>(null);
+  const [browseQuery, setBrowseQuery] = useState("");
+  const browseAbort = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    browseAbort.current?.abort();
+  }, []);
+
+  const draftBaseURL = props.draft.baseURL.trim() || props.presetEndpoint || "";
+  const hasCredential = props.draft.apiKey.trim().length > 0 || (!props.creating && props.draft.hasApiKey);
+  const normalizedBrowseQuery = browseQuery.trim().toLowerCase();
+  const browseResults = (browseModels ?? []).filter(model =>
+    `${model.name} ${model.id}`.toLowerCase().includes(normalizedBrowseQuery));
+
+  const addDiscoveredModel = (model: BrowserProviderModel) => {
+    if (props.draft.models.some(existing => existing.id.trim() === model.id)) return;
+    props.onChange({
+      ...props.draft,
+      models: [...props.draft.models, createDiscoveredModelDraft(model)],
+    });
+  };
+
+  /** 打开时按当前草稿的凭据与端点读取在线目录；关闭或重开时取消上一次请求。 */
+  const openBrowse = (open: boolean) => {
+    browseAbort.current?.abort();
+    setBrowseOpen(open);
+    if (!open) return;
+    setBrowseQuery("");
+    setBrowseError(null);
+    setBrowseModels(null);
+    if (!hasCredential) {
+      setBrowseError("Enter an API key first.");
+      return;
+    }
+    if (props.requiresEndpoint && draftBaseURL.length === 0) {
+      setBrowseError("Enter an endpoint first.");
+      return;
+    }
+    const controller = new AbortController();
+    browseAbort.current = controller;
+    setBrowseLoading(true);
+    void browserApi.fetchProviderModels({
+      family: props.draft.family,
+      ...(props.creating ? {} : { name: props.draft.name }),
+      ...(props.draft.apiKey.trim() === "" ? {} : { apiKey: props.draft.apiKey }),
+      ...(draftBaseURL === "" ? {} : { baseURL: draftBaseURL }),
+    }, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      setBrowseModels(result.models.filter(isDiscoverableProviderModel));
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      setBrowseError(errorMessage(failure));
+    }).finally(() => {
+      if (!controller.signal.aborted) setBrowseLoading(false);
+    });
+  };
+
   const acceptsEndpoint = providerFamilyAcceptsEndpoint(props.draft.family);
 
   return (
@@ -392,10 +458,51 @@ export function ProviderEditor(props: {
         </SettingsRow>
 
         <SettingsGroup label="Models">
-          <Button variant="ghost" size="sm" type="button" className="secondary"
-            onClick={() => props.onChange({ ...props.draft, models: [...props.draft.models, createModelDraft()] })}>
-            <Plus size={14} aria-hidden="true" />Add model
-          </Button>
+          <div className="settings-model-actions">
+            <Button variant="ghost" size="sm" type="button" className="secondary"
+              onClick={() => props.onChange({ ...props.draft, models: [...props.draft.models, createModelDraft()] })}>
+              <Plus size={14} aria-hidden="true" />Add model
+            </Button>
+            <Popover open={browseOpen} onOpenChange={openBrowse}>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" type="button" className="secondary"
+                  data-testid="settings-browse-models" disabled={props.busy}>
+                  <Search size={14} aria-hidden="true" />Browse provider models
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="settings-model-browse" align="start" side="bottom" sideOffset={6}>
+                <Command shouldFilter={false} loop>
+                  <CommandInput name="provider-model-search" aria-label="Search provider models"
+                    placeholder="Search provider models…" value={browseQuery} onValueChange={setBrowseQuery} />
+                  {browseError !== null
+                    ? <p className="settings-model-browse-note settings-error" role="alert">{browseError}</p>
+                    : browseLoading
+                      ? <p className="settings-model-browse-note" role="status">Loading models…</p>
+                      : browseModels === null
+                        ? null
+                        : browseResults.length === 0
+                          ? <p className="settings-model-browse-note">No text-capable models returned.</p>
+                          : <CommandList className="settings-model-browse-list">
+                            {browseResults.map(model => {
+                              const added = props.draft.models.some(existing => existing.id.trim() === model.id);
+                              return <CommandItem key={model.id} value={model.id} disabled={added}
+                                data-testid={`settings-discovered-model-${model.id}`}
+                                onSelect={() => addDiscoveredModel(model)}>
+                                <span className="settings-model-browse-main">
+                                  <span>{model.name}</span>
+                                  <small>{model.id}{model.contextWindowTokens === undefined ? "" : ` · ${model.contextWindowTokens} tokens`}</small>
+                                </span>
+                                {added && <span className="settings-model-added">Added</span>}
+                              </CommandItem>;
+                            })}
+                          </CommandList>}
+                  <div className="settings-model-browse-foot">
+                    <Button variant="ghost" size="sm" type="button" onClick={() => setBrowseOpen(false)}>Done</Button>
+                  </div>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
         </SettingsGroup>
         {props.draft.models.length === 0
           ? <p className="settings-empty-note">No models are declared. Add one to use this connection.</p>

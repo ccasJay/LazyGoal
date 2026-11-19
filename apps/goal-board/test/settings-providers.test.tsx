@@ -431,6 +431,26 @@ test("settings diagnostics are listed and block saving", async () => {
   assert.match(actions, /data-testid="settings-save" disabled=""/);
 });
 
+test("provider model discovery filters unusable models and prefills capacity", async () => {
+  const { createDiscoveredModelDraft, isDiscoverableProviderModel } = await import("../src/settings-draft");
+
+  assert.equal(isDiscoverableProviderModel({
+    id: "chat", name: "Chat", contextWindowTokens: 262_144, isTextGeneration: true, supportsTools: true,
+  }), true);
+  assert.equal(isDiscoverableProviderModel({ id: "unknown", name: "Unknown" }), true);
+  assert.equal(isDiscoverableProviderModel({ id: "embed", name: "Embed", isTextGeneration: false }), false);
+  assert.equal(isDiscoverableProviderModel({ id: "no-tools", name: "No tools", supportsTools: false }), false);
+
+  assert.deepEqual(createDiscoveredModelDraft({
+    id: "chat", name: "Chat", contextWindowTokens: 262_144, maxOutputTokens: 32_000,
+  }), {
+    id: "chat", contextWindow: "262144", maxOutputTokens: "32000",
+  });
+  assert.deepEqual(createDiscoveredModelDraft({ id: "partial", name: "Partial" }), {
+    id: "partial", contextWindow: "", maxOutputTokens: "",
+  });
+});
+
 test("read-only sections point to editing settings.json directly", async () => {
   const { ContextSection, ExecutionSection, ModelsSection } = await import("../src/components/SettingsPage");
 

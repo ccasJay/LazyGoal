@@ -14,6 +14,7 @@ import {
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
   browserPermissionProfileResultBinding,
+  browserProviderModelsBinding,
   browserSettingsReadResultBinding,
   browserTrajectoryDetailBinding,
   browserTrajectoryPageBinding,
@@ -32,6 +33,7 @@ import {
   type BrowserModelCatalog,
   type BrowserPermissionExemptionSummary,
   type BrowserPermissionProfileResult,
+  type BrowserProviderModels,
   type BrowserTrajectoryDetail,
   type BrowserTrajectoryPage,
   type BrowserTrajectoryRuns,
@@ -452,6 +454,17 @@ export async function createFixtureServer(
         scenario.models,
         browserModelCatalogBinding,
         createDefaultModelCatalog,
+      );
+      return;
+    }
+
+    // 8.5 POST /api/providers/models
+    if (method === "POST" && path === "/api/providers/models") {
+      await handleEndpointMode<BrowserProviderModels>(
+        res,
+        scenario.providerModels,
+        browserProviderModelsBinding,
+        () => ({ ok: true, models: [] }),
       );
       return;
     }

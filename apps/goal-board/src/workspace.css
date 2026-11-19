@@ -285,6 +285,15 @@
 .settings-diagnostics-title { margin: 0; color: var(--danger); font-size: var(--font-size-xs); font-weight: 600; line-height: 1.5; }
 .settings-diagnostics-list { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
 .settings-diagnostics-list li { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 10px; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.5; }
+.settings-model-actions { display: flex; align-items: center; gap: 6px; }
+.settings-model-browse { width: min(420px, calc(100vw - 32px)); padding: 0; }
+.settings-model-browse-list { max-height: 300px; overflow-y: auto; }
+.settings-model-browse-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.settings-model-browse-main small { color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.settings-model-added { margin-left: auto; color: var(--muted); font-size: var(--font-size-xs); }
+.settings-model-browse-note { margin: 0; padding: 12px; color: var(--muted); font-size: var(--font-size-xs); }
+.settings-model-browse-note.settings-error { color: var(--danger); }
+.settings-model-browse-foot { display: flex; justify-content: flex-end; padding: 6px 8px; border-top: var(--border-width) solid var(--line); }
 .settings-model-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .settings-model-row { display: grid; grid-template-columns: minmax(0, 1.6fr) 140px 140px auto; align-items: end; gap: 10px; padding: 10px 0; border-bottom: var(--border-width) solid var(--line); }
 .settings-model-list > li:last-child { border-bottom: 0; }
