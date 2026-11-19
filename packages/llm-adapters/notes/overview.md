@@ -6,8 +6,8 @@
 
 集中供应商专属事实，避免线格式与目录算法出现供应商分支：
 
-- [目录来源](../src/catalog-sources.ts)：为 OpenAI、Anthropic、Google、DeepSeek、OpenRouter、OpenCode Go 与 `openai-compatible` 声明 `CatalogSource`。静态模型元数据来自 [锁定静态目录数据](../src/static-catalog-data.json)（迁移前锁定版本目录的逐项固化）；在线发现委托同一适配器拥有的 fetcher。
-- [在线发现](../src/catalog-fetchers.ts)：按供应商拼装端点与认证头，处理 Google `pageToken`、Anthropic cursor 分页、共享超时与取消，并把失败映射为脱敏的 `ModelCatalogError`。
+- [目录来源](../src/catalog-sources.ts)：为 OpenAI、Anthropic、Google、DeepSeek、OpenRouter、OpenCode Go 与 `openai-compatible` 声明 `CatalogSource`（类型归 `llm-core`）。静态模型元数据来自 [锁定静态目录数据](../src/static-catalog-data.json)（迁移前锁定版本目录的逐项固化）；在线发现委托同一适配器拥有的 fetcher，并把原生响应映射为 `ProviderModel`。
+- [在线发现](../src/catalog-fetchers.ts)：按供应商拼装端点与认证头，处理 Google `pageToken`、Anthropic cursor 分页、共享超时与取消；成功响应映射为统一的 `ProviderModel`，失败映射为脱敏的 `ModelCatalogError`。
 - [开放注册表](../src/registry.ts)：供应商标识为开放字符串，声明协议、目录来源与执行工厂；未注册标识在解析时以 `LLMConfigurationError` 拒绝并列出已知供应商。
 - [协议实现清单](../src/protocols.ts)：登记已实现 wire 的协议；分发前校验，未实现时明确失败并列出已实现协议，不回退到其它协议。
 - [OpenAI 适配器](../src/openai.ts)：声明官方端点、Bearer 认证、目录来源与 Chat Completions 执行工厂；请求构造与事件映射归线格式包。
@@ -19,8 +19,8 @@
 
 ## 数据流
 
-`model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；配置实例声明 `includeStaticModelsWhenLive`，使在线列表未返回的已配置模型仍保留为可选；本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。
+`model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；配置实例声明 `includeStaticModelsWhenLive`，使在线列表未返回的已配置模型仍保留为可选；适配器只从 `llm-core` 导入 `CatalogSource` 与 `ProviderModel`，本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。
 
 ## 依赖与限制
 
-本包依赖 `llm-core`、`model-catalog`、三个 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK。静态目录数据固化在包内，不再依赖外部目录运行时。
+本包依赖 `llm-core`、三个 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK，也不依赖 `model-catalog`。静态目录数据固化在包内，不再依赖外部目录运行时。

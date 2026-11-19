@@ -48,7 +48,7 @@ Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlI
 
 Activity 正文摘要最多 4,000 UTF-16 code unit，截断不得拆分代理项；原文按 messageId 从现有详情路由分段读取。助手过程正文和显式 Think 可附带阶段身份；当阶段末项为正文时，阶段上下文保留其精确页位置。文件 Trajectory 存储仍可能整文件扫描，wire 页大小不代表磁盘随机访问有界。`isBrowserActivityPage` 与 `isBrowserGoalSessionState` 通过生成绑定和共享不变量校验页上限、历史外置标记、白名单事实与 UTF-16 上限；未知字段在读取时剥离，原始 payload 扩展不进入返回数据。
 
-Provider 动作端点使用 [`BrowserProviderModelQuery`、`BrowserProviderModels` 与 `BrowserProviderConnectionTestResult`](../src/wire.ts)：请求与响应均由 `wire.ts` 单源定义；输入通过生成绑定剥离未知字段后进入动作端口，响应通过生成的绑定剥离未知字段并返回不含值的有界路径诊断；密钥仅存在于请求，不回显或持久化。受管 Provider 档案的 CRUD DTO 已随其路由删除。
+Provider 动作端点使用 [`BrowserProviderModelQuery`、`BrowserProviderModels` 与 `BrowserProviderConnectionTestResult`](../src/wire.ts)：请求与响应均由 `wire.ts` 单源定义；输入通过生成绑定剥离未知字段后进入动作端口，响应通过生成的绑定剥离未知字段并返回不含值的有界路径诊断；密钥仅存在于请求，不回显或持久化。`BrowserProviderModel` 在标识与展示名外携带可选的上下文、输出上限、文本生成与工具调用事实；缺省表示 Provider 未声明，不表示 `false`。受管 Provider 档案的 CRUD DTO 已随其路由删除。
 
 `BrowserSessionStep.think` 携带显式 Think 目标及可选的已提交分析；无输出表示尚无完成事实，`truncated` 表示有界正文被省略。多个 Think 成员可以共享同一个 Runtime Step 序号，成员数量不等于 `stepCount`。Think 正文通过受保护的会话 HTTP 响应提供，实时通知仍只触发检查点重读；供应商隐藏推理不进入该 DTO。
 

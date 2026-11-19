@@ -4,6 +4,8 @@
 
 本包承载 Agent、供应商适配包与配置之间的共享模型调用契约，不执行供应商通信，也不读取环境或配置来源。
 
+目录相关只定义 Provider 模型事实与来源契约；合并、排序、可选性、降级与设置页发现读取归模型目录包，Provider 原生接口解析归供应商适配包。
+
 ## 职责
 
 - [LLMAdapter](../src/adapter.ts) 定义供应商无关的最小调用边界；生成约束由单次请求表达，由 `LLMRequest` 提供 `structuredOutput`、`toolChoice`、结束原因等请求约束。
@@ -11,6 +13,8 @@
 - [content-blocks](../src/content-blocks.ts) 提供无 I/O 的纯读投影：按块顺序派生既有正文（不隐式 trim 或插入换行）、受限 reasoning 与工具调用列表，供阶段解码与原生历史使用；投影不是第二份可变状态，文本格式（`plain`／`json`）只来自请求的结构化输出契约。
 - [content-block-stream](../src/content-block-stream.ts) 定义流式块协议：响应开始、块开始（含 `incremental`／`whole` 交付方式）、类型化块增量、块完整结束与唯一成功完成；追踪器只做无 I/O 序列核验与最终结果比对，未知索引、重复边界、类型冲突、结束后追加、未封口块与最终失配都是协议错误。
 - [ids](../src/ids.ts) 定义开放的 `ProviderId` 与 `ProtocolId`；本包不维护供应商或协议闭合清单。
+- [model-metadata](../src/model-metadata.ts) 定义 Provider 模型事实与目录来源契约：`ModelMetadata` 是能力与容量词表，`ProviderModel` 与 `CatalogModel` 只增加 `id`，`CatalogSource` 声明协议、静态模型与可选 `discover`。字段缺省表示 Provider 未声明，不等于 `false`；本文件不实现合并、排序、可选性或降级。
+- [model-catalog-error](../src/model-catalog-error.ts) 定义脱敏的 `ModelCatalogError` 与 `ModelCatalogErrorKind`；目录实现据此区分可降级故障与必须暴露的鉴权、权限、协议和取消。
 - [model-descriptor](../src/model-descriptor.ts) 定义目录与组合根共享的 `LlmModelDescriptor`：模型身份、协议、容量、能力与来源。
 - [sse](../src/sse.ts) 提供增量 Server-Sent Events 分帧：任意字符边界、CRLF、多行 `data`、注释与 EOF 派发。
 - [json-text](../src/json-text.ts) 提供文本转 JSON 的严格提取与无语义修复；无原生结构约束的线格式用它归一化正文。
@@ -22,4 +26,4 @@
 
 ## 依赖方向与限制
 
-本包只依赖 `contracts`、`model-contracts` 与 `execution-control`；不包含供应商 SDK、不读环境、不建网络连接、不拥有 Runtime 状态、重试次数或模型目录。原生消息与 continuation 引用 `model-contracts`，JSON/Schema 类型引用 `contracts`，不在本包复制对话或决策协议。公共契约见 [src/index.ts](../src/index.ts)。
+本包只依赖 `contracts`、`model-contracts` 与 `execution-control`；不包含供应商 SDK、不读环境、不建网络连接、不拥有 Runtime 状态、重试次数或模型目录实现。原生消息与 continuation 引用 `model-contracts`，JSON/Schema 类型引用 `contracts`，不在本包复制对话或决策协议。公共契约见 [src/index.ts](../src/index.ts)。

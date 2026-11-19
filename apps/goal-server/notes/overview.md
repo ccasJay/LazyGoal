@@ -140,8 +140,9 @@ Composition Root 的启动解析只有两段：完整的 `LLM_*` 环境变量优
 
 配置读写只有 `/api/settings`；受管 Provider 档案的 CRUD 路由已删除。保留的两个动作端点由 Composition Root
 实现：在线列模型在请求携带 `name` 且省略 `apiKey` 时，按连接名从设置文件读取凭据，连接不存在或 family 不匹配
-时返回 `provider_connection_not_found`；连接测试按设置文件的连接名取凭据与端点。两者都使用在线 Provider
-Fetcher 查询真实列表，不调用生成、不补静态目录、不写入设置文件。错误归一为脱敏的稳定分类。
+时返回 `provider_connection_not_found`；连接测试按设置文件的连接名取凭据与端点。两者都通过模型目录的发现入口
+复用已注册 `CatalogSource`：在线成功时返回原生事实，超时、不可用或不支持发现时回退静态模型；鉴权、权限、
+协议与取消直接失败。两者不调用生成、不写入设置文件。错误归一为脱敏的稳定分类。
 
 模型选择解析只有一条路径：`(provider=family, name, modelId)` 经 `resolveSelectionConfig` 从设置文件取凭据、
 端点与声明容量；设置文件是权威时缺少连接名、连接不存在或模型未在该连接 `models[]` 中声明都直接失败并要求

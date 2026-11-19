@@ -17,6 +17,10 @@
 | 窗口拒绝分类 | 把供应商明确以超窗拒绝的请求映射为 `ContextWindowRejectedError`；不匹配的 4xx 不归入。 | [LLM 核心契约](../README.md) | [故障分类](../src/model-request-failure.ts) |
 | ProviderId / ProtocolId | 供应商与线格式协议的开放字符串标识；闭合清单归组合根注册表。 | [LLM 核心契约](../README.md) | [标识](../src/ids.ts) |
 | LlmModelDescriptor | 供应商模型的可选择描述：模型标识、协议、容量、能力与来源。 | [LLM 核心契约](../README.md) | [模型描述](../src/model-descriptor.ts) |
+| ModelMetadata | Provider 模型的能力与容量词表；缺省表示未声明，不表示 `false`。 | [LLM 核心契约](../README.md) | [模型元数据](../src/model-metadata.ts) |
+| ProviderModel / CatalogModel | 在线发现与静态声明共用的模型事实，只增加 `id`。 | [LLM 核心契约](../README.md) | [模型元数据](../src/model-metadata.ts) |
+| CatalogSource / ModelDiscoveryConnection | 适配器声明的目录来源与发现连接；发现不要求已选模型。 | [LLM 核心契约](../README.md) | [模型元数据](../src/model-metadata.ts) |
+| ModelCatalogError | 脱敏目录错误与分类；鉴权、权限、协议与取消不降级。 | [LLM 核心契约](../README.md) | [目录错误](../src/model-catalog-error.ts) |
 | SSE 分帧 | 字节或文本流到 `ServerSentEvent` 的增量切分；支持任意分片边界。 | [LLM 核心契约](../README.md) | [SSE](../src/sse.ts) |
 | 文本转 JSON | 严格提取裸 JSON 或完整代码块，并修复无语义歧义的末尾逗号与不可见字符。 | [LLM 核心契约](../README.md) | [JSON 文本](../src/json-text.ts) |
 | 传输错误 | 非 2xx 响应的状态码、供应商错误代码与重试提示；通用分类器据此收窄。 | [LLM 核心契约](../README.md) | [传输错误](../src/http-error.ts) |
