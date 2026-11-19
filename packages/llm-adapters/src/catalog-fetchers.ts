@@ -1,22 +1,8 @@
 import {
     ModelCatalogError,
-    type LLMProvider,
+    type ModelDiscoveryConnection,
     type ProviderModel,
 } from "../../llm-core/src/index";
-
-/**
- * 仅用于在线列表查询的连接参数，不要求模型标识或 Token 容量。
- * @example
- * ```ts
- * const connection: ProviderModelConnection = { provider: "google", apiKey: "secret" };
- * ```
- */
-export interface ProviderModelConnection {
-    readonly provider: LLMProvider;
-    readonly apiKey: string;
-    /** 已由调用边界按供应商规则验证的端点。 */
-    readonly baseURL?: string | undefined;
-}
 
 /**
  * 七类 Provider 在线模型列表拉取器的默认实现。
@@ -54,7 +40,7 @@ export class DefaultProviderModelFetcher {
      * const rawList = await fetcher.fetchModels(config, { signal: AbortSignal.timeout(3000) });
      * ```
      */
-    public async fetchModels<Connection extends ProviderModelConnection>(
+    public async fetchModels<Connection extends ModelDiscoveryConnection>(
         config: Connection,
         options?: { readonly signal?: AbortSignal | undefined; readonly fetch?: typeof fetch | undefined },
     ): Promise<readonly ProviderModel[]> {
@@ -159,7 +145,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchOpenAi(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const rawBase = (config.provider === "openai" && config.baseURL) ? config.baseURL : "https://api.openai.com/v1";
@@ -172,7 +158,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchGoogle(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const rawBase = (config.provider === "google" && config.baseURL) ? config.baseURL : "https://generativelanguage.googleapis.com/v1beta";
@@ -248,7 +234,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchAnthropic(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const headers: Record<string, string> = {
@@ -300,7 +286,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchOpenRouter(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const url = "https://openrouter.ai/api/v1/models";
@@ -361,7 +347,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchDeepSeek(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const url = "https://api.deepseek.com/models";
@@ -372,7 +358,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchOpenCodeGo(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const url = "https://opencode.ai/inference/go/v1/models";
@@ -459,7 +445,7 @@ export class DefaultProviderModelFetcher {
     }
 
     private async fetchOpenAiCompatible(
-        config: ProviderModelConnection,
+        config: ModelDiscoveryConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
     ): Promise<readonly ProviderModel[]> {
         const baseURL = (config as { baseURL: string }).baseURL.replace(/\/$/, "");

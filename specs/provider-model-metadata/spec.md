@@ -83,7 +83,7 @@ flowchart LR
 - [x] //TODO 1. 在 `llm-core` 定义模型元数据、目录来源与错误身份，并补齐中文契约 TSDoc → R1.1；检查：`npx tsc --noEmit`
 - [x] //TODO 2. 让 `model-catalog` 迁移到 `llm-core` 契约，删除重复定义并保持现有合并、排序、可选性与降级行为 → R1.2；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
 - [x] //TODO 3. 在 `model-catalog` 增加复用来源查找与失败分类的发现读取，供设置页在未选模型时使用 → R1.4；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
-- [ ] //TODO 4. 让 `llm-adapters` 只依赖 `llm-core` 契约，并把全部现有 Provider fetcher 映射为 `ProviderModel` → R1.3；检查：`npm run check:dependencies` 与 `npx tsx --test packages/llm-adapters/test/catalog-fetchers.test.ts`
+- [x] //TODO 4. 让 `llm-adapters` 只依赖 `llm-core` 契约，并把全部现有 Provider fetcher 映射为 `ProviderModel` → R1.3；检查：`npm run check:dependencies` 与 `npx tsx --test packages/llm-adapters/test/catalog-fetchers.test.ts`
 - [ ] //TODO 5. 在 openai-compatible 解析中映射 Mistral 富卡片，并对缺失或非法可选字段保持省略 → R2.1, R2.3；检查：`npx tsx --test packages/llm-adapters/test/catalog-fetchers.test.ts`
 - [ ] //TODO 6. 对齐在线与静态能力事实，生成不可选原因，并保持在线上下文优先与降级语义 → R2.2, R2.4；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
 - [ ] //TODO 7. 扩展 `/api/providers/models` 成功响应并重新生成契约制品，映射容量与可用性标记 → R3.1；检查：`node scripts/generate-contracts.mjs --check` 与 `npx tsx --test packages/browser/test/browser-provider-actions.test.ts`

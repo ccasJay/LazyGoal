@@ -4,7 +4,7 @@ import {
     type LLMConfig,
 } from "../../llm-core/src/index";
 import { Gemini } from "../../llm-google/src/index";
-import type { CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogSource } from "../../llm-core/src/index";
 import { DefaultProviderModelFetcher } from "./catalog-fetchers";
 import { GOOGLE_GENERATE_CONTENT_PROTOCOL } from "./protocols";
 import type { ProviderAdapterDefinition } from "./registry";

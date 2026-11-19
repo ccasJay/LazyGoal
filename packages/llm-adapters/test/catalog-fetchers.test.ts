@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LLMConfig } from "../../llm-core/src/index.js";
-import { createLlmModelCatalog, ModelCatalogError } from "../../model-catalog/src/index";
+import { ModelCatalogError, type LLMConfig } from "../../llm-core/src/index.js";
+import { createLlmModelCatalog } from "../../model-catalog/src/index";
 import { DefaultProviderModelFetcher } from "../src/index";
 
 const CANARY_API_KEY = "canary-secret-token-xyz987";

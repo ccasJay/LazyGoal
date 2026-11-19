@@ -5,7 +5,7 @@ import {
     type ProtocolId,
     type ProviderId,
 } from "../../llm-core/src/index";
-import type { CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogSource } from "../../llm-core/src/index";
 
 /**
  * 供应商适配器的注册声明。

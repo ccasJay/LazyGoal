@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { CatalogSource, LLMConfig, ModelDiscoveryConnection } from "../../llm-core/src/index";
+import type { CatalogSource, LLMConfig, LlmModelDescriptor, ModelDiscoveryConnection } from "../../llm-core/src/index";
 import { ModelCatalogError } from "../../llm-core/src/index";
 import {
     createLlmModelCatalog,
     determineSelectability,
     sortModelDescriptors,
-    type LlmModelDescriptor,
 } from "../src/index";
 
 const OPENAI_CONFIG: LLMConfig = {

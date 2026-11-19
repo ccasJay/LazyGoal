@@ -5,7 +5,6 @@ export {
 export type { OpenCodeGoExecutionMetadata } from "./catalog-sources";
 
 export { DefaultProviderModelFetcher } from "./catalog-fetchers";
-export type { ProviderModelConnection } from "./catalog-fetchers";
 
 export { ChatCompletionsAdapter } from "./chat-completions-adapter";
 

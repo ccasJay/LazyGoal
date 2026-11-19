@@ -35,7 +35,7 @@ import { parse } from "@babel/parser";
  * wire-anthropic-messages 承载 Anthropic Messages 请求、thinking 签名续接、SSE 事件映射与协议错误，只依赖 llm-core 与 execution-control；
  * llm-google 承载 Gemini 原生适配并委派 wire-google-generate-content，只依赖 llm-core、wire-google-generate-content 与 execution-control；
  * model-catalog 只承载注入式目录合并、排序、可选性与降级判定，依赖 llm-core；
- * llm-adapters 承载供应商端点、认证、目录来源与协议事实，依赖 llm-core 与 model-catalog；
+ * llm-adapters 承载供应商端点、认证、目录来源与协议事实，只依赖 llm-core、wire 适配包、llm-google 与 execution-control；
  * runtime 依赖 contracts、model-contracts、execution-stream、sandbox、permission、context-retrieval、execution-control 和 tool-core；
  * llm 只依赖 llm-core、llm-adapters 与 llm-google 提供三个默认工厂，不直接依赖 config、model-catalog 或供应商 SDK；
  * storage 依赖 runtime、contracts、model-contracts、permission、context-retrieval 与生成绑定基础包 contract-binding；
@@ -78,7 +78,7 @@ const ALLOWED_PACKAGE_DEPENDENCIES = {
     "wire-anthropic-messages": ["llm-core", "execution-control"],
     "llm-google": ["llm-core", "wire-google-generate-content", "execution-control"],
     "model-catalog": ["llm-core"],
-    "llm-adapters": ["llm-core", "model-catalog", "wire-chat-completions", "wire-anthropic-messages", "wire-google-generate-content", "llm-google", "execution-control"],
+    "llm-adapters": ["llm-core", "wire-chat-completions", "wire-anthropic-messages", "wire-google-generate-content", "llm-google", "execution-control"],
     config: ["llm-core"],
     runtime: ["contracts", "model-contracts", "execution-stream", "sandbox", "permission", "context-retrieval", "execution-control", "tool-core", "working-memory"],
     llm: ["llm-core", "llm-adapters", "llm-google"],

@@ -8,7 +8,7 @@ import {
     type LLMStreamEvent,
     type NativeConversationIdentity,
 } from "../../llm-core/src/index";
-import type { CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogSource } from "../../llm-core/src/index";
 import {
     generateAnthropicMessages,
     streamAnthropicMessages,

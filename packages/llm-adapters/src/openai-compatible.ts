@@ -4,7 +4,7 @@ import {
     type LLMConfig,
     type NativeConversationIdentity,
 } from "../../llm-core/src/index";
-import type { CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogSource } from "../../llm-core/src/index";
 import { ChatCompletionsAdapter } from "./chat-completions-adapter";
 import { DefaultProviderModelFetcher } from "./catalog-fetchers";
 import { CHAT_COMPLETIONS_PROTOCOL } from "./protocols";
