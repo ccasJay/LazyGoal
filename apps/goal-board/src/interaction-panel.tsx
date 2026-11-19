@@ -812,126 +812,134 @@ export function ActionInteractionView({
           This action may already have run. Retrying can execute it again and repeat its effects.
         </p>
       )}
-      {detail.parentProgram !== undefined && (
-        <p>
-          Program <code>{detail.parentProgram.actionId}</code>, call {detail.parentProgram.callNumber}.
-          Review this operation on its own merits.
-        </p>
+      {targetPath !== undefined && <p className="action-target"><code>{targetPath}</code></p>}
+      {summary?.inputSummary !== undefined && summary.inputSummary !== targetPath && (
+        <p className="action-target">{summary.inputSummary}</p>
       )}
-      <div className="action-input-preview">
-        <Label>Tool input</Label>
-        <pre className="action-input-full">{formatToolInput(detail.input)}</pre>
-      </div>
-      {!recovery && (
-        <section className="action-parameter-editor" aria-label="Edit tool parameters">
-          {!editing ? (
-            <Button variant="ghost" size="sm"
-              type="button"
-              disabled={chrome.busy || locked}
-              onClick={() => onEvent({ kind: "edit_toggle", editing: true })}
-            >
-              Edit parameters
-            </Button>
-          ) : (
-            <>
-              <Label htmlFor={`${baseId}-edited-input`}>Edited tool parameters (JSON)</Label>
-              <Textarea
-                id={`${baseId}-edited-input`}
-                name="edited-tool-input"
-                className="edited-tool-input"
-                value={draftInput}
+      <details className="action-approval-details"
+        open={recovery || detail.approvalKind === "sandbox" || (targetPath === undefined && !summary?.inputSummary)}>
+        <summary>Tool details and approval scope</summary>
+        {detail.parentProgram !== undefined && (
+          <p>
+            Program <code>{detail.parentProgram.actionId}</code>, call {detail.parentProgram.callNumber}.
+            Review this operation on its own merits.
+          </p>
+        )}
+        <div className="action-input-preview">
+          <Label>Tool input</Label>
+          <pre className="action-input-full">{formatToolInput(detail.input)}</pre>
+        </div>
+        {!recovery && (
+          <section className="action-parameter-editor" aria-label="Edit tool parameters">
+            {!editing ? (
+              <Button variant="ghost" size="sm"
+                type="button"
                 disabled={chrome.busy || locked}
-                onChange={(event) => onEvent({ kind: "edit_text", value: event.target.value })}
-                spellCheck={false}
-              />
-              <div className="action-parameter-editor-actions">
-                <Button variant="ghost" size="sm"
-                  type="button"
-                  disabled={chrome.busy || locked || reviewing}
-                  onClick={() => onEvent({ kind: "preview" })}
-                >
-                  {reviewing ? "Reviewing…" : "Preview changes"}
-                </Button>
-                <Button variant="ghost" size="sm"
-                  type="button"
+                onClick={() => onEvent({ kind: "edit_toggle", editing: true })}
+              >
+                Edit parameters
+              </Button>
+            ) : (
+              <>
+                <Label htmlFor={`${baseId}-edited-input`}>Edited tool parameters (JSON)</Label>
+                <Textarea
+                  id={`${baseId}-edited-input`}
+                  name="edited-tool-input"
+                  className="edited-tool-input"
+                  value={draftInput}
                   disabled={chrome.busy || locked}
-                  onClick={() => onEvent({ kind: "edit_toggle", editing: false })}
-                >
-                  Cancel editing
-                </Button>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-      {reviewError !== undefined && (
-        <p className="interaction-warning" role="alert">{reviewError}</p>
-      )}
-      {review !== undefined && (
-        <section className="action-review" aria-label="Reviewed changes">
-          <h5>Reviewed changes</h5>
-          <p>Scope: {review.scope === "action" ? "This action only"
-            : review.scope === "goal" ? "This Goal" : "This project"}</p>
-          <p>Network: {review.capability.network === "none" ? "None" : "All outbound"}</p>
-          {review.capability.targetPaths.length > 0 && (
-            <p>Targets: {review.capability.targetPaths.map((target) => <code key={target}>{target}</code>)}</p>
-          )}
-          {review.capability.extraFiles.length > 0 && (
-            <ul>
-              {review.capability.extraFiles.map((file) => (
-                <li key={file.canonicalPath}><code>{file.canonicalPath}</code>, {file.access}</li>
-              ))}
-            </ul>
-          )}
-          {review.requiresSandboxApproval && (
-            <p>This scope needs sandbox permission and must be approved explicitly.</p>
-          )}
-          <Collapsible defaultOpen>
-            <CollapsibleTrigger>Original parameters</CollapsibleTrigger><CollapsibleContent>
-            <pre className="action-input-full">{formatToolInput(review.originalInput)}</pre>
-          </CollapsibleContent></Collapsible>
-          <Collapsible defaultOpen>
-            <CollapsibleTrigger>Final parameters</CollapsibleTrigger><CollapsibleContent>
-            <pre className="action-input-full">{formatToolInput(review.finalInput)}</pre>
-          </CollapsibleContent></Collapsible>
-        </section>
-      )}
-      {pathAuthorization && (
-        <p className="path-permission-note">
-          Ongoing permission for <code>{targetPath}</code> also allows later writes to this path with different content.
-        </p>
-      )}
-      {summary?.sandboxReview !== undefined && (
-        <section className="sandbox-review" aria-label="Sandbox scope">
-          <h5>Requested sandbox scope</h5>
-          <p>Network: {summary.sandboxReview.network === "none" ? "None" : "All outbound"}</p>
-          {summary.sandboxReview.networkNotice !== undefined && <p>{summary.sandboxReview.networkNotice}</p>}
-          {summary.sandboxReview.extraFiles.length > 0 && (
-            <ul>
-              {summary.sandboxReview.extraFiles.map((file) => (
-                <li key={file.canonicalPath}><code>{file.canonicalPath}</code>, {file.access}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-      {!recovery && (
-        <RadioGroup asChild value={scope} onValueChange={value => onEvent({ kind: "scope", scope: value as "action" | "goal" | "workspace" })} disabled={chrome.busy || locked}><fieldset className="approval-scopes" disabled={chrome.busy || locked}>
-          <legend>Allow this action</legend>
-          <Label htmlFor={`${baseId}-scope-action`}>
-            <RadioGroupItem id={`${baseId}-scope-action`} value="action" />
-            <span><strong>Once</strong><small>Approve this action only.</small></span>
-          </Label>
-          <Label className={persistentDisabled ? "is-disabled" : ""} htmlFor={`${baseId}-scope-goal`}>
-            <RadioGroupItem id={`${baseId}-scope-goal`} value="goal" disabled={persistentDisabled} />
-            <span><strong>This Goal</strong><small>Allow matching actions in this session.</small></span>
-          </Label>
-          <Label className={persistentDisabled ? "is-disabled" : ""} htmlFor={`${baseId}-scope-workspace`}>
-            <RadioGroupItem id={`${baseId}-scope-workspace`} value="workspace" disabled={persistentDisabled} />
-            <span><strong>This project</strong><small>Allow matching actions in future Goals.</small></span>
-          </Label>
-        </fieldset></RadioGroup>
-      )}
+                  onChange={(event) => onEvent({ kind: "edit_text", value: event.target.value })}
+                  spellCheck={false}
+                />
+                <div className="action-parameter-editor-actions">
+                  <Button variant="ghost" size="sm"
+                    type="button"
+                    disabled={chrome.busy || locked || reviewing}
+                    onClick={() => onEvent({ kind: "preview" })}
+                  >
+                    {reviewing ? "Reviewing…" : "Preview changes"}
+                  </Button>
+                  <Button variant="ghost" size="sm"
+                    type="button"
+                    disabled={chrome.busy || locked}
+                    onClick={() => onEvent({ kind: "edit_toggle", editing: false })}
+                  >
+                    Cancel editing
+                  </Button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+        {reviewError !== undefined && (
+          <p className="interaction-warning" role="alert">{reviewError}</p>
+        )}
+        {review !== undefined && (
+          <section className="action-review" aria-label="Reviewed changes">
+            <h5>Reviewed changes</h5>
+            <p>Scope: {review.scope === "action" ? "This action only"
+              : review.scope === "goal" ? "This Goal" : "This project"}</p>
+            <p>Network: {review.capability.network === "none" ? "None" : "All outbound"}</p>
+            {review.capability.targetPaths.length > 0 && (
+              <p>Targets: {review.capability.targetPaths.map((target) => <code key={target}>{target}</code>)}</p>
+            )}
+            {review.capability.extraFiles.length > 0 && (
+              <ul>
+                {review.capability.extraFiles.map((file) => (
+                  <li key={file.canonicalPath}><code>{file.canonicalPath}</code>, {file.access}</li>
+                ))}
+              </ul>
+            )}
+            {review.requiresSandboxApproval && (
+              <p>This scope needs sandbox permission and must be approved explicitly.</p>
+            )}
+            <Collapsible defaultOpen>
+              <CollapsibleTrigger>Original parameters</CollapsibleTrigger><CollapsibleContent>
+              <pre className="action-input-full">{formatToolInput(review.originalInput)}</pre>
+            </CollapsibleContent></Collapsible>
+            <Collapsible defaultOpen>
+              <CollapsibleTrigger>Final parameters</CollapsibleTrigger><CollapsibleContent>
+              <pre className="action-input-full">{formatToolInput(review.finalInput)}</pre>
+            </CollapsibleContent></Collapsible>
+          </section>
+        )}
+        {pathAuthorization && (
+          <p className="path-permission-note">
+            Ongoing permission for <code>{targetPath}</code> also allows later writes to this path with different content.
+          </p>
+        )}
+        {summary?.sandboxReview !== undefined && (
+          <section className="sandbox-review" aria-label="Sandbox scope">
+            <h5>Requested sandbox scope</h5>
+            <p>Network: {summary.sandboxReview.network === "none" ? "None" : "All outbound"}</p>
+            {summary.sandboxReview.networkNotice !== undefined && <p>{summary.sandboxReview.networkNotice}</p>}
+            {summary.sandboxReview.extraFiles.length > 0 && (
+              <ul>
+                {summary.sandboxReview.extraFiles.map((file) => (
+                  <li key={file.canonicalPath}><code>{file.canonicalPath}</code>, {file.access}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {!recovery && (
+          <RadioGroup asChild value={scope} onValueChange={value => onEvent({ kind: "scope", scope: value as "action" | "goal" | "workspace" })} disabled={chrome.busy || locked}><fieldset className="approval-scopes" disabled={chrome.busy || locked}>
+            <legend>Allow this action</legend>
+            <Label htmlFor={`${baseId}-scope-action`}>
+              <RadioGroupItem id={`${baseId}-scope-action`} value="action" />
+              <span><strong>Once</strong><small>Approve this action only.</small></span>
+            </Label>
+            <Label className={persistentDisabled ? "is-disabled" : ""} htmlFor={`${baseId}-scope-goal`}>
+              <RadioGroupItem id={`${baseId}-scope-goal`} value="goal" disabled={persistentDisabled} />
+              <span><strong>This Goal</strong><small>Allow matching actions in this session.</small></span>
+            </Label>
+            <Label className={persistentDisabled ? "is-disabled" : ""} htmlFor={`${baseId}-scope-workspace`}>
+              <RadioGroupItem id={`${baseId}-scope-workspace`} value="workspace" disabled={persistentDisabled} />
+              <span><strong>This project</strong><small>Allow matching actions in future Goals.</small></span>
+            </Label>
+          </fieldset></RadioGroup>
+        )}
+      </details>
       <SubmissionStatus submission={submission} onEvent={onEvent} />
       <div className="action-approval-actions">
         <Button variant="ghost" size="sm"

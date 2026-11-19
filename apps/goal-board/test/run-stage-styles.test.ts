@@ -19,8 +19,8 @@ test("approved plan route and timeline stages keep their committed terminal styl
     ".timeline-activity",
     ".timeline-activity-heading",
     ".timeline-activity-members",
-    ".timeline-activity-member-label",
-    ".timeline-activity-member-status",
+    ".timeline-activity-member-heading",
+    ".timeline-activity-status",
     ".timeline-terminal",
   ]) {
     assert.match(

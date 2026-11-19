@@ -327,8 +327,12 @@ test("Activity 显式 Think 保留获准摘要与详情定位入口，不公开�
         sequence);
     };
     const committed = [
-        thinkEvent(1),
-        thinkEvent(2, "已提交的分析结论"),
+        allocateImmutableEvent({
+            goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "run_stage_declared",
+            payload: { type: "run_stage_declared", stageId: "evidence-stage", revision: 1, target: "Compare evidence", acceptanceCriteria: ["Compare saved results"] },
+        }, 1),
+        thinkEvent(2),
+        thinkEvent(3, "已提交的分析结论"),
     ];
     const store = { restore: async (id: string) => (id === goal.id ? goal : undefined) };
     const readTrajectory = async () => ({
@@ -346,10 +350,17 @@ test("Activity 显式 Think 保留获准摘要与详情定位入口，不公开�
     assert.equal(think?.type, "think");
     if (think?.type !== "think") return;
     assert.match(think.itemId, /^think:event-/);
+    assert.equal(think.stageId, "evidence-stage");
     assert.equal(think.executionUnitId, "unit-think", "Think 保留 Trajectory 详情定位引用");
     assert.equal(think.think.goal, "比较已提交证据");
     assert.equal(think.think.output, "已提交的分析结论");
     assert.equal(JSON.stringify(result.page).includes("PRIVATE_UNCOMMITTED_THINK"), false);
+    const thinkOnly = await readBrowserGoalActivity(goal.id, { limit: 1 }, store, readTrajectory);
+    assert.ok(thinkOnly.ok);
+    assert.ok(isBrowserActivityPage(thinkOnly.page));
+    assert.equal(thinkOnly.page.stages[0]?.stageId, "evidence-stage");
+    assert.equal(thinkOnly.page.stages[0]?.lastSequence, 2);
+    assert.equal(thinkOnly.page.stages[0]?.completeWithinPage, false);
 });
 
 test("窄状态生产投影只恢复 Snapshot，不调用轨迹读取器", async () => {
@@ -713,4 +724,53 @@ test("跨页阶段上下文保留有界目标而不复制验收条件", async ()
     assert.equal(result.page.stages[0]?.completeWithinPage, false);
     assert.equal(isBrowserActivityPage(result.page), true);
     assert.equal(JSON.stringify(result.page).includes("PRIVATE_CRITERION"), false);
+});
+
+test("Activity associates process messages with committed stages across pages", async () => {
+    const initial = createTestGoal();
+    const runId = initial.state.run.id;
+    const messages = [
+        testAssistantMessage("Before declaration", { runId, messageId: "before", position: { afterSequence: 0, order: 0 } }),
+        testAssistantMessage("Checking evidence", { runId, messageId: "checking", position: { afterSequence: 1, order: 0 } }),
+        testAssistantMessage("Gathering missing evidence", { runId, messageId: "retrying", position: { afterSequence: 2, order: 0 } }),
+        testAssistantMessage("Verified result", { runId, messageId: "answer", purpose: "answer", position: { afterSequence: 3, order: 0 } }),
+        testAssistantMessage("After acceptance", { runId, messageId: "after", position: { afterSequence: 3, order: 1 } }),
+    ];
+    const goal = { ...initial, state: { ...initial.state, messages, run: { ...initial.state.run, committedThroughSequence: 3 } } };
+    const meta = { goalId: goal.id, runId, phase: "executing" as const };
+    const committed = [
+        allocateImmutableEvent({ ...meta, eventType: "run_stage_declared",
+            payload: { type: "run_stage_declared", stageId: "stage-1", revision: 1, target: "Verify", acceptanceCriteria: ["Evidence"] } }, 1),
+        allocateImmutableEvent({ ...meta, eventType: "run_stage_rejected",
+            payload: { type: "run_stage_rejected", stageId: "stage-1", revision: 1, feedback: "Gather direct evidence" } }, 2),
+        allocateImmutableEvent({ ...meta, eventType: "run_stage_accepted",
+            payload: { type: "run_stage_accepted", stageId: "stage-1", revision: 1 } }, 3),
+    ];
+    const store = { restore: async () => goal };
+    const read = async () => ({ committed, uncommittedTail: [] });
+    const full = await readBrowserGoalActivity(goal.id, {}, store, read);
+    assert.ok(full.ok);
+    assert.ok(isBrowserActivityPage(full.page));
+    assert.deepEqual(full.page.items.flatMap(item => item.type === "message" ? [[item.messageId, item.stageId]] : []), [
+        ["before", undefined], ["checking", "stage-1"], ["retrying", "stage-1"], ["answer", undefined], ["after", undefined],
+    ]);
+    const newest = await readBrowserGoalActivity(goal.id, { limit: 3 }, store, read);
+    assert.ok(newest.ok && newest.page.beforeCursor);
+    const older = await readBrowserGoalActivity(goal.id, { before: newest.page.beforeCursor, limit: 1 }, store, read);
+    assert.ok(older.ok);
+    assert.equal(older.page.items[0]?.itemId, "message:retrying");
+    assert.equal(older.page.stages[0]?.target, "Verify");
+    assert.equal(older.page.stages[0]?.status, "accepted");
+    assert.equal(older.page.stages[0]?.completeWithinPage, false);
+
+    const running = { ...goal, state: {
+        ...goal.state, messages: messages.slice(0, 3), run: { ...goal.state.run, committedThroughSequence: 2 },
+    } };
+    const runningPage = await readBrowserGoalActivity(goal.id, { limit: 1 }, { restore: async () => running },
+        async () => ({ committed: committed.slice(0, 2), uncommittedTail: [] }));
+    assert.ok(runningPage.ok);
+    assert.ok(isBrowserActivityPage(runningPage.page));
+    assert.equal(runningPage.page.items[0]?.itemId, "message:retrying");
+    assert.deepEqual(runningPage.page.stages[0]?.lastMessagePosition, runningPage.page.items[0]?.position);
+    assert.equal(runningPage.page.stages[0]?.completeWithinPage, false);
 });

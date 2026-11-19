@@ -42,7 +42,8 @@
   }
 }
 @media (pointer: coarse) {
-  .settings-segmented > button { min-width: 44px; min-height: 44px; }
+  .ui-segmented { box-sizing: content-box; min-height: var(--touch-target-size); }
+  .ui-segmented > button { min-width: var(--touch-target-size); min-height: var(--touch-target-size); }
 }
 
 .ui-empty {

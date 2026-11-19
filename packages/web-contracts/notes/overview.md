@@ -46,7 +46,7 @@ Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlI
 
 `BrowserGoalList` 是 Goal 列表的响应信封：除可读取摘要外还携带 `unreadableCount`，说明有多少历史 Goal 因本地快照与当前协议不兼容而无法读取；该计数只描述列表完整性，不暴露快照内容或文件路径。
 
-Activity 正文摘要最多 4,000 UTF-16 code unit，截断不得拆分代理项；原文按 messageId 从现有详情路由分段读取。文件 Trajectory 存储仍可能整文件扫描，wire 页大小不代表磁盘随机访问有界。`isBrowserActivityPage` 与 `isBrowserGoalSessionState` 通过生成绑定和共享不变量校验页上限、历史外置标记、白名单事实与 UTF-16 上限；未知字段在读取时剥离，原始 payload 扩展不进入返回数据。
+Activity 正文摘要最多 4,000 UTF-16 code unit，截断不得拆分代理项；原文按 messageId 从现有详情路由分段读取。助手过程正文和显式 Think 可附带阶段身份；当阶段末项为正文时，阶段上下文保留其精确页位置。文件 Trajectory 存储仍可能整文件扫描，wire 页大小不代表磁盘随机访问有界。`isBrowserActivityPage` 与 `isBrowserGoalSessionState` 通过生成绑定和共享不变量校验页上限、历史外置标记、白名单事实与 UTF-16 上限；未知字段在读取时剥离，原始 payload 扩展不进入返回数据。
 
 Provider 动作端点使用 [`BrowserProviderModelQuery`、`BrowserProviderModels` 与 `BrowserProviderConnectionTestResult`](../src/wire.ts)：请求与响应均由 `wire.ts` 单源定义；输入通过生成绑定剥离未知字段后进入动作端口，响应通过生成的绑定剥离未知字段并返回不含值的有界路径诊断；密钥仅存在于请求，不回显或持久化。受管 Provider 档案的 CRUD DTO 已随其路由删除。
 

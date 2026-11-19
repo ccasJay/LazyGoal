@@ -263,7 +263,7 @@ test("SessionTimeline 把真实工具活动呈现为可展开活动组，并保�
   assert.match(html, /data-group-id="action:run-1:a1"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /Read src\/app\.ts/);
-  assert.doesNotMatch(html, /timeline-progress|Waiting for execution events|activity-snake-loader/);
+  assert.doesNotMatch(html, /timeline-progress|Waiting for execution events|activity-spinner/);
   assert.match(html, /Completed/);
   // 折叠摘要显示真实调用名，但详情字段仍需展开后读取。
   assert.equal(html.includes('class="timeline-activity-member-copy"'), false);
@@ -288,7 +288,7 @@ test("SessionTimeline 把真实工具活动呈现为可展开活动组，并保�
   assert.match(expandedHtml, /View trajectory/);
 });
 
-test("当前执行中的工具组自动展开，并在 Activity Run 状态显示像素动画", async () => {
+test("当前执行中的工具组默认折叠，并在 Activity Run 状态显示运行图标", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { SessionTimeline } = await import("../src/components/SessionTimeline");
@@ -331,10 +331,10 @@ test("当前执行中的工具组自动展开，并在 Activity Run 状态显示
     brandMark: "/logo.svg",
   }));
 
-  assert.match(html, /timeline-activity running[\s\S]*activity-snake-loader/);
-  assert.match(html, /<button(?=[^>]*timeline-activity-heading)(?=[^>]*aria-expanded="true")[^>]*>/);
+  assert.match(html, /timeline-activity running[\s\S]*activity-spinner/);
+  assert.match(html, /<button(?=[^>]*timeline-activity-heading)(?=[^>]*aria-expanded="false")[^>]*>/);
   assert.match(html, /title="Read src\/app\.ts">Read src\/app\.ts/);
-  assert.doesNotMatch(html, /class="timeline-activity-member-label"/);
+  assert.doesNotMatch(html, /timeline-activity-member-heading/);
 });
 
 test("SessionTimeline 保留显式 Think 的获准摘要、已提交输出与详情入口", async () => {
@@ -377,6 +377,8 @@ test("SessionTimeline 保留显式 Think 的获准摘要、已提交输出与详
   }));
 
   assert.match(html, /Thinking: Compare evidence/);
+  assert.match(html, /lucide-lightbulb/);
+  assert.match(html, /Summary ready/);
   assert.match(html, /Compare evidence/);
   assert.match(html, /Use the observed result\./);
   assert.match(html, /Some Think content is omitted\. View the complete event in trajectory\./);

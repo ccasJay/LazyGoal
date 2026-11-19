@@ -34,6 +34,8 @@ function isMessageItem(item: Extract<BrowserActivityItem, { type: "message" }>):
     if (item.contentLength < item.content.length) return false;
     if (item.previewId !== undefined
         && (!hasUtf16LengthAtMost(item.previewId, 200) || item.purpose !== "answer")) return false;
+    if (item.stageId !== undefined
+        && (item.role !== "assistant" || item.purpose !== "process")) return false;
     return item.role === "user"
         ? item.purpose === undefined && item.previewId === undefined
         : item.purpose !== undefined;
@@ -124,6 +126,9 @@ export function isActivityPage(page: BrowserActivityPage): boolean {
     }
     for (const stage of page.stages) {
         if (stage.target !== undefined && !hasUtf16LengthAtMost(stage.target, 1_000)) return false;
+        const end = stage.lastMessagePosition;
+        if (end !== undefined && (end.runId !== stage.runId || end.itemKind !== "message"
+            || end.sequence !== (stage.lastSequence ?? stage.firstSequence))) return false;
     }
     return true;
 }

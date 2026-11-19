@@ -1,6 +1,7 @@
 import { Command, CommandList, CommandItem } from "./ui/command";
 import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
+import { PopoverTrigger } from "./ui/popover";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowUp, ChevronDown, Folder } from "lucide-react";
@@ -22,9 +23,9 @@ export function CurrentModelControl({
 }: {
   label: string;
   enabled: boolean;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
-  return (
+  const button = (
     <Button variant="ghost" size="sm"
       type="button"
       className="current-model-control"
@@ -38,6 +39,7 @@ export function CurrentModelControl({
       {enabled && <ChevronDown size={11} />}
     </Button>
   );
+  return onClick === undefined ? button : <PopoverTrigger asChild>{button}</PopoverTrigger>;
 }
 
 /**
@@ -53,6 +55,7 @@ export function MessageComposer({
   textareaLabel = "Goal intent",
   describedBy,
   footerControls,
+  sendControls,
   onSubmit,
   autoFocus = false,
   showHint = true,
@@ -67,6 +70,8 @@ export function MessageComposer({
   describedBy?: string;
   onSubmit: (content: string) => Promise<boolean>;
   footerControls?: ReactNode;
+  /** 与发送按钮同组的控件，显示在按钮左侧。 */
+  sendControls?: ReactNode;
   autoFocus?: boolean;
   showHint?: boolean;
   draftValue: string;
@@ -168,6 +173,7 @@ export function MessageComposer({
           <InputGroupAddon align="block-end" className="composer-tools">
             <div className="composer-controls">{footerControls}</div>
             <div className="composer-actions">
+              {sendControls}
               <Button variant="ghost" size="sm"
                 type="submit"
                 className="send"

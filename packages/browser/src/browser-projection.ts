@@ -451,14 +451,24 @@ export async function readBrowserGoalActivity(
         if (runWindow.messageCount > 0 && boundedMessages.at(-1)?.messageId !== runWindow.throughMessageId) {
             return { ok: false, error: "activity_cursor_invalid" };
         }
-        for (const message of boundedMessages) {
-            if (message.position.afterSequence > runWindow.committedThroughSequence) {
-                return { ok: false, error: "activity_cursor_invalid" };
-            }
-            activity.push(projectActivityMessage(message, run));
+        if (boundedMessages.some(message => message.position.afterSequence > runWindow.committedThroughSequence)) {
+            return { ok: false, error: "activity_cursor_invalid" };
         }
         const result = await readTrajectory({ goalId, runId: run.runId });
         const committed = result.committed.filter(event => event.sequence <= runWindow.committedThroughSequence);
+        const stageBoundaries = committed.filter(({ payload }) => payload.type === "run_stage_declared"
+            || payload.type === "run_stage_rejected" || payload.type === "run_stage_accepted")
+            .sort((left, right) => left.sequence - right.sequence);
+        const stageIdAt = (sequence: number) => {
+            const stage = stageBoundaries.findLast(event => event.sequence <= sequence)?.payload;
+            return stage?.type === "run_stage_declared" || stage?.type === "run_stage_rejected"
+                ? stage.stageId : undefined;
+        };
+        for (const message of boundedMessages) {
+            const stageId = message.role === "assistant" && message.purpose === "process"
+                ? stageIdAt(message.position.afterSequence) : undefined;
+            activity.push(projectActivityMessage(message, run, stageId));
+        }
         if (run.status === "failed") {
             const failed = [...committed].reverse().find(event => event.payload.type === "run_failed" || event.payload.type === "execution_error");
             if (failed !== undefined && (failed.payload.type === "run_failed" || failed.payload.type === "execution_error")) {
@@ -470,8 +480,7 @@ export async function readBrowserGoalActivity(
             if (event.sequence > runWindow.committedThroughSequence || !isBrowserActivityFact(event.eventType)) continue;
             activity.push(projectActivityFact(event, run, toolStates.get(event.eventId)));
         }
-        for (const think of projectActivityThinkItems(run.runId, run.runOrder, result.committed)) {
-            if (think.position.sequence > runWindow.committedThroughSequence) continue;
+        for (const think of projectActivityThinkItems(run.runId, run.runOrder, committed, stageIdAt)) {
             activity.push(think);
         }
     }
@@ -580,6 +589,7 @@ function projectActivityRunSnapshots(goal: Goal): ActivityRunSnapshot[] {
 function projectActivityMessage(
     message: Goal["state"]["messages"][number],
     run: ActivityRunSnapshot,
+    stageId?: string,
 ): BrowserActivityMessageItem {
     const summary = boundedActivityMessage(message.content, 4_000);
     return {
@@ -588,6 +598,7 @@ function projectActivityMessage(
         messageId: message.messageId,
         role: message.role,
         ...(message.role === "assistant" ? { purpose: message.purpose } : {}),
+        ...(stageId === undefined ? {} : { stageId }),
         ...(message.role === "assistant" && message.purpose === "answer" && message.source.kind === "completion_candidate"
             ? { previewId: message.source.candidateId }
             : {}),
@@ -684,12 +695,14 @@ function activityLookupRequest(request: ContextLookupRequest): string {
  * @param runId - Think 所属 Run 身份。
  * @param runOrder - Run 在 Goal 中的稳定顺序。
  * @param committedEvents - 当前 Run 已提交的轨迹事件。
+ * @param stageIdAt - 按请求的已提交序号查询其阶段归属。
  * @returns 显式 Think 摘要项。
  */
 function projectActivityThinkItems(
     runId: string,
     runOrder: number,
     committedEvents: readonly TrajectoryEvent[],
+    stageIdAt: (sequence: number) => string | undefined,
 ): readonly BrowserActivityThinkItem[] {
     const sorted = [...committedEvents].sort((left, right) => left.sequence - right.sequence);
     const items: BrowserActivityThinkItem[] = [];
@@ -700,8 +713,10 @@ function projectActivityThinkItems(
             && event.executionUnitId === request.executionUnitId);
         const output = completed?.eventType === "think_completed" ? completed.payload.output : undefined;
         const goal = boundedText(request.payload.goal, MAX_TEXT_LENGTH);
+        const stageId = stageIdAt(request.sequence);
         items.push({
             type: "think",
+            ...(stageId === undefined ? {} : { stageId }),
             itemId: `think:${request.eventId}`,
             runId,
             position: {
@@ -1111,22 +1126,24 @@ function projectActivityContexts(
     allItems: readonly BrowserActivityItem[],
     pageItems: readonly BrowserActivityItem[],
 ): { readonly stages: readonly BrowserActivityStageContext[]; readonly actionGroups: readonly BrowserActivityActionContext[] } {
-    const stageKey = (item: BrowserActivityFactItem): string | undefined => item.stageId === undefined
+    const stageKey = (item: BrowserActivityItem): string | undefined => item.stageId === undefined
         ? undefined : `${item.runId}\u0000${item.stageId}`;
     const actionKey = (item: BrowserActivityFactItem): string | undefined => item.actionId === undefined
         ? undefined : `${item.runId}\u0000${item.actionId}`;
-    const stageItems = allItems.filter((item): item is BrowserActivityFactItem => item.type === "fact" && stageKey(item) !== undefined);
+    const stageItems = allItems.filter((item) => stageKey(item) !== undefined);
     const actionItems = allItems.filter((item): item is BrowserActivityFactItem => item.type === "fact" && actionKey(item) !== undefined);
-    const pageStageItems = pageItems.filter((item): item is BrowserActivityFactItem => item.type === "fact" && stageKey(item) !== undefined);
+    const pageStageItems = pageItems.filter((item) => stageKey(item) !== undefined);
     const pageActionItems = pageItems.filter((item): item is BrowserActivityFactItem => item.type === "fact" && actionKey(item) !== undefined);
     const stages: BrowserActivityStageContext[] = [];
     for (const key of new Set(pageStageItems.map(stageKey).filter((value): value is string => value !== undefined))) {
         const members = stageItems.filter((item) => stageKey(item) === key);
         const visible = pageStageItems.filter((item) => stageKey(item) === key);
-        const first = members[0]!;
-        const last = members.at(-1)!;
+        const facts = members.filter((item): item is BrowserActivityFactItem => item.type === "fact");
+        const first = facts[0]!;
+        const last = facts.at(-1)!;
+        const end = members.at(-1)!;
         const lastEvent = last.eventType;
-        const declaration = [...members].reverse().find((item) => item.eventType === "run_stage_declared");
+        const declaration = facts.findLast((item) => item.eventType === "run_stage_declared");
         stages.push({
             runId: first.runId,
             stageId: first.stageId!,
@@ -1134,7 +1151,8 @@ function projectActivityContexts(
             ...(declaration?.stageTarget === undefined ? {} : { target: boundedActivityMessage(declaration.stageTarget, 1_000).content }),
             status: lastEvent === "run_stage_accepted" ? "accepted" : lastEvent === "run_stage_rejected" ? "rejected" : "executing",
             firstSequence: first.position.sequence,
-            ...(last.position.sequence === first.position.sequence ? {} : { lastSequence: last.position.sequence }),
+            ...(end.position.sequence === first.position.sequence ? {} : { lastSequence: end.position.sequence }),
+            ...(end.type === "message" ? { lastMessagePosition: end.position } : {}),
             completeWithinPage: visible.length === members.length,
         });
     }

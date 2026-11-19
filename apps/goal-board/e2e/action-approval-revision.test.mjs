@@ -22,6 +22,7 @@ test("审批区域可以编辑同一工具参数、预检范围并按修订后�
     const goal = await createGoal(socket, origin, token, "Approval revision flow");
     await waitForExpression(socket, "document.querySelector('.interaction-region.action-approval') !== null", 40_000);
     await waitForExpression(socket, "document.querySelector('.action-input-preview') !== null", 20_000);
+    await value(socket, "(() => { const details = document.querySelector('.action-approval-details'); if (!details.open) details.querySelector('summary').click(); })()");
 
     // 退出编辑不修改原操作：先打开编辑器再取消，原参数保持不变。
     await clickButton(socket, "Edit parameters");

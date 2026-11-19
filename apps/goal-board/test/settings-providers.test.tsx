@@ -88,14 +88,14 @@ test("AI providers list presets with icons and API key links", async () => {
 
   // 非预设连接继续展示端点、模型数与凭据状态。
   assert.match(html, /settings-connection-openai-local/);
-  assert.match(html, /settings-connection-google-gemini/);
+  assert.doesNotMatch(html, /settings-connection-google-gemini/);
   assert.match(html, /Provider default endpoint/);
   assert.match(html, /0 models/);
   assert.match(html, /No credential saved\./);
-  assert.match(html, /AIza\.\.\.77ab/);
+  assert.doesNotMatch(html, /AIza\.\.\.77ab/);
   assert.match(html, /aria-label="Configure Mistral AI"/);
   assert.match(html, /aria-label="Configure local"/);
-  assert.match(html, /aria-label="Configure gemini"/);
+  assert.match(html, /aria-label="Configure Google Gemini"/);
 
   // 列表只呈现掩码，不携带任何明文凭据字段。
   assert.equal(html.includes("apiKey"), false);
@@ -111,6 +111,9 @@ test("an unconfigured preset offers setup with its own action", async () => {
   assert.match(html, /settings-provider-icon/);
   assert.match(html, /https:\/\/console\.mistral\.ai\/api-keys/);
   assert.match(html, /aria-label="Set up Mistral AI"/);
+  assert.match(html, /data-testid="settings-preset-opencode-go"/);
+  assert.match(html, /href="https:\/\/opencode\.ai\/console"/);
+  assert.match(html, /aria-label="Set up OpenCode Go"/);
   assert.doesNotMatch(html, /Configured/);
   assert.doesNotMatch(html, /Not configured\./);
 });
@@ -123,7 +126,8 @@ test("presets match existing endpoints and generate unique connection names", as
 
   const { matched, others } = matchProviderPresets(settings.providers, PROVIDER_PRESETS);
   assert.equal(matched.get("mistral")?.name, "mistral");
-  assert.deepEqual(others.map(connection => connection.name), ["local", "gemini"]);
+  assert.equal(matched.get("google")?.name, "gemini");
+  assert.deepEqual(others.map(connection => connection.name), ["local"]);
 
   assert.equal(uniqueConnectionName("mistral", settings.providers), "mistral-2");
   assert.equal(uniqueConnectionName("gemini", settings.providers), "gemini-2");
@@ -140,6 +144,51 @@ test("add provider protocols map to registered families", async () => {
   assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "openai-compatible")?.requiresEndpoint, true);
   assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "anthropic")?.requiresEndpoint, false);
   assert.equal(PROVIDER_PROTOCOLS.find(protocol => protocol.family === "google")?.requiresEndpoint, false);
+});
+
+test("OpenCode Go matches its adapter family and keeps the endpoint provider-managed", async () => {
+  const { PROVIDER_PRESETS, matchProviderPresets, providerFamilyAcceptsEndpoint } = await import("../src/provider-presets");
+  const { buildConnectionEdit, createConnectionDraft } = await import("../src/settings-draft");
+  const preset = PROVIDER_PRESETS.find(candidate => candidate.id === "opencode-go")!;
+  const connection = { ...localConnection, family: "opencode-go", name: "personal" };
+  assert.equal(matchProviderPresets([localConnection, connection], PROVIDER_PRESETS).matched.get(preset.id), connection);
+  assert.equal(preset.endpoint, "https://opencode.ai/inference/go/openai/v1");
+  assert.equal(providerFamilyAcceptsEndpoint(preset.family), false);
+  assert.deepEqual(buildConnectionEdit(undefined, {
+    ...createConnectionDraft(), family: preset.family, name: preset.id, apiKey: "test-key",
+  }), {
+    kind: "edits",
+    edits: [{ path: ["providers", "opencode-go", "opencode-go"], value: { apiKey: "test-key", models: [] } }],
+  });
+});
+
+test("official provider presets create connections in their adapter families", async () => {
+  const { PROVIDER_PRESETS, matchProviderPresets } = await import("../src/provider-presets");
+  const { buildConnectionEdit, createConnectionDraft } = await import("../src/settings-draft");
+  const cases = [
+    ["openrouter", "OpenRouter", "https://openrouter.ai/settings/keys"],
+    ["anthropic", "Anthropic", "https://platform.claude.com/settings/keys"],
+    ["google", "Google Gemini", "https://aistudio.google.com/apikey"],
+  ] as const;
+  const { AiSection } = await import("../src/components/SettingsPage");
+  const html = await render(<AiSection connections={[]} presets={PROVIDER_PRESETS} onAdd={noop} onEdit={noop} />);
+  for (const [family, label, url] of cases) {
+    const preset = PROVIDER_PRESETS.find(candidate => candidate.id === family)!;
+    const connection = { ...localConnection, family };
+    assert.equal(matchProviderPresets([connection], PROVIDER_PRESETS).matched.get(family), connection);
+    assert.ok(html.includes(`aria-label="Set up ${label}"`));
+    assert.ok(html.includes(`href="${url}"`));
+    assert.deepEqual(buildConnectionEdit(undefined, {
+      ...createConnectionDraft(), family: preset.family, name: preset.id, apiKey: "test-key",
+    }), {
+      kind: "edits",
+      edits: [{ path: ["providers", family, family], value: { apiKey: "test-key", models: [] } }],
+    });
+  }
+  const explicit = { ...geminiConnection, baseURL: "https://generativelanguage.googleapis.com/v1beta/" };
+  const custom = { ...geminiConnection, baseURL: "https://gateway.example/v1beta" };
+  assert.equal(matchProviderPresets([explicit], PROVIDER_PRESETS).matched.get("google"), explicit);
+  assert.deepEqual(matchProviderPresets([custom], PROVIDER_PRESETS).others, [custom]);
 });
 
 test("creating from a protocol shows the chosen protocol and requires its endpoint", async () => {
@@ -165,12 +214,14 @@ test("creating from a protocol shows the chosen protocol and requires its endpoi
     title="Add Mistral AI"
     protocolLabel="OpenAI compatible"
     requiresEndpoint
+    presetEndpoint="https://api.mistral.ai/v1"
     busy={false}
     onChange={noop}
     onCancel={noop}
   />);
   assert.match(preset, /Add Mistral AI/);
-  assert.match(preset, /value="https:\/\/api\.mistral\.ai\/v1"/);
+  assert.match(preset, /<span class="settings-value">https:\/\/api\.mistral\.ai\/v1<\/span>/);
+  assert.doesNotMatch(preset, /type="url"/);
   assert.match(preset, /value="mistral"/);
 
   const anthropic = await render(<ProviderEditor

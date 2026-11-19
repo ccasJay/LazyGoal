@@ -87,8 +87,9 @@ test("model waiting omits connection diagnostics while response arrival updates 
   assert.match(render(entries), /Waiting for model response/);
   assert.doesNotMatch(render(entries), /No response update for 60 seconds|No response received yet|Last event/);
   const disconnected = render(entries, false);
-  assert.match(disconnected, /Waiting for model response/);
-  assert.doesNotMatch(disconnected, /Reconnecting. Showing the last observed operation|No response update for 60 seconds|activity-snake-loader/);
+  assert.match(disconnected, /Reconnecting/);
+  assert.match(disconnected, /lucide-clock/);
+  assert.doesNotMatch(disconnected, /Reconnecting. Showing the last observed operation|No response update for 60 seconds|activity-spinner/);
   const delta = event({ kind: "assistant_text_delta", text: "PRIVATE_TEXT", truncated: false, sourceEventId: "e2", sourceCursor: 2 });
   const resumed = progress(entries, delta, now);
   assert.match(render(resumed), /Generating a response/);
@@ -121,7 +122,7 @@ test("progress belongs to the matching correction node and never an adjacent eve
   assert.doesNotMatch(html, /Correction detail|Waiting for model response|data-execution-unit-id|timeline-progress/);
 });
 
-test("tool progress appears once inside its own expanded activity step", () => {
+test("live tool progress stays behind the activity disclosure", () => {
   const source = { kind: "tool_started" as const, actionId: "action-1", executionUnitId: "tool-unit", toolId: "read_file",
     sourceEventId: "e1", sourceCursor: 1, inputSummary: "README.md" };
   const live = event(source);
@@ -132,9 +133,9 @@ test("tool progress appears once inside its own expanded activity step", () => {
   })) }} currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
     progressEntries={entries} streamConnected brandMark="/logo.svg" onOpenTrajectory={() => {}} />);
   assert.match(html, /timeline-activity running/);
-  assert.equal((html.match(/class="timeline-step-progress"/g) ?? []).length, 1);
-  assert.match(html, /Inspect Running read_file/);
-  assert.doesNotMatch(html, /data-execution-unit-id|timeline-progress|Recent live events/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /Read README.md/);
+  assert.doesNotMatch(html, /timeline-step-progress|data-execution-unit-id|timeline-progress|Recent live events/);
 });
 
 test("similar tool attempts from different actions never coalesce into one step", () => {

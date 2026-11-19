@@ -712,7 +712,12 @@ export interface BrowserActivityToolState {
     readonly activityBoundaryBefore?: true;
 }
 
-/** Activity 窗口中的正式消息摘要。 */
+/**
+ * Activity 窗口中的正式消息摘要。
+ *
+ * @remarks
+ * 只有在已提交阶段内产生的助手过程消息携带阶段身份。
+ */
 export interface BrowserActivityMessageItem {
     readonly type: "message";
     /** @pattern \S */
@@ -721,6 +726,11 @@ export interface BrowserActivityMessageItem {
     readonly messageId: string;
     readonly role: "user" | "assistant";
     readonly purpose?: "process" | "answer" | "notice";
+    /**
+     * 消息提交位置所属的 Runtime 阶段，用于与同阶段活动一同展开。
+     * @pattern \S
+     */
+    readonly stageId?: string;
     /** @pattern \S */
     readonly previewId?: string;
     /** @pattern \S */
@@ -781,6 +791,11 @@ export interface BrowserActivityThinkItem {
     readonly position: BrowserActivityPosition;
     /** @pattern \S */
     readonly executionUnitId?: string;
+    /**
+     * 已提交 Think 请求所属的 Runtime 阶段；Run 级请求省略。
+     * @pattern \S
+     */
+    readonly stageId?: string;
     readonly think: BrowserSessionStepThink;
 }
 
@@ -849,6 +864,8 @@ export interface BrowserActivityStageContext {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly lastSequence?: number;
+    /** 最后一个阶段项为过程消息时的精确位置，用于区分共用轨迹序号的事实和正文。 */
+    readonly lastMessagePosition?: BrowserActivityPosition;
     readonly completeWithinPage: boolean;
 }
 

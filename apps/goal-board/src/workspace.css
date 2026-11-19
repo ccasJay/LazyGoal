@@ -137,8 +137,6 @@
 .project-view .search:focus-within { outline: var(--border-width) solid var(--focus-ring); outline-offset: 1px; }
 .project-view .search input:focus-visible { outline: none; box-shadow: none; }
 .project-view .search input { width: 168px; font-size: var(--font-size-xs); }
-.project-view .view-segmented { height: 24px; }
-.project-view .view-segmented > button { min-height: 0; height: 22px; }
 .project-view .board { display: flex; align-items: stretch; gap: 0; padding: 0; overflow: auto; }
 .project-view .column { min-width: 0; flex: 1 0 236px; padding: 0 10px 20px; border-right: var(--border-width) solid var(--line); border-radius: 0; background: transparent; }
 .project-view .column.is-empty { flex: 0 0 140px; }
@@ -162,8 +160,7 @@
 .project-view .topbar .session-tab-buttons [role="tab"] { display: grid; place-items: center; width: 30px; height: 100%; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--muted); }
 .project-view .topbar .session-tab-buttons [role="tab"]:hover:not([data-state="active"]) { background: var(--surface-wash); color: var(--text-secondary); }
 .project-view .topbar .session-tab-buttons [role="tab"][data-state="active"] { background: var(--surface-active); box-shadow: none; color: var(--text); }
-.project-view .topbar .session-tab-buttons [role="tab"]:focus-visible { outline: none; color: var(--accent-ink); }
-.project-view .topbar .session-tab-buttons [role="tab"]:focus-visible:not([data-state="active"]) { background: var(--surface-hover); }
+.project-view .topbar .session-tab-buttons [role="tab"]:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; }
 .project-view .topbar .session-state { gap: 12px; }
 .project-view .topbar .session-workspace { min-width: 0; min-height: 0; max-width: 280px; padding: 0; gap: 6px; }
 .project-view .topbar.session-topbar .workspace-branch { max-width: 60%; }
@@ -230,8 +227,9 @@
   .project-view .goal-card-options, .goal-metrics-reload,
   .board-status-filter select { min-width: 44px; min-height: 44px; }
   .project-view .toolbar { height: auto; min-height: 54px; }
-  .project-view .view-segmented { height: 46px; }
-  .project-view .view-segmented > button { min-width: 44px; height: 44px; }
+  .project-view .topbar.session-topbar { min-height: calc(var(--touch-target-size) + var(--space-1)); }
+  .project-view .topbar .session-view-tabs .session-tab-buttons { height: var(--touch-target-size); }
+  .project-view .topbar .session-tab-buttons [role="tab"] { width: var(--touch-target-size); }
   .project-view .goal-card-options { width: 44px; height: 44px; }
   .project-view .goal-card h3 { padding-right: 50px; }
 }

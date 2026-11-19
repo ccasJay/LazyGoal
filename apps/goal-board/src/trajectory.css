@@ -234,8 +234,32 @@
   min-height:0;
   min-width:0;
 }
-.tr-ledger-layout > [data-panel] > .tr-ledger { height: 100%; }
-.tr-ledger-layout > [data-panel] > .tr-inspector { width: 100%; min-width: 0; max-width: none; height: 100%; }
+.tr-ledger-panels { height:auto; }
+.tr-ledger-panel > .tr-ledger,
+.tr-inspector-content { height:100%; }
+.tr-inspector-panel { position:relative; }
+.tr-inspector-panel[data-collapsed="true"] { background:var(--trace-panel); }
+.tr-ledger-layout:not(.has-inspector) .tr-ledger-panel { flex:1 1 auto !important; }
+.tr-ledger-layout:not(.has-inspector) :is(.tr-inspector-panel, .tr-inspector-resize) { display:none; }
+.trajectory-view .tr-inspector-toggle {
+  position:absolute;
+  inset-block-start:0;
+  inset-inline-start:0;
+  z-index:1;
+  width:32px;
+  height:32px;
+}
+.trajectory-view .tr-inspector-resize { cursor:col-resize; }
+@container (width > 900px) {
+  .trajectory-view .tr-inspector-content > .tr-inspector {
+    width:100%;
+    min-width:0;
+    max-width:none;
+    height:100%;
+    border-inline-start:0;
+  }
+  .trajectory-view .tr-inspector-content > .tr-inspector > header { padding-inline-start:36px; }
+}
 .tr-ledger{
   display:flex;
   flex-direction:column;
@@ -1864,6 +1888,15 @@
   .trajectory-view .tr-ledger-layout.has-inspector .tr-scrim{
     display:block;
   }
+  .trajectory-view .tr-ledger-panel { flex:1 1 auto !important; }
+  .trajectory-view .tr-inspector-resize,
+  .trajectory-view .tr-inspector-toggle { display:none; }
+  .trajectory-view .tr-inspector-panel {
+    position:absolute;
+    inset:0;
+    z-index:6;
+    pointer-events:none;
+  }
   .trajectory-view .tr-inspector{
     position:absolute;
     top:0;
@@ -1873,6 +1906,7 @@
     max-width:none;
     min-width:0;
     z-index:6;
+    pointer-events:auto;
     border-left:var(--border-width) solid var(--line);
     box-shadow:-4px 0 16px var(--shadow-strong);
   }
@@ -2160,6 +2194,4 @@
   .trace-workbench .tr-toolbar [data-slot="native-select-wrapper"],
   .trace-workbench .tr-toolbar [data-slot="native-select"] { height: 44px; min-height: 44px; }
   .tr-toolbar .tr-steps-toggle, .tr-compact-toggle, .tr-fit { min-height: 44px; min-width: 44px; }
-  .tr-segmented { height: 46px; }
-  .tr-segmented button { min-width: 44px; min-height: 44px; }
 }

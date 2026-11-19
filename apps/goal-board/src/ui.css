@@ -11,6 +11,7 @@
 
 :root {
   --border-width: 0.5px;
+  --touch-target-size: 44px;
   --radius-small: 4px;
   --radius-control: 6px;
   --radius-overlay: 10px;

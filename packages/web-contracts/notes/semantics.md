@@ -13,11 +13,11 @@
 | BrowserGoalSessionState | 只含当前 Run 状态的窄会话 DTO；消息、步骤和阶段历史明确由 Activity 提供。`continuation` 由后端投影普通消息续接可用性，浏览器不得自行推断来源或结算状态。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserSessionInputCommand | 会话输入 wire 命令；恢复可携带未知副作用确认，队列删除与 Steer 来源转换绑定客户端读取的队列修订。具体 Web 入口可限制支持的命令子集。 | [Web 传输契约](../README.md) | [输入命令 DTO](../src/session-input.ts)、[Goal Server Trigger 端口](../../../apps/goal-server/src/browser-session-port.ts) |
 | BrowserActivityPage | 固定水位的白名单 Activity 页；含最多 100 个原子项、双向 cursor 和未加载首尾范围。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
-| BrowserActivityMessageItem.purpose | 必填的助手消息用途：过程、最终答复或公开通知；用户消息省略。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
+| BrowserActivityMessageItem.purpose | 必填的助手消息用途：过程、最终答复或公开通知；用户消息省略。仅同阶段的过程正文携带阶段身份。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityMessageItem.previewId | 已保存完成候选答复关联的公开候选身份；不包含临时预览正文。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityFactItem.stageTarget | 仅已提交阶段声明携带的有界目标文本。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityToolState | 事实项携带的最小已提交工具状态：工具身份、执行状态、审批状态、白名单输入与结果摘要、恢复尝试、修订与恢复引用、PTC 父身份和断组边界；不含原始参数、Observation 正文或 reasoning。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
-| BrowserActivityThinkItem | 显式 Think 的既有获准摘要与已提交输出；不新增 Step 计数，也不引入私有推理；`executionUnitId` 是定位 Trajectory 完整事件的详情引用。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
+| BrowserActivityThinkItem | 显式 Think 的既有获准摘要、已提交输出和可选阶段身份；不新增 Step 计数，也不引入私有推理；`executionUnitId` 是定位 Trajectory 完整事件的详情引用。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserMessagePosition | 正式消息所属 Run 的已提交事实锚点与同锚点 Snapshot 次序；不表示墙钟时间或 Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserPlanRouteStage | 任务审批 DTO 中按顺序展示的候选阶段目标与验收条件。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserInteractionView | 当前等待的类型化 wire 摘要：种类、稳定引用、可用决定与截断标记。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
@@ -45,7 +45,7 @@
 
 | BrowserActivityRunContext.terminalDetail | 所属 Run 固定提交水位内的安全失败摘要；可缺失，不承载原始异常。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts)、[Wire 校验](../src/validation.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
-| BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；不等同于执行完成状态。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
+| BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；阶段以过程消息结束时保留其精确位置。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserTrajectoryPage | 固定水位的轨迹摘要页：`committedThroughSequence`、不透明双向游标与有界条目。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserExecutionUnitPage | 执行单元精确查询页：只含显式归属该单元的事件及本次水位。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryTimeline | 固定水位的事件总数、时间范围与分桶类型分布；不携带事件正文。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

@@ -22,8 +22,7 @@ export interface ProviderProtocol {
  * AI 设置页中可直接配置的供应商预设。
  *
  * @remarks
- * 预设只提供创建连接时的默认家族、名称与端点，不写入设置文件；匹配已声明连接时按端点判断，
- * 使同一供应商的既有连接继续显示为已配置。
+ * 预设提供创建连接时的默认家族、名称与官方端点。只有要求连接配置显式端点的家族会写入该地址。
  */
 export interface ProviderPreset {
     /** 稳定的预设标识，用于测试与匹配结果。 */
@@ -32,20 +31,20 @@ export interface ProviderPreset {
     readonly name: string;
     /** 创建连接时使用的适配器家族。 */
     readonly family: string;
-    /** 创建连接时预填的端点；省略时使用家族默认端点。 */
-    readonly baseURL?: string;
+    /** 预设使用的官方 API 基础地址，设置表单只读展示。 */
+    readonly endpoint: string;
     /** 该预设使用的线格式协议。 */
     readonly protocol: ProviderProtocol;
     /** 预设的一句话说明。 */
     readonly description: string;
-    /** 供应商品牌图标标识。 */
-    readonly icon: ProviderIconId;
+    /** 有品牌图标时使用的标识。 */
+    readonly icon?: ProviderIconId;
     /** 获取 API key 的官方页面。 */
     readonly apiKeyURL: string;
 }
 
 /** 当前 UI 内置的供应商品牌图标。 */
-export type ProviderIconId = "mistral";
+export type ProviderIconId = "mistral" | "opencode";
 
 const OPENAI_COMPATIBLE: ProviderProtocol = {
     family: "openai-compatible",
@@ -76,11 +75,44 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [{
     id: "mistral",
     name: "Mistral AI",
     family: OPENAI_COMPATIBLE.family,
-    baseURL: "https://api.mistral.ai/v1",
+    endpoint: "https://api.mistral.ai/v1",
     protocol: OPENAI_COMPATIBLE,
     description: "Mistral AI models through the OpenAI-compatible API.",
     icon: "mistral",
     apiKeyURL: "https://console.mistral.ai/api-keys",
+}, {
+    id: "opencode-go",
+    name: "OpenCode Go",
+    family: "opencode-go",
+    endpoint: "https://opencode.ai/inference/go/openai/v1",
+    protocol: OPENAI_COMPATIBLE,
+    description: "OpenCode Go subscription models through Chat Completions.",
+    icon: "opencode",
+    apiKeyURL: "https://opencode.ai/console",
+}, {
+    id: "openrouter",
+    name: "OpenRouter",
+    family: "openrouter",
+    endpoint: "https://openrouter.ai/api/v1",
+    protocol: OPENAI_COMPATIBLE,
+    description: "Models from multiple providers through Chat Completions.",
+    apiKeyURL: "https://openrouter.ai/settings/keys",
+}, {
+    id: "anthropic",
+    name: "Anthropic",
+    family: ANTHROPIC.family,
+    endpoint: "https://api.anthropic.com/v1",
+    protocol: ANTHROPIC,
+    description: "Claude models through the Anthropic Messages API.",
+    apiKeyURL: "https://platform.claude.com/settings/keys",
+}, {
+    id: "google",
+    name: "Google Gemini",
+    family: GOOGLE.family,
+    endpoint: "https://generativelanguage.googleapis.com/v1beta",
+    protocol: GOOGLE,
+    description: "Gemini models through the Google GenerateContent API.",
+    apiKeyURL: "https://aistudio.google.com/apikey",
 }];
 
 const FAMILY_LABELS: Readonly<Record<string, string>> = {
@@ -127,11 +159,13 @@ export function providerFamilyRequiresEndpoint(family: string): boolean {
  * 判定连接是否由该预设配置。
  *
  * @remarks
- * 预设声明端点时只比较端点，使既有连接不必迁移到预设的家族即可显示为已配置。
+ * Mistral 按端点识别历史连接。使用默认端点的预设按家族匹配，显式配置了其他端点的连接单独展示。
  */
 export function matchesProviderPreset(connection: BrowserSettingsConnection, preset: ProviderPreset): boolean {
-    if (preset.baseURL === undefined) return connection.family === preset.family;
-    return connection.baseURL !== undefined && normalizeEndpoint(connection.baseURL) === normalizeEndpoint(preset.baseURL);
+    const usesOfficialEndpoint = connection.baseURL !== undefined
+        && normalizeEndpoint(connection.baseURL) === normalizeEndpoint(preset.endpoint);
+    if (providerFamilyRequiresEndpoint(preset.family)) return usesOfficialEndpoint;
+    return connection.family === preset.family && (connection.baseURL === undefined || usesOfficialEndpoint);
 }
 
 /** 在已有连接名中生成不重复的预设默认名。 */

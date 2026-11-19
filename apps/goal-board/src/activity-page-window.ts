@@ -389,13 +389,21 @@ function maxPosition(left: BrowserActivityPosition, right: BrowserActivityPositi
 }
 
 function mergePageContexts(current: BrowserActivityPage, incoming: BrowserActivityPage, merged: BrowserActivityPage): BrowserActivityPage {
-  const stages = new Map([...current.stages, ...incoming.stages].sort((a, b) => (a.lastSequence ?? a.firstSequence) - (b.lastSequence ?? b.firstSequence)).map(context => [`${context.runId}:${context.stageId}`, context]));
+  const stages = new Map([...current.stages, ...incoming.stages].sort((a, b) =>
+    (a.lastSequence ?? a.firstSequence) - (b.lastSequence ?? b.firstSequence)
+    || (a.lastMessagePosition?.order ?? -1) - (b.lastMessagePosition?.order ?? -1))
+    .map(context => [`${context.runId}:${context.stageId}`, context]));
   const actions = new Map([...current.actionGroups, ...incoming.actionGroups].sort((a, b) => a.lastSequence - b.lastSequence).map(context => [`${context.runId}:${context.actionId}`, context]));
   // 端点已加载仍可能跨过实时刷新留下的缺口；只有另一页覆盖该缺口才算完整。
-  const covers = (context: { runId: string; firstSequence: number; lastSequence?: number }) => {
-    const facts = merged.items.filter(item => item.runId === context.runId && item.type === "fact");
+  const covers = (context: { runId: string; firstSequence: number; lastSequence?: number; lastMessagePosition?: BrowserActivityPosition }) => {
+    const items = merged.items.filter(item => item.runId === context.runId);
+    const facts = items.filter(item => item.position.itemKind === "fact");
     const first = facts.find(item => item.position.sequence === context.firstSequence)?.position;
-    const last = facts.find(item => item.position.sequence === (context.lastSequence ?? context.firstSequence))?.position;
+    const messageEnd = context.lastMessagePosition;
+    const last = messageEnd === undefined
+      ? facts.find(item => item.position.sequence === (context.lastSequence ?? context.firstSequence))?.position
+      : items.find(item => item.type === "message" && item.position.sequence === messageEnd.sequence
+        && item.position.order === messageEnd.order)?.position;
     if (first === undefined || last === undefined) return false;
     return ([[current, incoming], [incoming, current]] as const).every(([source, other]) => source.gaps.every(gap => {
       if (laterThan(gap.first, last) || laterThan(first, gap.last)) return true;

@@ -243,9 +243,19 @@ export function WorkspaceShell() {
                   <SessionBoundary label="Board and session content" onReload={() => window.location.reload()}>
                   {app.sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
                   {!app.sessionVisible && app.goalBoardElement}
-                  {app.sessionVisible && <GoalSession activeGoal={app.activeGoal} goals={app.goals} draftText={app.draftText} onDraftTextChange={app.setDraftText}
-                    onSelectGoal={selectGoal} onViewGoals={openBoard} boardContent={app.goalBoardElement} renderPermissionControl={app.renderPermissionControl}
-                    onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} />}
+                  {app.sessionVisible && (
+                    <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
+                      <GoalSession activeGoal={app.activeGoal} goals={app.goals} draftText={app.draftText} onDraftTextChange={app.setDraftText}
+                        onSelectGoal={selectGoal} onViewGoals={openBoard} boardContent={app.goalBoardElement} renderPermissionControl={app.renderPermissionControl}
+                        onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} />
+                      {app.modelPickerTarget !== null && (
+                        <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
+                          target={app.modelPickerTarget} selectedId={app.modelPickerTarget.kind === "draft" ? app.draftModelId : null}
+                          initialCatalog={app.modelPickerTarget.kind === "draft" ? app.draftModelCatalog : app.currentModelCatalog}
+                          onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />
+                      )}
+                    </Popover>
+                  )}
                   </SessionBoundary>
                 </div>
               </div>
@@ -259,7 +269,6 @@ export function WorkspaceShell() {
               <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth} widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)} />
             </DialogContent>
           </Dialog>
-          {app.modelPickerTarget !== null && <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`} target={app.modelPickerTarget} selectedId={app.modelPickerTarget.kind === "draft" ? app.draftModelId : null} initialCatalog={app.modelPickerTarget.kind === "draft" ? app.draftModelCatalog : app.currentModelCatalog} onSelect={app.onSelectModel} onClose={() => app.setModelPickerTarget(null)} onDone={app.onDoneModelPicker} />}
         </ResizablePanelGroup>
           <footer className="statusbar">
             <Button variant="ghost" size="sm" className="icon statusbar-button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
