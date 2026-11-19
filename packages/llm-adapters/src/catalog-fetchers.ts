@@ -154,7 +154,7 @@ export class DefaultProviderModelFetcher {
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
         };
-        return this.parseIdOnlyModelList(await executeRequest(url, headers), { provider: "openai" });
+        return this.parseOpenAiModelList(await executeRequest(url, headers), { provider: "openai" });
     }
 
     private async fetchGoogle(
@@ -354,7 +354,7 @@ export class DefaultProviderModelFetcher {
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
         };
-        return this.parseIdOnlyModelList(await executeRequest(url, headers), { provider: "deepseek" });
+        return this.parseOpenAiModelList(await executeRequest(url, headers), { provider: "deepseek" });
     }
 
     private async fetchOpenCodeGo(
@@ -454,7 +454,7 @@ export class DefaultProviderModelFetcher {
         if (config.apiKey && config.apiKey.trim()) {
             headers["Authorization"] = `Bearer ${config.apiKey.trim()}`;
         }
-        return this.parseIdOnlyModelList(await executeRequest(url, headers), {
+        return this.parseOpenAiModelList(await executeRequest(url, headers), {
             provider: "openai-compatible",
             acceptModelsKey: true,
             allowStringItems: true,
@@ -462,18 +462,20 @@ export class DefaultProviderModelFetcher {
     }
 
     /**
-     * 解析 OpenAI 风格的 id-only 模型列表。
+     * 解析 OpenAI 风格的模型列表，并提取可选的统一元数据。
      *
      * @remarks
-     * 供 `openai`、`deepseek`、`openai-compatible` 与 `opencode-go` 四个同形端点共用；
-     * 仅负责校验形状、提取并 trim `id`，并按 Provider 名称抛出脱敏的 `protocol` 错误。
+     * 供 `openai`、`deepseek` 与 `openai-compatible` 三个同形端点共用。
+     * 必需事实只有 `id`；`name`、`max_context_length` 与 `capabilities` 中的聊天、工具、推理、视觉标记
+     * 在类型合法时提取，缺失或非法时省略，不猜测。Google/Anthropic/OpenRouter 的形状与分页不同，不适用此解析。
+     *
      * @param json - 已反序列化的响应体。
      * @param options - Provider 名称与形状开关：`acceptModelsKey` 允许顶层 `models` 数组，
-     *   `allowStringItems` 允许数组元素本身为字符串。Google/Anthropic/OpenRouter 的形状与分页不同，不适用此解析。
-     * @returns 已提取 id 的原始模型列表。
-     * @throws ModelCatalogError 响应或元素形状不合法时抛出 `protocol` 错误。
+     *   `allowStringItems` 允许数组元素本身为字符串。
+     * @returns 已提取的模型事实。
+     * @throws ModelCatalogError 响应或必需 id 不合法时抛出 `protocol` 错误。
      */
-    private parseIdOnlyModelList(
+    private parseOpenAiModelList(
         json: unknown,
         options: { readonly provider: string; readonly acceptModelsKey?: boolean | undefined; readonly allowStringItems?: boolean | undefined },
     ): readonly ProviderModel[] {
@@ -488,16 +490,66 @@ export class DefaultProviderModelFetcher {
         }
         const models: ProviderModel[] = [];
         for (const item of rawList) {
-            const id = options.allowStringItems === true && typeof item === "string"
-                ? item.trim()
-                : item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
-                    ? (item as { id: string }).id.trim()
-                    : "";
+            if (options.allowStringItems === true && typeof item === "string") {
+                const id = item.trim();
+                if (!id) {
+                    throw new ModelCatalogError("protocol", `Provider "${options.provider}" returned malformed model item.`);
+                }
+                models.push({ id });
+                continue;
+            }
+            if (item === null || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string") {
+                throw new ModelCatalogError("protocol", `Provider "${options.provider}" returned malformed model item.`);
+            }
+            const typed = item as {
+                readonly id: string;
+                readonly name?: unknown;
+                readonly max_context_length?: unknown;
+                readonly capabilities?: unknown;
+            };
+            const id = typed.id.trim();
             if (!id) {
                 throw new ModelCatalogError("protocol", `Provider "${options.provider}" returned malformed model item.`);
             }
-            models.push({ id });
+            const capabilities = asRecord(typed.capabilities);
+            const displayName = readNonEmptyString(typed.name);
+            const contextWindowTokens = readPositiveSafeInteger(typed.max_context_length);
+            const isTextGeneration = readBoolean(capabilities?.completion_chat);
+            const supportsTools = readBoolean(capabilities?.function_calling);
+            const reasoning = readBoolean(capabilities?.reasoning);
+            const vision = readBoolean(capabilities?.vision);
+            models.push({
+                id,
+                ...(displayName === undefined ? {} : { displayName }),
+                ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+                ...(isTextGeneration === undefined ? {} : { isTextGeneration }),
+                ...(supportsTools === undefined ? {} : { supportsTools }),
+                ...(reasoning === undefined ? {} : { reasoning }),
+                ...(vision === undefined ? {} : { vision }),
+            });
         }
         return models;
     }
+}
+
+/** 读取普通对象；数组、null 与原始值视为缺失。 */
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : undefined;
+}
+
+/** 读取非空字符串并 trim；其它值视为缺失。 */
+function readNonEmptyString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+/** 读取正安全整数；其它值视为缺失。 */
+function readPositiveSafeInteger(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+/** 读取布尔标记；非布尔值视为缺失。 */
+function readBoolean(value: unknown): boolean | undefined {
+    return typeof value === "boolean" ? value : undefined;
 }
