@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LLMConfig } from "../../llm-core/src/index";
+import type { CatalogSource, LLMConfig } from "../../llm-core/src/index";
+import { ModelCatalogError } from "../../llm-core/src/index";
 import {
     createLlmModelCatalog,
     determineSelectability,
-    ModelCatalogError,
     sortModelDescriptors,
-    type CatalogSource,
     type LlmModelDescriptor,
 } from "../src/index";
 

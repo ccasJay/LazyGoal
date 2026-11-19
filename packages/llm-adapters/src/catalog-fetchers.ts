@@ -1,8 +1,8 @@
-import type { LLMProvider } from "../../llm-core/src/index";
 import {
     ModelCatalogError,
-    type RawFetchedModel,
-} from "../../model-catalog/src/index";
+    type LLMProvider,
+    type ProviderModel,
+} from "../../llm-core/src/index";
 
 /**
  * 仅用于在线列表查询的连接参数，不要求模型标识或 Token 容量。
@@ -57,7 +57,7 @@ export class DefaultProviderModelFetcher {
     public async fetchModels<Connection extends ProviderModelConnection>(
         config: Connection,
         options?: { readonly signal?: AbortSignal | undefined; readonly fetch?: typeof fetch | undefined },
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const timeoutMs = this.defaultTimeoutMs;
         const internalController = new AbortController();
         let didTimeout = false;
@@ -161,7 +161,7 @@ export class DefaultProviderModelFetcher {
     private async fetchOpenAi(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const rawBase = (config.provider === "openai" && config.baseURL) ? config.baseURL : "https://api.openai.com/v1";
         const baseURL = rawBase.replace(/\/$/, "");
         const url = `${baseURL}/models`;
@@ -174,13 +174,13 @@ export class DefaultProviderModelFetcher {
     private async fetchGoogle(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const rawBase = (config.provider === "google" && config.baseURL) ? config.baseURL : "https://generativelanguage.googleapis.com/v1beta";
         const baseURL = rawBase.replace(/\/$/, "");
         const headers: Record<string, string> = {
             "x-goog-api-key": config.apiKey,
         };
-        const models: RawFetchedModel[] = [];
+        const models: ProviderModel[] = [];
         const seenPageTokens = new Set<string>();
         let currentPageToken: string | undefined = undefined;
 
@@ -250,12 +250,12 @@ export class DefaultProviderModelFetcher {
     private async fetchAnthropic(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const headers: Record<string, string> = {
             "x-api-key": config.apiKey,
             "anthropic-version": "2023-06-01",
         };
-        const models: RawFetchedModel[] = [];
+        const models: ProviderModel[] = [];
         const seenCursors = new Set<string>();
         let currentCursor: string | undefined = undefined;
 
@@ -302,7 +302,7 @@ export class DefaultProviderModelFetcher {
     private async fetchOpenRouter(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const url = "https://openrouter.ai/api/v1/models";
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
@@ -312,7 +312,7 @@ export class DefaultProviderModelFetcher {
             throw new ModelCatalogError("protocol", 'Provider "openrouter" returned malformed models response.');
         }
         const data = (json as { data: readonly unknown[] }).data;
-        const models: RawFetchedModel[] = [];
+        const models: ProviderModel[] = [];
         for (const item of data) {
             if (!item || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string" || !(item as { id: string }).id.trim()) {
                 throw new ModelCatalogError("protocol", 'Provider "openrouter" returned malformed model item.');
@@ -363,7 +363,7 @@ export class DefaultProviderModelFetcher {
     private async fetchDeepSeek(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const url = "https://api.deepseek.com/models";
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
@@ -374,7 +374,7 @@ export class DefaultProviderModelFetcher {
     private async fetchOpenCodeGo(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const url = "https://opencode.ai/inference/go/v1/models";
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
@@ -387,7 +387,7 @@ export class DefaultProviderModelFetcher {
             throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed models response.');
         }
 
-        return record.data.map((item): RawFetchedModel => {
+        return record.data.map((item): ProviderModel => {
             if (item === null || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string") {
                 throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed model item.');
             }
@@ -461,7 +461,7 @@ export class DefaultProviderModelFetcher {
     private async fetchOpenAiCompatible(
         config: ProviderModelConnection,
         executeRequest: (url: string, headers: Record<string, string>) => Promise<unknown>,
-    ): Promise<readonly RawFetchedModel[]> {
+    ): Promise<readonly ProviderModel[]> {
         const baseURL = (config as { baseURL: string }).baseURL.replace(/\/$/, "");
         const url = `${baseURL}/models`;
         const headers: Record<string, string> = {};
@@ -490,7 +490,7 @@ export class DefaultProviderModelFetcher {
     private parseIdOnlyModelList(
         json: unknown,
         options: { readonly provider: string; readonly acceptModelsKey?: boolean | undefined; readonly allowStringItems?: boolean | undefined },
-    ): readonly RawFetchedModel[] {
+    ): readonly ProviderModel[] {
         const record = json !== null && typeof json === "object" ? json as { data?: unknown; models?: unknown } : undefined;
         const rawList = Array.isArray(record?.data)
             ? record.data
@@ -500,7 +500,7 @@ export class DefaultProviderModelFetcher {
         if (rawList === null) {
             throw new ModelCatalogError("protocol", `Provider "${options.provider}" returned malformed models response.`);
         }
-        const models: RawFetchedModel[] = [];
+        const models: ProviderModel[] = [];
         for (const item of rawList) {
             const id = options.allowStringItems === true && typeof item === "string"
                 ? item.trim()

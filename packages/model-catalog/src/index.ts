@@ -1,13 +1,13 @@
 export {
     ModelCatalogError,
-} from "./contracts";
+} from "../../llm-core/src/index";
 export type {
     CatalogDiscoverOptions,
     CatalogModel,
     CatalogSource,
     ModelCatalogErrorKind,
-    RawFetchedModel,
-} from "./contracts";
+    ProviderModel,
+} from "../../llm-core/src/index";
 
 export {
     DefaultLlmModelCatalog,

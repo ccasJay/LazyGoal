@@ -1,10 +1,13 @@
-import type { LLMConfig, LlmModelDescriptor, ProtocolId } from "../../llm-core/src/index";
 import {
     ModelCatalogError,
     type CatalogModel,
     type CatalogSource,
-    type RawFetchedModel,
-} from "./contracts";
+    type LLMConfig,
+    type LlmModelDescriptor,
+    type ModelDiscoveryConnection,
+    type ProtocolId,
+    type ProviderModel,
+} from "../../llm-core/src/index";
 
 /**
  * 语言模型目录查询契约。
@@ -174,7 +177,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
 
         if (source.discover !== undefined) {
             try {
-                const rawList = await source.discover(config, options);
+                const rawList = await source.discover(this.discoveryConnection(config), options);
                 return this.processLiveModels(rawList, config, source, requireTokenCapacity);
             } catch (error) {
                 if (error instanceof ModelCatalogError) {
@@ -190,8 +193,17 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
         return this.fallback(config, source, requireTokenCapacity);
     }
 
+    /** 把当前配置收窄为发现所需的连接事实，不携带已选模型与容量。 */
+    private discoveryConnection(config: LLMConfig): ModelDiscoveryConnection {
+        return {
+            provider: config.provider,
+            apiKey: config.apiKey,
+            ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }),
+        };
+    }
+
     private processLiveModels(
-        rawList: readonly RawFetchedModel[],
+        rawList: readonly ProviderModel[],
         config: LLMConfig,
         source: CatalogSource,
         requireTokenCapacity: boolean,
