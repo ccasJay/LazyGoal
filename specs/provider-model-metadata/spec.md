@@ -88,7 +88,7 @@ flowchart LR
 - [x] //TODO 6. 对齐在线与静态能力事实，生成不可选原因，并保持在线上下文优先与降级语义 → R2.2, R2.4；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
 - [x] //TODO 7. 扩展 `/api/providers/models` 成功响应并重新生成契约制品，映射容量与可用性标记 → R3.1；检查：`node scripts/generate-contracts.mjs --check` 与 `npx tsx --test packages/browser/test/browser-provider-actions.test.ts`
 - [x] //TODO 8. 在连接编辑页增加可搜索的模型浏览，过滤不可用模型、去重并预填容量 → R3.2, R3.4；检查：`npx tsx --test apps/goal-board/test/settings-providers.test.tsx`
-- [ ] //TODO 9. 处理浏览所需的凭据或端点缺失与目录失败，保持草稿不变 → R3.3；检查：`npx tsx --test apps/goal-board/test/settings-providers.test.tsx`
+- [x] //TODO 9. 处理浏览所需的凭据或端点缺失与目录失败，保持草稿不变 → R3.3；检查：`npx tsx --test apps/goal-board/test/settings-providers.test.tsx`
 - [ ] //TODO 10. 同步受影响模块的 overview 与 semantics，并更新依赖允许清单与说明 → R1.1, R1.3, R3.1；检查：`npm run check:dependencies` 与 `npm run check:docs`
 
 ## 执行记录

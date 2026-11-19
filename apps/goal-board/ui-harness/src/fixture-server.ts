@@ -460,9 +460,15 @@ export async function createFixtureServer(
 
     // 8.5 POST /api/providers/models
     if (method === "POST" && path === "/api/providers/models") {
+      const config = scenario.providerModels;
+      if (config?.mode === "error") {
+        res.writeHead(config.errorStatus ?? 502, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: config.errorCode ?? "model_catalog_unavailable" }));
+        return;
+      }
       await handleEndpointMode<BrowserProviderModels>(
         res,
-        scenario.providerModels,
+        config,
         browserProviderModelsBinding,
         () => ({ ok: true, models: [] }),
       );
