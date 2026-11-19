@@ -37,6 +37,9 @@
 | 会话输出订阅 | Goal 范围实时输出：先 `state_sync`，再输入结果与公开执行活动；不随 Run 结束关闭。同步按提交修订单调接纳，后继 Run 经一致快照确认后接管临时增量，迟到的前一 Run 增量被过滤而正式事实仍交付。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |
 | 类型化会话输出 | 可辨识联合区分状态同步、输入结果、公开生成、正式消息、工具活动、交互、Run 状态与终态、流故障与提交边界；消费者不按任意 `kind` 猜测。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 提交边界元数据 | `commit_boundary` 携带本批次来源事件类型与可用的 Action／执行单元，供消费者声明实际失效范围。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
+| 正文来源键 | 公开正文增量与已提交消息共用的来源判定：`model_text:<modelCallId>:<blockIndex>` 或 `stage_output:<executionUnitId>:<blockIndex>`；同文异源保持不同键。 | [Goal Runtime](../README.md) | [消息来源键](../src/goal-message.ts) |
+| 正文增量位置 | 本次增量在未截断块正文中的 UTF-16 起始位置；公开投影截断不改变后续位置，消费者据此判断同一块内是否连续。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
+| 正文来源作废 | Runtime 确认某个正文来源不会提交时发布的 `text_invalidated`：只释放临时正文，不改变工具执行、审核或持久化。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 正式消息通知 | 保存成功后按稳定 `messageId`、用途、来源与提交修订通知；重复同步只更新同一条消息。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 有界消息范围 | 状态同步只携带消息总数、末尾身份与最近摘要；完整正文按 `messageId` 另行只读读取。 | [Goal Runtime](../README.md) | [会话状态投影](../src/session.ts) |
 | 输出恢复来源 | 重建订阅先给出一致状态与消息范围；未确认预览不跨连接重放，末次通知丢失由只读核对发现。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |

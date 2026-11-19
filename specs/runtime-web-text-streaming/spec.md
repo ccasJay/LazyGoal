@@ -69,14 +69,14 @@ flowchart LR
 
 ## 任务
 
-- [ ] //TODO 1. 通过正式会话观察出口交付可按块归并的公开正文并验证浏览器可提前显示 → R1.1, R1.2, R1.3, R1.4；检查：会话输出与 Web 事件投影测试
-- [ ] //TODO 2. 按持久化来源关联临时正文和正式消息 → R2.1；检查：Activity 投影与前端接管测试
-- [ ] //TODO 3. 在观察缺口、来源作废和缓存超限时收敛临时正文 → R2.2, R2.3, R2.4；检查：会话流及前端缓存的定向测试
-- [ ] //TODO 4. 同步公开输出契约及其所属模块的说明 → R1.2, R2.1；检查：`npm run contracts:generate -- --check` 与 `npm run check:docs`
+- [x] //TODO 1. 通过正式会话观察出口交付可按块归并的公开正文并验证浏览器可提前显示 → R1.1, R1.2, R1.3, R1.4；检查：会话输出与 Web 事件投影测试
+- [x] //TODO 2. 按持久化来源关联临时正文和正式消息 → R2.1；检查：Activity 投影与前端接管测试
+- [x] //TODO 3. 在观察缺口、来源作废和缓存超限时收敛临时正文 → R2.2, R2.3, R2.4；检查：会话流及前端缓存的定向测试
+- [x] //TODO 4. 同步公开输出契约及其所属模块的说明 → R1.2, R2.1；检查：`npm run contracts:generate -- --check` 与 `npm run check:docs`
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：pending-human
+- 验证：9b8ba3a4 · 2026-11-20T06:00:59+08:00
+- 结果：R1.1-R1.4、R2.1-R2.4 实现完成；npm test 3134/3135 通过；check:dependencies、contracts:generate --check、check:docs、build:web、npx tsc --noEmit 通过；apps/goal-board/e2e/goal-board-streaming.test.mjs 与 streaming-session.test.mjs 通过
+- 未决：npm test 唯一失败用例「重开 JSON Snapshot 后 pendingStop 的获批 Action...」在基线提交 303b0b67 同样失败，与本改动无关；e2e 中 board/session-output/run-stages 等文件在本机亦为基线既有失败，完整 npm run test:web-e2e 无法取得全绿证据，需要人工复核浏览器端逐字增量与接管时序
