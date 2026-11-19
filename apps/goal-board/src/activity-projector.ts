@@ -206,6 +206,7 @@ export function projectActivityGroups(input: {
         isCommitted: true,
         attempts: [],
         think: item.think,
+        ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
         ...(item.executionUnitId === undefined ? {} : { executionUnitId: item.executionUnitId }),
         sourceItemId: item.itemId,
         position: item.position,

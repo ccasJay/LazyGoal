@@ -63,6 +63,7 @@ test("Web goal session presents run stages, revisions, Activity summaries, and T
     // 1. 验证 Run 分界与当前 Run 标识
     assert.match(await value(socket, "document.querySelector('.session .timeline-run-summary').innerText"), /Run 1/);
     assert.match(await value(socket, "document.querySelector('.session .timeline-run-summary').innerText"), /Current/);
+    assert.equal(await value(socket, "document.querySelector('.timeline-run-status .run-status-dot') !== null"), true);
 
     // 2. 验证获批 Plan 路线阶段数量
     const stageGroupsCount = await value(socket, "document.querySelectorAll('.plan-route-stage').length");
@@ -97,24 +98,37 @@ test("Web goal session presents run stages, revisions, Activity summaries, and T
     assert.equal(await value(socket, "document.querySelector('[data-stage-id=\"stage-beta\"] > .timeline-stage-heading').getAttribute('aria-expanded')"), "true");
     await value(socket, "document.querySelector('[data-stage-id=\"stage-alpha\"] > .timeline-stage-heading').click()");
 
-    // Activity shows tool groups and Think placeholders; full Think content stays in Trajectory.
-    const stage1StepsCount = await value(socket, "document.querySelectorAll('.timeline-activity').length");
-    assert.equal(stage1StepsCount, 4);
-    assert.equal(await value(socket, "document.querySelectorAll('.timeline-thinking').length"), 2);
-    const editGroupSummary = await value(socket, "[...document.querySelectorAll('.timeline-activity-heading [data-slot=trace-title]')].map(node => node.textContent).find(text => text.includes('Edited'))");
-    assert.equal(editGroupSummary, "Edited src/index.ts");
-    assert.equal(await value(socket, "document.querySelectorAll('.timeline-activity-heading[aria-expanded=\"false\"]').length"), 4);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.timeline-activity-heading')].filter(button => /Edited src\\/index.ts|Wrote src\\/index.test.ts/.test(button.textContent)).forEach(button => button.click())",
-      returnByValue: true,
-    });
-    await waitForExpression(socket, "document.querySelectorAll('.timeline-stage-activities .timeline-activity-members > li').length === 2");
-    const memberTools = await value(socket, "[...document.querySelectorAll('.timeline-stage-activities .timeline-activity-members > li .timeline-activity-member-tool')].map(node => node.textContent)");
+    assert.deepEqual(await value(socket, `[...document.querySelector('[data-stage-id="stage-alpha"] .timeline-stage-activities').children]
+      .map(node => node.querySelector('.message-body, [data-slot=trace-title]')?.textContent)`),
+    ["Checking source files", "Edited src/index.ts", "Adding a regression test", "Wrote src/index.test.ts"]);
+
+    assert.equal(await value(socket, "document.querySelectorAll('.timeline-stage .timeline-activity:not(.timeline-thinking)').length"), 0);
+    assert.equal(await value(socket, "document.querySelectorAll('.timeline-stage .timeline-activity-member-heading[aria-expanded=false]').length"), 4);
+    await value(socket, "[...document.querySelectorAll('[data-stage-id=stage-alpha] .timeline-activity-member-heading')].forEach(button => button.click())");
+    const memberTools = await value(socket, "[...document.querySelectorAll('[data-stage-id=stage-alpha] .timeline-activity-member-tool')].map(node => node.textContent)");
     assert.deepEqual(memberTools, ["edit_file", "write_file"]);
 
+    const beta = "document.querySelector('[data-stage-id=stage-beta]')";
+    const calls = `${beta}.querySelectorAll('.timeline-activity-member-heading')`;
+    assert.equal(await value(socket, `${calls}.length`), 2);
+    assert.deepEqual(await value(socket, `[...${calls}].map(row => [row.querySelector('.lucide-terminal') !== null, row.getAttribute('aria-expanded')])`),
+      [[true, "false"], [true, "false"]]);
+    await value(socket, `${calls}[1].click()`);
+    assert.deepEqual(await value(socket, `[...${beta}.querySelectorAll('.timeline-activity-member-command')].map(node => node.textContent)`),
+      ["npm test -- --watch=false"]);
+    await value(socket, `${beta}.querySelector('.timeline-stage-heading').click()`);
+    await value(socket, `${beta}.querySelector('.timeline-stage-heading').click()`);
+    assert.deepEqual(await value(socket, `[...${calls}].map(row => row.getAttribute('aria-expanded'))`), ["false", "true"]);
+
     await waitForExpression(socket, "document.querySelectorAll('.timeline-thinking').length === 2");
-    assert.deepEqual(await value(socket, "[...document.querySelectorAll('.timeline-thinking')].map(node => node.textContent.trim())"), ["Thinking", "Thinking"]);
-    assert.doesNotMatch(await value(socket, "document.querySelector('.timeline').innerText"), /Compare recovery paths|Use the committed checkpoint|Check remaining uncertainty/);
+    const thought = "document.querySelector('[data-stage-id=stage-beta] .timeline-thinking.completed')";
+    assert.equal(await value(socket, `${thought}.querySelector('.lucide-lightbulb') !== null`), true);
+    assert.match(await value(socket, `${thought}.querySelector('.timeline-activity-member-think').innerText`), /Use the committed checkpoint/);
+    assert.equal(await value(socket, `${thought}.querySelector('code').textContent`), "git show");
+    await value(socket, `${thought}.querySelector('.timeline-activity-heading').click()`);
+    await waitForExpression(socket, `${thought}.querySelector('.timeline-activity-heading').getAttribute('aria-expanded') === 'false'`);
+    await waitForExpression(socket, `${thought}.querySelector('.timeline-activity-member-think') === null`);
+    assert.match(await value(socket, "document.querySelector('.timeline-thinking.running').innerText"), /Thinking[\s\S]*Reconnecting[\s\S]*Check remaining uncertainty/);
 
     await navigate(socket, "about:blank");
     await navigate(socket, `${webUrl}/?session=desktop#${token}`);
@@ -272,6 +286,11 @@ function createStageMockApi() {
   });
 
   const activityPosition = (sequence, itemKind = "fact") => ({ runId: "run-1", runOrder: 0, sequence, itemKind, order: 0 });
+  const stageProgress = (messageId, sequence, content) => ({
+    type: "message", itemId: `message:${messageId}`, messageId, role: "assistant", purpose: "process",
+    runId: "run-1", stageId: "stage-alpha", position: activityPosition(sequence, "message"),
+    content, contentLength: content.length, truncated: false,
+  });
   const stageFact = (eventId, sequence, eventType, extra) => ({
     type: "fact", itemId: `event:${eventId}`, eventId, runId: "run-1",
     position: activityPosition(sequence), eventType, title: extra.title, ...extra,
@@ -285,7 +304,7 @@ function createStageMockApi() {
   });
   const thinkFact = (eventId, sequence, goal, output, executionUnitId) => ({
     type: "think", itemId: `think:${eventId}`, runId: "run-1",
-    position: activityPosition(sequence), executionUnitId,
+    position: activityPosition(sequence), executionUnitId, stageId: "stage-beta",
     think: { goal, ...(output === undefined ? {} : { output }) },
   });
 
@@ -303,7 +322,9 @@ function createStageMockApi() {
       stageFact("event-stage-alpha", 2, "run_stage_declared", {
         title: "Stage started", stageId: "stage-alpha", stageRevision: 1, stageTarget: "Alpha Setup",
       }),
+      stageProgress("msg-checking", 2, "Checking source files"),
       toolFact("event-edit-1", 3, "action-edit-1", "edit_file", "src/index.ts", "Edited source file", "stage-alpha"),
+      stageProgress("msg-testing", 3, "Adding a regression test"),
       toolFact("event-edit-2", 4, "action-edit-2", "write_file", "src/index.test.ts", "Wrote test file", "stage-alpha"),
       stageFact("event-stage-alpha-accepted", 5, "run_stage_accepted", {
         title: "Stage accepted", stageId: "stage-alpha", stageRevision: 1,
@@ -312,25 +333,27 @@ function createStageMockApi() {
         title: "Stage started", stageId: "stage-beta", stageRevision: 2, stageTarget: "Beta Implementation",
       }),
       toolFact("event-bash-1", 7, "action-bash-1", "bash", "npm test", "Ran tests", "stage-beta"),
-      stageFact("event-stage-beta-rejected", 8, "run_stage_rejected", {
+      toolFact("event-bash-2", 8, "action-bash-2", "bash", "npm test -- --watch=false", "Ran tests once", "stage-beta"),
+      stageFact("event-stage-beta-rejected", 9, "run_stage_rejected", {
         title: "Stage revised", stageId: "stage-beta", stageRevision: 2,
       }),
-      thinkFact("event-think-1", 9, "Compare recovery paths", "**Use the committed checkpoint**\n\nThe saved observation supports this choice.", "think-unit"),
-      thinkFact("event-think-2", 10, "Check remaining uncertainty", session.runs[0].steps[1].think.output, "pending-think-unit"),
+      thinkFact("event-think-1", 10, "Compare recovery paths", "**Use the committed checkpoint**\n\nVerify it with `git show`.", "think-unit"),
+      thinkFact("event-think-2", 11, "Check remaining uncertainty", session.runs[0].steps[1].think.output, "pending-think-unit"),
     ],
-    runs: [{ runId: "run-1", status: "running", current: true, runOrder: 0, committedThroughSequence: 10 }],
-    window: [{ runId: "run-1", messageCount: 1, throughMessageId: "msg-intent", committedThroughSequence: 10 }],
+    runs: [{ runId: "run-1", status: "running", current: true, runOrder: 0, committedThroughSequence: 11 }],
+    window: [{ runId: "run-1", messageCount: 3, throughMessageId: "msg-testing", committedThroughSequence: 11 }],
     gaps: [],
     range: { olderAvailable: false, newerAvailable: false },
     stages: [
       { runId: "run-1", stageId: "stage-alpha", revision: 1, status: "accepted", firstSequence: 2, lastSequence: 5, completeWithinPage: true },
-      { runId: "run-1", stageId: "stage-beta", revision: 2, status: "rejected", firstSequence: 6, lastSequence: 8, completeWithinPage: true },
+      { runId: "run-1", stageId: "stage-beta", revision: 2, status: "rejected", firstSequence: 6, lastSequence: 11, completeWithinPage: true },
     ],
     actionGroups: [
       { runId: "run-1", actionId: "action-read-1", firstSequence: 1, lastSequence: 1, completeWithinPage: true },
       { runId: "run-1", actionId: "action-edit-1", firstSequence: 3, lastSequence: 3, completeWithinPage: true },
       { runId: "run-1", actionId: "action-edit-2", firstSequence: 4, lastSequence: 4, completeWithinPage: true },
       { runId: "run-1", actionId: "action-bash-1", firstSequence: 7, lastSequence: 7, completeWithinPage: true },
+      { runId: "run-1", actionId: "action-bash-2", firstSequence: 8, lastSequence: 8, completeWithinPage: true },
     ],
   });
 

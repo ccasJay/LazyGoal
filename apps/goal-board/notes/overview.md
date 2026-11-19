@@ -1,6 +1,6 @@
 # Goal Board
 
-React 浏览器前端，呈现已提交会话及临时活动。通用 UI 采用 shadcn/ui（Radix 底座），按 [组件配置](../components.json) 将官方组件源码保存在 [components/ui](../src/components/ui/button.tsx)，由 Tailwind CSS 与 [品牌主题](../src/ui.css) 统一外观。业务状态仍由既有 Hooks、Context 和纯投影持有；通用弹层、菜单、单选、复选和折叠交互使用库组件。仅轨迹时间轴、记录网格、检查器分栏、详情正文、Markdown、像素动画及业务布局保留专用实现。
+React 浏览器前端，呈现已提交会话及临时活动。通用 UI 采用 shadcn/ui（Radix 底座），按 [组件配置](../components.json) 将官方组件源码保存在 [components/ui](../src/components/ui/button.tsx)，由 Tailwind CSS 与 [品牌主题](../src/ui.css) 统一外观。业务状态仍由既有 Hooks、Context 和纯投影持有；通用弹层、菜单、单选、复选和折叠交互使用库组件。仅轨迹时间轴、记录网格、检查器分栏、详情正文、Markdown 及业务布局保留专用实现。
 
 ## 共享样式体系
 
@@ -64,11 +64,11 @@ Activity 时间线在执行事件之前独立显示当前获批 Plan Run 的完�
 
 Goal 列表读取失败仍显示整页错误并提供重试；但当服务端报告部分历史 Goal 因本地快照与当前协议不兼容而无法读取时，看板保留可读 Goal 并在列表上方显示说明条，说明列表不完整，而不是让一条旧快照使整个看板不可用。
 
-Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状态与历史，Stage 只对应 Runtime 的计划阶段，Activity Group 承载工具操作及已有明确关联的调用。无真实 Stage 的工具活动直接位于 Run 下；助手消息、阶段边界和无法验证的来源间隔继续断组。
+Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状态与历史，Stage 只对应 Runtime 的计划阶段，Activity Group 承载工具操作及已有明确关联的调用。无真实 Stage 的工具活动直接位于 Run 下；助手消息、阶段边界和无法验证的来源间隔继续断开工具活动组。服务端确认归属的过程消息在阶段折叠项内按来源顺序与工具活动及审查事实交错呈现。工具、模型等待、阶段和 Run 使用 Lucide 状态图标；旋转图标遵循减少动态效果设置。显式 Think 在 Activity 中用细竖线包裹已提交的公开 Markdown 摘要；等待模型响应时显示状态行。
 
-[`ActivityProjector`](../src/activity-projector.ts) 从固定 Activity 页与安全实时事件派生活动组；[`SessionTimeline`](../src/components/SessionTimeline.tsx) 保持真实来源顺序。同一 Action 的决策、审批、执行、重试与结果事实先按 Action 身份归入一个成员，授权申请、批准、重试与结果只在展开详情中显示；正在等待授权的组保持展开并明确显示 `Awaiting approval`。连续同阶段、同工具调用以工作描述为标题，以调用次数为辅助摘要，混合失败组同时保留成功与失败计数，完整结果计数在展开详情中显示；调用次数不代表不同文件数。失败后仍可合并连续同工具调用，但消息、不同 Action、阶段及来源缺口继续断组。运行状态与异常计数独立：有失败的组仍可正在执行，成功与失败并存的结算组显示部分失败。真实 Stage 标题来自服务端阶段上下文、已提交声明或获批路线，按 Run 与阶段身份关联。声明不在当前页时仍可恢复历史阶段标题；阶段和 Action 的 `completeWithinPage` 为 false 时，折叠状态也显示 `Details not fully loaded`。相邻页合并时保留上下文，加载齐来源跨度后清除提示。
+[`ActivityProjector`](../src/activity-projector.ts) 从固定 Activity 页与安全实时事件派生活动组；[`SessionTimeline`](../src/components/SessionTimeline.tsx) 保持真实来源顺序。同一 Action 的决策、审批、执行、重试与结果事实先按 Action 身份归入一个成员，授权申请、批准、重试与结果只在展开详情中显示；正在等待授权的组保持展开并明确显示 `Awaiting approval`。连续同阶段、同工具调用以工作描述为标题，以调用次数为辅助摘要，混合失败组同时保留成功与失败计数，完整结果计数在展开详情中显示；调用次数不代表不同文件数。阶段展开后直接按来源顺序显示带图标和状态的调用条目，每项独立展开命令、执行记录与 Trajectory 入口。Run 级工具仍按活动组展示。失败后仍可合并连续同工具调用，但消息、不同 Action、阶段及来源缺口继续断组。运行状态与异常计数独立：有失败的组仍可正在执行，成功与失败并存的结算组显示部分失败。真实 Stage 标题来自服务端阶段上下文、已提交声明或获批路线，按 Run 与阶段身份关联。声明不在当前页时仍可恢复历史阶段标题；阶段和 Action 的 `completeWithinPage` 为 false 时，折叠状态也显示 `Details not fully loaded`。相邻页合并时保留上下文，加载齐来源跨度后清除提示。
 
-所有 Run 的执行记录默认展开；折叠后只保留 Run 标题行，不再按来源类型保留部分内容。展开或折叠选择按 Run 身份保留，追加内容与结算不覆盖用户选择。运行或需处理的活动默认展开，成功活动及已接受阶段默认折叠；手动开合选择按稳定身份保留，异常计数和摘要不受折叠隐藏。展开成员可查看安全摘要、Think、授权／执行／重试／结果生命周期和来源，并定位 Trajectory 的真实执行单元。历史失败行仅使用同 Run 的安全终态摘要，缺失时明确不可用；数据边界见 [Browser Activity](../../../packages/browser/notes/overview.md)。
+所有 Run 的执行记录默认展开；折叠后只保留 Run 标题行，不再按来源类型保留部分内容。展开或折叠选择按 Run 身份保留，追加内容与结算不覆盖用户选择。普通工具活动在运行、等待保存结果及成功后默认折叠；显式 Think、需要处理的异常活动默认展开，已接受阶段默认折叠；手动开合选择按稳定身份保留，异常计数和摘要不受折叠隐藏。展开成员可查看安全摘要、Think、授权／执行／重试／结果生命周期和来源，并定位 Trajectory 的真实执行单元。历史失败行仅使用同 Run 的安全终态摘要，缺失时明确不可用；数据边界见 [Browser Activity](../../../packages/browser/notes/overview.md)。
 
 历史检索请求与结果按同 Run 的 `lookupId` 显示为一条活动，位置取最早已加载事实；展开显示安全请求类别、结果状态与白名单错误码。未命中表示检索完成但没有记录，失败表示检索未完成；只有单侧事实位于当前窗口时仍保留同一活动身份，不猜测缺失的请求或结果。
 
@@ -88,10 +88,10 @@ Activity 与输入区宽度由 Appearance 的 Activity width 控制，正文／�
 
 ## Provider 设置与来源选择
 
-设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；AI 之外的 Models、Context、Execution 分区为只读展示。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：预设按端点匹配既有连接，展示品牌图标与指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，OpenAI compatible 端点必填，密钥可显隐且留空表示保留原值，模型列表可增删并逐项填写标识与容量。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
+设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；AI 之外的 Models、Context、Execution 分区为只读展示。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：Mistral AI 按官方端点匹配既有连接。其他预设按家族匹配未覆盖端点或明确使用官方端点的连接。预设展示指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，内置预设只读显示官方端点，自定义 OpenAI compatible 连接必须填写端点，密钥可显隐且留空表示保留原值，模型列表可增删并逐项填写标识与容量。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
 
 写入按设置文件的字段路径提交并携带版本令牌：只有被改动的片段被重写，注释与键顺序保留。文件在页面之外被修改时，页面重新加载最新值、保留草稿并提示重新保存；服务端返回结构诊断时禁用保存并就地列出字段路径或行列。保存与删除期间锁定表单，失败以稳定错误码呈现。搜索按连接字段过滤行并隐藏无命中的分区，编辑页不提供搜索。
 
-模型选择器（`ModelPicker`）在目录提供多个来源时先选来源再选模型；切换来源即按连接名 `name` 重新读取该来源目录。组合根只投影启动连接，携带无法解析的连接名时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
+模型选择器（`ModelPicker`）从当前模型按钮展开，支持按名称或模型 ID 搜索。在目录提供多个来源时先选来源再选模型；切换来源即按连接名 `name` 重新读取该来源目录。组合根只投影启动连接，携带无法解析的连接名时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
 
 浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页当前不内联调用这两个端点，连接有效性以设置文件的结构诊断与保存结果为准。

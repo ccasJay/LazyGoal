@@ -73,6 +73,16 @@ flowchart LR
 | medium | 当前 Mistral 托管模型的缓存命中取决于实际前缀、服务端状态和路由 | 仅使用已指定的 Mistral 官方连接做两次限量真实调用 |
 
 Anthropic 在适配边界合并缓存计数后归一化总输入，其他供应商沿用原有解析。指标公式和持久化结构保持现有语义。供应商返回的缓存用量可随实际命中变化。
+
+## 任务
+
+- [x] //TODO 1. 在共享请求契约与 Goal 调用中接入亲和标识并补齐中文 TSDoc → R1.1、R1.2、R1.3、R4.1；检查：`npx tsc --noEmit`
+- [x] //TODO 2. 贯通 Mistral、OpenAI 和 OpenRouter 连接声明与流式、非流式亲和投影 → R2.1、R2.2、R2.3、R3.3；检查：`npx tsx --test packages/wire-chat-completions/test/chat-completions.test.ts`
+- [x] //TODO 3. 在最终执行 Step 标记 system 末尾并补齐中文 TSDoc → R5.1；检查：`npx tsx --test packages/model-request/test/prompt-cache-alignment.test.ts`
+- [x] //TODO 4. 贯通 Anthropic 官方连接的 system 断点投影 → R3.1、R3.3、R5.2；检查：`npx tsx --test packages/wire-anthropic-messages/test/request.test.ts`
+- [x] //TODO 5. 新增 Gemini 请求体测试验证隐式缓存路径 → R3.2；检查：`npx tsx --test packages/wire-google-generate-content/test/request.test.ts`
+- [x] //TODO 6. 同步受影响模块的 overview 和语义表 → R1.1、R2.1、R3.3、R5.1、R5.2；检查：`npm run check:docs`
+
 ## 执行记录
 
 - 状态：passed

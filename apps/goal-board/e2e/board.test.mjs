@@ -110,17 +110,15 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.doesNotMatch(await value(socket, "document.querySelector('.session').innerText"), /Run completed/);
     await waitForExpression(socket, "[...document.querySelectorAll('.timeline-activity-status')].some(node => node.textContent === 'Running')");
     const liveGroupId = await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.querySelector('.timeline-activity-status')?.textContent === 'Running').dataset.groupId");
-    assert.equal(await value(socket, "document.querySelector('.timeline-activity.running .timeline-activity-heading').getAttribute('aria-expanded')"), "true", "the active tool group opens to reveal its calls");
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-snake-loader')).animationName"), "activity-snake-orbit");
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-snake-loader')).animationName"), "activity-snake-orbit", "the Run status carries motion in the Activity feed");
+    assert.equal(await value(socket, "document.querySelector('.timeline-activity.running .timeline-activity-heading').getAttribute('aria-expanded')"), "false", "the active tool group starts collapsed");
+    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-spinner')).animationName"), "activity-spin");
+    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-spinner')).animationName"), "activity-spin", "the Run status carries motion in the Activity feed");
     assert.match(await value(socket, "document.querySelector('.task-state.running').innerText"), /Running/);
     await cdp(socket, "Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-snake-loader')).animationName"), "none");
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-snake-loader')).animationName"), "none");
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.task-state.running .status-dot'), '::after').animationName"), "none");
+    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-spinner')).animationName"), "none");
+    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.timeline-activity.running .activity-spinner')).animationName"), "none");
+    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.task-state.running .run-status-icon')).animationName"), "none");
     await cdp(socket, "Emulation.setEmulatedMedia", { features: [] });
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.timeline-activity-heading')].find(button => button.querySelector('.timeline-activity-status')?.textContent === 'Running').click()", returnByValue: true });
-    assert.equal(await value(socket, "document.querySelector('.timeline-activity.running .timeline-activity-heading').getAttribute('aria-expanded')"), "false");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.timeline-activity-heading')].find(button => button.querySelector('.timeline-activity-status')?.textContent === 'Running').click()", returnByValue: true });
     assert.equal(await value(socket, "document.querySelector('.timeline-activity.running .timeline-activity-heading').getAttribute('aria-expanded')"), "true");
     assert.match(await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.querySelector('.timeline-activity-status')?.textContent === 'Running').innerText"), /Not saved yet/);
@@ -150,7 +148,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.ok(conversationBounds.timelineWidth <= 840 && conversationBounds.composerWidth <= 840);
     assert.ok(conversationBounds.centerGap < 16);
     assert.deepEqual(await value(socket, "[...document.querySelectorAll('.timeline-activity-heading')].map(button => button.querySelector('[data-slot=trace-title]').textContent)"), ["Searched files", "Read README.md", "Run tests"]);
-    assert.deepEqual(await value(socket, "[...document.querySelectorAll('.timeline-activity-heading')].map(button => button.getAttribute('aria-expanded'))"), ["false", "false", "true"], "active tool groups and failed groups expand by default");
+    assert.deepEqual(await value(socket, "[...document.querySelectorAll('.timeline-activity-heading')].map(button => button.getAttribute('aria-expanded'))"), ["false", "false", "true"], "failed groups expand by default");
     const visibleActivityHeadingHeight = await value(socket, "(() => { const heading = [...document.querySelectorAll('.timeline-activity-heading')].find(node => node.checkVisibility()); return heading?.getBoundingClientRect().height; })()");
     assert.ok(visibleActivityHeadingHeight >= 24, `visible Activity headings remain large enough to use: ${visibleActivityHeadingHeight}px`);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.timeline-activity.failed .timeline-activity-heading').click()", returnByValue: true });
@@ -205,11 +203,6 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.model-option') !== null");
     assert.equal(await value(socket, "[...document.querySelectorAll('.model-option')].find(button => button.textContent.includes('Unavailable Model')).getAttribute('aria-disabled') === 'true'"), true);
     assert.equal(await value(socket, "document.activeElement === document.querySelector('.model-search')"), true);
-    for (let index = 0; index < 8; index += 1) {
-      await cdp(socket, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-      await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-      assert.equal(await value(socket, "document.querySelector('.model-picker').contains(document.activeElement) || document.activeElement === document.body"), true);
-    }
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.model-search').focus()", returnByValue: true });
     await setText(socket, ".model-search", "Selected Model");
     assert.equal(await value(socket, "document.querySelectorAll('.model-option').length"), 1);
@@ -220,7 +213,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.composer-area .current-model-control').focus(); document.querySelector('.composer-area .current-model-control').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.model-option') !== null");
 
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close model picker\"]').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.current-model-control[aria-expanded=\"true\"]').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.model-picker') === null");
     await cdp(socket, "Runtime.evaluate", {
       expression: "[...document.querySelectorAll('label.answer-option')].find(label => label.innerText.includes('Approved notes')).querySelector('[role=radio], [role=checkbox]').click()",
@@ -232,7 +225,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.model-option')].find(button => button.textContent.includes('Selected Model')).click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.model-error')?.textContent.includes('could not save')");
     assert.equal(await value(socket, "[...document.querySelectorAll('label.answer-option')].find(label => label.innerText.includes('Approved notes')).querySelector('[role=radio], [role=checkbox]').getAttribute('aria-checked') === 'true'"), true);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close model picker\"]').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.current-model-control[aria-expanded=\"true\"]').click()", returnByValue: true });
     await cdp(socket, "Runtime.evaluate", {
       expression: "[...document.querySelectorAll('button')].find(button => button.textContent.includes('Send answers')).click()",
       returnByValue: true,
@@ -350,6 +343,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.approval')?.innerText.includes('Your approval is needed')");
     assert.equal(await value(socket, "(() => { const panel = document.querySelector('.action-approval').getBoundingClientRect(); return panel.left >= 0 && panel.right <= window.innerWidth && Math.abs((panel.left + panel.right) / 2 - window.innerWidth / 2) < 2; })()"), true);
     assert.equal(await value(socket, "document.documentElement.scrollWidth <= window.innerWidth"), true);
+    assert.equal(await value(socket, "document.querySelector('.action-approval-details').open"), false);
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.action-approval-details > summary').click()", returnByValue: true });
     assert.equal(await value(socket, "getComputedStyle(document.querySelector('.approval-scopes')).gridTemplateColumns.split(' ').length"), 1);
     assert.equal(await value(socket, "(() => { const panel = document.querySelector('.action-approval').getBoundingClientRect(); const button = document.querySelector('.action-approval .approval-primary').getBoundingClientRect(); return button.top >= panel.top && button.bottom <= panel.bottom; })()"), true);
     assert.equal(await value(socket, "document.querySelector('.action-rejection > button').getAttribute('aria-expanded') === 'true'"), false);
@@ -654,12 +649,12 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     mock.delayNextDraftCatalog();
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.composer-area .current-model-control').focus(); document.querySelector('.composer-area .current-model-control').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.model-picker') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close model picker\"]').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.current-model-control[aria-expanded=\"true\"]').click()", returnByValue: true });
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.composer-area .current-model-control').focus(); document.querySelector('.composer-area .current-model-control').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.model-option') !== null");
     await delay(250);
     assert.equal(await value(socket, "document.querySelector('.model-picker')?.innerText.includes('Stale Model')"), false);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close model picker\"]').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.current-model-control[aria-expanded=\"true\"]').click()", returnByValue: true });
     await setText(socket, "textarea[aria-label=\"Goal intent\"]", "Try again with the saved history");
     await cdp(socket, "Runtime.evaluate", {
       expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()",

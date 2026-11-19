@@ -23,6 +23,7 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
+  ListChecks,
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -218,6 +219,10 @@ export function GoalSession({
   const previousScrollTop = useRef(0);
   const followFrame = useRef<number | null>(null);
   const currentRun = activityPage?.runs.find((run) => run.current);
+  const waitingInteraction = session?.runStatus === "waiting"
+    && (session.interaction !== undefined || session.pendingAction !== undefined);
+  const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;
+  const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [confirmUnknownEffects, setConfirmUnknownEffects] = useState(false);
@@ -591,6 +596,7 @@ export function GoalSession({
                           .reduce((total, gap) => total + gap.itemCount, 0) ?? 0}
                         unreadCount={activityWindow.unread}
                         brandMark={brandMark}
+                        supervisor={"supervisor" in session && session.supervisor === true}
                       />
                     )}
                   </div>
@@ -628,7 +634,9 @@ export function GoalSession({
 
           {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
             <div className="composer-area">
-              <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
+              {!waitingInteraction && session.continuation?.available !== true && session.runStatus !== "running" && (
+                <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
+              )}
               {sessionTab === "Activity" && decisionSummaries.length > 0 && (
                 <div className="decision-summaries" aria-label="Saved interaction decisions">
                   {decisionSummaries.map((entry) => (
@@ -673,17 +681,9 @@ export function GoalSession({
                   ))}
                 </div>
               )}
-              {session.runStatus === "waiting" && (session.interaction !== undefined || session.pendingAction !== undefined) && (
-                <>
-                  <div className="composer-extra-controls">
-                    <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                    <CurrentModelControl
-                      label={currentModelName}
-                      enabled={canSwitchCurrentModel && !commandBusy && sessionError === null}
-                      onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
-                    />
-                  </div>
-                  <WaitingInteraction
+              {(waitingInteraction || activityPlan !== undefined) && (
+                <div className="activity-dock">
+                  {waitingInteraction && <WaitingInteraction
                     session={session}
                     busy={commandBusy || !connection.allowsNewDecisions || (!draftSessionOpen && sessionError !== null)}
                     stopping={stoppingRunId === session.currentRunId ||
@@ -699,8 +699,28 @@ export function GoalSession({
                           ? current
                           : [...current, summary]);
                     }}
+                  />}
+                  {activityPlan !== undefined && (
+                    <Button variant="ghost" size="sm" type="button" className="activity-dock-plan"
+                      onClick={() => setSessionTab("Plan")}>
+                      <ListChecks size={14} aria-hidden="true" />
+                      <strong>Plan</strong>
+                      {activePlanItem !== undefined && <span>{activePlanItem.content}</span>}
+                      <ChevronRight size={13} aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              )}
+              {waitingInteraction && (
+                <div className="composer-extra-controls">
+                  {renderPermissionControl(true)}
+                  <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                  <CurrentModelControl
+                    label={currentModelName}
+                    enabled={canSwitchCurrentModel && !commandBusy && sessionError === null}
+                    onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
                   />
-                </>
+                </div>
               )}
               {session.runStatus === "waiting" && session.interaction === undefined && session.pendingAction === undefined && (
                 <div className="composer-note">This Goal is waiting for runtime processing.</div>
@@ -708,8 +728,9 @@ export function GoalSession({
               {session.runStatus === "running" && (
                 <>
                   <div className="composer-extra-controls">
+                    {renderPermissionControl(true)}
                     <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                    <CurrentModelControl label={currentModelName} enabled={false} onClick={() => undefined} />
+                    <CurrentModelControl label={currentModelName} enabled={false} />
                   </div>
                   {session.execution?.state === "recoverable" ? (
                     <div className="composer-recover-actions">
@@ -738,7 +759,7 @@ export function GoalSession({
                 <div className="composer-recover-row">
                   <div className="composer-extra-controls">
                     <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                    <CurrentModelControl label={currentModelName} enabled={false} onClick={() => undefined} />
+                    <CurrentModelControl label={currentModelName} enabled={false} />
                   </div>
                   <div className="composer-recover-actions">
                     <span className="composer-note">This Goal has not started in the current Worker.</span>
@@ -767,7 +788,8 @@ export function GoalSession({
                   draftValue={continuationText}
                   onDraftChange={setContinuationText}
                   submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
-                  footerControls={
+                  footerControls={renderPermissionControl(true)}
+                  sendControls={
                     <>
                       {session.supervisor === true && (
                         <SupervisorIndicator busy={commandBusy} onRelease={() => void releaseSupervisor()} />

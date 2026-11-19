@@ -81,41 +81,40 @@ test("正式服务与真实浏览器贯通交错时间线、活动组与窄屏�
     assert.equal(await value(socket, "document.querySelector('.message.assistant') !== null && document.querySelector('.timeline-run-summary.completed') !== null"), true,
       "the final response and terminal state are available in the Activity view");
     await value(socket, "document.querySelectorAll('.timeline-stage-heading[aria-expanded=false]').forEach(button => button.click())");
-    await waitForExpression(socket, "document.querySelectorAll('.timeline-activity').length >= 1", 20_000);
+    const toolRow = "document.querySelector('.timeline-stage .timeline-activity-member')";
+    await waitForExpression(socket, `${toolRow} !== null`, 20_000);
+    const timelineOrder = "[...document.querySelectorAll('[data-item-id], .timeline-stage [data-member-id]')].map(node => node.dataset.itemId ?? ('activity:' + node.dataset.memberId))";
 
     // 交错顺序：用户消息 → 工具活动组 → 正式答复，按真实来源排列。
-    const order = await value(socket, "[...document.querySelectorAll('[data-item-id]')].map(node => node.getAttribute('data-item-id'))");
+    const order = await value(socket, timelineOrder);
     const intentIndex = order.findIndex((itemId) => itemId.startsWith("message:"));
-    const activityIndex = order.findIndex((itemId) => itemId.startsWith("activity:"));
+    const activityIndex = order.indexOf(`activity:${await value(socket, `${toolRow}.dataset.memberId`)}`);
     const answerIndex = order.findIndex((itemId, index) => index > activityIndex && itemId.startsWith("message:"));
     assert.ok(intentIndex >= 0, JSON.stringify(order));
     assert.ok(activityIndex > intentIndex, JSON.stringify(order));
     assert.ok(answerIndex > activityIndex, JSON.stringify(order));
 
-    // 活动组呈现真实工具状态，并可展开查看成员详情与 Trajectory 定位入口。
-    const groupText = await value(socket, "document.querySelector('.timeline-activity')?.innerText ?? ''");
-    assert.match(groupText, /browser_fixture_write/);
-    assert.match(groupText, /Completed/);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('.timeline-activity-heading').click()",
-      returnByValue: true,
-    });
-    await waitForExpression(socket, "document.querySelector('.timeline-activity-members') !== null");
-    const memberText = await value(socket, "document.querySelector('.timeline-activity-members')?.innerText ?? ''");
+    const toolHeading = `${toolRow}.querySelector('.timeline-activity-member-heading')`;
+    assert.match(await value(socket, `${toolHeading}.innerText`), /browser_fixture_write/);
+    assert.match(await value(socket, `${toolHeading}.innerText`), /Completed/);
+    assert.equal(await value(socket, `${toolHeading}.querySelector('svg') !== null`), true);
+    assert.equal(await value(socket, `${toolHeading}.getAttribute('aria-expanded')`), "false");
+    await value(socket, `${toolHeading}.click()`);
+    await waitForExpression(socket, `${toolRow}.querySelector('.timeline-activity-member-detail') !== null`);
+    const memberText = await value(socket, `${toolRow}.querySelector('.timeline-activity-member-detail').innerText`);
     assert.match(memberText, /browser_fixture_write/);
     assert.match(memberText, /Stored the controlled workspace value\./);
-    assert.equal(await value(socket, "document.querySelectorAll('.timeline-activity-trajectory').length >= 1"), true);
+    assert.equal(await value(socket, `${toolRow}.querySelector('.timeline-activity-trajectory') !== null`), true);
 
     // 刷新重建后顺序与身份保持一致。
-    const beforeReload = await value(socket, "[...document.querySelectorAll('[data-item-id]')].map(node => node.getAttribute('data-item-id'))");
+    const beforeReload = await value(socket, timelineOrder);
     await navigate(socket, ready.launchUrl);
     await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.timeline-stage-heading') !== null", 20_000);
     await value(socket, "document.querySelectorAll('.timeline-stage-heading[aria-expanded=false]').forEach(button => button.click())");
-    await waitForExpression(socket, "document.querySelectorAll('.timeline-activity').length >= 1", 20_000);
-    const afterReload = await value(socket, "[...document.querySelectorAll('[data-item-id]')].map(node => node.getAttribute('data-item-id'))");
-    assert.deepEqual(afterReload, beforeReload, "刷新重建后来源身份与次序不变");
+    await waitForExpression(socket, `${toolRow} !== null`, 20_000);
+    assert.deepEqual(await value(socket, timelineOrder), beforeReload, "刷新重建后来源身份与次序不变");
 
     // 窄屏、200% 文本放大与 reduced-motion：正文可达且不产生横向溢出。
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 320, height: 900, deviceScaleFactor: 1, mobile: true });
@@ -128,8 +127,8 @@ test("正式服务与真实浏览器贯通交错时间线、活动组与窄屏�
     assert.equal(narrow.controls, 0, JSON.stringify(narrow));
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
       "an existing Goal has no ordinary follow-up input on narrow screens");
-    const activityHeading = await value(socket, "(() => { const heading = document.querySelector('.timeline-activity-heading'); const counts = heading.querySelector('.timeline-activity-counts').getBoundingClientRect(); return { heading: heading.getBoundingClientRect().toJSON(), counts: counts.toJSON() }; })()");
-    assert.ok(activityHeading.counts.top >= activityHeading.heading.top && activityHeading.counts.bottom <= activityHeading.heading.bottom + 1, JSON.stringify(activityHeading));
+    const activityHeading = await value(socket, `(() => { const heading = ${toolHeading}; const status = heading.querySelector('.timeline-activity-status').getBoundingClientRect(); return { heading: heading.getBoundingClientRect().toJSON(), status: status.toJSON() }; })()`);
+    assert.ok(activityHeading.status.top >= activityHeading.heading.top && activityHeading.status.bottom <= activityHeading.heading.bottom + 1, JSON.stringify(activityHeading));
 
     // 页面不得为模型内容发起图片或远程嵌入请求。
     const remoteRequests = [...socket.requests.values()].filter((request) => !request.path.startsWith("/api/"));

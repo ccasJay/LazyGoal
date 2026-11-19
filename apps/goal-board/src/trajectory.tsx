@@ -3,10 +3,12 @@ import { Alert } from "./components/ui/alert";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable";
 import { EventSummary } from "./trajectory-event-summary";
 import { requestResult } from "./trajectory-presentation";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, Copy, FileText, ListTree, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, Copy, FileText, ListTree, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import type { ImperativePanelHandle } from "react-resizable-panels";
 import type {
   BrowserGoalSession,
   BrowserModelInputSummary,
@@ -77,7 +79,16 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const [detailLoading, setDetailLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [copyStatus, setCopyStatus] = useState("Copy JSON");
-  const [narrow, setNarrow] = useState(false);
+  const [viewWidth, setViewWidth] = useState(0);
+  const narrow = viewWidth > 0 && viewWidth <= 900;
+  const [detailsCollapsed, setDetailsCollapsed] = useState(false);
+  const detailsRegionId = useId();
+  const detailsPanel = useRef<ImperativePanelHandle>(null);
+  const detailsSizeInitialized = useRef(false);
+  const splitWidth = Math.max(900, viewWidth);
+  const minDetailsSize = 290 / splitWidth * 100;
+  const collapsedDetailsSize = 32 / splitWidth * 100;
+  const hideDetails = detailsCollapsed && !narrow;
   const ledger = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const follow = useRef(target === null);
@@ -150,6 +161,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       }
       if (next.locatedSequence !== null && inspectionRef.current === null) {
         focusTarget.current = next.locatedSequence;
+        detailsPanel.current?.expand();
         setInspection({ kind: "event", sequence: next.locatedSequence });
       }
     }).catch(reason => { if (!controller.signal.aborted) setError(errorText(reason)); })
@@ -199,12 +211,17 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     if (element === null) return;
     const observer = new ResizeObserver(entries => {
       const width = entries[0]?.contentRect.width ?? element.getBoundingClientRect().width;
-      const next = width <= 900;
-      setNarrow(current => current === next ? current : next);
+      setViewWidth(width);
     });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (viewWidth <= 900 || detailsSizeInitialized.current) return;
+    detailsPanel.current?.resize(minDetailsSize);
+    detailsSizeInitialized.current = true;
+  }, [minDetailsSize, viewWidth]);
 
   const entries = page?.run.runId === runId
     ? [...new Map(loadedPages
@@ -247,10 +264,17 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const eventMatched = (entry: BrowserTrajectoryEntry) => category === "All events" || isEventMatched(entry, category);
 
   function select(entry: BrowserTrajectoryEntry) {
-    follow.current = false; focusTarget.current = entry.sequence; pageFocusCandidates.current = null;
-    setInspection({ kind: "event", sequence: entry.sequence }); setPreferredDetailTab("Summary");
+    detailsPanel.current?.expand();
+    follow.current = false;
+    focusTarget.current = null;
+    pageFocusCandidates.current = null;
+    if (ledger.current !== null) savedScroll.current = ledger.current.scrollTop;
+    document.getElementById(`trajectory-event-${entry.sequence}`)?.focus({ preventScroll: true });
+    setInspection({ kind: "event", sequence: entry.sequence });
+    setPreferredDetailTab("Summary");
   }
   function selectTimeline(entry: BrowserTrajectoryEntry) {
+    detailsPanel.current?.expand();
     follow.current = false; focusTarget.current = entry.sequence; pageFocusCandidates.current = null;
     setInspection({ kind: "event", sequence: entry.sequence });
   }
@@ -259,6 +283,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     setInspection({ kind: "event", sequence: entry.sequence });
   }
   function inspectInput(input: ModelInputSelection) {
+    detailsPanel.current?.expand();
     follow.current = false;
     setInspection({ kind: "input", input, nonce: ++inputNonce.current });
   }
@@ -337,6 +362,8 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const coverage = loading
     ? "Loading committed trajectory…"
     : `${firstEntry ? `#${firstEntry.sequence}–#${lastEntry!.sequence}` : "no events"}, ${entries.length} of ${page?.total ?? 0} matches`;
+  const hasInspector = inspection !== null || (allCollapsed && entries.length > 0);
+  const detailsToggleLabel = hideDetails ? "Expand trajectory details" : "Collapse trajectory details";
   return <div ref={root} className="trajectory-view compact-real trace-workbench" aria-label="Run trajectory" aria-busy={loading}>
     <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {runs.length === 0 && <option value={runId}>{runId.slice(0, 12)}</option>}
@@ -369,7 +396,9 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       </div>
       <span className="tr-coverage" role="status">{coverage}</span>
     </div>
-    <div className={`tr-ledger-layout ${inspection || (allCollapsed && entries.length > 0) ? "has-inspector" : ""}`}><section className="tr-ledger" aria-label="Trajectory events">
+    <div className={`tr-ledger-layout ${hasInspector ? "has-inspector" : ""}`}>
+    <ResizablePanelGroup direction="horizontal" keyboardResizeBy={2} className="tr-ledger-panels">
+    <ResizablePanel order={1} className="tr-ledger-panel"><section className="tr-ledger" aria-label="Trajectory events">
       <div className="tr-records" ref={ledger} onScroll={event => { savedScroll.current = event.currentTarget.scrollTop; follow.current = inspection === null && category === "All events" && !range && event.currentTarget.scrollHeight - event.currentTarget.scrollTop - event.currentTarget.clientHeight < 30; }}>
       <TrajectoryRecords goalId={session.goalId} runId={runId} entries={entries} displaySteps={displaySteps} unverifiedPageBoundarySequences={unverifiedPageBoundarySequences} refresh={session} selectEvent={select} selectedInput={selectedInput} selectInput={inspectInput} showSteps={showSteps} showRequests={false} onCalls={setInputCalls} onRevealSelection={() => setRecordsRevealVersion(version => version + 1)} selectedSequence={selected} category={category} onAllStepsCollapsedChange={setAllCollapsed}/>
       {!loading && !error && entries.length === 0 && <div className="tr-empty">{page?.committedCount === 0 ? "No committed trajectory yet." : "No events match this view."}<Button variant="ghost" size="sm" onClick={() => { setCategory("All events"); setRange(null); resetWindow(); setRefresh(value => value + 1); }}>{page?.committedCount === 0 ? "Refresh" : "Clear filters"}</Button></div>}
@@ -381,10 +410,29 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       </div>
       {range && <Button variant="ghost" size="sm" onClick={() => { setRange(null); resetWindow(); setInspection(null); }}>Clear range</Button>}
       <Button variant="ghost" size="sm" className="tr-latest" disabled={loading} onClick={() => { focusTarget.current = null; pageFocusCandidates.current = null; follow.current = true; setCategory("All events"); setRange(null); setInspection(null); setTimelineZoom(1); setTimelineCompact(false); setWindowQuery({ direction: "backward" }); }}><ArrowDown size={12}/>Latest</Button>
-    </footer></section>
-    {inspection !== null && <div className="tr-scrim" aria-hidden="true" onClick={() => setInspection(null)}/>}
-    {inspection?.kind === "input" && <ModelInputInspector key={inspection.input.callId} goalId={session.goalId} runId={runId} selection={inspection.input} selectionVersion={inspection.nonce} result={inspectedResult} onViewResult={selectTimeline} narrow={narrow} onClose={() => setInspection(null)}/>}
-    {allCollapsed && entries.length > 0 ? (
+    </footer></section></ResizablePanel>
+    <ResizableHandle className="tr-inspector-resize" aria-label="Resize trajectory details" disabled={narrow || !hasInspector} withHandle />
+    <ResizablePanel
+      order={2}
+      ref={detailsPanel}
+      className="tr-inspector-panel"
+      data-collapsed={hideDetails}
+      minSize={minDetailsSize}
+      maxSize={60}
+      defaultSize={minDetailsSize}
+      collapsible
+      collapsedSize={collapsedDetailsSize}
+      onResize={size => setDetailsCollapsed(size < minDetailsSize - 0.01)}
+    >
+    {hasInspector && <>
+    <Button variant="ghost" size="icon" className="tr-inspector-toggle"
+      aria-label={detailsToggleLabel} title={detailsToggleLabel}
+      aria-expanded={!hideDetails} aria-controls={detailsRegionId}
+      onClick={() => hideDetails ? detailsPanel.current?.expand() : detailsPanel.current?.collapse()}>
+      {hideDetails ? <PanelRightOpen aria-hidden="true" /> : <PanelRightClose aria-hidden="true" />}
+    </Button>
+    <div id={detailsRegionId} className="tr-inspector-content" hidden={hideDetails}>
+    {inspection?.kind === "input" ? <ModelInputInspector key={inspection.input.callId} goalId={session.goalId} runId={runId} selection={inspection.input} selectionVersion={inspection.nonce} result={inspectedResult} onViewResult={selectTimeline} narrow={narrow} onClose={() => setInspection(null)}/> : allCollapsed && entries.length > 0 ? (
       <section className="tr-inspector tr-inspector-empty" aria-label="Trajectory event details"><div className="tr-empty-guidance"><p>All steps are collapsed. Expand a step to see its events.</p></div></section>
     ) : selected !== null ? (
       <section ref={inspectorFocus} tabIndex={narrow ? -1 : undefined} role={narrow ? "dialog" : undefined} aria-modal={narrow ? true : undefined} className="tr-inspector" aria-label="Trajectory event details"><header><span>Event #{selected}</span><div className="tr-detail-nav"><Button variant="ghost" size="icon" aria-label="Previous trajectory event" disabled={!selectedEntry || entries.indexOf(selectedEntry) <= 0} onClick={() => navigateAdjacent(entries[entries.indexOf(selectedEntry!)-1]!)}><ArrowLeft size={14}/></Button><Button variant="ghost" size="icon" aria-label="Next trajectory event" disabled={!selectedEntry || entries.indexOf(selectedEntry) >= entries.length-1} onClick={() => navigateAdjacent(entries[entries.indexOf(selectedEntry!)+1]!)}><ArrowRight size={14}/></Button><Button variant="ghost" size="icon" aria-label="Close trajectory details" onClick={() => setInspection(null)}><X size={15}/></Button></div></header><div className="tr-detail-title"><h3>{inspectionTitle(selectedEntry, detail)}</h3><p>{selectedEntry?.preview ?? "Recorded trajectory event"}</p><code>{detail?.event.eventId}</code></div><div className="tr-detail-context">{selectedEntry && category !== "All events" && !isEventMatched(selectedEntry, category) && <div className="tr-outside-badge-wrap"><Badge variant="outline" className="tr-outside-badge">Event outside active filter</Badge></div>}<div><span>Step</span><strong>{trajectoryStepLabel(selectedEntry, displaySteps)}</strong></div><div><span>Kind</span><strong>{selectedEntry?.category ?? "Event"}</strong></div><div><span>Status</span><strong>{eventStatus}</strong></div></div><Tabs className="tr-detail-tabs-region" value={activeTab} onValueChange={value => setPreferredDetailTab(value as typeof activeTab)}><TabsList className="tr-detail-tabs" aria-label="Event detail tabs">{detailTabs.map(tab => <TabsTrigger key={tab} value={tab} onClick={() => setPreferredDetailTab(tab)} className={activeTab === tab ? "active" : ""}>{tab}</TabsTrigger>)}</TabsList><TabsContent value={activeTab} forceMount className="tr-detail-panel">
@@ -392,6 +440,11 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       </TabsContent></Tabs>
       <footer><Button variant="ghost" size="sm" disabled={!detail || detailLoading} onClick={() => void copy()}><Copy size={12}/>{copyStatus}</Button><span>{selectedEntry ? `#${entries.indexOf(selectedEntry) + 1} of ${entries.length} loaded` : "Event outside loaded window"}</span></footer>
     </section>) : null}
+    </div>
+    </>}
+    </ResizablePanel>
+    </ResizablePanelGroup>
+    {inspection !== null && <div className="tr-scrim" aria-hidden="true" onClick={() => setInspection(null)}/>}
     </div><footer className="tr-source"><FileText size={12}/><span title={`${session.goalId}/${runId}.jsonl`}>{runId.slice(0,8)}…jsonl</span><span>Snapshot committed boundary #{page?.run.committedThroughSequence ?? "—"}</span></footer>
   </div>;
 }

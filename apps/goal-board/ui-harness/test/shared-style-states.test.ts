@@ -51,7 +51,7 @@ test("goal cards align while allowing extra content to grow", { timeout: 30_000 
   } finally { await env.cleanup(); }
 });
 
-test("model picker opens without an entry animation", { timeout: 30_000 }, async () => {
+test("model picker stays anchored and restores focus on Escape", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "session" });
   try {
     const { page } = env;
@@ -60,6 +60,9 @@ test("model picker opens without an entry animation", { timeout: 30_000 }, async
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Choose model" });
     await dialog.waitFor();
+    const search = dialog.getByRole("combobox", { name: "Search models" });
+    assert.equal(await search.evaluate(element => element === document.activeElement), true);
+    assert.equal(await trigger.getAttribute("aria-expanded"), "true");
     const animation = await dialog.evaluate(element => {
       const style = getComputedStyle(element);
       return { name: style.animationName, duration: style.animationDuration };
@@ -67,7 +70,19 @@ test("model picker opens without an entry animation", { timeout: 30_000 }, async
     assert.equal(animation.name, "none");
     assert.equal(animation.duration, "0s");
     const overlay = page.locator('[data-slot="dialog-overlay"]');
-    assert.equal(await overlay.evaluate(element => getComputedStyle(element).animationName), "none");
+    assert.equal(await overlay.count(), 0);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForFunction(() => {
+        const popup = document.querySelector(".model-picker")?.getBoundingClientRect();
+        const anchor = document.querySelector(".current-model-control[aria-expanded=true]")?.getBoundingClientRect();
+        return popup && anchor && popup.left >= 0 && popup.right <= innerWidth &&
+          popup.bottom <= anchor.top && anchor.top - popup.bottom <= 8;
+      });
+    }
+    await search.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true);
     assert.equal(env.diagnostics.hasFailures(), false);
   } finally { await env.cleanup(); }
 });

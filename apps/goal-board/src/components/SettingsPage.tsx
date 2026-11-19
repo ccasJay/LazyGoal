@@ -18,6 +18,7 @@ import {
   PROVIDER_PRESETS,
   PROVIDER_PROTOCOLS,
   matchProviderPresets,
+  matchesProviderPreset,
   providerFamilyAcceptsEndpoint,
   providerFamilyLabel,
   providerFamilyRequiresEndpoint,
@@ -73,7 +74,7 @@ export type ProviderCreateTarget =
 
 type EditorState =
   | { readonly kind: "list" }
-  | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft }
+  | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft; readonly preset?: ProviderPreset }
   | { readonly kind: "create"; readonly draft: SettingsConnectionDraft; readonly target: ProviderCreateTarget };
 
 /** 设置分组标题；可带一个右侧动作。 */
@@ -204,8 +205,8 @@ export function AiSection(props: {
             <div className="settings-provider-api">
               <p className="settings-provider-subhead">API key</p>
               <p className="settings-row-desc">
-                Get an API key from the {preset.name} console.{" "}
-                <a className="settings-provider-link" href={preset.apiKeyURL} target="_blank" rel="noopener noreferrer">
+                <a className="settings-provider-link" href={preset.apiKeyURL} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Open API keys for ${preset.name}`}>
                   Open API keys<ExternalLink size={12} aria-hidden="true" />
                 </a>
               </p>
@@ -243,6 +244,11 @@ export function AiSection(props: {
 /** 预设供应商的品牌图标；未登记图标的预设不渲染。 */
 function ProviderPresetIcon(props: { readonly preset: ProviderPreset }) {
   switch (props.preset.icon) {
+    case "opencode":
+      return <svg viewBox="0 0 240 300" width="16" height="20" className="shrink-0" aria-hidden="true" focusable="false">
+        <path d="M180 240H60V120H180V240Z" fill="#D2D2D2" />
+        <path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#1F1F1F" />
+      </svg>;
     case "mistral":
       return <svg className="settings-provider-icon" viewBox="0 0 129 91" aria-hidden="true" focusable="false">
         <rect x="18.292" y="0" width="18.293" height="18.123" fill="#ffd800" />
@@ -311,6 +317,8 @@ export function ProviderEditor(props: {
   readonly protocolLabel: string;
   /** 该协议是否必须声明端点。 */
   readonly requiresEndpoint: boolean;
+  /** 内置预设使用的只读地址；自定义连接沿用家族的端点编辑规则。 */
+  readonly presetEndpoint?: string | undefined;
   readonly busy: boolean;
   readonly conflict?: string | undefined;
   readonly onChange: (draft: SettingsConnectionDraft) => void;
@@ -356,7 +364,10 @@ export function ProviderEditor(props: {
           : <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>}
 
         <SettingsGroup label="Connection" />
-        {acceptsEndpoint && <SettingsRow title={props.requiresEndpoint ? "Endpoint" : "Endpoint override"} htmlFor={urlId}
+        {props.presetEndpoint !== undefined && <SettingsRow title="Endpoint">
+          <span className="settings-value">{props.presetEndpoint}</span>
+        </SettingsRow>}
+        {acceptsEndpoint && props.presetEndpoint === undefined && <SettingsRow title={props.requiresEndpoint ? "Endpoint" : "Endpoint override"} htmlFor={urlId}
           description={props.requiresEndpoint
             ? "Required. The API base URL, for example https://api.example.com/v1."
             : "Leave blank to use the provider default. Only families that accept an override use this value."}>
@@ -668,7 +679,8 @@ export function SettingsPage(props: {
     setNotice(undefined);
     setConflict(undefined);
     setRejected(undefined);
-    setEditor({ kind: "edit", draft: createConnectionDraft(connection) });
+    const preset = PROVIDER_PRESETS.find(candidate => matchesProviderPreset(connection, candidate));
+    setEditor({ kind: "edit", draft: createConnectionDraft(connection), preset });
   };
 
   const startCreate = (target: ProviderCreateTarget) => {
@@ -681,7 +693,7 @@ export function SettingsPage(props: {
       ? {
         family: target.preset.family,
         name: uniqueConnectionName(target.preset.id, connections),
-        baseURL: target.preset.baseURL ?? "",
+        baseURL: providerFamilyRequiresEndpoint(target.preset.family) ? target.preset.endpoint : "",
         apiKey: "",
         hasApiKey: false,
         models: [],
@@ -706,7 +718,7 @@ export function SettingsPage(props: {
   const normalizedQuery = query.trim().toLowerCase();
   const matches = (text: string) => normalizedQuery.length === 0 || text.toLowerCase().includes(normalizedQuery);
   const visiblePresets = PROVIDER_PRESETS.filter(preset =>
-    matches([preset.name, preset.description, preset.protocol.label, preset.baseURL ?? ""].join(" ")));
+    matches([preset.name, preset.description, preset.protocol.label, preset.endpoint].join(" ")));
   const visibleConnections = settings === undefined ? [] : settings.providers.filter(connection =>
     matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
   const aiEntries = matchProviderPresets(visibleConnections, visiblePresets);
@@ -789,6 +801,8 @@ export function SettingsPage(props: {
             ? editor.target.kind === "preset" ? editor.target.preset.protocol.label : editor.target.protocol.label
             : providerProtocolLabel(editor.draft.family)}
           requiresEndpoint={providerFamilyRequiresEndpoint(editor.draft.family)}
+          presetEndpoint={editor.kind === "edit" ? editor.preset?.endpoint
+            : editor.target.kind === "preset" ? editor.target.preset.endpoint : undefined}
           busy={busy} conflict={conflict}
           onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
         footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}

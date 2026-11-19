@@ -29,13 +29,31 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"] } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [], currentPlanRoute: undefined }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false}
-    showExecutionFacts={options.showExecutionFacts ?? true} liveActivity={null} streamConnected brandMark="/logo.svg"
+    showExecutionFacts={options.showExecutionFacts ?? true} liveActivity={null} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
 }
+
+test("only user messages and confirmed supervisor answers show avatars", () => {
+  const messages: SessionTimelineEntry[] = [
+    { kind: "message", role: "user", itemId: "user", presentationKey: "user", runId: "run-1", content: "Question", position: position(1) },
+    { kind: "message", role: "assistant", purpose: "process", itemId: "progress", presentationKey: "progress", runId: "run-1", content: "Progress", position: position(2) },
+    { kind: "message", role: "assistant", purpose: "answer", itemId: "answer", presentationKey: "answer", runId: "run-1", content: "Answer", position: position(3) },
+    { kind: "live-preview", itemId: "live", runId: "run-1", content: "Live progress", liveOrder: 4, active: true },
+    { kind: "candidate-preview", itemId: "candidate", presentationKey: "candidate", candidateId: "candidate", runId: "run-1", content: "Candidate answer", status: "ready", missingPrefix: false, truncated: false },
+  ];
+  const withAvatar = (html: string) => [...html.matchAll(/<article class="message [^"]*with-avatar[^"]*"[^>]*data-item-id="([^"]+)"/g)]
+    .map(match => match[1]);
+  const normal = render(messages, { running: true });
+  const supervised = render(messages, { running: true, supervisor: true });
+  assert.deepEqual(withAvatar(normal), ["user"]);
+  assert.deepEqual(withAvatar(supervised), ["user", "answer"]);
+  assert.doesNotMatch(normal, /<img[^>]*src="\/logo\.svg"/);
+  assert.equal((supervised.match(/<img[^>]*src="\/logo\.svg"/g) ?? []).length, 1);
+});
 
 function elementMarkupWithClass(html: string, className: string): string {
   const opening = new RegExp(`<div\\b(?=[^>]*\\bclass="[^"]*\\b${className}\\b[^"]*")[^>]*>`).exec(html);
@@ -164,7 +182,7 @@ test("execution filtering preserves failed calls inside a real stage", () => {
   const html = render([stage("run_stage_declared", 1), activity("failed", "stage-1")], { showExecutionFacts: false });
   assert.match(html, /timeline-stage recorded/);
   assert.doesNotMatch(html, /Needs attention/);
-  assert.match(html, /timeline-activity failed/);
+  assert.match(html, /timeline-activity-member failed/);
   assert.match(html, /3 tests failed/);
 });
 
@@ -174,7 +192,7 @@ test("a running stage retains failed diagnostics without requesting intervention
   const html = render([stage("run_stage_declared", 1), activity("failed", "stage-1")], { running: true, stages: [context] });
   assert.match(html, /timeline-stage running/);
   assert.doesNotMatch(html, /Needs attention/);
-  assert.match(html, /timeline-activity failed/);
+  assert.match(html, /timeline-activity-member failed/);
   assert.match(html, /3 tests failed/);
   const older = render([stage("run_stage_declared", 1), activity("failed", "stage-1")], { running: true, stages: [context], newerItemCount: 3 });
   assert.match(older, /timeline-stage recorded/);
@@ -283,7 +301,7 @@ test("a settled mixed result exposes its failure without a working animation", (
   assert.match(html, /1 succeeded/);
   assert.match(html, /1 failed/);
   assert.match(html, /3 tests failed/);
-  assert.doesNotMatch(html, /activity-snake-loader/);
+  assert.doesNotMatch(html, /activity-spinner/);
 });
 
 test("historical runs expand by default while their execution stays readable", () => {
@@ -309,14 +327,14 @@ test("an active stage expands without waiting for assistant text", () => {
   const html = render([stage("run_stage_declared", 1), activity("recorded", "stage-1")], { running: true });
   assert.match(html, /timeline-stage running/);
   assert.match(html, /<button(?=[^>]*timeline-stage-heading)(?=[^>]*aria-expanded="true")[^>]*>/);
-  assert.match(html, /<button(?=[^>]*timeline-activity-heading)(?=[^>]*aria-expanded="true")[^>]*>/);
+  assert.match(html, /<button(?=[^>]*timeline-activity-member-heading)(?=[^>]*aria-expanded="false")[^>]*>/);
   assert.match(html, /Run tests/);
   assert.doesNotMatch(html, /class="timeline-working"/);
 });
 
 test("no standalone progress panel is invented before a model or tool event arrives", () => {
   const html = render([], { running: true });
-  assert.doesNotMatch(html, /timeline-working|timeline-progress|Waiting for execution events|activity-snake-loader/);
+  assert.doesNotMatch(html, /timeline-working|timeline-progress|Waiting for execution events|activity-spinner/);
 });
 
 test("message boundaries remain in source order between stage segments", () => {
@@ -434,14 +452,16 @@ test("an incomplete Action keeps the loading note visible while collapsed", () =
   assert.doesNotMatch(render([entry], { actionGroups: [{ ...context, completeWithinPage: true }] }), /Details not fully loaded/);
 });
 
-test("execution details filtering retains successful and running tool summaries with their normal defaults", () => {
-  const completed = render([activity("completed")], { showExecutionFacts: false });
-  assert.match(completed, /Run tests/);
-  assert.match(completed, /aria-expanded="false"/);
-  assert.doesNotMatch(completed, /timeline-activity-members/);
-  const running = render([activity("recorded")], { showExecutionFacts: false, running: true });
-  assert.match(running, /Run tests/);
-  assert.match(running, /aria-expanded="true"/);
+test("ordinary tool details stay collapsed while running, pending save and completed", () => {
+  const entry = activity("completed");
+  for (const [status, icon] of [["running", "loader-circle"], ["retrying", "rotate-cw"], ["pending-result", "save"], ["completed", "terminal"]] as const) {
+    const group = { ...entry.group, status, members: entry.group.members.map(member => ({ ...member, status })) };
+    const html = render([{ ...entry, group }], { showExecutionFacts: false, running: status !== "completed" });
+    assert.match(html, /Run tests/);
+    assert.match(html, new RegExp(`lucide-${icon}`));
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /timeline-activity-members/);
+  }
 });
 
 test("technical records with detail obey the filter while failures and rejection stay visible", () => {

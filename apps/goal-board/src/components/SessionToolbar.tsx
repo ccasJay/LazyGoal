@@ -1,5 +1,6 @@
 import { Activity, LayoutDashboard, ListTree } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { RunStatusIcon } from "./RunStatusIcon";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { selectConnectionPresentation } from "../connection-presentation";
 import { sessionStatus, sessionStatusTone, type SessionTab } from "../types";
@@ -77,10 +78,11 @@ export function SessionStatus() {
   }
   if (session === null) return null;
   const connection = selectConnectionPresentation({ connected: streamConnected, synced: streamSynced, stale: stateStale });
+  const tone = sessionStatusTone(session);
   return (
     <div className="session-state">
-      <span className={`task-state ${sessionStatusTone(session)}`}>
-        <span className="status-dot" />
+      <span className={`task-state ${tone}`}>
+        <RunStatusIcon status={tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
         {sessionStatus(session)}
       </span>
       <span className={`stream-state ${connection.state === "linked" ? "connected" : ""}`}>
