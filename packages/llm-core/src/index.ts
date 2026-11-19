@@ -1,6 +1,18 @@
 export type { LLMAdapter } from "./adapter";
 
 export type { ProviderId, ProtocolId } from "./ids";
+export {
+    ModelCatalogError,
+} from "./model-catalog-error";
+export type { ModelCatalogErrorKind } from "./model-catalog-error";
+export type {
+    CatalogDiscoverOptions,
+    CatalogModel,
+    CatalogSource,
+    ModelDiscoveryConnection,
+    ModelMetadata,
+    ProviderModel,
+} from "./model-metadata";
 export type {
     LlmModelDescriptor,
     ModelAvailabilitySource,
