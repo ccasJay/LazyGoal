@@ -1,6 +1,7 @@
 import { isRecord } from "../../contracts/src/index";
 import type { ExecutionStreamEvent } from "../../execution-stream/src/index";
 import type { RunEndStatus } from "./domain";
+import { createModelTextSource, createStageOutputSource, goalMessageSourceKey } from "./goal-message";
 import type { GoalSessionState } from "./session";
 import type { SessionInputOutcome } from "./session-stream";
 
@@ -95,7 +96,9 @@ export type SessionActivityBoundaryReason =
  *
  * @example
  * ```ts
- * const event: SessionGenerationEvent = { kind: "text_delta", source, text: "先检查配置" };
+ * const event: SessionGenerationEvent = {
+ *     kind: "text_delta", source, sourceKey: "model_text:call-1:0", startOffset: 0, text: "先检查配置", truncated: false,
+ * };
  * ```
  */
 export type SessionGenerationEvent =
@@ -114,10 +117,40 @@ export type SessionGenerationEvent =
     | {
         readonly kind: "text_delta";
         readonly source: SessionEventSource;
+        /**
+         * 产生该正文的 Runtime 正文来源键。
+         *
+         * @remarks
+         * 同一公开正文块的所有增量共享同一个键；已提交的正式消息用同一份键在
+         * Activity 中标识来源。
+         */
+        readonly sourceKey: string;
+        /**
+         * 本次正文在未截断块正文中的起始位置（UTF-16 code unit）。
+         *
+         * @remarks
+         * 位置基于未截断正文计数：公开投影截断不影响后续增量的位置，消费者据此
+         * 判断同一块内是否连续。
+         */
+        readonly startOffset: number;
         readonly text: string;
         readonly truncated: boolean;
     }
-    | { readonly kind: "reply"; readonly source: SessionEventSource }
+    | {
+        readonly kind: "reply"; readonly source: SessionEventSource }
+    | {
+        readonly kind: "text_invalidated";
+        readonly source: SessionEventSource;
+        /**
+         * 被作废的正文来源键。
+         *
+         * @remarks
+         * Runtime 已确认该来源不会提交；消费者应释放其临时正文，晚到的帧不得
+         * 重建它。
+         */
+        readonly sourceKey: string;
+        readonly reason: "cancelled" | "failed" | "discarded";
+    }
     | {
         readonly kind: "candidate_preview";
         readonly source: SessionEventSource;
@@ -446,20 +479,39 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
         case "step_started":
             return { type: "generation_event", event: { kind: "step_started", source } };
         case "model_block_delta": {
-            const delta = readTextDelta(event.payload);
+            const delta = readTextDelta(event, event.payload);
             if (delta === undefined) return undefined;
             return {
                 type: "generation_event",
-                event: { kind: "text_delta", source, text: delta.text, truncated: delta.truncated },
+                event: {
+                    kind: "text_delta",
+                    source,
+                    sourceKey: delta.sourceKey,
+                    startOffset: delta.startOffset,
+                    text: delta.text,
+                    truncated: delta.truncated,
+                },
             };
         }
         case "model_block_completed": {
-            const whole = readWholeText(event.payload);
+            const whole = readWholeText(event, event.payload);
             if (whole === undefined) return undefined;
             return {
                 type: "generation_event",
-                event: { kind: "text_delta", source, text: whole.text, truncated: whole.truncated },
+                event: {
+                    kind: "text_delta",
+                    source,
+                    sourceKey: whole.sourceKey,
+                    startOffset: whole.startOffset,
+                    text: whole.text,
+                    truncated: whole.truncated,
+                },
             };
+        }
+        case "model_block_invalidated": {
+            const invalidated = readTextInvalidation(event, event.payload);
+            if (invalidated === undefined) return undefined;
+            return { type: "generation_event", event: { kind: "text_invalidated", source, ...invalidated } };
         }
         case "decision_received":
             if (isToolCallDecision(event.payload)) return undefined;
@@ -674,23 +726,86 @@ function readInputOutcome(payload: unknown): SessionInputOutcome | undefined {
     return payload as unknown as SessionInputOutcome;
 }
 
-function readTextDelta(payload: unknown): { readonly text: string; readonly truncated: boolean } | undefined {
+function readTextDelta(event: ExecutionStreamEvent, payload: unknown): {
+    readonly text: string;
+    readonly truncated: boolean;
+    readonly sourceKey: string;
+    readonly startOffset: number;
+} | undefined {
     if (!isRecord(payload)) return undefined;
     if (payload.deltaKind !== "text" || typeof payload.delta !== "string") return undefined;
+    const identity = readBlockIdentity(event, payload);
+    if (identity === undefined) return undefined;
     return {
+        ...identity,
         text: payload.delta.slice(0, MAX_LIVE_TEXT_LENGTH),
         truncated: payload.delta.length > MAX_LIVE_TEXT_LENGTH,
     };
 }
 
-function readWholeText(payload: unknown): { readonly text: string; readonly truncated: boolean } | undefined {
+function readWholeText(event: ExecutionStreamEvent, payload: unknown): {
+    readonly text: string;
+    readonly truncated: boolean;
+    readonly sourceKey: string;
+    readonly startOffset: number;
+} | undefined {
     if (!isRecord(payload)) return undefined;
     if (payload.blockType !== "text" || payload.delivery !== "whole") return undefined;
+    if (payload.format === "json") return undefined;
     if (typeof payload.text !== "string" || payload.text.length === 0) return undefined;
+    const identity = readBlockIdentity(event, payload);
+    if (identity === undefined) return undefined;
     return {
+        ...identity,
         text: payload.text.slice(0, MAX_LIVE_TEXT_LENGTH),
         truncated: payload.text.length > MAX_LIVE_TEXT_LENGTH,
     };
+}
+
+/**
+ * 从块作废事件中读取来源键与作废原因。
+ *
+ * @remarks
+ * 只接受已公开正文来源；缺少块身份或原因非法时不作废任何正文。
+ */
+function readTextInvalidation(event: ExecutionStreamEvent, payload: unknown):
+    { readonly sourceKey: string; readonly reason: "cancelled" | "failed" | "discarded" } | undefined {
+    if (!isRecord(payload)) return undefined;
+    const reason = payload.reason;
+    if (reason !== "cancelled" && reason !== "failed" && reason !== "discarded") return undefined;
+    const identity = readBlockIdentity(event, payload);
+    if (identity === undefined) return undefined;
+    return { sourceKey: identity.sourceKey, reason };
+}
+
+/**
+ * 从块事件中读取正文来源键与块内起始位置。
+ *
+ * @remarks
+ * 有模型调用身份时用 `model_text` 来源，否则用事件所属执行单元作为
+ * `stage_output` 来源，与提交正式消息时使用的来源一致。两者都不存在时不猜造
+ * 来源：这类事件不进入公开正文投影。整块交付没有增量，位置固定为 `0`。
+ */
+function readBlockIdentity(event: ExecutionStreamEvent, payload: Record<string, unknown>):
+    { readonly sourceKey: string; readonly startOffset: number } | undefined {
+    const blockIndex = payload.blockIndex;
+    if (!Number.isSafeInteger(blockIndex) || Number(blockIndex) < 0) return undefined;
+    const startOffset = payload.startOffset ?? 0;
+    if (!Number.isSafeInteger(startOffset) || Number(startOffset) < 0) return undefined;
+    const modelCallId = payload.modelCallId;
+    if (typeof modelCallId === "string" && modelCallId.length > 0) {
+        return {
+            sourceKey: goalMessageSourceKey(createModelTextSource(modelCallId, Number(blockIndex))),
+            startOffset: Number(startOffset),
+        };
+    }
+    if (event.executionUnitId !== undefined && event.executionUnitId.length > 0) {
+        return {
+            sourceKey: goalMessageSourceKey(createStageOutputSource(event.executionUnitId, Number(blockIndex))),
+            startOffset: Number(startOffset),
+        };
+    }
+    return undefined;
 }
 
 function isToolCallDecision(payload: unknown): boolean {

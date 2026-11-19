@@ -70,13 +70,15 @@ test("会话输出按来源事件分类为可辨识联合，不依赖任意 kind
     const generated = classifySessionStreamEvent(streamEvent({
         kind: "model_block_delta",
         delivery: "delta",
-        payload: { deltaKind: "text", delta: "先检查配置" },
+        payload: { modelCallId: "call-1", blockIndex: 0, deltaKind: "text", delta: "先检查配置", startOffset: 0 },
     }, source));
     assert.equal(generated?.type, "generation_event");
     assert.ok(generated?.type === "generation_event" && generated.event.kind === "text_delta");
     if (generated?.type !== "generation_event" || generated.event.kind !== "text_delta") return;
     assert.equal(generated.event.text, "先检查配置");
     assert.equal(generated.event.truncated, false);
+    assert.equal(generated.event.sourceKey, "model_text:call-1:0");
+    assert.equal(generated.event.startOffset, 0);
 
     const tool = classifySessionStreamEvent(streamEvent({
         kind: "tool_started",
@@ -289,4 +291,115 @@ test("订阅在保存后发出正式消息通知，并按稳定身份去重", as
 
     stream.close();
     await consumed;
+});
+
+test("公开正文增量携带来源键与块内位置，同文异源保持独立", () => {
+    const source = { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 };
+    const readText = (draft: Parameters<typeof streamEvent>[0], cursor: number) => {
+        const classified = classifySessionStreamEvent(streamEvent(draft, { ...source, cursor }));
+        if (classified?.type !== "generation_event" || classified.event.kind !== "text_delta") return undefined;
+        return classified.event;
+    };
+
+    const first = readText({
+        kind: "model_block_delta",
+        delivery: "delta",
+        payload: { modelCallId: "call-1", blockIndex: 0, deltaKind: "text", delta: "相同正文", startOffset: 0 },
+    }, 1);
+    assert.equal(first?.sourceKey, "model_text:call-1:0");
+    assert.equal(first?.startOffset, 0);
+
+    const second = readText({
+        kind: "model_block_delta",
+        delivery: "delta",
+        payload: { modelCallId: "call-1", blockIndex: 1, deltaKind: "text", delta: "相同正文", startOffset: 0 },
+    }, 2);
+    assert.equal(second?.sourceKey, "model_text:call-1:1");
+    assert.notEqual(second?.sourceKey, first?.sourceKey, "同文异源必须保持不同来源键");
+
+    const tail = readText({
+        kind: "model_block_delta",
+        delivery: "delta",
+        payload: { modelCallId: "call-1", blockIndex: 0, deltaKind: "text", delta: "续写", startOffset: 4 },
+    }, 3);
+    assert.equal(tail?.sourceKey, "model_text:call-1:0");
+    assert.equal(tail?.startOffset, 4, "位置按未截断正文递增");
+});
+
+test("没有模型调用身份时按执行单元建立正文来源", () => {
+    const source = { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 };
+    const classified = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_delta",
+        executionUnitId: "unit-1",
+        delivery: "delta",
+        payload: { blockIndex: 2, deltaKind: "text", delta: "阶段正文", startOffset: 0 },
+    }, source));
+    assert.equal(classified?.type, "generation_event");
+    assert.ok(classified?.type === "generation_event" && classified.event.kind === "text_delta");
+    if (classified?.type !== "generation_event" || classified.event.kind !== "text_delta") return;
+    assert.equal(classified.event.sourceKey, "stage_output:unit-1:2");
+});
+
+test("来源作废携带来源键与原因", () => {
+    const source = { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 };
+    const classified = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_invalidated",
+        payload: { modelCallId: "call-1", blockIndex: 0, reason: "failed" },
+    }, source));
+    assert.equal(classified?.type, "generation_event");
+    assert.ok(classified?.type === "generation_event" && classified.event.kind === "text_invalidated");
+    if (classified?.type !== "generation_event" || classified.event.kind !== "text_invalidated") return;
+    assert.equal(classified.event.sourceKey, "model_text:call-1:0");
+    assert.equal(classified.event.reason, "failed");
+
+    const invalidReason = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_invalidated",
+        payload: { modelCallId: "call-1", blockIndex: 0, reason: "unknown" },
+    }, source));
+    assert.equal(invalidReason, undefined, "未知原因不作废正文");
+});
+
+test("完整公开正文块只输出一次正文，不拆出模拟增量", () => {
+    const source = { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 };
+    const classified = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_completed",
+        payload: {
+            modelCallId: "call-1",
+            blockIndex: 0,
+            blockType: "text",
+            delivery: "whole",
+            format: "plain",
+            text: "完整正文",
+        },
+    }, source));
+    assert.equal(classified?.type, "generation_event");
+    assert.ok(classified?.type === "generation_event" && classified.event.kind === "text_delta");
+    if (classified?.type !== "generation_event" || classified.event.kind !== "text_delta") return;
+    assert.equal(classified.event.text, "完整正文");
+    assert.equal(classified.event.startOffset, 0);
+    assert.equal(classified.event.truncated, false);
+});
+
+test("结构化正文与缺少块身份的增量不进入公开正文投影", () => {
+    const source = { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 };
+    // JSON 格式的正文块由可见性策略过滤，分类器只接受普通正文块。
+    const structured = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_completed",
+        payload: {
+            modelCallId: "call-1",
+            blockIndex: 1,
+            blockType: "text",
+            delivery: "whole",
+            format: "json",
+            text: "{\"summary\":\"PRIVATE\"}",
+        },
+    }, source));
+    assert.equal(structured, undefined);
+
+    const anonymous = classifySessionStreamEvent(streamEvent({
+        kind: "model_block_delta",
+        delivery: "delta",
+        payload: { blockIndex: 0, deltaKind: "text", delta: "无来源", startOffset: 0 },
+    }, source));
+    assert.equal(anonymous, undefined, "不猜造来源键");
 });

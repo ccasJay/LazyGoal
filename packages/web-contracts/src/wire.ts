@@ -737,6 +737,11 @@ export interface BrowserActivityMessageItem {
     readonly stageId?: string;
     /** @pattern \S */
     readonly previewId?: string;
+    /**
+     * 模型正文或阶段正文的 Runtime 来源键，用于接管同来源的临时正文。
+     * @pattern \S
+     */
+    readonly sourceKey?: string;
     /** @pattern \S */
     readonly runId: string;
     readonly position: BrowserActivityPosition;
@@ -1954,6 +1959,35 @@ export type BrowserGoalActivityEvent =
          * @maximum 9007199254740991
          * @minimum 1 */
         readonly sourceCursor: number;
+        /**
+         * Runtime 正文来源键；同一公开正文块的所有增量共享同一个键。
+         * @pattern \S
+         */
+        readonly sourceKey: string;
+        /**
+         * 本次正文在未截断块正文中的起始位置（UTF-16 code unit）。
+         * @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
+        readonly startOffset: number;
+    }
+    | {
+        /**
+         * Runtime 已确认该正文来源不会提交。
+         *
+         * @remarks
+         * 前端释放对应临时正文；晚到的增量和重复作废不得重建它。
+         */
+        readonly kind: "assistant_text_invalidated";
+        /** @pattern \S */
+        readonly sourceEventId: string;
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 1 */
+        readonly sourceCursor: number;
+        /** @pattern \S */
+        readonly sourceKey: string;
+        readonly reason: "cancelled" | "failed" | "discarded";
     }
     | {
         readonly kind: "model_started";

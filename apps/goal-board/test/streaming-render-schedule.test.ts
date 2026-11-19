@@ -10,6 +10,9 @@ import {
   readSource,
   releaseSources,
   settleSource,
+  takeoverCommittedSources,
+  type LivePreviewState,
+  type TextDeltaInput,
 } from "../src/streaming-render";
 import { createTextBatcher } from "../src/live-text-batch";
 
@@ -33,77 +36,237 @@ function fakeScheduler() {
   };
 }
 
+function delta(
+  sourceKey: string,
+  text: string,
+  startOffset: number,
+  extra: Partial<TextDeltaInput> = {},
+): TextDeltaInput {
+  return {
+    sourceKey,
+    runId: "run-1",
+    text,
+    startOffset,
+    cursor: 0,
+    truncated: false,
+    ...extra,
+  };
+}
+
+function accept(state: LivePreviewState, input: TextDeltaInput): LivePreviewState {
+  return applyTextDelta(state, input).state;
+}
+
 test("大量增量只更新当前来源，帧内合并为一次提交", () => {
   const scheduler = fakeScheduler();
   let state = createLivePreviewState();
-  state = openSource(state, { sourceKey: "run-1:segment:1", runId: "run-1" });
-  const batcher = createTextBatcher((delta: string) => {
-    state = applyTextDelta(state, { sourceKey: "run-1:segment:1", runId: "run-1", text: delta, cursor: 0 });
+  state = openSource(state, { sourceKey: "model_text:call-1:0", runId: "run-1" });
+  let offset = 0;
+  const batcher = createTextBatcher((item: TextDeltaInput) => {
+    state = accept(state, item);
   }, scheduler.schedule);
 
-  for (let index = 0; index < 500; index += 1) batcher.push("x");
-  assert.equal(readSource(state, "run-1:segment:1")?.content, "", "帧内不提交，正文等待合并帧");
+  for (let index = 0; index < 500; index += 1) {
+    batcher.push(delta("model_text:call-1:0", "x", offset));
+    offset += 1;
+  }
+  assert.equal(readSource(state, "model_text:call-1:0")?.content, "", "帧内不提交，正文等待合并帧");
 
   scheduler.flushOnce();
-  assert.equal(readSource(state, "run-1:segment:1")?.content.length, 500);
+  assert.equal(readSource(state, "model_text:call-1:0")?.content.length, 500);
   assert.equal(state.sources.length, 1, "只更新当前来源");
   assert.equal(scheduler.queue.length, 0, "一帧只提交一次");
 });
 
-test("换源时旧来源保留已到达正文，新来源独立累积", () => {
+test("同文异源独立累积，不按正文内容合并", () => {
   let state = createLivePreviewState();
-  state = applyTextDelta(state, { sourceKey: "call-1", runId: "run-1", text: "第一段", cursor: 1 });
-  state = applyTextDelta(state, { sourceKey: "call-2", runId: "run-1", text: "第二段", cursor: 2 });
+  state = accept(state, delta("model_text:call-1:0", "相同正文", 0, { cursor: 1 }));
+  state = accept(state, delta("model_text:call-1:1", "相同正文", 0, { cursor: 2 }));
 
-  assert.equal(readSource(state, "call-1")?.content, "第一段");
-  assert.equal(readSource(state, "call-2")?.content, "第二段");
+  assert.equal(readSource(state, "model_text:call-1:0")?.content, "相同正文");
+  assert.equal(readSource(state, "model_text:call-1:1")?.content, "相同正文");
   assert.equal(state.sources.length, 2);
-
-  state = settleSource(state, "call-1");
-  assert.equal(readSource(state, "call-1"), undefined);
-  assert.equal(readSource(state, "call-2")?.content, "第二段");
 });
 
-test("结算边界提交待合并尾部，不丢已经到达的正文", () => {
-  const scheduler = fakeScheduler();
+test("同一来源按块内下一位置追加，跨帧与跨调用保持连续", () => {
   let state = createLivePreviewState();
-  state = openSource(state, { sourceKey: "call-1", runId: "run-1" });
-  const batcher = createTextBatcher((delta: string) => {
-    state = applyTextDelta(state, { sourceKey: "call-1", runId: "run-1", text: delta, cursor: 0 });
-  }, scheduler.schedule);
+  const first = applyTextDelta(state, delta("model_text:call-1:0", "第一", 0, { cursor: 1 }));
+  assert.equal(first.outcome, "applied");
+  state = first.state;
+  const second = applyTextDelta(state, delta("model_text:call-1:0", "第二", 2, { cursor: 2 }));
+  assert.equal(second.outcome, "applied");
+  state = second.state;
 
-  batcher.push("尾部");
-  batcher.flush();
-  assert.equal(readSource(state, "call-1")?.content, "尾部", "结算边界立即提交待合并增量");
-  assert.equal(scheduler.queue.length, 0);
+  assert.equal(readSource(state, "model_text:call-1:0")?.content, "第一第二");
+  assert.equal(readSource(state, "model_text:call-1:0")?.acceptedLength, 4);
+  assert.equal(readSource(state, "model_text:call-1:0")?.cursor, 2);
 });
 
-test("正文超过公开上限时保留开头并标记截断，不丢弃已到达内容", () => {
-  let state = createLivePreviewState();
-  state = applyTextDelta(state, { sourceKey: "call-1", runId: "run-1", text: "a".repeat(MAX_LIVE_PREVIEW_LENGTH + 10), cursor: 1 });
+test("未见来源只由位置 0 开启，非零位置的首次增量被忽略", () => {
+  const state = createLivePreviewState();
+  const result = applyTextDelta(state, delta("model_text:call-9:0", "尾部", 3));
 
-  const source = readSource(state, "call-1");
+  assert.equal(result.outcome, "ignored");
+  assert.equal(result.state, state, "未接纳时不改变状态");
+  assert.equal(readSource(state, "model_text:call-9:0"), undefined);
+});
+
+test("已处理游标与完整重复区间被忽略，部分重叠与跳跃报告缺口", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "abcdef", 0, { cursor: 4 }));
+
+  const staleCursor = applyTextDelta(state, delta("model_text:call-1:0", "abcdef", 0, { cursor: 4 }));
+  assert.equal(staleCursor.outcome, "duplicate");
+  assert.equal(staleCursor.state, state);
+
+  const duplicateRange = applyTextDelta(state, delta("model_text:call-1:0", "cde", 2, { cursor: 9 }));
+  assert.equal(duplicateRange.outcome, "duplicate");
+  assert.equal(duplicateRange.state, state);
+
+  const partialOverlap = applyTextDelta(state, delta("model_text:call-1:0", "efgh", 4, { cursor: 10 }));
+  assert.equal(partialOverlap.outcome, "gap", "与已接纳区间部分重叠时报告缺口");
+  assert.equal(partialOverlap.state, state, "缺口不改变已接纳正文");
+
+  const jump = applyTextDelta(state, delta("model_text:call-1:0", "z", 12, { cursor: 11 }));
+  assert.equal(jump.outcome, "gap");
+  assert.equal(jump.state, state, "跳跃不改变已接纳正文");
+
+  const next = applyTextDelta(state, delta("model_text:call-1:0", "gh", 6, { cursor: 12 }));
+  assert.equal(next.outcome, "applied", "起点等于已接纳长度时正常追加");
+  assert.equal(readSource(next.state, "model_text:call-1:0")?.content, "abcdefgh");
+});
+
+test("可见正文截断后停止追加，后续分片不扩展正文", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "a".repeat(MAX_LIVE_PREVIEW_LENGTH + 10), 0, { cursor: 1 }));
+
+  const source = readSource(state, "model_text:call-1:0");
   assert.equal(source?.content.length, MAX_LIVE_PREVIEW_LENGTH);
   assert.equal(source?.truncated, true);
   assert.equal(source?.content.startsWith("aaa"), true);
+
+  const after = applyTextDelta(state, delta(
+    "model_text:call-1:0",
+    "tail",
+    MAX_LIVE_PREVIEW_LENGTH + 10,
+    { cursor: 2 },
+  ));
+  assert.equal(after.outcome, "ignored");
+  assert.equal(readSource(after.state, "model_text:call-1:0")?.content.length, MAX_LIVE_PREVIEW_LENGTH);
+});
+
+test("发布侧标记截断的增量同样停止可见追加", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "head", 0, { cursor: 1, truncated: true }));
+  const after = applyTextDelta(state, delta("model_text:call-1:0", "tail", 4, { cursor: 2 }));
+
+  assert.equal(after.outcome, "ignored");
+  assert.equal(readSource(after.state, "model_text:call-1:0")?.content, "head");
 });
 
 test("同时保留的临时正文来源有界，更早的来源被释放", () => {
   let state = createLivePreviewState();
   for (let index = 0; index < MAX_LIVE_PREVIEW_SOURCES + 3; index += 1) {
-    state = applyTextDelta(state, { sourceKey: `call-${index}`, runId: "run-1", text: "x", cursor: index });
+    state = accept(state, delta(`model_text:call-${index}:0`, "x", 0, { cursor: index + 1 }));
   }
   assert.equal(state.sources.length, MAX_LIVE_PREVIEW_SOURCES);
-  assert.equal(readSource(state, "call-0"), undefined);
-  assert.notEqual(readSource(state, `call-${MAX_LIVE_PREVIEW_SOURCES + 2}`), undefined);
+  assert.equal(readSource(state, "model_text:call-0:0"), undefined);
+  assert.notEqual(readSource(state, `model_text:call-${MAX_LIVE_PREVIEW_SOURCES + 2}:0`), undefined);
+});
+
+test("被淘汰来源的后续分片不会重建它", () => {
+  let state = createLivePreviewState();
+  for (let index = 0; index < MAX_LIVE_PREVIEW_SOURCES + 1; index += 1) {
+    state = accept(state, delta(`model_text:call-${index}:0`, "x", 0, { cursor: index + 1 }));
+  }
+  assert.equal(readSource(state, "model_text:call-0:0"), undefined);
+
+  const late = applyTextDelta(state, delta("model_text:call-0:0", "y", 1, { cursor: 99 }));
+  assert.equal(late.outcome, "ignored", "位置 0 已发布过，迟到尾部不能重建来源");
+  assert.equal(readSource(late.state, "model_text:call-0:0"), undefined);
+});
+
+test("结算边界提交待合并尾部，不丢已经到达的正文", () => {
+  const scheduler = fakeScheduler();
+  let state = createLivePreviewState();
+  state = openSource(state, { sourceKey: "model_text:call-1:0", runId: "run-1" });
+  const batcher = createTextBatcher((item: TextDeltaInput) => {
+    state = accept(state, item);
+  }, scheduler.schedule);
+
+  batcher.push(delta("model_text:call-1:0", "尾部", 0));
+  batcher.flush();
+  assert.equal(readSource(state, "model_text:call-1:0")?.content, "尾部", "结算边界立即提交待合并增量");
+  assert.equal(scheduler.queue.length, 0);
+});
+
+test("结算与释放只影响指定来源，其它来源照常保留", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "第一段", 0, { cursor: 1 }));
+  state = accept(state, delta("model_text:call-1:1", "第二段", 0, { cursor: 2 }));
+
+  state = settleSource(state, "model_text:call-1:0");
+  assert.equal(readSource(state, "model_text:call-1:0"), undefined);
+  assert.equal(readSource(state, "model_text:call-1:1")?.content, "第二段");
 });
 
 test("切换 Run 时释放该 Run 的临时正文，正式消息不受影响", () => {
   let state = createLivePreviewState();
-  state = applyTextDelta(state, { sourceKey: "call-1", runId: "run-1", text: "旧 Run", cursor: 1 });
-  state = applyTextDelta(state, { sourceKey: "call-2", runId: "run-2", text: "新 Run", cursor: 2 });
+  state = accept(state, delta("model_text:call-1:0", "旧 Run", 0, { cursor: 1, runId: "run-1" }));
+  state = accept(state, delta("model_text:call-2:0", "新 Run", 0, { cursor: 2, runId: "run-2" }));
 
   state = releaseSources(state, "run-1");
-  assert.equal(readSource(state, "call-1"), undefined);
+  assert.equal(readSource(state, "model_text:call-1:0"), undefined);
   assert.equal(latestSource(state, "run-2")?.content, "新 Run");
+});
+
+test("已提交的正式消息接管同来源临时正文，无关 Activity 保留临时正文", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "临时正文", 0, { cursor: 1 }));
+  state = accept(state, delta("model_text:call-1:1", "另一段", 0, { cursor: 2 }));
+
+  const unaffected = takeoverCommittedSources(state, new Set(["model_text:call-9:0"]));
+  assert.equal(unaffected, state, "读到无关 Activity 时保持原状态");
+  assert.equal(readSource(state, "model_text:call-1:0")?.content, "临时正文");
+
+  const takenOver = takeoverCommittedSources(state, new Set(["model_text:call-1:0"]));
+  assert.equal(readSource(takenOver, "model_text:call-1:0"), undefined);
+  assert.equal(readSource(takenOver, "model_text:call-1:1")?.content, "另一段", "其它来源不受影响");
+});
+
+test("接管后迟到的分片与重复作废不重建该来源", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "临时正文", 0, { cursor: 1 }));
+  state = takeoverCommittedSources(state, new Set(["model_text:call-1:0"]));
+
+  const late = applyTextDelta(state, delta("model_text:call-1:0", "迟到", 4, { cursor: 2 }));
+  assert.equal(late.outcome, "ignored");
+  assert.equal(readSource(late.state, "model_text:call-1:0"), undefined);
+
+  const repeated = takeoverCommittedSources(late.state, new Set(["model_text:call-1:0"]));
+  assert.equal(repeated, late.state, "重复接管保持原状态");
+});
+
+test("作废丢弃该来源的排队帧，晚到的增量不会重建正文", () => {
+  const scheduled: Array<() => void> = [];
+  const schedule = (callback: () => void): (() => void) => {
+    scheduled.push(callback);
+    return () => {
+      const index = scheduled.indexOf(callback);
+      if (index >= 0) scheduled.splice(index, 1);
+    };
+  };
+  let state = createLivePreviewState();
+  const batcher = createTextBatcher((item: TextDeltaInput) => {
+    state = accept(state, item);
+  }, schedule);
+
+  batcher.push(delta("model_text:call-1:0", "排队", 0, { cursor: 1 }));
+  batcher.discard((item) => item.sourceKey === "model_text:call-1:0");
+  scheduled.shift()?.();
+  assert.equal(readSource(state, "model_text:call-1:0"), undefined, "排队帧不得重建已作废来源");
+
+  const late = applyTextDelta(state, delta("model_text:call-1:0", "迟到尾部", 4, { cursor: 2 }));
+  assert.equal(late.outcome, "ignored", "作废后迟到分片位置非零，不能重建来源");
+  assert.equal(readSource(late.state, "model_text:call-1:0"), undefined);
 });

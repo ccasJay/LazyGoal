@@ -774,3 +774,65 @@ test("Activity associates process messages with committed stages across pages", 
     assert.deepEqual(runningPage.page.stages[0]?.lastMessagePosition, runningPage.page.items[0]?.position);
     assert.equal(runningPage.page.stages[0]?.completeWithinPage, false);
 });
+
+test("Activity 中的模型正文携带 Runtime 来源键，其它来源不带", async () => {
+    const initial = createGoal({
+        id: "goal-source-key",
+        intent: "观察已提交正文来源",
+        promptBundleVersion: 1,
+        profile: { id: "default", systemPrompt: "test", instructions: [], toolIds: [] },
+        runId: "run-1",
+        memoryProtocol: { kind: "structured", version: 1 },
+        modelContextProtocol: { kind: "trajectory-layered", version: 1 },
+        contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
+    });
+    const goal: Goal = {
+        ...initial,
+        state: {
+            ...initial.state,
+            messages: [
+                {
+                    role: "assistant",
+                    assistant: { profileId: "default" },
+                    content: "公开正文",
+                    messageId: "msg-model",
+                    runId: "run-1",
+                    position: { afterSequence: 1, order: 0 },
+                    purpose: "process",
+                    source: { kind: "model_text", modelCallId: "call-1", blockIndex: 0 },
+                },
+                {
+                    role: "assistant",
+                    assistant: { profileId: "default" },
+                    content: "阶段正文",
+                    messageId: "msg-stage",
+                    runId: "run-1",
+                    position: { afterSequence: 1, order: 1 },
+                    purpose: "process",
+                    source: { kind: "stage_output", executionUnitId: "unit-1", blockIndex: 2 },
+                },
+                {
+                    role: "user",
+                    content: "用户输入",
+                    messageId: "msg-user",
+                    runId: "run-1",
+                    position: { afterSequence: 1, order: 2 },
+                    source: { kind: "user_input", inputId: "input-1" },
+                },
+            ],
+            run: { ...initial.state.run, committedThroughSequence: 1 },
+        },
+    };
+    const result = await readBrowserGoalActivity(goal.id, {},
+        { restore: async (id: string) => id === goal.id ? goal : undefined },
+        async () => ({ committed: [], uncommittedTail: [] }));
+    assert.ok(result.ok);
+    assert.ok(isBrowserActivityPage(result.page));
+
+    const byId = new Map(result.page.items
+        .filter((item) => item.type === "message")
+        .map((item) => [item.messageId, item.type === "message" ? item.sourceKey : undefined]));
+    assert.equal(byId.get("msg-model"), "model_text:call-1:0");
+    assert.equal(byId.get("msg-stage"), "stage_output:unit-1:2");
+    assert.equal(byId.get("msg-user"), undefined, "用户输入不携带正文来源键");
+});

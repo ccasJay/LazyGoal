@@ -34,6 +34,8 @@ function isMessageItem(item: Extract<BrowserActivityItem, { type: "message" }>):
     if (item.contentLength < item.content.length) return false;
     if (item.previewId !== undefined
         && (!hasUtf16LengthAtMost(item.previewId, 200) || item.purpose !== "answer")) return false;
+    if (item.sourceKey !== undefined
+        && (item.role !== "assistant" || !hasUtf16LengthAtMost(item.sourceKey, 400))) return false;
     if (item.stageId !== undefined
         && (item.role !== "assistant" || item.purpose !== "process")) return false;
     return item.role === "user"
@@ -148,7 +150,15 @@ export function isActivityEvent(event: BrowserGoalActivityEvent): boolean {
     switch (event.kind) {
         case "assistant_text_delta":
             return hasUtf16LengthAtMost(event.text, 2_000)
-                && hasUtf16LengthAtMost(event.sourceEventId, 200);
+                && hasUtf16LengthAtMost(event.sourceEventId, 200)
+                && hasUtf16LengthAtMost(event.sourceKey, 400)
+                && Number.isSafeInteger(event.startOffset)
+                && event.startOffset >= 0;
+        case "assistant_text_invalidated":
+            return hasUtf16LengthAtMost(event.sourceEventId, 200)
+                && hasUtf16LengthAtMost(event.sourceKey, 400)
+                && Number.isSafeInteger(event.sourceCursor)
+                && event.sourceCursor >= 1;
         case "model_started":
             return (event.modelCallId === undefined || hasUtf16LengthAtMost(event.modelCallId, 200))
                 && (event.executionUnitId === undefined || hasUtf16LengthAtMost(event.executionUnitId, 200))

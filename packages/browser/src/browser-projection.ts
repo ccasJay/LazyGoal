@@ -14,7 +14,7 @@ import type {
     TrajectoryReadQuery,
     TrajectoryReadResult,
 } from "../../runtime/src/index";
-import { projectInteractionView } from "../../runtime/src/index";
+import { goalMessageSourceKey, projectInteractionView } from "../../runtime/src/index";
 import {
     NETWORK_ALL_OUTBOUND_NOTICE,
     type EffectiveSandboxReview,
@@ -603,6 +603,9 @@ function projectActivityMessage(
         ...(stageId === undefined ? {} : { stageId }),
         ...(message.role === "assistant" && message.purpose === "answer" && message.source.kind === "completion_candidate"
             ? { previewId: message.source.candidateId }
+            : {}),
+        ...(message.source.kind === "model_text" || message.source.kind === "stage_output"
+            ? { sourceKey: goalMessageSourceKey(message.source) }
             : {}),
         runId: run.runId,
         position: {

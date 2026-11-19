@@ -994,10 +994,25 @@ test("Activity contracts keep strict layers, open layers and UTF-16 limits", () 
     const live = { type: "activity", goalId: "goal-1", runId: "run-1", activity: {
         kind: "assistant_text_delta", text: "😀".repeat(1_000), truncated: false,
         sourceEventId: "e".repeat(200), sourceCursor: 1,
+        sourceKey: "model_text:call-1:0", startOffset: 4,
     } };
     assert.equal(isLiveEvent(live), true);
     assert.equal(isLiveEvent({ ...live, activity: { ...live.activity, text: "😀".repeat(1_001) } }), false);
     assert.equal(isLiveEvent({ ...live, activity: { ...live.activity, sourceEventId: "e".repeat(201) } }), false);
+    assert.equal(isLiveEvent({ ...live, activity: { ...live.activity, startOffset: -1 } }), false);
+    assert.equal(isLiveEvent({ ...live, activity: { ...live.activity, sourceKey: "k".repeat(401) } }), false);
+    assert.equal(isLiveEvent({
+        type: "activity", goalId: "goal-1", runId: "run-1", activity: {
+            kind: "assistant_text_invalidated", sourceEventId: "e", sourceCursor: 1,
+            sourceKey: "model_text:call-1:0", reason: "discarded",
+        },
+    }), true);
+    assert.equal(isLiveEvent({
+        type: "activity", goalId: "goal-1", runId: "run-1", activity: {
+            kind: "assistant_text_invalidated", sourceEventId: "e", sourceCursor: 0,
+            sourceKey: "model_text:call-1:0", reason: "discarded",
+        },
+    }), false);
     assert.equal(isLiveEvent({
         type: "activity", goalId: "goal-1", runId: "run-1",
         activity: { kind: "tool_attempt_failed", sourceEventId: "e", sourceCursor: 1, actionId: "a", attempt: 0, reason: "r" },

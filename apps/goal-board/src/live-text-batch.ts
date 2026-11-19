@@ -3,9 +3,9 @@
  *
  * @remarks
  * SSE `assistant_text_delta` 可能逐字符高频到达；每个 delta 直接提交 React 状态会放大重渲染与强制同步布局。
- * 本缓冲在调度帧内把增量合并为一次提交回调，调用方在回调内把增量累积到自身状态；缓冲与状态分离，
- * 因此 `clear` 只丢弃未提交增量，不负责重置调用方已累积的最终态。
- * 调度帧语义默认取 `requestAnimationFrame`，无 rAF 环境退化为 16ms `setTimeout`。
+ * 本缓冲在调度帧内把增量提交给调用方：字符串载荷按到达顺序拼接后一次提交，结构化载荷按到达顺序逐项提交；
+ * 两种情况都只在本帧内提交一次调度事件。缓冲与状态分离，因此 `clear` 只丢弃未提交增量，不负责重置
+ * 调用方已累积的最终态。调度帧语义默认取 `requestAnimationFrame`，无 rAF 环境退化为 16ms `setTimeout`。
  * 本缓冲不产生最终文本真值，只保证提交次数不超过帧率量级且顺序、内容与到达一致。
  *
  * @example
@@ -19,6 +19,8 @@
 export interface TextBatcher<TPayload = string> {
   /** 追加一段增量并确保已安排合并帧；同帧内多次调用只产生一次提交。 */
   push(payload: TPayload): void;
+  /** 丢弃尚未提交且满足谓词的载荷；来源作废时用它阻止排队帧重建正文。 */
+  discard(predicate: (payload: TPayload) => boolean): void;
   /** 立即提交尚未提交的增量；结算边界用它保证尾部不丢。 */
   flush(): void;
   /** 丢弃尚未提交的全部增量；清除后残留排程帧为空操作，不影响新流。 */
@@ -42,7 +44,7 @@ function defaultScheduler(callback: () => void): () => void {
 /**
  * 创建按帧合并的增量缓冲。
  *
- * @param apply - 每个合并帧的一次提交回调，参数为该帧内按到达顺序拼接的增量。
+ * @param apply - 每个合并帧的提交回调；字符串载荷为该帧拼接后的增量，其它载荷按到达顺序逐项回调。
  * @param schedule - 合并帧调度器，默认 rAF/`setTimeout` 退化；测试可注入手动调度器。
  * @returns 按 {@link TextBatcher} 契约封装的缓冲实例。
  */
@@ -76,6 +78,9 @@ export function createTextBatcher<TPayload = string>(
       }
       flushPayloads();
     },
+    discard(predicate: (payload: TPayload) => boolean) {
+      buffered = buffered.filter((payload) => !predicate(payload));
+    },
     clear() {
       buffered = [];
     },
@@ -93,20 +98,10 @@ export function createTextBatcher<TPayload = string>(
     if (buffered.length === 0) return;
     const payloads = buffered;
     buffered = [];
-    apply(mergePayloads(payloads));
+    if (typeof payloads[0] === "string") {
+      apply((payloads as readonly string[]).join("") as TPayload);
+      return;
+    }
+    for (const payload of payloads) apply(payload);
   }
-}
-
-/**
- * 合并同一帧内的增量载荷。
- *
- * @remarks
- * 字符串载荷按到达顺序拼接；其它载荷按到达顺序合并为一个数组，保持来源身份与次序。
- */
-function mergePayloads<TPayload>(payloads: readonly TPayload[]): TPayload {
-  if (payloads.length === 1) return payloads[0]!;
-  if (typeof payloads[0] === "string") {
-    return payloads.join("") as TPayload;
-  }
-  return payloads as unknown as TPayload;
 }

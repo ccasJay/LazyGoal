@@ -398,8 +398,9 @@ export class GoalSessionStream implements SessionOutputStream {
     /**
      * 合并已排队的相邻公开正文增量。
      *
-     * @remarks 只合并同 Run、同来源提交边界且未截断的相邻片段；合并结果超过公开
-     * 投影上限时不合并，避免出现无法解释的文本。
+     * @remarks 只合并同 Run、同来源键、同来源提交边界、位置连续且未截断的相邻片段；
+     * 合并保留首个片段的起始位置，因此消费者仍能从合并结果重建连续性。合并结果
+     * 超过公开投影上限时不合并，避免出现无法解释的文本。
      */
     private coalesceTextDelta(event: SessionOutputEvent): boolean {
         const last = this.queue.at(-1);
@@ -409,6 +410,8 @@ export class GoalSessionStream implements SessionOutputStream {
         if (last.event.source.goalId !== event.event.source.goalId) return false;
         if (last.event.source.runId !== event.event.source.runId) return false;
         if (last.event.source.durability !== event.event.source.durability) return false;
+        if (last.event.sourceKey !== event.event.sourceKey) return false;
+        if (last.event.startOffset + last.event.text.length !== event.event.startOffset) return false;
         const text = last.event.text + event.event.text;
         if (text.length > MAX_LIVE_TEXT_LENGTH) return false;
         this.queue[this.queue.length - 1] = {

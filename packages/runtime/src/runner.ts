@@ -3516,6 +3516,42 @@ class RunExecutor {
      * @param executionUnitId - 当前执行单元身份；仅在没有模型调用身份时作为来源。
      * @returns 含过程消息的新 Goal；不修改输入对象。
      */
+    /**
+     * 发布被弃用公开正文的来源作废信号。
+     *
+     * @remarks
+     * 只在 Runtime 已确定这些正文不会提交时调用：作废只释放前端的临时正文，
+     * 不改变工具执行、完成审核或持久化决策。保存结果未知时不作废。
+     *
+     * @param goal - 当前 Goal，用其 Goal 与 Run 身份。
+     * @param blocks - 不会提交的公开正文块；省略时不发布。
+     * @param modelCallId - 产生这些正文的模型调用身份。
+     * @param executionUnitId - 没有模型调用身份时的执行单元身份。
+     */
+    private publishProcessTextInvalidation(
+        goal: Goal,
+        blocks: readonly PublicTextBlock[] | undefined,
+        modelCallId: string | undefined,
+        executionUnitId: string,
+    ): void {
+        if (blocks === undefined || blocks.length === 0) return;
+        for (const block of blocks) {
+            if (block.text.trim().length === 0) continue;
+            this.publishExecutionEvent(goal, {
+                kind: "model_block_invalidated",
+                visibility: "public",
+                durability: "live",
+                delivery: "control",
+                executionUnitId,
+                payload: {
+                    ...(modelCallId === undefined ? {} : { modelCallId }),
+                    blockIndex: block.index,
+                    reason: "discarded",
+                },
+            });
+        }
+    }
+
     private appendProcessTextMessages(
         goal: Goal,
         blocks: readonly PublicTextBlock[],
@@ -4840,6 +4876,8 @@ class RunExecutor {
                 let normalized: NormalizedExecution;
                 /** 追加过程正文之前的 Goal；完成候选被审查拒绝时不提交这些正文。 */
                 let goalBeforeProcessText: Goal | undefined;
+                /** 本次响应待提交的公开正文块；被弃用时据此发布来源作废。 */
+                let processTextBlocks: readonly PublicTextBlock[] | undefined;
                 let stepInput!: StepExecutionInput;
                 let pendingThinkRequestCommitted = false;
                 /** 本次 Decide 新建的批次剩余项；来自队列时为 undefined。 */
@@ -5211,6 +5249,7 @@ class RunExecutor {
                                 ? stageResult.publicTextBlocks
                                 : undefined;
                             if (publicTextBlocks !== undefined && publicTextBlocks.length > 0) {
+                                processTextBlocks = publicTextBlocks;
                                 goal = this.appendProcessTextMessages(
                                     goal,
                                     publicTextBlocks,
@@ -6263,6 +6302,8 @@ class RunExecutor {
                             decision: stageDecision,
                         });
                         // 被审查拒绝的完成候选不提交其公开正文。
+                        this.publishProcessTextInvalidation(goal, processTextBlocks, normalized.modelCallId, executionUnitId);
+                        processTextBlocks = undefined;
                         const nextGoal = this.withRun(goalBeforeProcessText ?? goal, nextRun);
                         goal = await this.commitDecision(
                             nextGoal,
@@ -6418,6 +6459,8 @@ class RunExecutor {
                             ? transitionedRun
                             : { ...transitionedRun, planRoute: rejectedPlanRoute };
                         // 被审查拒绝的完成候选不提交其公开正文。
+                        this.publishProcessTextInvalidation(goal, processTextBlocks, normalized.modelCallId, executionUnitId);
+                        processTextBlocks = undefined;
                         const nextGoal = this.withRun(goalBeforeProcessText ?? goal, nextRun);
                         goal = await this.commitDecision(
                             nextGoal,

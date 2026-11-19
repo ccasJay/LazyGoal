@@ -37,7 +37,7 @@ export function useGoalBoardApp() {
   const sessionManager = useGoalSession({
     control,
     onGoalsRefresh: async () => { await goalsManager.refreshGoals(); },
-    onClearLiveText: () => { streamManager.setLiveText(""); },
+    onClearLiveText: () => { streamManager.clearLiveText(); },
   });
   const follow = sessionManager.activityWindow.following;
   const setFollow = sessionManager.setFollow;

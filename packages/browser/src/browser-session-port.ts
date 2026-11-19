@@ -670,6 +670,8 @@ class BrowserSessionFeedImpl implements BrowserGoalLiveFeed {
                         truncated: event.truncated,
                         sourceEventId: source.eventId,
                         sourceCursor: source.cursor,
+                        sourceKey: event.sourceKey,
+                        startOffset: event.startOffset,
                     },
                 });
                 return;
@@ -679,6 +681,20 @@ class BrowserSessionFeedImpl implements BrowserGoalLiveFeed {
                     goalId,
                     runId: source.runId,
                     activity: projectActivityBoundary(source, "assistant_reply"),
+                });
+                return;
+            case "text_invalidated":
+                this.push({
+                    type: "activity",
+                    goalId,
+                    runId: source.runId,
+                    activity: {
+                        kind: "assistant_text_invalidated",
+                        sourceEventId: source.eventId,
+                        sourceCursor: source.cursor,
+                        sourceKey: event.sourceKey,
+                        reason: event.reason,
+                    },
                 });
                 return;
             case "candidate_preview":
