@@ -6,7 +6,7 @@ import type {
   BrowserGoalEvent,
   BrowserSessionInputOutcome,
 } from "../../../../packages/web-contracts/src/index";
-import type { ControlConnection, ControlIntentState, ControlResources, ControlState } from "./types";
+import type { ControlConnection, ControlIntentState, ControlResources, ControlState, ControlVerification } from "./types";
 import { applyToolActivityEvent } from "./tool-activity";
 
 const MAX_CONTROL_INTENTS = 64;
@@ -86,22 +86,28 @@ export function acceptControlSnapshot(state: ControlState, snapshot: BrowserCont
  *
  * @remarks
  * 同一 `intentId` 只保留首次登记的冻结载荷；重复登记（包括携带不同载荷）不会
- * 改写原意图或重置其生命周期。载荷冲突由命令入口在提交前拒绝。
+ * 改写原意图或重置其生命周期。载荷冲突由命令入口在提交前拒绝。整页刷新后的
+ * 恢复以 `unknown` 登记：原请求可能已被受理，但结果尚未核验。
  *
  * @param state - 当前控制状态。
  * @param intent - 待提交的控制意图。
+ * @param phase - 初始生命周期阶段；默认 `pending`，恢复未决意图时为 `unknown`。
  * @returns 追加意图后的状态，或原状态。
  * @example
  * ```ts
  * const next = beginControlIntent(state, intent);
  * ```
  */
-export function beginControlIntent(state: ControlState, intent: BrowserControlIntentCommand): ControlState {
+export function beginControlIntent(
+  state: ControlState,
+  intent: BrowserControlIntentCommand,
+  phase: Extract<ControlIntentState["phase"], "pending" | "unknown"> = "pending",
+): ControlState {
   if (state.intents.some((entry) => entry.intent.intentId === intent.intentId)) return state;
   const interaction = state.snapshot?.goal.interaction;
   const entry: ControlIntentState = {
     intent,
-    phase: "pending",
+    phase,
     ...(intent.kind === "action_review" && state.view !== null && interaction?.actionId === intent.actionId
       && interaction.runId === intent.runId && interaction.goalId === intent.goalId
       ? { reviewTarget: { view: state.view, interactionId: interaction.interactionId } } : {}),
@@ -138,8 +144,8 @@ export function pendingIntentOfKind<K extends BrowserControlIntentCommand["kind"
  *
  * @remarks
  * 同步提交类命令在 `accepted`／`existing` 时直接进入 `applied`；`create_session`、
- * `session_input` 与只读 `action_review` 停在 `accepted`，等待应用事实。未知收据
- * 只进入 `unknown`，不得当作成功。
+ * `session_input`、`action_review` 与 `plan_mode` 停在 `accepted`，等待应用事实。
+ * 未知收据只进入 `unknown`，不得当作成功。
  *
  * @param state - 当前控制状态。
  * @param receipt - 命令入口返回的受理收据。
@@ -165,7 +171,8 @@ export function settleControlIntent(state: ControlState, receipt: BrowserControl
  *
  * @remarks
  * `applied` 结算为成功；`not_applied` 与 `unknown` 保持可核验状态，页面可继续
- * 等待或用原身份重试。本函数不发起请求，也不改写冻结载荷。
+ * 等待或用原身份重试；`expired` 表示目标 Run 已经变化，原意图不再适用，直接从
+ * 意图集合中移除，避免将迟到结果标记为成功。本函数不发起请求，也不改写冻结载荷。
  *
  * @param state - 当前控制状态。
  * @param intentId - 被核验的意图身份。
@@ -179,10 +186,11 @@ export function settleControlIntent(state: ControlState, receipt: BrowserControl
 export function verifyControlIntent(
   state: ControlState,
   intentId: string,
-  verification: "applied" | "not_applied" | "unknown",
+  verification: ControlVerification,
 ): ControlState {
   const index = state.intents.findIndex((entry) => entry.intent.intentId === intentId);
   if (index < 0) return state;
+  if (verification === "expired") return discardControlIntent(state, intentId);
   const entry = state.intents[index]!;
   return replaceIntent(state, index, {
     ...entry,
@@ -326,6 +334,7 @@ function phaseAfterReceipt(
   if (receipt.status === "unknown") return "unknown";
   if (receipt.status === "rejected") return "rejected";
   return intent.kind === "create_session" || intent.kind === "session_input" || intent.kind === "action_review"
+    || intent.kind === "plan_mode"
     ? "accepted"
     : "applied";
 }
@@ -372,6 +381,13 @@ function reconcileIntents(
     if (entry.phase !== "accepted") return entry;
     if (entry.intent.kind === "create_session" && entry.intent.goalId === snapshot.goal.goalId) {
       return { ...entry, phase: "applied" };
+    }
+    if (entry.intent.kind === "plan_mode" && entry.intent.goalId === snapshot.goal.goalId
+      && entry.intent.runId === snapshot.goal.currentRunId) {
+      return snapshot.goal.nextRunMode === "plan"
+        || (snapshot.goal.currentRunMode === "plan" && snapshot.goal.runStatus === "created")
+        ? { ...entry, phase: "applied" }
+        : entry;
     }
     if (entry.intent.kind === "session_input" && entry.intent.goalId === snapshot.goal.goalId) {
       const inputId = entry.intent.input.inputId;

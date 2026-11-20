@@ -142,8 +142,10 @@ export function GoalSession({
     draftGoalBusy,
     setCommandError,
     stoppingRunId,
+    planModeGate,
     onSubmitDraftMessage,
     onSubmitContinuation,
+    onEnterPlanMode,
     compactSession,
     onInterrupt,
     onSubmitResume,
@@ -209,6 +211,10 @@ export function GoalSession({
     if (dispatched.kind === "error") {
       setCommandError(dispatched.message);
       return false;
+    }
+    if (dispatched.kind === "plan") {
+      // 预约成功不切换当前 Run，草稿由调用方在确认返回后才清理。
+      return onEnterPlanMode();
     }
     if (dispatched.kind === "compact") {
       setContinuationText("");
@@ -702,11 +708,11 @@ export function GoalSession({
                       <CollapsibleContent className="unverified-submissions-list">
                         {unverifiedActions.map((item) => (
                           <div className="unverified-submission" key={item.intentId} data-intent-id={item.intentId}>
-                            <span>{item.label} result is unknown. Verify it before retrying.</span>
+                            <span>{item.message}</span>
                             <Button variant="ghost" size="sm" type="button" disabled={commandBusy}
                               onClick={() => void onVerifyIntent(item.intentId)}>Verify</Button>
                             <Button variant="ghost" size="sm" type="button" disabled={commandBusy}
-                              onClick={() => void onRetryIntent(item.intentId)}>Retry same identity</Button>
+                              onClick={() => void onRetryIntent(item.intentId)}>{item.retryLabel}</Button>
                             <Button variant="ghost" size="sm" type="button" onClick={() => onDiscardIntent(item.intentId)}>Discard</Button>
                           </div>
                         ))}
@@ -714,11 +720,11 @@ export function GoalSession({
                     </Collapsible>
                   ) : unverifiedActions.map((item) => (
                     <div className="unverified-submission" key={item.intentId} data-intent-id={item.intentId}>
-                      <span>{item.label} result is unknown. Verify it before retrying.</span>
+                      <span>{item.message}</span>
                       <Button variant="ghost" size="sm" type="button" disabled={commandBusy}
                         onClick={() => void onVerifyIntent(item.intentId)}>Verify</Button>
                       <Button variant="ghost" size="sm" type="button" disabled={commandBusy}
-                        onClick={() => void onRetryIntent(item.intentId)}>Retry same identity</Button>
+                        onClick={() => void onRetryIntent(item.intentId)}>{item.retryLabel}</Button>
                       <Button variant="ghost" size="sm" type="button" onClick={() => onDiscardIntent(item.intentId)}>Discard</Button>
                     </div>
                   ))}
@@ -829,10 +835,17 @@ export function GoalSession({
                 && session.pendingAction?.status === "approved" && (
                   <div className="composer-note">The approved action is being recorded.</div>
                 )}
+              {planModeGate && (
+                <div className="composer-note">
+                  Verify the Plan Mode reservation before sending this Goal's task.
+                </div>
+              )}
               {session.continuation?.available === true && (
                 <MessageComposer
                   key={`continuation-${session.currentRunId}`}
                   busy={commandBusy || !workbench.send_message.available}
+                  submitBlocked={planModeGate}
+                  submitBlockedReason="Verify the Plan Mode reservation before sending this Goal's task."
                   placeholder="Continue this Goal with another message…"
                   textareaLabel="Continue this Goal"
                   showHint={false}

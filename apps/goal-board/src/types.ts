@@ -336,7 +336,7 @@ export function errorMessage(error: unknown): string {
     switch (error.code) {
       case "unauthorized": return "This browser link has expired. Restart `lazygoal web` and open its new link.";
       case "goal_busy": return "Another Goal is active. Check its progress before trying again.";
-      case "plan_mode_busy": return "Plan Mode can only be selected before this Run starts or after it completes or fails.";
+      case "plan_mode_busy": return "Plan Mode can only be selected before this Run starts or after it ends.";
       case "plan_mode_failed": return "The local service could not save the Plan Mode selection.";
       case "model_not_selectable": return "This model is unavailable. Choose another model from the current provider.";
       case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";

@@ -287,3 +287,52 @@ test("重连低修订与缺失快照不能标记同步，当前连接须达到�
   assert.equal(state.connection.synced, true);
   assert.equal(state.connection.stale, false);
 });
+
+const planModeIntent: BrowserControlIntentCommand = {
+  kind: "plan_mode",
+  intentId: "intent-plan",
+  goalId: "goal-1",
+  runId: "run-1",
+};
+
+function planModeReceipt(intentId: string): BrowserControlReceipt {
+  return {
+    intentId,
+    status: "accepted",
+    result: { kind: "plan_mode", result: { ok: true, goalId: "goal-1", runId: "run-1", existing: false } },
+  };
+}
+
+test("Plan Mode 预约只在权威快照确认后结算", () => {
+  let state = selectControlGoal(createControlState(), "goal-1");
+  state = beginControlIntent(state, planModeIntent);
+  state = settleControlIntent(state, planModeReceipt("intent-plan"));
+  assert.equal(state.intents[0]?.phase, "accepted");
+
+  // 受理不等于预约已生效：未显示 nextRunMode 的快照保持待核验。
+  state = acceptControlSnapshot(state, snapshot(2));
+  assert.equal(state.intents[0]?.phase, "accepted");
+
+  const confirmed = snapshot(3);
+  state = acceptControlSnapshot(state, { ...confirmed, goal: { ...confirmed.goal, nextRunMode: "plan" } });
+  assert.equal(state.intents[0]?.phase, "applied");
+});
+
+test("预约不确认其他 Run 的预约，过期后迟到收据不会重新标记成功", () => {
+  let state = selectControlGoal(createControlState(), "goal-1");
+  state = beginControlIntent(state, planModeIntent);
+  state = settleControlIntent(state, planModeReceipt("intent-plan"));
+
+  const otherRun = snapshot(2);
+  state = acceptControlSnapshot(state, {
+    goal: { ...otherRun.goal, currentRunId: "run-2", nextRunMode: "plan" },
+    session: { ...otherRun.session, runId: "run-2" },
+  });
+  assert.equal(state.intents[0]?.phase, "accepted");
+
+  state = verifyControlIntent(state, "intent-plan", "expired");
+  assert.equal(state.intents.length, 0);
+
+  state = settleControlIntent(state, planModeReceipt("intent-plan"));
+  assert.equal(state.intents.length, 0);
+});

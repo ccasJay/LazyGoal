@@ -35,6 +35,20 @@ export interface ControlResources {
 }
 
 /**
+ * 单条控制意图的核验结论。
+ *
+ * @remarks
+ * `applied` 表示权威状态已出现预期事实，`not_applied` 表示已读取成功但事实尚未出现，
+ * `unknown` 表示无法完成读取，`expired` 表示目标 Run 已变化、原意图不再适用。
+ *
+ * @example
+ * ```ts
+ * const verification: ControlVerification = "applied";
+ * ```
+ */
+export type ControlVerification = "applied" | "not_applied" | "unknown" | "expired";
+
+/**
  * 单条控制意图在页面侧的派生生命周期。
  *
  * @remarks
