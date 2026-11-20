@@ -1,6 +1,6 @@
 # Storage 文件契约清单
 
-本清单以 `contracts/catalog.json`、Storage 源码和真实装配入口为依据，登记 Storage 拥有的持久化文件族。字段定义以各文件族的 TS 类型为唯一来源；跨字段不变量、身份绑定、版本校验和错误映射留在对应 Store 或 Codec。所有族只支持当前版本；读取失败不迁移、不回退旧 Schema、不写回。
+本清单以 `contracts/catalog/storage.json`、Storage 源码和真实装配入口为依据，登记 Storage 拥有的持久化文件族。字段定义以各文件族的 TS 类型为唯一来源；跨字段不变量、身份绑定、版本校验和错误映射留在对应 Store 或 Codec。所有族只支持当前版本；读取失败不迁移、不回退旧 Schema、不写回。
 
 ## 目录布局
 
@@ -52,6 +52,6 @@ goals/<base64url(goalId)>/
 
 ## 迁移证据入口
 
-- Catalog 登记与生成策略：`contracts/catalog.json`。
+- Catalog 登记与生成策略：`contracts/catalog/storage.json`。
 - Snapshot 编解码：[`goal-snapshot-codec.ts`](../src/goal-snapshot-codec.ts)。
 - 真实文件与恢复测试：`packages/storage/test/goal-store.test.ts`、`goal-snapshot-current.test.ts`、`trajectory-store.test.ts`、`trajectory-encoding.test.ts`、`trajectory-index-write.test.ts`、`trajectory-index-query.test.ts`、`trajectory-index-recovery.test.ts`、`trajectory-benchmark.test.ts`、`context-retrieval-index-sidecar.test.ts`、`sandbox-grant-store.test.ts`、`process-session-store.test.ts`、`session-metrics-store.test.ts`、`model-input-store.test.ts`。

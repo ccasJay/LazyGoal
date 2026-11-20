@@ -1,11 +1,21 @@
 # 构建期契约 Catalog
 
-`contracts/catalog.json` 是项目数据契约的构建期清单，登记启用生成的边界根、它们的生成策略、制品路径与派生关系。它不拥有执行契约、运行时状态或持久化数据；这些语义仍由所属模块的源码与说明定义。
+`contracts/catalog.json` 是项目数据契约的构建期总入口，登记模块清单、边界入口与动态组合。启用生成的边界根按 `module` 分片登记在 `contracts/catalog/<module>.json`，由 [`scripts/contract-catalog.mjs`](../scripts/contract-catalog.mjs) 汇总后执行一次全局校验。Catalog 不拥有执行契约、运行时状态或持久化数据；这些语义仍由所属模块的源码与说明定义。
+
+## 文件布局
+
+| 位置 | 内容 | 约束 |
+|---|---|---|
+| `contracts/catalog.json` | `schemaVersion`、`boundaries`、`dynamicCompositions`、`modules` | `modules` 是有序模块清单，不接受内联 `entries` |
+| `contracts/catalog/<module>.json` | `module` 与 `entries` | 模块名由小写字母、数字和连字符组成；条目不得为空；每条登记的 `module` 必须等于片段声明的模块 |
+
+`modules` 与目录内容必须一一对应：列出的模块必须有同名片段文件，`catalog/` 中存在未列入 `modules` 的 `.json` 文件同样拒绝加载。目录枚举只用于核对该一致性，不会把未列入的片段纳入 Catalog。
 
 Catalog 只登记启用生成的边界根：`generation.state` 恒为 `enabled`，`definitionKind` 恒为 `native-ts`，`role` 恒为 `boundary-root`。未启用生成的声明，包括 Runtime 领域类型、config、ACP、permission 与 llm-core，由所属模块的源码与说明定义，不在 Catalog 登记，需要检索时直接查各模块。Catalog 也不保存迁移历史；被替代的旧 Contract AST、Zod 与派生声明及其处置记录需要追溯时查阅 Git 历史。
 
 ## 登记字段
 
+- 片段顶层 `module`、`entries`：片段声明的模块名，以及按该模块维护的登记项。
 - `key`：仅用于 Catalog 内部定位的稳定键，格式为 `模块/源码相对路径#声明名`；它不冒充对外协议身份或版本。
 - `declaration`、`source`：声明名、源码路径与行号；校验只核对声明名在源码中存在，不校验行号。
 - `owner`、`module`、`boundary`、`section`：声明归属与所属边界。
@@ -25,7 +35,7 @@ node scripts/contract-catalog.mjs query createBoundModelOutputContractBundle
 node scripts/contract-catalog.mjs query storage.goal.snapshot
 ```
 
-查询同时返回匹配的生成根、边界入口与动态组合入口。生成根包含源码位置、消费者、协议身份/版本、生成策略与校验方式。
+查询同时返回匹配的生成根、边界入口与动态组合入口。生成根包含源码位置、消费者、协议身份/版本、生成策略与校验方式；`module` 指明该登记所在的片段文件，编辑时改 `contracts/catalog/<module>.json`。空查询不返回任何结果，未命中时以退出码 1 报告。
 
 ## 生成
 
@@ -77,3 +87,7 @@ Retrieval Index Sidecar 的顶层文件结构已生成绑定；嵌套文档、�
 ## 维护边界
 
 Catalog 是生成清单，不是自动同步的第二个字段表。声明移动、删除或改变时，应在同一改动中更新或删除对应登记，不保留已删除声明的记录；生成策略、协议身份和制品路径变化还必须通过 `contracts:generate -- --check`。非生成声明不属于 Catalog，随所属模块源码变化。
+
+新增或移除模块时成对修改清单与文件：在 `modules` 增删模块名，同时在 `catalog/` 增删同名片段。只改一侧会在下一次查询或生成时报错，并指明缺失的模块文件或未列入清单的片段。登记项跨模块移动时，从原片段删除并在目标片段追加，同时更新其 `module` 字段。
+
+`--check` 只核对当前登记要求生成的路径；移除登记后，对应制品的清理由维护者在同一变更中完成。

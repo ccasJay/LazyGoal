@@ -1,0 +1,315 @@
+{
+  "module": "benchmarks",
+  "entries": [
+    {
+      "key": "benchmarks/alfworld/src/alfworld-tools.ts#AlfworldResetInput",
+      "declaration": "AlfworldResetInput",
+      "source": {
+        "path": "benchmarks/alfworld/src/alfworld-tools.ts",
+        "line": 44
+      },
+      "owner": "benchmarks",
+      "module": "benchmarks",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "benchmarks/alfworld/src/alfworld-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.alfworld_reset.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "AlfworldResetInput",
+        "declaredTypes": [
+          "AlfworldResetInput"
+        ],
+        "outputDirectory": "benchmarks/alfworld/src/generated/alfworld-reset",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../../packages/contract-binding/src/index",
+          "dataType": "AlfworldResetInput",
+          "dataTypeModule": "../../alfworld-tools",
+          "exportName": "alfworldResetInputBinding",
+          "names": {
+            "schema": "alfworldResetInputSchema",
+            "metadata": "alfworldResetInputMetadata",
+            "validator": "validateAlfworldResetInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "benchmarks/alfworld/src/alfworld-tools.ts#AlfworldStepInput",
+      "declaration": "AlfworldStepInput",
+      "source": {
+        "path": "benchmarks/alfworld/src/alfworld-tools.ts",
+        "line": 49
+      },
+      "owner": "benchmarks",
+      "module": "benchmarks",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "benchmarks/alfworld/src/alfworld-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.alfworld_step.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "AlfworldStepInput",
+        "declaredTypes": [
+          "AlfworldStepInput"
+        ],
+        "outputDirectory": "benchmarks/alfworld/src/generated/alfworld-step",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../../packages/contract-binding/src/index",
+          "dataType": "AlfworldStepInput",
+          "dataTypeModule": "../../alfworld-tools",
+          "exportName": "alfworldStepInputBinding",
+          "names": {
+            "schema": "alfworldStepInputSchema",
+            "metadata": "alfworldStepInputMetadata",
+            "validator": "validateAlfworldStepInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "benchmarks/gaia/src/submit-answer.ts#SubmitAnswerInput",
+      "declaration": "SubmitAnswerInput",
+      "source": {
+        "path": "benchmarks/gaia/src/submit-answer.ts",
+        "line": 27
+      },
+      "owner": "benchmarks",
+      "module": "benchmarks",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "benchmarks/gaia/src/submit-answer.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.submit_answer.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "SubmitAnswerInput",
+        "declaredTypes": [
+          "SubmitAnswerInput"
+        ],
+        "outputDirectory": "benchmarks/gaia/src/generated/submit-answer",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../../packages/contract-binding/src/index",
+          "dataType": "SubmitAnswerInput",
+          "dataTypeModule": "../../submit-answer",
+          "exportName": "submitAnswerInputBinding",
+          "names": {
+            "schema": "submitAnswerInputSchema",
+            "metadata": "submitAnswerInputMetadata",
+            "validator": "validateSubmitAnswerInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "benchmarks/context/src/context-shell.ts#ContextShellInput",
+      "declaration": "ContextShellInput",
+      "source": {
+        "path": "benchmarks/context/src/context-shell.ts",
+        "line": 16
+      },
+      "owner": "benchmarks",
+      "module": "benchmarks",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "benchmarks/context/src/context-shell.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.context_shell.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ContextShellInput",
+        "declaredTypes": [
+          "ContextShellInput"
+        ],
+        "outputDirectory": "benchmarks/context/src/generated/context-shell",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../../packages/contract-binding/src/index",
+          "dataType": "ContextShellInput",
+          "dataTypeModule": "../../context-shell",
+          "exportName": "contextShellInputBinding",
+          "names": {
+            "schema": "contextShellInputSchema",
+            "metadata": "contextShellInputMetadata",
+            "validator": "validateContextShellInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "benchmarks/tua-bench/src/bash-exec-tool.ts#BashExecInput",
+      "declaration": "BashExecInput",
+      "source": {
+        "path": "benchmarks/tua-bench/src/bash-exec-tool.ts",
+        "line": 48
+      },
+      "owner": "benchmarks",
+      "module": "benchmarks",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "benchmarks/tua-bench/src/bash-exec-tool.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.bash_exec.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "BashExecInput",
+        "declaredTypes": [
+          "BashExecInput"
+        ],
+        "outputDirectory": "benchmarks/tua-bench/src/generated/bash-exec",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../../packages/contract-binding/src/index",
+          "dataType": "BashExecInput",
+          "dataTypeModule": "../../bash-exec-tool",
+          "exportName": "bashExecInputBinding",
+          "names": {
+            "schema": "bashExecInputSchema",
+            "metadata": "bashExecInputMetadata",
+            "validator": "validateBashExecInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    }
+  ]
+}

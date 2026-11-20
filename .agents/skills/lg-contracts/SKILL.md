@@ -9,7 +9,7 @@ description: "在 LazyGoal 中新增或修改组件、模块、事件、命令�
 
 ## 先纠正两个直觉
 
-- `contracts/catalog.json` 不是全量契约清单。它只登记启用生成的边界根；Runtime 领域类型、config、ACP、permission、llm-core 与 UI 投影都不在其中。查不到不等于不存在。
+- `contracts/catalog.json` 与其同目录下的 `catalog/<module>.json` 片段不是全量契约清单。它们只登记启用生成的边界根；Runtime 领域类型、config、ACP、permission、llm-core 与 UI 投影都不在其中。查不到不等于不存在。
 - 契约不是新增内容的默认动作。同进程、单一消费者、结构简单的值不需要契约；多建一层会制造第二份权威。
 
 ## 四问决策门

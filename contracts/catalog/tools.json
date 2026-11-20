@@ -1,0 +1,1559 @@
+{
+  "module": "tools",
+  "entries": [
+    {
+      "key": "tools/src/write-file.ts#WriteFileInput",
+      "declaration": "WriteFileInput",
+      "source": {
+        "path": "packages/tools/src/write-file.ts",
+        "line": 64
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/write-file.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.write_file.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "WriteFileInput",
+        "declaredTypes": [
+          "WriteFileInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/write-file",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "WriteFileInput",
+          "dataTypeModule": "../../write-file",
+          "exportName": "writeFileInputBinding",
+          "names": {
+            "schema": "writeFileInputSchema",
+            "metadata": "writeFileInputMetadata",
+            "validator": "validateWriteFileInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/edit-file.ts#EditFileInput",
+      "declaration": "EditFileInput",
+      "source": {
+        "path": "packages/tools/src/edit-file.ts",
+        "line": 63
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/edit-file.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.edit_file.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "EditFileInput",
+        "declaredTypes": [
+          "EditFileInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/edit-file",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "EditFileInput",
+          "dataTypeModule": "../../edit-file",
+          "exportName": "editFileInputBinding",
+          "names": {
+            "schema": "editFileInputSchema",
+            "metadata": "editFileInputMetadata",
+            "validator": "validateEditFileInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/apply-patch.ts#ApplyPatchInput",
+      "declaration": "ApplyPatchInput",
+      "source": {
+        "path": "packages/tools/src/apply-patch.ts",
+        "line": 53
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/apply-patch.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.apply_patch.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ApplyPatchInput",
+        "declaredTypes": [
+          "ApplyPatchInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/apply-patch",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ApplyPatchInput",
+          "dataTypeModule": "../../apply-patch",
+          "exportName": "applyPatchInputBinding",
+          "names": {
+            "schema": "applyPatchInputSchema",
+            "metadata": "applyPatchInputMetadata",
+            "validator": "validateApplyPatchInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/execute-program.ts#ExecuteProgramInput",
+      "declaration": "ExecuteProgramInput",
+      "source": {
+        "path": "packages/tools/src/execute-program.ts",
+        "line": 19
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/execute-program.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.execute_program.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ExecuteProgramInput",
+        "declaredTypes": [
+          "ExecuteProgramInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/execute-program",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ExecuteProgramInput",
+          "dataTypeModule": "../../execute-program",
+          "exportName": "executeProgramInputBinding",
+          "names": {
+            "schema": "executeProgramInputSchema",
+            "metadata": "executeProgramInputMetadata",
+            "validator": "validateExecuteProgramInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-write-tools.ts#GitAddInput",
+      "declaration": "GitAddInput",
+      "source": {
+        "path": "packages/tools/src/git-write-tools.ts",
+        "line": 52
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-write-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_add.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitAddInput",
+        "declaredTypes": [
+          "GitAddInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-add",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitAddInput",
+          "dataTypeModule": "../../git-write-tools",
+          "exportName": "gitAddInputBinding",
+          "names": {
+            "schema": "gitAddInputSchema",
+            "metadata": "gitAddInputMetadata",
+            "validator": "validateGitAddInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-write-tools.ts#GitCommitInput",
+      "declaration": "GitCommitInput",
+      "source": {
+        "path": "packages/tools/src/git-write-tools.ts",
+        "line": 89
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-write-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_commit.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitCommitInput",
+        "declaredTypes": [
+          "GitCommitInput",
+          "GitCommitAuthorInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-commit",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitCommitInput",
+          "dataTypeModule": "../../git-write-tools",
+          "exportName": "gitCommitInputBinding",
+          "names": {
+            "schema": "gitCommitInputSchema",
+            "metadata": "gitCommitInputMetadata",
+            "validator": "validateGitCommitInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-write-tools.ts#GitBranchCreateInput",
+      "declaration": "GitBranchCreateInput",
+      "source": {
+        "path": "packages/tools/src/git-write-tools.ts",
+        "line": 134
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-write-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_branch_create.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitBranchCreateInput",
+        "declaredTypes": [
+          "GitBranchCreateInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-branch-create",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitBranchCreateInput",
+          "dataTypeModule": "../../git-write-tools",
+          "exportName": "gitBranchCreateInputBinding",
+          "names": {
+            "schema": "gitBranchCreateInputSchema",
+            "metadata": "gitBranchCreateInputMetadata",
+            "validator": "validateGitBranchCreateInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-write-tools.ts#GitBranchSwitchInput",
+      "declaration": "GitBranchSwitchInput",
+      "source": {
+        "path": "packages/tools/src/git-write-tools.ts",
+        "line": 167
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-write-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_branch_switch.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitBranchSwitchInput",
+        "declaredTypes": [
+          "GitBranchSwitchInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-branch-switch",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitBranchSwitchInput",
+          "dataTypeModule": "../../git-write-tools",
+          "exportName": "gitBranchSwitchInputBinding",
+          "names": {
+            "schema": "gitBranchSwitchInputSchema",
+            "metadata": "gitBranchSwitchInputMetadata",
+            "validator": "validateGitBranchSwitchInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-worktree-tools.ts#GitWorktreeAddInput",
+      "declaration": "GitWorktreeAddInput",
+      "source": {
+        "path": "packages/tools/src/git-worktree-tools.ts",
+        "line": 57
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-worktree-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_worktree_add.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitWorktreeAddInput",
+        "declaredTypes": [
+          "GitWorktreeAddInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-worktree-add",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitWorktreeAddInput",
+          "dataTypeModule": "../../git-worktree-tools",
+          "exportName": "gitWorktreeAddInputBinding",
+          "names": {
+            "schema": "gitWorktreeAddInputSchema",
+            "metadata": "gitWorktreeAddInputMetadata",
+            "validator": "validateGitWorktreeAddInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-worktree-tools.ts#GitWorktreeRemoveInput",
+      "declaration": "GitWorktreeRemoveInput",
+      "source": {
+        "path": "packages/tools/src/git-worktree-tools.ts",
+        "line": 93
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-worktree-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_worktree_remove.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitWorktreeRemoveInput",
+        "declaredTypes": [
+          "GitWorktreeRemoveInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-worktree-remove",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitWorktreeRemoveInput",
+          "dataTypeModule": "../../git-worktree-tools",
+          "exportName": "gitWorktreeRemoveInputBinding",
+          "names": {
+            "schema": "gitWorktreeRemoveInputSchema",
+            "metadata": "gitWorktreeRemoveInputMetadata",
+            "validator": "validateGitWorktreeRemoveInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitBranchListInput",
+      "declaration": "GitBranchListInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 265
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_branch_list.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitBranchListInput",
+        "declaredTypes": [
+          "GitBranchListInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-branch-list",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitBranchListInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitBranchListInputBinding",
+          "names": {
+            "schema": "gitBranchListInputSchema",
+            "metadata": "gitBranchListInputMetadata",
+            "validator": "validateGitBranchListInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitWorktreeListInput",
+      "declaration": "GitWorktreeListInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 296
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_worktree_list.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitWorktreeListInput",
+        "declaredTypes": [
+          "GitWorktreeListInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-worktree-list",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitWorktreeListInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitWorktreeListInputBinding",
+          "names": {
+            "schema": "gitWorktreeListInputSchema",
+            "metadata": "gitWorktreeListInputMetadata",
+            "validator": "validateGitWorktreeListInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/process-tools.ts#ProcessStartInput",
+      "declaration": "ProcessStartInput",
+      "source": {
+        "path": "packages/tools/src/process-tools.ts",
+        "line": 64
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/process-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.process_start.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ProcessStartInput",
+        "declaredTypes": [
+          "ProcessStartInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/process-start",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ProcessStartInput",
+          "dataTypeModule": "../../process-tools",
+          "exportName": "processStartInputBinding",
+          "names": {
+            "schema": "processStartInputSchema",
+            "metadata": "processStartInputMetadata",
+            "validator": "validateProcessStartInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/process-tools.ts#ProcessStopInput",
+      "declaration": "ProcessStopInput",
+      "source": {
+        "path": "packages/tools/src/process-tools.ts",
+        "line": 485
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/process-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.process_stop.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ProcessStopInput",
+        "declaredTypes": [
+          "ProcessStopInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/process-stop",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ProcessStopInput",
+          "dataTypeModule": "../../process-tools",
+          "exportName": "processStopInputBinding",
+          "names": {
+            "schema": "processStopInputSchema",
+            "metadata": "processStopInputMetadata",
+            "validator": "validateProcessStopInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/read-file.ts#ReadFileInput",
+      "declaration": "ReadFileInput",
+      "source": {
+        "path": "packages/tools/src/read-file.ts",
+        "line": 82
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/read-file.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.read_file.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ReadFileInput",
+        "declaredTypes": [
+          "ReadFileInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/read-file",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ReadFileInput",
+          "dataTypeModule": "../../read-file",
+          "exportName": "readFileInputBinding",
+          "names": {
+            "schema": "readFileInputSchema",
+            "metadata": "readFileInputMetadata",
+            "validator": "validateReadFileInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/list-directory.ts#ListDirectoryInput",
+      "declaration": "ListDirectoryInput",
+      "source": {
+        "path": "packages/tools/src/list-directory.ts",
+        "line": 74
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/list-directory.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.list_directory.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ListDirectoryInput",
+        "declaredTypes": [
+          "ListDirectoryInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/list-directory",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ListDirectoryInput",
+          "dataTypeModule": "../../list-directory",
+          "exportName": "listDirectoryInputBinding",
+          "names": {
+            "schema": "listDirectoryInputSchema",
+            "metadata": "listDirectoryInputMetadata",
+            "validator": "validateListDirectoryInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/find-files.ts#FindFilesInput",
+      "declaration": "FindFilesInput",
+      "source": {
+        "path": "packages/tools/src/find-files.ts",
+        "line": 93
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/find-files.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.find_files.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "FindFilesInput",
+        "declaredTypes": [
+          "FindFilesInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/find-files",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "FindFilesInput",
+          "dataTypeModule": "../../find-files",
+          "exportName": "findFilesInputBinding",
+          "names": {
+            "schema": "findFilesInputSchema",
+            "metadata": "findFilesInputMetadata",
+            "validator": "validateFindFilesInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/web-search.ts#WebSearchInput",
+      "declaration": "WebSearchInput",
+      "source": {
+        "path": "packages/tools/src/web-search.ts",
+        "line": 101
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/web-search.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.web_search.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "WebSearchInput",
+        "declaredTypes": [
+          "WebSearchInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/web-search",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "WebSearchInput",
+          "dataTypeModule": "../../web-search",
+          "exportName": "webSearchInputBinding",
+          "names": {
+            "schema": "webSearchInputSchema",
+            "metadata": "webSearchInputMetadata",
+            "validator": "validateWebSearchInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/web-fetch.ts#WebFetchInput",
+      "declaration": "WebFetchInput",
+      "source": {
+        "path": "packages/tools/src/web-fetch.ts",
+        "line": 116
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/web-fetch.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.web_fetch.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "WebFetchInput",
+        "declaredTypes": [
+          "WebFetchInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/web-fetch",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "WebFetchInput",
+          "dataTypeModule": "../../web-fetch",
+          "exportName": "webFetchInputBinding",
+          "names": {
+            "schema": "webFetchInputSchema",
+            "metadata": "webFetchInputMetadata",
+            "validator": "validateWebFetchInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/bash.ts#BashInput",
+      "declaration": "BashInput",
+      "source": {
+        "path": "packages/tools/src/bash.ts",
+        "line": 149
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/bash.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.bash.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "BashInput",
+        "declaredTypes": [
+          "BashInput",
+          "BashSandboxAccessInput",
+          "BashSandboxFileAccessInput",
+          "BashSandboxNetworkAccessInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/bash",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "BashInput",
+          "dataTypeModule": "../../bash",
+          "exportName": "bashInputBinding",
+          "names": {
+            "schema": "bashInputSchema",
+            "metadata": "bashInputMetadata",
+            "validator": "validateBashInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitStatusInput",
+      "declaration": "GitStatusInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 79
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_status.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitStatusInput",
+        "declaredTypes": [
+          "GitStatusInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-status",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitStatusInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitStatusInputBinding",
+          "names": {
+            "schema": "gitStatusInputSchema",
+            "metadata": "gitStatusInputMetadata",
+            "validator": "validateGitStatusInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitDiffInput",
+      "declaration": "GitDiffInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 132
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_diff.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitDiffInput",
+        "declaredTypes": [
+          "GitDiffInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-diff",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitDiffInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitDiffInputBinding",
+          "names": {
+            "schema": "gitDiffInputSchema",
+            "metadata": "gitDiffInputMetadata",
+            "validator": "validateGitDiffInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitLogInput",
+      "declaration": "GitLogInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 179
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_log.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitLogInput",
+        "declaredTypes": [
+          "GitLogInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-log",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitLogInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitLogInputBinding",
+          "names": {
+            "schema": "gitLogInputSchema",
+            "metadata": "gitLogInputMetadata",
+            "validator": "validateGitLogInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/git-read-tools.ts#GitShowInput",
+      "declaration": "GitShowInput",
+      "source": {
+        "path": "packages/tools/src/git-read-tools.ts",
+        "line": 230
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/git-read-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.git_show.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "GitShowInput",
+        "declaredTypes": [
+          "GitShowInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/git-show",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "GitShowInput",
+          "dataTypeModule": "../../git-read-tools",
+          "exportName": "gitShowInputBinding",
+          "names": {
+            "schema": "gitShowInputSchema",
+            "metadata": "gitShowInputMetadata",
+            "validator": "validateGitShowInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/process-tools.ts#ProcessReadInput",
+      "declaration": "ProcessReadInput",
+      "source": {
+        "path": "packages/tools/src/process-tools.ts",
+        "line": 288
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/process-tools.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.process_read.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "ProcessReadInput",
+        "declaredTypes": [
+          "ProcessReadInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/process-read",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "ProcessReadInput",
+          "dataTypeModule": "../../process-tools",
+          "exportName": "processReadInputBinding",
+          "names": {
+            "schema": "processReadInputSchema",
+            "metadata": "processReadInputMetadata",
+            "validator": "validateProcessReadInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    }
+  ]
+}

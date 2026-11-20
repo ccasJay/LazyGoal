@@ -312,10 +312,15 @@ async function createFixture() {
         compilerOptions: { strict: true },
         include: ["src/**/*.ts"],
     }, null, 2));
-    await mkdir(path.join(root, "contracts"), { recursive: true });
+    await mkdir(path.join(root, "contracts/catalog"), { recursive: true });
+    const { index, fragment } = createCatalog(root);
     await writeFile(
         path.join(root, "contracts/catalog.json"),
-        JSON.stringify(createCatalog(root), null, 2),
+        JSON.stringify(index, null, 2),
+    );
+    await writeFile(
+        path.join(root, "contracts/catalog/contract-binding.json"),
+        JSON.stringify(fragment, null, 2),
     );
     return {
         root,
@@ -327,65 +332,68 @@ async function createFixture() {
 function createCatalog(root: string) {
     const bindingModule = path.resolve(import.meta.dirname, "../src/index.ts").replaceAll("\\", "/");
     const dataTypeModule = path.join(root, "src/samples.ts").replaceAll("\\", "/");
+    const entries = [
+        createEntry({
+            rootType: "ToolSample",
+            declaredTypes: ["ToolSample", "SampleNested"],
+            identity: "sample.tool",
+            outputDirectory: "generated/tool",
+            artifactPrefix: "tool-sample",
+            exportName: "toolSampleBinding",
+            schemaName: "toolSampleSchema",
+            metadataName: "toolSampleMetadata",
+            validatorName: "validateToolSample",
+            bindingModule,
+            dataTypeModule,
+        }),
+        createEntry({
+            rootType: "ModelSample",
+            declaredTypes: ["ModelSample", "SampleNested"],
+            identity: "sample.model",
+            outputDirectory: "generated/model",
+            artifactPrefix: "model-sample",
+            exportName: "modelSampleBinding",
+            schemaName: "modelSampleSchema",
+            metadataName: "modelSampleMetadata",
+            validatorName: "validateModelSample",
+            bindingModule,
+            dataTypeModule,
+        }),
+        createEntry({
+            rootType: "WebSample",
+            declaredTypes: ["WebSample", "SampleNested"],
+            identity: "sample.web",
+            outputDirectory: "generated/web",
+            artifactPrefix: "web-sample",
+            exportName: "webSampleBinding",
+            schemaName: "webSampleSchema",
+            metadataName: "webSampleMetadata",
+            validatorName: "validateWebSample",
+            bindingModule,
+            dataTypeModule,
+        }),
+        createEntry({
+            rootType: "ConfigSample",
+            declaredTypes: ["ConfigSample", "ConfigNested"],
+            identity: "sample.config",
+            outputDirectory: "generated/config",
+            artifactPrefix: "config-sample",
+            exportName: "configSampleBinding",
+            schemaName: "configSampleSchema",
+            metadataName: "configSampleMetadata",
+            validatorName: "validateConfigSample",
+            bindingModule,
+            dataTypeModule,
+        }),
+    ];
     return {
-        schemaVersion: 1,
-
-        boundaries: [],
-        dynamicCompositions: [],
-        entries: [
-            createEntry({
-                rootType: "ToolSample",
-                declaredTypes: ["ToolSample", "SampleNested"],
-                identity: "sample.tool",
-                outputDirectory: "generated/tool",
-                artifactPrefix: "tool-sample",
-                exportName: "toolSampleBinding",
-                schemaName: "toolSampleSchema",
-                metadataName: "toolSampleMetadata",
-                validatorName: "validateToolSample",
-                bindingModule,
-                dataTypeModule,
-            }),
-            createEntry({
-                rootType: "ModelSample",
-                declaredTypes: ["ModelSample", "SampleNested"],
-                identity: "sample.model",
-                outputDirectory: "generated/model",
-                artifactPrefix: "model-sample",
-                exportName: "modelSampleBinding",
-                schemaName: "modelSampleSchema",
-                metadataName: "modelSampleMetadata",
-                validatorName: "validateModelSample",
-                bindingModule,
-                dataTypeModule,
-            }),
-            createEntry({
-                rootType: "WebSample",
-                declaredTypes: ["WebSample", "SampleNested"],
-                identity: "sample.web",
-                outputDirectory: "generated/web",
-                artifactPrefix: "web-sample",
-                exportName: "webSampleBinding",
-                schemaName: "webSampleSchema",
-                metadataName: "webSampleMetadata",
-                validatorName: "validateWebSample",
-                bindingModule,
-                dataTypeModule,
-            }),
-            createEntry({
-                rootType: "ConfigSample",
-                declaredTypes: ["ConfigSample", "ConfigNested"],
-                identity: "sample.config",
-                outputDirectory: "generated/config",
-                artifactPrefix: "config-sample",
-                exportName: "configSampleBinding",
-                schemaName: "configSampleSchema",
-                metadataName: "configSampleMetadata",
-                validatorName: "validateConfigSample",
-                bindingModule,
-                dataTypeModule,
-            }),
-        ],
+        index: {
+            schemaVersion: 1,
+            boundaries: [],
+            dynamicCompositions: [],
+            modules: ["contract-binding"],
+        },
+        fragment: { module: "contract-binding", entries },
     };
 }
 

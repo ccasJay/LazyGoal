@@ -1,0 +1,74 @@
+{
+  "module": "runtime",
+  "entries": [
+    {
+      "key": "runtime/src/trigger#Trigger",
+      "declaration": "Trigger",
+      "source": {
+        "path": "packages/runtime/src/trigger.ts",
+        "line": 120
+      },
+      "owner": "runtime",
+      "module": "runtime",
+      "boundary": "ipc",
+      "section": "Trigger 进程边界",
+      "definition": "原生 TS 类型别名",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/trigger-wire.ts",
+        "packages/storage/src/trigger-ingress.ts",
+        "packages/storage/src/trigger-store.ts",
+        "apps/goal-server/src/runtime/trigger-wire-server.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "runtime.trigger"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Trigger 消息与封闭 payload 的结构 Schema、校验器与绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "Trigger",
+        "declaredTypes": [
+          "Trigger",
+          "TriggerActor",
+          "TriggerTarget",
+          "GoalUserAction",
+          "GoalActionJsonValue"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "trigger-schema.ts",
+          "validator": "trigger-validator.mjs",
+          "validatorTypes": "trigger-validator.d.mts",
+          "manifest": "trigger-manifest.json",
+          "binding": "trigger-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "Trigger",
+          "dataTypeModule": "../../../runtime/src/trigger",
+          "exportName": "triggerBinding",
+          "names": {
+            "schema": "triggerSchema",
+            "metadata": "triggerMetadata",
+            "validator": "validateTrigger"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定拒绝额外字段并校验 type/action 分支；来源认证与关联由接收边界核验。"
+      },
+      "role": "boundary-root"
+    }
+  ]
+}
