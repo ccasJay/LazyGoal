@@ -1,9 +1,9 @@
 ---
 feature: final-completion-streaming
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-20
-delivered_at: null
+delivered_at: 2026-11-20
 supersedes: []
 superseded_by: null
 ---
@@ -73,13 +73,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | 最终结算横跨 Run、路线、消息与 Memory Patch；删掉语义复审后，合法证据引用仍可能不足以证明最终交付。最终审核拒绝所触发的末阶段重开随之移除。R1.2–R1.3 与 R2.2–R2.6 覆盖持久化和观察边界 | 无 |
-
-## 任务
-
-- [x] //TODO 1. 最终答复经 Runtime 校验直接提交并继续支持中间阶段审核 → R1.2、R1.3；检查：Runner 完成路径焦点测试
-- [x] //TODO 2. 候选生成与 Runtime 确定性作废按同一身份交接 → R1.1、R2.2；检查：受控流与无效证据焦点测试
-- [x] //TODO 3. 串行裁决控制冲突并以已保存快照核验结果未知的提交 → R2.3、R2.4；检查：checkpoint 故障注入焦点测试
-- [x] //TODO 4. 从成功保存结果推送正式答复，在 Activity 原位接管和恢复去重 → R2.1、R2.5、R2.6；检查：Browser wire 契约与 Goal Board 归并焦点测试
 
 ## 执行记录
 
