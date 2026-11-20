@@ -1,9 +1,9 @@
 ---
 feature: provider-model-metadata
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-19
-delivered_at: null
+delivered_at: 2026-11-20
 supersedes: []
 superseded_by: null
 ---
@@ -77,20 +77,6 @@ flowchart LR
 - 不处理 alias 归并、max output 推导、区域端点 `thinkingChunks` 特判、图片输入、`tool_choice` 探测或 reasoning 档位元数据。
 - 不迁移已保存 Goal 的 `modelSelection` 与快照；本改动只影响新读取的目录、设置草稿与 Provider 接入契约。
 - `llm-core` 不引入供应商 SDK、网络调用或目录状态。
-
-## 任务
-
-- [x] //TODO 1. 在 `llm-core` 定义模型元数据、目录来源与错误身份，并补齐中文契约 TSDoc → R1.1；检查：`npx tsc --noEmit`
-- [x] //TODO 2. 让 `model-catalog` 迁移到 `llm-core` 契约，删除重复定义并保持现有合并、排序、可选性与降级行为 → R1.2；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
-- [x] //TODO 3. 在 `model-catalog` 增加复用来源查找与失败分类的发现读取，供设置页在未选模型时使用 → R1.4；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
-- [x] //TODO 4. 让 `llm-adapters` 只依赖 `llm-core` 契约，并把全部现有 Provider fetcher 映射为 `ProviderModel` → R1.3；检查：`npm run check:dependencies` 与 `npx tsx --test packages/llm-adapters/test/catalog-fetchers.test.ts`
-- [x] //TODO 5. 在 openai-compatible 解析中映射 Mistral 富卡片，并对缺失或非法可选字段保持省略 → R2.1, R2.3；检查：`npx tsx --test packages/llm-adapters/test/catalog-fetchers.test.ts`
-- [x] //TODO 6. 对齐在线与静态能力事实，生成不可选原因，并保持在线上下文优先与降级语义 → R2.2, R2.4；检查：`npx tsx --test packages/model-catalog/test/model-catalog.test.ts`
-- [x] //TODO 7. 扩展 `/api/providers/models` 成功响应并重新生成契约制品，映射容量与可用性标记 → R3.1；检查：`node scripts/generate-contracts.mjs --check` 与 `npx tsx --test packages/browser/test/browser-provider-actions.test.ts`
-- [x] //TODO 8. 在连接编辑页增加可搜索的模型浏览，过滤不可用模型、去重并预填容量 → R3.2, R3.4；检查：`npx tsx --test apps/goal-board/test/settings-providers.test.tsx`
-- [x] //TODO 9. 处理浏览所需的凭据或端点缺失与目录失败，保持草稿不变 → R3.3；检查：`npx tsx --test apps/goal-board/test/settings-providers.test.tsx`
-- [x] //TODO 10. 同步受影响模块的 overview 与 semantics，并更新依赖允许清单与说明 → R1.1, R1.3, R3.1；检查：`npm run check:dependencies` 与 `npm run check:docs`
-
 ## 执行记录
 
 - 状态：passed

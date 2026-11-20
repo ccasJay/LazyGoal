@@ -1,9 +1,9 @@
 ---
 feature: runtime-web-text-streaming
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-19
-delivered_at: null
+delivered_at: 2026-11-20
 supersedes: []
 superseded_by: null
 ---
@@ -66,14 +66,6 @@ flowchart LR
 | medium | 跨层输出契约影响正文可见性与提交时序。R1.3 验证公开边界，R2.1 至 R2.4 验证接管、恢复及有界行为 | 无 |
 
 临时正文只供观察。R1.1 与 R2.1 的交付信号不改变工具执行、完成审核或持久化决策。
-
-## 任务
-
-- [x] //TODO 1. 通过正式会话观察出口交付可按块归并的公开正文并验证浏览器可提前显示 → R1.1, R1.2, R1.3, R1.4；检查：会话输出与 Web 事件投影测试
-- [x] //TODO 2. 按持久化来源关联临时正文和正式消息 → R2.1；检查：Activity 投影与前端接管测试
-- [x] //TODO 3. 在观察缺口、来源作废和缓存超限时收敛临时正文 → R2.2, R2.3, R2.4；检查：会话流及前端缓存的定向测试
-- [x] //TODO 4. 同步公开输出契约及其所属模块的说明 → R1.2, R2.1；检查：`npm run contracts:generate -- --check` 与 `npm run check:docs`
-
 ## 执行记录
 
 - 状态：pending-human
