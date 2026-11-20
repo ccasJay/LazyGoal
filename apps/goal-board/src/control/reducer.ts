@@ -145,7 +145,8 @@ export function pendingIntentOfKind<K extends BrowserControlIntentCommand["kind"
  * @remarks
  * 同步提交类命令在 `accepted`／`existing` 时直接进入 `applied`；`create_session`、
  * `session_input`、`action_review` 与 `plan_mode` 停在 `accepted`，等待应用事实。
- * 未知收据只进入 `unknown`，不得当作成功。
+ * 未知收据只进入 `unknown`，不得当作成功；已结算成功或拒绝的意图不被迟到的
+ * 重复收据改写。
  *
  * @param state - 当前控制状态。
  * @param receipt - 命令入口返回的受理收据。
@@ -159,6 +160,8 @@ export function settleControlIntent(state: ControlState, receipt: BrowserControl
   const index = state.intents.findIndex((entry) => entry.intent.intentId === receipt.intentId);
   if (index < 0) return state;
   const entry = state.intents[index]!;
+  // 已结算的成功或拒绝不被迟到的重复收据改写。
+  if (entry.phase === "applied" || entry.phase === "rejected") return state;
   return replaceIntent(state, index, {
     ...entry,
     phase: phaseAfterReceipt(entry.intent, receipt),
@@ -172,7 +175,8 @@ export function settleControlIntent(state: ControlState, receipt: BrowserControl
  * @remarks
  * `applied` 结算为成功；`not_applied` 与 `unknown` 保持可核验状态，页面可继续
  * 等待或用原身份重试；`expired` 表示目标 Run 已经变化，原意图不再适用，直接从
- * 意图集合中移除，避免将迟到结果标记为成功。本函数不发起请求，也不改写冻结载荷。
+ * 意图集合中移除，避免将迟到结果标记为成功。已结算成功或拒绝的意图不被迟到的
+ * 旧核验结果降级。本函数不发起请求，也不改写冻结载荷。
  *
  * @param state - 当前控制状态。
  * @param intentId - 被核验的意图身份。
@@ -192,6 +196,8 @@ export function verifyControlIntent(
   if (index < 0) return state;
   if (verification === "expired") return discardControlIntent(state, intentId);
   const entry = state.intents[index]!;
+  // 迟到的旧核验结果不能把已结算的成功降级为待核验。
+  if (entry.phase === "applied" || entry.phase === "rejected") return state;
   return replaceIntent(state, index, {
     ...entry,
     phase: verification === "applied" ? "applied" : "unknown",

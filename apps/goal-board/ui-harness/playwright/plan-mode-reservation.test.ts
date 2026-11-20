@@ -271,3 +271,71 @@ test("其他来源先创建下一 Run 时原意图过期，不把迟到结果标
   await expect(page.locator(".unverified-submission")).toHaveCount(0);
   expect(messageCommands(env.server!.getReceivedIntents())).toHaveLength(0);
 });
+
+test("断线重连后保持门禁，并在权威状态确认后结算", async ({ openView }) => {
+  const handler: FixtureControlHandler = (command) => command.kind === "plan_mode"
+    ? { intentId: command.intentId, status: "unknown" }
+    : undefined;
+  const env = await openView("session", {
+    goalId: PLAN_MODE_GOAL_ID,
+    scenario: scenarioWith(planModeBaseline, handler),
+  });
+  const { page } = env;
+
+  await page.locator(".composer textarea").fill("/plan");
+  await page.locator(".composer textarea").press("Enter");
+  await expect(page.locator(".unverified-submission")).toContainText("Plan Mode reservation");
+
+  // 服务端关闭订阅后客户端按既有重连路径重新观察；门禁在重连期间保持有效。
+  env.server!.updateScenario(scenarioWith({ ...planModeBaseline, nextRunMode: true, revision: 4 }, handler));
+  env.server!.closeEvents(PLAN_MODE_GOAL_ID);
+  await expect(page.locator(".composer-note")).toHaveText(
+    "Verify the Plan Mode reservation before sending this Goal's task.",
+  );
+
+  await expect(page.locator(".session-intro")).toHaveText("Next Run: Plan Mode", { timeout: 15_000 });
+  await expect(page.locator(".unverified-submission")).toHaveCount(0);
+  expect(messageCommands(env.server!.getReceivedIntents())).toHaveLength(0);
+});
+
+test("迟到的旧回读结果不覆盖已确认的预约", async ({ openView }) => {
+  const handler: FixtureControlHandler = (command) => command.kind === "plan_mode"
+    ? { intentId: command.intentId, status: "unknown" }
+    : undefined;
+  const env = await openView("session", {
+    goalId: PLAN_MODE_GOAL_ID,
+    scenario: scenarioWith(planModeBaseline, handler),
+  });
+  const { page } = env;
+
+  await page.locator(".composer textarea").fill("/plan");
+  await page.locator(".composer textarea").press("Enter");
+  const verify = page.locator(".unverified-submission button", { hasText: "Verify" });
+  await expect(verify).toBeVisible();
+
+  // 先发出一次命中旧权威状态的慢回读，再让另一次回读确认预约。
+  const baseline = planModeScenario(planModeBaseline);
+  env.server!.updateScenario({
+    ...scenarioWith(planModeBaseline, handler),
+    goalSessionStateEnvelopes: {
+      ...baseline.goalSessionStateEnvelopes,
+      [PLAN_MODE_GOAL_ID]: {
+        mode: "loading",
+        delayMs: 1200,
+        data: baseline.goalSessionStateEnvelopes![PLAN_MODE_GOAL_ID]!.data!,
+      },
+    },
+  });
+  await verify.click();
+  await page.waitForTimeout(150);
+
+  env.server!.updateScenario(scenarioWith({ ...planModeBaseline, nextRunMode: true, revision: 4 }, handler));
+  await verify.click();
+  await expect(page.locator(".session-intro")).toHaveText("Next Run: Plan Mode");
+
+  // 旧响应在新状态之后到达，不得把已确认的预约降级。
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".session-intro")).toHaveText("Next Run: Plan Mode");
+  await expect(page.locator(".unverified-submission")).toHaveCount(0);
+  expect(messageCommands(env.server!.getReceivedIntents())).toHaveLength(0);
+});

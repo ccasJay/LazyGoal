@@ -336,3 +336,15 @@ test("预约不确认其他 Run 的预约，过期后迟到收据不会重新标
   state = settleControlIntent(state, planModeReceipt("intent-plan"));
   assert.equal(state.intents.length, 0);
 });
+
+test("迟到的旧收据与旧核验结果不降级已结算的意图", () => {
+  let state = beginControlIntent(createControlState(), planModeIntent);
+  state = verifyControlIntent(state, "intent-plan", "applied");
+  assert.equal(state.intents[0]?.phase, "applied");
+
+  state = verifyControlIntent(state, "intent-plan", "not_applied");
+  assert.equal(state.intents[0]?.phase, "applied");
+
+  state = settleControlIntent(state, { intentId: "intent-plan", status: "unknown" });
+  assert.equal(state.intents[0]?.phase, "applied");
+});
