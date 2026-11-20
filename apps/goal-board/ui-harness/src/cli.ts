@@ -52,6 +52,7 @@ Options:
   --scenario <name>    Fixture scenario name (default determined by view)
   --flow <id>          Flow to run with the flow or observe command
   --interval <ms>      Frame interval for observe (default 400)
+  --maxFrames <n>      Total frame budget for observe (minimum 2, default 80)
   --out <path>         Output directory for observe frames and manifest
   --artifacts <path>   Directory for failure screenshots
   --port <number>      Port for serve command (default 0 / random)
@@ -150,11 +151,18 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     const outArg = asString(values.out);
     const intervalArg = asString(values.interval);
     const maxFramesArg = asString(values.maxFrames);
-    const report = await observeFlow(flow, {
-      ...(outArg === undefined ? {} : { outDir: resolveUserPath(outArg) }),
-      ...(intervalArg === undefined ? {} : { intervalMs: Number(intervalArg) }),
-      ...(maxFramesArg === undefined ? {} : { maxFrames: Number(maxFramesArg) }),
-    });
+    let report: Awaited<ReturnType<typeof observeFlow>>;
+    try {
+      report = await observeFlow(flow, {
+        ...(outArg === undefined ? {} : { outDir: resolveUserPath(outArg) }),
+        ...(intervalArg === undefined ? {} : { intervalMs: Number(intervalArg) }),
+        ...(maxFramesArg === undefined ? {} : { maxFrames: Number(maxFramesArg) }),
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      console.error(message);
+      return 1;
+    }
 
     if (values.json) {
       console.log(JSON.stringify(report));

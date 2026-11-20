@@ -197,87 +197,97 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
     throw new Error("target_url_missing");
   }
 
-  const browser = await chromium.launch({
-    headless: options.headless ?? true,
-    args: [
-      "--no-sandbox",
-      "--disable-gpu",
-      "--hide-scrollbars",
-      "--force-device-scale-factor=1",
-    ],
-  });
-
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    deviceScaleFactor: 1,
-    colorScheme: "light",
-    locale: "en-US",
-    timezoneId: "UTC",
-  });
-
-  let cookieName = "";
-  const workspaceRoot = scenario.workspace?.data?.workspaceRoot ?? "/workspace";
-  if (targetGoalId !== undefined || viewDef.sessionTab !== undefined) {
-    cookieName = workspacePreferenceCookieName(workspaceRoot);
-    const cookieValue = encodeWorkspacePreferences({
-      sidebarCollapsed: false,
-      activityWidth: "standard",
-      selectedGoalId: targetGoalId ?? null,
-      view: viewDef.sessionTab ?? "Activity",
-    });
-
-    const parsedUrl = new URL(targetUrl);
-    await context.addCookies([
-      {
-        name: cookieName,
-        value: cookieValue,
-        domain: parsedUrl.hostname,
-        path: "/",
-      },
-    ]);
-  }
-
-  const page = await context.newPage();
-  const diagnostics = createDiagnosticsCollector(page, {
-    view: viewDef.name,
-    ignorePatterns: options.ignorePatterns,
-  });
-
-  // 固定页面 Date.now 与 new Date()，不拦截计时器，保持事件循环与错误传播语义不变。
-  const fixedTime = new Date(options.fixedTime ?? DEFAULT_FIXED_TIME).getTime();
-  await page.addInitScript(`
-    (() => {
-      const fixedNow = ${fixedTime};
-      const RealDate = Date;
-      class FixedDate extends RealDate {
-        constructor(...args) {
-          if (args.length === 0) super(fixedNow);
-          else super(...args);
-        }
-        static now() { return fixedNow; }
-      }
-      window.Date = FixedDate;
-    })();
-  `);
-  page.on("console", (msg) => console.log("BROWSER LOG:", msg.type(), msg.text()));
-  page.on("pageerror", (err) => console.log("BROWSER ERROR:", err));
-
-  // 注入去动画与过渡样式（纯字符串避免 tsx __name 转译污染浏览器作用域）
-  await page.addInitScript(`
-    (() => {
-      const applyStyle = () => {
-        const style = document.createElement("style");
-        style.textContent = ${JSON.stringify(DISABLE_ANIMATIONS_CSS)};
-        document.head?.appendChild(style);
-      };
-      if (document.head) applyStyle();
-      else document.addEventListener("DOMContentLoaded", applyStyle);
-    })();
-  `);
-
-  const timeoutMs = options.timeoutMs ?? 10_000;
+  let activeBrowser: Browser | undefined;
+  let activeContext: BrowserContext | undefined;
+  const cleanup = async () => {
+    await activeContext?.close().catch(() => {});
+    await activeBrowser?.close().catch(() => {});
+    await server?.close().catch(() => {});
+  };
 
   try {
+    const browser = await chromium.launch({
+      headless: options.headless ?? true,
+      args: [
+        "--no-sandbox",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--force-device-scale-factor=1",
+      ],
+    });
+
+    activeBrowser = browser;
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      deviceScaleFactor: 1,
+      colorScheme: "light",
+      locale: "en-US",
+      timezoneId: "UTC",
+    });
+
+    activeContext = context;
+
+    const workspaceRoot = scenario.workspace?.data?.workspaceRoot ?? "/workspace";
+    if (targetGoalId !== undefined || viewDef.sessionTab !== undefined) {
+      const cookieName = workspacePreferenceCookieName(workspaceRoot);
+      const cookieValue = encodeWorkspacePreferences({
+        sidebarCollapsed: false,
+        activityWidth: "standard",
+        selectedGoalId: targetGoalId ?? null,
+        view: viewDef.sessionTab ?? "Activity",
+      });
+
+      const parsedUrl = new URL(targetUrl);
+      await context.addCookies([
+        {
+          name: cookieName,
+          value: cookieValue,
+          domain: parsedUrl.hostname,
+          path: "/",
+        },
+      ]);
+    }
+
+    const page = await context.newPage();
+    const diagnostics = createDiagnosticsCollector(page, {
+      view: viewDef.name,
+      ignorePatterns: options.ignorePatterns,
+    });
+
+    // 固定页面 Date.now 与 new Date()，不拦截计时器，保持事件循环与错误传播语义不变。
+    const fixedTime = new Date(options.fixedTime ?? DEFAULT_FIXED_TIME).getTime();
+    await page.addInitScript(`
+      (() => {
+        const fixedNow = ${fixedTime};
+        const RealDate = Date;
+        class FixedDate extends RealDate {
+          constructor(...args) {
+            if (args.length === 0) super(fixedNow);
+            else super(...args);
+          }
+          static now() { return fixedNow; }
+        }
+        window.Date = FixedDate;
+      })();
+    `);
+    page.on("console", (msg) => console.log("BROWSER LOG:", msg.type(), msg.text()));
+    page.on("pageerror", (err) => console.log("BROWSER ERROR:", err));
+
+    // 注入去动画与过渡样式（纯字符串避免 tsx __name 转译污染浏览器作用域）
+    await page.addInitScript(`
+      (() => {
+        const applyStyle = () => {
+          const style = document.createElement("style");
+          style.textContent = ${JSON.stringify(DISABLE_ANIMATIONS_CSS)};
+          document.head?.appendChild(style);
+        };
+        if (document.head) applyStyle();
+        else document.addEventListener("DOMContentLoaded", applyStyle);
+      })();
+    `);
+
+    const timeoutMs = options.timeoutMs ?? 10_000;
+
     await page.goto(targetUrl, { timeout: timeoutMs, waitUntil: "domcontentloaded" });
 
     // 再次注入全局样式确保 CSS 变量覆盖
@@ -312,29 +322,18 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
         );
       }
     }
+    return {
+      page,
+      browser,
+      context,
+      server,
+      view: viewDef,
+      targetGoalId,
+      diagnostics,
+      cleanup,
+    };
   } catch (error) {
-    await page.close().catch(() => {});
-    await context.close().catch(() => {});
-    await browser.close().catch(() => {});
-    if (server) await server.close().catch(() => {});
+    await cleanup();
     throw error;
   }
-
-  const cleanup = async () => {
-    await page.close().catch(() => {});
-    await context.close().catch(() => {});
-    await browser.close().catch(() => {});
-    if (server) await server.close().catch(() => {});
-  };
-
-  return {
-    page,
-    browser,
-    context,
-    server,
-    view: viewDef,
-    targetGoalId,
-    diagnostics,
-    cleanup,
-  };
 }
