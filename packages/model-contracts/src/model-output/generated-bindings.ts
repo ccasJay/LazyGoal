@@ -38,7 +38,7 @@ import type { ModelOutputBindingSet } from "./bindings";
  * 模型线从 Catalog 生成制品装配的全部契约绑定。
  *
  * @remarks
- * 每个绑定由 `contracts/catalog.json` 的同一 TS 声明生成；组合器按请求从中选择分支。
+ * 每个绑定由 `contracts/catalog/model-contracts.json` 的同一 TS 声明生成；组合器按请求从中选择分支。
  * `tool_call` 使用固定外壳绑定，业务输入由工具线的 `AuthorizedToolBinding` 提供。
  * 该集合不读取 Goal 状态，也不授予工具或 Runtime 权限。
  *
