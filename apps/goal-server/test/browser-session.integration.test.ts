@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,11 +44,13 @@ function blockingModelServer(expectedCalls: number): {
     readonly started: Promise<void>;
     readonly closed: Promise<void>;
     readonly close: () => Promise<void>;
+    readonly writeChunk: (callIndex: number, delta: object) => void;
 } {
     const started = deferred<void>();
     const closed = deferred<void>();
     let calls = 0;
     let closedResponses = 0;
+    const responses: ServerResponse[] = [];
     const server = createServer((request, response) => {
         if (request.method === "GET" && request.url === "/v1/models") {
             response.writeHead(200, { "content-type": "application/json" });
@@ -63,6 +65,7 @@ function blockingModelServer(expectedCalls: number): {
         request.resume();
         request.on("end", () => {
             calls += 1;
+            responses.push(response);
             if (calls >= expectedCalls) started.resolve(undefined);
             response.writeHead(200, { "content-type": "text/event-stream" });
             response.flushHeaders();
@@ -78,6 +81,14 @@ function blockingModelServer(expectedCalls: number): {
             const address = server.address();
             assert.ok(address !== null && typeof address !== "string");
             return `http://127.0.0.1:${address.port}/v1`;
+        },
+        writeChunk(callIndex, delta) {
+            const response = responses[callIndex];
+            assert.ok(response);
+            response.write(`data: ${JSON.stringify({
+                id: `model-call-${callIndex}`, object: "chat.completion.chunk", created: 1, model: "test-model",
+                choices: [{ index: 0, delta, finish_reason: null }],
+            })}\n\n`);
         },
         started: started.promise,
         closed: closed.promise,
@@ -168,7 +179,7 @@ function assertOnlyCreationTimestamp(trigger: { readonly sentAt: string }): void
     assert.ok(Number.isFinite(Date.parse(trigger.sentAt)));
 }
 
-test("真实 Web 入口使用 Trigger 并行启动 Worker、观察状态、拒绝续聊并安全取消", { timeout: 40_000 }, async () => {
+test("真实 Web 入口并行启动 Worker、隔离实时正文和候选增量并安全取消", { timeout: 40_000 }, async () => {
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-trigger-browser-"));
     const home = join(workspace, "home");
     const dataDirectory = join(workspace, "data");
@@ -306,7 +317,28 @@ test("真实 Web 入口使用 Trigger 并行启动 Worker、观察状态、拒�
         const firstEvent = await withTimeout(reader.read(), "Goal event stream did not synchronize");
         assert.equal(firstEvent.done, false);
         assert.match(new TextDecoder().decode(firstEvent.value), /"type":"state_sync"/);
-        await reader.cancel().catch(() => undefined);
+        const decoder = new TextDecoder();
+        let streamed = "";
+        async function readUntil(pattern: RegExp): Promise<void> {
+            while (!pattern.test(streamed)) {
+                const chunk = await withTimeout(reader!.read(), `Missing Worker activity: ${pattern}`);
+                assert.equal(chunk.done, false);
+                streamed += decoder.decode(chunk.value, { stream: true });
+            }
+        }
+        modelServer.writeChunk(0, { content: "正在核对", reasoning_content: "PRIVATE_REASONING" });
+        await readUntil(/"kind":"assistant_text_delta","text":"正在核对"/);
+        modelServer.writeChunk(0, { tool_calls: [{ index: 0, id: "call-candidate", type: "function", function: {
+            name: "system_complete_task", arguments: '{"summary":"第一段',
+        } }] });
+        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"第一段"/);
+        modelServer.writeChunk(0, { tool_calls: [{ index: 0, function: {
+            arguments: '，第二段","privateField":"PRIVATE_ARGUMENT"}',
+        } }] });
+        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"，第二段"/);
+        modelServer.writeChunk(1, { content: "OTHER_GOAL_OUTPUT" });
+        assert.equal((await request("/api/goals/goal-alpha", "GET")).body.goal.runStatus, "running");
+        assert.doesNotMatch(streamed, /PRIVATE_REASONING|PRIVATE_ARGUMENT|OTHER_GOAL_OUTPUT/);
 
         const unsupportedMessage = await request("/api/goals/goal-alpha/inputs", "POST", {
             kind: "message",
@@ -339,6 +371,8 @@ test("真实 Web 入口使用 Trigger 并行启动 Worker、观察状态、拒�
             runId: createAlpha.body.runId,
         });
         assert.equal(stopAlpha.status, 202, JSON.stringify(stopAlpha.body));
+        await readUntil(/"kind":"candidate_invalidated"[^\n]*"reason":"cancelled"/);
+        await reader.cancel().catch(() => undefined);
         const cancelAlpha = persistedTriggers.read("cancel-alpha");
         assert.ok(cancelAlpha !== undefined && cancelAlpha.type === "instruction");
         assert.equal(cancelAlpha.name, "Cancel Goal run");

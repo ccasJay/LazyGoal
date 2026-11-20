@@ -5,7 +5,7 @@ import { createDefaultModelCatalog } from "../src/default-fixtures";
 import { sessionCommandScenario } from "../src/scenarios/session-command-scenario";
 import { launchEnvironment } from "../src/view-registry";
 
-test("thinking effort uses a keyboard-accessible menu and reaches the next Run command", { timeout: 30_000 }, async () => {
+test("composer preserves control positions and renders live text while the selected-effort Run is active", { timeout: 30_000 }, async () => {
   const catalog = createDefaultModelCatalog();
   const commands: BrowserControlIntentCommand[] = [];
   const env = await launchEnvironment({
@@ -26,7 +26,8 @@ test("thinking effort uses a keyboard-accessible menu and reaches the next Run c
     },
   });
   try {
-    const { page } = env;
+    const { page, server } = env;
+    assert.ok(server);
     const trigger = page.getByRole("button", { name: "Thinking effort: Default" });
     await trigger.press("Enter");
     const menu = page.getByRole("menu", { name: "Thinking effort" });
@@ -41,11 +42,47 @@ test("thinking effort uses a keyboard-accessible menu and reaches the next Run c
     await menu.getByRole("menuitemradio", { name: "High" }).click();
     await page.getByRole("button", { name: "Thinking effort: High" }).waitFor();
     await page.getByRole("textbox", { name: "Continue this Goal" }).fill("Check the next Run effort");
-    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    const permission = page.locator(".composer .permission-trigger");
+    const model = page.getByRole("button", { name: /^Current model:/ });
+    const send = page.getByRole("button", { name: "Send message", exact: true });
+    const [idlePermission, idleModel, idleSend] = await Promise.all(
+      [permission.boundingBox(), model.boundingBox(), send.boundingBox()],
+    );
+    await send.click();
+    const stop = page.getByRole("button", { name: "Stop Run", exact: true });
+    await stop.waitFor();
+    const [runningPermission, runningModel, runningStop] = await Promise.all(
+      [permission.boundingBox(), model.boundingBox(), stop.boundingBox()],
+    );
+    assert.ok(idlePermission && idleModel && idleSend && runningPermission && runningModel && runningStop);
+    assert.ok(Math.abs(idlePermission.x - runningPermission.x) < 1);
+    assert.ok(Math.abs(idleModel.x - runningModel.x) < 1, JSON.stringify({ idleModel, runningModel, idleSend, runningStop }));
+    assert.ok(Math.abs(idleSend.x - runningStop.x) < 1);
+    assert.equal(await model.isDisabled(), true);
     await page.getByText("Check the next Run effort", { exact: true }).waitFor();
     const command = commands.find((entry) => entry.kind === "session_input");
     assert.equal(command?.input.kind, "message");
     assert.equal(command.input.reasoningEffort, "high");
+    const goalId = "goal-session-command";
+    const runId = "run-command-2";
+    const candidateId = "streaming-candidate";
+    const preview = page.locator(".candidate-message");
+    const emitPreview = (text: string, startOffset: number, sourceCursor: number) => {
+      server.pushEvent(goalId, { type: "activity", goalId, runId, activity: {
+        kind: "candidate_preview", sourceEventId: "candidate-event-" + sourceCursor,
+        sourceCursor, candidateId, text, startOffset, truncated: false, complete: false,
+      } });
+    };
+    emitPreview("First part", 0, 1);
+    await preview.getByText("First part", { exact: true }).waitFor({ timeout: 2000 });
+    emitPreview(" and more", "First part".length, 2);
+    await preview.getByText("First part and more", { exact: true }).waitFor({ timeout: 2000 });
+    assert.equal(await stop.isVisible(), true);
+    server.pushEvent(goalId, { type: "activity", goalId, runId, activity: {
+      kind: "candidate_invalidated", sourceEventId: "candidate-event-3",
+      sourceCursor: 3, candidateId, reason: "cancelled",
+    } });
+    await preview.waitFor({ state: "hidden", timeout: 2000 });
     assert.equal(env.diagnostics.hasFailures(), false);
   } finally {
     await env.cleanup();

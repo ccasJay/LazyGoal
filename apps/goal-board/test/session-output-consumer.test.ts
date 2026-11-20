@@ -51,6 +51,23 @@ test("未确认候选只进入临时显示，不被当作正式消息", () => {
   assert.match(display.liveActivity, /not saved/);
 });
 
+test("后继 Run 的低游标仍能开启新候选，同候选的迟到片段被忽略", () => {
+  const event = previewEvent("First");
+  assert.ok(event.type === "activity" && event.activity.kind === "candidate_preview");
+  const previous = applySessionOutputEvent(EMPTY_SESSION_OUTPUT_DISPLAY, {
+    ...event, activity: { ...event.activity, sourceCursor: 40 },
+  });
+  assert.ok(previous !== undefined);
+
+  const next = { ...event, runId: "run-2", activity: { ...event.activity, text: "Next", complete: false } };
+  const second = applySessionOutputEvent(previous, next);
+  assert.ok(second !== undefined);
+  assert.equal(second.candidates.find((candidate) => candidate.runId === "run-2")?.content, "Next");
+  assert.equal(applySessionOutputEvent(second, {
+    ...next, activity: { ...next.activity, text: "Late" },
+  }), undefined);
+});
+
 test("正式消息通知只标记候选等待 Snapshot 核验", () => {
   const preview = applySessionOutputEvent(EMPTY_SESSION_OUTPUT_DISPLAY, previewEvent("候选正文"));
   assert.ok(preview !== undefined);

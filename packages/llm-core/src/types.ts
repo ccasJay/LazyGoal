@@ -285,6 +285,8 @@ export type LLMStreamEvent =
         readonly kind: "content_block_delta";
         readonly index: number;
         readonly deltaKind: LLMContentDeltaKind;
+        /** 工具参数所属的供应商工具名；未确定时省略，仅用于观察流。 */
+        readonly toolId?: string;
         /** 该种类的原始增量文本；不隐式 trim 或改写。 */
         readonly delta: string;
     }

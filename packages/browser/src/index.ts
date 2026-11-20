@@ -41,6 +41,8 @@ export type { BrowserGoalEvent } from "../../web-contracts/src/index";
 export {
     createBrowserGoalSessionPort,
     createBrowserSessionFeed,
+    LiveEventQueue,
+    projectGenerationActivity,
     projectInputOutcome,
     projectSessionInputReceipt,
     projectSessionState,

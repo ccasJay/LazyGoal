@@ -64,8 +64,6 @@ export interface SessionOutputDisplay {
   readonly unconfirmed: boolean;
   /** 当前未保存或等待保存核验的候选。 */
   readonly candidates: readonly CandidatePresentation[];
-  /** 最近处理的候选来源游标。 */
-  readonly latestCandidateCursor: number;
   /** 已作废候选身份；只保留有界去重标记，不保留正文。 */
   readonly retiredCandidateKeys: readonly string[];
   /** 已由正式 Activity 确认的候选及其可比较状态。 */
@@ -84,7 +82,6 @@ export const EMPTY_SESSION_OUTPUT_DISPLAY: SessionOutputDisplay = {
   liveActivity: "",
   unconfirmed: false,
   candidates: [],
-  latestCandidateCursor: 0,
   retiredCandidateKeys: [],
   settledCandidates: [],
 };
@@ -130,12 +127,12 @@ export function applySessionOutputEvent(
 
   if (event.activity.kind === "candidate_preview") {
     const activity = event.activity;
-    if (activity.sourceCursor <= current.latestCandidateCursor) return undefined;
     const key = candidatePresentationKey(event.goalId, event.runId, activity.candidateId);
     if (current.retiredCandidateKeys.includes(key)
       || current.settledCandidates.some((candidate) => candidate.presentationKey === key)) return undefined;
     const existing = current.candidates.find((candidate) => candidate.presentationKey === key);
-    if (existing?.status === "pending-verification") return undefined;
+    if (existing !== undefined && (activity.sourceCursor <= existing.sourceCursor
+      || existing.status === "pending-verification")) return undefined;
     const merged = mergeCandidateContent(existing, activity.text, activity.startOffset);
     const candidate: CandidatePresentation = {
       goalId: event.goalId,
@@ -158,16 +155,15 @@ export function applySessionOutputEvent(
       candidates,
       unconfirmed: true,
       liveActivity: activity.complete ? "A draft answer is ready but not saved yet" : "A draft answer is being generated",
-      latestCandidateCursor: activity.sourceCursor,
     };
   }
 
   if (event.activity.kind === "candidate_invalidated") {
     const activity = event.activity;
-    if (activity.sourceCursor <= current.latestCandidateCursor) return undefined;
     const key = candidatePresentationKey(event.goalId, event.runId, activity.candidateId);
     const candidate = current.candidates.find((item) => item.presentationKey === key);
-    const latestCandidateCursor = activity.sourceCursor;
+    if (current.retiredCandidateKeys.includes(key)
+      || (candidate !== undefined && activity.sourceCursor <= candidate.sourceCursor)) return undefined;
     if (activity.reason === "ambiguous") {
       const candidates = current.candidates.map((item) => item.presentationKey === key
         ? { ...item, status: "pending-verification" as const, sourceCursor: activity.sourceCursor }
@@ -177,7 +173,6 @@ export function applySessionOutputEvent(
         candidates,
         unconfirmed: candidates.length > 0,
         liveActivity: candidate === undefined ? current.liveActivity : "Checking whether the answer was saved",
-        latestCandidateCursor,
       };
     }
 
@@ -189,7 +184,6 @@ export function applySessionOutputEvent(
       retiredCandidateKeys,
       unconfirmed: candidates.length > 0,
       liveActivity: candidate === undefined ? current.liveActivity : "The draft answer was not adopted",
-      latestCandidateCursor,
     };
   }
   return undefined;

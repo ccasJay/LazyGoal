@@ -216,6 +216,7 @@ export function useRunStream({
           textBatcher.clear();
           sourceRef.current = null;
           resetPreview();
+          setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "", candidates: [], unconfirmed: false }));
           readScopes(["session", "activity"]);
         };
         gapHandlerRef.current = endObservation;

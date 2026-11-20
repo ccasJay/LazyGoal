@@ -1,8 +1,12 @@
+import { projectGenerationActivity } from "../../../packages/browser/src/index";
+import { classifySessionStreamEvent } from "../../../packages/runtime/src/session-output";
+import type { ExecutionStreamSubscription } from "../../../packages/execution-stream/src/index";
+import type { BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
-import { createRuntimeComposition, decodeWorkerInteractionPayload, type WorkerProgress } from "./runtime/index";
+import { createRuntimeComposition, decodeWorkerInteractionPayload, type WorkerLiveActivity, type WorkerProgress } from "./runtime/index";
 import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
@@ -38,6 +42,7 @@ type ChildMessage =
     | { readonly kind: "probe-result"; readonly requestId: string; readonly pid: number; readonly workerId: string; readonly generation: string }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: GoalSnapshotV1 }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
+    | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | DurableChildMessage
     | { readonly kind: "replay-complete"; readonly requestId: string }
     | { readonly kind: "closed" }
@@ -71,6 +76,7 @@ let runtimePromise: Promise<Awaited<ReturnType<typeof createRuntimeComposition>>
 let assignedGoalId: string | undefined;
 let assignedRunId: string | undefined;
 let operationActive = false;
+let liveActivity: { readonly runId: string; readonly subscription: ExecutionStreamSubscription } | undefined;
 let activeAdvance: Promise<void> | undefined;
 let latestProgress: { readonly goalId: string; readonly result: WorkerProgress } | undefined;
 let supervisorSocket: Socket | undefined;
@@ -174,6 +180,8 @@ function removeOutbox(requestId: string): void {
         && assignedGoalId === removed.goalId) {
         assignedGoalId = undefined;
         assignedRunId = undefined;
+        liveActivity?.subscription.close();
+        liveActivity = undefined;
     }
 }
 
@@ -327,8 +335,47 @@ async function readAssignedSnapshot(goalId: string): Promise<Goal | undefined> {
     return snapshot === undefined ? undefined : goalSnapshotCodec.decode(snapshot);
 }
 
-async function bindGoalModel(currentRuntime: Awaited<ReturnType<typeof ensureRuntime>>, selection: GoalModelSelection): Promise<void> {
-    currentRuntime.alignModelBinding(selection);
+function bindGoalModel(currentRuntime: Awaited<ReturnType<typeof ensureRuntime>>, goal: Goal): void {
+    currentRuntime.alignModelBinding(goal.state.modelSelection);
+    const runId = goal.state.run.id;
+    if (liveActivity?.runId === runId && !liveActivity.subscription.closed) return;
+    liveActivity?.subscription.close();
+    const subscription = currentRuntime.executionStream.subscribe({ goalId: goal.id, runId });
+    liveActivity = { runId, subscription };
+    void forwardLiveActivity(goal.id, subscription);
+}
+
+async function forwardLiveActivity(goalId: string, subscription: ExecutionStreamSubscription): Promise<void> {
+    try {
+        for await (const event of subscription) {
+            if (event.durability !== "live") continue;
+            const output = classifySessionStreamEvent(event);
+            if (output?.type === "generation_event") {
+                await sendLiveActivity(projectGenerationActivity(goalId, output.event));
+            }
+        }
+        if (subscription.closeReason === "backpressure") {
+            await sendLiveActivity({ type: "stream_fault", goalId, code: "backpressure", resync: ["session"] });
+        }
+    } catch {
+        // Transport failure does not change Worker execution or committed results.
+    } finally {
+        subscription.close();
+    }
+}
+
+// Wait for transport writes so the bounded subscription also bounds outgoing IPC.
+async function sendLiveActivity(event: Extract<BrowserGoalEvent, { type: "activity" | "stream_fault" }>): Promise<void> {
+    const message: ChildMessage = { kind: "live-activity", event: { goalId: event.goalId, payload: event } };
+    if (process.connected && process.send !== undefined) {
+        const sendToParent = process.send.bind(process);
+        await new Promise<void>((resolve) => { sendToParent(message, () => resolve()); });
+    } else {
+        const socket = supervisorSocket;
+        if (socket !== undefined && !socket.destroyed) {
+            await new Promise<void>((resolve) => { socket.write(`${JSON.stringify(message)}\n`, () => resolve()); });
+        }
+    }
 }
 
 async function executeAdvance(message: Extract<ParentMessage, { readonly kind: "advance" }>): Promise<void> {
@@ -339,7 +386,7 @@ async function executeAdvance(message: Extract<ParentMessage, { readonly kind: "
         if (goal === undefined || goal.state.run.id !== message.runId) {
             progress = { kind: "rejected", code: "RUN_ID_MISMATCH", message: "Assigned Run identity changed" };
         } else {
-            await bindGoalModel(currentRuntime, goal.state.modelSelection);
+            bindGoalModel(currentRuntime, goal);
             const result = await currentRuntime.commands.advance({ goalId: message.goalId, runId: message.runId });
             if (!result.ok) {
                 progress = { kind: "rejected", code: result.error.code, message: "Goal could not advance" };
@@ -379,7 +426,7 @@ async function executePermissionResponse(message: Extract<ParentMessage, { reado
             || goal.state.run.pendingAction?.status !== "awaiting_approval" || actionId === undefined) {
             throw new Error("Permission Trigger no longer matches the current Action wait");
         }
-        await bindGoalModel(currentRuntime, goal.state.modelSelection);
+        bindGoalModel(currentRuntime, goal);
         const result = await currentRuntime.commands.resume({
             ref: { goalId: goal.id, runId: goal.state.run.id },
             action: trigger.payload.decision === "approve"
@@ -417,7 +464,7 @@ async function executeInteractionResponse(message: Extract<ParentMessage, { read
             || (payload.interactionRequestId !== undefined && localId !== payload.interactionRequestId)) {
             throw new Error("Interaction Trigger is stale for the current Goal wait");
         }
-        await bindGoalModel(currentRuntime, goal.state.modelSelection);
+        bindGoalModel(currentRuntime, goal);
         const result = await currentRuntime.commands.resume({
             ref: { goalId, runId: goal.state.run.id },
             action: payload.answer,
@@ -499,8 +546,9 @@ function acceptSupervisor(client: Socket): void {
     if (process.connected || supervisorSocket !== undefined) { client.destroy(); return; }
     let buffer = "";
     let authenticated = false;
-    client.on("data", (chunk: Buffer) => {
-        buffer += chunk.toString("utf8");
+    client.setEncoding("utf8");
+    client.on("data", (chunk: string) => {
+        buffer += chunk;
         for (;;) {
             const newline = buffer.indexOf("\n");
             if (newline < 0) return;

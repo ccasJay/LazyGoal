@@ -17,7 +17,7 @@ import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } fro
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
-import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerProcessExit, type WorkerProgress } from "./worker-process";
+import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress } from "./worker-process";
 import {
     createWorkerProcessRegistration,
     listWorkerProcessRegistrations,
@@ -132,6 +132,7 @@ type WorkerRunResponsePayload = Exclude<WorkerResponseTrigger["payload"], { read
  */
 export class WorkerScheduler {
     private readonly workers = new Map<string, WorkerSlot>();
+    private readonly liveActivityListeners = new Map<string, Set<(event: WorkerLiveActivity) => void>>();
     private readonly progressTasks = new Set<Promise<void>>();
     private activePump: Promise<void> | undefined;
     private pumpRequested = false;
@@ -863,6 +864,21 @@ export class WorkerScheduler {
         });
     }
 
+    /**
+     * 订阅指定 Goal 已授权的实时 Worker 活动。事件只在连接期间投递。
+     * @param goalId - 浏览器已授权的 Goal。
+     * @param listener - 活动观察者。
+     * @returns 幂等取消订阅函数。
+     */
+    subscribeLiveActivity(goalId: string, listener: (event: WorkerLiveActivity) => void): () => void {
+        const listeners = this.liveActivityListeners.get(goalId) ?? new Set();
+        this.liveActivityListeners.set(goalId, listeners);
+        listeners.add(listener);
+        return () => {
+            if (listeners.delete(listener) && listeners.size === 0) this.liveActivityListeners.delete(goalId);
+        };
+    }
+
     private workerOptions(registration: WorkerProcessRegistration) {
         return {
             workerId: registration.workerId,
@@ -875,6 +891,9 @@ export class WorkerScheduler {
             owner: this.options.owner,
             triggers: this.options.triggers,
             goals: this.options.goals,
+            onLiveActivity: (event: WorkerLiveActivity) => {
+                for (const listener of this.liveActivityListeners.get(event.goalId) ?? []) listener(event);
+            },
             onSnapshotSaved: (goal: Goal) => {
                 try {
                     this.options.notifyGoalSaved?.(goal.id);

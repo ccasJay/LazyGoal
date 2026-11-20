@@ -24,10 +24,11 @@ import {
   ChevronRight,
   CircleHelp,
   ListChecks,
+  Square,
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
-import type { BrowserGoalListItem, BrowserPermissionExemptionSummary, BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalListItem, BrowserModelCatalog, BrowserPermissionExemptionSummary, BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
 import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
@@ -151,8 +152,20 @@ export function GoalSession({
     onDiscardIntent,
   } = useRunControlContext();
 
-  const effortCatalog = draftSessionOpen ? draftModelCatalog : currentModelCatalog;
-  const effortModelId = draftSessionOpen ? draftModelId : currentModelCatalog?.currentModelId;
+  const lastModelDisplay = useRef<{ goalId: string; label: string; catalog: BrowserModelCatalog }>(null);
+  const modelGoalId = session?.goalId;
+  useLayoutEffect(() => {
+    if (modelGoalId === undefined || (lastModelDisplay.current !== null && lastModelDisplay.current.goalId !== modelGoalId)) {
+      lastModelDisplay.current = null;
+    }
+    if (modelGoalId !== undefined && currentModelCatalog !== null) {
+      lastModelDisplay.current = { goalId: modelGoalId, label: currentModelName, catalog: currentModelCatalog };
+    }
+  }, [modelGoalId, currentModelCatalog, currentModelName]);
+  const retainedDisplay = session?.runStatus === "running" && currentModelCatalog === null
+    && lastModelDisplay.current?.goalId === modelGoalId ? lastModelDisplay.current : null;
+  const effortCatalog = draftSessionOpen ? draftModelCatalog : currentModelCatalog ?? retainedDisplay?.catalog;
+  const effortModelId = draftSessionOpen ? draftModelId : effortCatalog?.currentModelId;
   const effortOptions = effortCatalog?.models.find((model) => model.id === effortModelId)?.reasoningEfforts ?? [];
   const effortKey = JSON.stringify([
     draftSessionOpen ? "draft" : session?.goalId,
@@ -174,7 +187,7 @@ export function GoalSession({
     <ThinkingEffortControl
       options={effortOptions}
       value={reasoningEffort}
-      disabled={commandBusy || (!draftSessionOpen && stateStale)}
+      disabled={commandBusy || (!draftSessionOpen && (stateStale || session?.runStatus === "running"))}
       onChange={(value) => setEffortPreference({ key: effortKey, value })}
     />
   );
@@ -756,34 +769,42 @@ export function GoalSession({
                 <div className="composer-note">This Goal is waiting for runtime processing.</div>
               )}
               {session.runStatus === "running" && (
-                <>
-                  <div className="composer-extra-controls">
-                    {renderPermissionControl(true)}
-                    <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                    <CurrentModelControl label={currentModelName} enabled={false} />
+                <div className="composer">
+                  <div className="composer-note composer-worker-note">
+                    {session.execution?.state === "recoverable"
+                      ? "The previous Worker stopped while this Run was active. Its last action may have had external effects."
+                      : "This Goal is running in a Worker."}
                   </div>
-                  {session.execution?.state === "recoverable" ? (
-                    <div className="composer-recover-actions">
-                      <span className="composer-note">The previous Worker stopped while this Run was active. Its last action may have had external effects.</span>
-                      <Button variant="ghost" size="sm" type="button" className="primary"
-                        disabled={!workbench.resume.available || commandBusy}
-                        title={workbench.resume.available ? "Review and resume this Run" : workbenchReasonText(workbench.resume.reason)}
-                        onClick={() => setConfirmUnknownEffects(true)}>
-                        {commandBusy ? "Resuming…" : "Resume Run"}
-                      </Button>
+                  <div className="composer-tools">
+                    <div className="composer-controls">{renderPermissionControl(true)}</div>
+                    <div className="composer-actions">
+                      {session.supervisor === true && (
+                        <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                      )}
+                      <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                      {thinkingEffortControl}
+                      <CurrentModelControl label={retainedDisplay?.label ?? currentModelName} enabled={false} />
+                      <div className="composer-recover-actions">
+                        {session.execution?.state === "recoverable" ? (
+                          <Button variant="ghost" size="sm" type="button" className="primary"
+                            disabled={!workbench.resume.available || commandBusy}
+                            title={workbench.resume.available ? "Review and resume this Run" : workbenchReasonText(workbench.resume.reason)}
+                            onClick={() => setConfirmUnknownEffects(true)}>
+                            {commandBusy ? "Resuming…" : "Resume Run"}
+                          </Button>
+                        ) : (
+                          <Button variant="ghost" size="sm" type="button" className="send is-running"
+                            disabled={!workbench.stop.available || commandBusy}
+                            title={workbench.stop.available ? "Stop Run" : workbenchReasonText(workbench.stop.reason)}
+                            onClick={() => void onInterrupt()}>
+                            <Square data-icon fill="currentColor" aria-hidden="true" />
+                            <span className="sr-only">{stoppingRunId === session.currentRunId ? "Stopping…" : "Stop Run"}</span>
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="composer-recover-actions">
-                      <span className="composer-note">This Goal is running in a Worker.</span>
-                      <Button variant="outline" size="sm" type="button"
-                        disabled={!workbench.stop.available || commandBusy}
-                        title={workbench.stop.available ? "Stop this Run" : workbenchReasonText(workbench.stop.reason)}
-                        onClick={() => void onInterrupt()}>
-                        {stoppingRunId === session.currentRunId ? "Stopping…" : "Stop Run"}
-                      </Button>
-                    </div>
-                  )}
-                </>
+                  </div>
+                </div>
               )}
               {session.runStatus === "created" && (session.execution?.state === "recoverable" ? (
                 <div className="composer-recover-row">

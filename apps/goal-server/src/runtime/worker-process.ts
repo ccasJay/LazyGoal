@@ -13,6 +13,9 @@ import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import type { WorkerOfflineProgress, WorkerProcessRegistration } from "./worker-process-registry";
 import { WorkerExecutionUnavailableError, WorkerGoalCreationRejectedError, type WorkerExecutionFailureKind } from "./worker-execution-error";
 
+/** Worker 实时观察信封。负载由浏览器端口解码，不进入离线 outbox。 */
+export type WorkerLiveActivity = { readonly goalId: string; readonly payload: unknown };
+
 type WorkerMessage =
     | { readonly kind: "ready"; readonly workerId: string; readonly generation: string; readonly pid: number; readonly proof?: string; readonly assignedGoalId?: string; readonly operationActive?: boolean }
     | { readonly kind: "probe-result"; readonly requestId: string; readonly pid: number; readonly workerId: string; readonly generation: string }
@@ -25,6 +28,7 @@ type WorkerMessage =
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "replay-complete"; readonly requestId: string }
+    | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | { readonly kind: "closed" }
     | { readonly kind: "detached"; readonly requestId: string };
 
@@ -121,6 +125,8 @@ export interface SupervisorWorkerProcessOptions {
     readonly goals: JsonFileGoalStore;
     /** Worker Snapshot 写入 Supervisor Goal Store 后、响应 Worker 前同步调用；回调拒绝会使本次 store-save 失败，但不会回滚已保存的 Snapshot。 */
     readonly onSnapshotSaved?: (goal: Goal) => Promise<void>;
+    /** 接收通过 Worker 握手与 Goal 绑定核对的公开实时活动。 */
+    readonly onLiveActivity?: (event: WorkerLiveActivity) => void;
 }
 
 /**
@@ -162,6 +168,7 @@ export class SupervisorWorkerProcess {
         this.workerPid = this.child?.pid ?? undefined;
         this.ready = new Promise<void>((resolve, reject) => {
             let socketBuffer = "";
+            let authenticated = false;
             const onMessage = (value: unknown): void => {
                 const message = parseWorkerMessage(value);
                 if (message?.kind === "ready") {
@@ -172,6 +179,7 @@ export class SupervisorWorkerProcess {
                     if (!validIdentity || !validProof) {
                         reject(new WorkerExecutionUnavailableError("handshake", "Worker identity handshake mismatch"));
                     } else {
+                        authenticated = true;
                         this.workerPid = message.pid;
                         this.goalId = message.assignedGoalId;
                         this.remoteActive = message.operationActive;
@@ -180,6 +188,10 @@ export class SupervisorWorkerProcess {
                     return;
                 }
                 if (message === undefined) return;
+                if (message.kind === "live-activity") {
+                    if (authenticated && message.event.goalId === this.goalId) options.onLiveActivity?.(message.event);
+                    return;
+                }
                 if (message.kind === "store-read" || message.kind === "store-save") {
                     void this.handleStoreRequest(message);
                     return;
@@ -227,8 +239,9 @@ export class SupervisorWorkerProcess {
                     this.exitHandler?.(exit);
                 });
             } else if (this.socket !== undefined) {
-                this.socket.on("data", (chunk: Buffer) => {
-                    socketBuffer += chunk.toString("utf8");
+                this.socket.setEncoding("utf8");
+                this.socket.on("data", (chunk: string) => {
+                    socketBuffer += chunk;
                     for (;;) {
                         const newline = socketBuffer.indexOf("\n");
                         if (newline < 0) break;
@@ -714,6 +727,10 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "replay-complete" && typeof value.requestId === "string") return value as unknown as WorkerMessage;
     if (value.kind === "detached" && typeof value.requestId === "string") return value as unknown as WorkerMessage;
+    if (value.kind === "live-activity" && isRecord(value.event)
+        && typeof value.event.goalId === "string" && "payload" in value.event) {
+        return { kind: "live-activity", event: { goalId: value.event.goalId, payload: value.event.payload } };
+    }
     if (value.kind === "closed") return value as unknown as WorkerMessage;
     if (value.kind === "detached") return value as unknown as WorkerMessage;
     return undefined;

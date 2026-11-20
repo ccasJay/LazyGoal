@@ -1,10 +1,10 @@
 [
     { "kind": "started" },
     { "kind": "content_block_started", "index": 0, "blockType": "tool_call", "delivery": "incremental" },
-    { "kind": "content_block_delta", "index": 0, "deltaKind": "tool_arguments", "delta": "{\"path\"" },
-    { "kind": "content_block_delta", "index": 0, "deltaKind": "tool_arguments", "delta": ":\"README.md\"}" },
+    { "kind": "content_block_delta", "index": 0, "deltaKind": "tool_arguments", "delta": "{\"path\"", "toolId": "read_file" },
+    { "kind": "content_block_delta", "index": 0, "deltaKind": "tool_arguments", "delta": ":\"README.md\"}", "toolId": "read_file" },
     { "kind": "content_block_started", "index": 1, "blockType": "tool_call", "delivery": "incremental" },
-    { "kind": "content_block_delta", "index": 1, "deltaKind": "tool_arguments", "delta": "{}" },
+    { "kind": "content_block_delta", "index": 1, "deltaKind": "tool_arguments", "delta": "{}", "toolId": "write_file" },
     {
         "kind": "content_block_completed",
         "delivery": "incremental",

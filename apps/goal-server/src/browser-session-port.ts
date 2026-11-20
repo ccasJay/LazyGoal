@@ -21,10 +21,12 @@ import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import {
     readBrowserControlSnapshot,
+    LiveEventQueue,
     type BrowserGoalLiveFeed,
     type BrowserGoalSessionPort,
     type BrowserSessionEventsResult,
 } from "../../../packages/browser/src/index";
+import { isLiveEvent } from "../../../packages/web-contracts/src/index";
 import type {
     BrowserControlSnapshot,
     BrowserCreateSessionCommand,
@@ -43,13 +45,14 @@ import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 
 const EVENT_POLL_INTERVAL_MS = 250;
+const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
 
 /**
  * 把 Web 创建与交互端口接到 Supervisor 的 Trigger 队列和 Worker 调度器。
  *
  * @remarks 新 Goal 的创建、取消、结构化回答及已确认 Worker 退出后的恢复均以
  * Trigger 持久化；普通消息、Steer、续聊与队列控制明确返回不支持。读取从 Supervisor
- * 持有的 Goal 快照与已提交消息构造，事件流跨进程轮询提交修订并在重连后重新同步。
+ * 持有的 Goal 快照与已提交消息构造。事件流轮询提交修订，另转发 Worker 的公开生成活动。
  * @param dependencies - 当前宿主的认证外部 Actor ID、模型选择器、Goal Store、Trigger Store、所有权与调度器。
  * @returns 可交给浏览器路由的 Trigger 驱动端口。
  * @example
@@ -420,17 +423,57 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         openEvents: async (goalId: string, signal?: AbortSignal): Promise<BrowserSessionEventsResult> => {
             const initial = await readSnapshot(goalId);
             if (initial === undefined) return { ok: false, error: "goal_not_found" };
-            let closed = signal?.aborted === true;
-            const onAbort = (): void => { closed = true; };
-            signal?.addEventListener("abort", onAbort, { once: true });
-            const events = pollGoalEvents(goalId, async () => readSnapshot(goalId), initial, () => closed, signal);
-            const feed: BrowserGoalLiveFeed = {
-                events,
-                close: () => {
-                    closed = true;
-                    signal?.removeEventListener("abort", onAbort);
-                },
+            const events = new LiveEventQueue();
+            const lifetime = new AbortController();
+            const pending: Extract<BrowserGoalEvent, { type: "activity" }>[] = [];
+            let currentRunId = initial.session.runId;
+            let unsubscribe: (() => void) | undefined;
+            function close(): void {
+                events.close();
+                lifetime.abort();
+                unsubscribe?.();
+                signal?.removeEventListener("abort", close);
+            }
+            const push = (event: BrowserGoalEvent): void => {
+                if (!events.push(event)) close();
             };
+            if (signal?.aborted === true) close();
+            else signal?.addEventListener("abort", close, { once: true });
+            push({ type: "state_sync", goalId, state: initial.session, snapshot: initial });
+            void (async () => {
+                try {
+                    for await (const event of pollGoalEvents(goalId, () => readSnapshot(goalId), initial, lifetime.signal)) {
+                        push(event);
+                        if (event.type !== "state_sync") continue;
+                        if (currentRunId === event.state.runId) continue;
+                        currentRunId = event.state.runId;
+                        for (const activity of pending.splice(0)) {
+                            if (activity.runId === currentRunId) push(activity);
+                        }
+                    }
+                } finally {
+                    close();
+                }
+            })();
+            if (!lifetime.signal.aborted) {
+                unsubscribe = scheduler.subscribeLiveActivity(goalId, ({ payload: event }) => {
+                    if (!isLiveEvent(event) || event.goalId !== goalId) return;
+                    if (event.type === "stream_fault") {
+                        if (event.code === "backpressure") push(event);
+                        return;
+                    }
+                    if (event.type !== "activity") return;
+                    if (event.runId === currentRunId) {
+                        push(event);
+                    } else if (pending.length < MAX_UNSYNCED_ACTIVITY_EVENTS) {
+                        pending.push(event);
+                    } else {
+                        push({ type: "stream_fault", goalId, code: "backpressure", resync: ["session"] });
+                        close();
+                    }
+                });
+            }
+            const feed: BrowserGoalLiveFeed = { events, close };
             return { ok: true, feed };
         },
         listMessages: async (goalId: string, query: SessionMessageQuery) => {
@@ -534,14 +577,12 @@ async function* pollGoalEvents(
     goalId: string,
     read: () => Promise<BrowserControlSnapshot | undefined>,
     initial: BrowserControlSnapshot,
-    isClosed: () => boolean,
-    signal?: AbortSignal,
+    signal: AbortSignal,
 ): AsyncGenerator<BrowserGoalEvent> {
     let previous = initial;
-    yield { type: "state_sync", goalId, state: initial.session, snapshot: initial };
-    while (!isClosed()) {
-        await waitForNextPoll(isClosed, signal);
-        if (isClosed()) return;
+    while (!signal.aborted) {
+        await waitForNextPoll(signal);
+        if (signal.aborted) return;
         let current: typeof initial | undefined;
         try {
             current = await read();
@@ -568,8 +609,8 @@ async function* pollGoalEvents(
     }
 }
 
-function waitForNextPoll(isClosed: () => boolean, signal?: AbortSignal): Promise<void> {
-    if (isClosed() || signal?.aborted === true) return Promise.resolve();
+function waitForNextPoll(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
         const timer = setTimeout(done, EVENT_POLL_INTERVAL_MS);
         function done(): void {

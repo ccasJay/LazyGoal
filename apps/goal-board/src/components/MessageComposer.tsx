@@ -78,7 +78,7 @@ export function CurrentModelControl({
     >
       <span>Model</span>
       <strong>{label}</strong>
-      {enabled && <ChevronDown size={11} />}
+      <ChevronDown size={11} aria-hidden="true" className={enabled ? undefined : "invisible"} />
     </Button>
   );
   return onClick === undefined ? button : <PopoverTrigger asChild>{button}</PopoverTrigger>;

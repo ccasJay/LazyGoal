@@ -236,7 +236,8 @@ export class ChatCompletionsStreamAssembler {
             const argumentsDelta = readProviderText(func?.arguments, "stream tool arguments");
             if (argumentsDelta.length > 0) {
                 block.argumentsJson += argumentsDelta;
-                events.push({ kind: "content_block_delta", index: block.index, deltaKind: "tool_arguments", delta: argumentsDelta });
+                events.push({ kind: "content_block_delta", index: block.index, deltaKind: "tool_arguments", delta: argumentsDelta,
+                    ...(block.toolId === "" ? {} : { toolId: block.toolId }) });
             }
         }
         return events;

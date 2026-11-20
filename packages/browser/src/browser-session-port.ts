@@ -649,92 +649,7 @@ class BrowserSessionFeedImpl implements BrowserGoalLiveFeed {
     }
 
     private onGenerationEvent(goalId: string, event: SessionGenerationEvent): void {
-        const source = event.source;
-        switch (event.kind) {
-            case "model_call_started":
-                this.push({ type: "activity", goalId, runId: source.runId, activity: {
-                    kind: "model_started", occurredAt: source.occurredAt,
-                    ...(event.stage === undefined ? {} : { stage: event.stage }),
-                    ...(event.modelCallId === undefined ? {} : { modelCallId: event.modelCallId }),
-                    ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
-                } });
-                return;
-            case "model_call_completed":
-                this.push({ type: "activity", goalId, runId: source.runId, activity: { kind: "model_completed" } });
-                return;
-            case "step_started":
-                this.push({ type: "activity", goalId, runId: source.runId, activity: { kind: "step_started" } });
-                return;
-            case "text_delta":
-                this.push({
-                    type: "activity",
-                    goalId,
-                    runId: source.runId,
-                    activity: {
-                        kind: "assistant_text_delta",
-                        text: event.text,
-                        truncated: event.truncated,
-                        sourceEventId: source.eventId,
-                        sourceCursor: source.cursor,
-                        sourceKey: event.sourceKey,
-                        startOffset: event.startOffset,
-                    },
-                });
-                return;
-            case "reply":
-                this.push({
-                    type: "activity",
-                    goalId,
-                    runId: source.runId,
-                    activity: projectActivityBoundary(source, "assistant_reply"),
-                });
-                return;
-            case "text_invalidated":
-                this.push({
-                    type: "activity",
-                    goalId,
-                    runId: source.runId,
-                    activity: {
-                        kind: "assistant_text_invalidated",
-                        sourceEventId: source.eventId,
-                        sourceCursor: source.cursor,
-                        sourceKey: event.sourceKey,
-                        reason: event.reason,
-                    },
-                });
-                return;
-            case "candidate_preview":
-                this.push({
-                    type: "activity",
-                    goalId,
-                    runId: source.runId,
-                    activity: {
-                        kind: "candidate_preview",
-                        sourceEventId: source.eventId,
-                        sourceCursor: source.cursor,
-                        candidateId: event.candidateId,
-                        text: event.text,
-                        startOffset: event.startOffset,
-                        truncated: event.truncated,
-                        complete: event.complete,
-                    },
-                });
-                return;
-            case "candidate_invalidated":
-                this.push({
-                    type: "activity",
-                    goalId,
-                    runId: source.runId,
-                    activity: {
-                        kind: "candidate_invalidated",
-                        sourceEventId: source.eventId,
-                        sourceCursor: source.cursor,
-                        candidateId: event.candidateId,
-                        reason: event.reason,
-                    },
-                });
-                return;
-        }
+        this.push(projectGenerationActivity(goalId, event));
     }
 
     private onToolActivity(goalId: string, event: SessionToolActivityEvent): void {
@@ -811,7 +726,96 @@ class BrowserSessionFeedImpl implements BrowserGoalLiveFeed {
     }
 }
 
-class LiveEventQueue implements AsyncIterable<BrowserGoalEvent>, AsyncIterator<BrowserGoalEvent> {
+/**
+ * 将 Runtime 已分类的公开生成事件映射到 Web Activity。
+ * @param goalId - 订阅的 Goal。
+ * @param event - Runtime 白名单生成事件。
+ * @returns 可通过 Goal 事件流发送的 Activity，不携带原始模型协议。
+ */
+export function projectGenerationActivity(goalId: string, event: SessionGenerationEvent):
+    Extract<BrowserGoalEvent, { readonly type: "activity" }> {
+    const source = event.source;
+    switch (event.kind) {
+        case "model_call_started":
+            return { type: "activity", goalId, runId: source.runId, activity: {
+                kind: "model_started", occurredAt: source.occurredAt,
+                ...(event.stage === undefined ? {} : { stage: event.stage }),
+                ...(event.modelCallId === undefined ? {} : { modelCallId: event.modelCallId }),
+                ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
+            } };
+        case "model_call_completed":
+            return { type: "activity", goalId, runId: source.runId, activity: { kind: "model_completed" } };
+        case "step_started":
+            return { type: "activity", goalId, runId: source.runId, activity: { kind: "step_started" } };
+        case "text_delta":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: {
+                    kind: "assistant_text_delta",
+                    text: event.text,
+                    truncated: event.truncated,
+                    sourceEventId: source.eventId,
+                    sourceCursor: source.cursor,
+                    sourceKey: event.sourceKey,
+                    startOffset: event.startOffset,
+                },
+            };
+        case "reply":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: projectActivityBoundary(source, "assistant_reply"),
+            };
+        case "text_invalidated":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: {
+                    kind: "assistant_text_invalidated",
+                    sourceEventId: source.eventId,
+                    sourceCursor: source.cursor,
+                    sourceKey: event.sourceKey,
+                    reason: event.reason,
+                },
+            };
+        case "candidate_preview":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: {
+                    kind: "candidate_preview",
+                    sourceEventId: source.eventId,
+                    sourceCursor: source.cursor,
+                    candidateId: event.candidateId,
+                    text: event.text,
+                    startOffset: event.startOffset,
+                    truncated: event.truncated,
+                    complete: event.complete,
+                },
+            };
+        case "candidate_invalidated":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: {
+                    kind: "candidate_invalidated",
+                    sourceEventId: source.eventId,
+                    sourceCursor: source.cursor,
+                    candidateId: event.candidateId,
+                    reason: event.reason,
+                },
+            };
+    }
+}
+
+/** @internal Browser 和宿主事件流共用的有界待发送队列。 */
+export class LiveEventQueue implements AsyncIterable<BrowserGoalEvent>, AsyncIterator<BrowserGoalEvent> {
     private readonly events: BrowserGoalEvent[] = [];
     private readonly waiters: Array<(result: IteratorResult<BrowserGoalEvent>) => void> = [];
     private closed = false;

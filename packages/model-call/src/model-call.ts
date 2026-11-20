@@ -124,6 +124,8 @@ export interface ModelCallInput {
     readonly maxOutputTokens?: number;
     /** 可选的调用级取消控制。 */
     readonly control?: ExecutionControl;
+    /** 在流事件通过块序列校验后通知阶段观察者，观察失败不会改变调用结果。 */
+    readonly onStreamEvent?: (callId: string, event: LLMStreamEvent) => void;
 }
 
 /**
@@ -227,7 +229,7 @@ export async function callModel(
             publishWholeResponseEvents(dependencies, context, callId, response, stage);
         } else {
             requestStartedAt = performance.now();
-            const streamed = await consumeModelStream(dependencies, providerRequest, context, control, callId, observation, stage);
+            const streamed = await consumeModelStream(dependencies, providerRequest, context, control, callId, observation, stage, input.onStreamEvent);
             response = streamed.response;
             decodeDurationMs = streamed.decodeDurationMs;
             const elapsedMs = performance.now() - requestStartedAt;
@@ -297,6 +299,7 @@ async function consumeModelStream(
     callId: string,
     observation: ModelStreamObservation,
     stage: ModelCallInput["stage"],
+    onStreamEvent: ModelCallInput["onStreamEvent"],
 ): Promise<{ readonly response: LLMResponse; readonly decodeDurationMs?: number }> {
     if (dependencies.adapter.stream === undefined) {
         publishModelStarted(dependencies, context, callId, stage);
@@ -323,6 +326,11 @@ async function consumeModelStream(
             const event = next.value;
             throwIfAborted(control);
             tracker.accept(event);
+            try {
+                onStreamEvent?.(callId, event);
+            } catch {
+                // 阶段观察不参与模型调用结算。
+            }
             if (event.kind === "content_block_delta" && event.deltaKind === "text"
                 && event.delta.length > 0 && firstTextDeltaAt === undefined) {
                 firstTextDeltaAt = performance.now();

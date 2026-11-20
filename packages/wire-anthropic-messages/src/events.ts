@@ -215,7 +215,8 @@ export class AnthropicMessagesStreamAssembler {
                 open.target.input += argumentsDelta;
                 return argumentsDelta.length === 0
                     ? []
-                    : [{ kind: "content_block_delta", index: open.target.index, deltaKind: "tool_arguments", delta: argumentsDelta }];
+                    : [{ kind: "content_block_delta", index: open.target.index, deltaKind: "tool_arguments", delta: argumentsDelta,
+                    ...(open.target.name === "" ? {} : { toolId: open.target.name }) }];
             }
             case "content_block_stop": {
                 const stopIndex = readNumber(root.index);
