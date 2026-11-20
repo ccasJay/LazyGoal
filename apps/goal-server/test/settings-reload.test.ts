@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { createCompositionRoot } from "../src/composition-root";
 import {
     createRuntimeComposition,
     type RuntimeComposition,
@@ -74,7 +75,7 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
     const scoped = await createScopedHome(settingsText("primary", "gpt-4o-mini"));
     let runtime: RuntimeComposition | undefined;
     try {
-        runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env });
+        runtime = await createCompositionRoot({ cwd: scoped.workspace, env: scoped.env });
         assert.deepEqual(runtime.providerDeclarations().map(item => item.provider), ["primary"]);
         assert.equal(runtime.settingsDiagnostics(), undefined);
         assert.equal(runtime.defaultModelSelection.name, "primary");
@@ -82,11 +83,8 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
 
         await writeFile(scoped.settingsFile, settingsText("secondary", "gpt-4.1-mini"), "utf8");
 
-        const declarations = await waitFor(
-            () => runtime!.providerDeclarations(),
-            value => value.some(item => item.provider === "secondary"),
-            "热加载没有读取到新的连接声明",
-        );
+        await runtime.refreshSettings();
+        const declarations = runtime.providerDeclarations();
         assert.deepEqual(declarations.map(item => item.provider), ["secondary"]);
         assert.equal(declarations[0]?.models[0]?.id, "gpt-4.1-mini");
         assert.equal(runtime.settingsDiagnostics(), undefined);
@@ -97,6 +95,19 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
             ["openai", "secondary", "gpt-4.1-mini"],
         );
         assert.equal(runtime.modelBinding.current().selection.name, "primary", "已发布的绑定不得随热加载改动");
+        const config = runtime.resolveConnectionSelection({
+            family: "openai", name: "secondary", modelId: "gpt-4.1-mini",
+        });
+        const models = await runtime.modelCatalog.list(config, {
+            fetch: async () => Response.json({ data: [{ id: "gpt-4.1-mini" }] }),
+            requireTokenCapacity: true,
+        });
+        assert.deepEqual(models.map(model => [model.id, model.contextWindowTokens, model.selectable]), [
+            ["gpt-4.1-mini", 128_000, true],
+        ]);
+        const catalog = runtime.modelCatalog;
+        await runtime.refreshSettings();
+        assert.equal(runtime.modelCatalog, catalog, "相同磁盘版本不重建目录");
     } finally {
         await closeRuntime(runtime);
         await scoped.cleanup();

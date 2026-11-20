@@ -1970,6 +1970,7 @@ function validateSnapshotFieldRefinements(
         );
     }
     if (selection.protocol !== undefined
+        && (selection.name === undefined || selection.inputEstimator.kind === "token-encoding")
         && (selection.contextWindowTokens === undefined || selection.maxOutputTokens === undefined)) {
         addInvariantIssue(
             context,

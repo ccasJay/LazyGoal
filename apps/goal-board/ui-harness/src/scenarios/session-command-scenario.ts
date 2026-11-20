@@ -499,6 +499,7 @@ export const sessionCommandScenario: FixtureScenario = {
     });
 
     let cursor = 0;
+    let textOffset = 0;
     for (const [index, chunk] of STREAM_CHUNKS.entries()) {
       schedule(STREAM_START_MS + index * STREAM_INTERVAL_MS, () => {
         cursor += 1;
@@ -508,7 +509,10 @@ export const sessionCommandScenario: FixtureScenario = {
           truncated: false,
           sourceEventId: "evt-command-stream",
           sourceCursor: cursor,
+          sourceKey: "model_text:call-command-2:0",
+          startOffset: textOffset,
         });
+        textOffset += chunk.length;
       });
     }
 
@@ -536,6 +540,7 @@ export const sessionCommandScenario: FixtureScenario = {
       });
     });
 
+    let postToolOffset = 0;
     for (const [index, chunk] of POST_TOOL_CHUNKS.entries()) {
       schedule(POST_TOOL_STREAM_START_MS + index * STREAM_INTERVAL_MS, () => {
         pushActivity(context, {
@@ -544,7 +549,10 @@ export const sessionCommandScenario: FixtureScenario = {
           truncated: false,
           sourceEventId: "evt-command-stream-2",
           sourceCursor: index + 1,
+          sourceKey: "model_text:call-command-3:0",
+          startOffset: postToolOffset,
         });
+        postToolOffset += chunk.length;
       });
     }
 

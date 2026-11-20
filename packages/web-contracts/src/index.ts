@@ -113,6 +113,7 @@ export {
     type BrowserModelCatalogError,
     type BrowserModelCatalog,
     type BrowserModelCatalogReadResult,
+    type BrowserModelSources,
 } from "./model";
 
 export {

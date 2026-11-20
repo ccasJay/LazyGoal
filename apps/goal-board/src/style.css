@@ -729,24 +729,23 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .model-picker-search [cmdk-input-wrapper]:focus-within { outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px; }
 .model-picker-search .model-search { height: 32px; padding: 0; }
 .model-picker-search .model-search:focus-visible { outline: none; box-shadow: none; }
-.model-provider-control { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--line); }
-.model-provider-control > label { color: var(--muted); font-size: var(--font-size-xs); }
-.model-provider-control [data-slot="native-select-wrapper"] { min-width: 0; max-width: 76%; }
-.model-source-select { height: 30px; font-size: var(--font-size-xs); }
+.model-load-feedback { display: flex; align-items: center; padding-inline-end: var(--space-2); }
+.model-load-feedback > button { margin-inline-start: auto; }
+.model-options [cmdk-group-heading] { overflow-wrap: anywhere; }
 .model-list { min-height: 0; max-height: none; overflow-y: auto; padding: var(--space-1); }
 .model-option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 32px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-small); color: var(--text); text-align: left; cursor: pointer; }
 .model-option.current { font-weight: var(--font-weight-medium); }
 .model-option[data-selected="true"]:not([data-disabled="true"]), .model-option:hover:not([data-disabled="true"]) { background: var(--accent-selected); }
 .model-option[data-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .model-option-main { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.model-unavailable { color: var(--muted); font-size: var(--font-size-xs); }
+.model-option-main small { color: var(--muted); font-size: var(--font-size-xs); }
 .model-option-progress { animation: spin .8s linear infinite; }
 .model-loading, .model-error, .model-empty { margin: 0; padding: var(--space-3); color: var(--muted); font-size: var(--font-size-xs); }
 .model-loading { display: flex; align-items: center; gap: var(--space-2); }
 .model-loading .loading-mark { width: 15px; height: 15px; }
 .model-error { color: var(--danger); }
 @media (pointer: coarse) {
-  .model-option, .model-source-select { min-height: var(--touch-target-size); }
+  .model-option { min-height: var(--touch-target-size); }
 }
 
 .session-state { display: flex; align-items: center; gap: 16px; min-width: 0; }

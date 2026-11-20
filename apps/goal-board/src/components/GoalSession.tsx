@@ -430,7 +430,7 @@ export function GoalSession({
           {draftModelError !== null && (
             <div className="ui-feedback command-error" role="alert">
               <span>{draftModelError}</span>
-              <Button variant="ghost" size="sm" type="button" onClick={() => void loadDraftDefault(0)}>
+              <Button variant="ghost" size="sm" type="button" onClick={loadDraftDefault}>
                 Retry
               </Button>
             </div>

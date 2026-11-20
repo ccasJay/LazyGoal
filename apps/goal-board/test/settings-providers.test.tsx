@@ -473,3 +473,43 @@ test("read-only sections point to editing settings.json directly", async () => {
   assert.doesNotMatch(execution, /type="submit"|Save changes/);
 });
 
+test("editing a preset connection shows the provider name and masks the saved key", async () => {
+  const { ProviderEditor } = await import("../src/components/SettingsPage");
+  const html = await render(<ProviderEditor
+    draft={{ family: "openai-compatible", name: "main", baseURL: "https://api.mistral.ai/v1", apiKey: "", hasApiKey: true, models: [] }}
+    creating={false}
+    title="Add provider"
+    presetName="Mistral AI"
+    protocolLabel="OpenAI compatible"
+    requiresEndpoint={false}
+    presetEndpoint="https://api.mistral.ai/v1"
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(html, /class="settings-page-title">Mistral AI</);
+  assert.doesNotMatch(html, /settings-page-title">main</);
+  assert.doesNotMatch(html, /Connection name/);
+  assert.match(html, /aria-label="Edit Mistral AI"/);
+  assert.match(html, /placeholder="••••••••••••"/);
+  assert.match(html, /A key is saved\. Leave blank to keep it\./);
+});
+
+test("editing a custom connection keeps its own name and key prompt", async () => {
+  const { ProviderEditor } = await import("../src/components/SettingsPage");
+  const html = await render(<ProviderEditor
+    draft={{ family: "openai-compatible", name: "gateway", baseURL: "", apiKey: "", hasApiKey: false, models: [] }}
+    creating={false}
+    title="Add provider"
+    protocolLabel="OpenAI compatible"
+    requiresEndpoint={false}
+    busy={false}
+    onChange={noop}
+    onCancel={noop}
+  />);
+  assert.match(html, /class="settings-page-title">gateway</);
+  assert.match(html, /Connection name/);
+  assert.match(html, /placeholder="Enter your API key"/);
+  assert.doesNotMatch(html, /••••/);
+});
+

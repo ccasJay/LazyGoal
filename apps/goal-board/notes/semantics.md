@@ -63,9 +63,9 @@
 | 不确定提交核验 | 受理结果不明时保留原 `inputId` 与冻结载荷，由统一核验按收据或资源身份结算；只有未应用允许原身份重试。 | [Goal Board](../README.md) | [控制核验](../src/control/verify.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染，跟随滚动以帧节流，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
-| 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；可浏览在线模型并预填容量，不回显已保存密钥。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
-| 来源两级选择 | 模型选择器先选来源再选模型，结果写入对应偏好或 Goal 选择；无法解析的来源显式失败。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
-| Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页内联模型浏览，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
+| 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
+| 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
+| Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
 | 轨迹概览轨道 | 50px 三轨 Sequence／Time 投影；始终填满可视宽度，Sequence 滚轮缩放不低于 Fit，右键平移、拖拽选择范围，Compact 只收窄事件标记。 | [Goal Board](../README.md) | [TrajectoryTimeline](../src/trajectory-timeline.tsx)、[投影](../src/trajectory-timeline-model.ts) |
 | 轨迹查询水位与游标 | 首屏固定 `committedThroughSequence`，后续段与详情复用同一水位；游标由服务端签发并绑定 Run、水位与过滤，客户端不改写可见边界。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[轨迹 API](../src/api.ts) |
 | Run 目录分页 | Run 选择器首屏读取 100 条，`More runs` 按 offset 追加；不一次性拉取全部历史 Run。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx) |

@@ -80,6 +80,8 @@ export interface SettingsReloaderOptions {
  * ```
  */
 export interface SettingsReloader {
+    /** 等待此前的读取并检查当前磁盘版本；失败保留上次应用的设置并更新诊断。 */
+    refresh(): Promise<void>;
     /**
      * 读取最近一次重载失败的可定位诊断。
      *
@@ -115,13 +117,14 @@ export function startSettingsReloader(options: SettingsReloaderOptions): Setting
     let timer: NodeJS.Timeout | undefined;
     let watcher: FSWatcher | undefined;
     let closed = false;
-    let queued = false;
-    let running: Promise<void> | undefined;
+    let pending = Promise.resolve();
+    let appliedHash: string | undefined;
 
     const reloadOnce = async (): Promise<void> => {
-        let text: string | undefined;
+        if (closed) return;
         try {
             const snapshot = await readSettingsSnapshot(options.settingsFile);
+            if (closed) return;
             if (snapshot === undefined) {
                 diagnostics = [{
                     path: options.settingsFile,
@@ -129,33 +132,22 @@ export function startSettingsReloader(options: SettingsReloaderOptions): Setting
                 }];
                 return;
             }
-            text = snapshot.text;
-        } catch (error) {
-            diagnostics = [{ path: options.settingsFile, message: describeFailure(error) }];
-            return;
-        }
-
-        try {
-            options.apply(parseSettingsDocument(text, {
-                knownProviderFamilies: options.knownProviderFamilies,
-                acceptsEndpointOverride: options.acceptsEndpointOverride,
-            }));
+            if (snapshot.version.sha256 !== appliedHash) {
+                options.apply(parseSettingsDocument(snapshot.text, {
+                    knownProviderFamilies: options.knownProviderFamilies,
+                    acceptsEndpointOverride: options.acceptsEndpointOverride,
+                }));
+                appliedHash = snapshot.version.sha256;
+            }
             diagnostics = undefined;
         } catch (error) {
             diagnostics = diagnosticsOf(error, options.settingsFile);
         }
     };
 
-    const drain = (): void => {
-        if (running !== undefined || closed) return;
-        running = (async () => {
-            while (queued && !closed) {
-                queued = false;
-                await reloadOnce();
-            }
-        })().finally(() => {
-            running = undefined;
-        });
+    const refresh = (): Promise<void> => {
+        pending = pending.then(reloadOnce);
+        return pending;
     };
 
     const schedule = (): void => {
@@ -163,8 +155,7 @@ export function startSettingsReloader(options: SettingsReloaderOptions): Setting
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => {
             timer = undefined;
-            queued = true;
-            drain();
+            void refresh();
         }, debounceMs);
     };
 
@@ -181,6 +172,7 @@ export function startSettingsReloader(options: SettingsReloaderOptions): Setting
     }
 
     return {
+        refresh,
         settingsDiagnostics: () => diagnostics,
         close: () => {
             if (closed) return;

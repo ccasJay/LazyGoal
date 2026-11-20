@@ -34,6 +34,8 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 会话 wire DTO 与 guard 只接受 `requested`／`finished` 中断状态，不再传输模型收尾预算。执行语义见 [Runtime](../../runtime/notes/overview.md)。
 
+模型路由在 `view=sources` 下返回 `BrowserModelSources`，携带连接身份、可选端点域名和当前模型坐标。每个连接的模型由 `BrowserModelCatalog` 独立返回。
+
 ## 控制协议
 
 Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlIntentCommand`](../src/wire.ts)：`intentId` 是客户端控制身份，`session_input` 与 `create_session` 复用既有 `inputId`，其余命令按 Goal、Run、revision 或资源身份寻址。命令入口返回 [`BrowserControlReceipt`](../src/wire.ts)，明确区分 `accepted`、`existing`、`rejected` 与 `unknown`；同步提交类命令在受理即完成，`create_session`、`session_input` 停在受理态等待应用事实，只读 `action_review` 只报告预检结果。[`BrowserControlIntentResult`](../src/wire.ts) 以与命令一致的 `kind` 标记成功结果，消费方按命令类型读取唯一的 `result`，不从字段形状猜测命令种类。

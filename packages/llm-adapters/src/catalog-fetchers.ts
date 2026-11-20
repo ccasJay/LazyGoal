@@ -259,14 +259,18 @@ export class DefaultProviderModelFetcher {
                 if (!item || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string" || !(item as { id: string }).id.trim()) {
                     throw new ModelCatalogError("protocol", 'Provider "anthropic" returned malformed model item.');
                 }
-                const typed = item as { id: string; display_name?: unknown };
+                const typed = item as { id: string; display_name?: unknown; max_input_tokens?: unknown; max_tokens?: unknown };
                 const id = typed.id.trim();
                 const displayName = typeof typed.display_name === "string" && typed.display_name.trim()
                     ? typed.display_name.trim()
                     : undefined;
+                const contextWindowTokens = readPositiveSafeInteger(typed.max_input_tokens);
+                const maxOutputTokens = readPositiveSafeInteger(typed.max_tokens);
                 models.push({
                     id,
                     ...(displayName !== undefined ? { displayName } : {}),
+                    ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+                    ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
                 });
             }
 

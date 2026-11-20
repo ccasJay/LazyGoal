@@ -23,6 +23,8 @@ Mistral 官方 `/v1` 连接声明的推理档位按模型决定。Small 4（`mis
 
 `model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；配置实例声明 `includeStaticModelsWhenLive`，使在线列表未返回的已配置模型仍保留为可选；适配器只从 `llm-core` 导入 `CatalogSource` 与 `ProviderModel`，本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。
 
+[官方预设识别](../src/configured-catalog.ts)按适配器家族和官方端点判断连接是否支持直接在线选模。Mistral 采用兼容协议时按官方端点匹配。
+
 ## 依赖与限制
 
 本包依赖 `llm-core`、三个 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK，也不依赖 `model-catalog`。静态目录数据固化在包内，不再依赖外部目录运行时。

@@ -295,6 +295,7 @@
 .settings-model-browse-note.settings-error { color: var(--danger); }
 .settings-model-browse-foot { display: flex; justify-content: flex-end; padding: 6px 8px; border-top: var(--border-width) solid var(--line); }
 .settings-model-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.settings-preset-model { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); border-bottom: var(--border-width) solid var(--line); overflow-wrap: anywhere; }
 .settings-model-row { display: grid; grid-template-columns: minmax(0, 1.6fr) 140px 140px auto; align-items: end; gap: 10px; padding: 10px 0; border-bottom: var(--border-width) solid var(--line); }
 .settings-model-list > li:last-child { border-bottom: 0; }
 .settings-model-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: var(--font-size-xs); }

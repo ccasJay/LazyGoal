@@ -1,86 +1,77 @@
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "./ui/command";
-import { Label } from "./ui/label";
-import { NativeSelect } from "./ui/native-select";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import type {
   BrowserModelCatalog,
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
-import { browserApi } from "../api";
+import { directoryValue, modelSourceKey, type ModelDirectoryView, type ModelSource } from "../model-directory";
+import { PROVIDER_PRESETS, providerFamilyLabel } from "../provider-presets";
+import { errorMessage } from "../types";
+import { Button } from "./ui/button";
+import { Command, CommandGroup, CommandInput, CommandList, CommandItem } from "./ui/command";
 import { PopoverContent } from "./ui/popover";
-import { type ModelPickerTarget, errorMessage } from "../types";
 
-export function ModelPicker({
-  target,
-  selectedId,
-  initialCatalog,
-  onSelect,
-  onDone,
-}: {
-  target: ModelPickerTarget;
-  selectedId: string | null;
-  /** 已加载的当前目录；命中时打开选择器不再重复请求。 */
-  initialCatalog?: BrowserModelCatalog | null;
-  onSelect: (model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void>;
+function sourceLabel(source: ModelSource) {
+  const preset = PROVIDER_PRESETS.find(candidate =>
+    (candidate.family === source.kind || candidate.id === "mistral" && source.kind === "openai")
+    && (source.endpointHost === undefined
+      ? candidate.id !== "mistral"
+      : new URL(candidate.endpoint).hostname === source.endpointHost));
+  return preset?.name ?? source.endpointHost ?? providerFamilyLabel(source.kind);
+}
+
+export function ModelPicker({ view, busyId, onSelect, onDone, onRefresh, onRetry }: {
+  view: ModelDirectoryView;
+  busyId?: string | undefined;
+  onSelect: (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void>;
   onDone: () => void;
+  onRefresh: () => void;
+  onRetry: (source: ModelSource) => void;
 }) {
-  const [catalog, setCatalog] = useState<BrowserModelCatalog | null>(initialCatalog ?? null);
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const mounted = useRef(true);
-  const skipInitialFetch = useRef(initialCatalog != null);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const [selectionError, setSelectionError] = useState<string>();
   const [search, setSearch] = useState("");
-  const [sourceName, setSourceName] = useState<string | null | undefined>(undefined);
+  const searchInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    mounted.current = true;
-    if (skipInitialFetch.current && sourceName === undefined) {
-      skipInitialFetch.current = false;
-      return;
-    }
-    setCatalog(null);
-    setError(null);
-    const controller = new AbortController();
-    const goalTarget = target.kind === "goal" ? { goalId: target.goalId, runId: target.runId } : undefined;
-    void browserApi.listModels(
-      {
-        ...(goalTarget ?? {}),
-        ...(sourceName == null ? {} : { name: sourceName }),
-      },
-      controller.signal,
-    ).then((result) => {
-      if (controller.signal.aborted || !mounted.current) return;
-      setCatalog(result);
-    }).catch((failure: unknown) => {
-      if (!controller.signal.aborted && mounted.current) setError(errorMessage(failure));
-    });
-    return () => {
-      mounted.current = false;
-      controller.abort();
-    };
-  }, [target.kind, target.kind === "goal" ? target.goalId : undefined, target.kind === "goal" ? target.runId : undefined, sourceName]);
-
-  const normalizedSearch = search.toLowerCase();
-  const filteredModels = catalog?.models.filter((model) =>
-    `${model.displayName} ${model.id}`.toLowerCase().includes(normalizedSearch)
-  ) ?? [];
-  const hasMultipleSources = catalog?.sources !== undefined && catalog.sources.length > 1;
-  async function pick(model: BrowserModelOption) {
-    if (!model.selectable || busyId !== null) return;
-    setBusyId(model.id);
-    setError(null);
+  async function pick(key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) {
+    if (!model.selectable || busyId !== undefined) return;
+    setSelectionError(undefined);
     try {
-      if (catalog === null) return;
-      await onSelect(model, catalog);
-      if (mounted.current) onDone();
+      await onSelect(key, model, catalog);
+      onDone();
     } catch (failure) {
-      if (mounted.current) setError(errorMessage(failure));
-    } finally {
-      if (mounted.current) setBusyId(null);
+      setSelectionError(errorMessage(failure));
     }
   }
+
+  const sources = directoryValue(view.sources);
+  const current = directoryValue(view.current);
+  const currentSource = view.currentSource;
+  const groups = (sources?.sources ?? []).map(source => ({
+    source, key: modelSourceKey(source.kind, source.name), label: sourceLabel(source),
+  }));
+  const repeatedLabels = new Set(groups.filter((group, index) =>
+    groups.some((other, otherIndex) => index !== otherIndex && other.label === group.label)).map(group => group.label));
+  groups.sort((first, second) => Number(second.key === currentSource) - Number(first.key === currentSource));
+
+  const labelCounts = new Map<string, number>();
+  for (const result of view.groups.values()) {
+    const catalog = directoryValue(result);
+    if (catalog !== undefined) {
+      for (const model of catalog.models) {
+        labelCounts.set(model.displayName, (labelCounts.get(model.displayName) ?? 0) + 1);
+      }
+    }
+  }
+
+  const query = search.trim().toLowerCase();
+  const visibleGroups = groups.map(({ source, key, label }) => {
+    const heading = repeatedLabels.has(label) && source.name !== undefined ? `${label} (${source.name})` : label;
+    const result = view.groups.get(key);
+    const catalog = directoryValue(result);
+    const models = catalog?.models.filter(model =>
+      `${heading} ${model.displayName} ${model.id}`.toLowerCase().includes(query)) ?? [];
+    return { source, key, heading, result, catalog, models };
+  }).filter(({ result, models }) => query === "" || models.length > 0 || result?.kind !== "ready");
 
   return (
     <PopoverContent className="model-picker" aria-label="Choose model"
@@ -91,69 +82,54 @@ export function ModelPicker({
       }}>
       <Command className="model-picker-command" shouldFilter={false} loop>
         <div className="model-picker-search">
-          <CommandInput
-            ref={searchInput}
-            name="search"
-            className="model-search"
-            aria-label="Search models"
-            placeholder="Search models…"
-            value={search}
-            onValueChange={setSearch}
-          />
+          <CommandInput ref={searchInput} name="search" className="model-search" aria-label="Search models"
+            placeholder="Search models…" value={search} onValueChange={setSearch} />
         </div>
-        {hasMultipleSources && (
-          <div className="model-provider-control">
-            <Label htmlFor="model-picker-source">Provider</Label>
-            <NativeSelect
-              id="model-picker-source"
-              aria-label="Choose provider"
-              className="model-source-select"
-              value={sourceName === undefined ? catalog?.name ?? "" : sourceName ?? ""}
-              onChange={(event) => setSourceName(event.target.value || null)}
-            >
-              {catalog?.sources?.map(source => (
-                <option key={source.name ?? "boot"} value={source.name ?? ""}>
-                  {source.label}{source.label === source.kind ? "" : `, ${source.kind}`}{source.active ? " (active)" : ""}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-        )}
-        {error !== null && <p className="model-error" role="alert">{error}</p>}
-        {catalog === null ? (
-          error === null && (
-            <p className="model-loading" role="status"><span className="loading-mark small" /> Loading models…</p>
-          )
-        ) : (
-          <CommandList className="model-list">
-            {filteredModels.length > 0 && (
-              <CommandGroup className="model-options" heading={hasMultipleSources ? undefined : catalog.provider}>
-                {filteredModels.map(model => {
-                  const current = (selectedId ?? catalog.currentModelId) === model.id;
-                  return (
-                    <CommandItem
-                      value={model.id}
-                      key={model.id}
-                      title={model.id}
-                      className={`model-option ${current ? "current" : ""}`}
-                      disabled={!model.selectable || busyId !== null}
-                      onSelect={() => void pick(model)}
-                    >
-                      <span className="model-option-main">
-                        <span>{model.displayName}</span>
-                        {!model.selectable && <small className="model-unavailable">{model.unavailableReason ?? "Unavailable"}</small>}
-                      </span>
-                      {current && <span className="sr-only">Current model</span>}
-                      {busyId === model.id ? <LoaderCircle className="model-option-progress" size={14} aria-hidden="true" />
-                        : current && <Check size={14} aria-hidden="true" />}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            )}
-            {filteredModels.length === 0 && <CommandEmpty className="model-empty">No models match this search.</CommandEmpty>}
-          </CommandList>
-        )}
+        {selectionError !== undefined && <p className="model-error" role="alert">{selectionError}</p>}
+        <div className="model-load-feedback">
+          {view.sources.kind === "failed"
+            ? <p className="model-error" role="alert">{view.sources.error}</p>
+            : view.sources.kind === "loading" || view.sources.kind === "idle"
+              ? <p className="model-loading" role="status">{sources === undefined ? "Loading providers…" : "Refreshing providers…"}</p>
+              : null}
+          <Button variant="ghost" size="sm" type="button" disabled={view.sources.kind === "loading"}
+            onClick={() => { onRefresh(); searchInput.current?.focus(); }}>Refresh models</Button>
+        </div>
+        <CommandList className="model-list">
+          {visibleGroups.map(({ source, key, heading, result, catalog, models }) =>
+            <CommandGroup key={key} className="model-options" heading={heading}>
+              {result?.kind === "failed" ? <>
+                <p className="model-error" role="alert">{result.error}</p>
+                <CommandItem value={`retry ${key}`} onSelect={() => { onRetry(source); searchInput.current?.focus(); }}>Retry {heading}</CommandItem>
+              </> : result?.kind !== "ready" && <p className="model-loading" role="status">
+                {catalog === undefined ? "Loading models…" : "Refreshing models…"}
+              </p>}
+              {catalog !== undefined && (models.length === 0 ? <p className="model-empty">No models available.</p>
+                : models.map(model => {
+                    const id = JSON.stringify([key, model.id]);
+                    const selected = key === currentSource && current?.currentModelId === model.id;
+                    return (
+                      <CommandItem value={id} key={model.id} title={model.id}
+                        className={`model-option ${selected ? "current" : ""}`}
+                        disabled={!model.selectable || busyId !== undefined}
+                        onSelect={() => void pick(id, model, catalog)}>
+                        <span className="model-option-main">
+                          <span>{model.displayName}</span>
+                          {(labelCounts.get(model.displayName) ?? 0) > 1 && model.displayName !== model.id && <small>{model.id}</small>}
+                          {!model.selectable && <small className="model-unavailable">{model.unavailableReason ?? "Unavailable"}</small>}
+                        </span>
+                        {selected && <span className="sr-only">Current model</span>}
+                        {busyId === id ? <LoaderCircle className="model-option-progress" size={14} aria-hidden="true" />
+                          : selected && <Check size={14} aria-hidden="true" />}
+                      </CommandItem>
+                    );
+                  }))}
+            </CommandGroup>
+          )}
+          {sources !== undefined && visibleGroups.length === 0 && <p className="model-empty" role="status">
+            {groups.length === 0 ? "No model providers configured." : "No models match this search."}
+          </p>}
+        </CommandList>
       </Command>
     </PopoverContent>
   );

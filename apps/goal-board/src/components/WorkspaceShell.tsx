@@ -250,8 +250,8 @@ export function WorkspaceShell() {
                         onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} />
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
-                          target={app.modelPickerTarget} selectedId={app.modelPickerTarget.kind === "draft" ? app.draftModelId : null}
-                          initialCatalog={app.modelPickerTarget.kind === "draft" ? app.draftModelCatalog : app.currentModelCatalog}
+                          view={app.directoryView} busyId={app.pendingModelKey}
+                          onRefresh={app.refreshDirectory} onRetry={app.retryDirectoryGroup}
                           onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />
                       )}
                     </Popover>
@@ -266,7 +266,8 @@ export function WorkspaceShell() {
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogContent className="settings-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); settingsButton.current?.focus(); }}>
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
-              <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth} widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)} />
+              <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth} widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)}
+                onProvidersCommitted={app.invalidateDirectory} />
             </DialogContent>
           </Dialog>
         </ResizablePanelGroup>

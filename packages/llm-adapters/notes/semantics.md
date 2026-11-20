@@ -7,6 +7,7 @@
 | CatalogSource | 供应商目录来源：协议、静态模型与可选在线发现；类型归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [模型元数据](../../llm-core/src/model-metadata.ts) |
 | ProviderModel | 在线发现映射出的统一模型事实；与静态事实共用词表。 | [LLM 核心契约](../../llm-core/README.md) | [模型元数据](../../llm-core/src/model-metadata.ts) |
 | 静态目录 | 固化在包内的模型名称、容量与模态事实。 | [供应商适配层](../README.md) | [静态目录数据](../src/static-catalog-data.json) |
+| 官方预设 | 由适配器家族与官方端点识别，支持直接选用在线模型。 | [供应商适配层](../README.md) | [预设识别](../src/configured-catalog.ts) |
 | 在线发现 | 各供应商端点、认证与分页；成功映射为 `ProviderModel`，失败映射为脱敏目录错误。 | [供应商适配层](../README.md) | [在线发现](../src/catalog-fetchers.ts) |
 | 目录降级 | 目录算法在允许的故障下回退静态或配置来源。 | [模型目录](../../model-catalog/README.md) | [目录算法](../../model-catalog/src/model-catalog.ts) |
 | OpenCode Go 执行登记 | 已知模型的容量、能力与协议回退；协议本期为 Chat Completions。 | [供应商适配层](../README.md) | [目录来源](../src/catalog-sources.ts) |

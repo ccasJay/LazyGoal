@@ -51,7 +51,7 @@ Retrieval Index Sidecar 顶层已使用生成绑定；嵌套文档、倒排索�
 
 Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，缺失或非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1。语义校验同时保证 normal Goal 没有 GoalPlan、Plan Mode 必须有 GoalPlan、Todo ID/position/status 与 `Run.todoId` 一致、历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本、缺失 `modelSelection` 的旧开发快照和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
 
-`modelSelection.executionApi` 当前只允许 `openai-completions`，且必须搭配 OpenCode Go Provider 与有效的上下文、输出容量；Codec 对执行协议、推理、视觉及工具选择能力深复制往返。Trigger 准入创建的 Goal Snapshot 保存来源 Trigger ID、项目根与执行工作区映射及由可信宿主冻结的动作范围；范围本身不等于有效授权。Snapshot 不保存 Base URL、API Key 或认证头，schemaVersion 仍为 1。
+具名预设选型可记录适配器线格式协议。字符估算下允许供应商省略容量；精确 Token 估算和无连接名的协议选型须同时记录上下文和输出容量。Codec 保留协议及推理、视觉和工具选择能力。Trigger 准入创建的 Goal Snapshot 保存来源 Trigger ID、项目根与执行工作区映射及由可信宿主冻结的动作范围；范围本身不等于有效授权。Snapshot 不保存 Base URL、API Key 或认证头，schemaVersion 仍为 1。
 
 `TriggerStore` 直接保存权限请求与回复 Trigger。`permission.requested` 在 payload 中携带 Run、Action、交互和提交修订；Worker 身份位于 Trigger source。`permission.decided` 只携带决定、scope 和 reason，通过顶层 `goalId` 与 `replyTo` 关联请求；处理器从已保存请求投影其内部路由视图。只有 Worker Runtime 已应用回复后，SQLite 才以单个事务将请求和回复都标记为已路由。模型或 Worker 故障分类留在待处理请求上，Storage 不认证来源或作出授权决定。
 

@@ -4,7 +4,6 @@ import type {
   BrowserActivityQuery,
   BrowserControlSnapshot,
   BrowserGoalSession,
-  BrowserModelCatalog,
 } from "../../../../packages/web-contracts/src/index";
 import type { GoalView } from "../control/types";
 import type { ControlIntents } from "./useControlIntents";
@@ -73,48 +72,23 @@ export function useGoalSession({
 
   const [draftSessionOpen, setDraftSessionOpen] = useState(false);
   const [draftPlanMode, setDraftPlanMode] = useState(false);
-  const [draftModelId, setDraftModelId] = useState<string | null>(null);
-  const [draftModelCatalog, setDraftModelCatalog] = useState<BrowserModelCatalog | null>(null);
-  const [draftModelError, setDraftModelError] = useState<string | null>(null);
-
+  const [draftGeneration, setDraftGeneration] = useState(0);
   const draftGoalId = useRef<string | null>(null);
-  const draftGeneration = useRef(0);
-  const draftLoadVersion = useRef(0);
   const fullLoadVersion = useRef(0);
   const fullSessionRequested = useRef(false);
   const latestActivityPage = useRef<BrowserActivityPage | null>(null);
 
-  const loadDraftDefault = useCallback(async (generation: number) => {
-    const version = ++draftLoadVersion.current;
-    setDraftModelError(null);
-    try {
-      const catalog = await browserApi.listModels();
-      if (generation !== draftGeneration.current || version !== draftLoadVersion.current) return;
-      setDraftModelCatalog(catalog);
-      const selected = catalog.models.find((model) => model.id === catalog.currentModelId && model.selectable);
-      setDraftModelId(selected?.id ?? null);
-    } catch {
-      if (generation !== draftGeneration.current || version !== draftLoadVersion.current) return;
-      setDraftModelError("Could not load the new Goal model. Retry or choose a model.");
-    }
-  }, []);
-
   const openNewGoalDraft = useCallback(() => {
     draftGoalId.current = null;
-    setDraftModelId(null);
-    setDraftModelCatalog(null);
-    setDraftModelError(null);
-    const generation = ++draftGeneration.current;
-    void loadDraftDefault(generation);
+    setDraftGeneration(generation => generation + 1);
     setSelectedGoalId(null);
     setDraftPlanMode(false);
     setDraftSessionOpen(true);
-  }, [loadDraftDefault, setSelectedGoalId]);
+  }, [setSelectedGoalId]);
 
   const closeSession = useCallback(() => {
     setSelectedGoalId(null);
     setDraftSessionOpen(false);
-    draftGeneration.current += 1;
   }, [setSelectedGoalId]);
 
   const selectGoal = useCallback((goalId: string) => {
@@ -365,15 +339,9 @@ export function useGoalSession({
     setDraftSessionOpen,
     draftPlanMode,
     setDraftPlanMode,
-    draftModelId,
-    setDraftModelId,
-    draftModelCatalog,
-    setDraftModelCatalog,
-    draftModelError,
-    setDraftModelError,
+    draftGeneration,
     draftGoalId,
     openNewGoalDraft,
     closeSession,
-    loadDraftDefault,
   };
 }

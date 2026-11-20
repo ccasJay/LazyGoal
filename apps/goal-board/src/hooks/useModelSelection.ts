@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   BrowserControlIntentCommand,
   BrowserGoalSessionState,
@@ -6,6 +6,7 @@ import type {
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
+import { createModelDirectory, directoryValue, modelDirectoryKey, type ModelConnection, type ModelDirectoryTarget, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
 import { type ModelPickerTarget, errorMessage } from "../types";
@@ -14,97 +15,85 @@ export function useModelSelection({
   session,
   draftGoalId,
   draftGeneration,
-  draftLoadVersion,
-  draftModelId,
-  setDraftModelCatalog,
-  setDraftModelId,
-  setDraftModelError,
-  loadDraftDefault,
+  draftSessionOpen,
   onRefreshSession,
   onSetCommandError,
   control,
 }: {
   session: BrowserGoalSessionState | null;
   draftGoalId: React.MutableRefObject<string | null>;
-  draftGeneration: React.MutableRefObject<number>;
-  draftLoadVersion: React.MutableRefObject<number>;
-  draftModelId: string | null;
-  setDraftModelCatalog: (catalog: BrowserModelCatalog | null) => void;
-  setDraftModelId: (id: string | null) => void;
-  setDraftModelError: (error: string | null) => void;
-  loadDraftDefault: (generation: number) => Promise<void>;
+  draftGeneration: number;
+  draftSessionOpen: boolean;
   onRefreshSession: () => Promise<void>;
   onSetCommandError: (error: string | null) => void;
   control: ControlIntents;
 }) {
   const [modelPickerTarget, setModelPickerTarget] = useState<ModelPickerTarget | null>(null);
-  const [currentModelCatalog, setCurrentModelCatalog] = useState<BrowserModelCatalog | null>(null);
-  const [modelCatalogRefreshKey, setModelCatalogRefreshKey] = useState(0);
+  const [directory] = useState(() => createModelDirectory());
+  useSyncExternalStore(directory.subscribe, directory.revision);
   const [modelPreferenceRetry, setModelPreferenceRetry] = useState<string | null>(null);
-  /** 部分成功后重试所用的同一意图身份；不改写冻结载荷。 */
   const modelSelectionIntent = useRef<Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }> | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<{ target: string; key: string }>();
+  const pendingTarget = useRef<string>(undefined);
+  const goalId = session?.goalId;
+  const runId = session?.currentRunId;
+  const active = useRef<ModelDirectoryTarget | null>(null);
+  const target: ModelDirectoryTarget | null = draftSessionOpen
+    ? { kind: "draft", generation: draftGeneration }
+    : goalId !== undefined && runId !== undefined ? { kind: "goal", goalId, runId } : null;
 
-  useEffect(() => {
-    if (session === null) {
-      setCurrentModelCatalog(null);
-      return;
-    }
-    let active = true;
-    setCurrentModelCatalog(null);
-    void browserApi
-      .listModels({ goalId: session.goalId, runId: session.currentRunId })
-      .then((catalog) => {
-        if (active) setCurrentModelCatalog(catalog);
-      })
-      .catch(() => {
-        if (active) setCurrentModelCatalog(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [session?.goalId, session?.currentRunId, modelCatalogRefreshKey]);
+  useLayoutEffect(() => () => directory.reset(), [directory]);
+  useLayoutEffect(() => {
+    const next: ModelDirectoryTarget | null = draftSessionOpen
+      ? { kind: "draft", generation: draftGeneration }
+      : goalId !== undefined && runId !== undefined ? { kind: "goal", goalId, runId } : null;
+    active.current = next;
+    directory.activate(next);
+    setModelPickerTarget(picker => {
+      if (picker?.kind === "draft") return next?.kind === "draft" ? picker : null;
+      if (picker?.kind === "goal" && next?.kind === "goal"
+        && picker.goalId === next.goalId && picker.runId === next.runId) return picker;
+      return null;
+    });
+  }, [directory, draftSessionOpen, draftGeneration, goalId, runId]);
 
-  useEffect(() => {
-    if (
-      modelPickerTarget?.kind === "goal" &&
-      session !== null &&
-      (session.goalId !== modelPickerTarget.goalId || session.currentRunId !== modelPickerTarget.runId)
-    ) {
-      setModelPickerTarget(null);
-    }
-  }, [session?.goalId, session?.currentRunId, modelPickerTarget]);
+  const view = directory.view(target);
+  const activeCatalog = directoryValue(view.current) ?? null;
+  const draftModelCatalog = draftSessionOpen ? activeCatalog : null;
+  const draftModelId = draftModelCatalog?.models.find(model =>
+    model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
+  const draftModelError = draftSessionOpen
+    ? view.current.kind === "failed" ? view.current.error
+      : view.sources.kind === "failed" ? view.sources.error : null
+    : null;
 
   const chooseModel = useCallback(
-    async (
-      target: ModelPickerTarget,
-      model: BrowserModelOption,
-      catalog: BrowserModelCatalog
-    ): Promise<void> => {
-      const modelId = model.id;
-      if (target.kind === "draft") {
-        if (draftGoalId.current !== null)
-          throw new Error("Retry this Goal with its original model before changing it.");
-        const generation = draftGeneration.current;
-        draftLoadVersion.current += 1;
-        try {
-          await browserApi.setModelPreference(modelId, catalog.name);
-        } catch (error) {
-          if (generation === draftGeneration.current && draftModelId === null)
-            void loadDraftDefault(generation);
-          throw error;
-        }
-        if (generation !== draftGeneration.current) return;
-        setDraftModelCatalog({ ...catalog, currentModelId: modelId, defaultModelNotice: undefined });
-        setDraftModelId(modelId);
-        setDraftModelError(null);
-        return;
+    async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void> => {
+      const selection = active.current;
+      if (selection === null || picker.kind !== selection.kind || (picker.kind === "goal"
+        && (selection.kind !== "goal" || picker.goalId !== selection.goalId || picker.runId !== selection.runId))) {
+        throw new Error("The model picker is no longer current.");
       }
+      const targetKey = modelDirectoryKey(selection);
+      const ownsSelection = () => active.current !== null && modelDirectoryKey(active.current) === targetKey;
+      if (pendingTarget.current !== undefined) throw new Error("A model selection is already in progress.");
+      const connectionVersion = directory.selectionConnectionVersion(selection, catalog);
+      pendingTarget.current = targetKey;
+      setPendingSelection({ target: targetKey, key });
+      const modelId = model.id;
       try {
+        if (selection.kind === "draft") {
+          if (draftGoalId.current !== null)
+            throw new Error("Retry this Goal with its original model before changing it.");
+          await browserApi.setModelPreference(modelId, catalog.name);
+          if (ownsSelection()) directory.confirm(selection, catalog, modelId, connectionVersion);
+          return;
+        }
         const intent: Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }> = {
           kind: "model_selection",
           intentId: crypto.randomUUID(),
-          goalId: target.goalId,
-          runId: target.runId,
+          goalId: selection.goalId,
+          runId: selection.runId,
           modelId,
           ...(catalog.name === undefined ? {} : { name: catalog.name }),
           persistAsDefault: true,
@@ -115,48 +104,33 @@ export function useModelSelection({
         if (outcome.kind === "unknown") {
           const verification = await control.verify(intent.intentId);
           if (verification !== "applied") {
-            onSetCommandError("The model change result is unknown. Reload before trying again.");
+            if (ownsSelection()) onSetCommandError("The model change result is unknown. Reload before trying again.");
             throw new Error("model_selection_unknown");
           }
           outcome = { kind: "applied", modelId, preference: "failed" };
         }
         if (outcome.kind === "rejected") {
-          if (outcome.refresh && session?.goalId === target.goalId) {
-            await onRefreshSession();
-          }
           throw new BrowserApiError(outcome.error, 409, outcome.refresh);
         }
+        if (!ownsSelection()) return;
         const preferenceFailed = outcome.preference === "failed";
         setModelPreferenceRetry(preferenceFailed ? modelId : null);
         onSetCommandError(
           preferenceFailed ? "Model switched, but the new Goal default was not saved." : null
         );
-        if (session?.goalId === target.goalId) {
-          setModelCatalogRefreshKey((current) => current + 1);
-          await onRefreshSession();
-        }
+        directory.confirm(selection, catalog, outcome.modelId, connectionVersion);
+        await onRefreshSession();
       } catch (error) {
-        if (error instanceof BrowserApiError && error.refresh && session?.goalId === target.goalId) {
+        if (error instanceof BrowserApiError && error.refresh && ownsSelection()) {
           await onRefreshSession();
         }
         throw error;
+      } finally {
+        pendingTarget.current = undefined;
+        setPendingSelection(undefined);
       }
     },
-    [
-      session?.goalId,
-      draftGoalId,
-      draftGeneration,
-      draftLoadVersion,
-      draftModelId,
-      loadDraftDefault,
-      setDraftModelCatalog,
-      setDraftModelId,
-      setDraftModelError,
-      onRefreshSession,
-      onSetCommandError,
-      control.submit,
-      control.verify,
-    ]
+    [directory, draftGoalId, onRefreshSession, onSetCommandError, control.submit, control.verify],
   );
 
   const retryModelPreference = useCallback(async () => {
@@ -185,10 +159,23 @@ export function useModelSelection({
   return {
     modelPickerTarget,
     setModelPickerTarget,
-    currentModelCatalog,
+    currentModelCatalog: draftSessionOpen ? null : activeCatalog,
+    draftModelCatalog,
+    draftModelId,
+    draftModelError,
+    directoryView: view,
+    pendingModelKey: target !== null && pendingSelection?.target === modelDirectoryKey(target) ? pendingSelection.key : undefined,
     modelPreferenceRetry,
     setModelPreferenceRetry,
-    refreshModelCatalog: () => setModelCatalogRefreshKey((k) => k + 1),
+    refreshModelCatalog: async (goalId: string) => {
+      const goal = active.current;
+      if (goal?.kind !== "goal" || goal.goalId !== goalId) return false;
+      return await directory.refreshCurrent(goal) && active.current === goal
+        && control.currentState().snapshot?.goal.currentRunId === goal.runId;
+    },
+    refreshDirectory: () => { if (active.current !== null) directory.refresh(active.current); },
+    retryDirectoryGroup: (source: ModelSource) => { if (active.current !== null) directory.retryGroup(active.current, source); },
+    invalidateDirectory: (connections: readonly ModelConnection[]) => directory.invalidate(connections, active.current),
     chooseModel,
     retryModelPreference,
   };

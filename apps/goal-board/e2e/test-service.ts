@@ -293,6 +293,16 @@ root.httpService.mount("/", createBrowserGoalRoutes({
         activeGoalId = goalId;
         return commands.enterPlanMode(goalId, command);
     },
+    modelSources: async (target) => {
+        const family = root.defaultModelSelection.provider;
+        const modelId = target === undefined
+            ? (await modelPreferenceStore.get())?.modelId ?? root.defaultModelSelection.modelId
+            : (await root.workspaceGoalStore.restore(target.goalId))?.state.modelSelection.modelId ?? root.defaultModelSelection.modelId;
+        return { ok: true, data: {
+            current: { family, modelId },
+            sources: [{ kind: family, label: family, active: true }],
+        } };
+    },
     models: async (target) => ({ ok: true, catalog: {
         provider: root.defaultModelSelection.provider,
         currentModelId: target === undefined

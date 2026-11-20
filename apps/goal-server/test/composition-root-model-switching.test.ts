@@ -1,6 +1,6 @@
 import { toolResponseFixture } from "../../../packages/agent/test/tool-response-fixture";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -321,6 +321,89 @@ test("浏览器只提交模型 ID，服务端目录生成并保存 OpenCode Go �
             await serving.catch(() => undefined);
         } else if (root !== undefined) {
             await root.resources.closeAll().catch(() => undefined);
+        }
+        await cleanup();
+    }
+});
+
+test("官方预设显示并恢复未声明的在线模型，自定义网关仍按显式声明选模", async () => {
+    const { workspace, dataDirectory, cleanup } = await setupTestWorkspace();
+    const home = join(workspace, "home");
+    const settingsPath = join(home, "settings.json");
+    const env = { LAZYGOAL_HOME: home };
+    const access = createBrowserSessionAccess();
+    const ready = deferred<string>();
+    let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+    let serving: Promise<number> | undefined;
+    const configured = { apiKey: "fixture-key", models: [{ id: "declared", contextWindow: 128_000 }] };
+    const settings = JSON.stringify({
+        selection: { family: "openai-compatible", name: "main", model: "declared" },
+        providers: { "openai-compatible": {
+            main: { ...configured, baseUrl: "https://api.mistral.ai/v1/" },
+            gateway: { ...configured, baseUrl: "https://gateway.example/v1" },
+        } },
+    });
+    const catalog: LlmModelCatalog = {
+        async list(config) {
+            return ["declared", "discovered"].map(id => ({
+                ...createDescriptor(id, id),
+                provider: config.provider,
+                maxOutputTokens: undefined,
+            }));
+        },
+        async discover() { return []; },
+    };
+    try {
+        await mkdir(home);
+        await writeFile(settingsPath, settings);
+        root = await createCompositionRoot({ cwd: workspace, dataDirectory, env,
+            modelCatalog: catalog, httpMiddleware: access.middleware, exitPort: { exit() {} } });
+        const goal = createGoal({
+            ...currentProtocols, id: "preset-goal", runId: "preset-run", intent: "Use the discovered model",
+            promptBundleVersion: 1, profile: root.profile, modelSelection: root.defaultModelSelection,
+        });
+        await root.checkpointStore.save({
+            ...goal, state: { ...goal.state, run: {
+                ...goal.state.run, status: "completed", stepCount: 1,
+                lastStep: { kind: "decision", result: { kind: "complete", summary: "Complete", evidenceSequences: [] } },
+            } },
+        });
+        serving = runServerSession(root, access, ready.resolve);
+        const url = new URL(await withTimeout(ready.promise, "Web server did not start"));
+        const headers = { authorization: `Bearer ${url.hash.slice(1)}`, origin: url.origin, "content-type": "application/json" };
+        const get = (path: string) => fetch(new URL(path, url), { headers });
+        const post = (path: string, body: unknown) =>
+            fetch(new URL(path, url), { method: "POST", headers, body: JSON.stringify(body) });
+
+        const preset = await get("/api/models?name=main");
+        assert.deepEqual((await preset.json()).models.map((model: { id: string }) => model.id), ["declared", "discovered"]);
+        const gateway = await get("/api/models?name=gateway");
+        assert.deepEqual((await gateway.json()).models.map((model: { id: string }) => model.id), ["declared"]);
+        assert.equal((await post("/api/project/model-preference", { name: "main", modelId: "discovered" })).status, 200);
+        assert.equal((await (await get("/api/models?view=sources")).json()).current.modelId, "discovered");
+        assert.equal((await (await get("/api/models")).json()).currentModelId, "discovered");
+        const selected = await post("/api/goals/preset-goal/model-selection", {
+            runId: "preset-run", name: "main", modelId: "discovered",
+        });
+        assert.equal(selected.status, 200, await selected.clone().text());
+        const saved = await root.workspaceGoalStore.restore(goal.id);
+        assert.equal(saved?.state.modelSelection.protocol, "chat-completions");
+        assert.equal(saved?.state.modelSelection.maxOutputTokens, undefined);
+        assert.equal(await readFile(settingsPath, "utf8"), settings);
+
+        const resumed = await createCompositionRoot({ cwd: workspace, dataDirectory, env });
+        try {
+            resumed.alignModelBinding(saved!.state.modelSelection);
+            assert.equal(resumed.modelBinding.current().selection.modelId, "discovered");
+        } finally {
+            await resumed.resources.closeAll();
+        }
+    } finally {
+        if (serving !== undefined) {
+            process.emit("SIGINT");
+            await serving.catch(() => undefined);
+        } else {
+            await root?.resources.closeAll();
         }
         await cleanup();
     }

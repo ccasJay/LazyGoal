@@ -90,7 +90,6 @@ export interface GoalSessionContextValue {
   readonly modelPreferenceRetry: string | null;
   readonly setModelPreferenceRetry: (retry: string | null) => void;
   readonly retryModelPreference: () => Promise<void>;
-  readonly onModelCatalogRefresh: () => void;
   /**
    * 重读窄状态与首个 Activity 窗口；已请求过完整会话时再同步完整投影。
    *
@@ -118,11 +117,10 @@ export interface GoalSessionContextValue {
   readonly draftPlanMode: boolean;
   readonly setDraftPlanMode: (mode: boolean) => void;
   readonly draftModelId: string | null;
-  readonly setDraftModelId: (id: string | null) => void;
   readonly draftModelCatalog: BrowserModelCatalog | null;
   readonly draftModelError: string | null;
   readonly draftModelName: string;
-  readonly loadDraftDefault: (generation: number) => Promise<void>;
+  readonly loadDraftDefault: () => void;
 }
 
 const GoalSessionContext = createContext<GoalSessionContextValue | null>(null);

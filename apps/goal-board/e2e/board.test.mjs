@@ -1501,6 +1501,14 @@ function createMockApi({ secondGoal = false } = {}) {
       json(response, { ok: true });
       return;
     }
+    if (request.method === "GET" && (request.url === "/api/models?view=sources"
+      || request.url === "/api/goals/goal-1/models?view=sources&runId=run-1")) {
+      json(response, {
+        current: { family: "openai", modelId: request.url.startsWith("/api/goals/") ? selectedModelId : preferredModelId },
+        sources: [{ kind: "openai", label: "openai", active: true }],
+      });
+      return;
+    }
     if (request.url === "/api/models" && request.method === "GET") {
       if (delayNextDraftCatalog) {
         delayNextDraftCatalog = false;

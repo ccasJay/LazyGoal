@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type {
   BrowserControlReceipt,
   BrowserReasoningEffort,
@@ -50,6 +50,7 @@ export function useRunCommands({
 }) {
   const [commandError, setCommandErrorState] = useState<string | null>(null);
   const [draftGoalBusy, setDraftGoalBusy] = useState(false);
+  const submittedDraft = useRef<{ goalId: string; modelId: string }>(undefined);
   const setCommandError = useCallback((error: string | null) => {
     setCommandErrorState(error);
     setDraftGoalBusy(false);
@@ -87,13 +88,16 @@ export function useRunCommands({
       }
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
-      if (draftModelId === null) {
+      const frozen = submittedDraft.current;
+      const modelId = frozen !== undefined && frozen.goalId === draftGoalId.current ? frozen.modelId : draftModelId;
+      if (modelId === null) {
         setCommandError("Choose an available model before creating this Goal.");
         return false;
       }
       setCommandError(null);
       const goalId = draftGoalId.current ?? crypto.randomUUID();
       draftGoalId.current = goalId;
+      submittedDraft.current = { goalId, modelId };
       const inputId = crypto.randomUUID();
       const receipt = await control.submit({
         kind: "create_session",
@@ -102,7 +106,7 @@ export function useRunCommands({
         inputId,
         intent,
         ...(draftPlanMode ? { mode: "plan" as const } : {}),
-        modelId: draftModelId,
+        modelId,
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       });
       if (receipt.status === "accepted" || receipt.status === "existing") {

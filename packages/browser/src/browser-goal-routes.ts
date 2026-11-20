@@ -4,6 +4,7 @@ import { streamSSE } from "hono/streaming";
 
 import type { BrowserGoalList, BrowserGoalSession } from "../../web-contracts/src/index";
 import type {
+    BrowserModelSources,
     BrowserActivityQuery,
     BrowserActivityReadResult,
 } from "../../web-contracts/src/index";
@@ -250,6 +251,15 @@ export interface BrowserGoalApiPort {
      */
     models(target?: { readonly goalId: string; readonly runId: string }, signal?: AbortSignal, name?: string): Promise<BrowserModelCatalogReadResult>;
     /**
+     * 列出设置已生效的模型来源，无需先查询供应商目录。
+     * @param target - 省略时读取草稿来源；指定时校验 Goal 与当前 Run。
+     * @returns 脱敏来源与当前选型，或稳定读取错误。
+     */
+    modelSources?(target?: { readonly goalId: string; readonly runId: string }): Promise<
+        { readonly ok: true; readonly data: BrowserModelSources }
+        | Extract<BrowserModelCatalogReadResult, { readonly ok: false }>
+    >;
+    /**
      * 验证并保存当前工作区新 Goal 的默认模型身份。
      *
      * @param modelId - 当前 Provider 中须可选择的模型 ID。
@@ -344,14 +354,22 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         const query = new URL(context.req.url).searchParams;
         const names = query.getAll("name");
         const name = names[0];
+        const sources = query.get("view") === "sources";
         if (
             query.size > 1
             || names.length > 1
+            || (query.size > 0 && name === undefined && !sources)
             || (name !== undefined && !isWireId(name, MAX_GOAL_ID_LENGTH))
         ) {
             return context.json({ error: "invalid_model_catalog_request" }, 400);
         }
         try {
+            if (sources) {
+                const result = await source.modelSources?.();
+                if (result === undefined) return context.json({ error: "model_catalog_unavailable" }, 503);
+                return result.ok ? context.json(result.data)
+                    : context.json({ error: result.error }, modelCatalogErrorStatus(result.error));
+            }
             const result = await source.models(undefined, context.req.raw.signal, name);
             return result.ok
                 ? context.json(result.catalog)
@@ -368,11 +386,13 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         const names = query.getAll("name");
         const runId = runIds[0];
         const name = names[0];
+        const sources = query.get("view") === "sources";
         if (
             !isWireId(goalId, MAX_GOAL_ID_LENGTH)
             || query.size > 2
             || runIds.length !== 1
             || names.length > 1
+            || (query.size > 1 && name === undefined && !sources)
             || (name !== undefined && !isWireId(name, MAX_GOAL_ID_LENGTH))
             || runId === undefined
             || !isWireId(runId, 256)
@@ -380,6 +400,12 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
             return context.json({ error: "invalid_model_catalog_request" }, 400);
         }
         try {
+            if (sources) {
+                const result = await source.modelSources?.({ goalId, runId });
+                if (result === undefined) return context.json({ error: "model_catalog_unavailable" }, 503);
+                return result.ok ? context.json(result.data)
+                    : context.json({ error: result.error, refresh: result.error === "stale_run" }, modelCatalogErrorStatus(result.error));
+            }
             const result = await source.models({ goalId, runId }, context.req.raw.signal, name);
             return result.ok
                 ? context.json(result.catalog)

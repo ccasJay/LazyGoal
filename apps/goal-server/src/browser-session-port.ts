@@ -115,7 +115,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     ): boolean {
         if (selection.provider !== "openai-compatible") return false;
         try {
-            const config = root.resolveConnectionSelection({
+            const config = root.resolveModelCatalogConnection({
                 family: selection.provider,
                 modelId: selection.modelId,
                 ...(selection.name === undefined ? {} : { name: selection.name }),

@@ -25,8 +25,9 @@ import {
     DefaultProviderModelFetcher,
     resolveOpenAICompatibleReasoningEfforts,
     resolveOpenCodeGoExecutionMetadata,
+    usesPresetModelDiscovery,
 } from "../../../packages/llm-adapters/src/index";
-import { ModelCatalogError, type LlmModelDescriptor } from "../../../packages/llm-core/src/index";
+import { ModelCatalogError, type LLMConfig, type LlmModelDescriptor } from "../../../packages/llm-core/src/index";
 import {
     RuntimeLifecycleUnavailableError,
     SUPERVISOR_PROFILE_ID,
@@ -240,13 +241,21 @@ export async function runServerSession(
                 ...(selection.name === undefined ? {} : { name: selection.name }),
             };
         };
-        // 模型来源只列出启动连接；连接声明由设置文件与设置热加载投影，不在这里重复解析。
         const providerSources = (): readonly BrowserModelSourceRef[] => {
             const source = bootSource();
+            if (source.name !== undefined) {
+                return root.providerDeclarations()
+                    .filter(connection => connection.models.length > 0 || usesPresetModelDiscovery(connection.family, connection.baseURL))
+                    .map(connection => ({
+                        kind: connection.family,
+                        name: connection.provider,
+                        label: connection.provider,
+                        active: connection.provider === source.name,
+                    }));
+            }
             return [{
                 kind: source.family,
-                ...(source.name === undefined ? {} : { name: source.name }),
-                label: source.name ?? source.family,
+                label: source.family,
                 active: true,
             }];
         };
@@ -259,6 +268,7 @@ export async function runServerSession(
          */
         const resolveSource = (name: string | undefined): { readonly family: string; readonly name?: string } | undefined => {
             if (name === undefined) return bootSource();
+            if (bootSource().name === undefined) return undefined;
             const declaration = root.providerDeclarations().find(candidate => candidate.provider === name);
             return declaration === undefined ? undefined : { family: declaration.family, name };
         };
@@ -267,6 +277,7 @@ export async function runServerSession(
             if (name === undefined) return preferred;
             const declaration = root.providerDeclarations().find(candidate => candidate.provider === name);
             if (declaration === undefined) return undefined;
+            if (usesPresetModelDiscovery(declaration.family, declaration.baseURL)) return preferred;
             return declaration.models.some(model => model.id === preferred)
                 ? preferred
                 : declaration.models[0]?.id;
@@ -274,11 +285,24 @@ export async function runServerSession(
         /** 解析连接配置；设置文件权威时按连接名取凭据与端点，不可解析时抛出。 */
         const connectionConfig = (target: { readonly family: string; readonly name?: string }, preferredModelId: string) => {
             const modelId = declaredModelId(target.name, preferredModelId) ?? preferredModelId;
-            return root.resolveConnectionSelection({
+            return root.resolveModelCatalogConnection({
                 family: target.family,
                 ...(target.name === undefined ? {} : { name: target.name }),
                 modelId,
             });
+        };
+        /** 预设接受在线目录中的模型；自定义连接及预设的静态降级仅使用已声明模型。 */
+        const listConnectionModels = async (config: LLMConfig, options: {
+            readonly signal?: AbortSignal | undefined;
+            readonly requireTokenCapacity: boolean;
+        }): Promise<readonly LlmModelDescriptor[]> => {
+            const declaration = root.defaultModelSelection.name === undefined ? undefined
+                : root.providerDeclarations().find(connection => connection.provider === config.provider);
+            const models = await root.modelCatalog.list(config, options);
+            if (declaration === undefined) return models;
+            const declaredIds = new Set(declaration.models.map(model => model.id));
+            const preset = usesPresetModelDiscovery(declaration.family, declaration.baseURL);
+            return models.filter(model => declaredIds.has(model.id) || (preset && model.availabilitySource === "live"));
         };
         /** 由已选中的目录描述构造完整的非敏感 Goal 模型选择。 */
         const selectionForModel = (
@@ -291,7 +315,13 @@ export async function runServerSession(
             modelId: model.id,
             ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-            ...(model.contextWindowTokens === undefined || model.maxOutputTokens === undefined
+            ...(target.name !== undefined && model.availabilitySource === "live"
+                && root.providerDeclarations().some(connection => connection.provider === target.name
+                    && usesPresetModelDiscovery(connection.family, connection.baseURL)
+                    && !connection.models.some(declared => declared.id === model.id))
+                ? { protocol: model.protocol }
+                : model.contextWindowTokens === undefined || model.maxOutputTokens === undefined
+                || target.family !== "opencode-go"
                 || resolveOpenCodeGoExecutionMetadata(model.id) === undefined
                 ? {}
                 : { protocol: "chat-completions" as const }),
@@ -322,7 +352,7 @@ export async function runServerSession(
                 ? preference.modelId
                 : configured.modelId;
             const config = connectionConfig(target, preferredModelId);
-            const models = await root.modelCatalog.list(
+            const models = await listConnectionModels(
                 config,
                 { signal, requireTokenCapacity: configured.inputEstimator.kind === "token-encoding" },
             );
@@ -355,7 +385,7 @@ export async function runServerSession(
             const target = resolveSource(name ?? current.name);
             if (target === undefined) return undefined;
             const config = connectionConfig(target, modelId);
-            const models = await root.modelCatalog.list(
+            const models = await listConnectionModels(
                 config,
                 { requireTokenCapacity: current.inputEstimator.kind === "token-encoding" },
             );
@@ -673,7 +703,7 @@ export async function runServerSession(
                     let selectable = false;
                     try {
                         const config = connectionConfig(target, modelId);
-                        const models = await root.modelCatalog.list(
+                        const models = await listConnectionModels(
                             config,
                             { requireTokenCapacity: configured.inputEstimator.kind === "token-encoding" },
                         );
@@ -702,6 +732,38 @@ export async function runServerSession(
                     throw error;
                 });
             },
+            modelSources: async (target) => {
+                await root.refreshSettings();
+                const preference = target === undefined ? await readOptionalModelPreference(preferenceStore) : undefined;
+                const declarations = root.providerDeclarations();
+                const sources = providerSources().map(source => {
+                    const endpoint = declarations.find(connection => connection.provider === source.name)?.baseURL;
+                    return { ...source, ...(endpoint === undefined ? {} : { endpointHost: new URL(endpoint).hostname }) };
+                });
+                let selection: { readonly family: string; readonly name?: string | undefined; readonly modelId: string };
+                if (target !== undefined) {
+                    const goal = await root.workspaceGoalStore.restore(target.goalId);
+                    if (goal === undefined) return { ok: false, error: "goal_not_found" };
+                    if (goal.state.run.id !== target.runId) return { ok: false, error: "stale_run" };
+                    const current = goal.state.modelSelection;
+                    selection = { family: current.provider, name: current.name, modelId: current.modelId };
+                } else {
+                    const configured = root.defaultModelSelection;
+                    const matchesPreference = preference !== undefined && sources.some(source =>
+                        source.kind === preference.family && source.name === preference.name)
+                        && (preference.name === undefined || declarations.some(connection =>
+                            connection.provider === preference.name && (usesPresetModelDiscovery(connection.family, connection.baseURL)
+                                || connection.models.some(model => model.id === preference.modelId))));
+                    selection = matchesPreference
+                        ? preference
+                        : { family: configured.provider, name: configured.name, modelId: configured.modelId };
+                }
+                const { family, name, modelId } = selection;
+                return { ok: true, data: {
+                    current: { family, ...(name === undefined ? {} : { name }), modelId },
+                    sources,
+                } };
+            },
             models: async (target, signal, name) => {
                 if (target === undefined) {
                     try {
@@ -717,7 +779,6 @@ export async function runServerSession(
                 let currentModelId = root.defaultModelSelection.modelId;
                 let requireTokenCapacity = root.defaultModelSelection.inputEstimator.kind === "token-encoding";
                 let targetSource = resolveSource(name);
-                let matchesRunConnection = true;
                 if (target !== undefined) {
                     const goal = await root.workspaceGoalStore.restore(target.goalId);
                     if (goal === undefined) return { ok: false, error: "goal_not_found" };
@@ -726,18 +787,18 @@ export async function runServerSession(
                     requireTokenCapacity = goal.state.modelSelection.inputEstimator.kind === "token-encoding";
                     // 快照引用的连接已不可解析时，目录回退到本实例服务的启动连接，
                     // 以便用户重新选择；该回退只影响可选列表，不发布绑定也不改写快照。
-                    targetSource = resolveSource(name ?? goal.state.modelSelection.name) ?? resolveSource(undefined);
-                    matchesRunConnection = targetSource?.family === goal.state.modelSelection.provider
-                        && targetSource?.name === goal.state.modelSelection.name;
+                    targetSource = name === undefined
+                        ? resolveSource(goal.state.modelSelection.name) ?? resolveSource(undefined)
+                        : resolveSource(name);
                 }
                 if (targetSource === undefined) return { ok: false, error: "model_catalog_unavailable" };
                 try {
                     const config = connectionConfig(targetSource, currentModelId);
-                    const models = await root.modelCatalog.list(
+                    const models = await listConnectionModels(
                         config,
                         { signal, requireTokenCapacity },
                     );
-                    const reasoningBaseURL = matchesRunConnection && targetSource.family === "openai-compatible"
+                    const reasoningBaseURL = targetSource.family === "openai-compatible"
                         ? config.baseURL
                         : undefined;
                     return {

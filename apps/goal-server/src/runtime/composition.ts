@@ -120,6 +120,7 @@ import {
     createDefaultProviderRegistry,
     createProviderRegistry,
     resolveOpenCodeGoExecutionMetadata,
+    usesPresetModelDiscovery,
 } from "../../../../packages/llm-adapters/src/index";
 import {
     DEFAULT_TOOL_IDS,
@@ -431,6 +432,8 @@ export interface RuntimeComposition {
      * ```
      */
     settingsDiagnostics(): readonly SettingsReloadDiagnostic[] | undefined;
+    /** 等待设置文件版本检查。失败沿用上一版有效视图，由 settingsDiagnostics 提供详情。 */
+    refreshSettings(): Promise<void>;
     /**
      * 当前解析视图中的供应商连接声明。
      *
@@ -522,6 +525,13 @@ export interface RuntimeComposition {
      * ```
      */
     readonly resolveConnectionSelection: (selection: ProviderConnectionSelection) => LLMConfig;
+    /**
+     * 装配模型目录的查询连接。官方预设可查询尚未写在设置中的模型 ID。
+     * @param selection - 查询目标，具名连接必须按家族与名称解析。
+     * @returns 仅供服务端目录使用的连接配置，模型是否可执行由目录验证。
+     * @throws 无法解析连接或自定义连接的模型未声明。
+     */
+    resolveModelCatalogConnection(selection: ProviderConnectionSelection): LLMConfig;
     readonly retrievalIndexStore: JsonFileContextRetrievalIndexStore;
     readonly traceSink: JsonFileDiagnosticTraceSink;
     readonly metricsStore: JsonFileMetricsStore;
@@ -664,6 +674,14 @@ async function assembleRuntimeComposition(
     };
     let runtimeRegistry = providerRegistry;
     let configuredSources: ReturnType<typeof buildRuntimeRegistry>["sources"] = [];
+    const buildModelCatalog = (sources: typeof configuredSources): LlmModelCatalog =>
+        options.modelCatalog ?? createLlmModelCatalog({
+            sources: [...createBuiltinCatalogSources(), ...sources],
+            isProtocolImplemented: protocol => protocol === "chat-completions"
+                || protocol === "anthropic-messages"
+                || protocol === "google-generate-content",
+        });
+    let modelCatalog: LlmModelCatalog;
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
     let settingsReloader: SettingsReloader | undefined;
     let llmConfig: LLMConfig | undefined;
@@ -724,6 +742,7 @@ async function assembleRuntimeComposition(
             throw new LLMConfigurationError([], `Unknown provider "${llmConfig.provider}"; register an adapter or declare it under [providers.<family>.<name>]`);
         }
     }
+    modelCatalog = buildModelCatalog(configuredSources);
     if (options.adapter === undefined) {
         // 注入适配器时由调用方拥有模型与上下文配置，组合根不读取真实 Home，也不监视设置文件。
         settingsReloader = startSettingsReloader({
@@ -733,9 +752,10 @@ async function assembleRuntimeComposition(
             apply: (document) => {
                 const declarations = toProviderDeclarations(document);
                 const view = buildRuntimeRegistry(declarations);
+                const catalog = buildModelCatalog(view.sources);
                 declaredProviders = declarations;
-                configuredSources = view.sources;
                 runtimeRegistry = view.registry;
+                modelCatalog = catalog;
                 // 只有设置文件已经是启动权威时才替换文档：环境变量权威的进程不中途改用文件里的凭据。
                 if (settingsDocument !== undefined) settingsDocument = document;
             },
@@ -1083,6 +1103,20 @@ async function assembleRuntimeComposition(
         }
         return config.model === selection.modelId ? config : { ...config, model: selection.modelId };
     };
+    const undeclaredPresetConnection = (selection: ProviderConnectionSelection): LLMConfig | undefined => {
+        const connection = settingsDocument?.connections.find(candidate =>
+            candidate.family === selection.family && candidate.name === selection.name);
+        if (connection === undefined || !usesPresetModelDiscovery(connection.family, connection.baseURL)
+            || connection.models.some(model => model.id === selection.modelId)) return undefined;
+        return {
+            provider: connection.name,
+            model: selection.modelId,
+            apiKey: connection.apiKey,
+            ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
+        };
+    };
+    const resolveModelCatalogConnection = (selection: ProviderConnectionSelection): LLMConfig =>
+        undeclaredPresetConnection(selection) ?? resolveConnectionSelection(selection);
     /**
      * 按记录的执行协议重建启动连接。
      *
@@ -1128,11 +1162,11 @@ async function assembleRuntimeComposition(
      * @throws LLMConfigurationError 记录协议与该家族的 wire 协议不一致。
      */
     const connectionConfigFor = (selection: GoalModelSelection): LLMConfig => {
-        const config = resolveConnectionSelection({
+        const coordinate: ProviderConnectionSelection = {
             family: selection.provider,
             ...(selection.name === undefined ? {} : { name: selection.name }),
             modelId: selection.modelId,
-        });
+        };
         if (selection.protocol !== undefined && settingsDocument !== undefined) {
             const declaredProtocol = providerRegistry.require(selection.provider).protocol;
             if (selection.protocol !== declaredProtocol) {
@@ -1142,6 +1176,17 @@ async function assembleRuntimeComposition(
                 );
             }
         }
+        // 目录验证后的具名预设选型把非敏感执行事实写入快照，Worker 恢复只读当前连接凭据。
+        const online = selection.protocol === undefined ? undefined : undeclaredPresetConnection(coordinate);
+        if (online !== undefined) return {
+            ...online,
+            contextWindowTokens: selection.contextWindowTokens,
+            maxOutputTokens: selection.maxOutputTokens,
+            reasoning: selection.reasoning,
+            vision: selection.vision,
+            supportsRequiredToolChoice: selection.supportsRequiredToolChoice,
+        };
+        const config = resolveConnectionSelection(coordinate);
         return selection.protocol === undefined || settingsDocument !== undefined
             ? config
             : recordedProtocolConfig(selection, config);
@@ -1184,12 +1229,6 @@ async function assembleRuntimeComposition(
         assertInjectedAdapterServes(selection);
         return Object.freeze({ thinkAdapter: adapter, decideAdapter: adapter });
     };
-    const modelCatalog = options.modelCatalog ?? createLlmModelCatalog({
-        sources: [...createBuiltinCatalogSources(), ...configuredSources],
-        isProtocolImplemented: protocol => protocol === "chat-completions"
-            || protocol === "anthropic-messages"
-            || protocol === "google-generate-content",
-    });
     const modelBinding = options.modelBinding ?? new MutableModelBinding(
         createModelExecutionBinding({
             generation: 1,
@@ -1456,6 +1495,7 @@ async function assembleRuntimeComposition(
         providerFamilyIds: () => providerRegistry.ids(),
         acceptsEndpointOverride,
         settingsDiagnostics: () => settingsReloader?.settingsDiagnostics(),
+        refreshSettings: () => settingsReloader?.refresh() ?? Promise.resolve(),
         providerDeclarations: () => declaredProviders,
         conversationCharBudget,
         contextCompactor,
@@ -1527,12 +1567,15 @@ async function assembleRuntimeComposition(
         lifecycle,
         commands,
         runTrackedOperation,
-        modelCatalog,
+        get modelCatalog() {
+            return modelCatalog;
+        },
         modelBinding,
         createSummaryAdapterForSelection,
         alignModelBinding,
         goalModelSelectionCoordinator,
         resolveConnectionSelection,
+        resolveModelCatalogConnection,
         get defaultModelSelection() {
             return currentDefaultModelSelection();
         },

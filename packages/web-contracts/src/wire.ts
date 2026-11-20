@@ -2442,6 +2442,28 @@ export interface BrowserModelSourceRef {
     readonly active: boolean;
 }
 
+/**
+ * 选模界面的来源清单，可在调用供应商目录前读取。
+ *
+ * @example
+ * ```ts
+ * const sources: BrowserModelSources = {
+ *     current: { family: "openai", modelId: "gpt-4o" },
+ *     sources: [{ kind: "openai", label: "openai", active: true }],
+ * };
+ * ```
+ */
+export interface BrowserModelSources {
+    /** 当前 Goal 选型或草稿默认候选；各连接目录决定候选是否可选。 */
+    readonly current: {
+        readonly family: string;
+        readonly name?: string;
+        readonly modelId: string;
+    };
+    /** 可读取的连接，按配置顺序排列；端点只投影域名。 */
+    readonly sources: readonly (BrowserModelSourceRef & { readonly endpointHost?: string })[];
+}
+
 /** 完整模型目录投影。 */
 export interface BrowserModelCatalog {
     /** 目录来源标识，即模型描述中的 `provider`。

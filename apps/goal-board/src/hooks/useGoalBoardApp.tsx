@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import type {
   BrowserControlScope,
@@ -28,9 +28,6 @@ export function useGoalBoardApp() {
   const [trajectoryTarget, setTrajectoryTarget] = useState<{ runId: string; executionUnitId: string; nonce: number } | null>(null);
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
   const [draftText, setDraftText] = useState("");
-
-  const draftGeneration = useRef(0);
-  const draftLoadVersion = useRef(0);
 
   const control = useControlIntents();
 
@@ -85,13 +82,8 @@ export function useGoalBoardApp() {
   const modelSelectionManager = useModelSelection({
     session: sessionManager.session,
     draftGoalId: sessionManager.draftGoalId,
-    draftGeneration,
-    draftLoadVersion,
-    draftModelId: sessionManager.draftModelId,
-    setDraftModelCatalog: sessionManager.setDraftModelCatalog,
-    setDraftModelId: sessionManager.setDraftModelId,
-    setDraftModelError: sessionManager.setDraftModelError,
-    loadDraftDefault: sessionManager.loadDraftDefault,
+    draftGeneration: sessionManager.draftGeneration,
+    draftSessionOpen: sessionManager.draftSessionOpen,
     onRefreshSession: sessionManager.refreshSelectedSession,
     onSetCommandError: (err) => commandsManager.setCommandError(err),
     control,
@@ -102,7 +94,7 @@ export function useGoalBoardApp() {
     sessionState: sessionManager.sessionState,
     draftGoalId: sessionManager.draftGoalId,
     draftPlanMode: sessionManager.draftPlanMode,
-    draftModelId: sessionManager.draftModelId,
+    draftModelId: modelSelectionManager.draftModelId,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
     onSetDraftPlanMode: sessionManager.setDraftPlanMode,
     onDraftCreated: (goalId) => {
@@ -128,7 +120,7 @@ export function useGoalBoardApp() {
       // 服务端用 `grants` 作用域声明边界豁免变更，刷新的是豁免列表而不是 Tool 授权。
       if (scope === "grants") await reloadExemptions();
       if (scope === "permission") await permissionsManager.reloadPermissionProfile();
-      if (scope === "model") await modelSelectionManager.refreshModelCatalog();
+      if (scope === "model" && !await modelSelectionManager.refreshModelCatalog(view.goalId)) return;
       if (isCurrent()) control.markFresh(view, [scope]);
     }));
   };
@@ -146,9 +138,9 @@ export function useGoalBoardApp() {
         (m) => m.id === modelSelectionManager.currentModelCatalog?.currentModelId
       )?.displayName ?? modelSelectionManager.currentModelCatalog.currentModelId;
 
-  const draftModelName = sessionManager.draftModelId === null
-    ? (sessionManager.draftModelCatalog === null && sessionManager.draftModelError === null ? "Loading model…" : "Choose model")
-    : sessionManager.draftModelCatalog?.models.find((m) => m.id === sessionManager.draftModelId)?.displayName ?? sessionManager.draftModelId;
+  const draftModelName = modelSelectionManager.draftModelId === null
+    ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null ? "Loading model…" : "Choose model")
+    : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
   const canSwitchCurrentModel = sessionManager.session !== null
     && ["waiting", "completed", "failed", "cancelled"].includes(sessionManager.session.runStatus)
@@ -251,7 +243,6 @@ export function useGoalBoardApp() {
     modelPreferenceRetry: modelSelectionManager.modelPreferenceRetry,
     setModelPreferenceRetry: modelSelectionManager.setModelPreferenceRetry,
     retryModelPreference: modelSelectionManager.retryModelPreference,
-    onModelCatalogRefresh: modelSelectionManager.refreshModelCatalog,
     refreshSelectedSession: sessionManager.refreshSelectedSession,
     loadFullSession: sessionManager.loadFullSession,
     selectGoal: sessionManager.selectGoal,
@@ -260,12 +251,11 @@ export function useGoalBoardApp() {
     draftSessionOpen: sessionManager.draftSessionOpen,
     draftPlanMode: sessionManager.draftPlanMode,
     setDraftPlanMode: sessionManager.setDraftPlanMode,
-    draftModelId: sessionManager.draftModelId,
-    setDraftModelId: sessionManager.setDraftModelId,
-    draftModelCatalog: sessionManager.draftModelCatalog,
-    draftModelError: sessionManager.draftModelError,
+    draftModelId: modelSelectionManager.draftModelId,
+    draftModelCatalog: modelSelectionManager.draftModelCatalog,
+    draftModelError: modelSelectionManager.draftModelError,
     draftModelName,
-    loadDraftDefault: sessionManager.loadDraftDefault,
+    loadDraftDefault: modelSelectionManager.refreshDirectory,
   };
 
   const runControlContextValue: RunControlContextValue = {
@@ -314,12 +304,15 @@ export function useGoalBoardApp() {
     revokeExemption,
     onDeleteGoal: handleDeleteGoal,
     modelPickerTarget: modelSelectionManager.modelPickerTarget,
-    currentModelCatalog: modelSelectionManager.currentModelCatalog,
-    draftModelCatalog: sessionManager.draftModelCatalog,
-    draftModelId: sessionManager.draftModelId,
+    directoryView: modelSelectionManager.directoryView,
+    pendingModelKey: modelSelectionManager.pendingModelKey,
+    refreshDirectory: modelSelectionManager.refreshDirectory,
+    retryDirectoryGroup: modelSelectionManager.retryDirectoryGroup,
+    invalidateDirectory: modelSelectionManager.invalidateDirectory,
     setModelPickerTarget: modelSelectionManager.setModelPickerTarget,
-    onSelectModel: async (model: BrowserModelOption, catalog: BrowserModelCatalog) => {
-      await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget!, model, catalog);
+    onSelectModel: async (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => {
+      if (modelSelectionManager.modelPickerTarget !== null)
+        await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget, key, model, catalog);
     },
     onDoneModelPicker: () => {
       modelSelectionManager.setModelPickerTarget((curr) => curr === modelSelectionManager.modelPickerTarget ? null : curr);

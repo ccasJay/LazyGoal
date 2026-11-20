@@ -14,4 +14,5 @@ export type {
     BrowserModelOption,
     BrowserModelSource,
     BrowserModelSourceRef,
+    BrowserModelSources,
 } from "./wire";

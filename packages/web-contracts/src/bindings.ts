@@ -46,6 +46,7 @@ export { browserProviderConnectionTestResultBinding } from "./generated/provider
 export { browserProviderModelQueryBinding } from "./generated/provider-model-query-binding";
 export { browserProviderModelsBinding } from "./generated/provider-models-binding";
 export { browserModelCatalogBinding } from "./generated/model-catalog-binding";
+export { browserModelSourcesBinding } from "./generated/model-sources-binding";
 export { browserModelInputsBinding } from "./generated/model-inputs-binding";
 export { browserModelInputDetailBinding } from "./generated/model-input-detail-binding";
 export { sessionMetricsSnapshotBinding } from "./generated/session-metrics-binding";

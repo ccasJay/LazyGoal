@@ -51,7 +51,7 @@ export {
     resolveOpenAICompatibleReasoningEfforts,
 } from "./openai-compatible";
 
-export { createConfiguredCatalogSource } from "./configured-catalog";
+export { createConfiguredCatalogSource, usesPresetModelDiscovery } from "./configured-catalog";
 
 export { createProviderRegistry } from "./registry";
 export type { ProviderAdapterDefinition, ProviderRegistry } from "./registry";

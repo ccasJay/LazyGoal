@@ -16,7 +16,7 @@ import type {
  *
  * @remarks
  * 容量字段保存用户输入原文，提交时才解析为数字，因此非法输入不会在输入过程中被丢弃。
- * `source` 是该行对应的已加载模型事实；新建行没有来源，用于在整对象重写时保留展示名与能力标记。
+ * `source` 来自已加载或自动发现的模型，用于在整对象写入时保留展示名与能力标记。手动新增的空白行没有来源。
  *
  * @example
  * ```ts
@@ -24,7 +24,7 @@ import type {
  * ```
  */
 export interface SettingsModelDraft {
-    /** 该行来自的已加载模型；新增行为 `undefined`。 */
+    /** 已加载或自动发现的模型事实。 */
     readonly source?: BrowserSettingsModel;
     /** 模型标识原文。 */
     readonly id: string;
@@ -96,10 +96,12 @@ export interface SettingsClient {
  *
  * @remarks
  * `saved` 与 `conflict` 都携带重新读取后的设置，调用方据此替换已加载视图；
+ * `saved_read_failed` 表示写入已提交，应重新加载读取视图。
  * `conflict` 表示文件被外部修改，草稿应由调用方保留并允许再次提交。
  */
 export type SettingsSaveOutcome =
     | { readonly kind: "saved"; readonly settings: BrowserSettings }
+    | { readonly kind: "saved_read_failed" }
     | { readonly kind: "conflict"; readonly settings: BrowserSettings }
     | {
         readonly kind: "rejected";
@@ -207,7 +209,7 @@ export function buildConnectionEdit(
                 value: {
                     apiKey,
                     ...(baseURL.length === 0 ? {} : { baseUrl: baseURL }),
-                    models: models.models.map(model => connectionModelValue(model, undefined)),
+                    models: models.models.map((model, index) => connectionModelValue(model, draft.models[index]?.source)),
                 },
             }],
         };
@@ -260,7 +262,8 @@ export function buildConnectionDeleteEdit(connection: BrowserSettingsConnection)
  * @param client - 设置读写端口。
  * @param current - 当前已加载设置，其版本令牌作为预期版本提交。
  * @param edits - 字段路径编辑。
- * @returns 保存结果；传输失败向上抛出。
+ * @param onCommit - 写入确认后立即通知调用方，此时尚未重新读取。
+ * @returns 保存结果；写入传输失败向上抛出。
  *
  * @example
  * ```ts
@@ -272,9 +275,17 @@ export async function saveSettingsEdits(
     client: SettingsClient,
     current: BrowserSettings,
     edits: readonly BrowserSettingsEdit[],
+    onCommit?: () => void,
 ): Promise<SettingsSaveOutcome> {
     const result = await client.write({ expected: current.version, edits });
-    if (result.ok) return { kind: "saved", settings: await client.read() };
+    if (result.ok) {
+        onCommit?.();
+        try {
+            return { kind: "saved", settings: await client.read() };
+        } catch {
+            return { kind: "saved_read_failed" };
+        }
+    }
     if (result.error === "settings_conflict") return { kind: "conflict", settings: await client.read() };
     return { kind: "rejected", error: result.error, diagnostics: result.diagnostics ?? [] };
 }

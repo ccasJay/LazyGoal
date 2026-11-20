@@ -10,6 +10,7 @@ import {
   browserGoalSessionStateEnvelopeBinding,
   browserInteractionDetailResultBinding,
   browserModelCatalogBinding,
+  browserModelSourcesBinding,
   browserModelInputsBinding,
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
@@ -449,6 +450,17 @@ export async function createFixtureServer(
 
     // 8. GET /api/models or GET /api/goals/:goalId/models
     if (method === "GET" && (path === "/api/models" || /^\/api\/goals\/[^/]+\/models$/.test(path))) {
+      if (url.searchParams.get("view") === "sources") {
+        const catalog = scenario.models?.data ?? createDefaultModelCatalog();
+        const sources = catalog.sources ?? [{ kind: catalog.provider, label: catalog.provider, active: true,
+          ...(catalog.name === undefined ? {} : { name: catalog.name }) }];
+        const family = sources.find(source => source.name === catalog.name)?.kind ?? catalog.provider;
+        sendValidatedJson(res, browserModelSourcesBinding, {
+          current: { family, modelId: catalog.currentModelId, ...(catalog.name === undefined ? {} : { name: catalog.name }) },
+          sources,
+        });
+        return;
+      }
       await handleEndpointMode<BrowserModelCatalog>(
         res,
         scenario.models,

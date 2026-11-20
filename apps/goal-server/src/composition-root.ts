@@ -78,6 +78,12 @@ export async function createCompositionRoot(
 
     return {
         ...runtime,
+        get defaultModelSelection() {
+            return runtime.defaultModelSelection;
+        },
+        get modelCatalog() {
+            return runtime.modelCatalog;
+        },
         httpService,
         shutdownCoordinator: new HostShutdownCoordinator({
             lifecycle: runtime.lifecycle,

@@ -11,11 +11,12 @@ import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, Plus, Search } from "lucide-react";
 
 import { browserApi, BrowserApiError } from "../api";
+import { modelSourceKey, type ModelConnection } from "../model-directory";
 import { errorMessage } from "../types";
 import {
   PROVIDER_PRESETS,
@@ -46,6 +47,7 @@ import {
 } from "../settings-draft";
 import type {
   BrowserProviderModel,
+  BrowserProviderModelQuery,
   BrowserSettings,
   BrowserSettingsConnection,
   BrowserSettingsDiagnostic,
@@ -82,6 +84,55 @@ type EditorState =
   | { readonly kind: "list" }
   | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft; readonly preset?: ProviderPreset }
   | { readonly kind: "create"; readonly draft: SettingsConnectionDraft; readonly target: ProviderCreateTarget };
+
+type PresetModelResult = {
+  readonly request: BrowserProviderModelQuery;
+  readonly attempt: number;
+} & (
+  | { readonly kind: "loaded"; readonly models: readonly BrowserProviderModel[] }
+  | { readonly kind: "failed"; readonly message: string }
+);
+
+function usePresetModels(editor: EditorState, preset: ProviderPreset | undefined, settingsVersion: BrowserSettings["version"] | undefined) {
+  const draft = editor.kind === "list" ? undefined : editor.draft;
+  const apiKey = draft?.apiKey.trim();
+  const name = editor.kind === "edit" ? editor.draft.name : undefined;
+  const hasSavedKey = editor.kind === "edit" && editor.draft.hasApiKey;
+  const family = draft?.family;
+  const baseURL = family !== undefined && providerFamilyAcceptsEndpoint(family)
+    ? draft?.baseURL.trim() || (family === "openai-compatible" ? preset?.endpoint : undefined)
+    : undefined;
+  const request = useMemo<BrowserProviderModelQuery | undefined>(() => {
+    if (preset === undefined || family === undefined || (!apiKey && !hasSavedKey)) return undefined;
+    return { family, ...(name ? { name } : {}), ...(apiKey ? { apiKey } : {}), ...(baseURL ? { baseURL } : {}) };
+  }, [preset, family, name, apiKey, hasSavedKey, baseURL, settingsVersion]);
+
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<PresetModelResult>();
+  useEffect(() => {
+    setResult(undefined);
+    if (request === undefined) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void browserApi.fetchProviderModels(request, controller.signal).then(({ models }) => {
+        if (!controller.signal.aborted) setResult({ request, attempt, kind: "loaded", models });
+      }).catch((cause: unknown) => {
+        if (!controller.signal.aborted) setResult({ request, attempt, kind: "failed", message: errorMessage(cause) });
+      });
+    }, request.apiKey === undefined ? 0 : 500);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [request, attempt]);
+
+  const current = result?.request === request && result?.attempt === attempt ? result : undefined;
+  return {
+    current,
+    loading: request !== undefined && current === undefined,
+    retry: () => setAttempt(value => value + 1),
+  };
+}
 
 /** 设置分组标题；可带一个右侧动作。 */
 function SettingsGroup(props: { readonly label: string; readonly children?: ReactNode }) {
@@ -312,19 +363,24 @@ function AddProviderMenu(props: { readonly onSelect: (target: ProviderCreateTarg
  * 连接编辑表单：身份、端点、凭据与模型列表。
  *
  * @remarks
- * 只编辑草稿，不发请求；凭据输入不回显已保存值，留空表示保留原凭据。
+ * 预设显示自动发现的状态。自定义连接可浏览目录并手动编辑模型草稿。
+ * 凭据输入不回显已保存值，留空表示保留原凭据。
  */
 export function ProviderEditor(props: {
   readonly draft: SettingsConnectionDraft;
   readonly creating: boolean;
-  /** 创建页标题；编辑页使用连接名。 */
+  /** 创建页标题；编辑页在未匹配预设时使用连接名。 */
   readonly title: string;
+  /** 匹配到的内置预设名称；提供时以它代替内部连接名作为页面标题。 */
+  readonly presetName?: string | undefined;
   /** 创建页展示的协议名称。 */
   readonly protocolLabel: string;
   /** 该协议是否必须声明端点。 */
   readonly requiresEndpoint: boolean;
   /** 内置预设使用的只读地址；自定义连接沿用家族的端点编辑规则。 */
   readonly presetEndpoint?: string | undefined;
+  /** 预设目录的读取状态。自定义连接省略本字段，显示模型编辑控件。 */
+  readonly presetModels?: ReactNode;
   readonly busy: boolean;
   readonly conflict?: string | undefined;
   readonly onChange: (draft: SettingsConnectionDraft) => void;
@@ -356,7 +412,7 @@ export function ProviderEditor(props: {
     browseAbort.current?.abort();
   }, []);
 
-  const draftBaseURL = props.draft.baseURL.trim() || props.presetEndpoint || "";
+  const draftBaseURL = providerFamilyAcceptsEndpoint(props.draft.family) ? props.draft.baseURL.trim() : "";
   const hasCredential = props.draft.apiKey.trim().length > 0 || (!props.creating && props.draft.hasApiKey);
   const normalizedBrowseQuery = browseQuery.trim().toLowerCase();
   const browseResults = (browseModels ?? []).filter(model =>
@@ -406,15 +462,17 @@ export function ProviderEditor(props: {
   };
 
   const acceptsEndpoint = providerFamilyAcceptsEndpoint(props.draft.family);
+  /** 页面标题与表单标签使用的展示名：预设连接用供应商名称，自定义连接用连接名。 */
+  const displayName = props.creating ? props.title : props.presetName ?? props.draft.name;
 
   return (
     <form className="settings-provider-form" data-testid="settings-provider-form"
-      aria-label={props.creating ? props.title : `Edit ${props.draft.name}`}
+      aria-label={props.creating ? props.title : `Edit ${displayName}`}
       onSubmit={(event: FormEvent<HTMLFormElement>) => event.preventDefault()}>
       <button className="settings-back" type="button" onClick={props.onCancel}>
         <ChevronLeft size={13} aria-hidden="true" />AI
       </button>
-      <h3 className="settings-page-title">{props.creating ? props.title : props.draft.name}</h3>
+      <h3 className="settings-page-title">{props.creating ? props.title : displayName}</h3>
       {props.conflict !== undefined && <p className="ui-feedback settings-notice settings-error" role="alert">{props.conflict}</p>}
       <FieldSet className="settings-fields" disabled={props.busy}>
         <SettingsGroup label="Identity" />
@@ -427,7 +485,9 @@ export function ProviderEditor(props: {
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
           </SettingsRow>
-          : <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>}
+          : props.presetName === undefined
+            ? <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>
+            : null}
 
         <SettingsGroup label="Connection" />
         {props.presetEndpoint !== undefined && <SettingsRow title="Endpoint">
@@ -447,7 +507,7 @@ export function ProviderEditor(props: {
             : "No key is saved. Enter one to use this connection."}>
           <div className="settings-key-field">
             <input id={keyId} type={revealed ? "text" : "password"} autoComplete="new-password" value={props.draft.apiKey}
-              placeholder={props.creating ? "Enter your API key" : ""}
+              placeholder={props.draft.hasApiKey ? "••••••••••••" : "Enter your API key"}
               onChange={event => update({ apiKey: event.target.value })} />
             <Button variant="ghost" size="icon" type="button" className="settings-reveal"
               aria-label={revealed ? "Hide API key" : "Show API key"} aria-pressed={revealed}
@@ -457,6 +517,10 @@ export function ProviderEditor(props: {
           </div>
         </SettingsRow>
 
+        {props.presetModels !== undefined ? <>
+          <SettingsGroup label="Models" />
+          {props.presetModels}
+        </> : <>
         <SettingsGroup label="Models">
           <div className="settings-model-actions">
             <Button variant="ghost" size="sm" type="button" className="secondary"
@@ -529,6 +593,7 @@ export function ProviderEditor(props: {
                 onClick={() => removeModel(index)}>Remove</Button>
             </li>)}
           </ul>}
+        </>}
       </FieldSet>
     </form>
   );
@@ -692,6 +757,8 @@ export function SettingsPage(props: {
   readonly widthSaveError?: string | undefined;
   /** 关闭承载设置的外层弹窗。 */
   readonly onClose?: () => void;
+  /** 写入已确认的连接坐标；在设置回读前触发。 */
+  readonly onProvidersCommitted?: (connections: readonly ModelConnection[]) => void;
 }) {
   const [settings, setSettings] = useState<BrowserSettings | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -702,6 +769,9 @@ export function SettingsPage(props: {
   const [section, setSection] = useState("ai");
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState>({ kind: "list" });
+  const preset = editor.kind === "edit" ? editor.preset
+    : editor.kind === "create" && editor.target.kind === "preset" ? editor.target.preset : undefined;
+  const discovery = usePresetModels(editor, preset, settings?.version);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -724,7 +794,20 @@ export function SettingsPage(props: {
     setConflict(undefined);
     setRejected(undefined);
     try {
-      const outcome = await saveSettingsEdits(settingsClient, settings, edits);
+      const outcome = await saveSettingsEdits(settingsClient, settings, edits, () => {
+        const changed = new Map<string, ModelConnection>();
+        for (const edit of edits) {
+          const [section, family, name] = edit.path;
+          if (section !== "providers" || typeof family !== "string" || typeof name !== "string") continue;
+          changed.set(modelSourceKey(family, name), { family, name, deleted: edit.path.length === 3 && edit.value === undefined });
+        }
+        props.onProvidersCommitted?.([...changed.values()]);
+      });
+      if (outcome.kind === "saved_read_failed") {
+        setSettings(undefined);
+        setError("Settings were saved, but could not be reloaded. Select Reload to try again.");
+        return true;
+      }
       if (outcome.kind === "rejected") {
         setError(settingsErrorText(outcome.error));
         if (outcome.diagnostics.length > 0) {
@@ -746,7 +829,7 @@ export function SettingsPage(props: {
     } finally {
       setBusy(false);
     }
-  }, [settings]);
+  }, [settings, props.onProvidersCommitted]);
 
   const closeEditor = () => {
     setEditor({ kind: "list" });
@@ -757,10 +840,81 @@ export function SettingsPage(props: {
     ? settings.providers.find(connection => connection.family === editor.draft.family && connection.name === editor.draft.name)
     : undefined;
   const missing = editor.kind === "edit" && original === undefined;
+  const draft = editor.kind === "list" ? undefined : editor.draft;
+  const models = [...(draft?.models ?? [])];
+  const knownIds = new Set(models.map(model => model.id));
+  const unavailableModels: { readonly model: BrowserProviderModel; readonly reason: string }[] = [];
+  let missingCapacity = 0;
+  if (discovery.current?.kind === "loaded") {
+    for (const model of discovery.current.models) {
+      if (knownIds.has(model.id)) continue;
+      knownIds.add(model.id);
+      if (!isDiscoverableProviderModel(model)) {
+        unavailableModels.push({
+          model,
+          reason: model.isTextGeneration === false ? "Text generation unavailable" : "Tool calls unavailable",
+        });
+        continue;
+      }
+      const context = model.contextWindowTokens;
+      if (context === undefined || !Number.isSafeInteger(context) || context <= 0
+        || (preset?.family === "opencode-go" && model.maxOutputTokens === undefined)
+        || (model.maxOutputTokens !== undefined && (!Number.isSafeInteger(model.maxOutputTokens)
+          || model.maxOutputTokens <= 0 || model.maxOutputTokens >= context))) {
+        missingCapacity += 1;
+        unavailableModels.push({ model, reason: "Missing or incompatible capacity limits" });
+        continue;
+      }
+      models.push({
+        ...createDiscoveredModelDraft(model),
+        source: {
+          id: model.id,
+          displayName: model.name,
+          contextWindowTokens: context,
+          ...(model.supportsTools === undefined ? {} : { tools: model.supportsTools }),
+        },
+      });
+    }
+  }
+  const presetModelFeedback = preset === undefined ? undefined
+    : discovery.loading ? <p className="settings-empty-note" role="status">Loading models…</p>
+      : discovery.current?.kind === "failed" ? <div className="settings-model-actions">
+        <p className="settings-row-warning" role="alert">{discovery.current.message}</p>
+        <Button variant="ghost" size="sm" type="button" className="secondary" onClick={discovery.retry}>Retry</Button>
+      </div>
+        : discovery.current?.kind === "loaded" ? <p className="settings-empty-note" role="status">
+          {models.length === 0 ? "No usable models found."
+            : `${models.length} ${models.length === 1 ? "model" : "models"} ${models.length === draft?.models.length
+              ? "configured." : "available in the model selector after saving."}`}
+          {missingCapacity > 0 && ` ${missingCapacity} ${missingCapacity === 1 ? "model has" : "models have"} missing or incompatible capacity limits.`}
+        </p>
+          : <p className="settings-empty-note">Enter an API key to load models.</p>;
+  const presetModelContent = preset === undefined ? undefined : <>
+    {presetModelFeedback}
+    {(models.length > 0 || unavailableModels.length > 0) && <ul className="settings-model-list" aria-label="Provider models">
+      {models.map((model, index) => <li key={model.id} className="settings-preset-model">
+        <span className="settings-model-browse-main">
+          <span>{model.source?.displayName ?? model.id}</span>
+          {model.source?.displayName !== undefined && model.source.displayName !== model.id && <small>{model.id}</small>}
+        </span>
+        <span className="settings-model-added">{index < (draft?.models.length ?? 0) ? "Configured" : "Available after saving"}</span>
+      </li>)}
+      {unavailableModels.map(({ model, reason }) => <li key={model.id} className="settings-preset-model">
+        <span className="settings-model-browse-main">
+          <span>{model.name}</span>
+          {model.name !== model.id && <small>{model.id}</small>}
+        </span>
+        <span className="settings-model-added">{reason}</span>
+      </li>)}
+    </ul>}
+  </>;
   const plan = editor.kind === "list" ? undefined
     : providerFamilyRequiresEndpoint(editor.draft.family) && editor.draft.baseURL.trim().length === 0
       ? { kind: "invalid" as const, message: "An endpoint is required for the OpenAI compatible protocol." }
-      : buildConnectionEdit(original, editor.draft);
+      : preset !== undefined && (discovery.loading || discovery.current?.kind === "failed"
+        || (discovery.current?.kind === "loaded" && models.length === 0))
+        ? undefined
+        : buildConnectionEdit(original, { ...editor.draft, models });
 
   const saveEditor = async () => {
     if (editor.kind === "list" || plan === undefined || plan.kind === "invalid") return;
@@ -799,7 +953,7 @@ export function SettingsPage(props: {
     const draft: SettingsConnectionDraft = target.kind === "preset"
       ? {
         family: target.preset.family,
-        name: uniqueConnectionName(target.preset.id, connections),
+        name: uniqueConnectionName(target.preset.id === target.preset.family ? `${target.preset.id}-default` : target.preset.id, connections),
         baseURL: providerFamilyRequiresEndpoint(target.preset.family) ? target.preset.endpoint : "",
         apiKey: "",
         hasApiKey: false,
@@ -904,12 +1058,14 @@ export function SettingsPage(props: {
         searchable: false,
         content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"}
           title={editor.kind === "create" && editor.target.kind === "preset" ? `Add ${editor.target.preset.name}` : "Add provider"}
+          presetName={editor.kind === "edit" ? editor.preset?.name : undefined}
           protocolLabel={editor.kind === "create"
             ? editor.target.kind === "preset" ? editor.target.preset.protocol.label : editor.target.protocol.label
             : providerProtocolLabel(editor.draft.family)}
           requiresEndpoint={providerFamilyRequiresEndpoint(editor.draft.family)}
           presetEndpoint={editor.kind === "edit" ? editor.preset?.endpoint
             : editor.target.kind === "preset" ? editor.target.preset.endpoint : undefined}
+          presetModels={presetModelContent}
           busy={busy} conflict={conflict}
           onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
         footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}

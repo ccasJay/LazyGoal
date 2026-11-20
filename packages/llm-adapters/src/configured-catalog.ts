@@ -1,5 +1,38 @@
 import type { CatalogModel, CatalogSource } from "../../llm-core/src/index";
 import type { ProviderAdapterDefinition } from "./registry";
+import { DEFAULT_ANTHROPIC_BASE_URL } from "./anthropic";
+import { OPENCODE_GO_BASE_URL } from "./opencode-go";
+import { DEFAULT_OPENROUTER_BASE_URL } from "./openrouter";
+
+/**
+ * 判断连接是否使用内置供应商的官方模型目录。
+ *
+ * @remarks
+ * 通用协议的自定义端点以本地模型声明为准。历史 OpenAI 家族的 Mistral 连接也按官方端点识别。
+ *
+ * @example
+ * ```ts
+ * usesPresetModelDiscovery("openai-compatible", "https://api.mistral.ai/v1");
+ * ```
+ */
+export function usesPresetModelDiscovery(family: string, baseURL?: string): boolean {
+    const endpoint = baseURL?.replace(/\/+$/, "");
+    switch (family) {
+        case "openai":
+        case "openai-compatible":
+            return endpoint === "https://api.mistral.ai/v1";
+        case "opencode-go":
+            return endpoint === undefined || endpoint === OPENCODE_GO_BASE_URL;
+        case "openrouter":
+            return endpoint === undefined || endpoint === DEFAULT_OPENROUTER_BASE_URL;
+        case "anthropic":
+            return endpoint === undefined || endpoint === DEFAULT_ANTHROPIC_BASE_URL;
+        case "google":
+            return endpoint === undefined || endpoint === "https://generativelanguage.googleapis.com/v1beta";
+        default:
+            return false;
+    }
+}
 
 /**
  * 由配置声明生成目录来源。
