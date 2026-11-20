@@ -583,14 +583,14 @@ export class GoalCoordinator {
     }
 
     /**
-     * 为未启动的当前 Run 或已完成 Run 的下一次 Run 选择 Plan Mode。
+     * 为未启动的当前 Run 或已结束 Run 的下一次 Run 选择 Plan Mode。
      *
      * @remarks
      * 同一 Goal 的模式选择与 `run_started` 提交按 Store 实例上的串行边界线性化。
-     * 未启动 Run 的模式和事件一起提交；已完成或失败 Run 只把一次性选择写入
-     * `nextRunMode`，由后续 Run 创建时消费。命令文本不会成为 Goal 消息或 Run
-     * Step。重复选择不重复写入。已经提交 `run_started` 的普通 Run 及其它非终态
-     * 等待点不能再切换；Trajectory 中存在未提交的 `run_started` 时也会拒绝。
+     * 未启动 Run 的模式和事件一起提交；`completed`、`failed` 或 `cancelled` Run 只把
+     * 一次性选择写入 `nextRunMode`，由后续 Run 创建时消费。命令文本不会成为 Goal
+     * 消息或 Run Step。重复选择不重复写入。已经提交 `run_started` 的普通 Run 及其它
+     * 非终态等待点不能再切换；Trajectory 中存在未提交的 `run_started` 时也会拒绝。
      *
      * @param ref - Goal 与当前 Run 的关联键。
      * @param control - 当前调用共享的可选中止控制。
@@ -611,7 +611,7 @@ export class GoalCoordinator {
             if (goal === undefined) return this.runNotFound(ref);
             this.validateGoalProtocol(goal);
 
-            if (goal.state.run.status === "completed" || goal.state.run.status === "failed") {
+            if (isRunEnded(goal.state.run.status)) {
                 if (goal.state.nextRunMode === "plan") {
                     return { ok: true, kind: "terminal", phase: "executing", goal };
                 }
@@ -820,7 +820,7 @@ export class GoalCoordinator {
             ok: false,
             error: {
                 code: "PLAN_MODE_BUSY",
-                message: "Plan Mode can only be selected before run_started is committed or after a Run completes or fails",
+                message: "Plan Mode can only be selected before run_started is committed or after a Run ends",
             },
         };
     }

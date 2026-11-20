@@ -64,7 +64,7 @@ flowchart LR
 
 ## 任务
 
-- [ ] //TODO 1. 收敛终态 Run 的预约和一次消费 → R1.1、R1.2。检查：Plan Mode Runtime 定向测试。
+- [x] //TODO 1. 收敛终态 Run 的预约和一次消费 → R1.1、R1.2。检查：Plan Mode Runtime 定向测试。
 - [ ] //TODO 2. 接入模式意图、发送门禁及目标核验 → R2.1、R2.2。检查：Goal Board 类型检查与模式提交定向用例。
 - [ ] //TODO 3. 验证恢复未决操作及完整续接路径 → R1.2、R2.2、R2.3。检查：Playwright 模式预约回归。
 - [ ] //TODO 4. 在隔离测试环境中通过 Playwright 新建 Goal，按现有流程选择 Plan Mode 并提交测试任务。验收：确认任务进入 Plan 审批流程、批准前不执行，批准后完成并产出预期结果。
