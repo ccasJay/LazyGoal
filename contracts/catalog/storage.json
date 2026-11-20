@@ -1,0 +1,828 @@
+{
+  "module": "storage",
+  "entries": [
+    {
+      "key": "storage/src/goal-snapshot#GoalSnapshotV1",
+      "declaration": "GoalSnapshotV1",
+      "source": {
+        "path": "packages/storage/src/goal-snapshot.ts",
+        "line": 976
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Snapshot TS 类型",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/goal-snapshot-codec.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.goal.snapshot"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "schemaVersion: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Schema、Ajv 校验器和共享 contract-binding 由 contracts/catalog.json 从 TS 类型生成；Codec 消费生成绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "GoalSnapshotV1",
+        "declaredTypes": [
+          "SnapshotJsonValue",
+          "GoalSnapshotMetadataV1",
+          "GoalSnapshotProfileV1",
+          "GoalSnapshotSupervisorV1",
+          "GoalSnapshotDefinitionV1",
+          "GoalSnapshotCompletionAcceptanceV1",
+          "GoalSnapshotCompletionCriterionV1",
+          "GoalSnapshotTaskV1",
+          "GoalSnapshotMessageSourceV1",
+          "GoalSnapshotMessagePositionV1",
+          "GoalSnapshotMessageV1",
+          "GoalSnapshotToolCallActionV1",
+          "GoalSnapshotObservationV1",
+          "GoalSnapshotMemoryPatchOperationV1",
+          "GoalSnapshotMemoryPatchV1",
+          "GoalSnapshotCompletionEvidenceV1",
+          "GoalSnapshotGoalPlanPatchOperationV1",
+          "GoalSnapshotContextLookupFiltersV1",
+          "GoalSnapshotStructuredDecisionResultV1",
+          "GoalSnapshotDecisionResultV1",
+          "GoalSnapshotStepRecordV1",
+          "GoalSnapshotMemoryRevisionV1",
+          "GoalSnapshotPendingThinkV1",
+          "GoalSnapshotPendingModelRepairV1",
+          "GoalSnapshotPendingActionBatchV1",
+          "GoalSnapshotExecutionVersionV1",
+          "GoalSnapshotPendingActionV1",
+          "GoalSnapshotPendingProgramV1",
+          "GoalSnapshotStopReasonV1",
+          "GoalSnapshotContextEpochV1",
+          "GoalSnapshotPreviousStageResultRefV1",
+          "GoalSnapshotStageRejectionV1",
+          "GoalSnapshotRunStageV1",
+          "GoalSnapshotPlanRouteStageV1",
+          "GoalSnapshotPlanRouteV1",
+          "GoalSnapshotRunStateV1",
+          "GoalSnapshotSteerInputV1",
+          "GoalSnapshotRunInterruptionV1",
+          "GoalSnapshotGoalPlanItemV1",
+          "GoalSnapshotGoalPlanV1",
+          "GoalSnapshotCompletedRunV1",
+          "GoalSnapshotAskUserOptionV1",
+          "GoalSnapshotAskUserQuestionV1",
+          "GoalSnapshotPendingInteractionAskUserV1",
+          "GoalSnapshotPendingPlanRouteRevisionApprovalV1",
+          "GoalSnapshotPendingInteractionTaskApprovalV1",
+          "GoalSnapshotPlanRouteCandidateStageV1",
+          "GoalSnapshotPlanRouteCandidateV1",
+          "GoalSnapshotPendingInteractionV1",
+          "GoalSnapshotWorkflowV1",
+          "GoalSnapshotModelSelectionV1",
+          "GoalSnapshotStateV1",
+          "GoalSnapshotSessionInputV1",
+          "GoalSnapshotSessionQueueItemV1",
+          "GoalSnapshotMessageQueueV1",
+          "GoalSnapshotV1"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-snapshot-schema.ts",
+          "validator": "goal-snapshot-validator.mjs",
+          "validatorTypes": "goal-snapshot-validator.d.mts",
+          "manifest": "goal-snapshot-manifest.json",
+          "binding": "goal-snapshot-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "GoalSnapshotV1",
+          "dataTypeModule": "../goal-snapshot",
+          "exportName": "goalSnapshotFileBinding",
+          "names": {
+            "schema": "goalSnapshotFileSchema",
+            "metadata": "goalSnapshotFileMetadata",
+            "validator": "validateGoalSnapshotFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；字段级约束和跨字段不变量由 Codec 的语义校验执行。"
+      },
+      "role": "boundary-root",
+      "boundaryKey": "Goal Snapshot"
+    },
+    {
+      "key": "storage/src/agent-profile-file#AgentProfileFile",
+      "declaration": "AgentProfileFile",
+      "source": {
+        "path": "packages/storage/src/agent-profile-file.ts",
+        "line": 47
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Profile 与配置文件",
+      "definition": "原生文件 DTO",
+      "definitionKind": "native-ts",
+      "relations": [
+        {
+          "kind": "references",
+          "name": "NonEmptyString"
+        }
+      ],
+      "consumers": [
+        "packages/storage/src/json-file-agent-profile-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.agent-profile.file"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "schemaVersion: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Agent Profile 文件 Schema、校验器和绑定由 TS 文件 DTO 生成；Store 消费生成绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "AgentProfileFile",
+        "declaredTypes": [
+          "NonEmptyString",
+          "AgentProfileFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "agent-profile-file-schema.ts",
+          "validator": "agent-profile-file-validator.mjs",
+          "validatorTypes": "agent-profile-file-validator.d.mts",
+          "manifest": "agent-profile-file-manifest.json",
+          "binding": "agent-profile-file-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "AgentProfileFile",
+          "dataTypeModule": "../agent-profile-file",
+          "exportName": "agentProfileFileBinding",
+          "names": {
+            "schema": "agentProfileFileSchema",
+            "metadata": "agentProfileFileMetadata",
+            "validator": "validateAgentProfileFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；Profile ID、文件路径与错误映射由 Store 执行。"
+      },
+      "role": "boundary-root",
+      "boundaryKey": "Agent Profile 文件"
+    },
+    {
+      "key": "storage/src/grant-ledger#SandboxGrantLedgerFile",
+      "declaration": "SandboxGrantLedgerFile",
+      "source": {
+        "path": "packages/storage/src/grant-ledger.ts",
+        "line": 11
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-sandbox-grant-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.sandbox-grant.ledger"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Sandbox Grant 账本 Schema、校验器和绑定由 TS 文件 DTO 生成；Store 消费生成绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "SandboxGrantLedgerFile",
+        "declaredTypes": [
+          "GrantFileSource",
+          "SandboxGrantFileExtraFile",
+          "SandboxGrantFileScope",
+          "SandboxGrantFileMatcher",
+          "SandboxGrantFile",
+          "SandboxGrantLedgerFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "sandbox-grant-ledger-schema.ts",
+          "validator": "sandbox-grant-ledger-validator.mjs",
+          "validatorTypes": "sandbox-grant-ledger-validator.d.mts",
+          "manifest": "sandbox-grant-ledger-manifest.json",
+          "binding": "sandbox-grant-ledger-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "SandboxGrantLedgerFile",
+          "dataTypeModule": "../grant-ledger",
+          "exportName": "sandboxGrantLedgerFileBinding",
+          "names": {
+            "schema": "sandboxGrantLedgerFileSchema",
+            "metadata": "sandboxGrantLedgerFileMetadata",
+            "validator": "validateSandboxGrantLedgerFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-model-preference-store#ModelPreferenceFile",
+      "declaration": "ModelPreferenceFile",
+      "source": {
+        "path": "packages/storage/src/model-preference-file.ts",
+        "line": 2
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-model-preference-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.model-preference"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "模型偏好文件 Schema、校验器和绑定由 TS 文件 DTO 生成；Store 消费生成绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "ModelPreferenceFile",
+        "declaredTypes": [
+          "ModelPreferenceFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "model-preference-schema.ts",
+          "validator": "model-preference-validator.mjs",
+          "validatorTypes": "model-preference-validator.d.mts",
+          "manifest": "model-preference-manifest.json",
+          "binding": "model-preference-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ModelPreferenceFile",
+          "dataTypeModule": "../model-preference-file",
+          "exportName": "modelPreferenceFileBinding",
+          "names": {
+            "schema": "modelPreferenceFileSchema",
+            "metadata": "modelPreferenceFileMetadata",
+            "validator": "validateModelPreferenceFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/permission-profile-file#PermissionProfileFile",
+      "declaration": "PermissionProfileFile",
+      "source": {
+        "path": "packages/storage/src/permission-profile-file.ts",
+        "line": 21
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-project-permission-profile-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.project-permission-profile"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "工作区权限档位文件 Schema、校验器和绑定由 TS 文件 DTO 生成；Store 消费生成绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "PermissionProfileFile",
+        "declaredTypes": [
+          "PermissionProfileFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "permission-profile-schema.ts",
+          "validator": "permission-profile-validator.mjs",
+          "validatorTypes": "permission-profile-validator.d.mts",
+          "manifest": "permission-profile-manifest.json",
+          "binding": "permission-profile-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "PermissionProfileFile",
+          "dataTypeModule": "../permission-profile-file",
+          "exportName": "permissionProfileFileBinding",
+          "names": {
+            "schema": "permissionProfileFileSchema",
+            "metadata": "permissionProfileFileMetadata",
+            "validator": "validatePermissionProfileFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-metrics-store#ModelCallMetricFileRecord",
+      "declaration": "ModelCallMetricFileRecord",
+      "source": {
+        "path": "packages/storage/src/metrics-file.ts",
+        "line": 12
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-metrics-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.model-call-metric-record"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "模型调用指标记录 Schema、校验器和绑定由 Runtime 领域类型经 Storage 文件 DTO 生成。",
+        "strategy": "typescript-binding",
+        "rootType": "ModelCallMetricFileRecord",
+        "declaredTypes": [
+          "ModelCallMetricUsageFile",
+          "ModelCallMetricFileRecord",
+          "ModelCallMetricsCoverageFileRecord"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "model-call-metrics-schema.ts",
+          "validator": "model-call-metrics-validator.mjs",
+          "validatorTypes": "model-call-metrics-validator.d.mts",
+          "manifest": "model-call-metrics-manifest.json",
+          "binding": "model-call-metrics-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ModelCallMetricFileRecord",
+          "dataTypeModule": "../metrics-file",
+          "exportName": "modelCallMetricFileBinding",
+          "names": {
+            "schema": "modelCallMetricFileSchema",
+            "metadata": "modelCallMetricFileMetadata",
+            "validator": "validateModelCallMetricFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-metrics-store#ModelCallMetricsCoverageFileRecord",
+      "declaration": "ModelCallMetricsCoverageFileRecord",
+      "source": {
+        "path": "packages/storage/src/metrics-file.ts",
+        "line": 36
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-metrics-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.model-call-metrics-coverage"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "指标覆盖记录 Schema、校验器和绑定由 TS 文件 DTO 生成。",
+        "strategy": "typescript-binding",
+        "rootType": "ModelCallMetricsCoverageFileRecord",
+        "declaredTypes": [
+          "ModelCallMetricUsageFile",
+          "ModelCallMetricFileRecord",
+          "ModelCallMetricsCoverageFileRecord"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "model-call-metrics-coverage-schema.ts",
+          "validator": "model-call-metrics-coverage-validator.mjs",
+          "validatorTypes": "model-call-metrics-coverage-validator.d.mts",
+          "manifest": "model-call-metrics-coverage-manifest.json",
+          "binding": "model-call-metrics-coverage-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ModelCallMetricsCoverageFileRecord",
+          "dataTypeModule": "../metrics-file",
+          "exportName": "modelCallMetricsCoverageFileBinding",
+          "names": {
+            "schema": "modelCallMetricsCoverageFileSchema",
+            "metadata": "modelCallMetricsCoverageFileMetadata",
+            "validator": "validateModelCallMetricsCoverageFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-process-session-store#ProcessSessionFileRecord",
+      "declaration": "ProcessSessionFileRecord",
+      "source": {
+        "path": "packages/storage/src/process-session-file.ts",
+        "line": 2
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS 类型别名",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-process-session-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.process-session-record"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "进程会话元数据 Schema、校验器和绑定由 Runtime 领域类型经 Storage 文件 DTO 生成。",
+        "strategy": "typescript-binding",
+        "rootType": "ProcessSessionFileRecord",
+        "declaredTypes": [
+          "ProcessSessionFileRecord",
+          "ProcessChannelMetaFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "process-session-schema.ts",
+          "validator": "process-session-validator.mjs",
+          "validatorTypes": "process-session-validator.d.mts",
+          "manifest": "process-session-manifest.json",
+          "binding": "process-session-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ProcessSessionFileRecord",
+          "dataTypeModule": "../process-session-file",
+          "exportName": "processSessionFileBinding",
+          "names": {
+            "schema": "processSessionFileSchema",
+            "metadata": "processSessionFileMetadata",
+            "validator": "validateProcessSessionFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-process-session-store#ProcessChannelMetaFile",
+      "declaration": "ProcessChannelMetaFile",
+      "source": {
+        "path": "packages/storage/src/process-session-file.ts",
+        "line": 17
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-process-session-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.process-channel-meta"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "轮转日志元数据 Schema、校验器和绑定由 TS 文件 DTO 生成。",
+        "strategy": "typescript-binding",
+        "rootType": "ProcessChannelMetaFile",
+        "declaredTypes": [
+          "ProcessSessionFileRecord",
+          "ProcessChannelMetaFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "process-channel-meta-schema.ts",
+          "validator": "process-channel-meta-validator.mjs",
+          "validatorTypes": "process-channel-meta-validator.d.mts",
+          "manifest": "process-channel-meta-manifest.json",
+          "binding": "process-channel-meta-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ProcessChannelMetaFile",
+          "dataTypeModule": "../process-session-file",
+          "exportName": "processChannelMetaFileBinding",
+          "names": {
+            "schema": "processChannelMetaFileSchema",
+            "metadata": "processChannelMetaFileMetadata",
+            "validator": "validateProcessChannelMetaFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/json-file-model-input-store#ModelInputManifest",
+      "declaration": "ModelInputManifest",
+      "source": {
+        "path": "packages/storage/src/model-input-file.ts",
+        "line": 23
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/json-file-model-input-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.model-input-manifest"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "version: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "模型输入清单 Schema、校验器和绑定由 TS 文件 DTO 生成；正文摘要校验保留。",
+        "strategy": "typescript-binding",
+        "rootType": "ModelInputManifest",
+        "declaredTypes": [
+          "ModelInputJsonValue",
+          "ModelInputManifestMessage",
+          "ModelInputManifest"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "model-input-manifest-schema.ts",
+          "validator": "model-input-manifest-validator.mjs",
+          "validatorTypes": "model-input-manifest-validator.d.mts",
+          "manifest": "model-input-manifest-manifest.json",
+          "binding": "model-input-manifest-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ModelInputManifest",
+          "dataTypeModule": "../model-input-file",
+          "exportName": "modelInputFileBinding",
+          "names": {
+            "schema": "modelInputFileSchema",
+            "metadata": "modelInputFileMetadata",
+            "validator": "validateModelInputFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；文件级语义约束由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/goal-context-index-file#GoalContextIndexSnapshotFile",
+      "declaration": "GoalContextIndexSnapshotFile",
+      "source": {
+        "path": "packages/storage/src/goal-context-index-file.ts",
+        "line": 54
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/goal-context-index-store.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.goal-context-index"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "schemaVersion: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Goal Context Index Schema、校验器和绑定由 TS 文件 DTO 生成；缓存失配仍返回 undefined。",
+        "strategy": "typescript-binding",
+        "rootType": "GoalContextIndexSnapshotFile",
+        "declaredTypes": [
+          "GoalStageEntryFile",
+          "GoalNoteSourceFile",
+          "GoalNoteEntryFile",
+          "GoalContextIndexSnapshotFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-context-index-schema.ts",
+          "validator": "goal-context-index-validator.mjs",
+          "validatorTypes": "goal-context-index-validator.d.mts",
+          "manifest": "goal-context-index-manifest.json",
+          "binding": "goal-context-index-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "GoalContextIndexSnapshotFile",
+          "dataTypeModule": "../goal-context-index-file",
+          "exportName": "goalContextIndexFileBinding",
+          "names": {
+            "schema": "goalContextIndexFileSchema",
+            "metadata": "goalContextIndexFileMetadata",
+            "validator": "validateGoalContextIndexFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验结构与封闭对象；缓存边界和字段级语义由 Store 执行。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "storage/src/context-retrieval-index-sidecar-file#ContextRetrievalIndexSidecarFile",
+      "declaration": "ContextRetrievalIndexSidecarFile",
+      "source": {
+        "path": "packages/storage/src/context-retrieval-index-sidecar-file.ts",
+        "line": 2
+      },
+      "owner": "storage",
+      "module": "storage",
+      "boundary": "durable",
+      "section": "Storage 文件 DTO",
+      "definition": "原生 TS interface",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/storage/src/context-retrieval-index-sidecar.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "storage.context-retrieval-index-sidecar"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1,
+          "detail": "schemaVersion: 1"
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "Sidecar 顶层 Schema、校验器和绑定由 TS 文件 DTO 生成；嵌套文档与查询结果由 context-retrieval 领域校验。",
+        "strategy": "typescript-binding",
+        "rootType": "ContextRetrievalIndexSidecarFile",
+        "declaredTypes": [
+          "ContextRetrievalIndexSidecarFile"
+        ],
+        "outputDirectory": "packages/storage/src/generated",
+        "artifacts": {
+          "schemaModule": "context-retrieval-index-sidecar-schema.ts",
+          "validator": "context-retrieval-index-sidecar-validator.mjs",
+          "validatorTypes": "context-retrieval-index-sidecar-validator.d.mts",
+          "manifest": "context-retrieval-index-sidecar-manifest.json",
+          "binding": "context-retrieval-index-sidecar-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "ContextRetrievalIndexSidecarFile",
+          "dataTypeModule": "../context-retrieval-index-sidecar-file",
+          "exportName": "contextRetrievalIndexSidecarFileBinding",
+          "names": {
+            "schema": "contextRetrievalIndexSidecarFileSchema",
+            "metadata": "contextRetrievalIndexSidecarFileMetadata",
+            "validator": "validateContextRetrievalIndexSidecarFile"
+          }
+        }
+      },
+      "validation": {
+        "state": "generated-reader",
+        "detail": "生成绑定校验顶层结构与封闭对象；文档、倒排和查询缓存由 context-retrieval 校验。"
+      },
+      "role": "boundary-root"
+    }
+  ]
+}

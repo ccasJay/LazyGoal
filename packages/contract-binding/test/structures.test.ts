@@ -506,10 +506,15 @@ async function createFixture({ declaredTypes: declared = declaredTypes } = {}) {
         compilerOptions: { strict: true },
         include: ["src/**/*.ts"],
     }, null, 2));
-    await mkdir(path.join(root, "contracts"), { recursive: true });
+    await mkdir(path.join(root, "contracts/catalog"), { recursive: true });
+    const { index, fragment } = createCatalog(root, declared);
     await writeFile(
         path.join(root, "contracts/catalog.json"),
-        JSON.stringify(createCatalog(root, declared), null, 2),
+        JSON.stringify(index, null, 2),
+    );
+    await writeFile(
+        path.join(root, "contracts/catalog/contract-binding.json"),
+        JSON.stringify(fragment, null, 2),
     );
     return {
         root,
@@ -521,60 +526,63 @@ async function createFixture({ declaredTypes: declared = declaredTypes } = {}) {
 function createCatalog(root: string, declared: readonly string[]) {
     const bindingModule = path.resolve(import.meta.dirname, "../src/index.ts").replaceAll("\\", "/");
     const dataTypeModule = path.join(root, "src/samples.ts").replaceAll("\\", "/");
-    return {
-        schemaVersion: 1,
+    const entries = [
+        {
+            key: "contract-binding/src/samples#SampleEnvelope",
+            declaration: "SampleEnvelope",
+            source: { path: "src/samples.ts", line: 1 },
 
-        boundaries: [],
-        dynamicCompositions: [],
-        entries: [
-            {
-                key: "contract-binding/src/samples#SampleEnvelope",
-                declaration: "SampleEnvelope",
-                source: { path: "src/samples.ts", line: 1 },
-
-                owner: "@lazygoal/contract-binding",
-                module: "contract-binding",
-                boundary: "test",
-                section: "isolated sample",
-                definition: "原生 TS",
-                definitionKind: "native-ts",
-                relations: [],
-                consumers: [],
-                protocol: {
-                    identity: { state: "declared", value: "sample.envelope" },
-                    version: { state: "declared", value: 1 },
-                },
-                generation: {
-                    state: "enabled",
-                    detail: "isolated structure sample",
-                    strategy: "typescript-binding",
-                    rootType: "SampleEnvelope",
-                    declaredTypes: declared,
-                    outputDirectory: "generated/sample",
-                    artifacts: {
-                        schemaModule: "sample-envelope-schema.ts",
-                        validator: "sample-envelope-validator.mjs",
-                        validatorTypes: "sample-envelope-validator.d.mts",
-                        manifest: "sample-envelope-manifest.json",
-                        binding: "sample-envelope-binding.ts",
-                    },
-                    binding: {
-                        module: bindingModule,
-                        dataType: "SampleEnvelope",
-                        dataTypeModule,
-                        exportName: "sampleEnvelopeBinding",
-                        names: {
-                            schema: "sampleEnvelopeSchema",
-                            metadata: "sampleEnvelopeMetadata",
-                            validator: "validateSampleEnvelope",
-                        },
-                    },
-                },
-                validation: { state: "runtime-schema", detail: "generated binding" },
-                role: "boundary-root",
-
+            owner: "@lazygoal/contract-binding",
+            module: "contract-binding",
+            boundary: "test",
+            section: "isolated sample",
+            definition: "原生 TS",
+            definitionKind: "native-ts",
+            relations: [],
+            consumers: [],
+            protocol: {
+                identity: { state: "declared", value: "sample.envelope" },
+                version: { state: "declared", value: 1 },
             },
-        ],
+            generation: {
+                state: "enabled",
+                detail: "isolated structure sample",
+                strategy: "typescript-binding",
+                rootType: "SampleEnvelope",
+                declaredTypes: declared,
+                outputDirectory: "generated/sample",
+                artifacts: {
+                    schemaModule: "sample-envelope-schema.ts",
+                    validator: "sample-envelope-validator.mjs",
+                    validatorTypes: "sample-envelope-validator.d.mts",
+                    manifest: "sample-envelope-manifest.json",
+                    binding: "sample-envelope-binding.ts",
+                },
+                binding: {
+                    module: bindingModule,
+                    dataType: "SampleEnvelope",
+                    dataTypeModule,
+                    exportName: "sampleEnvelopeBinding",
+                    names: {
+                        schema: "sampleEnvelopeSchema",
+                        metadata: "sampleEnvelopeMetadata",
+                        validator: "validateSampleEnvelope",
+                    },
+                },
+            },
+            validation: { state: "runtime-schema", detail: "generated binding" },
+            role: "boundary-root",
+
+        },
+    ];
+    return {
+        index: {
+            schemaVersion: 1,
+            boundaries: [],
+            dynamicCompositions: [],
+            modules: ["contract-binding"],
+        },
+        fragment: { module: "contract-binding", entries },
     };
 }
 

@@ -173,10 +173,15 @@ async function createFixture() {
         compilerOptions: { strict: true },
         include: ["src/**/*.ts"],
     }, null, 2));
-    await mkdir(path.join(root, "contracts"), { recursive: true });
+    await mkdir(path.join(root, "contracts/catalog"), { recursive: true });
+    const { index, fragment } = createCatalog();
     await writeFile(
         path.join(root, "contracts/catalog.json"),
-        JSON.stringify(createCatalog(), null, 2),
+        JSON.stringify(index, null, 2),
+    );
+    await writeFile(
+        path.join(root, "contracts/catalog/web-contracts.json"),
+        JSON.stringify(fragment, null, 2),
     );
     return {
         root,
@@ -187,11 +192,13 @@ async function createFixture() {
 
 function createCatalog(overrides = {}) {
     return {
-        schemaVersion: 1,
-
-        boundaries: [],
-        dynamicCompositions: [],
-        entries: [createEntry(overrides)],
+        index: {
+            schemaVersion: 1,
+            boundaries: [],
+            dynamicCompositions: [],
+            modules: ["web-contracts"],
+        },
+        fragment: { module: "web-contracts", entries: [createEntry(overrides)] },
     };
 }
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
-import { readFile, stat } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const defaultRepositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultCatalogPath = "contracts/catalog.json";
+const fragmentDirectoryName = "catalog";
+const moduleNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const definitionKinds = new Set(["native-ts", "derived", "external", "dynamic", "other"]);
 const generationStates = new Set(["enabled", "none", "runtime", "external", "dynamic", "unknown"]);
@@ -43,9 +45,14 @@ export class ContractCatalogError extends Error {
 /**
  * 读取并校验构建期契约 Catalog。
  *
- * @param options - 仓库根目录、Catalog 相对路径及来源校验开关。
- * @returns 已通过结构与来源校验的 Catalog。
- * @throws 文件不可读、JSON 无效或 Catalog 登记无效时抛出 {@link ContractCatalogError}。
+ * @remarks
+ * 总入口只保存版本、边界入口、动态组合与模块清单；登记项按 `module` 存放在总入口同目录的
+ * `catalog/<module>.json` 片段中。每次调用重新读取全部片段，汇总后执行一次全局校验，
+ * 任一环节失败都不会返回部分结果。
+ *
+ * @param options - 仓库根目录、Catalog 总入口相对路径及来源校验开关。
+ * @returns 已通过结构与来源校验的 Catalog，登记项按 `modules` 顺序汇总。
+ * @throws 总入口或片段不可读、JSON 无效、清单与片段不一致，或登记无效时抛出 {@link ContractCatalogError}。
  *
  * @example
  * ```ts
@@ -62,20 +69,107 @@ export async function loadContractCatalog({
     if (!isInside(absoluteRoot, absoluteCatalogPath)) {
         throw new ContractCatalogError(`Catalog path escapes the repository: ${catalogPath}`);
     }
-    let text;
-    try {
-        text = await readFile(absoluteCatalogPath, "utf8");
-    } catch {
-        throw new ContractCatalogError(`Catalog file is missing: ${catalogPath}`);
-    }
-    let catalog;
-    try {
-        catalog = JSON.parse(text);
-    } catch {
-        throw new ContractCatalogError(`Catalog file is not valid JSON: ${catalogPath}`);
-    }
+    const index = await readCatalogJson(absoluteCatalogPath, catalogPath);
+    validateCatalogIndex(index);
+    const entries = await loadCatalogFragments(index, {
+        catalogPath,
+        absoluteCatalogPath,
+    });
+    const catalog = {
+        schemaVersion: index.schemaVersion,
+        boundaries: index.boundaries,
+        dynamicCompositions: index.dynamicCompositions,
+        entries,
+    };
     await validateContractCatalog(catalog, { repositoryRoot: absoluteRoot, validateSources });
     return catalog;
+}
+
+async function readCatalogJson(absolutePath, relativePath) {
+    let text;
+    try {
+        text = await readFile(absolutePath, "utf8");
+    } catch {
+        throw new ContractCatalogError(`Catalog file is missing: ${relativePath}`);
+    }
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new ContractCatalogError(`Catalog file is not valid JSON: ${relativePath}`);
+    }
+}
+
+function validateCatalogIndex(index) {
+    if (!isRecord(index)) throw new ContractCatalogError("Catalog index must be an object");
+    if (index.schemaVersion !== 1) {
+        throw new ContractCatalogError(`Unsupported Catalog schemaVersion: ${String(index.schemaVersion)}`);
+    }
+    if ("entries" in index) {
+        throw new ContractCatalogError("Catalog index must not inline entries; register them in catalog/<module>.json");
+    }
+    if (!Array.isArray(index.boundaries)) throw new ContractCatalogError("Catalog boundaries must be an array");
+    if (!Array.isArray(index.dynamicCompositions)) throw new ContractCatalogError("Catalog dynamicCompositions must be an array");
+    if (!Array.isArray(index.modules)) throw new ContractCatalogError("Catalog modules must be an array");
+    const modules = new Set();
+    for (const module of index.modules) {
+        if (typeof module !== "string" || !moduleNamePattern.test(module)) {
+            throw new ContractCatalogError(`Invalid Catalog module name: ${String(module)}`);
+        }
+        if (modules.has(module)) throw new ContractCatalogError(`Duplicate Catalog module: ${module}`);
+        modules.add(module);
+    }
+}
+
+async function loadCatalogFragments(index, { catalogPath, absoluteCatalogPath }) {
+    const absoluteDirectory = path.join(path.dirname(absoluteCatalogPath), fragmentDirectoryName);
+    const relativeDirectory = path.posix.join(path.posix.dirname(catalogPath), fragmentDirectoryName);
+    let fileNames;
+    try {
+        fileNames = await readdir(absoluteDirectory);
+    } catch {
+        throw new ContractCatalogError(`Catalog fragment directory is missing: ${relativeDirectory}`);
+    }
+    const listed = new Set(index.modules);
+    for (const fileName of [...fileNames].sort()) {
+        if (!fileName.endsWith(".json")) continue;
+        const module = fileName.slice(0, -".json".length);
+        if (!listed.has(module)) {
+            throw new ContractCatalogError(
+                `Catalog fragment is not listed in modules: ${path.posix.join(relativeDirectory, fileName)}`,
+            );
+        }
+    }
+    const entries = [];
+    for (const module of index.modules) {
+        const relativePath = path.posix.join(relativeDirectory, `${module}.json`);
+        const absolutePath = path.join(absoluteDirectory, `${module}.json`);
+        try {
+            await access(absolutePath);
+        } catch {
+            throw new ContractCatalogError(`Catalog module has no fragment file: ${relativePath}`);
+        }
+        const fragment = await readCatalogJson(absolutePath, relativePath);
+        if (!isRecord(fragment)) throw new ContractCatalogError(`Catalog fragment must be an object: ${relativePath}`);
+        if (fragment.module !== module) {
+            throw new ContractCatalogError(`Catalog fragment module must be ${module}: ${relativePath}`);
+        }
+        if (!Array.isArray(fragment.entries)) {
+            throw new ContractCatalogError(`Catalog fragment entries must be an array: ${relativePath}`);
+        }
+        if (fragment.entries.length === 0) {
+            throw new ContractCatalogError(`Catalog fragment must register at least one entry: ${relativePath}`);
+        }
+        for (const entry of fragment.entries) {
+            if (!isRecord(entry)) throw new ContractCatalogError(`Catalog fragment entry must be an object: ${relativePath}`);
+            if (entry.module !== module) {
+                throw new ContractCatalogError(
+                    `Catalog fragment holds an entry for another module: ${relativePath} -> ${String(entry.key)}`,
+                );
+            }
+            entries.push(entry);
+        }
+    }
+    return entries;
 }
 
 /**
