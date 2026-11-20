@@ -430,8 +430,7 @@ test("授权 Tool Observation 支持 GoalPlan 完成和符合条件的 Run 完�
     assert.equal(result.state.status, "completed", JSON.stringify(result.state.stopReason));
     assert.equal(result.state.stepCount, 3);
     assert.equal(result.state.lastStep?.kind, "decision");
-    assert.equal(decideAdapter.requests.length, 4);
-    assert.equal(decideAdapter.requests[3]!.tools?.[0]?.id, "system_review_completion");
+    assert.equal(decideAdapter.requests.length, 3);
     assert.ok(trajectory.events.some((event) => event.eventType === "tool_finished"));
     assert.ok(trajectory.events.some((event) => event.eventType === "observation_recorded"));
     assert.ok(trajectory.events.some((event) => event.eventType === "goal_plan_updated"));

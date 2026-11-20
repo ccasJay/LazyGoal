@@ -2134,6 +2134,20 @@ export interface BrowserCommittedMessageEvent {
     readonly commitRevision: number;
     /** @pattern \S */
     readonly previewId?: string;
+    /**
+     * 已保存正文的有界投影。
+     *
+     * @remarks
+     * 只在服务端确认保存后可用正文时提供；省略时页面必须从 Activity 恢复正文。
+     * 长度上限与 Activity 消息投影相同，超出部分不进入推送。
+     */
+    readonly content?: string;
+    /** 已保存正文的完整 UTF-16 长度；`content` 省略时一并省略。`@asType integer
+     * @maximum 9007199254740991
+     * @minimum 0 */
+    readonly contentLength?: number;
+    /** `content` 是否被推送上限截断；`content` 省略时一并省略。 */
+    readonly truncated?: boolean;
 }
 
 /** 交互要求的实时推送摘要。 */

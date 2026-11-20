@@ -411,10 +411,10 @@ test("aggregates normalized usage across model calls and counts missing usage ca
     const result = await root.run({ id: "usage-aggregation" });
 
     assert.equal(result.model.completed, true);
-    assert.equal(modelCalls, 6);
+    assert.equal(modelCalls, 5);
     assert.deepEqual(result.model.usage, {
-        inputTokens: 180,
-        outputTokens: 27,
+        inputTokens: 150,
+        outputTokens: 25,
         missingCalls: 3,
     });
 });
@@ -915,7 +915,7 @@ test("passes structured benchmark criteria as context without making them Runtim
     assert.match(benchmarkMessage.content, /String criterion/);
     assert.match(benchmarkMessage.content, /Evidence produced by tool/);
     assert.match(benchmarkMessage.content, /expectToolId/);
-    assert.equal(modelCalls, 5);
+    assert.equal(modelCalls, 4);
 });
 
 test("fails before creating episode when task descriptor requires an unauthorized tool", async () => {
@@ -993,7 +993,7 @@ test("provider-reported usage counts toward benchmark totals", async () => {
                     }
                     : calls === 3
                         ? { kind: "tool_call", action: { actionId: "pi-evidence", toolId: "benchmark_evidence", input: {} }, memoryPatch: null }
-                        : calls === 4 ? { kind: "complete", summary: "done", evidenceSequences: [latestObservationSequence(trajectoryStore)], memoryPatch: null, contextNotes: null } : { kind: "accept" };
+                        : { kind: "complete", summary: "done", evidenceSequences: [latestObservationSequence(trajectoryStore)], memoryPatch: null, contextNotes: null };
             const call = readToolCalls(toolResponseFixture(JSON.stringify({ result })))[0]!;
             const usage = { prompt_tokens: 100, completion_tokens: 20 };
             const toolCall = { id: call.callId, type: "function", function: { name: call.toolId, arguments: call.argumentsJson } };
@@ -1027,8 +1027,8 @@ test("provider-reported usage counts toward benchmark totals", async () => {
         const root = new HeadlessCompositionRoot({ ...dependencies, llmAdapter });
         const result = await root.run({ id: "pi-usage" });
         assert.equal(result.model.completed, true);
-        assert.equal(calls, 5);
-        assert.deepEqual(result.model.usage, { inputTokens: 500, outputTokens: 100, missingCalls: 0 });
+        assert.equal(calls, 4);
+        assert.deepEqual(result.model.usage, { inputTokens: 400, outputTokens: 80, missingCalls: 0 });
     } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

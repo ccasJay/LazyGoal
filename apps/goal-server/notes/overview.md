@@ -161,6 +161,8 @@ OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工�
 
 [Worker 进程](../src/worker-process-entry.ts) 在执行 Run 前订阅公开生成事件，经现有认证进程通道转发给 Supervisor。[浏览器会话端口](../src/browser-session-port.ts) 核对 Goal 和 Run 后即时写入 SSE，已提交状态仍按快照轮询读取。实时分片不写入 outbox，断线后从已提交状态重新同步；流积压超限时通知浏览器重新同步。
 
+[Worker 调度器](../src/runtime/worker-scheduler.ts) 在 Supervisor 把 Worker 快照写入 Goal Store 之后、回应 Worker 之前，额外把本次保存产生的最终答复投影为一条 `message_committed` 推送给当前 Goal 订阅：身份、位置、提交修订和不超过 64,000 个 UTF-16 code unit 的正文都取自已保存快照，因此页面无需等待快照轮询或额外回读即可显示正式答复。同一 Goal 的同一答复只推送一次；推送失败不改变已保存的提交结果。运行时组件只产出内部答复载荷，wire DTO 由浏览器会话端口构造。
+
 Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已提交的 Goal 快照，按其中的 `GoalModelSelection` 装配执行模型。断开连接时沿用本地快照。选择引用的连接无法解析时拒绝本次执行命令。
 
 对已确认绑定的 Worker，[取消路由](../src/runtime/worker-scheduler.ts)直接派发当前 Run 的取消。正在提交推进或回复命令时，取消等该命令提交后即可发送。原操作槽保留到其结果返回或通信失败。断线且缺少终态证据时，Supervisor 保留持久绑定与未路由 Trigger，供恢复流程核验。

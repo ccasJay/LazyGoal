@@ -326,7 +326,6 @@ test("ALFWorld adapter runs through the headless Root with authorized tools and 
             profile,
             adapter: {
                 generate: async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })) };
                     const next = responses.shift();
                     if (next === undefined) throw new Error("fake LLM responses exhausted");
                     const output = typeof next === "object" && next !== null && "kind" in next && next.kind === "complete"
@@ -385,7 +384,7 @@ test("ALFWorld adapter runs through the headless Root with authorized tools and 
         assert.deepEqual(result.model, {
             runStatus: "completed",
             completed: true,
-            usage: { inputTokens: 0, outputTokens: 0, missingCalls: 6 },
+            usage: { inputTokens: 0, outputTokens: 0, missingCalls: 5 },
         });
         assert.equal(result.failure, undefined);
         assert.equal(closed, 1);
@@ -421,7 +420,6 @@ test("ALFWorld model completion without an environment win remains evaluator-own
             profile,
             adapter: {
                 generate: async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })) };
                     const next = responses[responseIndex++ % responses.length];
                     const output = typeof next === "object" && next !== null && "kind" in next && next.kind === "complete"
                         ? { ...next, evidenceSequences: [latestObservationSequence(request)] }
@@ -462,7 +460,7 @@ test("ALFWorld model completion without an environment win remains evaluator-own
         assert.deepEqual(result.model, {
             runStatus: "completed",
             completed: true,
-            usage: { inputTokens: 0, outputTokens: 0, missingCalls: 5 },
+            usage: { inputTokens: 0, outputTokens: 0, missingCalls: 4 },
         });
         assert.equal(result.failure, undefined);
 

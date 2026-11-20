@@ -1017,6 +1017,9 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
     readonly purpose?: "process" | "answer" | "notice";
     readonly commitRevision: number;
     readonly previewId?: string;
+    readonly content?: string;
+    readonly contentLength?: number;
+    readonly truncated?: boolean;
 } {
     return {
         messageId: event.messageId,
@@ -1026,6 +1029,13 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
         ...(event.purpose === undefined ? {} : { purpose: event.purpose }),
         commitRevision: event.commitRevision,
         ...(event.previewId === undefined ? {} : { previewId: event.previewId }),
+        ...(event.content === undefined
+            ? {}
+            : {
+                content: event.content,
+                contentLength: event.contentLength ?? event.content.length,
+                truncated: event.truncated === true,
+            }),
     };
 }
 

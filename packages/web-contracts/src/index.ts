@@ -159,6 +159,7 @@ export {
 export {
     type BrowserControlEvent,
     type BrowserContentEvent,
+    type BrowserCommittedMessageEvent,
     type BrowserGoalActivityEvent,
     type BrowserGoalEvent,
     type BrowserToolActivity,

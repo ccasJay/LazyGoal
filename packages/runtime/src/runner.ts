@@ -163,7 +163,6 @@ import {
 } from "./run-stage";
 import {
     acceptRunPlanStage,
-    reopenRunPlanStage,
     reviseRunPlanExecution,
     reviseRunPlanRoute,
     updateRunPlanStage,
@@ -3584,6 +3583,7 @@ class RunExecutor {
         operation: (goal: Goal, feedback: RuntimeFeedback | undefined) => Promise<T>,
         validate: (goal: Goal, value: T) => U | Promise<U>,
         control?: ExecutionControl,
+        onDiscard?: () => void,
     ): Promise<{ readonly goal: Goal; readonly result: U }> {
         let currentGoal = goal;
         let pending = currentGoal.state.run.pendingModelRepair;
@@ -3668,6 +3668,8 @@ class RunExecutor {
                     throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Model repair feedback identity does not match the current stage");
                 }
                 const isContinuationFailure = isNonAdvancingFeedback(error.feedback);
+                // 被验证拒绝的结果不会提交：同一次模型调用产生的临时候选必须先作废。
+                onDiscard?.();
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
                     attempt: isContinuationFailure
@@ -4106,6 +4108,43 @@ class RunExecutor {
             delivery: "control",
             payload: { candidateId, reason },
         });
+    }
+
+    /**
+     * 按 Goal、Run 与正式答复来源回读权威快照，判定一次最终完成是否已保存。
+     *
+     * @remarks
+     * 只在提交调用自身无法给出结论时使用：已保存答复的存在是提交成功的充分证据，
+     * 与 Trajectory marker 或返回值是否完整无关。读回失败时结论未知，调用方必须
+     * 保留待核验状态，不得据此重新生成或提交同一完成。
+     *
+     * @param goal - 本次提交的 Goal 身份及其 Run。
+     * @param candidateId - 写入正式答复来源的完成候选身份。
+     * @returns 已提交时返回权威快照；确定未写入时返回 `not-committed`；无法判定时返回 `unknown`。
+     */
+    private async readCommittedCompletion(
+        goal: Goal,
+        candidateId: string,
+    ): Promise<
+        | { readonly status: "committed"; readonly goal: Goal }
+        | { readonly status: "not-committed" }
+        | { readonly status: "unknown" }
+    > {
+        let restored: Goal | undefined;
+        try {
+            restored = await this.store.restore(goal.id);
+        } catch {
+            return { status: "unknown" };
+        }
+        if (restored === undefined) return { status: "unknown" };
+        const committed = restored.state.messages.some((message) => message.runId === goal.state.run.id
+            && message.role === "assistant"
+            && message.source.kind === "completion_candidate"
+            && message.source.candidateId === candidateId);
+        if (!committed) {
+            return { status: "not-committed" };
+        }
+        return { status: "committed", goal: restored };
     }
 
     private publishCommittedEvents(result: TrajectoryCheckpointCommitResult): void {        for (const event of result.events) {
@@ -4870,6 +4909,12 @@ class RunExecutor {
 
             /** 本次执行单元仍然有效的完成候选身份；决策被弃用时必须作废它。 */
             let pendingCandidateId: string | undefined;
+            /** 按同一候选身份作废尚未提交的临时答复，并释放该身份。 */
+            const discardPendingCandidate = (reason: "cancelled" | "failed" | "replaced"): void => {
+                if (pendingCandidateId === undefined) return;
+                this.publishCandidateInvalidated(goal, pendingCandidateId, reason);
+                pendingCandidateId = undefined;
+            };
             let expectedStageKey: string | undefined;
 
             try {
@@ -4988,6 +5033,11 @@ class RunExecutor {
                                 },
                                 async (activeGoal, operationResult: { readonly result: DecideStageResult; readonly fromBatch?: boolean }) => {
                                     const result = operationResult.result;
+                                    // 预览一经发布就由 Runtime 追踪：后续解码、校验或提交失败都要作废同一身份。
+                                    if ((result.kind === "decision" || result.kind === "batch")
+                                        && result.candidatePreview !== undefined) {
+                                        pendingCandidateId = result.candidatePreview.candidateId;
+                                    }
                                     if (result.kind === "decision" && (result.decision.kind === "run_stage_update" || result.decision.kind === "run_stage_complete")) {
                                         expectedStageKey = stageRequestKey(activeGoal);
                                         const latest = await this.restore({ goalId: activeGoal.id, runId: activeGoal.state.run.id }, control);
@@ -5084,36 +5134,6 @@ class RunExecutor {
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
-                                    if (normalizedDecision.decision.kind === "complete" && activeGoal.state.run.currentStage === undefined) {
-                                        const candidate = normalizedDecision.decision;
-                                        const sequences = new Set("evidenceSequences" in candidate
-                                            ? candidate.evidenceSequences
-                                            : candidate.completionEvidence.flatMap(item => item.evidenceSequences));
-                                        const events = session === undefined ? [] : [...session.evidenceIndex.events.values()];
-                                        const actions = new Set(events.filter(event => sequences.has(event.sequence))
-                                            .map(event => event.actionId).filter(id => id !== undefined));
-                                        const evidence = events.filter(event => sequences.has(event.sequence)
-                                            || (event.actionId !== undefined && actions.has(event.actionId)
-                                                && ["action_staged", "tool_started", "tool_finished", "observation_recorded"].includes(event.eventType)));
-                                        const reviewed = await this.executor.reviewCompletion({
-                                            ...stepInput, goal: activeGoal, candidate, evidence,
-                                        });
-                                        if (reviewed.kind === "reject") {
-                                            // 审查拒绝的候选必须明确作废：它不是正式答复，也不改变重试预算。
-                                            this.publishCandidateInvalidated(
-                                                activeGoal,
-                                                result.modelContextFrame?.modelCallId ?? executionUnitId,
-                                                "rejected",
-                                            );
-                                            throw new ModelStageFeedbackError(createRuntimeFeedback({
-                                                goalId: activeGoal.id, runId: activeGoal.state.run.id,
-                                                executionUnitId, stepOrdinal, stage: "decide",
-                                                origin: "completion_review", code: "INCOMPLETE_COMPLETION", attempt: 1,
-                                                issues: [{ code: "incomplete_completion", path: ["summary"], message: reviewed.feedback }],
-                                                constraints: ["Continue the original task. Obtain missing evidence or provide the requested deliverable before submitting another completion candidate."],
-                                            }), "Completion candidate rejected");
-                                        }
-                                    }
                                     return {
                                         stageResult: {
                                             ...result,
@@ -5133,6 +5153,7 @@ class RunExecutor {
                                     };
                                 },
                                 control,
+                                () => discardPendingCandidate("failed"),
                             );
                             goal = decided.goal;
                             const stageResult = decided.result.stageResult;
@@ -5239,7 +5260,7 @@ class RunExecutor {
                                     ? {}
                                     : { acceptedContextNotes: decided.result.acceptedContextNotes }),
                             };
-                            if (normalized.decision.kind === "complete") {
+                            if (normalized.decision.kind === "complete" && pendingCandidateId === undefined) {
                                 pendingCandidateId = normalized.modelCallId ?? executionUnitId;
                             }
                             // 混合响应被接受后，其公开正文块按块顺序成为过程消息；
@@ -6404,101 +6425,6 @@ class RunExecutor {
                 let acceptedStage: RunStageState | undefined;
                 let acceptedPlanRoute = goal.state.run.planRoute;
                 if (normalized.decision.kind === "complete" && goal.state.run.currentStage !== undefined) {
-                    const candidate = normalized.decision;
-                    const sequences = new Set("evidenceSequences" in candidate && candidate.evidenceSequences !== undefined
-                        ? candidate.evidenceSequences
-                        : "completionEvidence" in candidate && candidate.completionEvidence !== undefined
-                            ? candidate.completionEvidence.flatMap(item => item.evidenceSequences)
-                            : []);
-                    const events = session === undefined ? [] : [...session.evidenceIndex.events.values()];
-                    const actions = new Set(events.filter(event => sequences.has(event.sequence))
-                        .map(event => event.actionId).filter(id => id !== undefined));
-                    const evidence = events.filter(event => sequences.has(event.sequence)
-                        || (event.actionId !== undefined && actions.has(event.actionId)
-                            && ["action_staged", "tool_started", "tool_finished", "observation_recorded"].includes(event.eventType)));
-
-                    const acceptedStageEvents = events.filter(e => e.eventType === "run_stage_accepted");
-                    const histSeqs = new Set(acceptedStageEvents.flatMap(e => (e.payload as any).evidenceSequences ?? []));
-                    const historicalAcceptedEvidence = histSeqs.size > 0
-                        ? events.filter(e => histSeqs.has(e.sequence))
-                        : undefined;
-
-                    let reviewed: CompletionReviewResult;
-                    try {
-                        reviewed = await this.executor.reviewCompletion({
-                            ...stepInput,
-                            goal,
-                            candidate,
-                            evidence,
-                            currentStage: goal.state.run.currentStage,
-                            ...(historicalAcceptedEvidence !== undefined ? { historicalAcceptedEvidence } : {}),
-                        });
-                    } catch (error) {
-                        const stableError = toStableExecutionError(error);
-                        if (stableError !== undefined) {
-                            return this.stopWithExecutionError(goal, stableError, control);
-                        }
-                        throw error;
-                    }
-
-                    throwIfAborted(control);
-
-                    if (reviewed.kind === "reject") {
-                        const rejectedStage = rejectCurrentRunStage(goal.state.run.currentStage, reviewed.feedback, undefined, true);
-                        // 已接受的末阶段与路线游标必须在同一检查点一起重开。
-                        const rejectedPlanRoute = goal.state.run.planRoute !== undefined
-                            && goal.state.run.currentStage.status === "accepted"
-                            ? reopenRunPlanStage(goal.state.run.planRoute, rejectedStage.stageId)
-                            : goal.state.run.planRoute;
-                        const transitionedRun = this.applyTransition(goal.state.run, {
-                            kind: "stage_settle",
-                            stage: rejectedStage,
-                            decision: normalized.decision,
-                        });
-                        const nextRun = rejectedPlanRoute === undefined
-                            ? transitionedRun
-                            : { ...transitionedRun, planRoute: rejectedPlanRoute };
-                        // 被审查拒绝的完成候选不提交其公开正文。
-                        this.publishProcessTextInvalidation(goal, processTextBlocks, normalized.modelCallId, executionUnitId);
-                        processTextBlocks = undefined;
-                        const nextGoal = this.withRun(goalBeforeProcessText ?? goal, nextRun);
-                        goal = await this.commitDecision(
-                            nextGoal,
-                            [
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "decision_received",
-                                    payload: {
-                                        type: "decision_received",
-                                        decision: normalized.decision,
-                                        ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                                    },
-                                },
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "run_stage_rejected",
-                                    payload: {
-                                        type: "run_stage_rejected",
-                                        stageId: rejectedStage.stageId,
-                                        revision: rejectedStage.revision,
-                                        feedback: reviewed.feedback,
-                                    },
-                                },
-                            ],
-                            undefined,
-                            control,
-                        );
-                        contextLookupResult = undefined;
-                        contextLookupChainCount = 0;
-                        continue;
-                    }
-
                     if (goal.state.run.currentStage.status === "executing") {
                         const acceptedSequence = goal.state.run.committedThroughSequence + 2;
                         acceptedStage = acceptCurrentRunStage(goal.state.run.currentStage, acceptedSequence);
@@ -6598,29 +6524,51 @@ class RunExecutor {
                         },
                     }
                     : undefined;
-                goal = await this.commitDecision(
-                    nextGoal,
-                    [
-                        ...contextNoteDrafts,
-                        ...(stageAcceptedFact !== undefined ? [stageAcceptedFact] : []),
-                        terminalFact,
-                        ...(normalized.decision.kind === "complete" || normalized.decision.kind === "fail"
-                            ? (() => {
-                                const closed = this.contextEpochClosedFact(
-                                    nextGoal,
-                                    normalized.decision.kind === "complete" ? "run_completed" : "run_failed",
-                                );
-                                return closed === undefined ? [] : [closed];
-                            })()
-                            : []),
-                    ],
-                    acceptedPatch,
-                    control,
-                );
+                try {
+                    goal = await this.commitDecision(
+                        nextGoal,
+                        [
+                            ...contextNoteDrafts,
+                            ...(stageAcceptedFact !== undefined ? [stageAcceptedFact] : []),
+                            terminalFact,
+                            ...(normalized.decision.kind === "complete" || normalized.decision.kind === "fail"
+                                ? (() => {
+                                    const closed = this.contextEpochClosedFact(
+                                        nextGoal,
+                                        normalized.decision.kind === "complete" ? "run_completed" : "run_failed",
+                                    );
+                                    return closed === undefined ? [] : [closed];
+                                })()
+                                : []),
+                        ],
+                        acceptedPatch,
+                        control,
+                    );
+                } catch (error) {
+                    // 最终答复的保存结果不能用异常本身判定：按 Goal、Run 与答复来源回读权威快照。
+                    const verdict = normalized.decision.kind === "complete"
+                        ? await this.readCommittedCompletion(nextGoal, decisionIdentity)
+                        : { status: "not-committed" as const };
+                    if (verdict.status === "committed") {
+                        pendingCandidateId = undefined;
+                        goal = verdict.goal;
+                    } else {
+                        if (verdict.status === "unknown") {
+                            // 核验结论不明：保留待核验，不在此期间重新生成或提交同一完成。
+                            if (pendingCandidateId !== undefined) {
+                                this.publishCandidateInvalidated(goal, pendingCandidateId, "ambiguous");
+                                pendingCandidateId = undefined;
+                            }
+                        }
+                        throw error;
+                    }
+                }
                 contextLookupResult = undefined;
                 contextLookupChainCount = 0;
             } catch (error) {
                 if (error instanceof StaleStageRequestError) {
+                    // 归属或阶段已变化：旧候选属于旧阶段，不能继续以临时答复存在。
+                    discardPendingCandidate("replaced");
                     const { pendingModelRepair: _repair, pendingThink: _think, ...run } = error.goal.state.run;
                     goal = await this.commitStageCheckpoint(this.withRun(error.goal, run), [], control);
                     contextLookupResult = undefined;
@@ -6629,19 +6577,17 @@ class RunExecutor {
                 }
                 if (error instanceof RunInterruptAcceptedError) {
                     // 已被受理的中断使当前候选失效：它不是正式答复，Run 随后结算为取消。
-                    if (pendingCandidateId !== undefined) {
-                        this.publishCandidateInvalidated(goal, pendingCandidateId, "cancelled");
-                    }
+                    discardPendingCandidate("cancelled");
                     throw error;
                 }
                 if (error instanceof PendingSteerAcceptedError) {
                     // Steer 到达使旧决策被弃用：对应候选必须先作废。
-                    if (pendingCandidateId !== undefined) {
-                        this.publishCandidateInvalidated(goal, pendingCandidateId, "replaced");
-                    }
+                    discardPendingCandidate("replaced");
                     goal = await this.applyPendingSteers(goal, control);
                     continue;
                 }
+                // 其余失败路径同样不会提交该候选：取消保留 cancelled，其它错误统一作废。
+                discardPendingCandidate(isExecutionAbortedError(error) ? "cancelled" : "failed");
                 throw error;
             } finally {
                 session?.close();

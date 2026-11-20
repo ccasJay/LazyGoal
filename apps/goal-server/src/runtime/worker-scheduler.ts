@@ -109,8 +109,81 @@ type WorkerLifecycleEvent =
     | { readonly type: "worker_started" | "worker_reconnected"; readonly pid: number }
     | { readonly type: "worker_exited"; readonly pid: number; readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly normal: boolean };
 
+/** 最终答复推送正文上限；与 Activity 消息投影共享同一上限。 */
+const MAX_COMMITTED_ANSWER_LENGTH = 64_000;
+
 type WorkerResponseTrigger = Extract<Trigger, { readonly type: "response" }>;
 type WorkerRunResponsePayload = Exclude<WorkerResponseTrigger["payload"], { readonly action: "goal_created" }>;
+
+/**
+ * Supervisor 成功保存后要推送的最终答复。
+ *
+ * @remarks
+ * 这是 Supervisor 内部形状；web wire 投影由 Goal 范围订阅端口负责构造，
+ * 运行时组件不依赖 web DTO。
+ *
+ * @example
+ * ```ts
+ * const push = committedAnswerPush(goal);
+ * ```
+ */
+export interface CommittedAnswerPush {
+    /** 推送判别值。 */
+    readonly kind: "committed_answer";
+    /** 答复所属 Run。 */
+    readonly runId: string;
+    /** 已保存消息的身份、位置、修订与有界正文。 */
+    readonly message: {
+        readonly messageId: string;
+        readonly role: "assistant";
+        readonly runId: string;
+        readonly position: { readonly afterSequence: number; readonly order: number };
+        readonly purpose: "answer";
+        readonly commitRevision: number;
+        readonly previewId: string;
+        readonly content: string;
+        readonly contentLength: number;
+        readonly truncated: boolean;
+    };
+}
+
+/**
+ * 把一个已保存快照的最终答复投影为推送载荷。
+ *
+ * @remarks
+ * 只读取当前 Run 最后一条由完成候选产生的助手消息；正文超出推送上限时截断，
+ * 完整长度仍在 `contentLength` 中报告。没有此类消息时返回 `undefined`。
+ *
+ * @param goal - Supervisor 已保存的快照。
+ * @returns 可直接推送的正式答复载荷，或在没有最终答复时返回 `undefined`。
+ * @example
+ * ```ts
+ * const push = committedAnswerPush(goal);
+ * ```
+ */
+export function committedAnswerPush(goal: Goal): CommittedAnswerPush | undefined {
+    const answer = [...goal.state.messages].reverse().find((message) => message.role === "assistant"
+        && message.runId === goal.state.run.id
+        && message.source.kind === "completion_candidate");
+    if (answer === undefined || answer.source.kind !== "completion_candidate") return undefined;
+    const truncated = answer.content.length > MAX_COMMITTED_ANSWER_LENGTH;
+    return {
+        kind: "committed_answer",
+        runId: answer.runId,
+        message: {
+            messageId: answer.messageId,
+            role: "assistant",
+            runId: answer.runId,
+            position: answer.position,
+            purpose: "answer",
+            commitRevision: goal.state.commitRevision ?? 0,
+            previewId: answer.source.candidateId,
+            content: truncated ? answer.content.slice(0, MAX_COMMITTED_ANSWER_LENGTH) : answer.content,
+            contentLength: answer.content.length,
+            truncated,
+        },
+    };
+}
 
 /**
  * 将持久待派发队列按序绑定到可复用的独立 Worker。
@@ -133,6 +206,8 @@ type WorkerRunResponsePayload = Exclude<WorkerResponseTrigger["payload"], { read
 export class WorkerScheduler {
     private readonly workers = new Map<string, WorkerSlot>();
     private readonly liveActivityListeners = new Map<string, Set<(event: WorkerLiveActivity) => void>>();
+    /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
+    private readonly notifiedAnswers = new Map<string, string>();
     private readonly progressTasks = new Set<Promise<void>>();
     private activePump: Promise<void> | undefined;
     private pumpRequested = false;
@@ -896,6 +971,11 @@ export class WorkerScheduler {
             },
             onSnapshotSaved: (goal: Goal) => {
                 try {
+                    this.publishCommittedAnswer(goal);
+                } catch {
+                    // 推送失败不改变 Supervisor 已保存的提交结果。
+                }
+                try {
                     this.options.notifyGoalSaved?.(goal.id);
                 } catch {
                     // 指标通知失败不改变已保存快照的提交结果。
@@ -903,6 +983,30 @@ export class WorkerScheduler {
                 return this.reportPersistedRunningProgress(registration.workerId, registration.generation, goal);
             },
         };
+    }
+
+    /**
+     * 把 Supervisor 刚保存的最终答复推送给当前 Goal 订阅。
+     *
+     * @remarks
+     * 只在成功保存边界调用：正文、位置与提交修订都取自已保存快照，因此页面
+     * 无需额外快照回读即可原位接管临时候选。同一 Goal 的同一答复只推送一次；
+     * 订阅者故障不改变已保存的提交。
+     *
+     * @param goal - Supervisor 已写入 Goal Store 的快照。
+     */
+    private publishCommittedAnswer(goal: Goal): void {
+        const event = committedAnswerPush(goal);
+        if (event === undefined) return;
+        if (this.notifiedAnswers.get(goal.id) === event.message.messageId) return;
+        this.notifiedAnswers.set(goal.id, event.message.messageId);
+        for (const listener of this.liveActivityListeners.get(goal.id) ?? []) {
+            try {
+                listener({ goalId: goal.id, payload: event });
+            } catch {
+                // 观察者故障隔离在回调边界。
+            }
+        }
     }
 
     private async recoverWorkers(): Promise<void> {

@@ -226,8 +226,8 @@ export function reviseRunStage(
  * @param currentStage - 当前活动阶段。
  * @param feedback - 审查拒绝的缺口反馈。
  * @param rejectedAtSequence - 事实发生的序列号（可选）。
- * @param finalReview - 最终交付审查可重新打开已接受阶段，清除当前接受指针；历史事实不变。
  * @returns 更新拒绝反馈后的阶段状态。
+ * @throws RunStageTransitionError 当阶段不处于 executing 状态时抛出。
  *
  * @example
  * ```ts
@@ -238,9 +238,8 @@ export function rejectCurrentRunStage(
     currentStage: RunStageState,
     feedback: string,
     rejectedAtSequence?: number,
-    finalReview = false,
 ): RunStageState {
-    if (currentStage.status !== "executing" && !finalReview) {
+    if (currentStage.status !== "executing") {
         throw new RunStageTransitionError(`只有处于 executing 状态的阶段才可记录审查拒绝`);
     }
     const trimmedFeedback = assertNonEmptyString(feedback, "feedback");

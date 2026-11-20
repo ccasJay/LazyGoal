@@ -187,7 +187,7 @@ test("终态后显式后继 Run 复用同一 Goal 并保留前一 Run", async ()
     }
 });
 
-test("完成审查拒绝进入 Decide 纠错链并携带反馈", async () => {
+test("最终完成不经审查直接结算并保留 Decide 输入记录", async () => {
     const directory = await mkdtemp(join(tmpdir(), "agent-components-review-"));
     const persistence = new JsonFileBenchmarkPersistenceAdapter<FakeTask>({
         rootDirectory: directory,
@@ -195,29 +195,22 @@ test("完成审查拒绝进入 Decide 纠错链并携带反馈", async () => {
     });
     const dependencies = createDependencies(benchmarkAdapter(), persistence);
     let decideCalls = 0;
-    let reviewMessages: readonly { readonly role: string; readonly content: string }[] = [];
+    let reviewCalls = 0;
     dependencies.llmAdapter.generate = async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") {
-            reviewMessages = request.messages;
-            return { ...toolResponseFixture(JSON.stringify({ result: { kind: "reject", feedback: "缺少验证证据" } })) };
-        }
+        if (request.tools?.[0]?.id === "system_review_completion") reviewCalls += 1;
         decideCalls += 1;
-        if (decideCalls === 1) {
-            return {
-                ...toolResponseFixture(JSON.stringify({ result: { kind: "complete", summary: "完成", evidenceSequences: [], memoryPatch: null, contextNotes: null } })),
-            };
-        }
-        return {
-            ...toolResponseFixture(JSON.stringify({ result: { kind: "fail", error: "审查拒绝后终止", memoryPatch: null, contextNotes: null } })),
-        };
+        return toolResponseFixture(JSON.stringify({
+            result: { kind: "complete", summary: "完成", evidenceSequences: [], memoryPatch: null, contextNotes: null },
+        }));
     };
 
     try {
         const session = await new HeadlessCompositionRoot(dependencies).openSession({ id: "review" });
         try {
             const result = await session.launch();
-            assert.equal(result.goal.state.run.status, "failed");
-            assert.equal(decideCalls, 2, "拒绝后必须经过一次纠错 Decide");
+            assert.equal(result.goal.state.run.status, "completed");
+            assert.equal(decideCalls, 1, "最终 completion 只产生一次模型调用");
+            assert.equal(reviewCalls, 0, "最终 completion 不再经过完成审查");
             const bindings = await persistence.open({
                 benchmarkId: dependencies.benchmarkId,
                 namespace: "review",
@@ -225,12 +218,10 @@ test("完成审查拒绝进入 Decide 纠错链并携带反馈", async () => {
                 runId: result.goal.state.run.id,
             });
             const inputs = await bindings.modelInputStore!.read(result.goal.id, result.goal.state.run.id);
-            assert.ok(inputs.length >= 3, "decide + review + corrected decide 都必须记录输入");
-            const corrected = inputs.at(-1)!;
-            const feedbackMessage = corrected.messages.find((message) => message.content.includes('"source":"runtime_feedback"'));
-            assert.ok(feedbackMessage, "纠错 Decide 必须携带 runtime_feedback");
-            assert.ok(feedbackMessage.content.includes("缺少验证证据"));
-            assert.ok(reviewMessages.some((message) => message.role === "system"));
+            assert.equal(inputs.length, 1, "只记录本次 Decide 输入");
+            assert.equal(inputs[0]!.stage, "decide");
+            assert.equal(result.goal.state.messages.some((message) => message.role === "assistant"
+                && message.content === "完成"), true);
         } finally {
             await session.close();
         }

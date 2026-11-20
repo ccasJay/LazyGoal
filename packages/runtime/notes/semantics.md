@@ -41,11 +41,13 @@
 | 正文来源键 | 公开正文增量与已提交消息共用的来源判定：`model_text:<modelCallId>:<blockIndex>` 或 `stage_output:<executionUnitId>:<blockIndex>`；同文异源保持不同键。 | [Goal Runtime](../README.md) | [消息来源键](../src/goal-message.ts) |
 | 正文增量位置 | 本次增量在未截断块正文中的 UTF-16 起始位置；公开投影截断不改变后续位置，消费者据此判断同一块内是否连续。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 正文来源作废 | Runtime 确认某个正文来源不会提交时发布的 `text_invalidated`：只释放临时正文，不改变工具执行、审核或持久化。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
-| 正式消息通知 | 保存成功后按稳定 `messageId`、用途、来源与提交修订通知；重复同步只更新同一条消息。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
+| 正式消息通知 | 保存成功后按稳定 `messageId`、用途、来源与提交修订通知；重复同步只更新同一条消息。Supervisor 保存边界可直接携带有界正文，供页面不读 Activity 即接管临时答复。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 有界消息范围 | 状态同步只携带消息总数、末尾身份与最近摘要；完整正文按 `messageId` 另行只读读取。 | [Goal Runtime](../README.md) | [会话状态投影](../src/session.ts) |
 | 输出恢复来源 | 重建订阅先给出一致状态与消息范围；未确认预览不跨连接重放，末次通知丢失由只读核对发现。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |
 | 有界消息查询 | 按稳定身份分页读取正式消息与正文：页大小 50／100，正文上限 64,000，翻页区间由首批固定。 | [Goal Runtime](../README.md) | [消息查询](../src/session-message-query.ts) |
-| 完成候选生命周期 | 候选预览始终未确认；审查拒绝、Steer 弃用、中断或被新候选替代时明确作废，只有审查接受且消息已保存才成为正式答复。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 完成候选生命周期 | 候选预览在生成期间即公开且始终未确认；流失败、确定性校验拒绝、Steer 弃用、中断、阶段归属变化或被新候选替代时明确作废，只有消息随决策保存成功才成为正式答复。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 最终完成提交 | 最终 `complete` 只经确定性门禁与提交门保存；保存结果未知时按 Goal、Run 与答复来源回读 Snapshot 核验，已保存按成功结算。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 中间阶段审查 | `run_stage_complete` 仍须模型审查；拒绝按现有规则继续同一 Run。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts)、[Stage 规则](../src/run-stage.ts) |
 | 提交核对 | 有观察者时按不超过一秒的间隔只读核对最新提交修订，弥补末次通知丢失。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |
 | 流背压 | 从 Core 到最终消费者共享固定待交付上限；不足时先合并相邻同 Run 增量，临时内容仍不完整时报告缺口并重新核对，控制事件无法保留时以 `backpressure` 结束该订阅，不静默丢弃也不阻塞执行。 | [Goal Runtime](../README.md) | [事件 Core](../../execution-stream/src/publisher.ts)、[会话流](../src/session-stream.ts) |
 | 模型 Binding 对齐 | 新 Run 启动前按最新 Goal 的 `modelSelection` 重新对齐实例绑定；选择未变化时不发布新 generation，也不重建适配器。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts)、[装配对齐](../../../apps/goal-server/src/runtime/composition.ts) |

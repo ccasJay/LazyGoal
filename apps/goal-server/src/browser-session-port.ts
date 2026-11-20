@@ -15,6 +15,7 @@ import {
     allocateGoalWorkspace,
     admitTrigger,
     summarizeTriggerName,
+    type CommittedAnswerPush,
     type RuntimeComposition,
 } from "./runtime/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
@@ -457,6 +458,16 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             })();
             if (!lifetime.signal.aborted) {
                 unsubscribe = scheduler.subscribeLiveActivity(goalId, ({ payload: event }) => {
+                    // Supervisor 成功保存后的最终答复：内部载荷在此处投影为 wire 事件。
+                    if (isCommittedAnswerPush(event)) {
+                        push({
+                            type: "message_committed",
+                            goalId,
+                            runId: event.runId,
+                            message: event.message,
+                        });
+                        return;
+                    }
                     if (!isLiveEvent(event) || event.goalId !== goalId) return;
                     if (event.type === "stream_fault") {
                         if (event.code === "backpressure") push(event);
@@ -620,6 +631,17 @@ function waitForNextPoll(signal: AbortSignal): Promise<void> {
         }
         signal?.addEventListener("abort", done, { once: true });
     });
+}
+
+/**
+ * 判断实时载荷是否为 Supervisor 成功保存后的最终答复推送。
+ *
+ * @param value - 订阅收到的未校验载荷。
+ * @returns 是内部答复载荷时为 `true`。
+ */
+function isCommittedAnswerPush(value: unknown): value is CommittedAnswerPush {
+    return typeof value === "object" && value !== null
+        && (value as { readonly kind?: unknown }).kind === "committed_answer";
 }
 
 function sameInteractionTarget(goal: Goal, requestId: string): boolean {

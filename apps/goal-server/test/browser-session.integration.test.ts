@@ -45,6 +45,7 @@ function blockingModelServer(expectedCalls: number): {
     readonly closed: Promise<void>;
     readonly close: () => Promise<void>;
     readonly writeChunk: (callIndex: number, delta: object) => void;
+    readonly finish: (callIndex: number) => void;
 } {
     const started = deferred<void>();
     const closed = deferred<void>();
@@ -89,6 +90,15 @@ function blockingModelServer(expectedCalls: number): {
                 id: `model-call-${callIndex}`, object: "chat.completion.chunk", created: 1, model: "test-model",
                 choices: [{ index: 0, delta, finish_reason: null }],
             })}\n\n`);
+        },
+        finish(callIndex) {
+            const response = responses[callIndex];
+            assert.ok(response);
+            response.write(`data: ${JSON.stringify({
+                id: `model-call-${callIndex}`, object: "chat.completion.chunk", created: 1, model: "test-model",
+                choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+            })}\n\ndata: [DONE]\n\n`);
+            response.end();
         },
         started: started.promise,
         closed: closed.promise,
@@ -532,6 +542,174 @@ test("旧的运行中快照保留但不经旧执行链恢复", { timeout: 20_000
         }
         await root?.lifecycle.close().catch(() => undefined);
         await root?.httpService.close().catch(() => undefined);
+        await rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
+});
+
+test("真实 Worker 分片公开最终答复并在保存后由推送原位接管", { timeout: 40_000 }, async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "lazygoal-final-stream-"));
+    const home = join(workspace, "home");
+    const dataDirectory = join(workspace, "data");
+    await Promise.all([
+        mkdir(workspace, { recursive: true }),
+        mkdir(join(home, "agent-profiles"), { recursive: true }),
+        mkdir(dataDirectory, { recursive: true }),
+    ]);
+    const modelServer = blockingModelServer(1);
+    await new Promise<void>((resolve) => modelServer.server.listen(0, "127.0.0.1", resolve));
+    const environment = {
+        LAZYGOAL_HOME: home,
+        LLM_PROVIDER: "openai-compatible",
+        LLM_MODEL: "test-model",
+        LLM_API_KEY: "test-key",
+        LLM_BASE_URL: modelServer.baseURL,
+        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_MAX_OUTPUT_TOKENS: "4096",
+        LLM_TOKENIZER_ENCODING: "cl100k_base",
+    };
+    const restoreEnvironment = saveWorkerEnvironment(environment);
+    const profile = {
+        id: "default",
+        name: "Streaming",
+        description: "Controlled Worker completion profile",
+        systemPrompt: "Answer the user directly.",
+        instructions: ["Deliver the final answer directly."],
+        toolIds: [],
+    };
+    await writeFile(join(home, "agent-profiles", "default.json"), JSON.stringify({ schemaVersion: 1, ...profile }));
+    const access = createBrowserSessionAccess();
+    let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+    let serving: Promise<number> | undefined;
+    let triggerStore: TriggerStore | undefined;
+    const streamController = new AbortController();
+    const nameAdapter: LLMAdapter = {
+        async generate() {
+            return { blocks: [{ index: 0, type: "text", format: "plain", text: "Direct answer" }] };
+        },
+    };
+
+    try {
+        root = await createCompositionRoot({
+            cwd: workspace,
+            dataDirectory,
+            env: environment,
+            profile,
+            adapter: nameAdapter,
+            adapterFactory: () => nameAdapter,
+            httpMiddleware: access.middleware,
+            exitPort: { exit() {} },
+        });
+        const launchReady = deferred<string>();
+        serving = runServerSession(root, access, (url) => launchReady.resolve(url));
+        const launchUrl = new URL(await withTimeout(launchReady.promise, "Web server did not start"));
+        const origin = launchUrl.origin;
+        const token = launchUrl.hash.slice(1);
+        triggerStore = new TriggerStore(join(dataDirectory, "triggers.db"));
+        const request = async (path: string, method: string, body?: unknown) => {
+            const response = await fetch(`${origin}${path}`, {
+                method,
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    origin,
+                    ...(body === undefined ? {} : { "content-type": "application/json" }),
+                },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            const text = await response.text();
+            return {
+                status: response.status,
+                body: text.length === 0 || !text.startsWith("{") ? {} : JSON.parse(text) as Record<string, any>,
+            };
+        };
+
+        const created = await request("/api/control", "POST", {
+            kind: "create_session",
+            intentId: "work-stream",
+            goalId: "goal-stream",
+            inputId: "work-stream",
+            intent: "Answer with one short paragraph.",
+            modelId: "test-model",
+        });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const runId = (created.body.result.result as Record<string, any>).runId as string;
+        await withTimeout(modelServer.started, "Worker did not enter the model");
+
+        const stream = await fetch(`${origin}/api/goals/goal-stream/events`, {
+            headers: { authorization: `Bearer ${token}`, origin },
+            signal: streamController.signal,
+        });
+        assert.equal(stream.status, 200);
+        const reader = stream.body?.getReader();
+        assert.ok(reader);
+        const decoder = new TextDecoder();
+        let streamed = "";
+        const firstEvent = await withTimeout(reader.read(), "Goal event stream did not synchronize");
+        assert.match(decoder.decode(firstEvent.value), /"type":"state_sync"/);
+        async function readUntil(pattern: RegExp): Promise<void> {
+            while (!pattern.test(streamed)) {
+                const chunk = await withTimeout(reader!.read(), `Missing streamed event: ${pattern}`);
+                assert.equal(chunk.done, false);
+                streamed += decoder.decode(chunk.value, { stream: true });
+            }
+        }
+
+        // 第一次分片：模型尚未结束，页面已可读到部分正文。
+        modelServer.writeChunk(0, { tool_calls: [{ index: 0, id: "call-final", type: "function", function: {
+            name: "system_complete_task", arguments: '{"summary":"第一段',
+        } }] });
+        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"第一段"/);
+        const previewIndex = streamed.search(/"kind":"candidate_preview"[^\n]*"text":"第一段"/);
+        assert.equal(/"kind":"message_committed"/.test(streamed), false);
+        const candidateIdMatch = /"kind":"candidate_preview"[^\n]*?"candidateId":"([^"]+)"/.exec(streamed);
+        assert.ok(candidateIdMatch !== null);
+        const candidateId = candidateIdMatch[1]!;
+
+        modelServer.writeChunk(0, { tool_calls: [{ index: 0, function: {
+            arguments: '，第二段","evidenceSequences":[],"privateField":"PRIVATE_ARGUMENT"}',
+        } }] });
+        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"，第二段"/);
+        modelServer.finish(0);
+
+        // 保存成功后由 Supervisor 推送正式答复，页面无需等待轮询即可接管。
+        await readUntil(/"type":"message_committed"/);
+        const committedIndex = streamed.search(/"type":"message_committed"/);
+        assert.ok(committedIndex > previewIndex);
+        const committedChunk = streamed.slice(committedIndex);
+        assert.match(committedChunk, new RegExp('"previewId":"' + candidateId + '"'));
+        assert.match(committedChunk, /"content":"第一段，第二段"/);
+        assert.match(committedChunk, /"role":"assistant"/);
+        assert.doesNotMatch(streamed, /PRIVATE_ARGUMENT|privateField/);
+        await reader.cancel().catch(() => undefined);
+
+        await waitFor(async () => (await root!.workspaceGoalStore.restore("goal-stream"))?.state.run.status === "completed",
+            "Completed Goal snapshot did not persist");
+        // 队列记录终态后 Supervisor 才会释放空闲 Worker；否则子进程会拖住测试退出。
+        await waitFor(() => triggerStore!.queueRecord("goal-stream")?.status === "terminal",
+            "Goal queue record did not settle");
+        const detail = await request("/api/goals/goal-stream", "GET");
+        assert.equal(detail.status, 200);
+        assert.equal(detail.body.goal.runStatus, "completed");
+        assert.equal((detail.body.goal.currentRunId as string), runId);
+        const saved = (await root.workspaceGoalStore.restore("goal-stream"))!;
+        const answer = saved.state.messages.find((message) => message.role === "assistant" && message.purpose === "answer");
+        assert.ok(answer !== undefined);
+        assert.equal(answer.content, "第一段，第二段");
+        assert.deepEqual(answer.source, { kind: "completion_candidate", candidateId });
+
+        process.emit("SIGINT");
+        assert.equal(await serving, 130);
+        serving = undefined;
+    } finally {
+        streamController.abort();
+        if (serving !== undefined) {
+            process.emit("SIGINT");
+            await serving.catch(() => undefined);
+        }
+        triggerStore?.close();
+        await root?.lifecycle.close().catch(() => undefined);
+        await root?.httpService.close().catch(() => undefined);
+        await modelServer.close();
+        restoreEnvironment();
         await rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
 });

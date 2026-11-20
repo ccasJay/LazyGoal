@@ -1,4 +1,4 @@
-import type { BrowserActivityPage, BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
+import type { BrowserActivityPage, BrowserCommittedMessageEvent, BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
 
 /** 候选与正式消息使用的稳定 React 展示身份。 */
 export function candidatePresentationKey(goalId: string, runId: string, candidateId: string): string {
@@ -46,6 +46,41 @@ export interface CandidatePresentation {
 }
 
 /**
+ * 已保存最终答复的临时展示副本。
+ *
+ * @remarks
+ * 只在推送携带正文时存在：它来自 Supervisor 已保存的快照，因此可与正式 Activity
+ * 序列化。Activity 页出现同一 `messageId` 后以 Activity 为准，本副本丢弃。
+ *
+ * @example
+ * const message: CommittedMessagePresentation = {
+ *   goalId: "goal-1", runId: "run-1", messageId: "m-1", previewId: "call-1",
+ *   content: "完成结果", contentLength: 4, truncated: false, commitRevision: 7,
+ *   position: { afterSequence: 12, order: 0 },
+ * };
+ */
+export interface CommittedMessagePresentation {
+  /** 消息所属 Goal。 */
+  readonly goalId: string;
+  /** 消息所属 Run。 */
+  readonly runId: string;
+  /** 已保存消息的稳定身份。 */
+  readonly messageId: string;
+  /** 被该正式消息替换的候选身份；没有预览时省略。 */
+  readonly previewId?: string;
+  /** 推送携带的有界正文。 */
+  readonly content: string;
+  /** 已保存正文的完整 UTF-16 长度。 */
+  readonly contentLength: number;
+  /** 推送正文是否被截断。 */
+  readonly truncated: boolean;
+  /** 保存该消息时的 Goal 提交修订。 */
+  readonly commitRevision: number;
+  /** 消息在所属 Run 已提交事实流中的稳定位置。 */
+  readonly position: { readonly afterSequence: number; readonly order: number };
+}
+
+/**
  * 按来源归约后的 Goal Board 会话输出状态。
  *
  * @remarks
@@ -71,10 +106,13 @@ export interface SessionOutputDisplay {
     readonly presentationKey: string;
     readonly issue?: "official-text-differs" | "preview-incomplete";
   }[];
+  /** 已保存但尚未出现在 Activity 页中的最终答复；有界。 */
+  readonly committedMessages: readonly CommittedMessagePresentation[];
 }
 
 const MAX_RETIRED_CANDIDATE_KEYS = 128;
 const MAX_SETTLED_CANDIDATES = 128;
+const MAX_COMMITTED_MESSAGES = 8;
 
 /** 没有活动或候选时的会话输出状态。 */
 export const EMPTY_SESSION_OUTPUT_DISPLAY: SessionOutputDisplay = {
@@ -84,6 +122,7 @@ export const EMPTY_SESSION_OUTPUT_DISPLAY: SessionOutputDisplay = {
   candidates: [],
   retiredCandidateKeys: [],
   settledCandidates: [],
+  committedMessages: [],
 };
 
 /**
@@ -104,9 +143,14 @@ export function applySessionOutputEvent(
   event: BrowserGoalEvent,
 ): SessionOutputDisplay | undefined {
   if (event.type === "message_committed") {
-    const previewId = event.message.previewId;
+    const message = event.message;
+    // 携带正文的提交通知已足以原位接管临时答复，不等待 Activity 回读。
+    if (message.content !== undefined) {
+      return takeOverCommittedMessage(current, event.goalId, message);
+    }
+    const previewId = message.previewId;
     if (previewId !== undefined) {
-      const key = candidatePresentationKey(event.goalId, event.message.runId, previewId);
+      const key = candidatePresentationKey(event.goalId, message.runId, previewId);
       if (current.retiredCandidateKeys.includes(key)) return current;
       let found = false;
       const candidates = current.candidates.map((candidate) => {
@@ -206,7 +250,12 @@ export function reconcileCandidatePresentation(
   page: BrowserActivityPage,
 ): SessionOutputDisplay {
   const messages = page.items.filter((item) => item.type === "message" && item.previewId !== undefined);
-  if (messages.length === 0 || current.candidates.length === 0) return current;
+  const pageMessageIds = new Set(page.items.filter((item) => item.type === "message").map((item) => item.messageId));
+  const committedMessages = current.committedMessages.filter((message) => !pageMessageIds.has(message.messageId));
+  const withPageAuthority = committedMessages.length === current.committedMessages.length
+    ? current
+    : { ...current, committedMessages };
+  if (messages.length === 0 || current.candidates.length === 0) return withPageAuthority;
   const candidates = current.candidates.filter((candidate) => {
     const message = messages.find((item) => item.type === "message"
       && item.runId === candidate.runId
@@ -227,16 +276,80 @@ export function reconcileCandidatePresentation(
           : undefined;
     return [{ presentationKey: candidate.presentationKey, ...(issue === undefined ? {} : { issue }) }];
   });
-  if (confirmed.length === 0) return current;
-  const settledCandidates = [...current.settledCandidates];
+  if (confirmed.length === 0) return withPageAuthority;
+  const settledCandidates = [...withPageAuthority.settledCandidates];
   for (const candidate of confirmed) {
     if (!settledCandidates.some((item) => item.presentationKey === candidate.presentationKey)) settledCandidates.push(candidate);
   }
   return {
-    ...current,
+    ...withPageAuthority,
     candidates,
     unconfirmed: candidates.length > 0,
     settledCandidates: settledCandidates.slice(-MAX_SETTLED_CANDIDATES),
+  };
+}
+
+/**
+ * 用已保存最终答复的推送原位替换临时候选。
+ *
+ * @remarks
+ * 接管只依赖推送携带的身份与正文：重复推送按 `messageId` 去重，已作废或已接管
+ * 的候选不会因迟到信号回退。Activity 页仍拥有最终正文，页面到达后本副本丢弃。
+ *
+ * @param current - 当前临时输出状态。
+ * @param goalId - 推送所属 Goal。
+ * @param message - 已保存消息的推送投影。
+ * @returns 已接管正式正文的状态。
+ */
+function takeOverCommittedMessage(
+  current: SessionOutputDisplay,
+  goalId: string,
+  message: BrowserCommittedMessageEvent,
+): SessionOutputDisplay {
+  const content = message.content ?? "";
+  const contentLength = message.contentLength ?? content.length;
+  const truncated = message.truncated === true;
+  const key = message.previewId === undefined
+    ? "message:" + message.messageId
+    : candidatePresentationKey(goalId, message.runId, message.previewId);
+  const candidate = current.candidates.find((item) => item.presentationKey === key);
+  const issue = candidate === undefined
+    ? undefined
+    : candidate.truncated || candidate.missingPrefix || !candidate.complete
+      ? "preview-incomplete" as const
+      : contentLength !== candidate.content.length || content !== candidate.content
+        ? "official-text-differs" as const
+        : undefined;
+  const candidates = candidate === undefined
+    ? current.candidates
+    : current.candidates.filter((item) => item.presentationKey !== key);
+  const settledCandidates = candidate === undefined
+    ? current.settledCandidates
+    : [...current.settledCandidates.filter((item) => item.presentationKey !== key),
+      { presentationKey: key, ...(issue === undefined ? {} : { issue }) }].slice(-MAX_SETTLED_CANDIDATES);
+  const committed: CommittedMessagePresentation = {
+    goalId,
+    runId: message.runId,
+    messageId: message.messageId,
+    ...(message.previewId === undefined ? {} : { previewId: message.previewId }),
+    content: truncated ? content.slice(0, contentLength) : content,
+    contentLength,
+    truncated,
+    commitRevision: message.commitRevision,
+    position: message.position,
+  };
+  const committedMessages = [
+    ...current.committedMessages.filter((item) => item.messageId !== message.messageId),
+    committed,
+  ].slice(-MAX_COMMITTED_MESSAGES);
+  return {
+    ...current,
+    candidates,
+    settledCandidates,
+    committedMessages,
+    unconfirmed: candidates.length > 0,
+    // 正式正文已接管；未接管其它候选时释放临时提示。
+    ...(candidates.length === 0 ? { liveText: "", liveActivity: "" } : {}),
   };
 }
 

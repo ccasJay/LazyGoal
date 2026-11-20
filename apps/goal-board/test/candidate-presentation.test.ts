@@ -96,11 +96,14 @@ test("真实 GoalSessionStream 在保存屏障前展示候选，正式保存核�
   const publisher = new InMemoryExecutionStreamPublisher();
   await store.save(initial);
 
-  let releaseReview!: () => void;
-  const reviewGate = new Promise<void>((resolve) => { releaseReview = resolve; });
+  let release!: () => void;
+  const holdGate = new Promise<void>((resolve) => { release = resolve; });
   let publishedCandidatePreview = false;
   const executor: StepExecutor = {
     async reviewCompletion() {
+      return { kind: "accept" };
+    },
+    async decide(input) {
       if (!publishedCandidatePreview) {
         publishedCandidatePreview = true;
         publisher.publish({
@@ -120,11 +123,9 @@ test("真实 GoalSessionStream 在保存屏障前展示候选，正式保存核�
             complete: true,
           },
         });
+        // 保存屏障：候选已公开但尚未提交，页面此时只能看到临时答复。
+        await holdGate;
       }
-      await reviewGate;
-      return { kind: "accept" };
-    },
-    async decide(input) {
       return {
         kind: "decision",
         decision: { kind: "complete", summary: "规范正式答复", evidenceSequences: [] },
@@ -181,7 +182,7 @@ test("真实 GoalSessionStream 在保存屏障前展示候选，正式保存核�
     assert.equal(previewHtml.includes('data-presentation-key="' + stableKey + '"'), true);
     assert.equal(previewHtml.includes("预览答复"), true);
 
-    releaseReview();
+    release();
     await runPromise;
     await stream.resync();
     await waitFor(() => streamEvents.some((event) => event.type === "message_committed"));
@@ -232,7 +233,7 @@ test("真实 GoalSessionStream 在保存屏障前展示候选，正式保存核�
     assert.equal(finalHtml.includes("预览答复"), false);
     assert.equal(finalHtml.match(new RegExp('data-presentation-key="' + stableKey + '"', "g"))?.length, 1);
   } finally {
-    releaseReview();
+    release();
     await runPromise.catch(() => undefined);
     stream.close();
     await consuming;
@@ -270,6 +271,88 @@ test("已作废的候选不会在 Activity 时间线留下旧稿区块", async (
   assert.equal(html.includes("Earlier responses"), false);
   assert.equal(html.includes("Earlier response"), false);
   assert.equal(html.includes("旧稿只在展开后显示"), false);
+});
+
+test("携带正文的提交通知原位接管候选，重复推送与迟到作废不回退", async () => {
+  const initial = createCandidateGoal();
+  const store = new InMemoryGoalStore();
+  const trajectory = new InMemoryTrajectoryStore();
+  await store.save(initial);
+  const [page, state] = await Promise.all([
+    readActivityPage(initial, store, trajectory),
+    readBrowserGoalSessionState(initial.id, store),
+  ]);
+  assert.equal(page.ok, true);
+  assert.ok(state);
+  if (!page.ok || state === undefined) return;
+
+  const preview = applySessionOutputEvent(
+    EMPTY_SESSION_OUTPUT_DISPLAY,
+    previewEvent("candidate-push", 1, "预览正文"),
+  );
+  assert.ok(preview);
+  // Activity 页尚未包含该消息：正文只来自成功保存后的推送。
+  const committed = applySessionOutputEvent(preview!, {
+    type: "message_committed",
+    goalId: initial.id,
+    runId: initial.state.run.id,
+    message: {
+      messageId: "message-push",
+      role: "assistant",
+      runId: initial.state.run.id,
+      position: { afterSequence: 4, order: 0 },
+      purpose: "answer",
+      commitRevision: 5,
+      previewId: "candidate-push",
+      content: "正式保存的答复",
+      contentLength: 7,
+      truncated: false,
+    },
+  });
+  assert.ok(committed);
+  assert.equal(committed!.candidates.length, 0);
+  assert.equal(committed!.committedMessages.length, 1);
+
+  const stableKey = candidatePresentationKey(initial.id, initial.state.run.id, "candidate-push");
+  const projection = projectSessionTimeline(
+    page.page,
+    state,
+    collectActivityProjections(page.page, page.page.goalId, []),
+    [],
+    committed!,
+  );
+  const answers = projection.items.filter((item) => item.kind === "message" && item.role === "assistant");
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0]!.kind === "message" && answers[0]!.presentationKey, stableKey);
+  assert.equal(answers[0]!.kind === "message" && answers[0]!.content, "正式保存的答复");
+  const html = renderTimeline(page.page, state, committed!);
+  assert.equal(html.includes('data-presentation-key="' + stableKey + '"'), true);
+  assert.equal(html.includes("正式保存的答复"), true);
+  assert.equal(html.includes("预览正文"), false);
+
+  // 重复推送不新增消息；迟到作废不能逆转已接管状态。
+  const duplicated = applySessionOutputEvent(committed!, {
+    type: "message_committed",
+    goalId: initial.id,
+    runId: initial.state.run.id,
+    message: {
+      messageId: "message-push", role: "assistant", runId: initial.state.run.id,
+      position: { afterSequence: 4, order: 0 }, purpose: "answer", commitRevision: 5,
+      previewId: "candidate-push", content: "正式保存的答复", contentLength: 7, truncated: false,
+    },
+  });
+  assert.equal(duplicated!.committedMessages.length, 1);
+  const lateInvalidation = applySessionOutputEvent(duplicated!, invalidationEvent("candidate-push", 9));
+  assert.equal(lateInvalidation!.candidates.length, 0);
+  assert.equal(lateInvalidation!.committedMessages.length, 1);
+  const afterInvalidation = projectSessionTimeline(
+    page.page,
+    state,
+    collectActivityProjections(page.page, page.page.goalId, []),
+    [],
+    lateInvalidation!,
+  );
+  assert.equal(afterInvalidation.items.filter((item) => item.kind === "message" && item.role === "assistant").length, 1);
 });
 
 function toBrowserCandidateEvent(event: SessionOutputEvent): BrowserGoalEvent | undefined {

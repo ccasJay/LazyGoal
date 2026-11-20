@@ -103,9 +103,9 @@ test("three semantic review rejections advance across three normal steps and suc
     if (!result.ok) return;
 
     assert.equal(result.state.status, "completed");
-    // 3 次拒绝作为 3 个正常 Step 结算，加上 stage update 与最终 complete，正常步数应推进
+    // 4 次完成候选：前 3 次由阶段审核拒绝，最后一次最终 complete 不再审核
     assert.ok(result.state.stepCount >= 4);
-    assert.equal(reviewCount, 4);
+    assert.equal(reviewCount, 3);
     assert.equal(feedbackReceived.length, 3);
     assert.match(feedbackReceived[0]!, /Gap found in review attempt 1/);
     assert.match(feedbackReceived[1]!, /Gap found in review attempt 2/);
@@ -183,7 +183,7 @@ test("intermediate stage acceptance settles stage results without completing the
     if (!result.ok) return;
 
     assert.equal(result.state.status, "completed");
-    assert.equal(reviewCount, 2);
+    assert.equal(reviewCount, 1);
 
     // 阶段 1 接受事实与 patch 均被持久化
     const stageAcceptedEvents = trajectory.events.filter(e => e.eventType === "run_stage_accepted");
@@ -237,10 +237,9 @@ test("final complete acceptance atomically settles active stage and run completi
 });
 
 
-for (const maxSteps of [3, 10]) {
-test(`overall rejection after intermediate acceptance preserves stage and budget (${maxSteps})`, async () => {
-    const created = goal("accepted-stage-final-rejection");
-    const initial = { ...created, definition: { ...created.definition, executionPolicy: { ...created.definition.executionPolicy, maxSteps } } };
+test("accepted last stage is finalized by the final complete without another review", async () => {
+    const created = goal("accepted-stage-final-complete");
+    const initial = { ...created, definition: { ...created.definition, executionPolicy: { ...created.definition.executionPolicy, maxSteps: 3 } } };
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
@@ -250,27 +249,21 @@ test(`overall rejection after intermediate acceptance preserves stage and budget
         decisions++;
         if (decisions === 1) return { kind: "run_stage_update", target: "Analyze", acceptanceCriteria: ["Deliver analysis"] };
         if (decisions === 2) return { kind: "run_stage_complete", stageId: "stage-1", summary: "Local analysis" };
-        if (decisions === 3) {
-            assert.equal(input.goal.state.run.currentStage?.status, "accepted");
-        } else {
-            assert.equal(input.goal.state.run.currentStage?.status, "executing");
-            assert.equal(input.goal.state.run.currentStage?.acceptedSequence, undefined);
-            assert.equal(input.goal.state.run.currentStage?.stageId, "stage-1");
-            assert.match(input.runtimeFeedback!.issues[0]!.message, /Missing recommendation/);
-        }
-        return { kind: "complete", summary: decisions === 3 ? "Incomplete analysis" : "Analysis and recommendation", evidenceSequences: [] };
+        // 已接受的末阶段仍可被最终 complete 一并收尾，不再经过审核。
+        assert.equal(input.goal.state.run.currentStage?.status, "accepted");
+        return { kind: "complete", summary: "Analysis and recommendation", evidenceSequences: [] };
     }, async () => {
         reviews++;
-        return reviews === 2 ? { kind: "reject", feedback: "Missing recommendation" } : { kind: "accept" };
+        return { kind: "accept" };
     });
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.state.status, maxSteps === 3 ? "failed" : "completed");
-    assert.equal(reviews, maxSteps === 3 ? 2 : 3);
-    if (maxSteps === 3) assert.equal(result.state.stopReason?.kind, "max_steps_exceeded");
+    assert.equal(result.state.status, "completed", JSON.stringify(result.state));
+    assert.equal(reviews, 1);
     assert.equal(result.state.currentStage?.stageId, "stage-1");
-    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_rejected").length, 1);
+    assert.equal(result.state.currentStage?.status, "accepted");
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_rejected").length, 0);
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_accepted").length, 1);
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1);
 });
-
-}
