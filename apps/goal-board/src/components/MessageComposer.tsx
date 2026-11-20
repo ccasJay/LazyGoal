@@ -1,10 +1,18 @@
+import type { BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Command, CommandList, CommandItem } from "./ui/command";
 import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
 import { PopoverTrigger } from "./ui/popover";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowUp, ChevronDown, Folder, ShieldCheck, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Folder, Lightbulb, ShieldCheck, X } from "lucide-react";
 import { slashCommands } from "../types";
 import { resolveComposerKey } from "../session-controls";
 
@@ -74,6 +82,62 @@ export function CurrentModelControl({
     </Button>
   );
   return onClick === undefined ? button : <PopoverTrigger asChild>{button}</PopoverTrigger>;
+}
+
+const reasoningEffortLabels: Record<BrowserReasoningEffort, string> = {
+  none: "Off",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+};
+
+export function ThinkingEffortControl({
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  options: readonly BrowserReasoningEffort[];
+  value: BrowserReasoningEffort | undefined;
+  onChange: (value: BrowserReasoningEffort | undefined) => void;
+  disabled: boolean;
+}) {
+  if (options.length === 0) return null;
+  const label = value === undefined ? "Default" : reasoningEffortLabels[value];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          className="current-model-control shrink-0"
+          aria-label={`Thinking effort: ${label}`}
+          title={`Thinking effort: ${label}`}
+          disabled={disabled}
+        >
+          <Lightbulb size={14} aria-hidden="true" />
+          <strong>{label}</strong>
+          <ChevronDown size={11} aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top" aria-label="Thinking effort">
+        <DropdownMenuRadioGroup
+          value={value ?? "default"}
+          onValueChange={(selected) => onChange(options.find((option) => option === selected))}
+        >
+          <DropdownMenuRadioItem value="default">Default</DropdownMenuRadioItem>
+          {options.map((option) => (
+            <DropdownMenuRadioItem key={option} value={option}>
+              {reasoningEffortLabels[option]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type {
   BrowserControlReceipt,
+  BrowserReasoningEffort,
   BrowserGoalSessionState,
   BrowserSessionState,
   BrowserSessionInputCommand,
@@ -60,7 +61,7 @@ export function useRunCommands({
   const stoppingRunId = pendingSessionInput?.input.kind === "interrupt" ? pendingSessionInput.input.runId : null;
 
   const submitDraftMessage = useCallback(
-    async (content: string): Promise<boolean> => {
+    async (content: string, reasoningEffort?: BrowserReasoningEffort): Promise<boolean> => {
       const dispatched = await dispatchBrowserInput(content);
       if (dispatched.kind === "error") {
         setCommandError(dispatched.message);
@@ -102,6 +103,7 @@ export function useRunCommands({
         intent,
         ...(draftPlanMode ? { mode: "plan" as const } : {}),
         modelId: draftModelId,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       });
       if (receipt.status === "accepted" || receipt.status === "existing") {
         onDraftCreated(goalId);
@@ -257,7 +259,7 @@ export function useRunCommands({
    * @remarks 提交绑定当前终态 Run 身份；结果不明时保留原身份供按 `inputId` 核验，
    * 不生成第二个 Run。非手动来源或未结算 Goal 由后端拒绝。
    */
-  const submitContinuation = useCallback(async (content: string): Promise<boolean> => {
+  const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort): Promise<boolean> => {
     if (!session || commandBusy) return false;
     if (!session.continuation?.available) return false;
     const text = content.trim();
@@ -268,9 +270,10 @@ export function useRunCommands({
       inputId: crypto.randomUUID(),
       runId: session.currentRunId,
       content: text,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     });
     if (receipt.status === "rejected") {
-      setCommandError(receipt.error);
+      setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
       if (receipt.refresh === true) await onRefreshSession();
       return false;
     }

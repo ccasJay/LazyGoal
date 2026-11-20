@@ -209,6 +209,9 @@ export function createBrowserGoalSessionPort(
             if (shuttingDown()) return { ok: false, error: "service_shutting_down" };
             const resolved = await dependencies.resolveModelSelection(command);
             if (!resolved.ok) return { ok: false, error: resolved.error };
+            if (command.reasoningEffort !== undefined && resolved.selection.reasoningEffort !== command.reasoningEffort) {
+                return { ok: false, error: "reasoning_effort_unsupported" };
+            }
             if (shuttingDown()) return { ok: false, error: "service_shutting_down" };
             const created = await dependencies.sessions.create({
                 goalId: command.goalId,
@@ -242,6 +245,9 @@ export function createBrowserGoalSessionPort(
         },
         submit: async (goalId, input) => {
             if (shuttingDown()) return { ok: false, error: "session_unavailable" };
+            if (input.kind === "message" && input.reasoningEffort !== undefined) {
+                return { ok: false, error: "reasoning_effort_unsupported" };
+            }
             try {
                 const result = await dependencies.sessions.sendSessionInput(
                     goalId,

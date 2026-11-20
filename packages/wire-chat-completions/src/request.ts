@@ -22,12 +22,16 @@ export interface ChatCompletionsToolCall {
     };
 }
 
-/** 按 Chat Completions 角色编码的请求消息。 */
+type ThinkingContentChunk =
+    | { readonly type: "text"; readonly text: string }
+    | { readonly type: "thinking"; readonly thinking: readonly { readonly type: "text"; readonly text: string }[]; readonly closed: true };
+
+/** 按 Chat Completions 角色编码的请求消息。支持思考块的连接可回放助手内容块。 */
 export type ChatCompletionsMessage =
     | { readonly role: "system" | "user"; readonly content: string }
     | {
         readonly role: "assistant";
-        readonly content: string;
+        readonly content: string | readonly ThinkingContentChunk[];
         readonly tool_calls?: readonly ChatCompletionsToolCall[];
         readonly reasoning_content?: string;
     }
@@ -47,6 +51,10 @@ export interface ChatCompletionsRequestOptions {
     readonly supportsRequiredToolChoice?: boolean;
     /** 连接声明的缓存亲和投影；缺省时省略供应商专用字段。 */
     readonly cacheAffinityProjection?: "prompt_cache_key" | "x-session-id";
+    /** 此连接和模型组合允许显式发送的推理档位。缺省时拒绝显式指定档位。 */
+    readonly reasoningEfforts?: readonly NonNullable<LLMRequest["reasoningEffort"]>[];
+    /** 连接是否以助手内容块接收和返回 thinking。 */
+    readonly thinkingChunks?: boolean;
 }
 
 /** Chat Completions 请求体；只包含本次请求实际声明的字段。 */
@@ -56,6 +64,8 @@ export interface ChatCompletionsRequestBody {
     readonly max_tokens?: number;
     /** 连接支持请求体分组且调用方提供非空标识时发送。 */
     readonly prompt_cache_key?: string;
+    /** 请求显式指定且连接支持时发送的推理档位。 */
+    readonly reasoning_effort?: NonNullable<LLMRequest["reasoningEffort"]>;
     readonly response_format?: {
         readonly type: "json_schema";
         readonly json_schema: {
@@ -106,9 +116,14 @@ export function buildChatCompletionsRequest(
 ): ChatCompletionsRequestBody {
     const hasTools = request.tools !== undefined && request.tools.length > 0;
     const maxOutputTokens = request.maxOutputTokens ?? options.maxOutputTokens;
+    const reasoningEffort = request.reasoningEffort;
+    if (reasoningEffort !== undefined && !options.reasoningEfforts?.includes(reasoningEffort)) {
+        throw new LLMRequestModeMismatchError(`Model "${options.model}" on this connection does not support reasoning effort "${reasoningEffort}"`);
+    }
     return {
         model: options.model,
-        messages: toChatCompletionsMessages(request.messages, options.identity),
+        messages: toChatCompletionsMessages(request.messages, options.identity, options.thinkingChunks),
+        ...(reasoningEffort === undefined ? {} : { reasoning_effort: reasoningEffort }),
         ...(options.cacheAffinityProjection === "prompt_cache_key" && request.promptCacheAffinity
             ? { prompt_cache_key: request.promptCacheAffinity }
             : {}),
@@ -166,6 +181,7 @@ export function chatTextFormat(request: LLMRequest): LLMTextBlockFormat {
  *
  * @param messages - 按消费顺序排列的模型消息。
  * @param identity - 本次连接的原生对话身份。
+ * @param thinkingChunks - 是否按助手内容块回放同一原生身份的思考内容。
  * @returns Chat Completions 角色消息。
  * @throws LLMRequestModeMismatchError 助手消息的续接身份与本次连接不一致时抛出。
  *
@@ -177,6 +193,7 @@ export function chatTextFormat(request: LLMRequest): LLMTextBlockFormat {
 export function toChatCompletionsMessages(
     messages: readonly LLMMessage[],
     identity: NativeConversationIdentity,
+    thinkingChunks = false,
 ): ChatCompletionsMessage[] {
     return messages.map(message => {
         if (message.role === "tool") {
@@ -188,9 +205,17 @@ export function toChatCompletionsMessages(
         }
         const reasoningContent = readModelAssistantReasoning(message, "reasoning_content");
         const toolCalls = readModelToolCalls(message);
+        const content = thinkingChunks && message.continuation !== undefined && "blocks" in message
+            && message.blocks.some(block => block.type === "reasoning" && block.source === "thought")
+            ? message.blocks.flatMap((block): ThinkingContentChunk[] => {
+                if (block.type === "text") return [{ type: "text", text: block.text }];
+                if (block.type !== "reasoning" || block.source !== "thought") return [];
+                return [{ type: "thinking", thinking: [{ type: "text", text: block.text }], closed: true }];
+            })
+            : readModelAssistantText(message);
         return {
             role: "assistant" as const,
-            content: readModelAssistantText(message),
+            content,
             ...(toolCalls.length === 0 ? {} : {
                 tool_calls: toolCalls.map(call => ({
                     id: call.callId,

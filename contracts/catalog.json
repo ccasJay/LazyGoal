@@ -390,6 +390,7 @@
         "rootType": "BrowserControlIntentCommand",
         "declaredTypes": [
           "BrowserControlIntentCommand",
+          "BrowserReasoningEffort",
           "BrowserSessionInputCommand",
           "BrowserQueueBinding",
           "BrowserSessionInteractionResponse",
@@ -6476,7 +6477,8 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserCreateSessionCommand",
         "declaredTypes": [
-          "BrowserCreateSessionCommand"
+          "BrowserCreateSessionCommand",
+          "BrowserReasoningEffort"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -6598,6 +6600,7 @@
         "rootType": "BrowserSessionInputCommand",
         "declaredTypes": [
           "BrowserSessionInputCommand",
+          "BrowserReasoningEffort",
           "BrowserQueueBinding",
           "BrowserSessionInteractionResponse",
           "BrowserGrantScope"
@@ -8316,6 +8319,7 @@
         "rootType": "BrowserModelCatalog",
         "declaredTypes": [
           "BrowserModelCatalog",
+          "BrowserReasoningEffort",
           "BrowserModelSourceRef",
           "BrowserModelCatalogNotice",
           "BrowserModelOption",

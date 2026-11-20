@@ -46,6 +46,8 @@ export interface ChatCompletionsResponseOptions {
     readonly nativeStructuredOutput?: boolean;
     /** 是否在续接载荷中回放 reasoning 扩展；缺省为 `false`。 */
     readonly replayReasoningExtensions?: boolean;
+    /** 允许 content 以有序的正文和 thinking 块交付。 */
+    readonly thinkingChunks?: boolean;
     /** 缺失调用身份的处理策略。 */
     readonly toolCallIds: ChatCompletionsToolCallIdPolicy;
 }
@@ -94,10 +96,16 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
     }
     assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length);
     const usage = extractUsage(root.usage);
-    const text = normalizeStructuredText(readProviderText(message?.content, "message content"), options);
-
     const blocks: LLMContentBlock[] = [];
-    if (text.length > 0) blocks.push({ index: blocks.length, type: "text", format: options.textFormat, text });
+    const content = new Map<ContentPart["kind"], string>();
+    for (const part of readContent(message?.content, "message content", options.thinkingChunks)) {
+        if (part.text.length > 0) content.set(part.kind, (content.get(part.kind) ?? "") + part.text);
+    }
+    for (const [kind, text] of content) {
+        blocks.push(kind === "text"
+            ? { index: blocks.length, type: "text", format: options.textFormat, text: normalizeStructuredText(text, options) }
+            : { index: blocks.length, type: "reasoning", source: "thought", text });
+    }
     if (reasoningContent !== undefined && reasoningContent.length > 0) {
         blocks.push({ index: blocks.length, type: "reasoning", source: "reasoning_content", text: reasoningContent });
     }
@@ -185,17 +193,8 @@ export class ChatCompletionsStreamAssembler {
             this.finishReason = chunkFinishReason;
         }
 
-        const deltaText = readProviderText(delta?.content, "stream content delta");
-        if (deltaText.length > 0) {
-            if (this.text === undefined) {
-                this.text = { index: this.nextIndex++, text: "" };
-                events.push({
-                    kind: "content_block_started", index: this.text.index, blockType: "text",
-                    delivery: "incremental", format: this.options.textFormat,
-                });
-            }
-            this.text.text += deltaText;
-            events.push({ kind: "content_block_delta", index: this.text.index, deltaKind: "text", delta: deltaText });
+        for (const part of readContent(delta?.content, "stream content delta", this.options.thinkingChunks)) {
+            this.appendContent(part, events);
         }
 
         const refusal = delta?.refusal;
@@ -215,18 +214,7 @@ export class ChatCompletionsStreamAssembler {
                 deltaKind: "reasoning", delta: reasoningDelta,
             });
         }
-        const thoughtDelta = readProviderText(delta?.thought, "stream thought delta");
-        if (thoughtDelta.length > 0) {
-            if (this.thought === undefined) {
-                this.thought = { index: this.nextIndex++, text: "" };
-                events.push({
-                    kind: "content_block_started", index: this.thought.index,
-                    blockType: "reasoning", delivery: "incremental",
-                });
-            }
-            this.thought.text += thoughtDelta;
-            events.push({ kind: "content_block_delta", index: this.thought.index, deltaKind: "reasoning", delta: thoughtDelta });
-        }
+        this.appendContent({ kind: "thought", text: readProviderText(delta?.thought, "stream thought delta") }, events);
 
         for (const rawCall of readArray(delta?.tool_calls) ?? []) {
             const call = requireRecord(rawCall, "stream tool call");
@@ -252,6 +240,21 @@ export class ChatCompletionsStreamAssembler {
             }
         }
         return events;
+    }
+
+    private appendContent(part: ContentPart, events: LLMStreamEvent[]): void {
+        if (part.text.length === 0) return;
+        let block = this[part.kind];
+        const deltaKind = part.kind === "thought" ? "reasoning" : "text";
+        if (block === undefined) {
+            block = { index: this.nextIndex++, text: "" };
+            this[part.kind] = block;
+            events.push(deltaKind === "text"
+                ? { kind: "content_block_started", index: block.index, blockType: "text", delivery: "incremental", format: this.options.textFormat }
+                : { kind: "content_block_started", index: block.index, blockType: "reasoning", delivery: "incremental" });
+        }
+        block.text += part.text;
+        events.push({ kind: "content_block_delta", index: block.index, deltaKind, delta: part.text });
     }
 
     /**
@@ -373,6 +376,27 @@ function readProviderText(value: unknown, label: string): string {
     if (value === undefined || value === null) return "";
     if (typeof value === "string") return value;
     throw new ChatCompletionsIncompleteError(`Chat Completions ${label} contained an unsupported part`, "unsupported_content");
+}
+
+type ContentPart = { readonly kind: "text" | "thought"; readonly text: string };
+
+function readContent(value: unknown, label: string, thinkingChunks = false): readonly ContentPart[] {
+    if (!thinkingChunks || !Array.isArray(value)) {
+        return [{ kind: "text", text: readProviderText(value, label) }];
+    }
+    return value.map((raw): ContentPart => {
+        const part = asRecord(raw);
+        if (part?.type === "text" && typeof part.text === "string") return { kind: "text", text: part.text };
+        if (part?.type === "thinking" && Array.isArray(part.thinking)) {
+            const text = part.thinking.map((rawText: unknown) => {
+                const chunk = asRecord(rawText);
+                if (chunk?.type === "text" && typeof chunk.text === "string") return chunk.text;
+                throw new ChatCompletionsIncompleteError(`Chat Completions ${label} contained an unsupported thinking part`, "unsupported_content");
+            }).join("");
+            return { kind: "thought", text };
+        }
+        throw new ChatCompletionsIncompleteError(`Chat Completions ${label} contained an unsupported part`, "unsupported_content");
+    });
 }
 
 /** 从响应用量提取归一化计数；核心字段缺失或非法时整体缺省。 */

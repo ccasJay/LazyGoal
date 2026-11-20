@@ -97,3 +97,17 @@ test("兼容连接只在 Mistral 官方端点开启缓存亲和，与连接和�
     assert.ok(custom instanceof ChatCompletionsAdapter);
     assert.equal(custom.connection.cacheAffinityProjection, undefined);
 });
+
+test("Mistral 推理档位按官方端点和模型声明", () => {
+    const config = { provider: "custom-name", apiKey: "test" };
+    for (const [baseURL, model, expected] of [
+        ["https://api.mistral.ai/v1/", "mistral-small-2603", ["none", "high"]],
+        ["https://api.mistral.ai/v1", "deepseek-v4-1-flash-1017", ["none", "low", "high", "xhigh", "max"]],
+        ["https://api.mistral.ai/v1", "other-model", undefined],
+        ["https://api.mistral.ai.example/v1", "mistral-small-2603", undefined],
+    ] as const) {
+        const adapter = createOpenAICompatibleAdapter({ ...config, baseURL, model });
+        assert.ok(adapter instanceof ChatCompletionsAdapter);
+        assert.deepEqual(adapter.connection.reasoningEfforts, expected);
+    }
+});

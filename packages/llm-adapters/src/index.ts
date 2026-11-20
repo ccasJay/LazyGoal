@@ -49,6 +49,7 @@ export {
     createOpenAICompatibleAdapter,
     createOpenAICompatibleCatalogSource,
     createOpenAICompatibleProviderAdapter,
+    resolveOpenAICompatibleReasoningEfforts,
 } from "./openai-compatible";
 
 export { createConfiguredCatalogSource } from "./configured-catalog";

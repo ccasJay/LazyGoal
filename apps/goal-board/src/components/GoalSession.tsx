@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
-import type { BrowserGoalListItem, BrowserPermissionExemptionSummary } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalListItem, BrowserPermissionExemptionSummary, BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
 import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
@@ -42,7 +42,7 @@ import {
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
-import { MessageComposer, CurrentModelControl, SupervisorIndicator } from "./MessageComposer";
+import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { SessionBoundary } from "./error-boundary";
@@ -119,6 +119,7 @@ export function GoalSession({
     stateStale,
     metricsByGoal,
     currentModelName,
+    currentModelCatalog,
     canSwitchCurrentModel,
     setModelPickerTarget,
     modelPreferenceRetry,
@@ -149,6 +150,34 @@ export function GoalSession({
     onRetryIntent,
     onDiscardIntent,
   } = useRunControlContext();
+
+  const effortCatalog = draftSessionOpen ? draftModelCatalog : currentModelCatalog;
+  const effortModelId = draftSessionOpen ? draftModelId : currentModelCatalog?.currentModelId;
+  const effortOptions = effortCatalog?.models.find((model) => model.id === effortModelId)?.reasoningEfforts ?? [];
+  const effortKey = JSON.stringify([
+    draftSessionOpen ? "draft" : session?.goalId,
+    draftSessionOpen ? undefined : session?.currentRunId,
+    effortCatalog?.provider,
+    effortCatalog?.name,
+    effortModelId,
+  ]);
+  const [effortPreference, setEffortPreference] = useState<{
+    key: string;
+    value: BrowserReasoningEffort | undefined;
+  }>();
+  const savedEffort = effortPreference?.key === effortKey ? effortPreference.value : undefined;
+  if (effortPreference !== undefined && effortPreference.key !== effortKey) {
+    setEffortPreference(undefined);
+  }
+  const reasoningEffort = effortOptions.find((option) => option === savedEffort);
+  const thinkingEffortControl = (
+    <ThinkingEffortControl
+      options={effortOptions}
+      value={reasoningEffort}
+      disabled={commandBusy || (!draftSessionOpen && stateStale)}
+      onChange={(value) => setEffortPreference({ key: effortKey, value })}
+    />
+  );
 
   const releaseSupervisor = async (): Promise<void> => {
     if (session === null || commandBusy) return;
@@ -185,7 +214,7 @@ export function GoalSession({
         return false;
       }
     }
-    return onSubmitContinuation(content);
+    return onSubmitContinuation(content, reasoningEffort);
   };
 
   const timeline = useRef<HTMLDivElement>(null);
@@ -417,6 +446,7 @@ export function GoalSession({
               footerControls={
                 <>
                   {renderPermissionControl(false)}
+                  {thinkingEffortControl}
                   <CurrentModelControl
                     label={draftModelName}
                     enabled={!commandBusy}
@@ -424,7 +454,7 @@ export function GoalSession({
                   />
                 </>
               }
-              onSubmit={onSubmitDraftMessage}
+              onSubmit={(content) => onSubmitDraftMessage(content, reasoningEffort)}
               sendDisabled={draftModelId === null}
             />
           </div>
@@ -795,6 +825,7 @@ export function GoalSession({
                         <SupervisorIndicator busy={commandBusy} onRelease={() => void releaseSupervisor()} />
                       )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                      {thinkingEffortControl}
                       <CurrentModelControl
                         label={currentModelName}
                         enabled={canSwitchCurrentModel && !commandBusy && sessionError === null && connection.allowsNewDecisions}

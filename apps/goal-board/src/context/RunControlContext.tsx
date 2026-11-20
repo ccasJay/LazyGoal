@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
+import type { BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
 import type { ControlIntents } from "../hooks/useControlIntents";
 
 /**
@@ -24,12 +25,12 @@ export interface RunControlContextValue {
   readonly draftGoalBusy: boolean;
   readonly setCommandError: (error: string | null) => void;
   readonly stoppingRunId: string | null;
-  readonly onSubmitDraftMessage: (content: string) => Promise<boolean>;
+  readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;
   /** 向已结算终态的手动 Goal 提交普通消息；返回是否已持久受理。 */
-  readonly onSubmitContinuation: (content: string) => Promise<boolean>;
+  readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
   /** 请求整理当前 Goal 的工作窗口；不写入对话、不创建业务 Run。 */
   readonly compactSession: () => Promise<boolean>;
   /** 按原身份核验收据；不改写为新的提交。 */

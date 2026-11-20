@@ -1148,6 +1148,8 @@ export interface GoalModelSelection {
     readonly maxOutputTokens?: number | undefined;
     /** 是否保留该模型原生推理能力，用于进程重启后重建模型适配器。 */
     readonly reasoning?: boolean | undefined;
+    /** 当前 Run 的推理档位，省略时采用供应商默认值。 */
+    readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
     /** 模型是否接受图像等视觉输入，用于进程重启后重建模型适配器。 */
     readonly vision?: boolean | undefined;
     /** OpenAI Chat Completions 路径是否接受强制工具选择；未知时省略。 */
@@ -1598,6 +1600,7 @@ function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection 
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),
         ...(selection.maxOutputTokens !== undefined ? { maxOutputTokens: selection.maxOutputTokens } : {}),
         ...(selection.reasoning !== undefined ? { reasoning: selection.reasoning } : {}),
+        ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
         ...(selection.vision !== undefined ? { vision: selection.vision } : {}),
         ...(selection.supportsRequiredToolChoice !== undefined
             ? { supportsRequiredToolChoice: selection.supportsRequiredToolChoice }

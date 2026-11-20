@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 请求构造 | 把中性请求与历史消息编码为 Messages 请求体，`max_tokens` 必填。 | [Anthropic Messages 线格式](../README.md) | [请求构造](../src/request.ts) |
+| 请求构造 | 把中性请求与历史消息编码为 Messages 请求体，`max_tokens` 必填。显式推理档位在联网前拒绝。 | [Anthropic Messages 线格式](../README.md) | [请求构造](../src/request.ts) |
 | 原生续接块 | thinking（含签名）、redacted_thinking、tool_use 与 text 的有序回放载荷。 | [Anthropic Messages 线格式](../README.md) | [请求构造](../src/request.ts)、[模型对话契约](../../model-contracts/src/model-conversation.ts) |
 | 事件映射 | 把 SSE 事件转换为块开始、增量、完成与唯一 `completed`。 | [Anthropic Messages 线格式](../README.md) | [事件映射](../src/events.ts) |
 | 签名约束 | thinking 块结束前必须收齐签名，否则拒绝。 | [Anthropic Messages 线格式](../README.md) | [事件映射](../src/events.ts) |

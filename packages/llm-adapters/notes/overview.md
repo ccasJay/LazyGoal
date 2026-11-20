@@ -17,6 +17,8 @@
 - [OpenCode Go 适配器](../src/opencode-go.ts)：固定端点、LazyGoal User-Agent 与稳定会话头；模型不支持时把 `required` 工具选择降级为 `auto`，本期统一走 Chat Completions。
 - [Chat Completions 适配器](../src/chat-completions-adapter.ts)：把线格式连接接入 `LLMAdapter`，供应商差异只体现在连接事实。
 
+Mistral 官方 `/v1` 连接声明的推理档位按模型决定。Small 4（`mistral-small-2603`）支持 `none` 和 `high`。托管 DeepSeek（`deepseek-v4-1-flash-1017`）支持 `none`、`low`、`high`、`xhigh` 和 `max`。模型目录只标记推理能力，档位由适配器声明。参见 [兼容连接工厂](../src/openai-compatible.ts)。
+
 ## 数据流
 
 `model-catalog` 只消费 `CatalogSource`：在线结果决定可用集合，静态事实补全元数据；配置实例声明 `includeStaticModelsWhenLive`，使在线列表未返回的已配置模型仍保留为可选；本包不执行排序或可选性判定，也不构造生成响应。执行侧由注册表把 `(providerId, modelId)` 分发到声明的协议适配器。

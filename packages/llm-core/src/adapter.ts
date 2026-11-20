@@ -12,7 +12,7 @@ import type { ExecutionControl } from "../../execution-control/src/index";
  * @remarks
  * 可选的 `nativeConversationIdentity` 表示 Adapter 支持同身份原生历史回放；缺省时只使用现有语义历史。
  * 实现必须保持对话消息顺序和角色语义；需要前置 system 消息的线格式在 wire 层合并。
- * 正文、公开 reasoning 摘要与工具调用分别返回，不把思考块拼进正文，也不在此解析 AgentDecision。
+ * 正文、受限 reasoning 与工具调用分别返回，不把思考块拼进正文，也不在此解析 AgentDecision。
  * required 工具调用策略须映射到对应供应商参数；调用数量和参数有效性由 Agent 校验，与原生历史回放能力无关。
  * 仅将结构化识别的限流、临时服务、连接和超时故障
  * 映射为 Runtime 可识别的暂时请求故障；其他 SDK 异常原样拒绝 Promise。适配器不执行内部重试，

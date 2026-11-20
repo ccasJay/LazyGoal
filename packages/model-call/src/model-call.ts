@@ -21,7 +21,6 @@ import type {
 } from "../../llm-core/src/index";
 import {
     createContentBlockStreamTracker,
-    readModelAssistantReasoning,
     readModelMessageText,
     readModelToolCalls,
     readNormalizedUsage,
@@ -161,15 +160,12 @@ export async function callModel(
         ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
     };
     const diagnosticMessages = providerRequest.messages.map(message => {
-        if (message.role !== "assistant" || !("blocks" in message)) return message;
-        const reasoning = readModelAssistantReasoning(message);
+        if (message.role !== "assistant") return message;
         const toolCalls = readModelToolCalls(message);
         return {
             role: "assistant" as const,
             content: readModelMessageText(message),
-            ...(reasoning === undefined ? {} : { reasoning }),
             ...(toolCalls.length === 0 ? {} : { toolCalls }),
-            ...(message.continuation === undefined ? {} : { continuation: message.continuation }),
         };
     });
     // 预计算来源索引，避免每条请求消息扫描完整 Conversation/Section 列表。

@@ -9,6 +9,7 @@ import type {
     JsonValue,
     PendingInteractionAskUser,
     RunRef,
+    GoalModelSelection,
     RunState,
     RunWaitingFor,
     AskUserAnswer,
@@ -941,7 +942,7 @@ export class GoalCoordinator {
         ref: RunRef,
         newInput: string,
         control?: ExecutionControl,
-        continuation?: { readonly messageId: string },
+        continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"] },
         queueBinding?: ContinuationQueueBinding,
     ): Promise<
         | { readonly progress: Extract<GoalProgressResult, { readonly ok: false }> }
@@ -1051,7 +1052,7 @@ export class GoalCoordinator {
                             end: historyEnd,
                         },
                         ...(continuation === undefined ? {} : {
-                            continuation: { ...continuation, content: newInput, nextRunId: runId },
+                            continuation: { messageId: continuation.messageId, content: newInput, nextRunId: runId },
                         }),
                     };
 
@@ -1080,11 +1081,16 @@ export class GoalCoordinator {
                     const messageIndex = appended.reused
                         ? priorMessages.findIndex((message) => message.messageId === appended.message.messageId)
                         : appended.goal.state.messages.length - 1;
+                    const { reasoningEffort: _previousEffort, ...modelSelection } = goal.state.modelSelection;
+                    const reasoningEffort = continuation?.reasoningEffort;
                     const nextGoal: Goal = {
                         ...appended.goal,
                         state: {
                             ...appended.goal.state,
                             run: nextRun,
+                            modelSelection: reasoningEffort === undefined
+                                ? modelSelection
+                                : { ...modelSelection, reasoningEffort },
                             completedRuns: [...priorHistory, history],
                             ...(queueState === undefined
                                 ? {}
@@ -1182,6 +1188,7 @@ export class GoalCoordinator {
      * @param newInput - 要追加到 Goal 消息的非空输入。
      * @param inputId - 持久化输入身份，写入被归档 Run 的续接记录。
      * @param control - 当前调用共享的可选中止控制。
+     * @param reasoningEffort - 已由宿主验证的下一 Run 推理档位。省略时采用供应商默认值。
      * @returns 新 Run 身份，或输入/状态非法时的稳定拒绝。
      * @throws GoalStore、Trajectory 或模型输入记录失败时传播原始异常。
      * @example
@@ -1194,11 +1201,12 @@ export class GoalCoordinator {
         newInput: string,
         inputId: string,
         control?: ExecutionControl,
+        reasoningEffort?: GoalModelSelection["reasoningEffort"],
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
     > {
-        const preparation = await this.commitNextRun(ref, newInput, control, { messageId: inputId }, undefined);
+        const preparation = await this.commitNextRun(ref, newInput, control, { messageId: inputId, reasoningEffort }, undefined);
         if ("progress" in preparation) {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };
         }

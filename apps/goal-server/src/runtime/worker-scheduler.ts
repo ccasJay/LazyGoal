@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
 import type { Goal, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
-import type { Trigger, TriggerActor, TriggerTarget } from "../../../../packages/runtime/src/trigger";
+import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { projectInteractionView } from "../../../../packages/runtime/src/interaction-view";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
@@ -164,6 +164,7 @@ export class WorkerScheduler {
             readonly runId: string;
             readonly inputId: string;
             readonly content: string;
+            readonly reasoningEffort?: ContinuationTrigger["payload"]["reasoningEffort"];
         }) => Promise<
             | { readonly ok: true; readonly goalId: string; readonly runId: string }
             | { readonly ok: false; readonly code: string; readonly message: string }
@@ -437,6 +438,7 @@ export class WorkerScheduler {
                 runId: trigger.payload.runId,
                 inputId: trigger.id,
                 content: trigger.payload.content,
+                reasoningEffort: trigger.payload.reasoningEffort,
             });
             if (!committed.ok) {
                 if (committed.code === "INVALID_GOAL_INPUT" || committed.code === "GOAL_NOT_COMPLETED" || committed.code === "RUN_NOT_FOUND") {
@@ -1439,17 +1441,7 @@ function assertContinuationTrigger(trigger: Trigger): ContinuationTrigger {
     return { ...trigger, payload };
 }
 
-type ContinuationTrigger = {
-    readonly id: string;
-    readonly name: string;
-    readonly type: "instruction";
-    readonly source: TriggerActor;
-    readonly target: TriggerTarget;
-    readonly payload: { readonly action: "continue"; readonly runId: string; readonly content: string };
-    readonly sentAt: string;
-    readonly goalId: string;
-    readonly replyTo: string;
-};
+type ContinuationTrigger = Extract<Trigger, { readonly payload: { readonly action: "continue" } }>;
 
 function isTerminalRunStatus(status: string): boolean {
     return status === "completed" || status === "failed" || status === "cancelled";

@@ -67,6 +67,10 @@ export interface ChatCompletionsConnection {
     readonly sessionHeader?: string;
     /** 连接声明的缓存亲和投影，独立于对话续接头。 */
     readonly cacheAffinityProjection?: NonNullable<ChatCompletionsRequestOptions["cacheAffinityProjection"]>;
+    /** 此连接和模型组合接受的推理档位。 */
+    readonly reasoningEfforts?: NonNullable<ChatCompletionsRequestOptions["reasoningEfforts"]>;
+    /** 是否解析并回放助手内容中的 thinking 块。 */
+    readonly thinkingChunks?: boolean;
     /** 缺失供应商调用身份的处理策略；缺省为官方 OpenAI 的分配策略。 */
     readonly toolCallIds?: ChatCompletionsToolCallIdPolicy;
 }
@@ -206,6 +210,7 @@ function responseOptions(
         ...(connection.replayReasoningExtensions === undefined
             ? {}
             : { replayReasoningExtensions: connection.replayReasoningExtensions }),
+        ...(connection.thinkingChunks === undefined ? {} : { thinkingChunks: connection.thinkingChunks }),
         toolCallIds: connection.toolCallIds ?? DEFAULT_TOOL_CALL_IDS,
     };
 }

@@ -503,6 +503,7 @@ export class LLMStepExecutor implements StepExecutor {
         stageOutputs: readonly string[],
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
+        const { reasoningEffort } = goal.state.modelSelection;
         this.assertEpochCapacity?.(goal);
         return callModel({
             adapter,
@@ -528,7 +529,7 @@ export class LLMStepExecutor implements StepExecutor {
                 sections,
                 ...(stageOutputs.length === 0 ? {} : { stageOutputs }),
             },
-            request,
+            request: reasoningEffort === undefined ? request : { ...request, reasoningEffort },
             stage,
             ...(modelCapabilities === undefined ? {} : { maxOutputTokens: modelCapabilities.maxOutputTokens }),
             ...(control === undefined ? {} : { control }),

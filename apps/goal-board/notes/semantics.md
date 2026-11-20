@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| Thinking effort | 当前模型声明支持时可在输入栏选择，作用于发送所创建的 Run。 | [Goal Board](../README.md) | [源码](../src/components/MessageComposer.tsx) |
 | shadcn UI | 官方 Radix 组件源码、Tailwind 样式与 LazyGoal 品牌语义变量；通用交互不重复自制。 | [Goal Board](../README.md) | [组件配置](../components.json)、[品牌主题](../src/ui.css) |
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |
 | 底部指标行 | 输入框下方独立展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |

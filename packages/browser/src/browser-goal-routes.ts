@@ -1062,6 +1062,7 @@ async function dispatchControlIntent(
                 intent: command.intent,
                 ...(command.mode === undefined ? {} : { mode: command.mode }),
                 ...(command.modelId === undefined ? {} : { modelId: command.modelId }),
+                ...(command.reasoningEffort === undefined ? {} : { reasoningEffort: command.reasoningEffort }),
             });
             if (result.ok) return acceptedControl(command.intentId, { kind: "create_session", result }, result.existing, result.existing ? 200 : 202);
             return rejectedControl(command.intentId, result.error);

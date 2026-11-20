@@ -68,6 +68,9 @@ export function buildGenerateContentRequest(
     request: LLMRequest,
     options: GenerateContentRequestOptions,
 ): GenerateContentRequestBody {
+    if (request.reasoningEffort !== undefined) {
+        throw new LLMRequestModeMismatchError(`Google GenerateContent does not support reasoning effort "${request.reasoningEffort}"`);
+    }
     const systemInstruction: string[] = [];
     const contents = toGenerateContents(request.messages, options.identity, systemInstruction);
     const maxOutputTokens = request.maxOutputTokens ?? options.maxOutputTokens;

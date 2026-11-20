@@ -15,3 +15,4 @@
 | 会话头 | 为支持的供应商在请求上附加稳定会话标识；缺失会话身份时不发送。 | [Chat Completions 线格式](../../wire-chat-completions/README.md) | [请求头](../../wire-chat-completions/src/client.ts) |
 | 原生续接身份 | 无凭据的供应商、端点、模型与协议身份；决定历史能否原生回放。 | [供应商适配层](../README.md) | [Chat Completions 适配器](../src/chat-completions-adapter.ts)、[Anthropic 适配器](../src/anthropic.ts) |
 | 缓存能力声明 | 仅官方连接启用供应商缓存投影。Mistral／OpenAI 使用请求体 key，OpenRouter 使用粘性路由头，Anthropic 支持 system 断点。 | [供应商适配层](../README.md) | [Mistral 连接](../src/openai-compatible.ts) |
+| 推理档位支持 | 由已验证的端点和模型组合声明允许的显式推理档位。 | [供应商适配层](../README.md) | [Mistral 连接](../src/openai-compatible.ts) |

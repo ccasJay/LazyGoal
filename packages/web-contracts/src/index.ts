@@ -247,3 +247,5 @@ export {
     isMetricValues,
     isMetricsSnapshot,
 } from "./validation";
+
+export type { BrowserReasoningEffort } from "./wire";

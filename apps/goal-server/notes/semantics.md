@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| Web 推理档位受理 | 模型目录和提交校验共享适配器声明。 | [Goal Server](../README.md) | [源码](../src/browser-session-port.ts) |
 | Composition Root | 服务依赖装配边界；可为已解析模型选择构造不发布进程级绑定的一次性 Decide Adapter。 | [Goal Server](../README.md) | [模块说明](./overview.md)、[运行时装配](../src/runtime/composition.ts) |
 | 出站代理 | Web 入口在启动时解析显式代理或 macOS 系统代理，新建 Worker 继承。代理连接失败会终止对应请求。 | [Goal Server](../README.md) | [模块说明](./overview.md#出站代理)、[启动解析](../../../bin/web-proxy.cjs) |
 | Worker 指标更新 | Supervisor 成功保存 Worker 快照后通知指标订阅重新读取持久化调用记录。 | [Goal Server](../README.md) | [CLI 装配](../src/cli.ts)、[Worker 调度](../src/runtime/worker-scheduler.ts) |

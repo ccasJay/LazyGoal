@@ -236,10 +236,14 @@ test("Epoch 容量不可确定时不调用 Adapter 并给出配置提示", async
 });
 
 test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecision", async () => {
-    const currentGoal = createTestGoal("run-1", profile, [
+    const goal = createTestGoal("run-1", profile, [
         testUserMessage("已恢复的历史输入"),
         testAssistantMessage("已恢复的历史响应", { profileId: "profile-1" }),
     ]);
+    const currentGoal: Goal = {
+        ...goal,
+        state: { ...goal.state, modelSelection: { ...goal.state.modelSelection, reasoningEffort: "high" } },
+    };
     const responseContent = JSON.stringify({
         result: {
             kind: "complete",
@@ -273,7 +277,12 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
         currentWorkingMemory,
         createCurrentContextAssembler(),
     );
-    assert.deepEqual(adapter.requests[0], { ...expectedPlan.request, sessionId: currentGoal.id, promptCacheAffinity: currentGoal.id });
+    assert.deepEqual(adapter.requests[0], {
+        ...expectedPlan.request,
+        sessionId: currentGoal.id,
+        promptCacheAffinity: currentGoal.id,
+        reasoningEffort: "high",
+    });
     assert.deepEqual(
         adapter.requests[0]?.messages.slice(1, 3),
         currentGoal.state.messages.map(({ role, content }) => ({ role, content })),

@@ -81,6 +81,68 @@ async function readBody(request: IncomingMessage): Promise<Record<string, any>> 
     return JSON.parse(data) as Record<string, any>;
 }
 
+test("推理档位共用请求映射，thinking 块在工具结果续接中保持独立", async () => {
+    const recorded: Record<string, any>[] = [];
+    const thinking = (text: string) => ({ type: "thinking", thinking: [{ type: "text", text }] });
+    const toolCall = { id: "call-a", type: "function", function: { name: "read_file", arguments: "{}" } };
+    await withServer(async (incoming, outgoing) => {
+        const body = await readBody(incoming);
+        recorded.push(body);
+        if (body.stream) {
+            outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
+            outgoing.end(sse([
+                chunk({ content: [thinking("private ")] }),
+                chunk({ content: [{ ...thinking("thought"), closed: true }, { type: "text", text: "answer" }] }),
+                chunk({ content: " continued", tool_calls: [{ index: 0, ...toolCall }] }, "tool_calls"),
+            ]));
+            return;
+        }
+        const message = body.reasoning_effort === "high"
+            ? { content: [thinking("private thought"), { type: "text", text: "answer continued" }], tool_calls: [toolCall] }
+            : { content: "answer" };
+        outgoing.writeHead(200, { "Content-Type": "application/json" });
+        outgoing.end(JSON.stringify({ choices: [{ message, finish_reason: body.reasoning_effort === "high" ? "tool_calls" : "stop" }] }));
+    }, async baseURL => {
+        const conn = connection(baseURL, { reasoningEfforts: ["none", "high"], thinkingChunks: true });
+        const plain = { messages: [{ role: "user", content: "hi" }] } satisfies LLMRequest;
+        const high = { ...plain, tools: TOOLS, reasoningEffort: "high", acceptedFinishReasons: ["tool_calls"] } satisfies LLMRequest;
+        await generateChatCompletions(conn, plain);
+        await generateChatCompletions(conn, { ...plain, reasoningEffort: "none" });
+        const result = await generateChatCompletions(conn, high);
+        const streamEvents: LLMStreamEvent[] = [];
+        for await (const event of streamChatCompletions(conn, high)) streamEvents.push(event);
+        const completed = streamEvents.filter(event => event.kind === "completed");
+        assert.equal(completed.length, 1);
+        assert.deepEqual(completed[0]?.response.blocks, result.blocks);
+        assert.deepEqual(result.blocks.map(block => block.type), ["reasoning", "text", "tool_call"]);
+        assert.equal(readAssistantText(result), "answer continued");
+        assert.equal(readReasoningText(result), "private thought");
+        assert.equal(readToolCalls(result)[0]?.callId, "call-a");
+        assert.deepEqual(result.providerMetadata, { finishReason: "tool_calls" });
+        assert.deepEqual(recorded.map(body => body.reasoning_effort), [undefined, "none", "high", "high"]);
+        assert.equal(recorded[3]?.stream, true);
+        assert.deepEqual(recorded[3]?.tools, recorded[2]?.tools);
+
+        await generateChatCompletions(conn, {
+            ...plain, messages: [
+                ...plain.messages,
+                { role: "assistant", blocks: result.blocks, continuation: { identity: conn.identity } },
+                { role: "tool", callId: "call-a", toolId: "read_file", content: "result" },
+            ],
+        });
+        assert.deepEqual(recorded[4]?.messages.slice(1), [
+            { role: "assistant", content: [{ ...thinking("private thought"), closed: true }, { type: "text", text: "answer continued" }], tool_calls: [toolCall] },
+            { role: "tool", tool_call_id: "call-a", content: "result" },
+        ]);
+
+        await assert.rejects(generateChatCompletions(conn, { ...plain, reasoningEffort: "max" }), /does not support reasoning effort "max"/);
+        await assert.rejects(async () => {
+            for await (const _ of streamChatCompletions(connection(baseURL), high)) { /* drain */ }
+        }, /does not support reasoning effort "high"/);
+        assert.equal(recorded.length, 5);
+    });
+});
+
 test("流式映射分片文本、两个工具索引、晚到身份与用量尾部", async () => {
     const request = { messages: [{ role: "user", content: "开始" }], tools: TOOLS, toolChoice: "required", includeUsage: true, promptCacheAffinity: "goal-step" } satisfies LLMRequest;
     const recorded: Record<string, any>[] = [];

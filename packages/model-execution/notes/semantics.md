@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 阶段推理档位 | 阶段请求携带当前 Run 的显式档位。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
 | LLMStepExecutor | Decide/Think/完成审查的阶段执行器。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | ModelExecutionBinding | 单代固定 Adapter、预算与组装器的原子绑定。 | [模型执行协调](../README.md) | [绑定契约](../src/model-execution-binding.ts) |
 | MutableModelBinding | 提供当前绑定的可替换 provider。 | [模型执行协调](../README.md) | [绑定契约](../src/model-execution-binding.ts) |

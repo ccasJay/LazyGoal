@@ -333,6 +333,17 @@ test("Activity 显式 Think 保留获准摘要与详情定位入口，不公开�
         }, 1),
         thinkEvent(2),
         thinkEvent(3, "已提交的分析结论"),
+        allocateImmutableEvent({
+            goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "model_response_received",
+            payload: {
+                type: "model_response_received", modelCallId: "call-native-think", stage: "think", conversationPosition: 1, epochNumber: 1,
+                message: {
+                    role: "assistant",
+                    blocks: [{ index: 0, type: "reasoning", source: "thought", text: "PRIVATE_PROVIDER_THINKING" }],
+                    continuation: { identity: { provider: "openai-compatible", endpoint: "https://api.mistral.ai/v1", model: "mistral-small-2603", protocol: "openai-chat" } },
+                },
+            },
+        }, 4),
     ];
     const store = { restore: async (id: string) => (id === goal.id ? goal : undefined) };
     const readTrajectory = async () => ({
@@ -355,6 +366,7 @@ test("Activity 显式 Think 保留获准摘要与详情定位入口，不公开�
     assert.equal(think.think.goal, "比较已提交证据");
     assert.equal(think.think.output, "已提交的分析结论");
     assert.equal(JSON.stringify(result.page).includes("PRIVATE_UNCOMMITTED_THINK"), false);
+    assert.equal(JSON.stringify(result.page).includes("PRIVATE_PROVIDER_THINKING"), false);
     const thinkOnly = await readBrowserGoalActivity(goal.id, { limit: 1 }, store, readTrajectory);
     assert.ok(thinkOnly.ok);
     assert.ok(isBrowserActivityPage(thinkOnly.page));

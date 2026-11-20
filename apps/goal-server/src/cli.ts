@@ -21,7 +21,7 @@ import {
     type BrowserPermissionExemptionSummary,
     type BrowserSessionAccess,
 } from "../../../packages/browser/src/index";
-import { DefaultProviderModelFetcher, resolveOpenCodeGoExecutionMetadata } from "../../../packages/llm-adapters/src/index";
+import { DefaultProviderModelFetcher, resolveOpenAICompatibleReasoningEfforts, resolveOpenCodeGoExecutionMetadata } from "../../../packages/llm-adapters/src/index";
 import { ModelCatalogError } from "../../../packages/model-catalog/src/index";
 import type { LlmModelDescriptor } from "../../../packages/model-catalog/src/index";
 import {
@@ -64,20 +64,30 @@ import { allocateGoalWorkspace, resumeUnroutedWorkTriggers, WorkerScheduler } fr
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
 
 /** 把目录领域描述映射为 Web 投影允许接收的非敏感字段。 */
-function toBrowserModelSources(models: readonly LlmModelDescriptor[]): readonly BrowserModelSource[] {
-    return models.map((model) => ({
-        id: model.id,
-        displayName: model.displayName,
-        provider: model.provider,
-        availabilitySource: model.availabilitySource,
-        metadataSource: model.metadataSource,
-        selectable: model.selectable,
-        ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
-        ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-        ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-        ...(model.vision === undefined ? {} : { vision: model.vision }),
-        ...(model.unavailableReason === undefined ? {} : { unavailableReason: model.unavailableReason }),
-    }));
+function toBrowserModelSources(
+    models: readonly LlmModelDescriptor[],
+    reasoningBaseURL?: string,
+): readonly BrowserModelSource[] {
+    return models.map((model) => {
+        const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts({
+            model: model.id,
+            ...(reasoningBaseURL === undefined ? {} : { baseURL: reasoningBaseURL }),
+        });
+        return {
+            id: model.id,
+            displayName: model.displayName,
+            provider: model.provider,
+            availabilitySource: model.availabilitySource,
+            metadataSource: model.metadataSource,
+            selectable: model.selectable,
+            ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
+            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.vision === undefined ? {} : { vision: model.vision }),
+            ...(model.unavailableReason === undefined ? {} : { unavailableReason: model.unavailableReason }),
+            ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
+        };
+    });
 }
 
 /** 把模型目录失败映射为动作端点的稳定失败分类。 */
@@ -178,8 +188,8 @@ export async function runServerSession(
             notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
             readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
             readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
-            commitContinuation: ({ goalId, runId, inputId, content }) =>
-                root.commands.commitContinuation({ goalId, runId }, content, inputId),
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort }) =>
+                root.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort),
         });
         root.resources.register({ close: async () => {
             try { await workerScheduler.detachAll(); }
@@ -322,7 +332,7 @@ export async function runServerSession(
                 },
                 preferredModelId,
                 preference,
-                toBrowserModelSources(models),
+                toBrowserModelSources(models, target.family === "openai-compatible" ? config.baseURL : undefined),
             );
             const selectedModel = selected === undefined ? undefined : models.find((model) =>
                 model.provider === config.provider && model.id === selected.id && model.selectable);
@@ -420,15 +430,14 @@ export async function runServerSession(
             scheduler: workerScheduler,
             goals: supervisorGoals,
             resolveModelSelection: async (command) => {
-                if (command.modelId === undefined) {
-                    try {
-                        return { ok: true, selection: (await readDraftModel()).selection ?? root.defaultModelSelection };
-                    } catch {
-                        return { ok: false, error: "model_catalog_unavailable" };
-                    }
-                }
                 try {
-                    const resolved = await resolveModelSelection(command.modelId, root.defaultModelSelection);
+                    const { selection } = await readDraftModel();
+                    if (command.modelId === undefined) {
+                        return { ok: true, selection: selection ?? root.defaultModelSelection };
+                    }
+                    const resolved = selection?.modelId === command.modelId
+                        ? selection
+                        : await resolveModelSelection(command.modelId, root.defaultModelSelection);
                     return resolved === undefined ? { ok: false, error: "model_not_selectable" } : { ok: true, selection: resolved };
                 } catch {
                     return { ok: false, error: "model_catalog_unavailable" };
@@ -693,6 +702,7 @@ export async function runServerSession(
                 let currentModelId = root.defaultModelSelection.modelId;
                 let requireTokenCapacity = root.defaultModelSelection.inputEstimator.kind === "token-encoding";
                 let targetSource = resolveSource(name);
+                let matchesRunConnection = true;
                 if (target !== undefined) {
                     const goal = await root.workspaceGoalStore.restore(target.goalId);
                     if (goal === undefined) return { ok: false, error: "goal_not_found" };
@@ -702,6 +712,8 @@ export async function runServerSession(
                     // 快照引用的连接已不可解析时，目录回退到本实例服务的启动连接，
                     // 以便用户重新选择；该回退只影响可选列表，不发布绑定也不改写快照。
                     targetSource = resolveSource(name ?? goal.state.modelSelection.name) ?? resolveSource(undefined);
+                    matchesRunConnection = targetSource?.family === goal.state.modelSelection.provider
+                        && targetSource?.name === goal.state.modelSelection.name;
                 }
                 if (targetSource === undefined) return { ok: false, error: "model_catalog_unavailable" };
                 try {
@@ -710,9 +722,12 @@ export async function runServerSession(
                         config,
                         { signal, requireTokenCapacity },
                     );
+                    const reasoningBaseURL = matchesRunConnection && targetSource.family === "openai-compatible"
+                        ? config.baseURL
+                        : undefined;
                     return {
                         ok: true,
-                        catalog: projectBrowserModelCatalog(config.provider, currentModelId, toBrowserModelSources(models), undefined, {
+                        catalog: projectBrowserModelCatalog(config.provider, currentModelId, toBrowserModelSources(models, reasoningBaseURL), undefined, {
                             ...(targetSource.name === undefined ? {} : { name: targetSource.name }),
                             sources: providerSources(),
                         }),

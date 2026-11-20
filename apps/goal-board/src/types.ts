@@ -339,6 +339,7 @@ export function errorMessage(error: unknown): string {
       case "plan_mode_busy": return "Plan Mode can only be selected before this Run starts or after it completes or fails.";
       case "plan_mode_failed": return "The local service could not save the Plan Mode selection.";
       case "model_not_selectable": return "This model is unavailable. Choose another model from the current provider.";
+      case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";
       case "model_switch_not_allowed": return "This Run cannot change models at its current step.";
       case "model_catalog_authentication": return "Model catalog authentication failed. Check the provider credentials.";
       case "model_catalog_permission": return "The provider denied access to its model catalog.";

@@ -5,6 +5,7 @@ import type { LLMAdapter, LLMRequest, LLMResponse, LLMStreamEvent } from "../../
 import { readAssistantText } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import type { ModelInputRecord } from "../../runtime/src/model-input";
+import type { TraceRecord } from "../../runtime/src/index";
 import type { ExecutionStreamEventDraft, ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import { InMemoryExecutionStreamPublisher } from "../../execution-stream/src/index";
 import { ExecutionAbortedError } from "../../execution-control/src/index";
@@ -48,6 +49,44 @@ function captureEvents(): {
         publisher: { publish(event: ExecutionStreamEventDraft) { drafts.push(event); } } as unknown as ExecutionStreamPublisher,
     };
 }
+
+test("显式档位和原生推理历史到达 Adapter，诊断与输入记录只保留正文和调用", async () => {
+    const identity = { provider: "openai-compatible", endpoint: "https://api.mistral.ai/v1", model: "mistral-small-2603", protocol: "openai-chat" } as const;
+    const toolCall = { callId: "call-a", toolId: "read_file", argumentsJson: "{}" };
+    const request = {
+        reasoningEffort: "high",
+        messages: [
+            ...REQUEST.messages,
+            { role: "assistant", continuation: { identity }, blocks: [
+                { index: 0, type: "reasoning", source: "thought", text: "HISTORY_REASONING" },
+                { index: 1, type: "text", format: "plain", text: "checking" },
+                { index: 2, type: "tool_call", ...toolCall },
+            ] },
+            { role: "tool", ...toolCall, content: "result" },
+        ],
+    } satisfies LLMRequest;
+    const inputs: ModelInputRecord[] = [];
+    const traces: TraceRecord[] = [];
+    const adapter: LLMAdapter = {
+        async generate(outgoing) {
+            assert.equal(outgoing.reasoningEffort, "high");
+            assert.deepEqual(outgoing.messages, request.messages);
+            return blockResponse(
+                { type: "reasoning", source: "thought", text: "RESPONSE_REASONING" },
+                { type: "text", text: "answer" },
+            );
+        },
+    };
+    const traceSink = { append: async (trace: TraceRecord) => { traces.push(trace); } };
+    const input = { context: context(), request, stage: "decide" } as const;
+    await callModel({ adapter, traceSink }, input);
+    await callModel({ adapter, traceSink, modelInputStore: {
+        append: async record => { inputs.push(record); },
+        read: async () => inputs,
+    } }, input);
+    assert.doesNotMatch(JSON.stringify({ inputs, traces }), /HISTORY_REASONING|RESPONSE_REASONING/);
+    assert.deepEqual(inputs[0]?.messages[1], { role: "assistant", content: "checking", source: "native_history", toolCalls: [toolCall] });
+});
 
 test("交错块、晚到工具身份与整块 reasoning 在同一流中同源，并按可见性发布", async () => {
     const response: LLMResponse = blockResponse(

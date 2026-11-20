@@ -48,6 +48,7 @@ export function projectBrowserModelCatalog(
             ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
             ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
             ...(model.vision === undefined ? {} : { vision: model.vision }),
             availabilitySource: model.availabilitySource,
             metadataSource: model.metadataSource,

@@ -78,6 +78,8 @@ export interface LLMRequest {
     readonly messages: readonly LLMMessage[];
     /** 供应商生成阶段允许的最大输出 Token；配置模型能力时由 Executor 传递。 */
     readonly maxOutputTokens?: number;
+    /** 本次生成的推理强度。省略时沿用供应商默认值，显式档位必须受所选连接和模型支持。 */
+    readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
     /** 本次生成需要供应商原生约束的 JSON 输出；缺省时不发送顶层 JSON Schema。 */
     readonly structuredOutput?: LLMStructuredOutput;
     /** 原生 Function Calling 挂载的工具定义集合。 */
@@ -109,10 +111,10 @@ export interface LLMRequest {
 }
 
 /**
- * LLM 请求与 Adapter 固定的结构化输出模式不匹配时抛出的配置错误。
+ * LLM 请求的生成约束与 Adapter 能力不匹配时抛出的配置错误。
  *
  * @remarks
- * 当 strict 模式缺少 structuredOutput 或 prompt_only 模式多传 structuredOutput 时，在发起网络请求前快速失败。
+ * 结构化输出模式不匹配或显式推理档位不可用时，在发起网络请求前失败。
  *
  * @example
  * ```ts

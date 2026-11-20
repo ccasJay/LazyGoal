@@ -92,6 +92,9 @@ export function buildAnthropicMessagesRequest(
     request: LLMRequest,
     options: AnthropicMessagesRequestOptions,
 ): AnthropicMessagesRequestBody {
+    if (request.reasoningEffort !== undefined) {
+        throw new LLMRequestModeMismatchError(`Anthropic Messages does not support reasoning effort "${request.reasoningEffort}"`);
+    }
     const system: string[] = [];
     const messages = toAnthropicMessages(request.messages, options.identity, system);
     const systemText = system.join("\n");

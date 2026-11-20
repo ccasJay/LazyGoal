@@ -593,7 +593,7 @@ function hasExactKeys(
 function isGoalModelSelection(value: unknown): value is GoalModelSelection {
     if (!isRecord(value) || !hasExactKeys(value, ["provider", "modelId", "inputEstimator"], [
         "name", "protocol", "contextWindowTokens", "maxOutputTokens",
-        "reasoning", "vision", "supportsRequiredToolChoice",
+        "reasoning", "reasoningEffort", "vision", "supportsRequiredToolChoice",
     ])) return false;
     if (typeof value.provider !== "string" || !value.provider.trim()
         || typeof value.modelId !== "string" || !value.modelId.trim()) return false;
@@ -602,6 +602,7 @@ function isGoalModelSelection(value: unknown): value is GoalModelSelection {
     if (["contextWindowTokens", "maxOutputTokens"].some((key) => key in value
         && (!Number.isSafeInteger(value[key]) || Number(value[key]) <= 0))) return false;
     if (["reasoning", "vision", "supportsRequiredToolChoice"].some((key) => key in value && typeof value[key] !== "boolean")) return false;
+    if ("reasoningEffort" in value && !["none", "low", "medium", "high", "xhigh", "max"].some((effort) => effort === value.reasoningEffort)) return false;
     if (!isRecord(value.inputEstimator)) return false;
     if (value.inputEstimator.kind === "character-v1") return hasExactKeys(value.inputEstimator, ["kind"]);
     return value.inputEstimator.kind === "token-encoding"

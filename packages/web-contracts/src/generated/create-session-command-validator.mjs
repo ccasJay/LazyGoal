@@ -12,14 +12,14 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
   "BrowserCreateSessionCommand-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
+    var schema13 = { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"], "description": "\u5355\u6B21 Run \u7684\u663E\u5F0F\u6A21\u578B\u63A8\u7406\u6863\u4F4D\uFF0C\u7701\u7565\u65F6\u7531\u8FDE\u63A5\u91C7\u7528\u4F9B\u5E94\u5546\u9ED8\u8BA4\u503C\u3002" };
     var pattern0 = new RegExp("\\S", "u");
-    function validate10(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
-      ;
+    function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
         if (data.goalId === void 0) {
-          const err0 = { instancePath, schemaPath: "#/definitions/BrowserCreateSessionCommand/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
+          const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
           if (vErrors === null) {
             vErrors = [err0];
           } else {
@@ -28,7 +28,7 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
           errors++;
         }
         if (data.inputId === void 0) {
-          const err1 = { instancePath, schemaPath: "#/definitions/BrowserCreateSessionCommand/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+          const err1 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
           if (vErrors === null) {
             vErrors = [err1];
           } else {
@@ -37,7 +37,7 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
           errors++;
         }
         if (data.intent === void 0) {
-          const err2 = { instancePath, schemaPath: "#/definitions/BrowserCreateSessionCommand/required", keyword: "required", params: { missingProperty: "intent" }, message: "must have required property 'intent'" };
+          const err2 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "intent" }, message: "must have required property 'intent'" };
           if (vErrors === null) {
             vErrors = [err2];
           } else {
@@ -46,8 +46,8 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "goalId" || key0 === "inputId" || key0 === "intent" || key0 === "mode" || key0 === "modelId")) {
-            const err3 = { instancePath, schemaPath: "#/definitions/BrowserCreateSessionCommand/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+          if (!(key0 === "reasoningEffort" || key0 === "goalId" || key0 === "inputId" || key0 === "intent" || key0 === "mode" || key0 === "modelId")) {
+            const err3 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err3];
             } else {
@@ -56,20 +56,19 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.goalId !== void 0) {
-          let data0 = data.goalId;
-          if (typeof data0 === "string") {
-            if (!pattern0.test(data0)) {
-              const err4 = { instancePath: instancePath + "/goalId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/goalId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-              if (vErrors === null) {
-                vErrors = [err4];
-              } else {
-                vErrors.push(err4);
-              }
-              errors++;
+        if (data.reasoningEffort !== void 0) {
+          let data0 = data.reasoningEffort;
+          if (typeof data0 !== "string") {
+            const err4 = { instancePath: instancePath + "/reasoningEffort", schemaPath: "#/definitions/BrowserReasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err4];
+            } else {
+              vErrors.push(err4);
             }
-          } else {
-            const err5 = { instancePath: instancePath + "/goalId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            errors++;
+          }
+          if (!(data0 === "none" || data0 === "low" || data0 === "medium" || data0 === "high" || data0 === "xhigh" || data0 === "max")) {
+            const err5 = { instancePath: instancePath + "/reasoningEffort", schemaPath: "#/definitions/BrowserReasoningEffort/enum", keyword: "enum", params: { allowedValues: schema13.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err5];
             } else {
@@ -78,11 +77,11 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.inputId !== void 0) {
-          let data1 = data.inputId;
+        if (data.goalId !== void 0) {
+          let data1 = data.goalId;
           if (typeof data1 === "string") {
             if (!pattern0.test(data1)) {
-              const err6 = { instancePath: instancePath + "/inputId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/inputId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err6 = { instancePath: instancePath + "/goalId", schemaPath: "#/properties/goalId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err6];
               } else {
@@ -91,7 +90,7 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
               errors++;
             }
           } else {
-            const err7 = { instancePath: instancePath + "/inputId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err7 = { instancePath: instancePath + "/goalId", schemaPath: "#/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err7];
             } else {
@@ -100,11 +99,11 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.intent !== void 0) {
-          let data2 = data.intent;
+        if (data.inputId !== void 0) {
+          let data2 = data.inputId;
           if (typeof data2 === "string") {
             if (!pattern0.test(data2)) {
-              const err8 = { instancePath: instancePath + "/intent", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/intent/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err8 = { instancePath: instancePath + "/inputId", schemaPath: "#/properties/inputId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err8];
               } else {
@@ -113,7 +112,7 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
               errors++;
             }
           } else {
-            const err9 = { instancePath: instancePath + "/intent", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/intent/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err9 = { instancePath: instancePath + "/inputId", schemaPath: "#/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {
@@ -122,19 +121,20 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.mode !== void 0) {
-          let data3 = data.mode;
-          if (typeof data3 !== "string") {
-            const err10 = { instancePath: instancePath + "/mode", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/mode/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err10];
-            } else {
-              vErrors.push(err10);
+        if (data.intent !== void 0) {
+          let data3 = data.intent;
+          if (typeof data3 === "string") {
+            if (!pattern0.test(data3)) {
+              const err10 = { instancePath: instancePath + "/intent", schemaPath: "#/properties/intent/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              if (vErrors === null) {
+                vErrors = [err10];
+              } else {
+                vErrors.push(err10);
+              }
+              errors++;
             }
-            errors++;
-          }
-          if ("plan" !== data3) {
-            const err11 = { instancePath: instancePath + "/mode", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/mode/const", keyword: "const", params: { allowedValue: "plan" }, message: "must be equal to constant" };
+          } else {
+            const err11 = { instancePath: instancePath + "/intent", schemaPath: "#/properties/intent/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err11];
             } else {
@@ -143,20 +143,19 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.modelId !== void 0) {
-          let data4 = data.modelId;
-          if (typeof data4 === "string") {
-            if (!pattern0.test(data4)) {
-              const err12 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/modelId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-              if (vErrors === null) {
-                vErrors = [err12];
-              } else {
-                vErrors.push(err12);
-              }
-              errors++;
+        if (data.mode !== void 0) {
+          let data4 = data.mode;
+          if (typeof data4 !== "string") {
+            const err12 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err12];
+            } else {
+              vErrors.push(err12);
             }
-          } else {
-            const err13 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserCreateSessionCommand/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            errors++;
+          }
+          if ("plan" !== data4) {
+            const err13 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/const", keyword: "const", params: { allowedValue: "plan" }, message: "must be equal to constant" };
             if (vErrors === null) {
               vErrors = [err13];
             } else {
@@ -165,14 +164,47 @@ var require_BrowserCreateSessionCommand_validator = __commonJS({
             errors++;
           }
         }
+        if (data.modelId !== void 0) {
+          let data5 = data.modelId;
+          if (typeof data5 === "string") {
+            if (!pattern0.test(data5)) {
+              const err14 = { instancePath: instancePath + "/modelId", schemaPath: "#/properties/modelId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              if (vErrors === null) {
+                vErrors = [err14];
+              } else {
+                vErrors.push(err14);
+              }
+              errors++;
+            }
+          } else {
+            const err15 = { instancePath: instancePath + "/modelId", schemaPath: "#/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err15];
+            } else {
+              vErrors.push(err15);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err14 = { instancePath, schemaPath: "#/definitions/BrowserCreateSessionCommand/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err16 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err14];
+          vErrors = [err16];
         } else {
-          vErrors.push(err14);
+          vErrors.push(err16);
         }
         errors++;
+      }
+      validate11.errors = vErrors;
+      return errors === 0;
+    }
+    function validate10(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+      ;
+      let vErrors = null;
+      let errors = 0;
+      if (!validate11(data, { instancePath, parentData, parentDataProperty, rootData })) {
+        vErrors = vErrors === null ? validate11.errors : vErrors.concat(validate11.errors);
+        errors = vErrors.length;
       }
       validate10.errors = vErrors;
       return errors === 0;

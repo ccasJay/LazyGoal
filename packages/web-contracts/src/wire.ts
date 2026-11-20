@@ -958,6 +958,7 @@ export type BrowserActivityReadResult =
 /** 输入受理与查询的稳定 wire 拒绝代码。 */
 export type BrowserSessionInputErrorCode =
     | "INVALID_INPUT"
+    | "reasoning_effort_unsupported"
     | "INPUT_CONFLICT"
     | "INPUT_NOT_FOUND"
     | "GOAL_NOT_FOUND"
@@ -1061,10 +1062,14 @@ export interface BrowserQueueBinding {
     readonly queueRevision: number;
 }
 
+/** 单次 Run 的显式模型推理档位，省略时由连接采用供应商默认值。 */
+export type BrowserReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+
 /** `POST /api/goals/:goalId/inputs` 的严格 wire 命令。 */
 export type BrowserSessionInputCommand =
     | {
         readonly kind: "message";
+        readonly reasoningEffort?: BrowserReasoningEffort;
         /** @pattern \S */
         readonly inputId: string;
         /** @pattern \S */
@@ -1252,6 +1257,8 @@ export interface BrowserSessionState {
 
 /** 创建 Session 的 wire 命令。 */
 export interface BrowserCreateSessionCommand {
+    /** 首个 Run 的推理档位，须由所选模型声明支持。 */
+    readonly reasoningEffort?: BrowserReasoningEffort;
     /** @pattern \S */
     readonly goalId: string;
     /** @pattern \S */
@@ -1287,6 +1294,7 @@ export type BrowserCreateSessionResult =
             | "input_conflict"
             | "goal_busy"
             | "model_not_selectable"
+            | "reasoning_effort_unsupported"
             | "model_catalog_unavailable"
             | "profile_not_found"
             | "invalid_goal_input"
@@ -2346,6 +2354,8 @@ export type BrowserModelAvailabilitySource = "live" | "catalog" | "configured";
 
 /** 候选模型项的展示属性。 */
 export interface BrowserModelOption {
+    /** 该连接与模型支持的显式请求档位，省略时没有可选档位。 */
+    readonly reasoningEfforts?: readonly BrowserReasoningEffort[];
     /** @pattern \S */
     readonly id: string;
     /** @pattern \S */
@@ -2915,6 +2925,7 @@ export type BrowserControlScope =
 export type BrowserControlIntentCommand =
     | {
         readonly kind: "create_session";
+        readonly reasoningEffort?: BrowserReasoningEffort;
         /** @pattern \S */
         readonly intentId: string;
         /** @pattern \S */

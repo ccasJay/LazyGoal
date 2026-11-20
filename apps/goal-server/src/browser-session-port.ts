@@ -1,3 +1,4 @@
+import { resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
 import type { JsonValue } from "../../../packages/contracts/src/index";
 import {
     queryGoalMessages,
@@ -106,6 +107,23 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 needsRecovery: !snapshot.session.executionOwner && triggers.workerRecovery(goalId)?.status === "pending",
             },
         };
+    }
+
+    function supportsReasoningEffort(
+        selection: GoalModelSelection,
+        effort: NonNullable<GoalModelSelection["reasoningEffort"]>,
+    ): boolean {
+        if (selection.provider !== "openai-compatible") return false;
+        try {
+            const config = root.resolveConnectionSelection({
+                family: selection.provider,
+                modelId: selection.modelId,
+                ...(selection.name === undefined ? {} : { name: selection.name }),
+            });
+            return resolveOpenAICompatibleReasoningEfforts(config)?.some((option) => option === effort) === true;
+        } catch {
+            return false;
+        }
     }
 
     function toReceipt(
@@ -257,6 +275,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
             if (!continuationState(goal).available) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
             if (goal.state.run.id !== input.runId) return { ok: false, error: "RUN_NOT_FOUND" };
+            if (input.reasoningEffort !== undefined && !supportsReasoningEffort(goal.state.modelSelection, input.reasoningEffort)) {
+                return { ok: false, error: "reasoning_effort_unsupported" };
+            }
             const replyTo = latestTerminalResponse(goalId, input.runId);
             if (replyTo === undefined) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
             const trigger: Trigger = {
@@ -267,7 +288,12 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 target: "supervisor",
                 goalId,
                 replyTo,
-                payload: { action: "continue", runId: input.runId, content: input.content },
+                payload: {
+                    action: "continue",
+                    runId: input.runId,
+                    content: input.content,
+                    ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+                },
                 sentAt: triggerSentAt(triggers, input.inputId),
             };
             let result;
@@ -294,7 +320,8 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         const stored = triggers.read(input.inputId);
         if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
             || !("goalId" in stored) || stored.goalId !== goalId
-            || stored.payload.runId !== input.runId || stored.payload.content !== input.content) {
+            || stored.payload.runId !== input.runId || stored.payload.content !== input.content
+            || stored.payload.reasoningEffort !== input.reasoningEffort) {
             return undefined;
         }
         const appliedRunId = triggers.continuationForTrigger(stored.id)?.appliedRunId;
@@ -320,6 +347,12 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             if (triggers.read(command.inputId) !== undefined) return { ok: false, error: "input_conflict" };
             const resolved = await dependencies.resolveModelSelection(command);
             if (!resolved.ok) return { ok: false, error: resolved.error };
+            if (command.reasoningEffort !== undefined && !supportsReasoningEffort(resolved.selection, command.reasoningEffort)) {
+                return { ok: false, error: "reasoning_effort_unsupported" };
+            }
+            const modelSelection = command.reasoningEffort === undefined
+                ? resolved.selection
+                : { ...resolved.selection, reasoningEffort: command.reasoningEffort };
             let admission;
             try {
                 const summaryAdapter = root.createSummaryAdapterForSelection(resolved.selection);
@@ -342,7 +375,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                         goalId: id,
                         intent,
                         mode: command.mode ?? "normal",
-                        modelSelection: resolved.selection,
+                        modelSelection,
                     }, workspace);
                     const authorization: GoalTriggerContext["authorization"] = {
                         workspace,

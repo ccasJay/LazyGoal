@@ -8,6 +8,8 @@
 
 流式用量先合并原始计数，普通输入、缓存写入和缓存读取共同计入总输入。
 
+调用方显式指定 `reasoningEffort` 时，请求构造会在联网前拒绝。
+
 ## 数据流
 
 1. `buildAnthropicMessagesRequest` 把 `LLMRequest` 与历史消息编码为请求体：system 合并为顶层 `system`，assistant 原生续接块原样回放，tool 结果映射为 `tool_result` 块；

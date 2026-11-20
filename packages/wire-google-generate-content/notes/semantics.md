@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 请求构造 | 把中性请求与历史消息编码为 `contents`／`systemInstruction`／`generationConfig`。 | [Google GenerateContent 线格式](../README.md) | [请求构造](../src/request.ts) |
+| 请求构造 | 把中性请求与历史消息编码为 `contents`／`systemInstruction`／`generationConfig`。显式推理档位在联网前拒绝。 | [Google GenerateContent 线格式](../README.md) | [请求构造](../src/request.ts) |
 | 本地投影 | 枚举补类型、nullable、对象联合扁平化为字段并集；不上线 `additionalProperties`。 | [Google GenerateContent 线格式](../README.md) | [Schema 投影](../src/schema.ts) |
 | 线格式 Schema | 把投影结果大写化为 Google 词表，并折叠双分支 `anyOf` 的 null。 | [Google GenerateContent 线格式](../README.md) | [Schema 投影](../src/schema.ts) |
 | 空值哨兵 | 用 `__lazygoal_null__`／`__lazygoal_absent__` 表达 strict 输出中的 null 与缺省。 | [Google GenerateContent 线格式](../README.md) | [Schema 投影](../src/schema.ts) |

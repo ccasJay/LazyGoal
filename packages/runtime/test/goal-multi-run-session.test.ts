@@ -16,6 +16,7 @@ import {
     type RunScheduler,
     type RunnerResult,
 } from "../src/index";
+import { goalSnapshotCodec } from "../../storage/src/goal-snapshot-codec";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
 
@@ -374,6 +375,8 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
         { goalId: initial.id, runId: initial.state.run.id },
         "继续执行下一项",
         "input-continue-1",
+        undefined,
+        "high",
     );
     assert.deepEqual(result, { ok: true, goalId: initial.id, runId: "run-committed" });
     assert.deepEqual(scheduler.receivedRefs, []);
@@ -382,6 +385,8 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
     assert.ok(persisted);
     assert.equal(persisted.state.run.id, "run-committed");
     assert.equal(persisted.state.run.status, "created");
+    const restored = goalSnapshotCodec.decode(goalSnapshotCodec.encode(persisted));
+    assert.equal(restored.state.modelSelection.reasoningEffort, "high");
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.messageId, "input-continue-1");
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.nextRunId, "run-committed");
     assert.equal(persisted.state.messages.at(-1)?.content, "继续执行下一项");
@@ -393,4 +398,29 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
     );
     assert.deepEqual(empty, { ok: false, code: "INVALID_GOAL_INPUT", message: "Continuation input must not be empty" });
     assert.equal((await store.restore(initial.id))?.state.run.id, "run-committed");
+});
+
+test("continuation without an explicit thinking effort uses the provider default", async () => {
+    const store = new InMemoryGoalStore();
+    const initial = completedGoal("normal");
+    await store.save({
+        ...initial,
+        state: {
+            ...initial.state,
+            modelSelection: { ...initial.state.modelSelection, reasoningEffort: "high" },
+        },
+    });
+    const coordinator = new GoalCoordinator({
+        store,
+        scheduler: new WaitingScheduler(store),
+        runIdGenerator: () => "run-default",
+    });
+
+    const result = await coordinator.commitContinuation(
+        { goalId: initial.id, runId: initial.state.run.id },
+        "Continue with default effort",
+        "input-default",
+    );
+    assert.equal(result.ok, true);
+    assert.equal((await store.restore(initial.id))?.state.modelSelection.reasoningEffort, undefined);
 });

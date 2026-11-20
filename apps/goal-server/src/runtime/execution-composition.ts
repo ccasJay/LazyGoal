@@ -229,8 +229,8 @@ export function createExecutionComponents(
                 coordinator.scheduleAuthorizedAction(ref, authorizedActionId, control),
             continue: (ref, content, control, continuation, queueBinding) =>
                 coordinator.continue(ref, content, control, continuation, queueBinding),
-            commitContinuation: (ref, content, inputId, control) =>
-                coordinator.commitContinuation(ref, content, inputId, control),
+            commitContinuation: (ref, content, inputId, control, reasoningEffort) =>
+                coordinator.commitContinuation(ref, content, inputId, control, reasoningEffort),
             steer: (ref, messageId, content, ledger) => coordinator.steer(ref, messageId, content, ledger),
             interrupt: (ref, requestId, ledger) => coordinator.interrupt(ref, requestId, ledger),
             enterPlanMode: (ref, control) => coordinator.enterPlanMode(ref, control),

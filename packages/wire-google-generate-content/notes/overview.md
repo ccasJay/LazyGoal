@@ -6,6 +6,8 @@
 
 把 Google GenerateContent 协议转换为 `llm-core` 的中性请求与响应契约。本包不持有端点、凭据与供应商分支：适配器提供端点前缀与认证头（`x-goog-api-key`）。
 
+调用方显式指定 `reasoningEffort` 时，请求构造会在联网前拒绝。
+
 ## 数据流
 
 1. `buildGenerateContentRequest` 把 `LLMRequest` 与历史消息编码为请求体：system 合并为 `systemInstruction`，assistant 原生 Parts 原样回放，tool 结果映射为 `functionResponse`；

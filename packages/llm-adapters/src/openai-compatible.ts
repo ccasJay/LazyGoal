@@ -2,6 +2,7 @@ import {
     LLMConfigurationError,
     type LLMAdapter,
     type LLMConfig,
+    type LLMRequest,
     type NativeConversationIdentity,
 } from "../../llm-core/src/index";
 import type { CatalogSource } from "../../model-catalog/src/index";
@@ -33,6 +34,16 @@ export function createOpenAICompatibleCatalogSource(): CatalogSource {
     };
 }
 
+/** 返回该兼容连接已验证可显式请求的推理档位，供执行与模型目录共用。 */
+export function resolveOpenAICompatibleReasoningEfforts(
+    config: Pick<LLMConfig, "baseURL" | "model">,
+): readonly NonNullable<LLMRequest["reasoningEffort"]>[] | undefined {
+    if (config.baseURL?.replace(/\/+$/, "") !== "https://api.mistral.ai/v1") return undefined;
+    if (config.model === "mistral-small-2603") return ["none", "high"];
+    if (config.model === "deepseek-v4-1-flash-1017") return ["none", "low", "high", "xhigh", "max"];
+    return undefined;
+}
+
 /**
  * 创建 `openai-compatible` 执行适配器。
  *
@@ -53,6 +64,8 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
         throw new LLMConfigurationError([], `Provider "${config.provider}" requires an explicit base URL`);
     }
     const endpoint = config.baseURL.replace(/\/+$/, "");
+    const isMistral = endpoint === "https://api.mistral.ai/v1";
+    const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts(config);
     const identity: NativeConversationIdentity = {
         provider: "openai-compatible",
         endpoint,
@@ -65,7 +78,8 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
         model: config.model,
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
-        ...(endpoint === "https://api.mistral.ai/v1" ? { cacheAffinityProjection: "prompt_cache_key" as const } : {}),
+        ...(isMistral ? { cacheAffinityProjection: "prompt_cache_key" as const, thinkingChunks: true } : {}),
+        ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
         nativeStructuredOutput: config.nativeStructuredOutput ?? true,
         supportsRequiredToolChoice: config.supportsRequiredToolChoice ?? true,
         toolCallIds: { generateMissing: "keep", streamMissing: "reject" },
