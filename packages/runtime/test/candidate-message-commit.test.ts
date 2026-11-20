@@ -100,30 +100,36 @@ test("完成候选在审查接受并保存消息后才成为正式答复", async
     assert.deepEqual(answer.position, { afterSequence: completedFact.sequence, order: 0 });
 });
 
-test("审查拒绝的候选被明确作废，且不产生正式答复", async () => {
+test("确定性校验拒绝的候选不产生正式答复", async () => {
     const initial = createGoalFor("candidate-rejected");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     const publisher = new InMemoryExecutionStreamPublisher();
     await store.save(initial);
-    const events: string[] = [];
-    const subscription = publisher.subscribe({
-        goalId: initial.id,
-        runId: initial.state.run.id,
-    });
-    subscription.onEvent((event) => {
-        if (event.kind === "candidate_invalidated") {
-            events.push(`${String((event.payload as { candidateId?: unknown }).candidateId)}:${String((event.payload as { reason?: unknown }).reason)}`);
-        }
-    });
 
-    const executor = createCandidateExecutor({
-        modelCallId: "call-rejected",
-        summaries: ["被拒绝的候选", "被拒绝的候选", "被拒绝的候选"],
-        review: (attempt) => attempt === 1
-            ? { kind: "reject", feedback: "缺少证据" }
-            : { kind: "reject", feedback: "仍缺少证据" },
-    });
+    let decideCalls = 0;
+    let reviewCalls = 0;
+    const executor: StepExecutor = {
+        async reviewCompletion() {
+            reviewCalls += 1;
+            return { kind: "accept" };
+        },
+        async decide(input): Promise<DecideStageResult> {
+            decideCalls += 1;
+            return {
+                kind: "decision",
+                decision: { kind: "complete", summary: "无效证据的候选", evidenceSequences: [9999] },
+                modelContextFrame: {
+                    stage: "decide",
+                    epochNumber: input.goal.state.run.contextEpoch.number,
+                    conversationPosition: input.goal.state.messages.length,
+                    sections: [],
+                    modelCallId: "call-rejected",
+                },
+            };
+        },
+        async think() { throw new Error("unexpected Think call"); },
+    };
     const result = await new Runner({
         store,
         trajectoryStore: trajectory,
@@ -134,11 +140,11 @@ test("审查拒绝的候选被明确作废，且不产生正式答复", async ()
     if (!result.ok) return;
     // 候选作废不等同于 Run 失败：Run 仍按既有纠错预算结束。
     assert.equal(result.state.status, "failed");
-    assert.equal(events.length >= 1, true, JSON.stringify(events));
-    assert.equal(events[0], "call-rejected:rejected");
+    assert.equal(decideCalls, 3);
+    assert.equal(reviewCalls, 0);
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.messages.some((message) => message.role === "assistant"
-        && message.content === "被拒绝的候选"), false);
+        && message.content === "无效证据的候选"), false);
     assert.equal(trajectory.events.some((event) => event.eventType === "run_completed"), false);
 });
 

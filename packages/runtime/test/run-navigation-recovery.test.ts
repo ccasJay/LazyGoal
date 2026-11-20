@@ -440,18 +440,16 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
                 return { kind: "decision", decision: { kind: "run_stage_complete", stageId: "stage-2", summary: "阶段二完成" } };
             }
             if (this.index === 5) {
-                return { kind: "decision", decision: { kind: "complete", summary: "Incomplete delivery", evidenceSequences: [] } };
+                liveNavigation = modelVisibleNavigation(input);
+                throw new ExecutionAbortedError();
             }
-            liveNavigation = modelVisibleNavigation(input);
             throw new ExecutionAbortedError();
         }
 
         async think(): Promise<never> { throw new Error("Unexpected Think"); }
 
-        async reviewCompletion(input: Parameters<StepExecutor["reviewCompletion"]>[0]) {
-            return input.candidate.kind === "complete" && input.candidate.summary === "Incomplete delivery"
-                ? { kind: "reject" as const, feedback: "缺少最终建议" }
-                : { kind: "accept" as const };
+        async reviewCompletion() {
+            return { kind: "accept" as const };
         }
     }
 
@@ -461,15 +459,14 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
     );
     assert.ok(liveNavigation);
     assert.equal(liveNavigation.currentStage?.stageId, "stage-2");
-    assert.equal(liveNavigation.currentStage?.status, "executing");
-    assert.equal(liveNavigation.currentStage?.latestReviewRejection?.feedback, "缺少最终建议");
+    assert.equal(liveNavigation.currentStage?.status, "accepted");
     assert.deepEqual(
         liveNavigation.stages.map(({ stageId, status, summary }) => ({ stageId, status, summary })),
         [
             { stageId: "stage-1", status: "accepted", summary: "阶段一完成" },
             { stageId: "stage-2", status: "accepted", summary: "阶段二完成" },
         ],
-        "the reopened stage keeps its latest committed acceptance",
+        "the accepted stage keeps its latest committed acceptance",
     );
     assert.deepEqual(
         liveNavigation.notes.map(({ noteId, revision, content }) => ({ noteId, revision, content })),
@@ -493,42 +490,6 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
         ExecutionAbortedError,
     );
     assert.deepEqual(coldNavigation, liveNavigation);
-
-    let liveAfterReaccept: NavigationSnapshot | undefined;
-    let reacceptIndex = 0;
-    await assert.rejects(new Runner({
-        store,
-        trajectoryStore,
-        executor: {
-            async decide(input) {
-                reacceptIndex += 1;
-                if (reacceptIndex === 1) {
-                    return { kind: "decision", decision: { kind: "run_stage_complete", stageId: "stage-2", summary: "修订后完成" } };
-                }
-                liveAfterReaccept = modelVisibleNavigation(input);
-                throw new ExecutionAbortedError();
-            },
-            async think(): Promise<never> { throw new Error("Unexpected Think"); },
-            async reviewCompletion() { return { kind: "accept" }; },
-        },
-    }).run(ref), ExecutionAbortedError);
-    assert.ok(liveAfterReaccept);
-    assert.equal(liveAfterReaccept.currentStage?.status, "accepted");
-    assert.equal(
-        liveAfterReaccept.stages.find((stage) => stage.stageId === "stage-2")?.summary,
-        "修订后完成",
-    );
-
-    let coldAfterReaccept: NavigationSnapshot | undefined;
-    const coldAfterResult = await new Runner({
-        store,
-        trajectoryStore,
-        executor: capturingExecutor((input) => {
-            coldAfterReaccept = modelVisibleNavigation(input);
-        }, { kind: "wait", reason: "Cold rebuild after reaccept" }),
-    }).run(ref);
-    assert.equal(coldAfterResult.ok, true);
-    assert.deepEqual(coldAfterReaccept, liveAfterReaccept);
 });
 
 test("Snapshot 已保存但 marker 缺失时导航仍读取到提交水位内的事实", async () => {

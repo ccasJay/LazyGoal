@@ -163,7 +163,6 @@ import {
 } from "./run-stage";
 import {
     acceptRunPlanStage,
-    reopenRunPlanStage,
     reviseRunPlanExecution,
     reviseRunPlanRoute,
     updateRunPlanStage,
@@ -5084,36 +5083,6 @@ class RunExecutor {
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
-                                    if (normalizedDecision.decision.kind === "complete" && activeGoal.state.run.currentStage === undefined) {
-                                        const candidate = normalizedDecision.decision;
-                                        const sequences = new Set("evidenceSequences" in candidate
-                                            ? candidate.evidenceSequences
-                                            : candidate.completionEvidence.flatMap(item => item.evidenceSequences));
-                                        const events = session === undefined ? [] : [...session.evidenceIndex.events.values()];
-                                        const actions = new Set(events.filter(event => sequences.has(event.sequence))
-                                            .map(event => event.actionId).filter(id => id !== undefined));
-                                        const evidence = events.filter(event => sequences.has(event.sequence)
-                                            || (event.actionId !== undefined && actions.has(event.actionId)
-                                                && ["action_staged", "tool_started", "tool_finished", "observation_recorded"].includes(event.eventType)));
-                                        const reviewed = await this.executor.reviewCompletion({
-                                            ...stepInput, goal: activeGoal, candidate, evidence,
-                                        });
-                                        if (reviewed.kind === "reject") {
-                                            // 审查拒绝的候选必须明确作废：它不是正式答复，也不改变重试预算。
-                                            this.publishCandidateInvalidated(
-                                                activeGoal,
-                                                result.modelContextFrame?.modelCallId ?? executionUnitId,
-                                                "rejected",
-                                            );
-                                            throw new ModelStageFeedbackError(createRuntimeFeedback({
-                                                goalId: activeGoal.id, runId: activeGoal.state.run.id,
-                                                executionUnitId, stepOrdinal, stage: "decide",
-                                                origin: "completion_review", code: "INCOMPLETE_COMPLETION", attempt: 1,
-                                                issues: [{ code: "incomplete_completion", path: ["summary"], message: reviewed.feedback }],
-                                                constraints: ["Continue the original task. Obtain missing evidence or provide the requested deliverable before submitting another completion candidate."],
-                                            }), "Completion candidate rejected");
-                                        }
-                                    }
                                     return {
                                         stageResult: {
                                             ...result,
@@ -6404,101 +6373,6 @@ class RunExecutor {
                 let acceptedStage: RunStageState | undefined;
                 let acceptedPlanRoute = goal.state.run.planRoute;
                 if (normalized.decision.kind === "complete" && goal.state.run.currentStage !== undefined) {
-                    const candidate = normalized.decision;
-                    const sequences = new Set("evidenceSequences" in candidate && candidate.evidenceSequences !== undefined
-                        ? candidate.evidenceSequences
-                        : "completionEvidence" in candidate && candidate.completionEvidence !== undefined
-                            ? candidate.completionEvidence.flatMap(item => item.evidenceSequences)
-                            : []);
-                    const events = session === undefined ? [] : [...session.evidenceIndex.events.values()];
-                    const actions = new Set(events.filter(event => sequences.has(event.sequence))
-                        .map(event => event.actionId).filter(id => id !== undefined));
-                    const evidence = events.filter(event => sequences.has(event.sequence)
-                        || (event.actionId !== undefined && actions.has(event.actionId)
-                            && ["action_staged", "tool_started", "tool_finished", "observation_recorded"].includes(event.eventType)));
-
-                    const acceptedStageEvents = events.filter(e => e.eventType === "run_stage_accepted");
-                    const histSeqs = new Set(acceptedStageEvents.flatMap(e => (e.payload as any).evidenceSequences ?? []));
-                    const historicalAcceptedEvidence = histSeqs.size > 0
-                        ? events.filter(e => histSeqs.has(e.sequence))
-                        : undefined;
-
-                    let reviewed: CompletionReviewResult;
-                    try {
-                        reviewed = await this.executor.reviewCompletion({
-                            ...stepInput,
-                            goal,
-                            candidate,
-                            evidence,
-                            currentStage: goal.state.run.currentStage,
-                            ...(historicalAcceptedEvidence !== undefined ? { historicalAcceptedEvidence } : {}),
-                        });
-                    } catch (error) {
-                        const stableError = toStableExecutionError(error);
-                        if (stableError !== undefined) {
-                            return this.stopWithExecutionError(goal, stableError, control);
-                        }
-                        throw error;
-                    }
-
-                    throwIfAborted(control);
-
-                    if (reviewed.kind === "reject") {
-                        const rejectedStage = rejectCurrentRunStage(goal.state.run.currentStage, reviewed.feedback, undefined, true);
-                        // 已接受的末阶段与路线游标必须在同一检查点一起重开。
-                        const rejectedPlanRoute = goal.state.run.planRoute !== undefined
-                            && goal.state.run.currentStage.status === "accepted"
-                            ? reopenRunPlanStage(goal.state.run.planRoute, rejectedStage.stageId)
-                            : goal.state.run.planRoute;
-                        const transitionedRun = this.applyTransition(goal.state.run, {
-                            kind: "stage_settle",
-                            stage: rejectedStage,
-                            decision: normalized.decision,
-                        });
-                        const nextRun = rejectedPlanRoute === undefined
-                            ? transitionedRun
-                            : { ...transitionedRun, planRoute: rejectedPlanRoute };
-                        // 被审查拒绝的完成候选不提交其公开正文。
-                        this.publishProcessTextInvalidation(goal, processTextBlocks, normalized.modelCallId, executionUnitId);
-                        processTextBlocks = undefined;
-                        const nextGoal = this.withRun(goalBeforeProcessText ?? goal, nextRun);
-                        goal = await this.commitDecision(
-                            nextGoal,
-                            [
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "decision_received",
-                                    payload: {
-                                        type: "decision_received",
-                                        decision: normalized.decision,
-                                        ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                                    },
-                                },
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "run_stage_rejected",
-                                    payload: {
-                                        type: "run_stage_rejected",
-                                        stageId: rejectedStage.stageId,
-                                        revision: rejectedStage.revision,
-                                        feedback: reviewed.feedback,
-                                    },
-                                },
-                            ],
-                            undefined,
-                            control,
-                        );
-                        contextLookupResult = undefined;
-                        contextLookupChainCount = 0;
-                        continue;
-                    }
-
                     if (goal.state.run.currentStage.status === "executing") {
                         const acceptedSequence = goal.state.run.committedThroughSequence + 2;
                         acceptedStage = acceptCurrentRunStage(goal.state.run.currentStage, acceptedSequence);

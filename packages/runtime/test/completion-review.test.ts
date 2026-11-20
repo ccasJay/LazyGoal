@@ -1,4 +1,4 @@
-import { ExecutionAbortedError, TransientModelRequestFailure } from "../../execution-control/src/index";
+import { ExecutionAbortedError } from "../../execution-control/src/index";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -6,10 +6,10 @@ import {
     Runner,
     type AgentDecision, type Goal, type GoalStore,
 } from "../src/index";
-import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
+import { InMemoryToolRegistry } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
-import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
+import { createTestBinding, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 function goal(id: string, mode: "normal" | "plan" = "normal"): Goal {
@@ -20,125 +20,182 @@ function goal(id: string, mode: "normal" | "plan" = "normal"): Goal {
         ...(mode === "plan" ? { approvedTask: { objective: created.definition.intent, completionCriteria: [{ text: "Explain implementation behavior" }] } } : {}) } } };
 }
 
-test("review input overflow records its own failure code without publishing the candidate", async () => {
-    const initial = goal("review-input-budget");
-    const store = new InMemoryGoalStore();
-    const trajectory = new InMemoryTrajectoryStore();
-    await store.save(initial);
-    const executor = createStepExecutor(() => complete(initial, "Draft report"), async () => {
-        throw new CompletionReviewInputBudgetError();
-    });
-    const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    assert.equal(result.state.status, "failed");
-    assert.deepEqual(result.state.stopReason, { kind: "execution_error", code: "COMPLETION_REVIEW_INPUT_TOO_LARGE",
-        message: "Required completion review input exceeds the model budget" });
-    assert.equal((await store.restore(initial.id))!.state.messages.some(message => message.content === "Draft report"), false);
-    assert.equal(trajectory.events.some(event => event.eventType === "run_completed"), false);
-});
-
 function complete(current: Goal, summary: string, sequences: number[] = []): AgentDecision & { kind: "complete" } {
     return current.state.run.mode === "plan"
         ? { kind: "complete", summary, completionEvidence: [{ criterionIndex: 0, evidenceSequences: sequences }] }
         : { kind: "complete", summary, evidenceSequences: sequences };
 }
 
-for (const mode of ["normal", "plan"] as const) {
-    test(`${mode}: rejected delivery and Patch stay uncommitted; source investigation and full reply follow`, async () => {
-        const base = goal(`review-${mode}`, mode);
-        const initial = {
-            ...base,
-            state: {
-                ...base.state,
-                run: {
-                    ...base.state.run,
-                    currentStage: {
-                        stageId: "stage-1",
-                        revision: 1,
-                        status: "executing" as const,
-                        target: "Explain implementation behavior",
-                        acceptanceCriteria: ["测试条件"],
-                    },
-                },
-            },
-        };
-        const store = new InMemoryGoalStore();
-        const trajectory = new InMemoryTrajectoryStore();
-        await store.save(initial);
-        const reads: string[] = [];
-        const toolRegistry = new InMemoryToolRegistry([createTestToolRegistration({
-            definition: { id: "read", description: "Read a resource", isReadOnly: true, inputBinding: createTestBinding("test.fixture", objectInputSchema({ path: { type: "string" } }))},
-            replayPolicy: "safe", validate: () => ({ ok: true }),
-            async execute({ input }: any) {
-                reads.push(String(input.path));
-                return { kind: "success", output: { text: input.path === "packages" ? "cache.ts" : "export const read = (cache, key) => cache.get(key);" }, summary: "Read resource" };
-            },
-        })]);
-        let decisions = 0;
-        let reviews = 0;
-        const finalReply = "read delegates lookup to cache.get(key). The cache owns storage; retain this delegation instead of splitting a package without a separate responsibility.";
-        const executor = createStepExecutor(async input => {
-            decisions++;
-            if (decisions === 1 || decisions === 3) {
-                if (decisions === 3) {
-                    assert.equal(input.runtimeFeedback?.origin, "completion_review");
-                    assert.match(input.runtimeFeedback!.issues[0]!.message, /Read source/);
-                    assert.equal(input.goal.state.messages.some(message => message.role === "assistant"), false);
-                }
-                return { kind: "tool_call", action: { actionId: `read-${decisions}`, toolId: "read", input: { path: decisions === 1 ? "packages" : "cache.ts" } } };
-            }
-            const observed = trajectory.events.filter(event => event.eventType === "observation_recorded").at(-1)!;
-            const candidate = complete(input.goal, decisions === 2 ? "Analysis completed." : finalReply, [observed.sequence]);
-            if (decisions === 2) return { ...candidate, memoryPatch: { protocolVersion: 1, operations: [{ type: "upsert_fact",
-                fact: { subject: "cache", predicate: "rejected_claim", value: true, stability: "last_observed", evidenceSequences: [observed.sequence] } }] } };
-            return candidate;
-        }, async input => {
-            reviews++;
-            assert.ok(input.evidence.every(event => event.sequence <= input.goal.state.run.committedThroughSequence));
-            assert.ok(input.evidence.some(event => event.eventType === "action_staged"));
-            assert.ok(input.evidence.some(event => event.eventType === "observation_recorded"));
-            if (mode === "plan") assert.equal(input.goal.state.run.approvedTask?.completionCriteria.length, 1);
-            if (reviews === 1) return { kind: "reject", feedback: "Read source and provide concrete findings, evidence and recommendations." };
-            assert.match(JSON.stringify(input.evidence), /cache.get/);
-            return { kind: "accept" };
-        });
-        const result = await new Runner({ store, trajectoryStore: trajectory, executor, toolRegistry }).run({ goalId: initial.id, runId: "run-1" });
-        assert.equal(result.ok, true);
-        if (!result.ok) return;
-        assert.equal(result.state.status, "completed", JSON.stringify(result.state));
-        assert.equal(result.state.stepCount, 4);
-        assert.equal(reviews, 2);
-        assert.deepEqual(reads, ["packages", "cache.ts"]);
-        const saved = (await store.restore(initial.id))!;
-        assert.deepEqual(saved.state.messages.filter(message => message.role === "assistant").map(message => message.content), [finalReply]);
-        assert.equal(trajectory.events.filter(event => event.eventType === "memory_patch_accepted").some(event => JSON.stringify(event.payload).includes("rejected_claim")), false);
-        assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1);
-        assert.equal(trajectory.events.some(event => event.eventType === "run_stage_rejected" && event.payload.feedback.includes("Read source")), true);
+function readRegistration() {
+    return createTestToolRegistration({
+        definition: {
+            id: "read", description: "Read resource",
+            inputBinding: createTestBinding("test.fixture", objectInputSchema({ path: { type: "string" } })),
+            isReadOnly: true,
+        },
+        replayPolicy: "safe",
+        validate: () => ({ ok: true }),
+        async execute() { return { kind: "success", output: { text: "Verified source" }, summary: "Read source" }; },
     });
 }
 
-test("three rejected candidates exhaust correction without a completed reply", async () => {
+function withExecutingStage(initial: Goal, target = "Explain implementation behavior"): Goal {
+    return {
+        ...initial,
+        state: {
+            ...initial.state,
+            run: {
+                ...initial.state.run,
+                currentStage: {
+                    stageId: "stage-1",
+                    revision: 1,
+                    status: "executing" as const,
+                    target,
+                    acceptanceCriteria: ["测试条件"],
+                },
+            },
+        },
+    };
+}
+
+test("stage review input overflow fails the run without accepting the stage", async () => {
+    const initial = withExecutingStage(goal("review-input-budget"));
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    await store.save(initial);
+    const executor = createStepExecutor(
+        () => ({ kind: "run_stage_complete", stageId: "stage-1", summary: "Draft stage" }),
+        async () => {
+            throw new CompletionReviewInputBudgetError();
+        },
+    );
+    const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "failed");
+    assert.deepEqual(result.state.stopReason, { kind: "execution_error", code: "COMPLETION_REVIEW_INPUT_TOO_LARGE",
+        message: "Required completion review input exceeds the model budget" });
+    assert.equal(trajectory.events.some(event => event.eventType === "run_stage_accepted"), false);
+    assert.equal((await store.restore(initial.id))!.state.run.currentStage?.status, "executing");
+});
+
+test("final completion commits without review in normal and staged shapes", async () => {
+    const shapes: { readonly id: string; readonly initial: Goal }[] = [
+        { id: "review-normal", initial: goal("review-normal") },
+        { id: "review-staged", initial: withExecutingStage(goal("review-staged")) },
+    ];
+    for (const shape of shapes) {
+        const store = new InMemoryGoalStore();
+        const trajectory = new InMemoryTrajectoryStore();
+        await store.save(shape.initial);
+        let reviews = 0;
+        const executor = createStepExecutor(
+            input => complete(input.goal, "Verified final answer", []),
+            async () => {
+                reviews++;
+                return { kind: "reject", feedback: "must not be reached" };
+            },
+        );
+        const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: shape.initial.id, runId: "run-1" });
+        assert.equal(result.ok, true, shape.id);
+        if (!result.ok) continue;
+        assert.equal(result.state.status, "completed", `${shape.id}: ${JSON.stringify(result.state.stopReason)}`);
+        assert.equal(reviews, 0, shape.id);
+        assert.equal(result.state.stepCount, 1, shape.id);
+        const saved = (await store.restore(shape.initial.id))!;
+        const assistant = saved.state.messages.filter(message => message.role === "assistant");
+        assert.deepEqual(assistant.map(message => message.content), ["Verified final answer"], shape.id);
+        assert.deepEqual(assistant[0]!.source.kind, "completion_candidate", shape.id);
+        assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1, shape.id);
+        assert.equal(trajectory.events.some(event => event.eventType === "run_stage_rejected"), false, shape.id);
+        if (shape.initial.state.run.currentStage !== undefined) {
+            assert.equal(trajectory.events.some(event => event.eventType === "run_stage_accepted"), true, shape.id);
+            assert.equal(saved.state.run.currentStage?.status, "accepted", shape.id);
+        }
+    }
+});
+
+test("plan final complete with an accepted last stage settles without review", async () => {
+    const planGoal = goal("review-plan-final", "plan");
+    const initial: Goal = {
+        ...planGoal,
+        state: {
+            ...planGoal.state,
+            run: {
+                ...planGoal.state.run,
+                planRoute: {
+                    revision: 1,
+                    nextStageIndex: 0,
+                    nextStageOrdinal: 2,
+                    stages: [{
+                        stageId: "stage-1", revision: 1, status: "executing" as const, target: "Deliver answer",
+                        acceptanceCriteria: ["测试条件"],
+                    }],
+                },
+                currentStage: {
+                    stageId: "stage-1", revision: 1, status: "executing" as const, target: "Deliver answer",
+                    acceptanceCriteria: ["测试条件"],
+                },
+            },
+        },
+    };
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    await store.save(initial);
+    const registry = new InMemoryToolRegistry([readRegistration()]);
+    let calls = 0;
+    let reviews = 0;
+    const executor = createStepExecutor(input => {
+        calls++;
+        if (calls === 1) return { kind: "tool_call", action: { actionId: "read-1", toolId: "read", input: { path: "source.ts" } } };
+        if (calls === 2) return { kind: "run_stage_complete", stageId: "stage-1", summary: "Stage evidence gathered" };
+        assert.equal(input.goal.state.run.currentStage?.status, "accepted");
+        const observed = trajectory.events.find(event => event.eventType === "observation_recorded")!;
+        return complete(input.goal, "Plan deliverable", [observed.sequence]);
+    }, async () => {
+        reviews++;
+        return { kind: "accept" };
+    });
+    const result = await new Runner({ store, trajectoryStore: trajectory, executor, toolRegistry: registry }).run({ goalId: initial.id, runId: "run-1" });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed", JSON.stringify(result.state.stopReason));
+    // 只有中间阶段审核计入；最终 complete 不再审核。
+    assert.equal(reviews, 1);
+    assert.equal(result.state.currentStage?.status, "accepted");
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.messages.at(-1)?.content, "Plan deliverable");
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1);
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_accepted").length, 1);
+    assert.equal(saved.state.run.planRoute?.nextStageIndex, 1);
+});
+
+test("three invalid candidates exhaust correction without a completed reply", async () => {
     const initial = goal("review-exhausted");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
+    let decisions = 0;
     let reviews = 0;
-    const executor = createStepExecutor(() => complete(initial, "Analysis completed."), async () => {
+    const executor = createStepExecutor(() => {
+        decisions++;
+        return complete(initial, "Analysis completed.", [9999]);
+    }, async () => {
         reviews++;
-        return { kind: "reject", feedback: "Supply the requested findings." };
+        return { kind: "accept" };
     });
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "failed");
     assert.equal(result.state.stepCount, 0);
-    assert.equal(reviews, 3);
+    assert.equal(decisions, 3);
+    assert.equal(reviews, 0);
     assert.equal(trajectory.events.some(event => event.eventType === "run_completed"), false);
     assert.equal((await store.restore(initial.id))!.state.messages.some(message => message.content === "Analysis completed."), false);
 });
 
-test("invalid evidence is rejected before review and shares the three-attempt correction budget", async () => {
+test("invalid evidence is rejected before any review and shares the three-attempt correction budget", async () => {
     const initial = goal("review-invalid-evidence");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
@@ -147,59 +204,28 @@ test("invalid evidence is rejected before review and shares the three-attempt co
     let reviews = 0;
     const executor = createStepExecutor(input => {
         decisions++;
-        if (decisions === 1) return complete(input.goal, "Unsupported result", [9999]);
-        assert.ok(input.runtimeFeedback);
-        assert.equal(reviews, decisions - 2);
+        if (decisions < 3) {
+            if (decisions > 1) assert.equal(input.runtimeFeedback?.origin, "completion_evidence");
+            return complete(input.goal, "Unsupported result", [9999]);
+        }
+        assert.equal(input.runtimeFeedback?.origin, "completion_evidence");
         return complete(input.goal, "Analysis completed.");
     }, async () => {
         reviews++;
-        return { kind: "reject", feedback: "Provide the actual analysis." };
+        return { kind: "accept" };
     });
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.state.status, "failed");
+    assert.equal(result.state.status, "completed", JSON.stringify(result.state));
     assert.equal(decisions, 3);
-    assert.equal(reviews, 2);
-    assert.equal(result.state.stepCount, 0);
-    assert.equal((await store.restore(initial.id))!.state.messages.some(message => message.role === "assistant"), false);
+    assert.equal(reviews, 0);
+    assert.equal(result.state.stepCount, 1);
+    assert.equal(trajectory.events.filter(event => event.eventType === "model_repair_feedback_recorded"
+        && event.payload.feedback.origin === "completion_evidence").length, 2);
 });
 
-for (const interrupt of ["during-review", "after-feedback"] as const) {
-    test(`review resumes safely ${interrupt}`, async () => {
-        const initial = goal(`review-resume-${interrupt}`);
-        const store = new InMemoryGoalStore();
-        const trajectory = new InMemoryTrajectoryStore();
-        await store.save(initial);
-        let decisions = 0;
-        const first = createStepExecutor(() => {
-            decisions++;
-            if (decisions === 2) throw new ExecutionAbortedError();
-            return complete(initial, "Analysis completed.");
-        }, async () => {
-            if (interrupt === "during-review") throw new ExecutionAbortedError();
-            return { kind: "reject", feedback: "Deliver the findings." };
-        });
-        await assert.rejects(new Runner({ store, trajectoryStore: trajectory, executor: first }).run({ goalId: initial.id, runId: "run-1" }), ExecutionAbortedError);
-        const saved = (await store.restore(initial.id))!;
-        assert.equal(saved.state.run.status, "running");
-        assert.equal(saved.state.messages.some(message => message.role === "assistant"), false);
-        assert.ok(saved.state.run.pendingModelRepair);
-        let resumedReviews = 0;
-        const resumed = createStepExecutor(input => {
-            if (interrupt === "after-feedback") assert.equal(input.runtimeFeedback?.origin, "completion_review");
-            return complete(input.goal, "The requested result is ready.");
-        }, async () => { resumedReviews++; return { kind: "accept" }; });
-        const result = await new Runner({ store, trajectoryStore: trajectory, executor: resumed }).run({ goalId: initial.id, runId: "run-1" });
-        assert.equal(result.ok, true);
-        if (!result.ok) return;
-        assert.equal(result.state.status, "completed", JSON.stringify(result.state));
-        assert.equal(result.state.stepCount, 1);
-        assert.equal(resumedReviews, 1);
-    });
-}
-
-test("review transport retries preserve candidate and failed completion saves never publish a terminal reply", async () => {
+test("failed completion saves never publish a terminal reply", async () => {
     const initial = goal("review-save-failure");
     const backing = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
@@ -209,14 +235,8 @@ test("review transport retries preserve candidate and failed completion saves ne
         if (failSave && value.state.run.status === "completed") throw new Error("completion save failed");
         await backing.save(value);
     } };
-    let reviews = 0;
-    const executor = createStepExecutor(input => complete(input.goal, "Hello."), async () => {
-        reviews++;
-        if (reviews === 1) throw new TransientModelRequestFailure("connection");
-        return { kind: "accept" };
-    });
+    const executor = createStepExecutor(input => complete(input.goal, "Hello."), async () => ({ kind: "accept" }));
     await assert.rejects(new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" }), /completion save failed/);
-    assert.equal(reviews, 2);
     assert.equal((await backing.restore(initial.id))!.state.messages.some(message => message.content === "Hello."), false);
     failSave = false;
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
@@ -230,22 +250,7 @@ for (const mode of ["normal", "plan"] as const) {
     for (const kind of ["complete", "tool_call", "wait", "context_checkpoint"] as const) {
         test(`${mode}: invalid ${kind} Memory proposal is repaired before its effect`, async () => {
             const base = goal(`patch-${mode}-${kind}`, mode);
-            const initial = {
-                ...base,
-                state: {
-                    ...base.state,
-                    run: {
-                        ...base.state.run,
-                        currentStage: {
-                            stageId: "stage-1",
-                            revision: 1,
-                            status: "executing" as const,
-                            target: "source investigation",
-                            acceptanceCriteria: ["测试条件"],
-                        },
-                    },
-                },
-            };
+            const initial = withExecutingStage(base, "source investigation");
             const store = new InMemoryGoalStore();
             const trajectory = new InMemoryTrajectoryStore();
             await store.save(initial);
@@ -283,14 +288,14 @@ for (const mode of ["normal", "plan"] as const) {
             assert.equal(result.state.status, "completed", JSON.stringify(result.state));
             assert.equal(calls, 3);
             assert.equal(reads, 1);
-            assert.equal(reviews, 1);
+            assert.equal(reviews, 0);
             assert.ok(!trajectory.events.some(event => event.eventType === "memory_patch_accepted" && JSON.stringify(event.payload).includes("PRIVATE_FACT")));
             assert.equal((await store.restore(initial.id))!.state.messages.at(-1)!.content, "Supported final reply");
         });
     }
 }
 
-test("Patch, completion evidence and review rejection share three attempts", async () => {
+test("Patch and completion evidence share three attempts", async () => {
     const initial = goal("mixed-patch-budget");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
@@ -304,16 +309,16 @@ test("Patch, completion evidence and review rejection share three attempts", asy
             return complete(input.goal, "Invalid evidence", [9999]);
         }
         assert.equal(input.runtimeFeedback?.origin, "completion_evidence");
-        return complete(input.goal, "Incomplete result");
-    }, async () => { reviews++; return { kind: "reject", feedback: "Read the specified source and deliver a real case." }; });
+        return complete(input.goal, "Still incomplete", [9999]);
+    }, async () => { reviews++; return { kind: "accept" }; });
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "failed");
     assert.equal(decisions, 3);
-    assert.equal(reviews, 1);
+    assert.equal(reviews, 0);
     assert.equal(result.state.stepCount, 0);
-    assert.deepEqual(trajectory.events.filter(e => e.eventType === "model_repair_feedback_recorded").map(e => e.payload.feedback.origin), ["memory_patch", "completion_evidence", "completion_review"]);
+    assert.deepEqual(trajectory.events.filter(e => e.eventType === "model_repair_feedback_recorded").map(e => e.payload.feedback.origin), ["memory_patch", "completion_evidence", "completion_evidence"]);
     assert.ok(!(await store.restore(initial.id))!.state.messages.some(m => m.role === "assistant"));
 });
 

@@ -111,38 +111,3 @@ test("rejected stage feedback survives crash and recovers in next process attemp
 });
 
 
-test("final review rejection after accepted stage survives restoration without accepting the rejected reply", async () => {
-    const initial = goal("restore-final-rejection");
-    const store = new InMemoryGoalStore();
-    const trajectory = new InMemoryTrajectoryStore();
-    await store.save(initial);
-    let decisions = 0;
-    let reviews = 0;
-    const first = createStepExecutor(async () => {
-        decisions++;
-        if (decisions === 1) return { kind: "run_stage_update", target: "Inspect", acceptanceCriteria: ["Deliver findings"] };
-        if (decisions === 2) return { kind: "run_stage_complete", stageId: "stage-1", summary: "Local findings" };
-        if (decisions === 3) return { kind: "complete", summary: "Rejected reply", evidenceSequences: [] };
-        throw new ExecutionAbortedError();
-    }, async () => {
-        reviews++;
-        return reviews === 1 ? { kind: "accept" } : { kind: "reject", feedback: "Add recommendation" };
-    });
-    await assert.rejects(
-        new Runner({ store, trajectoryStore: trajectory, executor: first }).run({ goalId: initial.id, runId: "run-1" }),
-        error => error instanceof ExecutionAbortedError,
-    );
-    const snapshot = (await store.restore(initial.id))!;
-    assert.equal(snapshot.state.run.currentStage?.status, "executing");
-    assert.equal(snapshot.state.run.currentStage?.acceptedSequence, undefined);
-    assert.equal(snapshot.state.messages.some(message => message.content === "Rejected reply"), false);
-    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_accepted").length, 1);
-    const second = createStepExecutor(async input => {
-        assert.equal(input.goal.state.run.currentStage?.stageId, "stage-1");
-        assert.match(input.runtimeFeedback!.issues[0]!.message, /Add recommendation/);
-        return { kind: "complete", summary: "Findings and recommendation", evidenceSequences: [] };
-    }, async () => ({ kind: "accept" }));
-    const result = await new Runner({ store, trajectoryStore: trajectory, executor: second }).run({ goalId: initial.id, runId: "run-1" });
-    assert.equal(result.ok, true);
-    if (result.ok) assert.equal(result.state.status, "completed");
-});

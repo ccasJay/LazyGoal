@@ -31,7 +31,6 @@ export {
     createRunPlanRoute,
     reviseRunPlanRoute,
     reviseRunPlanExecution,
-    reopenRunPlanStage,
     updateRunPlanStage,
     RunPlanTransitionError,
 } from "./run-plan";
