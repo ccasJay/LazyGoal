@@ -1,9 +1,9 @@
 ---
 feature: contract-catalog-partition
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-20
-delivered_at: null
+delivered_at: 2026-11-20
 supersedes: []
 superseded_by: null
 ---
@@ -68,12 +68,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | medium | 清单和文件可被分别修改，导致登记被静默漏读。R2.4 校验两者一致，R2.5 界定部分结果的交付时机 | 无 |
-
-## 任务
-
-- [x] //TODO 1. 交付按模块维护的 Catalog，并通过统一入口读取和校验全部片段 → R1.1、R2.1、R2.2、R2.3、R2.4、R2.5；检查：查询 Web 与 Storage 登记，并运行片段完整性和失败发布用例
-- [x] //TODO 2. 补齐 Catalog 维护入口说明 → R1.2；检查：按 README 定位一条登记并执行对应查询
-
 ## 执行记录
 
 - 状态：passed
