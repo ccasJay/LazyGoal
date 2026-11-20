@@ -57,7 +57,7 @@ flowchart LR
 ## 任务
 
 - [x] //TODO 1. 保留首尾证据并报告采集失败 → R1.1、R1.2、R1.3。检查：npm run check:ui-harness
-- [ ] //TODO 2. 生成关键帧索引、控件位移与正文增长证据 → R2.1。检查：npm run check:ui-harness
+- [x] //TODO 2. 生成关键帧索引、控件位移与正文增长证据 → R2.1。检查：npm run check:ui-harness
 
 ## 执行记录
 

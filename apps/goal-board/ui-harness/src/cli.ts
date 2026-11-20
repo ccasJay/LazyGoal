@@ -170,9 +170,19 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       console.log(`Observation: ${report.flowId} (${report.view})`);
       console.log(`Frames: ${report.frames.length} in ${report.outDir}`);
       console.log(`Manifest: ${report.manifestPath}`);
-      for (const frame of report.frames) {
-        console.log(`  ${String(frame.index + 1).padStart(3, "0")} +${frame.capturedAtMs}ms ${frame.label} | ${frame.facts.sendLabel ?? "no send"} | ${frame.facts.runStatuses.join(",") || "no runs"}`);
+      for (const [phase, index] of Object.entries(report.keyFrames).sort(([, a], [, b]) => a - b)) {
+        if (index === undefined) continue;
+        const frame = report.frames[index];
+        console.log(`  ${phase} at +${frame.capturedAtMs}ms — ${frame.path}`);
       }
+      for (const [control, delta] of Object.entries(report.controlDeltas)) {
+        console.log(`  ${control} delta (CSS px): x=${delta.x}, y=${delta.y}, width=${delta.width}, height=${delta.height}`);
+      }
+      if (flow.observeReplyRunId !== undefined) {
+        console.log(`Observed text growth before the committed reply: ${report.observedGrowthCount}`);
+      }
+      if (report.limitReached) console.log("Frame budget reached. Some intermediate frames were skipped.");
+      console.log(`Flow: ${report.flowOk ? "PASSED" : "FAILED"} | Capture: ${report.captureOk ? "PASSED" : "FAILED"}`);
       if (report.ok) {
         console.log("Observation result: PASSED");
       } else {

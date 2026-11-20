@@ -270,8 +270,6 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
         window.Date = FixedDate;
       })();
     `);
-    page.on("console", (msg) => console.log("BROWSER LOG:", msg.type(), msg.text()));
-    page.on("pageerror", (err) => console.log("BROWSER ERROR:", err));
 
     // 注入去动画与过渡样式（纯字符串避免 tsx __name 转译污染浏览器作用域）
     await page.addInitScript(`

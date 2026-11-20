@@ -1,6 +1,7 @@
 import { sessionCommandScenario } from "../scenarios";
 import type { UiFlow } from "./types";
 
+const REPLY_RUN_ID = "run-command-2";
 const MESSAGE = "Rotate the OAuth client secret before the next deploy.";
 
 /**
@@ -15,6 +16,7 @@ export const sendMessageFlow: UiFlow = {
   description: "Send one message and observe its persisted assistant response",
   view: "session",
   goalId: "goal-session-command",
+  observeReplyRunId: REPLY_RUN_ID,
   scenario: sessionCommandScenario,
   steps: [
     { action: "expect", selector: ".composer textarea", visible: true, disabled: false },
@@ -35,16 +37,16 @@ export const sendMessageFlow: UiFlow = {
       disabled: false,
       attribute: { name: "aria-label", value: "Send message" },
     },
-    { action: "click", selector: ".composer-actions .send" },
+    { action: "click", selector: ".composer-actions .send", captureBefore: "send" },
     {
       action: "expect",
-      selector: "[data-run-id='run-command-2']",
+      selector: `[data-run-id='${REPLY_RUN_ID}']`,
       visible: true,
       text: MESSAGE,
     },
     {
       action: "expect",
-      selector: "[data-run-id='run-command-2'].message.assistant:not(.transient-message) .message-body",
+      selector: `[data-run-id='${REPLY_RUN_ID}'].message.assistant:not(.transient-message) .message-body`,
       text: "The deployment checklist is ready for review.",
       timeoutMs: 8000,
     },

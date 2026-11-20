@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Page } from "@playwright/test";
 import { runFlow, observeFlow } from "../src/flows";
+import type { ObservationFrameFacts } from "../src/flows/observe";
 import { sendMessageFlow } from "../src/flows/send-message";
 import type { UiFlow } from "../src/flows/types";
 import { boardPopulatedScenario } from "../src/scenarios";
@@ -21,7 +22,7 @@ test("send-message flow passes with command receipt and event-driven completion"
 
 test("observe flow records frames with evolving page facts", { timeout: 30_000 }, async () => {
   const outDir = await mkdtemp(join(tmpdir(), "lazygoal-observation-"));
-  const report = await observeFlow(sendMessageFlow, { outDir, intervalMs: 400 });
+  const report = await observeFlow(sendMessageFlow, { outDir, intervalMs: 200 });
 
   assert.equal(report.ok, true, report.error ?? "observation failed without an error message");
   assert.ok(report.frames.length >= 5);
@@ -35,6 +36,30 @@ test("observe flow records frames with evolving page facts", { timeout: 30_000 }
   assert.deepEqual(report.frames.at(-1)?.facts.runStatuses, ["Completed"]);
   assert.equal(report.frames.at(-1)?.facts.liveResponses.length, 0);
   assert.ok(report.frames.every((frame) => frame.path.startsWith(outDir)));
+
+  const { beforeSend, running, firstText, firstGrowth, committedReply, final } = report.keyFrames;
+  assert.ok(beforeSend !== undefined && running !== undefined && firstText !== undefined);
+  assert.ok(firstGrowth !== undefined && committedReply !== undefined && final !== undefined);
+  assert.ok(beforeSend < running && running <= firstText && firstText < firstGrowth);
+  assert.ok(firstGrowth < committedReply && committedReply <= final);
+  await Promise.all(Object.values(report.keyFrames).map((index) => access(report.frames[index].path)));
+  assert.equal(report.frames[beforeSend].facts.sendLabel, "Send message");
+  assert.equal(report.frames[running].facts.sendLabel, "Stop Run");
+  assert.ok(report.observedGrowthCount > 0);
+  assert.ok(report.textChanges.some((change) => change.kind === "grew" && change.frameIndex === firstGrowth));
+  assert.ok(report.textChanges.some((change) => change.kind === "disappeared"));
+  assert.ok(report.textChanges.some((change) => change.kind === "committed" && change.frameIndex === committedReply));
+  for (const control of ["permission", "model", "sendStop"] as const) {
+    const before: ObservationFrameFacts["composerControls"][typeof control] = report.frames[beforeSend].facts.composerControls[control];
+    const after: ObservationFrameFacts["composerControls"][typeof control] = report.frames[running].facts.composerControls[control];
+    assert.ok(before && after);
+    assert.deepEqual(report.controlDeltas[control], {
+      x: after.x - before.x,
+      y: after.y - before.y,
+      width: after.width - before.width,
+      height: after.height - before.height,
+    });
+  }
 
   const manifest = JSON.parse(await readFile(report.manifestPath, "utf8")) as { flowId: string };
   assert.equal(manifest.flowId, "send-message");
@@ -70,6 +95,7 @@ test("observe keeps initial and final screenshots when the frame budget runs out
   assert.equal(report.captureOk, true);
   assert.equal(report.limitReached, true);
   assert.deepEqual(report.frames.map((frame) => frame.label), ["initial", "final"]);
+  assert.deepEqual(report.keyFrames, { final: 1, committedReply: 1 });
   assert.equal(report.frames.at(-1)?.facts.currentRunStatus, "Completed");
   await Promise.all(report.frames.map((frame) => access(frame.path)));
 });
@@ -93,6 +119,7 @@ test("observe retains a terminal screenshot when a flow step fails", { timeout: 
   assert.equal(report.captureOk, true);
   assert.match(report.error ?? "", /step 1/);
   assert.deepEqual(report.frames.map((frame) => frame.label), ["initial", "failure"]);
+  assert.deepEqual(report.keyFrames, { failure: 1 });
   assert.equal((await readdir(outDir)).length, 3);
 });
 

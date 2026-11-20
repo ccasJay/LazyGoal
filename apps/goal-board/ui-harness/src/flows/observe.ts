@@ -6,7 +6,24 @@ import { launchEnvironment, type HarnessEnvironment } from "../view-registry";
 import { executeStep } from "./runner";
 import type { FlowStep, FlowStepResult, UiFlow } from "./types";
 
-/** 录制期间每帧附带的页面事实，用于把视觉观察锚定到可核对的状态。 */
+type ComposerControl = "permission" | "model" | "sendStop";
+type FrameBox = Readonly<{ x: number; y: number; width: number; height: number }>;
+type FrameMessage = Readonly<{ runId: string; itemId: string; characters: number }>;
+type KeyFramePhase = "beforeSend" | "running" | "firstText" | "firstGrowth" | "committedReply" | "final" | "failure";
+
+type TextChange = FrameMessage & {
+  readonly frameIndex: number;
+  readonly kind: "appeared" | "grew" | "disappeared" | "committed";
+};
+
+/**
+ * 截图后立即采样的页面事实，用于和截图交叉核对。
+ *
+ * @example
+ * ```ts
+ * const firstFacts: ObservationFrameFacts | undefined = report.frames[0]?.facts;
+ * ```
+ */
 export interface ObservationFrameFacts {
   /** 输入区主按钮的可访问名称。 */
   readonly sendLabel: string | null;
@@ -20,6 +37,12 @@ export interface ObservationFrameFacts {
   readonly messageCount: number;
   /** 临时助手正文块；未在流式生成时为空数组。 */
   readonly liveResponses: readonly string[];
+  /** 可见临时正文的 Run、展示项身份与字符数。 */
+  readonly transientMessages: readonly FrameMessage[];
+  /** 可见正式答复的 Run、展示项身份与字符数。 */
+  readonly committedReplies: readonly FrameMessage[];
+  /** 视口内输入栏控件的布局，单位为 CSS 像素。 */
+  readonly composerControls: Readonly<Partial<Record<ComposerControl, FrameBox>>>;
   /** 已渲染的步骤、活动组与工具标题。 */
   readonly progressTitles: readonly string[];
   /** 底部状态栏文本。 */
@@ -67,6 +90,14 @@ export interface ObservationReport {
   }[];
   readonly flowId: string;
   readonly view: string;
+  /** 已采到的阶段和对应帧序号。序号引用 frames[].index。 */
+  readonly keyFrames: Readonly<Partial<Record<KeyFramePhase, number>>>;
+  /** 首个运行帧减去发送前帧的控件位置和尺寸。 */
+  readonly controlDeltas: Readonly<Partial<Record<ComposerControl, FrameBox>>>;
+  /** 当前回复 Run 中采到的正文变化，按帧排序。 */
+  readonly textChanges: readonly TextChange[];
+  /** 正式答复可见前采到的同一临时正文增长次数。 */
+  readonly observedGrowthCount: number;
   /** 截图与 manifest 所在目录。 */
   readonly outDir: string;
   readonly manifestPath: string;
@@ -88,13 +119,36 @@ export interface ObserveOptions {
 
 const FRAME_FACTS_EXPRESSION = `(() => {
   const text = (selector) => document.querySelector(selector)?.textContent?.trim() ?? null;
+  const box = (node) => {
+    const rect = node?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0
+      || rect.right <= 0 || rect.bottom <= 0 || rect.left >= innerWidth || rect.top >= innerHeight
+      || getComputedStyle(node).visibility !== "visible") return undefined;
+    const { x, y, width, height } = rect;
+    return { x, y, width, height };
+  };
+  const messages = (selector) => Array.from(document.querySelectorAll(selector)).flatMap((node) => {
+    const { runId, itemId } = node.dataset;
+    const body = node.querySelector(".message-body");
+    const characters = body?.textContent?.trim().length ?? 0;
+    return runId && itemId && characters > 0 && box(body) ? [{ runId, itemId, characters }] : [];
+  });
+  const send = document.querySelector(".composer-actions .send");
+  const status = text(".task-state");
   return {
-    sendLabel: document.querySelector(".composer-actions .send")?.getAttribute("aria-label") ?? null,
-    currentRunStatus: text(".task-state"),
+    sendLabel: send?.getAttribute("aria-label") ?? send?.textContent?.trim() ?? null,
+    currentRunStatus: status,
     runStatuses: Array.from(document.querySelectorAll(".timeline-run-status")).map((node) => node.textContent?.trim() ?? ""),
     runResults: Array.from(document.querySelectorAll(".timeline-run-result")).map((node) => node.textContent?.trim() ?? ""),
     messageCount: document.querySelectorAll(".message-content").length,
     liveResponses: Array.from(document.querySelectorAll(".transient-message .message-body")).map((node) => node.textContent?.trim() ?? ""),
+    transientMessages: messages(".message.assistant.transient-message"),
+    committedReplies: messages(".message.assistant:not(.transient-message):not([data-purpose='process']):not([data-purpose='notice'])"),
+    composerControls: {
+      permission: box(document.querySelector(".composer .permission-trigger")),
+      model: box(document.querySelector(".composer .current-model-control")),
+      sendStop: box(send),
+    },
     progressTitles: Array.from(document.querySelectorAll(".timeline-step-summary, .timeline-step-trigger, .timeline-activity-heading")).map((node) => node.textContent?.trim() ?? ""),
     statusbar: text(".statusbar"),
     errorBanner: text(".command-error") ?? text("[role='alert']"),
@@ -103,6 +157,71 @@ const FRAME_FACTS_EXPRESSION = `(() => {
 
 function frameLabel(step: FlowStep | undefined, index: number): string {
   return step === undefined ? `step-${index + 1}` : `step-${index + 1}-${step.action}`;
+}
+
+function summarizeFrames(frames: readonly ObservationFrame[], runId?: string) {
+  const keyFrames: Partial<Record<KeyFramePhase, number>> = {};
+  const controlDeltas: Partial<Record<ComposerControl, FrameBox>> = {};
+  const textChanges: TextChange[] = [];
+  const terminal = frames.at(-1);
+  if (terminal?.label === "final" || terminal?.label === "failure") {
+    keyFrames[terminal.label] = terminal.index;
+  }
+  if (runId === undefined) return { keyFrames, controlDeltas, textChanges, observedGrowthCount: 0 };
+
+  const beforeSend = frames.find((frame) => frame.label === "before-send");
+  if (beforeSend !== undefined) keyFrames.beforeSend = beforeSend.index;
+  const replyFrames = beforeSend === undefined ? frames : frames.slice(beforeSend.index + 1);
+  const running = replyFrames.find((frame) => frame.facts.currentRunStatus === "Running");
+  if (running !== undefined) keyFrames.running = running.index;
+  for (const control of ["permission", "model", "sendStop"] as const) {
+    const before = beforeSend?.facts.composerControls[control];
+    const after = running?.facts.composerControls[control];
+    if (before === undefined || after === undefined) continue;
+    controlDeltas[control] = {
+      x: after.x - before.x,
+      y: after.y - before.y,
+      width: after.width - before.width,
+      height: after.height - before.height,
+    };
+  }
+
+  let previousMessages = new Map<string, FrameMessage>();
+  const committedIds = new Set<string>();
+  for (const frame of replyFrames) {
+    const frameIndex = frame.index;
+    const messages = frame.facts.transientMessages.filter((message) => message.runId === runId);
+    const currentMessages = new Map(messages.map((message) => [message.itemId, message]));
+    for (const message of messages) {
+      const previous = previousMessages.get(message.itemId);
+      if (previous === undefined) {
+        keyFrames.firstText ??= frameIndex;
+        textChanges.push({ ...message, frameIndex, kind: "appeared" });
+      } else if (message.characters > previous.characters) {
+        keyFrames.firstGrowth ??= frameIndex;
+        textChanges.push({ ...message, frameIndex, kind: "grew" });
+      }
+    }
+    for (const message of previousMessages.values()) {
+      if (!currentMessages.has(message.itemId)) {
+        textChanges.push({ ...message, frameIndex, kind: "disappeared" });
+      }
+    }
+    previousMessages = currentMessages;
+
+    for (const message of frame.facts.committedReplies) {
+      if (message.runId !== runId || committedIds.has(message.itemId)) continue;
+      committedIds.add(message.itemId);
+      keyFrames.committedReply ??= frameIndex;
+      textChanges.push({ ...message, frameIndex, kind: "committed" });
+    }
+  }
+
+  const committedFrame = keyFrames.committedReply ?? Infinity;
+  const observedGrowthCount = textChanges.filter((change) =>
+    change.kind === "grew" && change.frameIndex < committedFrame,
+  ).length;
+  return { keyFrames, controlDeltas, textChanges, observedGrowthCount };
 }
 
 /**
@@ -160,6 +279,7 @@ export async function observeFlow(
       captureOk: false,
       limitReached: false,
       captureErrors,
+      ...summarizeFrames([]),
       flowId: flow.id,
       view: flow.view,
       outDir,
@@ -224,6 +344,9 @@ export async function observeFlow(
     try {
       for (const [index, step] of flow.steps.entries()) {
         activeLabel = frameLabel(step, index);
+        if (step.action === "click" && step.captureBefore === "send") {
+          await captureMiddle("before-send");
+        }
         const stepStartedAt = performance.now();
         try {
           const detail = await executeStep(env, flow, step);
@@ -259,6 +382,7 @@ export async function observeFlow(
     captureOk,
     limitReached,
     captureErrors,
+    ...summarizeFrames(frames, flow.observeReplyRunId),
     flowId: flow.id,
     view: flow.view,
     outDir,
