@@ -1,4 +1,4 @@
-import type { CatalogModel } from "../../model-catalog/src/index";
+import type { CatalogModel } from "../../llm-core/src/index";
 import staticCatalogData from "./static-catalog-data.json" with { type: "json" };
 
 /** 可读取静态目录的供应商标识。 */

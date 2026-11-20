@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LLMConfig } from "../../llm-core/src/index.js";
-import { createLlmModelCatalog, ModelCatalogError } from "../../model-catalog/src/index";
+import { ModelCatalogError, type LLMConfig } from "../../llm-core/src/index.js";
+import { createLlmModelCatalog } from "../../model-catalog/src/index";
 import { DefaultProviderModelFetcher } from "../src/index";
 
 const CANARY_API_KEY = "canary-secret-token-xyz987";
@@ -384,6 +384,92 @@ test("ProviderModelFetcher: openai-compatible 端点、可选认证与 data/mode
     assert.deepEqual(
         models.map((m) => m.id),
         ["custom-qwen-72b", "custom-deepseek-v3"],
+    );
+});
+
+test("ProviderModelFetcher: openai-compatible 提取 Mistral 模型卡片事实并忽略非法可选字段", async () => {
+    const fakeFetch: typeof fetch = async () => new Response(
+        JSON.stringify({
+            data: [
+                {
+                    id: "chat-model",
+                    name: "Chat Model",
+                    max_context_length: 1_048_576,
+                    capabilities: {
+                        completion_chat: true,
+                        function_calling: true,
+                        reasoning: true,
+                        vision: true,
+                    },
+                },
+                {
+                    id: "ocr-model",
+                    max_context_length: 32_768,
+                    capabilities: {
+                        completion_chat: false,
+                        function_calling: true,
+                        reasoning: false,
+                        vision: true,
+                    },
+                },
+                {
+                    id: "partial-model",
+                    name: "  ",
+                    max_context_length: -1,
+                    capabilities: {
+                        completion_chat: "yes",
+                        function_calling: null,
+                        reasoning: true,
+                        vision: false,
+                    },
+                },
+                { id: "id-only" },
+            ],
+        }),
+        { status: 200 },
+    );
+
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels({
+        provider: "openai-compatible",
+        apiKey: CANARY_API_KEY,
+        baseURL: "https://api.mistral.ai/v1",
+    }, { fetch: fakeFetch });
+
+    const chat = models.find(model => model.id === "chat-model");
+    assert.equal(chat?.displayName, "Chat Model");
+    assert.equal(chat?.contextWindowTokens, 1_048_576);
+    assert.equal(chat?.isTextGeneration, true);
+    assert.equal(chat?.supportsTools, true);
+    assert.equal(chat?.reasoning, true);
+    assert.equal(chat?.vision, true);
+
+    const ocr = models.find(model => model.id === "ocr-model");
+    assert.equal(ocr?.isTextGeneration, false);
+    assert.equal(ocr?.supportsTools, true);
+    assert.equal(ocr?.reasoning, false);
+    assert.equal(ocr?.vision, true);
+
+    const partial = models.find(model => model.id === "partial-model");
+    assert.equal(partial?.displayName, undefined);
+    assert.equal(partial?.contextWindowTokens, undefined);
+    assert.equal(partial?.isTextGeneration, undefined);
+    assert.equal(partial?.supportsTools, undefined);
+    assert.equal(partial?.reasoning, true);
+    assert.equal(partial?.vision, false);
+
+    assert.deepEqual(models.find(model => model.id === "id-only"), { id: "id-only" });
+});
+
+test("ProviderModelFetcher: openai-compatible 缺少有效 id 时返回 protocol", async () => {
+    const fakeFetch: typeof fetch = async () => new Response(
+        JSON.stringify({ data: [{ name: "missing-id" }] }),
+        { status: 200 },
+    );
+    const fetcher = new DefaultProviderModelFetcher();
+    await assert.rejects(
+        fetcher.fetchModels({ provider: "openai-compatible", apiKey: CANARY_API_KEY, baseURL: "https://api.mistral.ai/v1" }, { fetch: fakeFetch }),
+        (error: unknown) => error instanceof ModelCatalogError && error.kind === "protocol",
     );
 });
 

@@ -13,7 +13,7 @@
 | Trigger 本地传输 | loopback 凭据映射到可信 Worker generation、externalId 或 Supervisor Actor；Supervisor 严格校验来源与 Goal 目标，Worker-target 控制消息经 WorkerScheduler 路由，Worker 间没有直接连接。 | [Goal Server](../README.md) | [传输组件](../src/runtime/trigger-wire-server.ts)、[认证与接收](../../../packages/storage/src/trigger-ingress.ts) |
 | Health probe | 精确的 `GET /healthz` 返回固定 `{"status":"ok"}`，不读取业务依赖或诊断信息；仅该路由免 Bearer 校验，Host 与已提供的 Origin／Fetch Metadata 校验仍生效。 | [Goal Server](../README.md) | [路由](../../../packages/browser/src/browser-healthz.ts)、[浏览器访问控制](../../../packages/browser/src/browser-session-access.ts) |
 | 启动连接解析 | 环境变量优先、否则设置文件 `selection`；设置热加载成功后刷新供应商声明，无法解析的选择显式失败。 | [Goal Server](../README.md) | [Composition Root](../src/composition-root.ts) |
-| Provider 动作端点 | 在线列模型与按连接名连接测试；按连接名从设置文件取凭据，不写入设置文件。 | [Goal Server](../README.md) | [CLI 装配](../src/cli.ts) |
+| Provider 动作端点 | 在线列模型与按连接名连接测试；复用已注册目录来源与降级分类，按连接名从设置文件取凭据，不写入设置文件。 | [Goal Server](../README.md) | [CLI 装配](../src/cli.ts) |
 | 动态模型选择与恢复 | 服务端按在线可选目录解析协议；Goal 保存家族、连接名、模型与执行契约，恢复时按连接名从设置文件解析凭据与端点，不可解析即阻断推进。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts) |
 | 沙箱计划恢复 | 从核准范围重建绑定当前 Action 与工作区的进程内计划。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts) |
 | 执行装配 | 注入现有 Port 组合 Launcher/Runner/Coordinator，只暴露命令 Port，不创建具体模型或文件存储。 | [Goal Server](../README.md) | [执行装配](../src/runtime/execution-composition.ts) |

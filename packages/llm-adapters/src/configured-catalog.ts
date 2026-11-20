@@ -1,4 +1,4 @@
-import type { CatalogModel, CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogModel, CatalogSource } from "../../llm-core/src/index";
 import type { ProviderAdapterDefinition } from "./registry";
 
 /**

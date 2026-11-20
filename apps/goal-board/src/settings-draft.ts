@@ -7,6 +7,7 @@ import type {
     BrowserSettingsModel,
     BrowserSettingsWriteInput,
     BrowserSettingsWriteResult,
+    BrowserProviderModel,
     BrowserJsonValue,
 } from "../../../packages/web-contracts/src/index";
 
@@ -113,6 +114,41 @@ export function createModelDraft(model?: BrowserSettingsModel): SettingsModelDra
         id: model?.id ?? "",
         contextWindow: model === undefined ? "" : String(model.contextWindowTokens),
         maxOutputTokens: model?.maxOutputTokens === undefined ? "" : String(model.maxOutputTokens),
+    };
+}
+
+/**
+ * 判断在线模型是否可用于 LazyGoal 的文本执行。
+ *
+ * @remarks
+ * 只有 Provider 明确声明不支持文本生成或工具调用时才排除；未知能力保持可添加，
+ * 由运行期目录在完整事实可用时再做可选性判定。
+ *
+ * @example
+ * ```ts
+ * const usable = models.filter(isDiscoverableProviderModel);
+ * ```
+ */
+export function isDiscoverableProviderModel(model: BrowserProviderModel): boolean {
+    return model.isTextGeneration !== false && model.supportsTools !== false;
+}
+
+/**
+ * 从在线模型事实创建可编辑草稿。
+ *
+ * @remarks
+ * 容量缺失时保持空串，由设置校验要求用户补齐；不得补 0 或猜测默认值。
+ *
+ * @example
+ * ```ts
+ * const draft = createDiscoveredModelDraft({ id: "m", name: "Model" });
+ * ```
+ */
+export function createDiscoveredModelDraft(model: BrowserProviderModel): SettingsModelDraft {
+    return {
+        id: model.id,
+        contextWindow: model.contextWindowTokens === undefined ? "" : String(model.contextWindowTokens),
+        maxOutputTokens: model.maxOutputTokens === undefined ? "" : String(model.maxOutputTokens),
     };
 }
 

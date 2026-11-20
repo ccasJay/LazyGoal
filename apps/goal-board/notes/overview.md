@@ -88,7 +88,7 @@ Activity 与输入区宽度由 Appearance 的 Activity width 控制，正文／�
 
 ## Provider 设置与来源选择
 
-设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；AI 之外的 Models、Context、Execution 分区为只读展示。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：Mistral AI 按官方端点匹配既有连接。其他预设按家族匹配未覆盖端点或明确使用官方端点的连接。预设展示指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，内置预设只读显示官方端点，自定义 OpenAI compatible 连接必须填写端点，密钥可显隐且留空表示保留原值，模型列表可增删并逐项填写标识与容量。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
+设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；AI 之外的 Models、Context、Execution 分区为只读展示。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：Mistral AI 按官方端点匹配既有连接。其他预设按家族匹配未覆盖端点或明确使用官方端点的连接。预设展示指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，内置预设只读显示官方端点，自定义 OpenAI compatible 连接必须填写端点，密钥可显隐且留空表示保留原值，模型列表可增删并逐项填写标识与容量；可从在线目录浏览文本模型并预填容量，已知不可聊天或不可调用工具的模型不出现，已声明 ID 不可重复选择。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
 
 写入按设置文件的字段路径提交并携带版本令牌：只有被改动的片段被重写，注释与键顺序保留。文件在页面之外被修改时，页面重新加载最新值、保留草稿并提示重新保存；服务端返回结构诊断时禁用保存并就地列出字段路径或行列。保存与删除期间锁定表单，失败以稳定错误码呈现。搜索按连接字段过滤行并隐藏无命中的分区，编辑页不提供搜索。
 
@@ -96,4 +96,4 @@ Activity 与输入区宽度由 Appearance 的 Activity width 控制，正文／�
 
 模型选择器（`ModelPicker`）从当前模型按钮展开，支持按名称或模型 ID 搜索。在目录提供多个来源时先选来源再选模型；切换来源即按连接名 `name` 重新读取该来源目录。组合根只投影启动连接，携带无法解析的连接名时服务端返回 `model_catalog_unavailable`。两级选择结果分别写入草稿默认偏好或 Goal 模型选择，仍受既有安全点约束。
 
-浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页当前不内联调用这两个端点，连接有效性以设置文件的结构诊断与保存结果为准。
+浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存或已保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页的模型浏览会调用 `/api/providers/models`，只读在线事实；选择后只修改草稿，保存仍按字段路径提交。连接测试端点仍不内联调用。

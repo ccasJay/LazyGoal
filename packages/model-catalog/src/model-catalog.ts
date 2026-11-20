@@ -1,10 +1,14 @@
-import type { LLMConfig, LlmModelDescriptor, ProtocolId } from "../../llm-core/src/index";
 import {
     ModelCatalogError,
+    type CatalogDiscoverOptions,
     type CatalogModel,
     type CatalogSource,
-    type RawFetchedModel,
-} from "./contracts";
+    type LLMConfig,
+    type LlmModelDescriptor,
+    type ModelDiscoveryConnection,
+    type ProtocolId,
+    type ProviderModel,
+} from "../../llm-core/src/index";
 
 /**
  * 语言模型目录查询契约。
@@ -33,6 +37,19 @@ export interface LlmModelCatalog {
             readonly requireTokenCapacity?: boolean | undefined;
         },
     ): Promise<readonly LlmModelDescriptor[]>;
+
+    /**
+     * 读取供应商在线模型事实，不要求已选模型或 Token 容量。
+     *
+     * @param connection - 发现所需的供应商、凭据与可选端点。
+     * @param options - 取消信号与注入的 fetch 实现。
+     * @returns 在线模型事实；来源没有在线发现时返回其静态模型。
+     * @throws ModelCatalogError 鉴权、权限、协议错误或已取消时抛出；可降级故障回退静态模型。
+     */
+    discover(
+        connection: ModelDiscoveryConnection,
+        options?: CatalogDiscoverOptions,
+    ): Promise<readonly ProviderModel[]>;
 }
 
 /** 目录构造所需的注入事实。 */
@@ -174,15 +191,14 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
 
         if (source.discover !== undefined) {
             try {
-                const rawList = await source.discover(config, options);
+                const rawList = await source.discover(this.discoveryConnection(config), options);
                 return this.processLiveModels(rawList, config, source, requireTokenCapacity);
             } catch (error) {
                 if (error instanceof ModelCatalogError) {
-                    if (error.kind === "authentication" || error.kind === "permission"
-                        || error.kind === "protocol" || error.kind === "cancelled") {
-                        throw error;
+                    if (this.shouldDegrade(error)) {
+                        return this.fallback(config, source, requireTokenCapacity);
                     }
-                    return this.fallback(config, source, requireTokenCapacity);
+                    throw error;
                 }
                 throw error;
             }
@@ -190,8 +206,46 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
         return this.fallback(config, source, requireTokenCapacity);
     }
 
+    async discover(
+        connection: ModelDiscoveryConnection,
+        options?: CatalogDiscoverOptions,
+    ): Promise<readonly ProviderModel[]> {
+        if (options?.signal?.aborted) {
+            throw new ModelCatalogError("cancelled", "Model catalog request was cancelled.");
+        }
+        const source = this.sources.get(connection.provider);
+        if (source === undefined) {
+            throw new ModelCatalogError("unsupported", `No model catalog source is registered for provider "${connection.provider}".`);
+        }
+        if (source.discover === undefined) {
+            return source.staticModels;
+        }
+        try {
+            return await source.discover(connection, options);
+        } catch (error) {
+            if (error instanceof ModelCatalogError && this.shouldDegrade(error)) {
+                return source.staticModels;
+            }
+            throw error;
+        }
+    }
+
+    /** 只有临时性失败允许回退静态声明；凭据、权限与协议错误必须暴露。 */
+    private shouldDegrade(error: ModelCatalogError): boolean {
+        return error.kind === "timeout" || error.kind === "unavailable" || error.kind === "unsupported";
+    }
+
+    /** 把当前配置收窄为发现所需的连接事实，不携带已选模型与容量。 */
+    private discoveryConnection(config: LLMConfig): ModelDiscoveryConnection {
+        return {
+            provider: config.provider,
+            apiKey: config.apiKey,
+            ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }),
+        };
+    }
+
     private processLiveModels(
-        rawList: readonly RawFetchedModel[],
+        rawList: readonly ProviderModel[],
         config: LLMConfig,
         source: CatalogSource,
         requireTokenCapacity: boolean,
@@ -212,6 +266,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             const vision = raw.vision ?? staticModel?.vision ?? false;
             const supportsRequiredToolChoice = raw.supportsRequiredToolChoice ?? staticModel?.supportsRequiredToolChoice;
             const isTextGeneration = raw.isTextGeneration ?? staticModel?.isTextGeneration;
+            const supportsTools = raw.supportsTools ?? staticModel?.supportsTools;
 
             let metadataSource: LlmModelDescriptor["metadataSource"];
             const liveFieldCount = (raw.displayName === undefined ? 0 : 1)
@@ -231,7 +286,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
                 id: raw.id,
                 protocolImplemented: this.options.isProtocolImplemented(source.protocol),
                 ...(isTextGeneration === undefined ? {} : { isTextGeneration }),
-                ...(raw.supportsTools === undefined ? {} : { supportsTools: raw.supportsTools }),
+                ...(supportsTools === undefined ? {} : { supportsTools }),
                 ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
                 ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
                 requireTokenCapacity: requireTokenCapacity || source.requireLiveCapacity === true,
@@ -322,6 +377,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             id: model.id,
             protocolImplemented: this.options.isProtocolImplemented(source.protocol),
             ...(model.isTextGeneration === undefined ? {} : { isTextGeneration: model.isTextGeneration }),
+            ...(model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools }),
             ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
             ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
             requireTokenCapacity,

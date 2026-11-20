@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { LLMConfig } from "../../llm-core/src/index";
+import type { CatalogSource, LLMConfig, LlmModelDescriptor, ModelDiscoveryConnection } from "../../llm-core/src/index";
+import { ModelCatalogError } from "../../llm-core/src/index";
 import {
     createLlmModelCatalog,
     determineSelectability,
-    ModelCatalogError,
     sortModelDescriptors,
-    type CatalogSource,
-    type LlmModelDescriptor,
 } from "../src/index";
 
 const OPENAI_CONFIG: LLMConfig = {
@@ -202,4 +200,85 @@ test("OpenCode Go 要求在线模型具备容量元数据", async () => {
     });
     const models = await catalog.list({ ...OPENAI_CONFIG, provider: "opencode-go", model: "dynamic-model" });
     assert.equal(models[0]?.selectable, false);
+});
+
+test("在线与静态能力事实共同决定可选性，并保留在线容量优先", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            staticModels: [{
+                id: "chat-model",
+                displayName: "Chat",
+                contextWindowTokens: 128_000,
+                maxOutputTokens: 16_384,
+            }],
+            discover: async () => [
+                { id: "ocr-model", isTextGeneration: false, supportsTools: true },
+                { id: "chat-model", contextWindowTokens: 200_000, supportsTools: true },
+                { id: "no-tools", isTextGeneration: true, supportsTools: false },
+            ],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list({ ...OPENAI_CONFIG, model: "chat-model" });
+    const byId = new Map(models.map(model => [model.id, model]));
+    assert.equal(byId.get("ocr-model")?.selectable, false);
+    assert.equal(byId.get("ocr-model")?.unavailableReason, "Model does not support text generation.");
+    assert.equal(byId.get("no-tools")?.selectable, false);
+    assert.equal(byId.get("no-tools")?.unavailableReason, "Model does not support tool calls.");
+    assert.equal(byId.get("chat-model")?.contextWindowTokens, 200_000);
+    assert.equal(byId.get("chat-model")?.maxOutputTokens, 16_384);
+});
+
+test("静态声明的能力事实同样参与可选性判定", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            staticModels: [{ id: "static-no-tools", supportsTools: false }],
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.list(OPENAI_CONFIG);
+    assert.equal(models[0]?.selectable, false);
+    assert.equal(models[0]?.unavailableReason, "Model does not support tool calls.");
+});
+
+test("发现入口按连接读取在线模型，无在线发现时返回静态模型", async () => {
+    let received: ModelDiscoveryConnection | undefined;
+    const catalog = createLlmModelCatalog({
+        sources: [source({
+            discover: async (connection) => {
+                received = connection;
+                return [{ id: "live-model" }];
+            },
+        })],
+        isProtocolImplemented: () => true,
+    });
+    const models = await catalog.discover({ provider: "openai", apiKey: "test-key" });
+    assert.deepEqual(received, { provider: "openai", apiKey: "test-key" });
+    assert.deepEqual(models.map(model => model.id), ["live-model"]);
+
+    const staticCatalog = createLlmModelCatalog({ sources: [source()], isProtocolImplemented: () => true });
+    const staticModels = await staticCatalog.discover({ provider: "openai", apiKey: "test-key" });
+    assert.deepEqual(staticModels.map(model => model.id), ["gpt-4o"]);
+});
+
+test("发现入口复用目录降级分类", async () => {
+    for (const kind of ["timeout", "unavailable", "unsupported"] as const) {
+        const catalog = createLlmModelCatalog({
+            sources: [source({ discover: async () => { throw new ModelCatalogError(kind, "degradable"); } })],
+            isProtocolImplemented: () => true,
+        });
+        const models = await catalog.discover({ provider: "openai", apiKey: "test-key" });
+        assert.deepEqual(models.map(model => model.id), ["gpt-4o"], kind);
+    }
+    for (const kind of ["authentication", "permission", "protocol", "cancelled"] as const) {
+        const catalog = createLlmModelCatalog({
+            sources: [source({ discover: async () => { throw new ModelCatalogError(kind, "fatal"); } })],
+            isProtocolImplemented: () => true,
+        });
+        await assert.rejects(catalog.discover({ provider: "openai", apiKey: "test-key" }), (error: unknown) =>
+            error instanceof ModelCatalogError && error.kind === kind);
+    }
+    const missing = createLlmModelCatalog({ sources: [], isProtocolImplemented: () => true });
+    await assert.rejects(missing.discover({ provider: "missing", apiKey: "test-key" }), (error: unknown) =>
+        error instanceof ModelCatalogError && error.kind === "unsupported");
 });

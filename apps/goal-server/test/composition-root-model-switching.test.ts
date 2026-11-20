@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import type { LLMAdapter, LLMConfig } from "../../../packages/llm-core/src/index";
+import type { LLMAdapter, LLMConfig, LlmModelDescriptor, ProviderModel } from "../../../packages/llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../../packages/llm-core/src/index";
-import type { LlmModelCatalog, LlmModelDescriptor } from "../../../packages/model-catalog/src/index";
+import type { LlmModelCatalog } from "../../../packages/model-catalog/src/index";
 import { createBrowserSessionAccess } from "../../../packages/browser/src/index";
 import {
     createGoal,
@@ -60,6 +60,10 @@ class FakeCatalog implements LlmModelCatalog {
     async list(config: LLMConfig): Promise<readonly LlmModelDescriptor[]> {
         this.requests.push(config);
         return this.models;
+    }
+
+    async discover(): Promise<readonly ProviderModel[]> {
+        return [];
     }
 }
 

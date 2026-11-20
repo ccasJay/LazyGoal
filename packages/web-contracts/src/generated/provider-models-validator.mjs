@@ -93,7 +93,7 @@ var require_BrowserProviderModels_validator = __commonJS({
                   errors++;
                 }
                 for (const key1 in data2) {
-                  if (!(key1 === "id" || key1 === "name")) {
+                  if (!(key1 === "id" || key1 === "name" || key1 === "contextWindowTokens" || key1 === "maxOutputTokens" || key1 === "isTextGeneration" || key1 === "supportsTools")) {
                     const err7 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserProviderModel/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err7];
@@ -136,32 +136,78 @@ var require_BrowserProviderModels_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data2.contextWindowTokens !== void 0) {
+                  let data5 = data2.contextWindowTokens;
+                  if (!(typeof data5 == "number" && isFinite(data5))) {
+                    const err11 = { instancePath: instancePath + "/models/" + i0 + "/contextWindowTokens", schemaPath: "#/definitions/BrowserProviderModel/properties/contextWindowTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err11];
+                    } else {
+                      vErrors.push(err11);
+                    }
+                    errors++;
+                  }
+                }
+                if (data2.maxOutputTokens !== void 0) {
+                  let data6 = data2.maxOutputTokens;
+                  if (!(typeof data6 == "number" && isFinite(data6))) {
+                    const err12 = { instancePath: instancePath + "/models/" + i0 + "/maxOutputTokens", schemaPath: "#/definitions/BrowserProviderModel/properties/maxOutputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err12];
+                    } else {
+                      vErrors.push(err12);
+                    }
+                    errors++;
+                  }
+                }
+                if (data2.isTextGeneration !== void 0) {
+                  if (typeof data2.isTextGeneration !== "boolean") {
+                    const err13 = { instancePath: instancePath + "/models/" + i0 + "/isTextGeneration", schemaPath: "#/definitions/BrowserProviderModel/properties/isTextGeneration/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err13];
+                    } else {
+                      vErrors.push(err13);
+                    }
+                    errors++;
+                  }
+                }
+                if (data2.supportsTools !== void 0) {
+                  if (typeof data2.supportsTools !== "boolean") {
+                    const err14 = { instancePath: instancePath + "/models/" + i0 + "/supportsTools", schemaPath: "#/definitions/BrowserProviderModel/properties/supportsTools/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err14];
+                    } else {
+                      vErrors.push(err14);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err11 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserProviderModel/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err15 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserProviderModel/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err11];
+                  vErrors = [err15];
                 } else {
-                  vErrors.push(err11);
+                  vErrors.push(err15);
                 }
                 errors++;
               }
             }
           } else {
-            const err12 = { instancePath: instancePath + "/models", schemaPath: "#/properties/models/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err16 = { instancePath: instancePath + "/models", schemaPath: "#/properties/models/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err12];
+              vErrors = [err16];
             } else {
-              vErrors.push(err12);
+              vErrors.push(err16);
             }
             errors++;
           }
         }
       } else {
-        const err13 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err17 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err13];
+          vErrors = [err17];
         } else {
-          vErrors.push(err13);
+          vErrors.push(err17);
         }
         errors++;
       }

@@ -1609,11 +1609,20 @@ export interface BrowserProviderModelQuery {
     readonly baseURL?: string;
 }
 
-/** Provider 在线目录返回的单个模型标识与展示名称。 */
+/** Provider 在线目录返回的单个模型事实。 */
 export interface BrowserProviderModel {
     /** @pattern \S */
     readonly id: string;
+    /** 面向用户的模型名称；Provider 未给出时由服务端回退到 id。 */
     readonly name: string;
+    /** 上下文窗口 Token 容量；Provider 未声明时省略。 */
+    readonly contextWindowTokens?: number;
+    /** 单次补全最大输出 Token；Provider 未声明时省略。 */
+    readonly maxOutputTokens?: number;
+    /** 是否支持文本生成或聊天补全；未知时省略。 */
+    readonly isTextGeneration?: boolean;
+    /** 是否支持工具调用；未知时省略。 */
+    readonly supportsTools?: boolean;
 }
 
 /** Provider 在线目录的成功响应。 */

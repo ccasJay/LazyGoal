@@ -1,5 +1,5 @@
 import type { ProtocolId } from "../../llm-core/src/index";
-import type { CatalogSource } from "../../model-catalog/src/index";
+import type { CatalogSource } from "../../llm-core/src/index";
 import { createAnthropicCatalogSource } from "./anthropic";
 import { createDeepSeekCatalogSource } from "./deepseek";
 import { createGoogleCatalogSource } from "./google";
