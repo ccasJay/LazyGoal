@@ -4110,6 +4110,43 @@ class RunExecutor {
         });
     }
 
+    /**
+     * 按 Goal、Run 与正式答复来源回读权威快照，判定一次最终完成是否已保存。
+     *
+     * @remarks
+     * 只在提交调用自身无法给出结论时使用：已保存答复的存在是提交成功的充分证据，
+     * 与 Trajectory marker 或返回值是否完整无关。读回失败时结论未知，调用方必须
+     * 保留待核验状态，不得据此重新生成或提交同一完成。
+     *
+     * @param goal - 本次提交的 Goal 身份及其 Run。
+     * @param candidateId - 写入正式答复来源的完成候选身份。
+     * @returns 已提交时返回权威快照；确定未写入时返回 `not-committed`；无法判定时返回 `unknown`。
+     */
+    private async readCommittedCompletion(
+        goal: Goal,
+        candidateId: string,
+    ): Promise<
+        | { readonly status: "committed"; readonly goal: Goal }
+        | { readonly status: "not-committed" }
+        | { readonly status: "unknown" }
+    > {
+        let restored: Goal | undefined;
+        try {
+            restored = await this.store.restore(goal.id);
+        } catch {
+            return { status: "unknown" };
+        }
+        if (restored === undefined) return { status: "unknown" };
+        const committed = restored.state.messages.some((message) => message.runId === goal.state.run.id
+            && message.role === "assistant"
+            && message.source.kind === "completion_candidate"
+            && message.source.candidateId === candidateId);
+        if (!committed) {
+            return { status: "not-committed" };
+        }
+        return { status: "committed", goal: restored };
+    }
+
     private publishCommittedEvents(result: TrajectoryCheckpointCommitResult): void {        for (const event of result.events) {
             const executionUnitId = event.executionUnitId;
             const actionId = event.actionId;
@@ -6487,25 +6524,45 @@ class RunExecutor {
                         },
                     }
                     : undefined;
-                goal = await this.commitDecision(
-                    nextGoal,
-                    [
-                        ...contextNoteDrafts,
-                        ...(stageAcceptedFact !== undefined ? [stageAcceptedFact] : []),
-                        terminalFact,
-                        ...(normalized.decision.kind === "complete" || normalized.decision.kind === "fail"
-                            ? (() => {
-                                const closed = this.contextEpochClosedFact(
-                                    nextGoal,
-                                    normalized.decision.kind === "complete" ? "run_completed" : "run_failed",
-                                );
-                                return closed === undefined ? [] : [closed];
-                            })()
-                            : []),
-                    ],
-                    acceptedPatch,
-                    control,
-                );
+                try {
+                    goal = await this.commitDecision(
+                        nextGoal,
+                        [
+                            ...contextNoteDrafts,
+                            ...(stageAcceptedFact !== undefined ? [stageAcceptedFact] : []),
+                            terminalFact,
+                            ...(normalized.decision.kind === "complete" || normalized.decision.kind === "fail"
+                                ? (() => {
+                                    const closed = this.contextEpochClosedFact(
+                                        nextGoal,
+                                        normalized.decision.kind === "complete" ? "run_completed" : "run_failed",
+                                    );
+                                    return closed === undefined ? [] : [closed];
+                                })()
+                                : []),
+                        ],
+                        acceptedPatch,
+                        control,
+                    );
+                } catch (error) {
+                    // 最终答复的保存结果不能用异常本身判定：按 Goal、Run 与答复来源回读权威快照。
+                    const verdict = normalized.decision.kind === "complete"
+                        ? await this.readCommittedCompletion(nextGoal, decisionIdentity)
+                        : { status: "not-committed" as const };
+                    if (verdict.status === "committed") {
+                        pendingCandidateId = undefined;
+                        goal = verdict.goal;
+                    } else {
+                        if (verdict.status === "unknown") {
+                            // 核验结论不明：保留待核验，不在此期间重新生成或提交同一完成。
+                            if (pendingCandidateId !== undefined) {
+                                this.publishCandidateInvalidated(goal, pendingCandidateId, "ambiguous");
+                                pendingCandidateId = undefined;
+                            }
+                        }
+                        throw error;
+                    }
+                }
                 contextLookupResult = undefined;
                 contextLookupChainCount = 0;
             } catch (error) {
