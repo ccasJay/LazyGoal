@@ -83,7 +83,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：85d035d4 · 2026-11-20T20:21:49+08:00
+- 结果：R1.1-R2.6 全部通过：Runner 完成路径矩阵（Normal 无阶段/有阶段、Plan 末阶段已接受）、模型执行受控流（两次分片增长与私有哨兵）、Goal Board 归并（含推送携带正文的原位接管、重复与迟到作废）、串行裁决与故障注入（Steer 冲突、迟到 Interrupt、写入后失败、marker 失败、回读失败）以及真实 Worker->Goal SSE->Activity 组合均符合预期；npm run build:web、npm run test:ui-harness（67/67）、npm run contracts:generate -- --check、npm run check:dependencies、npm run check:docs 通过。
+- 未决：npm test 3155/3156：唯一失败为 packages/runtime/test/program-interruption.test.ts 的既有偶发用例（pendingStop 获批 Action 参数），在未改动的 dev d5bd4ccc 上同样复现 3/3，与本规范改动无关。
