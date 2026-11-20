@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserGoalEvent,BrowserSessionState,BrowserRunStatus,BrowserSessionStateInteraction,BrowserInteractionKind,BrowserSessionStateMessage,BrowserMessagePosition,BrowserSessionStateInterruption,BrowserSessionInputOutcome,BrowserSessionInputKind,BrowserSessionInputReceipt,BrowserSessionInputStatus,BrowserSessionInputErrorCode,BrowserGoalActivityEvent,BrowserControlScope,BrowserControlSnapshot,BrowserGoalSessionState,BrowserSessionRunTerminalDetail,BrowserPlanRoute,BrowserPlanRouteStageState,BrowserGoalExecution,BrowserGoalContinuation,BrowserExecutionState,BrowserPendingSteer,BrowserPendingMessage,BrowserQueueState,BrowserInterruption,BrowserGoalPlan,BrowserGoalPlanItem,BrowserInteractionView,BrowserInteractionDecision,BrowserPendingAction,BrowserSandboxReview,BrowserPermissionExtraFile,BrowserParentProgram,BrowserActivityHistoryMarker,BrowserToolActivity,BrowserCommittedMessageEvent,BrowserInteractionRequiredEvent",
-    "sha256": "18ba713782d9e0d978840cfde6bcf56e6c2104541ee2505e15721781ce8e2ce5"
+    "sha256": "0015ec4af77c3434f5a41dbbb094d7e572eac6bed9c71dcc99320ae6d3d1d93b"
   },
   "generator": {
     "name": "ts-json-schema-generator",

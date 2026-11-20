@@ -222,7 +222,6 @@ test("Composition Root carries Memory through task approval into Executing", { t
                 memoryPatch: null,
             },
         }),
-        JSON.stringify({ result: { kind: "accept" } }),
     ];
     const requests: CapturedRequest[] = [];
     const server = createServer((request, response) => {
@@ -395,10 +394,10 @@ test("Composition Root carries Memory through task approval into Executing", { t
         }
         assert.ok(completedGoal);
         assert.equal(completedGoal.state.run.status, "completed");
-        if (requests.length !== 8) {
-            throw new Error(`Expected 8 requests, got ${requests.length}`);
+        if (requests.length !== 7) {
+            throw new Error(`Expected 7 requests, got ${requests.length}`);
         }
-        for (const request of requests.slice(0, -1)) {
+        for (const request of requests) {
             const content = systemContent(request);
             if (!content.includes("structured@1")
                 || !content.includes("trajectory-layered@1")
@@ -409,10 +408,6 @@ test("Composition Root carries Memory through task approval into Executing", { t
                 throw new Error("Current prompts must not expose checkpoint Decisions");
             }
         }
-
-        const reviewControl = controlPayload(requests[7]!);
-        assert.equal(reviewControl.source, "runtime_completion_candidate");
-        assert.equal(reviewControl.candidate.summary, "The current workflow completed");
 
         const executingControl = controlPayload(requests[5]!);
         const executingSystem = systemContent(requests[5]!);

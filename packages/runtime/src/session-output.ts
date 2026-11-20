@@ -319,6 +319,12 @@ export interface SessionMessageCommittedEvent {
     readonly commitRevision: number;
     /** 被该正式消息替换的预览身份；没有预览时省略。 */
     readonly previewId?: string | undefined;
+    /** 已保存正文的有界投影；只在生产方持有正文时提供。 */
+    readonly content?: string | undefined;
+    /** 已保存正文的完整 UTF-16 长度；与 `content` 同时存在。 */
+    readonly contentLength?: number | undefined;
+    /** `content` 是否被投影上限截断；与 `content` 同时存在。 */
+    readonly truncated?: boolean | undefined;
 }
 
 /**
@@ -886,5 +892,14 @@ function readMessageCommitted(event: ExecutionStreamEvent): SessionMessageCommit
         },
         commitRevision,
         ...(typeof payload.previewId === "string" ? { previewId: payload.previewId } : {}),
+        ...(typeof payload.content === "string"
+            ? {
+                content: payload.content,
+                contentLength: typeof payload.contentLength === "number" && Number.isSafeInteger(payload.contentLength)
+                    ? payload.contentLength
+                    : payload.content.length,
+                truncated: payload.truncated === true,
+            }
+            : {}),
     };
 }

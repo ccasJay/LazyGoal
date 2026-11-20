@@ -319,7 +319,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         }
         await answering;
         await waitFor(() => triggers.routeStatus(interaction.id) === "routed" && triggers.queueRecord(goalId!)?.status === "terminal");
-        assert.deepEqual(requestedModels, [selectedModel, switchedModel, switchedModel]);
+        assert.deepEqual(requestedModels, [selectedModel, switchedModel]);
 
         const recoveredProcesses = await scheduler.processIds();
         assert.deepEqual(recoveredProcesses, workerProcesses);

@@ -214,7 +214,10 @@ export function isLiveEventStructure(event: BrowserGoalEvent): boolean {
     if (event.type === "message_committed") {
         return hasUtf16LengthAtMost(event.message.messageId, 200)
             && (event.message.previewId === undefined
-                || hasUtf16LengthAtMost(event.message.previewId, 200));
+                || hasUtf16LengthAtMost(event.message.previewId, 200))
+            // 正文投影与 Activity 消息 projection 共享同一上限。
+            && (event.message.content === undefined
+                || hasUtf16LengthAtMost(event.message.content, 64_000));
     }
     return true;
 }

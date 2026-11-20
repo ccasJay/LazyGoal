@@ -8,6 +8,7 @@
 export type {
     BrowserControlEvent,
     BrowserContentEvent,
+    BrowserCommittedMessageEvent,
     BrowserGoalActivityEvent,
     BrowserGoalEvent,
     BrowserToolActivity,

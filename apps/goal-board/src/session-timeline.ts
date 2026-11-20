@@ -322,6 +322,35 @@ export function projectSessionTimeline(
     });
   }
 
+  // 已保存的最终答复先由推送接管；Activity 页到达后以同位置、同展示身份的正式消息为准。
+  const pageMessageIds = new Set(Array.from(unique.values())
+    .filter((item) => item.type === "message")
+    .map((item) => item.messageId));
+  for (const message of outputDisplay.committedMessages) {
+    if (pageMessageIds.has(message.messageId)) continue;
+    const run = page.runs.find((candidate) => candidate.runId === message.runId);
+    if (run === undefined) continue;
+    items.push({
+      kind: "message",
+      itemId: `message:${message.messageId}`,
+      presentationKey: message.previewId === undefined
+        ? `message:${message.messageId}`
+        : candidatePresentationKey(page.goalId, message.runId, message.previewId),
+      runId: message.runId,
+      role: "assistant",
+      purpose: "answer",
+      content: message.content,
+      position: {
+        runId: message.runId,
+        runOrder: run.runOrder,
+        sequence: message.position.afterSequence,
+        itemKind: "fact",
+        order: message.position.order,
+      },
+      ...findPreviewIssue(outputDisplay, page.goalId, message.runId, message.previewId),
+    });
+  }
+
   items.sort(compareTimelineEntries);
   return { items, currentPlanRoute: state.currentPlanRoute, stages: page.stages, actionGroups: page.actionGroups };
 }

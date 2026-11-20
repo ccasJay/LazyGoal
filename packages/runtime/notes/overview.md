@@ -49,7 +49,7 @@ Goal workflow 只有 `phase: "executing"`。Goal 是可持续恢复的会话聚�
 
 每条正式消息都带稳定 `messageId`、所属 `runId` 与判别式 `source`；助手消息另有 `purpose` 区分 `process`（模型公开过程正文）、`answer`（被审查接受的最终答复）与 `notice`（等待、失败等 Runtime 通知）。[GoalMessage](../src/goal-message.ts) 拥有身份分配、来源比较键与同源幂等追加：同一来源重试返回已提交的原消息身份，同一来源正文不一致时明确失败且不覆盖已提交正文；正文相同但来源不同的消息保持为两条独立记录。来源同时是后续按模型调用与内容块判定原生历史去重的依据；没有模型调用身份的执行方只使用真实执行来源，不虚构模型调用或 Provider 块身份。
 
-模型在同一次响应中同时给出公开正文与工具调用时，`model-execution` 按块顺序携带公开正文块，Runner 在响应通过现有阶段检查并被接受后把每段正文保存为独立的过程消息，并与随后的决策事实一起提交。响应失败、工具参数无效或完成候选被审查拒绝时这些正文不落盘；工具进入审批等待或随后失败时，已提交的过程说明保留且不构成成功证据。推理内容、结构化协议 JSON 与工具参数都不保存为正文。
+模型在同一次响应中同时给出公开正文与工具调用时，`model-execution` 按块顺序携带公开正文块，Runner 在响应通过现有阶段检查并被接受后把每段正文保存为独立的过程消息，并与随后的决策事实一起提交。响应失败、工具参数无效或阶段完成候选被审查拒绝时这些正文不落盘；工具进入审批等待或随后失败时，已提交的过程说明保留且不构成成功证据。推理内容、结构化协议 JSON 与工具参数都不保存为正文。
 
 无参数 `/plan` 通过 Coordinator 为尚未提交 `run_started` 的当前 Run 选择 Plan 模式；当前 Run 已完成或失败时，它将 Plan 作为下一 Run 的一次性选择持久化。新 Run 缺省使用普通模式并消费待用选择。模式只属于 Run，GoalPlan 可在任意模式下存在并继续读取。
 
@@ -73,7 +73,7 @@ waiting 输入调用 `resume` 并保留当前 Run；浏览器可从 AskUser 表�
 
 存在订阅时，[GoalRevisionMonitor](../src/session-stream.ts) 按不超过一秒的间隔（默认 1000ms，可注入定时器与间隔）合并核对被观察 Goal 的最新提交修订，弥补末次提交通知丢失；提供了 `GoalStore.readRevision` 时优先使用轻量修订提示，避免每秒完整 `restore`，否则回退完整读取。没有观察者时停止核对，核对只读、不调度执行。读取失败作为同步故障报告，不伪装业务结果。订阅沿用 Core 的有界背压，并在此基础上约束最终消费者：从 Core 到调用方的待交付输出共享同一固定上限（`policy.maxQueueSize`，默认 128），初始同步、派生通知与实时事件都计入该上限。上限不足时先合并相邻同 Run、同来源键、位置连续且未截断的公开正文增量，合并结果保留首个片段的块内起始位置并仍受公开投影长度约束；仍无法保留临时内容时报告一次 `stream_fault` 缺口并在消费者腾出容量后重新核对，无法保留控制事件时该订阅以 `backpressure` 结束，执行不受影响。关闭、退出迭代或解除句柄只释放该订阅自己的积压、监听与核对注册。
 
-完成候选由模型执行层在完成审查之前作为旁路预览发布，因此始终未确认：预览不授权工具、不代替审批、不作为完成证据，也不进入 Snapshot 或模型上下文。审查拒绝、Steer 到达使旧决策被弃用、Interrupt 被受理或出现新候选时，Runtime 明确发布作废通知（`candidate_invalidated`）；候选作废不等同于 Run 失败，也不改变既有重试与纠错预算。只有完成审查接受、且对应答复消息随决策提交保存成功后，正式消息才以 `answer` 用途出现，并通过 `message_committed` 通知关联回被替换的预览来源。
+完成候选由模型执行层在生成期间作为旁路预览按公开 `summary` 分片发布，因此始终未确认：预览不授权工具、不代替审批、不作为完成证据，也不进入 Snapshot 或模型上下文。完整候选返回后由 Runtime 按同一候选身份继续追踪：流失败、候选解码或确定性校验失败、阶段归属变化、Steer 到达使旧决策被弃用、Interrupt 被受理或出现新候选时，Runtime 明确发布作废通知（`candidate_invalidated`）；候选作废不等同于 Run 失败，也不改变既有重试与纠错预算，纠错后的新尝试使用新的模型调用身份。最终 `complete` 只经现有确定性门禁就提交，不再调用模型审查；对应答复消息以 `answer` 用途保存，来源记为该完成候选，`message_committed` 通知因此可关联回被替换的预览来源。
 
 [会话消息查询](../src/session-message-query.ts) 提供按稳定身份的有界只读能力：`queryGoalMessages` 按 `throughMessageId` 固定区间、按 `afterMessageId` 追加翻页，页大小默认 50、最多 100 条；`readGoalMessageBody` 每次最多返回 64,000 个 UTF-16 code unit 的正文，并给出截断标记与后续位置。截断边界不落在 Unicode 代理项中间。未知或跨 Goal 的身份明确不存在，读取失败不与空页混淆；所有读取都不调用模型或工具、不写任何状态。
 
@@ -102,7 +102,7 @@ Runner 将调度契约委派给 RunExecutor；RunExecutor 按当前 Run 模式�
 - 会话边界提供 `attachInteractionHandlers`：同一 Goal 只允许一个自动所有者，按请求引用去重并在提交 Gate 外调用宿主函数。连接先做一致同步，读取未完成或失败时不启动宿主函数，因此连接之前的历史等待不会被当作新请求，只有宿主显式 `resume` 解锁才投递；初始化期间到达的通知与解锁在基线建立后重新核对一次，不会丢失也不会重复调用。派发读取在途时解除连接或被替换，读取完成后不再启动宿主函数；已启动的调用收到中止信号。处理函数故障、业务拒绝、提交不明（先按冻结 `inputId` 核验收据）、迟到结果、解除连接与有界关闭都不会默认批准或拒绝，也不撤销已经受理的决定。
 - 阶段化 Executor 在单个 Step 内由 Runner 管理 Decide/Think 循环。每次 `request_think` 先和 Decide frame 提交；Think 输出和 Think frame 另存为已提交事实后，Runner 才再次 Decide。Think 不增加 `stepCount`，不执行 Tool；只有最终有效 `AgentDecision` 进入既有转换、授权和证据校验。
 
-中间阶段完成候选与 Run 最终完成候选均须先经过协议、语义、阶段状态和 Evidence 引用校验，再调用必需的 `StepExecutor.reviewCompletion`。输入包含当前阶段说明、修订及同一 Run 前序已接受阶段的历史原始证据，消除成对 Observation 重复正文；最终完成审查在同一次调用中兼顾局部阶段与用户整体交付。审查接受后才提交对应阶段结果或最终完成；无效候选在调用审查前被确定性门禁拦截。该审查不替代工具授权、任务批准或 Benchmark 环境评分。
+中间阶段完成候选与 Run 最终完成候选均先经过协议、语义、阶段状态和 Evidence 引用校验。只有中间阶段 `run_stage_complete` 随后调用必需的 `StepExecutor.reviewCompletion`：输入包含当前阶段说明、修订及同一 Run 前序已接受阶段的历史原始证据，消除成对 Observation 重复正文。审查接受后才提交原阶段；拒绝按现有规则记录 `run_stage_rejected` 并继续同一 Run，无效候选在调用审查前被确定性门禁拦截。Run 最终 `complete` 不再调用模型审查，通过确定性门禁后与阶段推进、答复消息、Run 终态及已接受的 Memory Patch 在同一边界提交。审查与确定性门禁都不替代工具授权、任务批准或 Benchmark 环境评分。
 
 每次下游模型或 Tool 调用前，Runtime 先保存所需事实和 Snapshot。完成声明必须引用已提交的 Tool/Observation Evidence；用户回答本身不能成为完成证据。运行时错误、协议错误、身份不匹配和旧 Snapshot 均 fail-closed。
 
@@ -142,11 +142,11 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 模型工作导航按每个 `(goalId, runId)` 自己的 `committedThroughSequence` 读取历史阶段与 Context Notes：当前 Run 和归档 Run 的水位互不替代，事实追加后保存失败留下的接受记录或 note 修订不进入投影，Snapshot 已保存但 marker 缺失也不会降低其可见水位。导航读取遇到 I/O、协议错误，或启用 Trajectory 的 Run 声明非零水位却缺少该提交边界时，Runtime 返回保留 Goal/Run 身份和原错误的 `RunNavigationRecoveryError`，并停止本次依赖该导航的模型推进；确实无历史的零水位结果仍为空。实时推进维护同一投影的增量，冷恢复从各 Run 的已提交事实重建，两者对已接受阶段和有效 note 版本保持一致。
 
-`pendingInteraction` 保存问卷或任务提案的完整请求、模式和关联 ID；Plan Run 的任务提案还保存待审完整路线候选。获批任务和权威路线保存在当前 Run，恢复时必须验证 Goal、Run、request ID 与等待状态一致，审批前候选不会被误读为已执行路线。`pendingAction` 按 Tool 的 replay policy 分为安全重放或 `outcome_unknown` 人工确认，并在 Action 获批后记录授权期限与可选 Grant ID。暂存时记录的 `executionUnitId` 在批准恢复后继续用于 Tool 生命周期事件，使 Decision、审批、执行与 Observation 保持在同一执行单元。`safe` Tool 只有显式抛出 `TransientToolExecutionFailure` 才会在同一 Action 内自动重试；每次调用前先提交 `attemptsStarted` 和 Trajectory 事实，最多三次且不增加 Step。普通异常按稳定错误失败，`retryable` Observation 仍作为已知业务结果提交，不单独触发重放。`manual` Tool 异常将该 Action 保存为 `outcome_unknown` 并进入等待，后续只能由用户对原 Action 作出单次恢复选择。Goal/workspace Sandbox Grant（边界豁免）先以来源 `(goalId, runId, actionId)` 写为 pending，再提交批准事实和 Snapshot，之后才激活并调度；暂存、批准和激活以决定身份、最终输入与完整能力范围绑定，保存结果不明时仅按最新 Snapshot 恢复批准所引用的 Grant。`advance` 在 Gate 内读取当前批准后才可激活 pending Grant，Interrupt 已受理时不激活；Grant 撤销和当前 Run 的审计提交也在同一 Gate 串行。pending Grant 从不放行新 Action；撤销立即影响后续查询。`pendingThink` 保存当前未完成 Step 的 Think 输出恢复指针；`pendingModelRepair` 保存 Decide/Think 阶段输入边界、已开始尝试次数及最新尝试和反馈事件身份。模型阶段纠错先追加 Trajectory 事实再提交 Snapshot，恢复只读取已提交反馈，并校验 Goal、Run、执行单元、Step、阶段和输入摘要；Think 恢复还校验原请求目标。每条阶段纠错链最多尝试三次（含首次），Decide 完成候选的协议失败和审查拒绝共用此计数，崩溃中的已记次数不会重复使用。未提交输出不进入恢复历史，身份或输入失配会 fail-closed。有效决策提交时清除相应阶段恢复指针。审查拒绝复用已提交反馈恢复，未完成审查不保存候选接受状态，恢复后需再次审查。当前开发期协议不迁移旧字段；Storage 对旧阶段和旧事件显式拒绝。
+`pendingInteraction` 保存问卷或任务提案的完整请求、模式和关联 ID；Plan Run 的任务提案还保存待审完整路线候选。获批任务和权威路线保存在当前 Run，恢复时必须验证 Goal、Run、request ID 与等待状态一致，审批前候选不会被误读为已执行路线。`pendingAction` 按 Tool 的 replay policy 分为安全重放或 `outcome_unknown` 人工确认，并在 Action 获批后记录授权期限与可选 Grant ID。暂存时记录的 `executionUnitId` 在批准恢复后继续用于 Tool 生命周期事件，使 Decision、审批、执行与 Observation 保持在同一执行单元。`safe` Tool 只有显式抛出 `TransientToolExecutionFailure` 才会在同一 Action 内自动重试；每次调用前先提交 `attemptsStarted` 和 Trajectory 事实，最多三次且不增加 Step。普通异常按稳定错误失败，`retryable` Observation 仍作为已知业务结果提交，不单独触发重放。`manual` Tool 异常将该 Action 保存为 `outcome_unknown` 并进入等待，后续只能由用户对原 Action 作出单次恢复选择。Goal/workspace Sandbox Grant（边界豁免）先以来源 `(goalId, runId, actionId)` 写为 pending，再提交批准事实和 Snapshot，之后才激活并调度；暂存、批准和激活以决定身份、最终输入与完整能力范围绑定，保存结果不明时仅按最新 Snapshot 恢复批准所引用的 Grant。`advance` 在 Gate 内读取当前批准后才可激活 pending Grant，Interrupt 已受理时不激活；Grant 撤销和当前 Run 的审计提交也在同一 Gate 串行。pending Grant 从不放行新 Action；撤销立即影响后续查询。`pendingThink` 保存当前未完成 Step 的 Think 输出恢复指针；`pendingModelRepair` 保存 Decide/Think 阶段输入边界、已开始尝试次数及最新尝试和反馈事件身份。模型阶段纠错先追加 Trajectory 事实再提交 Snapshot，恢复只读取已提交反馈，并校验 Goal、Run、执行单元、Step、阶段和输入摘要；Think 恢复还校验原请求目标。每条阶段纠错链最多尝试三次（含首次），阶段完成候选的协议失败和审查拒绝共用此计数，崩溃中的已记次数不会重复使用。未提交输出不进入恢复历史，身份或输入失配会 fail-closed。有效决策提交时清除相应阶段恢复指针。阶段审查拒绝复用已提交反馈恢复，未完成审查不保存该阶段接受状态，恢复后需再次审查。当前开发期协议不迁移旧字段；Storage 对旧阶段和旧事件显式拒绝。
 
 `pendingProgram` 保存父 Action、代码和 worker 身份、固定计算输入、已提交子调用位置与结果字节数。程序开始检查点同时保存父程序状态和消费批次队首后的剩余 `pendingActionBatch`，因此恢复时程序身份、子调用位置与剩余 Action 顺序来自同一 Snapshot；审批等待检查点已经消费当前批次项，批准启动不会二次推进游标。子调用事实以 `programId/callIndex` 标记并留在 Trajectory 审计账本；原生模型历史、Hot/Warm 与检索索引跳过这些内部事实。每秒活动预算在 worker 运行前追加并同步持久化 `program_time_reserved`，恢复时连未提交 tail 中的预留也计入 120 秒总额；审批和关闭期间不继续预留。审批或宿主关闭后重新运行同一代码，只重放 Snapshot 边界内匹配的结果；未提交的写入结果不得视为完成，已经开始而结果未知的非只读调用必须人工确认，即使该 Tool 声明 safe。`pendingStop` 重执行始终从最终获批 Action 重新准备参数并解析沙箱计划；再次触发资源限制时保留原停止原因，刷新当前恢复身份。取消或资源失败遇到未结算写入时先保存 `pendingStop`，处理未知结果后再结算原停止原因。拒绝未知结果重试时按标准 PTC 信封计入修订元数据的字节，重启回放按该子调用最后提交的批准决定选择 revision，较早孤立修订不能覆盖后续原样批准。恢复时若程序身份或 Trajectory 不满足回放契约，Runner 将仍在执行的 Run 明确结算为 `failed`；真实宿主关闭或中断仍保留可恢复状态。程序本身不提供外部副作用的 exactly-once 保证。
 
-获批 Plan Run 通过路线游标控制逐阶段执行：模型只能声明下一个待执行阶段，阶段接受先同步更新路线状态再继续 Run；非最终阶段接受不结束 Run。路线修订保留仍然有效的已接受结果；同范围修订在检查点提交，扩大范围时先持久化等待用户决定的候选，批准后再修订和继续原 Run。恢复从 Snapshot 中已提交的路线及阶段事实继续，不再次批准任务或重放已接受阶段的副作用。最终交付审查拒绝已接受的末阶段时，同一次提交重开 `currentStage`、回拨路线游标并清除两处接受指针；阶段身份、修订、批准范围和累计预算保持不变，历史接受事实仍留在 Trajectory，修正后可在原 Run 重新接受。
+获批 Plan Run 通过路线游标控制逐阶段执行：模型只能声明下一个待执行阶段，阶段接受先同步更新路线状态再继续 Run；非最终阶段接受不结束 Run。路线修订保留仍然有效的已接受结果；同范围修订在检查点提交，扩大范围时先持久化等待用户决定的候选，批准后再修订和继续原 Run。恢复从 Snapshot 中已提交的路线及阶段事实继续，不再次批准任务或重放已接受阶段的副作用。最终 `complete` 在已接受的末阶段上直接收尾 Run，不再重开阶段或回拨路线游标。
 
 ## 关键错误边界
 
@@ -188,9 +188,9 @@ Runtime 当前只保存每个 Goal 的最新完整 Snapshot，不提供历史快
 
 Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反馈；证据诊断区分重复、缺失、越界与事件类别，持久化仍使用既有阶段反馈事件。诊断不携带模型事实值或文件正文。
 
-所有携带模型 `memoryPatch` 的 Decide 候选在动作、等待、Epoch 转换和完成审查之前先做原子校验与无 I/O 试归约。试归约身份被丢弃，最终条目按阶段检查点之后的实际提交序号生成；提交器只调用 Runner 提供的纯归约回调，不裁决领域规则。语义阶段审查拒绝（`run_stage_rejected`）作为正常 Step 结算并跨正常 Step 推进，不占用 Decide 参数格式纠错预算；非法参数、证据门禁与格式异常仍在原 Decide 三次预算内纠错。中间阶段接受保持 Run running，最终 complete 接受原子提交阶段与 Run 完成；恢复、配置、存储与生命周期失败不转换为模型修复。
+所有携带模型 `memoryPatch` 的 Decide 候选在动作、等待、Epoch 转换和阶段审查之前先做原子校验与无 I/O 试归约。试归约身份被丢弃，最终条目按阶段检查点之后的实际提交序号生成；提交器只调用 Runner 提供的纯归约回调，不裁决领域规则。语义阶段审查拒绝（`run_stage_rejected`）作为正常 Step 结算并跨正常 Step 推进，不占用 Decide 参数格式纠错预算；非法参数、证据门禁与格式异常仍在原 Decide 三次预算内纠错。中间阶段接受保持 Run running，最终 complete 接受原子提交阶段与 Run 完成；恢复、配置、存储与生命周期失败不转换为模型修复。
 
-阶段业务工具执行前必须存在 executing 阶段。最终交付审查拒绝可以重新打开已接受阶段：保持阶段身份和历史接受事实，清除当前接受指针并提交拒绝缺口，在同一 Run 的新 Step 修正；Plan Run 还在同一提交中把路线末阶段恢复为 executing 并回拨 `nextStageIndex`。此时 Snapshot 允许保存带拒绝缺口的 complete 候选作为最近 Step，但不将 Run 标记完成。
+阶段业务工具执行前必须存在 executing 阶段。中间阶段审查拒绝保持阶段身份与历史接受事实，记录拒绝缺口并在同一 Run 继续；最终 `complete` 不产生审查拒绝，也不重开已接受阶段。
 
 ## 批次顺序执行与失败预算
 
