@@ -43,7 +43,7 @@ Plan Run 的待审批会话 DTO 会投影候选路线中的全部阶段顺序、
 
 `POST /api/goals/:goalId/supervisor` 提升当前 Goal，`DELETE /api/goals/:goalId/supervisor` 卸任；两者只接受当前 `runId`，由管理命令服务串行校验 Run 边界与单例后交给 Coordinator。没有其他 supervisor 时提升成功，已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码；重复提升与无绑定的卸任返回 `existing: true`。
 
-`POST /api/goals/:goalId/plan-mode` 只接受当前 `runId`，并由管理命令服务在转交 Coordinator 前校验 Goal/Run 身份与实例活动名额。Runtime 允许未启动 Run 进入 Plan Mode，或为已完成或失败 Run 标记下一 Run 使用 Plan Mode；已开始的普通 Run 和其他不允许切换的状态返回稳定错误。命令文本不写入消息或 Step。
+`POST /api/goals/:goalId/plan-mode` 只接受当前 `runId`，并由管理命令服务在转交 Coordinator 前校验 Goal/Run 身份与实例活动名额。Runtime 允许未启动 Run 进入 Plan Mode，或为已结束（completed、failed、cancelled）Run 标记下一 Run 使用 Plan Mode；已开始的普通 Run 和其他不允许切换的状态返回稳定错误。同一目标已保留下一轮 Plan Mode 或未启动 Run 已是 Plan Mode 时返回 `existing: true`，不产生新的业务变化。命令文本不写入消息或 Step。
 
 `GET /api/goals/:goalId/events` 订阅整个 Goal，不再要求客户端绑定单一当前 Run，也不接受 `runId` 查询参数。该路由用 Hono `streamSSE` 写出 `event: update` 与 JSON `data:`，并在返回前恢复 `cache-control: no-cache, no-transform` 与 `x-accel-buffering: no`；客户端断开、feed 正常结束或迭代失败都会结束响应，并只释放本连接的一次 Browser feed 订阅。Goal 事件不设置 metrics 的 5 秒写超时：慢客户端由 128 项有界 `LiveEventQueue` 关闭本连接订阅，HTTP 连接可能保持到客户端断开。首项是 `state_sync` 安全会话状态，并可携带同一提交的 `BrowserControlSnapshot`；其后按来源顺序输出 `input_result`（按 `inputId` 关联受理与拒绝）、控制事实与公开执行活动；后继 Run 开始不关闭订阅、不遗漏开始事件。事件仅投影白名单活动和长度受限的助手文本：内部块协议中只有公开普通正文增量与整块完成映射为 `assistant_text_delta`，其携带 Runtime 正文来源键与块内起始位置；同一来源确定不会提交时另发 `assistant_text_invalidated`，结构化 JSON、Tool 参数、reasoning、调用失败摘要及未识别载荷不转发。Trajectory／Checkpoint 事件与 Goal 保存发送带 `eventTypes`、可选 `actionId`／`executionUnitId` 与提交修订的 `state_committed`，并只声明实际变化的 `ControlScope`；订阅缺口、同步读取失败、背压关闭或连接故障发送带稳定 `code` 与 `resync` 的 `stream_fault`，不代表 Run 完成。
 
