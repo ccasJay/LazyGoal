@@ -76,7 +76,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：pending-human
+- 验证：cc6cfc90 · 2026-11-20T13:39:35+08:00
+- 结果：R1.1 拆分前后 139 条登记、17 条边界、3 条动态组合与 11 个查询完全一致；R1.2 按 README 定位 Web 登记并查询成功；R2.1 命中与未命中退出码 1、用法错误退出码 2，制品 --check 通过；R2.2-R2.4 片段格式与归属、清单文件一致性、跨片段引用用例通过；R2.5 片段错误与全局冲突均不返回部分 Catalog，三类生成错误均不产出制品；check:docs 通过；npm test 3145/3146
+- 未决：npm test 唯一失败为重开 JSON Snapshot 后 pendingStop 的获批 Action 用例，在 dev 基线同样失败，需人工确认可接受；contracts/README 的 56 与 web-contracts overview 的 60 与当前 59 条 Web 登记不符，按 spec 决策留待独立校订；wire.ts 文件头注释仍指向 contracts/catalog.json，改动会改变生成制品指纹
