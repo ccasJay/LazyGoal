@@ -174,6 +174,13 @@ export function useRunCommands({
       return false;
     }
     if (receipt.status === "unknown") {
+      // 响应丢失时立即按原身份核验：已保存则确认，目标走远则过期，都不是猜测。
+      const verification = await control.verify(intent.intentId);
+      if (verification === "applied" || verification === "expired") {
+        setCommandError(null);
+        await onRefreshSession();
+        return verification === "applied";
+      }
       setCommandError("The Plan Mode reservation result is unknown. Verify it before sending this Goal's task.");
       return false;
     }
@@ -415,7 +422,17 @@ export function useRunCommands({
     const unsettled = control.currentState().intents.filter((entry) => entry.intent.kind === "plan_mode"
       && entry.intent.goalId === session.goalId
       && (entry.phase === "accepted" || entry.phase === "unknown"));
-    for (const entry of unsettled) void control.verify(entry.intent.intentId);
+    if (unsettled.length === 0) return;
+    void (async () => {
+      for (const entry of unsettled) {
+        const verification = await control.verify(entry.intent.intentId);
+        if (verification !== "applied" && verification !== "expired") continue;
+        // 已确认或已过期都不再保留待核验提示；过期时同步到权威状态的新 Run。
+        setCommandError(null);
+        await onRefreshSession();
+        return;
+      }
+    })();
   }, [planModeSessionKey]);
 
   return {
