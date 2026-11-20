@@ -12,7 +12,7 @@
 
 `BrowserSessionInputCommand.resume.acknowledgeUnknownEffects` 用于用户确认已知 Worker 退出后恢复运行中检查点时，最后一个动作可能已经产生外部效果；恢复运行中的 Goal 必须带 `true` 才会重新排队。默认 Goal Server Browser Session Port 只接受结构化回答、取消与显式恢复，不支持普通消息、Steer 或队列控制；wire 类型保留的其他输入形状不表示该入口当前提供这些操作。
 
-Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。正式完成候选答复可带稳定 `previewId`，仅用于关联先前公开预览，不包含候选正文；wire guard 只接受非空且有界的助手答复关联。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。
+Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。正式完成候选答复可带稳定 `previewId`，仅用于关联先前公开预览，不包含候选正文；来源为模型正文或阶段正文的助手消息可带 `sourceKey`，guard 要求它只出现在有界助手消息上。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。
 
 模型目录的 `reasoningEfforts` 描述所选连接与模型支持的档位。新建与续接命令可用 `reasoningEffort` 为其创建的 Run 请求一个档位。
 
@@ -28,7 +28,7 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 会话指标 DTO 的 `tokensPerSecond` 表示应用观察到的端到端 Provider 请求输出速率；其分子使用 Provider 确认的输出 token，时间语义和测量覆盖由 [指标投影模块](../../session-metrics/notes/overview.md)定义。`contextCapacity` 独立携带模型窗口或用户配置的容量；`contextUsage` 仅在当前 Run 的最近一次模型调用成功结算且属于当前模型时提供，未结算时仍可以只提供容量。
 
-`BrowserSessionStep.sourceEventId` 指向已提交 Trajectory 事件，并可携带 Action 身份和已验证的相邻边界；`BrowserGoalActivityEvent.sourceEventId/sourceCursor` 属于独立的 ExecutionStream 来源。不同来源即使字符串相同也不得互相去重；`actionId` 是前端将同一调用的实时状态和历史步骤协调起来的稳定身份。实时 DTO 只含有界、白名单的输入/结果摘要和公开边界类型，不含隐藏推理、任意工具载荷或输出正文。该身份形状服务于可重建 UI，不作为持久化 ActivityGroup Schema。
+`BrowserSessionStep.sourceEventId` 指向已提交 Trajectory 事件，并可携带 Action 身份和已验证的相邻边界；`BrowserGoalActivityEvent.sourceEventId/sourceCursor` 属于独立的 ExecutionStream 来源。不同来源即使字符串相同也不得互相去重；`actionId` 是前端将同一调用的实时状态和历史步骤协调起来的稳定身份。实时 DTO 只含有界、白名单的输入/结果摘要和公开边界类型，不含隐藏推理、任意工具载荷或输出正文。定义上，`assistant_text_delta` 只携带已公开普通正文及其 Runtime 来源键与块内起始位置，`assistant_text_invalidated` 只携带来源键与作废原因；两者共用 `sourceEventId/sourceCursor` 的订阅顺序语义。该身份形状服务于可重建 UI，不作为持久化 ActivityGroup Schema。
 
 `model_started` 可带真实来源时间、模型调用身份、执行单元与已知协议阶段；阶段仅允许 decide、think、completion_review，不代表工作流 Stage。wire guard 校验元数据长度与时间有效性；未提供的字段不由浏览器推断。
 

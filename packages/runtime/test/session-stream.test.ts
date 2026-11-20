@@ -81,7 +81,7 @@ function openBoundedStream(options: {
     });
 }
 
-function textDelta(goalId: string, runId: string, text: string, key: string) {
+function textDelta(goalId: string, runId: string, text: string, key: string, startOffset = 0) {
     return {
         goalId,
         runId,
@@ -90,7 +90,7 @@ function textDelta(goalId: string, runId: string, text: string, key: string) {
         durability: "live" as const,
         delivery: "delta" as const,
         coalescingKey: `model-block:${key}`,
-        payload: { modelCallId: `call-${key}`, deltaKind: "text", delta: text },
+        payload: { modelCallId: `call-${key}`, blockIndex: 0, deltaKind: "text", delta: text, startOffset },
     };
 }
 
@@ -288,7 +288,7 @@ test("buffered handoff drops stale deltas from previous Runs and keeps the curre
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:stale",
-        payload: { modelCallId: "call-stale", deltaKind: "text", delta: "旧回复" },
+        payload: { modelCallId: "call-stale", blockIndex: 0, deltaKind: "text", delta: "旧回复", startOffset: 0 },
     });
     harness.publisher.publish({
         goalId: "goal-handoff",
@@ -298,7 +298,7 @@ test("buffered handoff drops stale deltas from previous Runs and keeps the curre
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:current",
-        payload: { modelCallId: "call-current", deltaKind: "text", delta: "当前片段" },
+        payload: { modelCallId: "call-current", blockIndex: 0, deltaKind: "text", delta: "当前片段", startOffset: 0 },
     });
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
@@ -661,7 +661,7 @@ test("最终消费者缓冲有固定上限：相邻片段合并，临时内容�
 
     // 分六批生产同 Run 的公开正文：队列从未超过固定上限，正文按顺序保留。
     for (let index = 0; index < 6; index += 1) {
-        publisher.publish(textDelta(goal.id, goal.state.run.id, `${index}`, `text-${index}`));
+        publisher.publish(textDelta(goal.id, goal.state.run.id, `${index}`, "text", index));
         await tick();
     }
     assert.ok(stream.pending <= 4, `queue exceeded its bound: ${stream.pending}`);

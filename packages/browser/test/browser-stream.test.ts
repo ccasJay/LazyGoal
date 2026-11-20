@@ -215,7 +215,7 @@ test("Goal 范围事件流先同步状态，再按白名单投影活动并覆盖
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:step:0",
-        payload: { blockIndex: 0, deltaKind: "text", delta: "x".repeat(2_500), thought: "do not leak" },
+        payload: { modelCallId: "call-stream", blockIndex: 0, deltaKind: "text", delta: "x".repeat(2_500), thought: "do not leak" },
     });
     publisher.publish({
         goalId: goal.id,
@@ -234,7 +234,7 @@ test("Goal 范围事件流先同步状态，再按白名单投影活动并覆盖
         visibility: "public",
         durability: "live",
         delivery: "control",
-        payload: { blockIndex: 0, blockType: "text", delivery: "whole", format: "plain", text: "整块正文" },
+        payload: { modelCallId: "call-stream", blockIndex: 0, blockType: "text", delivery: "whole", format: "plain", text: "整块正文" },
     });
     const activities = await collectActivities(iterator, observed, 2);
     assert.deepEqual(activities, [{
@@ -247,6 +247,8 @@ test("Goal 范围事件流先同步状态，再按白名单投影活动并覆盖
             truncated: true,
             sourceEventId: "event-4",
             sourceCursor: 4,
+            sourceKey: "model_text:call-stream:0",
+            startOffset: 0,
         },
     }, {
         // 诊断 JSON 增量不产生公开活动；整块交付只呈现一次正文。
@@ -259,6 +261,8 @@ test("Goal 范围事件流先同步状态，再按白名单投影活动并覆盖
             truncated: false,
             sourceEventId: "event-6",
             sourceCursor: 6,
+            sourceKey: "model_text:call-stream:0",
+            startOffset: 0,
         },
     }]);
     assert.equal(JSON.stringify(observed).includes("旧 Run"), false);
@@ -1127,7 +1131,44 @@ test("真实模型调用链下的浏览器活动只包含公开正文与调用�
     assert.deepEqual(projected.map(event => event.activity.kind), ["model_started", "assistant_text_delta", "model_completed"]);
     const text = projected.find(event => event.activity.kind === "assistant_text_delta");
     assert.equal(text?.activity.kind === "assistant_text_delta" ? text.activity.text : undefined, PLAIN_MARKER);
+    assert.match(text?.activity.kind === "assistant_text_delta" ? text.activity.sourceKey : "", /^model_text:/);
+    assert.equal(text?.activity.kind === "assistant_text_delta" ? text.activity.startOffset : undefined, 0);
     for (const marker of [JSON_MARKER, ARGUMENT_MARKER, REASONING_MARKER, METADATA_MARKER]) {
         assert.equal(JSON.stringify(activities).includes(marker), false, marker);
     }
+});
+
+test("正文来源作废投影为独立活动事件并携带来源键", async () => {
+    const goal = goalFor("goal-stream-invalidated");
+    const store = new MemoryStore();
+    await store.save(goal);
+    const publisher = new InMemoryExecutionStreamPublisher();
+    const opened = openFeed(store, publisher, goal.id);
+    const iterator = opened.feed.events[Symbol.asyncIterator]();
+    await nextEvent(iterator);
+
+    publisher.publish({
+        goalId: goal.id,
+        runId: goal.state.run.id,
+        kind: "model_block_invalidated",
+        visibility: "public",
+        durability: "live",
+        delivery: "control",
+        payload: { modelCallId: "call-1", blockIndex: 0, reason: "discarded" },
+    });
+
+    const activities = await collectActivities(iterator, [], 1);
+    opened.feed.close();
+    assert.deepEqual(activities, [{
+        type: "activity",
+        goalId: goal.id,
+        runId: goal.state.run.id,
+        activity: {
+            kind: "assistant_text_invalidated",
+            sourceEventId: "event-1",
+            sourceCursor: 1,
+            sourceKey: "model_text:call-1:0",
+            reason: "discarded",
+        },
+    }]);
 });

@@ -392,6 +392,12 @@ test("失败或取消时发布安全终止摘要，指明未完成块且不携�
     assert.deepEqual(terminationPayload.unfinishedBlockIndexes, [0]);
     assert.equal(typeof terminationPayload.modelCallId, "string");
     assert.equal(JSON.stringify(failure.drafts).includes("PRIVATE_PARTIAL_TEXT"), true, "增量本身在失败前已按可见性发布");
+    const invalidated = failure.drafts.filter(draft => draft.kind === "model_block_invalidated");
+    assert.equal(invalidated.length, 1, "已开启但未完成的公开正文块发布来源作废");
+    assert.deepEqual(invalidated[0]?.payload, {
+        modelCallId: terminationPayload.modelCallId, blockIndex: 0, reason: "failed",
+    });
+    assert.equal(invalidated[0]?.visibility, "public");
 
     const controller = new AbortController();
     const cancelling: LLMAdapter = {
@@ -419,6 +425,11 @@ test("失败或取消时发布安全终止摘要，指明未完成块且不携�
     assert.equal(cancelled.visibility, "public");
     const startedDraft = cancellation.drafts.find(draft => draft.kind === "model_started");
     assert.equal(cancelledPayload.modelCallId, (startedDraft?.payload as { readonly modelCallId?: string } | undefined)?.modelCallId);
+    assert.equal(
+        cancellation.drafts.some(draft => draft.kind === "model_block_invalidated"),
+        false,
+        "从未开启公开正文的来源不作废",
+    );
 });
 
 test("公开、诊断与显式 reasoning 订阅互不越界，块边界与完成事件也不旁路泄漏", async () => {

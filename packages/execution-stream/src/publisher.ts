@@ -341,10 +341,14 @@ function mergeTextPayload(
     const rightKeys = Object.keys(right);
     if (leftKeys.length !== rightKeys.length || !leftKeys.every(key => Object.hasOwn(right, key))) return undefined;
 
-    // 通用增量合并：除声明携带增量的字符串字段外，其它字段必须完全一致。
+    // 通用增量合并：除声明携带增量的字符串字段与位置字段外，其它字段必须完全一致。
     let mergedField: string | undefined;
     for (const key of leftKeys) {
         if (Object.is(left[key], right[key])) continue;
+        if (isDeltaPositionField(key) && isCount(left[key]) && isCount(right[key])) {
+            if (Number(right[key]) < Number(left[key])) return undefined;
+            continue;
+        }
         if (mergedField !== undefined) return undefined;
         if (isDeltaTextField(key) && typeof left[key] === "string" && typeof right[key] === "string") {
             mergedField = key;
@@ -355,14 +359,32 @@ function mergeTextPayload(
     const field = mergedField ?? DELTA_TEXT_FIELDS.find(candidate =>
         isDeltaTextField(candidate) && typeof left[candidate] === "string" && typeof right[candidate] === "string");
     if (field === undefined) return undefined;
+    // 合并结果从较早片段的位置开始，因此位置字段保留左值。
     return { ...left, [field]: `${String(left[field])}${String(right[field])}` };
 }
 
 /** 通用增量载荷允许携带增量文本的字段名；Core 不解释这些字段的业务含义。 */
 const DELTA_TEXT_FIELDS = ["text", "delta"] as const;
 
+/**
+ * 通用增量载荷允许携带块内起始位置的字段名。
+ *
+ * @remarks
+ * 合并后的增量从较早片段的位置开始，因此该字段保留较早值；Core 只保证位置
+ * 不回退，不解释位置的业务含义。
+ */
+const DELTA_POSITION_FIELDS = ["startOffset"] as const;
+
 function isDeltaTextField(key: string): key is (typeof DELTA_TEXT_FIELDS)[number] {
     return (DELTA_TEXT_FIELDS as readonly string[]).includes(key);
+}
+
+function isDeltaPositionField(key: string): key is (typeof DELTA_POSITION_FIELDS)[number] {
+    return (DELTA_POSITION_FIELDS as readonly string[]).includes(key);
+}
+
+function isCount(value: StreamJsonValue | undefined): boolean {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function isRecord(value: StreamJsonValue): value is { readonly [key: string]: StreamJsonValue } {

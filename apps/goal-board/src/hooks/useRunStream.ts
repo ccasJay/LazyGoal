@@ -18,7 +18,9 @@ import {
   createLivePreviewState,
   latestSource,
   releaseSources,
+  takeoverCommittedSources,
   type LivePreviewState,
+  type TextDeltaInput,
 } from "../streaming-render";
 
 export function useRunStream({
@@ -41,13 +43,13 @@ export function useRunStream({
   const [liveEvents, setLiveEvents] = useState<OrderedGoalEvent[]>([]);
   const [progressEntries, setProgressEntries] = useState<readonly ExecutionProgressEntry[]>([]);
   const [livePreview, setLivePreview] = useState<LivePreviewState>(createLivePreviewState());
+  const livePreviewRef = useRef<LivePreviewState>(livePreview);
   const onReadScopesRef = useRef(onReadScopes);
   const liveText = latestSource(livePreview, session?.currentRunId ?? "")?.content ?? "";
   const liveActivity = outputDisplay.liveActivity || null;
 
-  /** 当前累积中的来源身份；换源时开启新的来源，旧来源独立结算。 */
-  const sourceRef = useRef<{ readonly sourceKey: string; readonly runId: string } | null>(null);
-  const segmentRef = useRef(0);
+  /** 当前累积中的来源键；由 Runtime 的正文来源决定，换源时旧来源独立保留。 */
+  const sourceRef = useRef<string | null>(null);
   const liveOrderRef = useRef(0);
   const sourceOrdersRef = useRef(new Map<string, number>());
 
@@ -56,41 +58,53 @@ export function useRunStream({
     return liveOrderRef.current;
   }, []);
 
+  /** 唯一的状态提交入口：同步 ref 与 React 状态，避免帧回调读到旧状态。 */
+  const commitPreview = useCallback((next: LivePreviewState): void => {
+    livePreviewRef.current = next;
+    setLivePreview(next);
+  }, []);
+
+  const resetPreview = useCallback((): void => {
+    commitPreview(createLivePreviewState());
+  }, [commitPreview]);
+
   const livePreviews: readonly LiveTextBlock[] = livePreview.sources.map((source) => ({
     ...source,
     order: sourceOrdersRef.current.get(source.sourceKey) ?? 0,
-    active: sourceRef.current?.sourceKey === source.sourceKey,
+    active: sourceRef.current === source.sourceKey,
   }));
 
-  const openSource = useCallback((runId: string, order: number): string => {
-    segmentRef.current += 1;
-    const sourceKey = `${runId}:segment:${segmentRef.current}`;
-    sourceRef.current = { sourceKey, runId };
-    sourceOrdersRef.current.set(sourceKey, order);
-    setLivePreview((current) => applyTextDelta(current, { sourceKey, runId, text: "", cursor: 0 }));
-    return sourceKey;
-  }, []);
-
-  /** 结束当前正文块；后续增量必须开启新的块，不能回填到已显示节点。 */
+  /** 结束当前正文块；后续增量必须由 Runtime 来源重新开启，不能回填到已显示节点。 */
   const closeSource = useCallback((): void => {
     sourceRef.current = null;
   }, []);
 
-  const setLiveText = useCallback((next: string | ((current: string) => string)) => {
-    setLivePreview((current) => {
-      const source = sourceRef.current;
-      if (source === null) return current;
-      const existing = latestSource(current, source.runId);
-      const base = existing?.content ?? "";
-      const resolved = typeof next === "function" ? next(base) : next;
-      return applyTextDelta(current, {
-        sourceKey: source.sourceKey,
-        runId: source.runId,
-        text: resolved.slice(base.length),
-        cursor: existing?.cursor ?? 0,
-      });
-    });
-  }, []);
+  /** 释放仍处于临时的正文；正式历史接管前由调用方显式清空。 */
+  const clearLiveText = useCallback((): void => {
+    sourceRef.current = null;
+    commitPreview(releaseSources(livePreviewRef.current));
+  }, [commitPreview]);
+
+  /**
+   * 按 Runtime 来源键接纳一段增量。
+   *
+   * @remarks
+   * 接纳规则集中在 {@link applyTextDelta}；本回调只把已接纳的状态推向渲染，
+   * 未接纳的重复不会改变页面。已接纳来源出现位置跳跃或部分重叠时结束当前观察：
+   * 清除临时正文与排队帧，再从已提交状态重新同步。
+   */
+  const acceptDelta = useCallback((delta: TextDeltaInput): void => {
+    const { state, outcome } = applyTextDelta(livePreviewRef.current, delta);
+    if (outcome === "gap") {
+      gapHandlerRef.current?.();
+      return;
+    }
+    if (state === livePreviewRef.current) return;
+    commitPreview(state);
+  }, [commitPreview]);
+
+  /** 观察故障时的收敛入口；由当前连接的读取循环注册。 */
+  const gapHandlerRef = useRef<(() => void) | null>(null);
 
   // 展示投影与按来源的临时正文保持一致：页面只读取派生正文。
   useEffect(() => {
@@ -100,19 +114,9 @@ export function useRunStream({
   /**
    * 打字机增量的按帧合并缓冲；缓冲按来源身份累积，不丢弃已经到达的正文。
    */
-  const textBatcherRef = useRef<ReturnType<typeof createTextBatcher<string>> | null>(null);
+  const textBatcherRef = useRef<ReturnType<typeof createTextBatcher<TextDeltaInput>> | null>(null);
   if (textBatcherRef.current === null) {
-    textBatcherRef.current = createTextBatcher((delta) => {
-      // Capture before the queued updater can observe a later closeSource().
-      const source = sourceRef.current;
-      if (source === null) return;
-      setLivePreview((current) => applyTextDelta(current, {
-        sourceKey: source.sourceKey,
-        runId: source.runId,
-        text: delta,
-        cursor: 0,
-      }));
-    });
+    textBatcherRef.current = createTextBatcher<TextDeltaInput>((delta) => acceptDelta(delta));
   }
   const textBatcher = textBatcherRef.current;
 
@@ -123,7 +127,8 @@ export function useRunStream({
   useLayoutEffect(() => {
     textBatcher.clear();
     sourceRef.current = null;
-    setLivePreview(createLivePreviewState());
+    livePreviewRef.current = createLivePreviewState();
+    setLivePreview(livePreviewRef.current);
     setOutputDisplay(EMPTY_SESSION_OUTPUT_DISPLAY);
     setLiveEvents([]);
     setProgressEntries([]);
@@ -142,20 +147,29 @@ export function useRunStream({
   useEffect(() => {
     if (!runIsTerminal) return;
     sourceRef.current = null;
-    setLivePreview(createLivePreviewState());
+    resetPreview();
     setLiveEvents([]);
     setProgressEntries([]);
-  }, [runIsTerminal, session?.currentRunId]);
+  }, [runIsTerminal, session?.currentRunId, resetPreview]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (activityPage === null || selectedGoalId !== activityPage.goalId) return;
     setOutputDisplay((current) => reconcileCandidatePresentation(current, activityPage));
-  }, [activityPage, selectedGoalId]);
+    // 已提交的正式消息接管同来源的临时正文：两者在同一帧内交接，不先清空再补回。
+    const committed = new Set<string>();
+    for (const item of activityPage.items) {
+      if (item.type === "message" && item.sourceKey !== undefined) committed.add(item.sourceKey);
+    }
+    const takenOver = takeoverCommittedSources(livePreviewRef.current, committed);
+    if (takenOver === livePreviewRef.current) return;
+    if (sourceRef.current !== null && committed.has(sourceRef.current)) sourceRef.current = null;
+    commitPreview(takenOver);
+  }, [activityPage, selectedGoalId, commitPreview]);
 
   // 后继 Run 开始时清除上一 Run 的未提交正文；正式消息与候选结算不受影响。
   useEffect(() => {
-    setLiveText("");
-  }, [session?.currentRunId]);
+    resetPreview();
+  }, [session?.currentRunId, resetPreview]);
 
   useEffect(() => {
     if (view === null || !hasSession) return;
@@ -189,13 +203,22 @@ export function useRunStream({
           sourceRef.current = null;
           liveOrderRef.current = 0;
           sourceOrdersRef.current.clear();
-          setLivePreview(createLivePreviewState());
+          resetPreview();
           setOutputDisplay((current) => ({ ...current, liveText: "" }));
         };
         const readScopes = (scopes: readonly BrowserControlScope[]) => {
           if (scopes.length === 0 || reads.signal.aborted) return;
           void onReadScopesRef.current(view, scopes, reads.signal).then(resetAfterSync);
         };
+        /** 结束当前观察：丢弃排队帧与临时正文，旧观察的帧回调随即失效。 */
+        const endObservation = () => {
+          if (reads.signal.aborted) return;
+          textBatcher.clear();
+          sourceRef.current = null;
+          resetPreview();
+          readScopes(["session", "activity"]);
+        };
+        gapHandlerRef.current = endObservation;
         try {
           for await (const event of browserApi.events(view.goalId, controller.signal)) {
             if (!active()) return;
@@ -211,6 +234,10 @@ export function useRunStream({
               continue;
             }
             if (event.type === "input_result" || event.type === "state_committed" || event.type === "stream_fault") {
+              if (event.type === "stream_fault" && (event.code === "gap" || event.code === "backpressure")) {
+                endObservation();
+                continue;
+              }
               readScopes(readScopesForEvent(event));
               continue;
             }
@@ -226,21 +253,17 @@ export function useRunStream({
               continue;
             }
             if (event.type === "message_committed") {
-              // 结算边界先提交待合并的尾部，正式消息接管后释放该来源。
+              // 提交通知只触发 Activity 读取；临时正文保留到正式消息可读为止。
               textBatcher.flush();
-              if (event.message.previewId === undefined) {
-                setLiveText("");
-                setLivePreview((current) => releaseSources(current, event.runId));
-                sourceRef.current = null;
+              if (event.message.previewId !== undefined) {
+                setOutputDisplay((current) => applySessionOutputEvent(current, event) ?? current);
               }
-              setOutputDisplay((current) => applySessionOutputEvent(current, event) ?? current);
               readScopes(readScopesForEvent(event));
               continue;
             }
             if (event.type === "activity"
               && (event.activity.kind === "candidate_preview" || event.activity.kind === "candidate_invalidated")) {
               textBatcher.flush();
-              setLiveText("");
               setOutputDisplay((current) => applySessionOutputEvent(current, event) ?? current);
               continue;
             }
@@ -268,15 +291,35 @@ export function useRunStream({
             }
             switch (event.activity.kind) {
               case "assistant_text_delta": {
-                if (sourceRef.current === null) openSource(event.runId, order);
-                textBatcher.push(event.activity.text);
+                const activity = event.activity;
+                if (!sourceOrdersRef.current.has(activity.sourceKey)) {
+                  sourceOrdersRef.current.set(activity.sourceKey, order);
+                }
+                sourceRef.current = activity.sourceKey;
+                textBatcher.push({
+                  sourceKey: activity.sourceKey,
+                  runId: event.runId,
+                  text: activity.text,
+                  startOffset: activity.startOffset,
+                  cursor: activity.sourceCursor,
+                  truncated: activity.truncated,
+                });
                 setOutputDisplay((current) => ({ ...current, liveActivity: "A response is being generated" }));
+                break;
+              }
+              case "assistant_text_invalidated": {
+                // 作废只释放该来源：排队帧一并丢弃，晚到的帧不能重建它。
+                const sourceKey = event.activity.sourceKey;
+                textBatcher.discard((item) => item.sourceKey === sourceKey);
+                const current = livePreviewRef.current;
+                const sources = current.sources.filter((source) => source.sourceKey !== sourceKey);
+                if (sources.length !== current.sources.length) commitPreview({ sources });
+                if (sourceRef.current === sourceKey) sourceRef.current = null;
                 break;
               }
               case "model_started":
                 textBatcher.flush();
                 closeSource();
-                setLiveText("");
                 setOutputDisplay((current) => ({ ...current, liveActivity: "Waiting for model response" }));
                 break;
               case "model_completed":
@@ -287,7 +330,6 @@ export function useRunStream({
               case "step_started":
                 textBatcher.flush();
                 closeSource();
-                setLiveText("");
                 setOutputDisplay((current) => ({ ...current, liveActivity: "A new execution step has started" }));
                 break;
               case "tool_started":
@@ -322,13 +364,13 @@ export function useRunStream({
       }
       if (release.cancelPendingFrames) textBatcher.dispose();
     };
-  }, [applyEvent, closeSource, currentState, disconnect, hasSession, nextLiveOrder,
-    onSessionConfirmed, openSource, ownsView, setLiveText, textBatcher, view]);
+  }, [acceptDelta, applyEvent, closeSource, commitPreview, currentState, disconnect, hasSession, nextLiveOrder,
+    onSessionConfirmed, ownsView, resetPreview, textBatcher, view]);
 
   return {
     liveText,
     livePreviews,
-    setLiveText,
+    clearLiveText,
     liveActivity,
     candidatePresentation: outputDisplay,
     liveEvents,

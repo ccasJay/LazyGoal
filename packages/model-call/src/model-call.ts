@@ -240,7 +240,14 @@ export async function callModel(
             if (Number.isFinite(elapsedMs) && elapsedMs > 0) requestDurationMs = elapsedMs;
         }
         const cancelled = isExecutionAbortedError(error) || control?.signal?.aborted === true;
-        publishModelTerminated(dependencies, context, callId, cancelled, observation.tracker?.unfinishedIndexes() ?? []);
+        publishModelTerminated(
+            dependencies,
+            context,
+            callId,
+            cancelled,
+            observation.tracker?.unfinishedIndexes() ?? [],
+            observation.startedTextBlocks,
+        );
         await appendModelMetric(dependencies.metricsRecorder, {
             recordType: "call_finished",
             ...metricIdentity,
@@ -278,6 +285,8 @@ export async function callModel(
 /** 一次流式调用的观察状态；失败或取消后仍可说明哪些块未完成。 */
 interface ModelStreamObservation {
     tracker?: ContentBlockStreamTracker;
+    /** 已发布公开正文增量的块索引；失败或取消时用于作废对应来源。 */
+    startedTextBlocks?: Set<number>;
 }
 
 async function consumeModelStream(
@@ -299,6 +308,11 @@ async function consumeModelStream(
     const tracker = createContentBlockStreamTracker();
     observation.tracker = tracker;
     let firstTextDeltaAt: number | undefined;
+    /** 每个公开正文块已发布的未截断正文长度；用于给出块内起始位置。 */
+    const textBlockLengths = new Map<number, number>();
+    /** 已开启的公开正文块；与未完成索引相交时发布来源作废。 */
+    const startedTextBlocks = new Set<number>();
+    observation.startedTextBlocks = startedTextBlocks;
     let decodeDurationMs: number | undefined;
     // 借用 Adapter 的迭代器：正常消费到底；异常、取消或提前退出时尝试释放本次拥有的迭代器并保留主失败原因。
     const iterator = dependencies.adapter.stream.call(dependencies.adapter, request, control)[Symbol.asyncIterator]();
@@ -313,7 +327,14 @@ async function consumeModelStream(
                 && event.delta.length > 0 && firstTextDeltaAt === undefined) {
                 firstTextDeltaAt = performance.now();
             }
-            publishModelStreamEvent(dependencies, context, callId, event, stage);
+            const textStartOffset = event.kind === "content_block_delta" && event.deltaKind === "text"
+                ? textBlockLengths.get(event.index) ?? 0
+                : undefined;
+            publishModelStreamEvent(dependencies, context, callId, event, stage, textStartOffset);
+            if (textStartOffset !== undefined && event.kind === "content_block_delta") {
+                textBlockLengths.set(event.index, textStartOffset + event.delta.length);
+                startedTextBlocks.add(event.index);
+            }
             if (event.kind !== "completed" || firstTextDeltaAt === undefined) continue;
             const measuredDurationMs = performance.now() - firstTextDeltaAt;
             if (measuredDurationMs > 0) decodeDurationMs = measuredDurationMs;
@@ -347,6 +368,7 @@ function publishModelTerminated(
     callId: string,
     cancelled: boolean,
     unfinishedBlockIndexes: readonly number[],
+    startedTextBlocks: ReadonlySet<number> | undefined,
 ): void {
     publishExecutionEvent(dependencies, context, {
         kind: cancelled ? "model_cancelled" : "model_failed",
@@ -355,6 +377,17 @@ function publishModelTerminated(
         delivery: "control",
         payload: { modelCallId: callId, unfinishedBlockIndexes: [...unfinishedBlockIndexes] },
     });
+    // 已开启但未完成的公开正文块确定不会提交：逐块发布来源作废，前端据此释放临时正文。
+    for (const blockIndex of unfinishedBlockIndexes) {
+        if (startedTextBlocks?.has(blockIndex) !== true) continue;
+        publishExecutionEvent(dependencies, context, {
+            kind: "model_block_invalidated",
+            visibility: "public",
+            durability: "live",
+            delivery: "control",
+            payload: { modelCallId: callId, blockIndex, reason: cancelled ? "cancelled" : "failed" },
+        });
+    }
 }
 
 async function appendModelMetric(
@@ -411,6 +444,7 @@ function publishModelStreamEvent(
     callId: string,
     event: LLMStreamEvent,
     stage: ModelCallInput["stage"],
+    textStartOffset: number | undefined,
 ): void {
     if (stage === "completion_review" && event.kind !== "started" && event.kind !== "completed") return;
     switch (event.kind) {
@@ -444,6 +478,7 @@ function publishModelStreamEvent(
                     blockIndex: event.index,
                     deltaKind: event.deltaKind,
                     delta: event.delta,
+                    ...(textStartOffset === undefined ? {} : { startOffset: textStartOffset }),
                 },
             });
             return;

@@ -167,7 +167,7 @@ test("多个客户端看到同一消息身份与顺序，快速后继 Run 不覆
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:old:0",
-        payload: { blockIndex: 0, deltaKind: "text", delta: "旧 Run 片段" },
+        payload: { modelCallId: "call-old", blockIndex: 0, deltaKind: "text", delta: "旧 Run 片段", startOffset: 0 },
     });
     publisher.publish({
         goalId: goal.id,
@@ -177,7 +177,7 @@ test("多个客户端看到同一消息身份与顺序，快速后继 Run 不覆
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:current:0",
-        payload: { blockIndex: 0, deltaKind: "text", delta: "当前 Run 片段" },
+        payload: { modelCallId: "call-current", blockIndex: 0, deltaKind: "text", delta: "当前 Run 片段", startOffset: 0 },
     });
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
@@ -332,7 +332,7 @@ test("乱序完成的同步读取不撤回已显示的 Run 与状态", async () 
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:current",
-        payload: { modelCallId: "call-current", deltaKind: "text", delta: "当前片段" },
+        payload: { modelCallId: "call-current", blockIndex: 0, deltaKind: "text", delta: "当前片段", startOffset: 0 },
     });
     publisher.publish({
         goalId: base.id,
@@ -342,7 +342,7 @@ test("乱序完成的同步读取不撤回已显示的 Run 与状态", async () 
         durability: "live",
         delivery: "delta",
         coalescingKey: "model-block:superseded",
-        payload: { modelCallId: "call-superseded", deltaKind: "text", delta: "已撤回片段" },
+        payload: { modelCallId: "call-superseded", blockIndex: 0, deltaKind: "text", delta: "已撤回片段", startOffset: 0 },
     });
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));

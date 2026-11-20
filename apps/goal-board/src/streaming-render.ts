@@ -2,22 +2,30 @@
  * 流式正文的有界按来源渲染状态。
  *
  * @remarks
- * 临时正文按来源身份独立累积，不再由一条全局字符串承载：换源时旧来源结算，新来源
- * 单独累积，因此不同调用／块的正文不会接在同一条尾部。每个来源的正文有界，超出上限
- * 时显式标记截断而不是丢弃开头。整块响应与从存储恢复的正式消息不经过本状态。
+ * 临时正文按 Runtime 正文来源键独立累积，不再由一条全局字符串承载：换源时旧来源
+ * 保留自己的正文，新来源单独累积，因此不同调用／块的正文不会接在同一条尾部。
+ * 每个来源的正文有界，超出上限时显式标记截断而不是丢弃开头。整块响应与从存储恢复
+ * 的正式消息不经过本状态。
  */
 
 /** 单个来源的临时正文。 */
 export interface LivePreviewSource {
-  /** 来源身份；同一来源的增量累积到同一条正文。 */
+  /** Runtime 正文来源键；同一块的所有增量累积到同一条正文。 */
   readonly sourceKey: string;
   /** 所属 Run 身份。 */
   readonly runId: string;
-  /** 已累积的公开正文。 */
+  /** 已累积的公开正文；超过上限时保留前缀。 */
   readonly content: string;
-  /** 最近一次增量的来源游标。 */
+  /**
+   * 已接纳的未截断正文总长度（UTF-16 code unit）。
+   *
+   * @remarks
+   * 位置判定以此为准，因此公开投影截断不会让后续增量被误判为重复或跳跃。
+   */
+  readonly acceptedLength: number;
+  /** 最近一次接纳增量的订阅游标；`0` 表示尚无游标事实。 */
   readonly cursor: number;
-  /** 正文是否因公开上限被截断。 */
+  /** 该来源的可见正文是否已被截断；截断后不再追加正文。 */
   readonly truncated: boolean;
 }
 
@@ -31,6 +39,31 @@ export interface LivePreviewState {
   /** 按开启顺序排列的临时正文来源。 */
   readonly sources: readonly LivePreviewSource[];
 }
+
+/** 一段到达的公开正文增量。 */
+export interface TextDeltaInput {
+  /** Runtime 正文来源键。 */
+  readonly sourceKey: string;
+  /** 所属 Run 身份。 */
+  readonly runId: string;
+  /** 本次增量的公开正文。 */
+  readonly text: string;
+  /** 本次正文在未截断块正文中的起始位置（UTF-16 code unit）。 */
+  readonly startOffset: number;
+  /** 本次增量的订阅游标；`0` 表示未知。 */
+  readonly cursor: number;
+  /** 发布侧是否已截断本次正文。 */
+  readonly truncated: boolean;
+}
+
+/**
+ * 增量接纳结果。
+ *
+ * @remarks
+ * `ignored` 表示未见来源从非零位置开始；`duplicate` 表示游标或区间已经处理；
+ * `gap` 表示已接纳来源出现位置跳跃或部分重叠，调用方需要结束当前观察并重新同步。
+ */
+export type TextDeltaOutcome = "applied" | "ignored" | "duplicate" | "gap";
 
 /** 同时保留的临时正文来源上限。 */
 export const MAX_LIVE_PREVIEW_SOURCES = 4;
@@ -61,7 +94,7 @@ export function createLivePreviewState(): LivePreviewState {
  * @returns 更新后的状态。
  * @example
  * ```ts
- * openSource(state, { sourceKey: "call-1", runId: "run-1" });
+ * openSource(state, { sourceKey: "model_text:call-1:0", runId: "run-1" });
  * ```
  */
 export function openSource(
@@ -80,6 +113,7 @@ export function openSource(
     sourceKey: source.sourceKey,
     runId: source.runId,
     content: "",
+    acceptedLength: 0,
     cursor: 0,
     truncated: false,
   };
@@ -87,42 +121,72 @@ export function openSource(
 }
 
 /**
- * 追加一段来源增量。
+ * 接纳一段来源增量。
  *
  * @remarks
- * 增量按到达顺序累积到同一来源；超出公开上限时保留开头并标记截断，不丢尾部以外的
- * 内容，也不丢弃先前累积的正文。
+ * 未见来源只由位置 `0` 开启；已有来源按块内下一位置追加。已处理游标或完整重复
+ * 区间直接忽略；位置跳跃与部分重叠报告 `gap`，由调用方结束当前观察。来源可见正文
+ * 一旦截断就不再追加，后续分片不会重建它。
  *
  * @param state - 当前状态。
- * @param delta - 增量与其来源身份。
- * @returns 更新后的状态。
+ * @param delta - 增量与其来源身份、块内位置和游标。
+ * @returns 更新后的状态与接纳结果。
  * @example
  * ```ts
- * applyTextDelta(state, { sourceKey: "call-1", runId: "run-1", text: "hi", cursor: 3 });
+ * const { state: next } = applyTextDelta(state, {
+ *   sourceKey: "model_text:call-1:0", runId: "run-1", text: "hi", startOffset: 0, cursor: 3, truncated: false,
+ * });
  * ```
  */
 export function applyTextDelta(
   state: LivePreviewState,
-  delta: {
-    readonly sourceKey: string;
-    readonly runId: string;
-    readonly text: string;
-    readonly cursor: number;
-  },
+  delta: TextDeltaInput,
+): { readonly state: LivePreviewState; readonly outcome: TextDeltaOutcome } {
+  const existing = state.sources.find((item) => item.sourceKey === delta.sourceKey);
+  if (existing === undefined) {
+    if (delta.startOffset !== 0) return { state, outcome: "ignored" };
+    const truncated = delta.truncated || delta.text.length > MAX_LIVE_PREVIEW_LENGTH;
+    const opened: LivePreviewSource = {
+      sourceKey: delta.sourceKey,
+      runId: delta.runId,
+      content: truncated ? delta.text.slice(0, MAX_LIVE_PREVIEW_LENGTH) : delta.text,
+      acceptedLength: delta.text.length,
+      cursor: delta.cursor,
+      truncated,
+    };
+    return {
+      state: { sources: [...state.sources, opened].slice(-MAX_LIVE_PREVIEW_SOURCES) },
+      outcome: "applied",
+    };
+  }
+  if (existing.truncated) return { state, outcome: "ignored" };
+  if (delta.cursor > 0 && existing.cursor > 0 && delta.cursor <= existing.cursor) {
+    return { state, outcome: "duplicate" };
+  }
+  const end = delta.startOffset + delta.text.length;
+  if (end <= existing.acceptedLength) return { state, outcome: "duplicate" };
+  if (delta.startOffset !== existing.acceptedLength) return { state, outcome: "gap" };
+  return { state: appendToExisting(state, existing, delta, end), outcome: "applied" };
+}
+
+function appendToExisting(
+  state: LivePreviewState,
+  existing: LivePreviewSource,
+  delta: TextDeltaInput,
+  end: number,
 ): LivePreviewState {
-  const opened = openSource(state, delta);
+  const content = `${existing.content}${delta.text}`;
+  const truncated = delta.truncated || content.length > MAX_LIVE_PREVIEW_LENGTH;
   return {
-    sources: opened.sources.map((item) => {
-      if (item.sourceKey !== delta.sourceKey) return item;
-      const content = `${item.content}${delta.text}`;
-      const truncated = content.length > MAX_LIVE_PREVIEW_LENGTH;
-      return {
+    sources: state.sources.map((item) => item.sourceKey === existing.sourceKey
+      ? {
         ...item,
         content: truncated ? content.slice(0, MAX_LIVE_PREVIEW_LENGTH) : content,
+        acceptedLength: end,
         cursor: Math.max(item.cursor, delta.cursor),
         truncated,
-      };
-    }),
+      }
+      : item),
   };
 }
 
@@ -137,7 +201,7 @@ export function applyTextDelta(
  * @returns 更新后的状态。
  * @example
  * ```ts
- * settleSource(state, "call-1");
+ * settleSource(state, "model_text:call-1:0");
  * ```
  */
 export function settleSource(state: LivePreviewState, sourceKey: string): LivePreviewState {
@@ -164,6 +228,31 @@ export function releaseSources(state: LivePreviewState, runId?: string): LivePre
 }
 
 /**
+ * 由已提交正式消息接管同来源的临时正文。
+ *
+ * @remarks
+ * 只释放命中来源的临时正文；调用方在同一个状态更新里同时呈现已读到的正式消息，
+ * 因此不会出现先清空再补回的中间态。未命中的来源（保存结果未知或读到无关 Activity）
+ * 继续保留。
+ *
+ * @param state - 当前状态。
+ * @param committedSourceKeys - 已读到的正式消息来源键。
+ * @returns 更新后的状态；没有命中时返回原对象。
+ * @example
+ * ```ts
+ * takeoverCommittedSources(state, new Set(["model_text:call-1:0"]));
+ * ```
+ */
+export function takeoverCommittedSources(
+  state: LivePreviewState,
+  committedSourceKeys: ReadonlySet<string>,
+): LivePreviewState {
+  if (committedSourceKeys.size === 0) return state;
+  const sources = state.sources.filter((source) => !committedSourceKeys.has(source.sourceKey));
+  return sources.length === state.sources.length ? state : { sources };
+}
+
+/**
  * 取得某个来源当前的临时正文。
  *
  * @param state - 当前状态。
@@ -171,7 +260,7 @@ export function releaseSources(state: LivePreviewState, runId?: string): LivePre
  * @returns 该来源的正文；不存在时返回 `undefined`。
  * @example
  * ```ts
- * readSource(state, "call-1")?.content;
+ * readSource(state, "model_text:call-1:0")?.content;
  * ```
  */
 export function readSource(state: LivePreviewState, sourceKey: string): LivePreviewSource | undefined {
