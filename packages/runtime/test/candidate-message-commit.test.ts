@@ -100,12 +100,19 @@ test("完成候选在审查接受并保存消息后才成为正式答复", async
     assert.deepEqual(answer.position, { afterSequence: completedFact.sequence, order: 0 });
 });
 
-test("确定性校验拒绝的候选不产生正式答复", async () => {
+test("确定性校验拒绝的候选按同一身份作废且不产生正式答复", async () => {
     const initial = createGoalFor("candidate-rejected");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     const publisher = new InMemoryExecutionStreamPublisher();
     await store.save(initial);
+    const invalidations: { readonly candidateId: string; readonly reason: string }[] = [];
+    const subscription = publisher.subscribe({ goalId: initial.id, runId: initial.state.run.id });
+    subscription.onEvent((event) => {
+        if (event.kind === "candidate_invalidated") {
+            invalidations.push(event.payload as never);
+        }
+    });
 
     let decideCalls = 0;
     let reviewCalls = 0;
@@ -116,15 +123,20 @@ test("确定性校验拒绝的候选不产生正式答复", async () => {
         },
         async decide(input): Promise<DecideStageResult> {
             decideCalls += 1;
+            const modelCallId = `call-rejected-${decideCalls}`;
             return {
                 kind: "decision",
                 decision: { kind: "complete", summary: "无效证据的候选", evidenceSequences: [9999] },
+                candidatePreview: {
+                    candidateId: modelCallId, modelCallId, blockIndex: 0,
+                    text: "无效证据的候选", truncated: false, complete: true,
+                },
                 modelContextFrame: {
                     stage: "decide",
                     epochNumber: input.goal.state.run.contextEpoch.number,
                     conversationPosition: input.goal.state.messages.length,
                     sections: [],
-                    modelCallId: "call-rejected",
+                    modelCallId,
                 },
             };
         },
@@ -136,12 +148,17 @@ test("确定性校验拒绝的候选不产生正式答复", async () => {
         executor,
         executionStream: publisher,
     }).run({ goalId: initial.id, runId: "run-1" });
+    subscription.close();
     assert.equal(result.ok, true);
     if (!result.ok) return;
     // 候选作废不等同于 Run 失败：Run 仍按既有纠错预算结束。
     assert.equal(result.state.status, "failed");
     assert.equal(decideCalls, 3);
     assert.equal(reviewCalls, 0);
+    // 每次纠错都作废本次模型调用的候选身份，新尝试使用新的调用身份。
+    assert.deepEqual(invalidations.map((entry) => entry.candidateId),
+        ["call-rejected-1", "call-rejected-2", "call-rejected-3"]);
+    assert.equal(invalidations.every((entry) => entry.reason === "failed"), true);
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.messages.some((message) => message.role === "assistant"
         && message.content === "无效证据的候选"), false);
