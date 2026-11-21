@@ -10,8 +10,8 @@ import type { ControlIntents } from "../hooks/useControlIntents";
  * ```ts
  * const controls: RunControlContextValue = {
  *   commandBusy: false, commandError: null, draftGoalBusy: false, setCommandError: () => {},
- *   stoppingRunId: null, onSubmitDraftMessage: async () => true,
- *   onInterrupt: async () => {}, onSubmitResume: async () => {},
+ *   stoppingRunId: null, planModeGate: false, onSubmitDraftMessage: async () => true,
+ *   onInterrupt: async () => {}, onSubmitResume: async () => {}, onEnterPlanMode: async () => true,
  *   onVerifyIntent: async () => {}, onRetryIntent: async () => true, onDiscardIntent: () => {}, control,
  * };
  * ```
@@ -25,12 +25,16 @@ export interface RunControlContextValue {
   readonly draftGoalBusy: boolean;
   readonly setCommandError: (error: string | null) => void;
   readonly stoppingRunId: string | null;
+  /** 当前 Goal 存在尚未结算的 Plan Mode 预约；普通提交必须等待核验。 */
+  readonly planModeGate: boolean;
   readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;
   /** 向已结算终态的手动 Goal 提交普通消息；返回是否已持久受理。 */
   readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
+  /** 为当前终态 Run 预约下一轮 Plan Mode；返回是否已由权威状态确认。 */
+  readonly onEnterPlanMode: () => Promise<boolean>;
   /** 请求整理当前 Goal 的工作窗口；不写入对话、不创建业务 Run。 */
   readonly compactSession: () => Promise<boolean>;
   /** 按原身份核验收据；不改写为新的提交。 */
@@ -60,4 +64,3 @@ export function useRunControlContext(): RunControlContextValue {
   }
   return context;
 }
-

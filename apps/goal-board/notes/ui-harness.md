@@ -82,9 +82,11 @@ npm run ui -- observe --flow send-message
 npm run ui -- observe --flow send-message --interval 500 --out /tmp/lg-observe --maxFrames 60 --json
 ```
 
-录制与步骤执行并发进行：流程负责触发状态迁移，观察器按间隔保留画面。每帧附带 `sendLabel`、可见 Run 状态与结果、消息数量、临时正文、步骤与活动标题、状态栏与错误提示等页面事实，写入 `manifest.json`。先截图再采样事实，因此事实不会领先于画面。
+页面就绪后先保存初始截图。执行步骤期间串行采样，结束时保留完成或失败截图。每帧先截图，再从 DOM 读取 Run 状态、可见正文和输入栏控件等信息。两次操作之间仍可能发生页面变化，核对短暂状态时以实际图像为准。
 
-典型闭环：`observe` 录制 → Agent 读取关键帧与 manifest → 描述行为与视觉问题 → 修改代码 → 用同一流程重新录制对比。相比逐步断言，它能保留 `Sending message` 这类瞬时状态和过渡中的布局变化。
+LLM 可以先读取 `manifest.json` 的 `keyFrames`，用帧序号在 `frames` 中查找截图路径。`send-message` 索引发送前、运行中、首段临时正文、首次增长、正式答复和终态。未采到的阶段省略。`controlDeltas` 比较发送前与首次运行时的权限、模型和发送／停止按钮，单位为 CSS 像素。`observedGrowthCount` 只统计正式答复出现前，在相邻帧中采到的同一临时正文增长。
+
+`flowOk` 和 `captureOk` 分别表示交互与录制成功，两项均通过时命令退出码为 0。采集错误列在 `captureErrors`，已保存的证据仍可读取。`--maxFrames` 至少为 2，包含初始和最终帧。中间采样因额度被跳过时，报告标记 `limitReached`。
 
 ### 6. 视觉回归比较 (test:ui-visual)
 

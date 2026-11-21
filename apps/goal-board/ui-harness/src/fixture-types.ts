@@ -148,6 +148,8 @@ export interface FixtureServerInstance {
   readonly updateScenario: (scenario: FixtureScenario) => void;
   /** 向指定 Goal 的 SSE 订阅者推送一条事件。 */
   readonly pushEvent: (goalId: string, event: BrowserGoalEvent) => void;
+  /** 关闭指定 Goal 的全部 SSE 订阅，用于验证断线重连后的重新同步。 */
+  readonly closeEvents: (goalId: string) => void;
   /** 按受理顺序返回已收到的控制命令。 */
   readonly getReceivedIntents: () => readonly BrowserControlIntentCommand[];
   /** 停止服务并释放端口。 */

@@ -169,3 +169,34 @@ function sessionInput(inputId: string): BrowserControlIntentCommand {
     input: { kind: "message", inputId, content: "继续" },
   };
 }
+
+function planMode(goalId: string, runId: string): BrowserControlIntentCommand {
+  return { kind: "plan_mode", intentId: `plan-${goalId}-${runId}`, goalId, runId };
+}
+
+test("Plan Mode 预约只按同一目标 Run 的权威 nextRunMode 确认", async (t) => {
+  const previous = installWindow();
+  try {
+    const { verifyControlIntent } = await import("../src/control/verify");
+    let goal: Record<string, unknown> = { ...sessionGoal, runStatus: "completed" };
+    t.mock.method(globalThis, "fetch", async () => Response.json({ goal }));
+
+    // 同一终态 Run 尚未显示预约：保持可核验，不推断为未执行。
+    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "not_applied");
+
+    goal = { ...goal, nextRunMode: "plan" };
+    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "applied");
+
+    // 目标 Run 变化后原意图过期；新 Run 自身的模式另由自己的目标确认。
+    goal = { ...sessionGoal, currentRunId: "run-2", runStatus: "created", currentRunMode: "plan" };
+    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "expired");
+    assert.equal(await verifyControlIntent(planMode("goal-1", "run-2")), "applied");
+
+    t.mock.method(globalThis, "fetch", async () => {
+      throw new Error("network down");
+    });
+    assert.equal(await verifyControlIntent(planMode("goal-1", "run-2")), "unknown");
+  } finally {
+    restoreWindow(previous);
+  }
+});

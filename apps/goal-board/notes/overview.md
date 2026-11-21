@@ -20,7 +20,7 @@ Goal Board 只消费 `@lazygoal/web-contracts` 导出的 DTO 与生成绑定，�
 
 ## 操作说明
 
-运行前提、命令和结果示例见 [使用说明](./usage.md) 与 [UI 验收工具说明](./ui-harness.md)。
+UI Harness 用独立 Fixture 驱动真实 Goal Board，供自动化执行和动态视觉验收。运行前提、命令和结果示例见 [使用说明](./usage.md) 与 [UI 验收工具说明](./ui-harness.md)。
 
 ## 页面交互
 
@@ -32,7 +32,7 @@ Appearance 的 Activity width 可选 Standard（可用宽度的 85%，最小 480
 
 `GET /api/project/workspace` 在同一访问边界内读取 Composition Root 的执行工作目录和当前 Git 分支、worktree 根路径；非 Git 工作区及 detached HEAD 明确区分。所有本机 Goal 共用启动工作区，这些值不表示 Goal 创建时的历史绑定。页面在打开会话、已提交会话刷新及重新获得焦点时读取位置，并在会话顶栏的紧凑一行中展示分支与 worktree；完整路径可悬停查看。
 
-React 看板源码位于 [`apps/goal-board`](../README.md)，由 `WorkspaceShell`、会话 Context、业务组件和自治 Hooks 组成。`useGoalSession` 维护固定水位 Activity 与按需完整会话，当前 Goal 状态从控制 reducer 读取；`useRunStream` 负责 SSE 重连与临时正文；`useRunCommands` 提交支持的创建、结构化回答、停止与恢复命令。New Goal 的输入框只提交首个意图、稳定 `inputId` 和选定模型，成功后不再提供普通续聊、Steer 或队列控制。已有 Goal 只显示结构化等待项、Worker 运行状态、停止操作或可用的恢复操作；仅当服务端投影 `continuation.available` 时，Activity 显示续接输入框和模型选择器。续接绑定已结算终态 Run，模型选择提交期间保留草稿并暂停发送。续接输入框先按 Slash 命令派发：`/compact` 只提交一次整理会话输入，不写入对话，并在失败时展示稳定原因。连接未确认时暂停发送与切换。恢复运行中检查点会先展示未知副作用确认，确认后才通过 Trigger 提交决定。页面的状态、授权、模型、Activity 与轨迹读取仍来自同源受保护 API；Goal SSE 先给出 `state_sync`，断线重连重新读取服务端权威状态。
+React 看板源码位于 [`apps/goal-board`](../README.md)，由 `WorkspaceShell`、会话 Context、业务组件和自治 Hooks 组成。`useGoalSession` 维护固定水位 Activity 与按需完整会话，当前 Goal 状态从控制 reducer 读取；`useRunStream` 负责 SSE 重连与临时正文；`useRunCommands` 提交支持的创建、结构化回答、停止与恢复命令。New Goal 的输入框只提交首个意图、稳定 `inputId` 和选定模型，成功后不再提供普通续聊、Steer 或队列控制。已有 Goal 只显示结构化等待项、Worker 运行状态、停止操作或可用的恢复操作；仅当服务端投影 `continuation.available` 时，Activity 显示续接输入框和模型选择器。续接绑定已结算终态 Run，模型选择提交期间保留草稿并暂停发送。续接输入框先按 Slash 命令派发：`/compact` 只提交一次整理会话输入，不写入对话，并在失败时展示稳定原因；`/plan` 为可续接的终态 Goal 预约下一轮 Plan Mode，只提交 `plan_mode` 控制意图并显示 `Next Run: Plan Mode`。预约在提交前登记为冻结意图，确认前锁住该 Goal 的普通提交与重复预约但保留草稿；结果不明、回读失败或暂未显示预约时保持待核验，只有权威状态显示目标终态 Run 的 `nextRunMode` 才确认，目标 Run 变化时原意图过期。未决意图记录在同标签页会话存储，整页刷新后先恢复门禁再核验，结果结算后仍由用户主动发送任务。连接未确认时暂停发送与切换。恢复运行中检查点会先展示未知副作用确认，确认后才通过 Trigger 提交决定。页面的状态、授权、模型、Activity 与轨迹读取仍来自同源受保护 API；Goal SSE 先给出 `state_sync`，断线重连重新读取服务端权威状态。
 
 Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../src/sse.ts) 分帧入口：`eventsource-parser` 的 `EventSourceParserStream` 与 `TextDecoderStream` 负责跨 chunk 行拼接、CRLF／LF／单独 CR、注释与多行 `data:`，事件名称映射与 DTO 校验留在 [`api.ts`](../src/api.ts)。Goal 事件接受 `update` 与未命名默认事件，metrics 只接受 `snapshot`；未知命名事件忽略，已接受事件的无效 JSON 或无效 DTO 结束本次生成器并按协议错误处理。`useRunStream` 与 `useGoals` 的 800ms 重连循环随后重新订阅；重连不发送 `Last-Event-ID`、不请求服务端补发，新连接以首个 `state_sync` 或最新指标快照恢复权威状态，并清空旧连接遗留的临时进度与未提交正文。
 
@@ -78,9 +78,9 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 
 ## 控制 reducer
 
-[`useControlIntents`](../src/hooks/useControlIntents.ts) 持有页面唯一的 `ControlState`：`snapshot`、`intents`、`toolActivities`、`resources` 与 `connection`。所有 Goal／Workspace 变更命令以 [`BrowserControlIntentCommand`](../../../packages/web-contracts/src/wire.ts) 提交到 `POST /api/control`，并在 [`reducer.ts`](../src/control/reducer.ts) 中按受理收据与 Runtime 事实流转 `pending → accepted → applied` 或 `rejected`／`unknown`；同一个 `intentId` 只保留首次冻结载荷。同步提交类命令在受理后直接完成，`create_session`、`session_input` 与只读 `action_review` 等待应用事实。
+[`useControlIntents`](../src/hooks/useControlIntents.ts) 持有页面唯一的 `ControlState`：`snapshot`、`intents`、`toolActivities`、`resources` 与 `connection`。所有 Goal／Workspace 变更命令以 [`BrowserControlIntentCommand`](../../../packages/web-contracts/src/wire.ts) 提交到 `POST /api/control`，并在 [`reducer.ts`](../src/control/reducer.ts) 中按受理收据与 Runtime 事实流转 `pending → accepted → applied` 或 `rejected`／`unknown`；同一个 `intentId` 只保留首次冻结载荷。同步提交类命令在受理后直接完成，`create_session`、`session_input`、只读 `action_review` 与 `plan_mode` 等待应用事实。
 
-命令钩子不再分别维护 busy／unknown 状态：按钮忙碌态从待处理意图派生，结果不明时展示可由 [`verify.ts`](../src/control/verify.ts) 按既有资源身份核验的原身份记录；只有 `not_applied` 允许以同一身份重试，`applied` 结算为成功，读取失败保持 `unknown`。模型选择与默认偏好是一次 `model_selection` 命令，receipt 分别报告 `selection` 与 `defaultPreference`，部分成功保留同一意图身份重试。
+命令钩子不再分别维护 busy／unknown 状态：按钮忙碌态从待处理意图派生，结果不明时展示可由 [`verify.ts`](../src/control/verify.ts) 按既有资源身份核验的原身份记录；只有 `not_applied` 允许以同一身份重试，`applied` 结算为成功，读取失败保持 `unknown`，目标 Run 已变化时原意图按过期移除；已结算的成功或拒绝不被迟到的重复收据与旧核验结果降级。Plan Mode 预约的重试是「重新确认预约」：以原身份重新保证同一终态 Run 的下一轮为 Plan。模型选择与默认偏好是一次 `model_selection` 命令，receipt 分别报告 `selection` 与 `defaultPreference`，部分成功保留同一意图身份重试。
 
 `ApprovalSession` 与 `ToolActivity` 是纯 selector：审批阶段由 `pendingAction`、最近 `action_review` 意图与关联 `respond` 提交派生；工具活动以 `actionId` + `executionUnitId` 聚合尝试，工具返回停在 `result_pending`，只有 Observation 提交事实进入 `observed_committed`。窄 HTTP 和 SSE 只在当前 Goal 内比较 `commitRevision`，后继 Run 继续沿用同一修订序列。等待与终态增量触发窄状态确认，`state_committed.changed` 与 `stream_fault.resync` 触发对应投影定向读取。重连保留最后确认的内容和草稿。组合快照或恢复窄读取达到当前连接声明与已知提交修订后才恢复同步。审批预检按发起视图、Run 和等待身份使用。
 

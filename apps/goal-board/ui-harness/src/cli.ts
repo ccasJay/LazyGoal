@@ -52,6 +52,7 @@ Options:
   --scenario <name>    Fixture scenario name (default determined by view)
   --flow <id>          Flow to run with the flow or observe command
   --interval <ms>      Frame interval for observe (default 400)
+  --maxFrames <n>      Total frame budget for observe (minimum 2, default 80)
   --out <path>         Output directory for observe frames and manifest
   --artifacts <path>   Directory for failure screenshots
   --port <number>      Port for serve command (default 0 / random)
@@ -150,11 +151,18 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     const outArg = asString(values.out);
     const intervalArg = asString(values.interval);
     const maxFramesArg = asString(values.maxFrames);
-    const report = await observeFlow(flow, {
-      ...(outArg === undefined ? {} : { outDir: resolveUserPath(outArg) }),
-      ...(intervalArg === undefined ? {} : { intervalMs: Number(intervalArg) }),
-      ...(maxFramesArg === undefined ? {} : { maxFrames: Number(maxFramesArg) }),
-    });
+    let report: Awaited<ReturnType<typeof observeFlow>>;
+    try {
+      report = await observeFlow(flow, {
+        ...(outArg === undefined ? {} : { outDir: resolveUserPath(outArg) }),
+        ...(intervalArg === undefined ? {} : { intervalMs: Number(intervalArg) }),
+        ...(maxFramesArg === undefined ? {} : { maxFrames: Number(maxFramesArg) }),
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      console.error(message);
+      return 1;
+    }
 
     if (values.json) {
       console.log(JSON.stringify(report));
@@ -162,9 +170,19 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       console.log(`Observation: ${report.flowId} (${report.view})`);
       console.log(`Frames: ${report.frames.length} in ${report.outDir}`);
       console.log(`Manifest: ${report.manifestPath}`);
-      for (const frame of report.frames) {
-        console.log(`  ${String(frame.index + 1).padStart(3, "0")} +${frame.capturedAtMs}ms ${frame.label} | ${frame.facts.sendLabel ?? "no send"} | ${frame.facts.runStatuses.join(",") || "no runs"}`);
+      for (const [phase, index] of Object.entries(report.keyFrames).sort(([, a], [, b]) => a - b)) {
+        if (index === undefined) continue;
+        const frame = report.frames[index];
+        console.log(`  ${phase} at +${frame.capturedAtMs}ms — ${frame.path}`);
       }
+      for (const [control, delta] of Object.entries(report.controlDeltas)) {
+        console.log(`  ${control} delta (CSS px): x=${delta.x}, y=${delta.y}, width=${delta.width}, height=${delta.height}`);
+      }
+      if (flow.observeReplyRunId !== undefined) {
+        console.log(`Observed text growth before the committed reply: ${report.observedGrowthCount}`);
+      }
+      if (report.limitReached) console.log("Frame budget reached. Some intermediate frames were skipped.");
+      console.log(`Flow: ${report.flowOk ? "PASSED" : "FAILED"} | Capture: ${report.captureOk ? "PASSED" : "FAILED"}`);
       if (report.ok) {
         console.log("Observation result: PASSED");
       } else {

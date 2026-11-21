@@ -22,6 +22,8 @@ export interface FlowStepTimeout {
 export type FlowStep =
   | {
       readonly action: "click";
+      /** 录制时在此点击前保存发送基准帧。 */
+      readonly captureBefore?: "send";
       /** 目标元素的 CSS 选择器。 */
       readonly selector: string;
     }
@@ -83,6 +85,8 @@ export interface UiFlow {
   readonly goalId?: string;
   /** 按顺序执行的步骤。 */
   readonly steps: readonly FlowStep[];
+  /** 录制报告中用于识别新回复的 Run 标识；省略时仅索引流程终态。 */
+  readonly observeReplyRunId?: string;
   /** 所有断言步骤的默认超时（毫秒）；默认 5000。 */
   readonly stepTimeoutMs?: number;
 }

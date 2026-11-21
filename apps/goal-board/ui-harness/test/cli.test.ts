@@ -54,3 +54,9 @@ test("cli attach mode connects to already-running service without starting secon
     await server.close();
   }
 });
+
+test("observe rejects invalid recording options", async () => {
+  assert.equal(await runCli(["observe", "--maxFrames", "1"]), 1);
+  assert.equal(await runCli(["observe", "--interval", "0"]), 1);
+  assert.equal(await runCli(["observe", "--interval", "1.5"]), 1);
+});

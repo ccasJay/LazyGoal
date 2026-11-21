@@ -9,12 +9,14 @@ import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessi
 import { sessionCommandScenario } from "./session-command-scenario";
 import { trajectoryScenario } from "./trajectory-scenarios";
 import { settingsPresetUnconfiguredScenario, settingsScenario } from "./settings-scenarios";
+import { planModeBaseline, planModeScenario } from "./plan-mode-scenarios";
 
 export * from "./board-scenarios";
 export * from "./session-scenarios";
 export * from "./session-command-scenario";
 export * from "./trajectory-scenarios";
 export * from "./settings-scenarios";
+export * from "./plan-mode-scenarios";
 
 /** 全部预设场景集合。 */
 export const allScenarios: Record<string, FixtureScenario> = {
@@ -29,4 +31,5 @@ export const allScenarios: Record<string, FixtureScenario> = {
   "trajectory-default": trajectoryScenario,
   "settings-default": settingsScenario,
   "settings-preset-unconfigured": settingsPresetUnconfiguredScenario,
+  "plan-mode-reservation": planModeScenario(planModeBaseline),
 };

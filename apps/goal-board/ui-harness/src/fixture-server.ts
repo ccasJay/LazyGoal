@@ -673,6 +673,17 @@ export async function createFixtureServer(
   const origin = `http://127.0.0.1:${actualPort}`;
   const launchUrl = `${origin}/#${token}`;
 
+  const closeGoalEvents = (goalId: string): void => {
+    const clients = goalEventClients.get(goalId);
+    if (clients === undefined) return;
+    for (const stream of clients) {
+      try {
+        stream.end();
+      } catch {}
+    }
+    goalEventClients.delete(goalId);
+  };
+
   return {
     origin,
     launchUrl,
@@ -681,17 +692,11 @@ export async function createFixtureServer(
       scenario = next;
     },
     pushEvent,
+    closeEvents: closeGoalEvents,
     getReceivedIntents: () => receivedIntents,
     close: async () => {
       closed = true;
-      for (const client of goalEventClients.values()) {
-        for (const stream of client) {
-          try {
-            stream.end();
-          } catch {}
-        }
-      }
-      goalEventClients.clear();
+      for (const goalId of [...goalEventClients.keys()]) closeGoalEvents(goalId);
       for (const client of metricsClients) {
         try {
           client.end();

@@ -214,27 +214,37 @@ export function hasUnknownStopIntent(
  *
  * @remarks
  * `intentId` 是原提交身份；核验、重试与放弃都必须沿用它，不得生成新身份。
+ * `retryLabel` 区分普通动作的“同身份重试”与 Plan Mode 预约的“重新确认预约”。
  *
  * @example
  * ```ts
- * const unresolved: UnverifiedWorkbenchAction = { intentId: "intent-1", actionId: "stop", label: "Pause Run" };
+ * const unresolved: UnverifiedWorkbenchAction = {
+ *   intentId: "intent-1", actionId: "stop", label: "Pause Run",
+ *   message: "Pause Run result is unknown. Verify it before retrying.",
+ *   retryLabel: "Retry same identity",
+ * };
  * ```
  */
 export interface UnverifiedWorkbenchAction {
   /** 原控制意图身份。 */
   readonly intentId: string;
-  /** 对应的动作身份。 */
-  readonly actionId: WorkbenchActionId;
+  /** 对应的动作身份；Plan Mode 预约不属于工作台动作。 */
+  readonly actionId: WorkbenchActionId | "plan_mode";
   /** 展示名称。 */
   readonly label: string;
+  /** 行内说明；已区分结果不明与尚未确认。 */
+  readonly message: string;
+  /** 重试按钮文案。 */
+  readonly retryLabel: string;
 }
 
 /**
  * 把未结算的控制意图投影为结果不明的动作。
  *
  * @remarks
- * 只投影 `unknown` 阶段且属于工作台动作的会话输入；应答、队列控制与其他命令由各自
- * 所有者展示。仅返回指定 Goal 的结果，顺序沿用意图提交顺序。
+ * 只投影结果不明且属于工作台动作的会话输入，以及仍在等待确认的 Plan Mode 预约；
+ * 应答、队列控制与其他命令由各自所有者展示。仅返回指定 Goal 的结果，顺序沿用
+ * 意图提交顺序。
  *
  * @param intents - 当前控制意图列表。
  * @param goalId - 当前会话所属 Goal 的稳定标识。
@@ -250,9 +260,31 @@ export function selectUnverifiedWorkbenchActions(
 ): readonly UnverifiedWorkbenchAction[] {
   const unresolved: UnverifiedWorkbenchAction[] = [];
   for (const entry of intents) {
-    if (entry.phase !== "unknown" || entry.intent.kind !== "session_input" || entry.intent.goalId !== goalId) continue;
-    const mapped = unverifiedActionOf(entry.intent.input.kind);
-    if (mapped !== undefined) unresolved.push({ intentId: entry.intent.intentId, ...mapped });
+    const { intent } = entry;
+    if (intent.kind === "plan_mode") {
+      if (intent.goalId !== goalId) continue;
+      if (entry.phase !== "unknown" && entry.phase !== "accepted") continue;
+      unresolved.push({
+        intentId: intent.intentId,
+        actionId: "plan_mode",
+        label: "Plan Mode",
+        message: entry.phase === "accepted"
+          ? "Plan Mode reservation is not confirmed yet. Verify it before sending this Goal's task."
+          : "Plan Mode reservation result is unknown. Verify it before sending this Goal's task.",
+        retryLabel: "Re-confirm reservation",
+      });
+      continue;
+    }
+    if (entry.phase !== "unknown" || intent.kind !== "session_input" || intent.goalId !== goalId) continue;
+    const mapped = unverifiedActionOf(intent.input.kind);
+    if (mapped !== undefined) {
+      unresolved.push({
+        intentId: intent.intentId,
+        ...mapped,
+        message: `${mapped.label} result is unknown. Verify it before retrying.`,
+        retryLabel: "Retry same identity",
+      });
+    }
   }
   return unresolved;
 }

@@ -2,7 +2,8 @@ import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
 
 export default defineConfig({
-  testDir: "./visual",
+  testDir: ".",
+  testMatch: ["visual/**/*.test.ts", "playwright/**/*.test.ts"],
   snapshotDir: "./visual/baselines",
   snapshotPathTemplate: "{snapshotDir}/{arg}{ext}",
   outputDir: "./visual/artifacts/test-results",

@@ -389,6 +389,10 @@ export class BrowserGoalCommandService {
     /**
      * 将显式 Plan Mode 命令交给 Runtime。
      *
+     * @remarks
+     * 已经保留了同一目标的下一轮 Plan Mode，或当前未启动 Run 已是 Plan Mode 时，
+     * Runtime 不产生新的业务变化，结果标记为 `existing`。
+     *
      * @param goalId - 路径中的 Goal 稳定身份。
      * @param command - 带当前 Run 身份的模式选择。
      * @returns Runtime 提交完成后的受理结果或稳定拒绝码。
@@ -405,10 +409,12 @@ export class BrowserGoalCommandService {
         if (goal === undefined) return { ok: false, error: "goal_not_found" };
         if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
         if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+        const existing = goal.state.nextRunMode === "plan"
+            || (goal.state.run.mode === "plan" && !isRunEnded(goal.state.run.status));
         try {
             const result = await this.dependencies.coordinator.enterPlanMode({ goalId, runId: command.runId });
             return result.ok
-                ? { ok: true, goalId, runId: command.runId, existing: false }
+                ? { ok: true, goalId, runId: command.runId, existing }
                 : {
                     ok: false,
                     error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
