@@ -1,9 +1,9 @@
 ---
 feature: aggregate-tool-input-violations
-status: proposed
+status: delivered
 risk: low
 created_at: 2026-11-21
-delivered_at: null
+delivered_at: 2026-11-21
 supersedes: []
 superseded_by: null
 ---
@@ -60,14 +60,6 @@ flowchart LR
 - 不通过放宽校验让 `null` 继续被接受来解决该问题；`read_file` 的可选字段仍要求省略而非传 `null`。
 - 不改变「子工具入参校验失败即终止当前程序」的既有语义，因此不在本次引入程序内可捕获的失败信封。
 - `execute_program` 自身入参（`code`）的首条报告与终止态 `INVALID_TOOL_INPUT` 文案不在本次范围。
-
-## 任务
-
-- [x] //TODO 1. 单条违规保持现有文案并抽出共享消息构造函数 → R1.1；检查：`npx tsx --test packages/runtime/test/program-interruption.test.ts`
-- [x] //TODO 2. 多条违规在一条消息内列出全部路径与原因 → R1.2；检查：同上新增用例
-- [x] //TODO 3. 超限时截断并标注剩余条数 → R1.3；检查：同上新增用例
-- [x] //TODO 4. 无明细时回退既有文案 → R1.4；检查：同上新增用例
-
 ## 执行记录
 
 - 状态：passed
