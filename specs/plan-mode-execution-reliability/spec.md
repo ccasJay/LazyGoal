@@ -1,9 +1,9 @@
 ---
 feature: plan-mode-execution-reliability
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-20
-delivered_at: null
+delivered_at: 2026-11-21
 supersedes: []
 superseded_by: null
 ---
@@ -61,13 +61,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | medium | 模式预约和消息提交先后顺序可改变下一轮行为。响应丢失、重复意图和过期结果须通过受控交错验证。 | 验收使用 Fixture 或隔离测试服务。 |
-
-## 任务
-
-- [x] //TODO 1. 收敛终态 Run 的预约和一次消费 → R1.1、R1.2。检查：Plan Mode Runtime 定向测试。
-- [x] //TODO 2. 接入模式意图、发送门禁及目标核验 → R2.1、R2.2。检查：Goal Board 类型检查与模式提交定向用例。
-- [x] //TODO 3. 验证恢复未决操作及完整续接路径 → R1.2、R2.2、R2.3。检查：Playwright 模式预约回归。
-- [x] //TODO 4. 在隔离测试环境中通过 Playwright 新建 Goal，按现有流程选择 Plan Mode 并提交测试任务。验收：确认任务进入 Plan 审批流程、批准前不执行，批准后完成并产出预期结果。
 
 ## 执行记录
 
