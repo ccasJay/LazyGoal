@@ -1,9 +1,9 @@
 ---
 feature: ui-harness-observation
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-11-20
-delivered_at: null
+delivered_at: 2026-11-21
 supersedes: []
 superseded_by: null
 ---
@@ -54,14 +54,9 @@ flowchart LR
 
 增长计数只表示录制观察到的变化。验收使用 Fixture，无外部模型请求。
 
-## 任务
-
-- [x] //TODO 1. 保留首尾证据并报告采集失败 → R1.1、R1.2、R1.3。检查：npm run check:ui-harness
-- [x] //TODO 2. 生成关键帧索引、控件位移与正文增长证据 → R2.1。检查：npm run check:ui-harness
-
 ## 执行记录
 
 - 状态：passed
-- 验证：23de8820 · 2026-11-20T21:57:28+08:00
-- 结果：R1.1–R1.3：两帧预算保留首尾、错误报告和资源回收通过。R2.1：Chromium 录制 36 帧，六个索引均指向 PNG，三组控件位移为 0 CSS px，正式答复前观察到正文增长。72 项 UI Harness、4 项视觉回归及 npm test 通过。
+- 验证：327ea503 · 2026-11-21T09:00:20+08:00
+- 结果：R1.1–R1.3：两帧预算保留首尾证据、步骤/截图/页面失败分别报告并回收资源、无效帧参数在启动浏览器前拒绝，72 项 UI Harness 测试通过。R2.1：send-message 的 Chromium 录制生成关键帧索引、控件位移与正式答复前的正文增长证据，check:ui-harness 类型检查通过。Playwright 14 项（10 项交互用例 + 4 项视觉基线）通过。
 - 未决：无
