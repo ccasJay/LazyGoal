@@ -179,11 +179,9 @@ test("结果未知时以原身份重新确认预约，不重发普通消息", as
 });
 
 test("整页刷新后先恢复门禁再核验，确认前后都不自动发送", async ({ openView }) => {
-  const handler: FixtureControlHandler = (command, context) => {
-    if (command.kind !== "plan_mode") return undefined;
-    context.updateScenario(scenarioWith({ ...planModeBaseline, nextRunMode: true, revision: 4 }, handler));
-    return { intentId: command.intentId, status: "unknown" };
-  };
+  const handler: FixtureControlHandler = (command) => command.kind === "plan_mode"
+    ? { intentId: command.intentId, status: "unknown" }
+    : undefined;
   const scenario = scenarioWith(planModeBaseline, handler);
   const env = await openView("session", { goalId: PLAN_MODE_GOAL_ID, scenario });
   const { page } = env;
@@ -192,6 +190,8 @@ test("整页刷新后先恢复门禁再核验，确认前后都不自动发送",
   await page.locator(".composer textarea").press("Enter");
   await expect(page.locator(".unverified-submission")).toContainText("Plan Mode reservation");
 
+  // 预约在其他请求之后才落到权威状态；刷新后由恢复的意图完成核验。
+  env.server!.updateScenario(scenarioWith({ ...planModeBaseline, nextRunMode: true, revision: 4 }, handler));
   await page.reload();
   await expect(page.locator(".composer textarea")).toBeVisible();
   // 刷新后先核验：预约已保存则直接确认，普通提交全程为零。
