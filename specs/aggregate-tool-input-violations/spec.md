@@ -70,7 +70,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：b7cf74fb · 2026-11-21T20:57:03+08:00
+- 结果：R1.1-R1.4 覆盖：npx tsx --test packages/runtime/test/program-interruption.test.ts 18 项中 17 通过（既有「PTC reports the rejected child Tool input field」保持原文案，新增 4 字段聚合、超限截断、无明细回退三项）；npm test 3171 项中 3170 通过
+- 未决：program-interruption.test.ts「重开 JSON Snapshot 后 pendingStop 的获批 Action…」为既有 flake，已在未改动代码上复现（expected action_approval / actual action_recovery），与本变更无关；packages/permission 因未启用 workspaces 无法按名安装 @lazygoal/*，源码使用相对导入故不影响验证
