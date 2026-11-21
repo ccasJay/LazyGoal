@@ -964,12 +964,53 @@ function prepareToolAction(
     };
 }
 
-function programToolInputMessage(toolId: string, issues?: readonly RuntimeFeedbackIssue[]): string {
-    const issue = issues?.[0];
-    if (issue === undefined) return `Invalid input for ${toolId}.`;
-    const path = issue.path.reduce<string>((current, segment) =>
+/** 单条入参违规原因保留在失败消息中的最大字符数。 */
+const TOOL_INPUT_ISSUE_MESSAGE_CHARS = 160;
+
+/** 一条失败消息最多列出的入参违规条目数。 */
+const TOOL_INPUT_ISSUE_LIMIT = 6;
+
+/** 一条失败消息的最大字符数；超出时截断并保留省略标记。 */
+const TOOL_INPUT_MESSAGE_CHARS = 1_200;
+
+/** 把违规定位渲染成 `$.a[0].b` 形式。 */
+function formatToolInputIssuePath(path: readonly (string | number)[]): string {
+    return path.reduce<string>((current, segment) =>
         typeof segment === "number" ? `${current}[${segment}]` : `${current}.${segment}`, "$");
-    return `Invalid input for ${toolId} at ${path}: ${issue.message.slice(0, 160)}`;
+}
+
+/** 渲染单条违规的定位与原因。 */
+function describeToolInputIssue(issue: RuntimeFeedbackIssue): string {
+    return `${formatToolInputIssuePath(issue.path)}: ${issue.message.slice(0, TOOL_INPUT_ISSUE_MESSAGE_CHARS)}`;
+}
+
+/**
+ * 构造程序内子工具入参失败的 Observation 消息。
+ *
+ * @remarks
+ * 单条违规保持既有句式；多条违规在一次失败内列出全部定位与原因，超出条目或字符上限时
+ * 标注未列出的条数。调用方传入的 `issues` 已由校验边界按全部违规收集。
+ *
+ * @param toolId - 被拒绝的子工具标识。
+ * @param issues - 本次校验的违规明细；缺省表示只有稳定错误码、没有可定位原因。
+ * @returns 供模型修正入参的单行消息。
+ * @example
+ * ```ts
+ * toolInputIssueMessage("read_file", [{ code: "type", path: ["startLine"], message: "Expected a number" }]);
+ * // 'Invalid input for read_file at $.startLine: Expected a number'
+ * ```
+ */
+function toolInputIssueMessage(toolId: string, issues?: readonly RuntimeFeedbackIssue[]): string {
+    const first = issues?.[0];
+    if (issues === undefined || first === undefined) return `Invalid input for ${toolId}.`;
+    if (issues.length === 1) return `Invalid input for ${toolId} at ${describeToolInputIssue(first)}`;
+    const listed = issues.slice(0, TOOL_INPUT_ISSUE_LIMIT).map(describeToolInputIssue);
+    const omitted = issues.length - listed.length;
+    const message = `Invalid input for ${toolId} at ${issues.length} fields: ${listed.join("; ")}`
+        + (omitted === 0 ? "" : `; ${omitted} more`);
+    return message.length <= TOOL_INPUT_MESSAGE_CHARS
+        ? message
+        : `${message.slice(0, TOOL_INPUT_MESSAGE_CHARS - 3)}...`;
 }
 
 function validateToolObservation(value: unknown): ToolObservation {
@@ -6887,7 +6928,7 @@ class RunExecutor {
                         );
                     } catch (error) {
                         if (error instanceof RunnerExecutionError && error.code === "INVALID_TOOL_INPUT") {
-                            inputFailureMessage = programToolInputMessage(call.toolId, error.issues);
+                            inputFailureMessage = toolInputIssueMessage(call.toolId, error.issues);
                         }
                         throw error;
                     }

@@ -26,6 +26,7 @@ import {
 import {
     createToolRegistration,
     InMemoryToolRegistry,
+    type ToolValidationResult,
 } from "../../tool-core/src/index";
 import { currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools, withDiscoveredProfileTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
@@ -146,6 +147,101 @@ test("PTC reports the rejected child Tool input field", {
     if (parent.payload.observation.kind !== "failure") return;
     assert.equal(parent.payload.observation.code, "INVALID_TOOL_INPUT");
     assert.equal(parent.payload.observation.message, "Invalid input for read_file at $.cursor: Expected a string");
+});
+
+/** 执行一次内含指定子工具调用的程序，并返回父程序的失败 Observation 消息。 */
+async function runProgramFailureMessage(
+    code: string,
+    tool: ReturnType<typeof createToolRegistration>,
+): Promise<string> {
+    const fixture = setup(code, tool, true);
+    await fixture.store.save(fixture.goal);
+    const result = await new Runner({
+        workspaceRoot: boundaryWorkspaceRoot,
+        store: fixture.store,
+        trajectoryStore: fixture.trajectoryStore,
+        executor: fixture.executor,
+        toolRegistry: fixture.registry,
+    }).run({ goalId: fixture.goal.id, runId: fixture.goal.state.run.id });
+    assert.equal(result.ok, true);
+    const events = await fixture.trajectoryStore.read({ goalId: fixture.goal.id, runId: fixture.goal.state.run.id });
+    const parent = events.find((event) =>
+        event.eventType === "tool_finished" && event.payload.toolId === "execute_program");
+    assert.equal(parent?.eventType, "tool_finished");
+    if (parent?.eventType !== "tool_finished") return "";
+    assert.equal(parent.payload.observation.kind, "failure");
+    if (parent.payload.observation.kind !== "failure") return "";
+    assert.equal(parent.payload.observation.code, "INVALID_TOOL_INPUT");
+    return parent.payload.observation.message;
+}
+
+/** 构造一个在程序中按给定 Schema 校验、但不会真正执行的只读工具。 */
+function createRejectedReadTool(
+    schema: Record<string, unknown>,
+    validate: () => ToolValidationResult = () => ({ ok: true }),
+) {
+    return createTestToolRegistration({
+        definition: {
+            id: "read_file",
+            description: "Read test content",
+            inputBinding: createTestBinding("test.fixture.rejected", schema),
+            isReadOnly: true,
+        },
+        replayPolicy: "safe",
+        validate,
+        async execute() {
+            return { kind: "success", output: "content", summary: "Read" };
+        },
+    });
+}
+
+test("PTC reports every rejected child Tool input field in one failure", {
+    skip: !isSeatbeltSupported(),
+}, async () => {
+    const message = await runProgramFailureMessage(
+        "await tools.read_file({path:'README.md',startLine:null,endLine:null,maxChars:null,cursor:null}); return 'done';",
+        createRejectedReadTool(objectInputSchema({
+            path: { type: "string" },
+            startLine: { type: "integer" },
+            endLine: { type: "integer" },
+            maxChars: { type: "integer" },
+            cursor: { type: "string" },
+        }, ["path"])),
+    );
+    assert.match(message, /^Invalid input for read_file at 4 fields: /u);
+    for (const field of ["$.startLine", "$.endLine", "$.maxChars", "$.cursor"]) {
+        assert.ok(message.includes(field), `missing ${field} in ${message}`);
+    }
+});
+
+test("PTC bounds the reported child Tool input fields", {
+    skip: !isSeatbeltSupported(),
+}, async () => {
+    const fields = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`f${index + 1}`, { type: "integer" }]));
+    const message = await runProgramFailureMessage(
+        "await tools.read_file({path:'README.md',f1:null,f2:null,f3:null,f4:null,f5:null,f6:null,f7:null,f8:null}); return 'done';",
+        createRejectedReadTool(objectInputSchema({
+            path: { type: "string" },
+            ...fields,
+        }, ["path"])),
+    );
+    assert.match(message, /^Invalid input for read_file at 8 fields: /u);
+    assert.ok(message.includes("$.f6"), message);
+    assert.equal(message.includes("$.f7"), false, message);
+    assert.match(message, /; 2 more$/u);
+});
+
+test("PTC falls back when a child Tool rejection carries no field detail", {
+    skip: !isSeatbeltSupported(),
+}, async () => {
+    const message = await runProgramFailureMessage(
+        "await tools.read_file({path:'README.md'}); return 'done';",
+        createRejectedReadTool(objectInputSchema({ path: { type: "string" } }), () => ({
+            ok: false,
+            error: { code: "INVALID_TOOL_INPUT", message: "path 必须是工作区内相对路径" },
+        })),
+    );
+    assert.equal(message, "Invalid input for read_file.");
 });
 
 test("PTC stops before a 129th tool call", {

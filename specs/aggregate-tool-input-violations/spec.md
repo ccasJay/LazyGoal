@@ -63,10 +63,10 @@ flowchart LR
 
 ## 任务
 
-- [ ] //TODO 1. 单条违规保持现有文案并抽出共享消息构造函数 → R1.1；检查：`npx tsx --test packages/runtime/test/program-interruption.test.ts`
-- [ ] //TODO 2. 多条违规在一条消息内列出全部路径与原因 → R1.2；检查：同上新增用例
-- [ ] //TODO 3. 超限时截断并标注剩余条数 → R1.3；检查：同上新增用例
-- [ ] //TODO 4. 无明细时回退既有文案 → R1.4；检查：同上新增用例
+- [x] //TODO 1. 单条违规保持现有文案并抽出共享消息构造函数 → R1.1；检查：`npx tsx --test packages/runtime/test/program-interruption.test.ts`
+- [x] //TODO 2. 多条违规在一条消息内列出全部路径与原因 → R1.2；检查：同上新增用例
+- [x] //TODO 3. 超限时截断并标注剩余条数 → R1.3；检查：同上新增用例
+- [x] //TODO 4. 无明细时回退既有文案 → R1.4；检查：同上新增用例
 
 ## 执行记录
 
