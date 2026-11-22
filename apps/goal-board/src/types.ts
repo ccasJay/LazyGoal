@@ -48,6 +48,16 @@ export type BrowserGoalInteractionCommand =
     }
   | { readonly kind: "approve_task"; readonly runId: string; readonly requestId: string }
   | {
+      readonly kind: "approve_plan_route_revision";
+      readonly runId: string;
+      readonly requestId: string;
+    }
+  | {
+      readonly kind: "reject_plan_route_revision";
+      readonly runId: string;
+      readonly requestId: string;
+    }
+  | {
       readonly kind: "feedback_task";
       readonly runId: string;
       readonly requestId: string;
@@ -109,6 +119,10 @@ export function toSessionInteractionResponse(
       };
     case "approve_task":
       return { kind: "approve_task" };
+    case "approve_plan_route_revision":
+      return { kind: "approve_plan_route_revision" };
+    case "reject_plan_route_revision":
+      return { kind: "reject_plan_route_revision" };
     case "feedback_task":
       return { kind: "feedback_task", feedback: command.feedback };
     case "approve_action":
@@ -167,6 +181,10 @@ export function fromSessionInteractionResponse(
       return { kind: "answer_ask_user", runId: view.runId, requestId, answers: response.answers };
     case "approve_task":
       return { kind: "approve_task", runId: view.runId, requestId };
+    case "approve_plan_route_revision":
+      return { kind: "approve_plan_route_revision", runId: view.runId, requestId };
+    case "reject_plan_route_revision":
+      return { kind: "reject_plan_route_revision", runId: view.runId, requestId };
     case "feedback_task":
       return { kind: "feedback_task", runId: view.runId, requestId, feedback: response.feedback };
     case "approve_action":

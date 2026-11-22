@@ -46,7 +46,7 @@ test("human interaction questionnaire: navigation, review, overall reply and ski
     // 提交前审阅全部回答，然后提交整份问卷：决定写入原 Run。
     assert.match(await value(socket, "document.querySelector('.interaction-review').innerText"), /Approved notes/);
     assert.match(await value(socket, "document.querySelector('.interaction-review').innerText"), /Summary, Details/);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .approval-primary').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.decision-summary')?.innerText.includes('Answers sent')", 20_000);
     const answered = await waitForRunStatus(origin, token, answersGoal, "completed");
     const answerMessages = answered.messages.filter((message) => message.role === "user" && message.content.includes("Answer:"));
@@ -76,17 +76,17 @@ test("human interaction questionnaire: navigation, review, overall reply and ski
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
     await clickLabel(socket, "label.answer-option", "All notes");
     await waitForExpression(socket, "document.querySelector('.question-nav-progress').textContent.includes('Answered 1 of 2')");
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-mode-switch label')].find(label => label.innerText.includes('Reply instead')).querySelector('[role=radio], [role=checkbox]').click()", returnByValue: true });
+    await clickButton(socket, "Reply instead");
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Overall reply\"]') !== null");
     await setText(socket, "textarea[aria-label=\"Overall reply\"]", "Handle this my own way");
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-mode-switch label')].find(label => label.innerText.includes('Answer each question')).querySelector('[role=radio], [role=checkbox]').click()", returnByValue: true });
+    await clickButton(socket, "Back to questions");
     await waitForExpression(socket, "document.querySelector('.question-nav-progress').textContent.includes('Answered 1 of 2')");
     assert.equal(await checked(socket, "label.answer-option", "All notes"), true, "per-question draft survives the mode switch");
     await waitForExpression(socket, "document.querySelector('.question-nav-item.answered') !== null");
     assert.equal(await checked(socket, "label.answer-option", "All notes"), true, "switching modes keeps the questionnaire draft");
 
     // 切回整体回复：两份草稿都在，只提交当前方式。
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-mode-switch label')].find(label => label.innerText.includes('Reply instead')).querySelector('[role=radio], [role=checkbox]').click()", returnByValue: true });
+    await clickButton(socket, "Reply instead");
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Overall reply\"]')?.value === 'Handle this my own way'");
     assert.equal(await value(socket, "document.querySelector('.interaction-review') === null"), true, "reply mode only shows the reply editor");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.ask-user-actions button')].find(button => button.textContent.includes('Send reply')).click()", returnByValue: true });
@@ -192,10 +192,10 @@ test("human interaction questionnaire: waiting stop, keyboard and narrow layout"
     assert.equal(await value(socket, "document.documentElement.scrollWidth <= window.innerWidth"), true);
     assert.equal(await value(socket, "(() => { const region = document.querySelector('.interaction-region').getBoundingClientRect(); return region.left >= 0 && region.right <= window.innerWidth; })()"), true);
     assert.equal(await value(socket, "(() => { const stop = document.querySelector('.interaction-stop').getBoundingClientRect(); const region = document.querySelector('.interaction-region').getBoundingClientRect(); return stop.top >= region.top && stop.right <= window.innerWidth; })()"), true);
-    assert.equal(await value(socket, "getComputedStyle(document.querySelector('.interaction-mode-switch')).gridTemplateColumns.split(' ').length"), 1);
+    assert.equal(await value(socket, "document.querySelector('.other-answer input').getBoundingClientRect().right <= window.innerWidth"), true);
 
     // 键盘：文本框 Enter／Escape 不提交、不跳过、不停止。
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-mode-switch label')].find(label => label.innerText.includes('Reply instead')).querySelector('[role=radio], [role=checkbox]').click()", returnByValue: true });
+    await clickButton(socket, "Reply instead");
     await waitForExpression(socket, "document.querySelector('.overall-reply textarea') !== null");
     await setText(socket, "textarea[aria-label='Overall reply']", "Draft that must not submit");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.overall-reply textarea').focus()", returnByValue: true });
@@ -259,10 +259,10 @@ test("human interaction submit state: frozen decision, host settlement and refre
     await clickButton(socket, "Next question");
     await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose sections'");
     await clickLabel(socket, "label.answer-option", "Summary");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .approval-primary').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.interaction-status')?.innerText.includes('could not be confirmed')", 20_000);
     assert.equal(await value(socket, "document.querySelector('.interaction-resolve button')?.textContent.includes('Check saved decision')"), true);
-    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .approval-primary')?.disabled"), true, "an unconfirmed decision cannot send a second identity");
+    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .question-send')?.disabled"), true, "an unconfirmed decision cannot send a second identity");
     assert.match(await value(socket, "document.querySelector('.interaction-resolve button + button').textContent"), /Retry the same decision/);
 
     // 原身份核验：确认未提交后保留原身份供重试。
@@ -270,11 +270,11 @@ test("human interaction submit state: frozen decision, host settlement and refre
     await waitForExpression(socket, "document.querySelector('.interaction-error')?.innerText.includes('was not saved')", 20_000);
     // 核验确认未保存后回到编辑状态，保留原身份与载荷供重试。
     assert.equal(await value(socket, "document.querySelector('.interaction-resolve') === null"), true);
-    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .approval-primary')?.disabled"), false);
+    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .question-send')?.disabled"), false);
 
     // 恢复提交后按原身份重试：只应用一次答案。
     await cdp(socket, "Fetch.disable");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .approval-primary').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
     const frozenAfter = await waitFor(async () => {
       const candidate = await sessionDetail(origin, token, frozenGoal.goalId);
       return candidate.runStatus === "completed" && candidate.interaction === undefined ? candidate : undefined;

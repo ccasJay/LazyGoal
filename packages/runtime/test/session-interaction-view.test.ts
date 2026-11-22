@@ -55,7 +55,6 @@ function waitingGoal(
 const askUserInteraction: PendingInteraction = {
     kind: "ask_user",
     requestId: "ask-1",
-    mode: "plan",
     questions: [
         {
             id: "q-1",
@@ -70,19 +69,8 @@ const askUserInteraction: PendingInteraction = {
     ],
 };
 
-test("问答等待派生 question 视图并保留路线审批标记", () => {
-    const goal = waitingGoal({
-        ...askUserInteraction,
-        routeRevision: {
-            baseRevision: 1,
-            candidate: {
-                stages: [{ target: "完成修复", acceptanceCriteria: ["行为正确"] }],
-            },
-            reason: "调查发现要求扩大",
-            approvalRequest: "是否批准扩展后的路线？",
-            approvalOptionId: "o-1",
-        },
-    });
+test("问答等待派生 question 视图，并以请求身份关联各层", () => {
+    const goal = waitingGoal(askUserInteraction);
 
     const view = projectInteractionView(goal);
     assert.equal(view?.kind, "question");
@@ -91,23 +79,48 @@ test("问答等待派生 question 视图并保留路线审批标记", () => {
     assert.equal(view.runId, goal.state.run.id);
     assert.equal(view.requestId, "ask-1");
     assert.equal(view.interactionId, "question:ask-1");
-    assert.equal(view.routeApproval, true);
     assert.deepEqual([...view.decisions], ["answer_questions", "reply_to_question", "skip_question"]);
 });
 
-test("普通问答视图不标记路线审批，问题正文只从详情读取", () => {
+test("路线修订审批派生独立视图，详情给出理由与完整有序候选路线", () => {
+    const goal = waitingGoal({
+        kind: "plan_route_approval",
+        requestId: "route-approval-1",
+        baseRevision: 1,
+        candidate: { stages: [{ target: "完成修复", acceptanceCriteria: ["行为正确"] }] },
+        reason: "调查发现要求扩大",
+        approvalRequest: "是否批准扩展后的路线？",
+    });
+
+    const view = projectInteractionView(goal);
+    assert.equal(view?.kind, "plan_route_approval");
+    assert.ok(view !== undefined && view.kind === "plan_route_approval");
+    assert.equal(view.interactionId, "plan_route_approval:route-approval-1");
+    assert.equal(view.requestId, "route-approval-1");
+    assert.equal(view.baseRevision, 1);
+    assert.equal(view.stageCount, 1);
+    assert.deepEqual([...view.decisions], ["approve_plan_route_revision", "reject_plan_route_revision"]);
+
+    const detail = readInteractionDetail(goal, { runId: goal.state.run.id, interactionId: view.interactionId });
+    assert.ok(detail.ok && detail.detail.kind === "plan_route_approval");
+    assert.equal(detail.detail.reason, "调查发现要求扩大");
+    assert.equal(detail.detail.approvalRequest, "是否批准扩展后的路线？");
+    assert.equal(detail.detail.baseRevision, 1);
+    assert.deepEqual(detail.detail.stages.map((stage) => stage.target), ["完成修复"]);
+});
+
+test("问答视图不携带路线审批数据，问题正文只从详情读取", () => {
     const goal = waitingGoal(askUserInteraction);
     const view = projectInteractionView(goal);
     assert.equal(view?.kind, "question");
     assert.ok(view !== undefined && view.kind === "question");
-    assert.equal(view.routeApproval, false);
     assert.equal(Object.hasOwn(view, "questions"), false);
+    assert.equal(Object.hasOwn(view, "baseRevision"), false);
 
     const detail = readInteractionDetail(goal, { runId: goal.state.run.id, interactionId: view.interactionId });
     assert.equal(detail.ok, true);
     assert.ok(detail.ok && detail.detail.kind === "question");
     assert.deepEqual(detail.detail.questions, askUserInteraction.questions);
-    assert.equal(detail.detail.routeRevision, undefined);
 });
 
 test("任务审批视图报告阶段数量，详情给出完整目标与有序路线", () => {

@@ -3,15 +3,25 @@ import type { BrowserGoalInteractionCommand } from "./types";
 import { fromSessionInteractionResponse } from "./types";
 import type { ControlIntentState } from "./control/types";
 
+type QuestionAnswerDraft = {
+  readonly optionIds: readonly string[];
+  readonly otherText: string | null;
+};
+
 /**
- * 新交互区域的逐题问答草稿。
+ * 当前问卷的逐题答案和整体回复草稿。
  *
  * @remarks
- * 草稿只属于当前页面会话：逐题选择、Other 文本与整体回复各自独立保存，
- * 切换响应方式或问题都不提交。`currentIndex` 只是导航位置，不参与提交载荷。
+ * 单选题选中预设选项时仍保留自定义文本，仅提交选中的答案。
+ * 切换问题或回复方式保留草稿。草稿随当前交互关闭而丢弃。
+ *
+ * @example
+ * ```ts
+ * const draft: QuestionDraftState = createQuestionDraft();
+ * ```
  */
 export interface QuestionDraftState {
-  readonly answers: Readonly<Record<string, { readonly optionIds: readonly string[]; readonly otherText: string }>>;
+  readonly answers: Readonly<Record<string, QuestionAnswerDraft>>;
   readonly mode: "answers" | "reply";
   readonly replyText: string;
   readonly currentIndex: number;
@@ -26,8 +36,8 @@ export function createQuestionDraft(): QuestionDraftState {
 export function questionDraftFor(
   state: QuestionDraftState,
   questionId: string,
-): { readonly optionIds: readonly string[]; readonly otherText: string } {
-  return state.answers[questionId] ?? { optionIds: [], otherText: "" };
+): QuestionAnswerDraft {
+  return state.answers[questionId] ?? { optionIds: [], otherText: null };
 }
 
 /**
@@ -39,7 +49,7 @@ export function questionDraftFor(
  */
 export function isQuestionAnswered(state: QuestionDraftState, question: BrowserAskUserQuestion): boolean {
   const draft = questionDraftFor(state, question.id);
-  return draft.optionIds.length > 0 || draft.otherText.trim().length > 0;
+  return draft.optionIds.length > 0 || Boolean(draft.otherText?.trim());
 }
 
 /** 统计已作答问题数量，用于导航与审阅状态。 */
@@ -54,8 +64,7 @@ export function answeredQuestionCount(
  * 切换一个选项的选择状态。
  *
  * @remarks
- * 多选题沿用既有组合规则：同一选项再次选择即取消。单选替换当前选项，
- * 并清空该题 Other 文本，保持自由文本与选项互斥。
+ * 多选题允许勾选或取消单个选项。单选题替换当前选项，保留自定义草稿。
  */
 export function toggleOption(
   state: QuestionDraftState,
@@ -71,7 +80,7 @@ export function toggleOption(
     ...state,
     answers: {
       ...state.answers,
-      [question.id]: { optionIds, otherText: question.multiSelect ? draft.otherText : "" },
+      [question.id]: { ...draft, optionIds },
     },
   };
 }
@@ -80,7 +89,7 @@ export function toggleOption(
  * 更新某题的 Other 自由文本。
  *
  * @remarks
- * 单选题输入非空文本时清空已选项，保证“其他答案”与选项互斥；多选保留组合。
+ * 单选题编辑自定义答案时取消预设选择；多选题允许同时提交预设选项和文本。
  */
 export function setOtherText(
   state: QuestionDraftState,
@@ -93,7 +102,7 @@ export function setOtherText(
     answers: {
       ...state.answers,
       [question.id]: {
-        optionIds: !question.multiSelect && otherText.trim().length > 0 ? [] : draft.optionIds,
+        optionIds: question.multiSelect ? draft.optionIds : [],
         otherText,
       },
     },
@@ -142,7 +151,7 @@ export function canSubmitAnswers(
  *
  * @remarks
  * 只包含已作答问题；未作答问题保留在草稿中并由提交前检查拦截，
- * 不做默认填充，也不裁剪用户正文。
+ * 单选题选择预设选项时省略自定义草稿，提交自定义文本时去掉首尾空白。
  */
 export function buildAnswers(
   state: QuestionDraftState,
@@ -152,11 +161,13 @@ export function buildAnswers(
     .filter((question) => isQuestionAnswered(state, question))
     .map((question) => {
       const draft = questionDraftFor(state, question.id);
-      const otherText = draft.otherText.trim();
+      const otherText = question.multiSelect || draft.optionIds.length === 0
+        ? draft.otherText?.trim()
+        : undefined;
       return {
         questionId: question.id,
         optionIds: draft.optionIds,
-        ...(otherText.length === 0 ? {} : { otherText }),
+        ...(otherText ? { otherText } : {}),
       };
     });
 }
@@ -179,8 +190,10 @@ export function buildReview(
     const labels = question.options
       .filter((option) => draft.optionIds.includes(option.id))
       .map((option) => option.label);
-    const otherText = draft.otherText.trim();
-    if (otherText.length > 0) labels.push(`Other: ${otherText}`);
+    const otherText = question.multiSelect || draft.optionIds.length === 0
+      ? draft.otherText?.trim()
+      : undefined;
+    if (otherText) labels.push(`Other: ${otherText}`);
     return {
       questionId: question.id,
       header: question.header,
@@ -345,6 +358,10 @@ export function decisionSummary(command: BrowserGoalInteractionCommand): string 
       return "Questionnaire skipped";
     case "approve_task":
       return "Task approved";
+    case "approve_plan_route_revision":
+      return "Plan route revision approved";
+    case "reject_plan_route_revision":
+      return "Current Plan route kept";
     case "feedback_task":
       return "Task feedback sent";
     case "approve_action":

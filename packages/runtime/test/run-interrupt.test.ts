@@ -435,7 +435,6 @@ test("已受理但尚未处理的停止使旧等待失效，迟到回答不再�
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-pending",
-                    mode: "execution",
                     questions: [{
                         id: "q-1",
                         header: "继续吗",

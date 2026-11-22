@@ -60,7 +60,12 @@ export type BrowserSessionInputKind =
 export type BrowserSessionInputStatus = "pending" | "applied" | "cleared";
 
 /** 当前交互视图的种类。 */
-export type BrowserInteractionKind = "question" | "task_approval" | "action_approval" | "action_recovery";
+export type BrowserInteractionKind =
+    | "question"
+    | "task_approval"
+    | "plan_route_approval"
+    | "action_approval"
+    | "action_recovery";
 
 /** 当前交互允许的决定。 */
 export type BrowserInteractionDecision =
@@ -69,6 +74,8 @@ export type BrowserInteractionDecision =
     | "skip_question"
     | "approve_task"
     | "send_task_feedback"
+    | "approve_plan_route_revision"
+    | "reject_plan_route_revision"
     | "approve_action"
     | "approve_action_revision"
     | "reject_action"
@@ -994,7 +1001,8 @@ export type BrowserSessionInteractionResponse =
     | {
         readonly kind: "answer_ask_user";
         /**
-         * @minItems 1
+         * 只包含已作答的题目；全空提交使用空数组，由 Runtime 按未回答结算。
+         *
          * @maxItems 3
          */
         readonly answers: readonly {
@@ -1012,6 +1020,8 @@ export type BrowserSessionInteractionResponse =
         readonly content: string;
     }
     | { readonly kind: "skip_question" }
+    | { readonly kind: "approve_plan_route_revision" }
+    | { readonly kind: "reject_plan_route_revision" }
     | { readonly kind: "approve_task" }
     | {
         readonly kind: "feedback_task";
@@ -1244,7 +1254,7 @@ export interface BrowserSessionState {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly pendingSteerCount: number;
-    readonly waitingFor?: "ask_user" | "task_approval" | "action_approval" | "action_recovery" | "blocked";
+    readonly waitingFor?: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" | "blocked";
     readonly interaction?: BrowserSessionStateInteraction;
     readonly messages: {
         /** @asType integer
@@ -1389,8 +1399,8 @@ export type BrowserActionReviewResult =
         readonly issues?: readonly BrowserActionReviewIssue[];
     };
 
-/** 问答详情中的路线修订提议。 */
-export interface BrowserInteractionRouteRevision {
+/** 问答详情中的计划路线修订提议审批。 */
+export interface BrowserInteractionPlanRouteApproval {
     /** @asType integer
      * @maximum 9007199254740991 */
     readonly baseRevision: number;
@@ -1398,8 +1408,6 @@ export interface BrowserInteractionRouteRevision {
     readonly reason: string;
     /** @pattern \S */
     readonly approvalRequest: string;
-    /** @pattern \S */
-    readonly approvalOptionId: string;
     readonly stages: readonly BrowserPlanRouteStage[];
 }
 
@@ -1407,15 +1415,24 @@ export interface BrowserInteractionRouteRevision {
 export type BrowserInteractionDetail =
     | {
         readonly kind: "question";
-        readonly mode: "plan" | "execution";
         readonly questions: readonly BrowserAskUserQuestion[];
-        readonly routeRevision?: BrowserInteractionRouteRevision;
     }
     | {
         readonly kind: "task_approval";
         readonly objective: string;
         readonly approvalRequest: string;
         readonly completionCriteria: readonly string[];
+        readonly stages: readonly BrowserPlanRouteStage[];
+    }
+    | {
+        readonly kind: "plan_route_approval";
+        /** @asType integer
+         * @maximum 9007199254740991 */
+        readonly baseRevision: number;
+        /** @pattern \S */
+        readonly reason: string;
+        /** @pattern \S */
+        readonly approvalRequest: string;
         readonly stages: readonly BrowserPlanRouteStage[];
     }
     | {
@@ -2154,7 +2171,7 @@ export interface BrowserCommittedMessageEvent {
 export interface BrowserInteractionRequiredEvent {
     /** @pattern \S */
     readonly interactionId: string;
-    readonly kind: "ask_user" | "task_approval" | "action_approval" | "action_recovery";
+    readonly kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
     /** @pattern \S */
     readonly runId: string;
 }

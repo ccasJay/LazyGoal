@@ -757,7 +757,7 @@ function progressKey(goalId: string, result: WorkerProgress): string {
 
 function isWorkerProgress(value: unknown): value is WorkerProgress {
     if (!isRecord(value) || typeof value.kind !== "string") return false;
-    if (value.kind === "waiting") return ["ask_user", "task_approval", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
+    if (value.kind === "waiting") return ["ask_user", "task_approval", "plan_route_approval", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
     if (value.kind === "terminal") return ["completed", "failed", "cancelled"].includes(String(value.status));
     return value.kind === "rejected" && typeof value.code === "string" && typeof value.message === "string";
 }

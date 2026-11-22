@@ -161,7 +161,6 @@ test("narrow Browser state retains current Plan route, waiting decision, and ser
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "execution",
                     questions: [{ id: "q-1", header: "Scope", question: "Continue?", multiSelect: false, options: [{ id: "yes", label: "Yes" }] }],
                 },
             },
@@ -204,7 +203,6 @@ test("session projection exposes the typed interaction identity and truncation f
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "execution",
                     questions: [{
                         id: "q-1",
                         header: "Scope",
@@ -243,7 +241,6 @@ test("session projection exposes the typed interaction identity and truncation f
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "execution",
                     questions: [{
                         id: "q-1",
                         header: "Scope",
@@ -350,26 +347,15 @@ test("Plan route revision approval projection includes reason and full candidate
                     stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "Repair", acceptanceCriteria: ["Behavior works"] }],
                 },
                 pendingInteraction: {
-                    kind: "ask_user",
+                    kind: "plan_route_approval",
                     requestId: "route-approval-1",
-                    mode: "execution",
-                    questions: [{
-                        id: "q-1",
-                        header: "Plan route revision",
-                        question: "Should this added outcome be approved?",
-                        options: [{ id: "o-1", label: "Approve" }, { id: "o-2", label: "Keep current route" }],
-                        multiSelect: false,
-                    }],
-                    routeRevision: {
-                        baseRevision: 1,
-                        candidate: { stages: [
-                            { target: "Repair", acceptanceCriteria: ["Behavior works"] },
-                            { target: "Write report", acceptanceCriteria: ["Report is reviewed"] },
-                        ] },
-                        reason: "New evidence adds a deliverable outside the approved scope",
-                        approvalRequest: "Approve this additional outcome?",
-                        approvalOptionId: "o-1",
-                    },
+                    baseRevision: 1,
+                    candidate: { stages: [
+                        { target: "Repair", acceptanceCriteria: ["Behavior works"] },
+                        { target: "Write report", acceptanceCriteria: ["Report is reviewed"] },
+                    ] },
+                    reason: "New evidence adds a deliverable outside the approved scope",
+                    approvalRequest: "Approve this additional outcome?",
                 },
             },
         },
@@ -378,9 +364,9 @@ test("Plan route revision approval projection includes reason and full candidate
         committed: [], uncommittedTail: [],
     }));
     // 路线扩展的完整候选路线由详情读取提供；摘要只保留身份、种类与可决定操作。
-    assert.equal(session?.interaction?.kind, "question");
-    assert.equal(session?.interaction?.interactionId, "question:route-approval-1");
-    assert.deepEqual(session?.interaction?.decisions, ["answer_questions", "reply_to_question", "skip_question"]);
+    assert.equal(session?.interaction?.kind, "plan_route_approval");
+    assert.equal(session?.interaction?.interactionId, "plan_route_approval:route-approval-1");
+    assert.deepEqual(session?.interaction?.decisions, ["approve_plan_route_revision", "reject_plan_route_revision"]);
     assert.equal(session?.interaction?.truncated, false);
 });
 

@@ -166,7 +166,7 @@ export interface GoalSessionState {
      */
     readonly interaction?: {
         readonly interactionId: string;
-        readonly kind: "question" | "task_approval" | "action_approval" | "action_recovery";
+        readonly kind: "question" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
         readonly runId: string;
         readonly requestId?: string | undefined;
         readonly actionId?: string | undefined;
@@ -563,7 +563,7 @@ export function projectGoalSessionState(input: GoalSessionStateInput): GoalSessi
                     interactionId: interaction.interactionId,
                     kind: interaction.kind,
                     runId: interaction.runId,
-                    ...(interaction.kind === "question" || interaction.kind === "task_approval"
+                    ...(interaction.kind === "question" || interaction.kind === "task_approval" || interaction.kind === "plan_route_approval"
                         ? { requestId: interaction.requestId }
                         : { actionId: interaction.actionId }),
                 },

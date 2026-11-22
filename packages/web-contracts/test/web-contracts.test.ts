@@ -333,15 +333,21 @@ test("isBrowserInteractionDetailResult validates full review content results", (
         interactionId: "question:ask-1",
         detail: {
             kind: "question",
-            mode: "plan",
             questions: [{
                 id: "q-1", header: "Scope", question: "Which scope?", multiSelect: false,
                 options: [{ id: "o-1", label: "All" }],
             }],
-            routeRevision: {
-                baseRevision: 1, reason: "Scope grew", approvalRequest: "Approve expansion?",
-                approvalOptionId: "o-1", stages: [{ target: "Extend", acceptanceCriteria: ["Report complete"] }],
-            },
+        },
+    }), true);
+    assert.equal(isBrowserInteractionDetailResult({
+        ok: true,
+        goalId: "goal-1",
+        runId: "run-1",
+        interactionId: "plan_route_approval:route-approval-1",
+        detail: {
+            kind: "plan_route_approval",
+            baseRevision: 1, reason: "Scope grew", approvalRequest: "Approve expansion?",
+            stages: [{ target: "Extend", acceptanceCriteria: ["Report complete"] }],
         },
     }), true);
     assert.equal(isBrowserInteractionDetailResult({
@@ -362,7 +368,7 @@ test("isBrowserInteractionDetailResult validates full review content results", (
     assert.equal(isBrowserInteractionDetailResult({ ok: false, error: "action_not_waiting" }), false);
     assert.equal(isBrowserInteractionDetailResult({
         ok: true, goalId: "goal-1", runId: "run-1", interactionId: "question:ask-1",
-        detail: { kind: "question", mode: "other", questions: [] },
+        detail: { kind: "other", questions: [] },
     }), false);
     assert.equal(isBrowserInteractionDetailResult({
         ok: true, goalId: "goal-1", runId: "run-1", interactionId: "action_approval:act-1",
@@ -459,26 +465,13 @@ test("isBrowserInteractionDetailResult validates complete review content", () =>
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
-        interactionId: "question:ask-1",
+        interactionId: "plan_route_approval:route-approval-1",
         detail: {
-            kind: "question",
-            mode: "execution",
-            routeRevision: {
-                baseRevision: 2,
-                approvalRequest: "Approve the added outcome?",
-                reason: "New evidence adds a deliverable outside the approved scope",
-                approvalOptionId: "opt-approve",
-                stages: [{ target: "Write a report", acceptanceCriteria: ["The report is reviewed"] }],
-            },
-            questions: [
-                {
-                    id: "q-1",
-                    header: "Header",
-                    question: "Question?",
-                    multiSelect: false,
-                    options: [{ id: "opt-1", label: "Option 1" }],
-                },
-            ],
+            kind: "plan_route_approval",
+            baseRevision: 2,
+            approvalRequest: "Approve the added outcome?",
+            reason: "New evidence adds a deliverable outside the approved scope",
+            stages: [{ target: "Write a report", acceptanceCriteria: ["The report is reviewed"] }],
         },
     }), true);
     assert.equal(isBrowserInteractionDetailResult({
@@ -503,14 +496,14 @@ test("isBrowserInteractionDetailResult validates complete review content", () =>
         goalId: "goal-1",
         runId: "run-1",
         interactionId: "question:ask-1",
-        detail: { kind: "question", mode: "execution", questions: [] },
+        detail: { kind: "question", questions: [] },
     }), true);
     assert.equal(isBrowserInteractionDetailResult({
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
         interactionId: "question:ask-1",
-        detail: { kind: "question", mode: "other", questions: [] },
+        detail: { kind: "other", questions: [] },
     }), false);
     assert.equal(isBrowserInteractionDetailResult({
         ok: true,

@@ -315,6 +315,35 @@ export function transition(
                             "task_approval interaction requires a non-empty approvalRequest",
                         );
                     }
+                } else {
+                    if (!hasText(input.interaction.requestId)) {
+                        return invalidTransition(
+                            currentState,
+                            input,
+                            "plan_route_approval interaction requires a non-empty requestId",
+                        );
+                    }
+                    if (!hasText(input.interaction.approvalRequest) || !hasText(input.interaction.reason)) {
+                        return invalidTransition(
+                            currentState,
+                            input,
+                            "plan_route_approval interaction requires a non-empty approvalRequest and reason",
+                        );
+                    }
+                    if (!Number.isSafeInteger(input.interaction.baseRevision) || input.interaction.baseRevision < 1) {
+                        return invalidTransition(
+                            currentState,
+                            input,
+                            "plan_route_approval interaction requires a positive baseRevision",
+                        );
+                    }
+                    if (input.interaction.candidate.stages.length === 0) {
+                        return invalidTransition(
+                            currentState,
+                            input,
+                            "plan_route_approval interaction requires at least one candidate stage",
+                        );
+                    }
                 }
 
                 return {

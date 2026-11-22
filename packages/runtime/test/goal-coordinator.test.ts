@@ -185,7 +185,6 @@ function createAskUserWaitingGoal(): Goal {
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "plan",
                     questions: [
                         {
                             id: "q-1",

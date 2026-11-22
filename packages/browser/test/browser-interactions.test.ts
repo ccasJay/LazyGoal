@@ -69,7 +69,6 @@ test("会话投影为四种等待提供统一身份、可用决定与截断标�
         pendingInteraction: {
             kind: "ask_user",
             requestId: "ask-1",
-            mode: "execution",
             questions: [{
                 id: "q-1",
                 header: "Scope",
@@ -151,7 +150,6 @@ test("重复投影与未提交等待不产生新交互，超过上限的展示�
         pendingInteraction: {
             kind: "ask_user",
             requestId: "ask-2",
-            mode: "execution",
             questions: [{
                 id: "q-1",
                 header: "Scope",
@@ -192,7 +190,6 @@ test("交互详情按当前身份返回完整问题、任务范围与 Action 输
         pendingInteraction: {
             kind: "ask_user",
             requestId: "ask-3",
-            mode: "plan",
             questions: [{
                 id: "q-1",
                 header: "Scope",
@@ -200,13 +197,6 @@ test("交互详情按当前身份返回完整问题、任务范围与 Action 输
                 multiSelect: true,
                 options: [{ id: "o-1", label: "All", description: "Everything" }],
             }],
-            routeRevision: {
-                baseRevision: 1,
-                candidate: { stages: [{ target: "扩展阶段", acceptanceCriteria: ["报告完整"] }] },
-                reason: "范围扩大",
-                approvalRequest: "是否批准扩展？",
-                approvalOptionId: "o-1",
-            },
         },
     });
     await store.save(question);
@@ -219,9 +209,42 @@ test("交互详情按当前身份返回完整问题、任务范围与 Action 输
     assert.equal(questionDetail.detail.kind, "question");
     assert.ok(questionDetail.detail.kind === "question");
     assert.equal(questionDetail.detail.questions[0]!.question.length, 2_500);
-    assert.equal(questionDetail.detail.routeRevision?.approvalOptionId, "o-1");
+
+    const routeApproval = waitingGoal("goal-detail-route-approval", {
+        mode: "plan",
+        planRoute: {
+            revision: 1,
+            nextStageIndex: 0,
+            nextStageOrdinal: 1,
+            stages: [{
+                stageId: "stage-1",
+                revision: 1,
+                status: "executing",
+                target: "原阶段",
+                acceptanceCriteria: ["完成"],
+            }],
+        },
+        pendingInteraction: {
+            kind: "plan_route_approval",
+            requestId: "route-approval-1",
+            baseRevision: 1,
+            candidate: { stages: [{ target: "扩展阶段", acceptanceCriteria: ["报告完整"] }] },
+            reason: "范围扩大",
+            approvalRequest: "是否批准扩展？",
+        },
+    });
+    await store.save(routeApproval);
+    const routeDetail = await service.readInteractionDetails(
+        routeApproval.id,
+        routeApproval.state.run.id,
+        "plan_route_approval:route-approval-1",
+    );
+    assert.ok(routeDetail.ok);
+    assert.equal(routeDetail.detail.kind, "plan_route_approval");
+    assert.ok(routeDetail.detail.kind === "plan_route_approval");
+    assert.equal(routeDetail.detail.reason, "范围扩大");
     assert.deepEqual(
-        questionDetail.detail.routeRevision?.stages.map((stage) => stage.target),
+        routeDetail.detail.stages.map((stage) => stage.target),
         ["扩展阶段"],
     );
 
@@ -315,7 +338,6 @@ test("结算后的重复投影不再产生可操作交互，旧引用也不会�
         pendingInteraction: {
             kind: "ask_user",
             requestId: "ask-settled-1",
-            mode: "execution",
             questions: [{
                 id: "source",
                 header: "Choose a source",

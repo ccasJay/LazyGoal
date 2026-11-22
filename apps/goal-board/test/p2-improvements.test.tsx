@@ -91,47 +91,32 @@ test("任务批准卡片在批准按钮前展示完整有序阶段路线", async
   assert.match(html, /Regression checks pass/);
 });
 
-test("路线扩展 AskUser 卡片展示审批理由和完整候选阶段", async () => {
+test("路线修订审批卡片展示理由、完整候选阶段与两个明确决定", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { QuestionInteractionView } = await import("../src/interaction-panel");
-  const { createInteractionSubmissionState, createQuestionDraft } = await import("../src/interaction-state");
-  const html = renderToStaticMarkup(React.createElement(QuestionInteractionView, {
-    interactionId: "question:route-revision-approval",
+  const { PlanRouteApprovalInteractionView } = await import("../src/interaction-panel");
+  const { createInteractionSubmissionState } = await import("../src/interaction-state");
+  const html = renderToStaticMarkup(React.createElement(PlanRouteApprovalInteractionView, {
     detail: {
-      kind: "question",
-      mode: "execution",
-      questions: [{
-        id: "q-1",
-        header: "Plan route revision",
-        question: "Approve the revised route?",
-        multiSelect: false,
-        options: [
-          { id: "o-1", label: "Approve revised route" },
-          { id: "o-2", label: "Keep current route" },
-        ],
-      }],
-      routeRevision: {
-        baseRevision: 1,
-        reason: "New evidence adds a promised deliverable",
-        approvalRequest: "Approve adding this report to the task?",
-        approvalOptionId: "o-1",
-        stages: [
-          { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
-          { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
-        ],
-      },
+      kind: "plan_route_approval",
+      baseRevision: 1,
+      reason: "New evidence adds a promised deliverable",
+      approvalRequest: "Approve adding this report to the task?",
+      stages: [
+        { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
+        { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
+      ],
     },
-    draft: createQuestionDraft(),
     submission: createInteractionSubmissionState(),
-    chrome: { label: "Question", stopping: false, busy: false },
-    skipConfirmOpen: false,
+    chrome: { label: "plan_route_approval", stopping: false, busy: false, stopOutcomeUnknown: false },
     onEvent: () => {},
   }));
   assert.match(html, /New evidence adds a promised deliverable/);
   assert.match(html, /Approve adding this report to the task\?/);
   assert.match(html, /Write compatibility report/);
   assert.match(html, /Report covers affected callers/);
+  assert.match(html, /Approve revised route/);
+  assert.match(html, /Keep current route/);
 });
 
 test("Activity 独立展示完整 Plan Run 路线，不依赖执行步骤是否展开", async () => {

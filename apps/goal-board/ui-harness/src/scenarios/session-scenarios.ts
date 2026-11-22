@@ -17,6 +17,7 @@ import type { FixtureScenario } from "../fixture-types";
 const WAITING_GOAL_ID = "goal-session-waiting";
 const WAITING_RUN_ID = "run-payment-1";
 const WAITING_INTERACTION_ID = "interaction-ask-1";
+const WAITING_REQUEST_ID = "ask-payment-1";
 
 const waitingSessionState: BrowserSessionState = {
   goalId: WAITING_GOAL_ID,
@@ -54,6 +55,7 @@ const waitingSessionState: BrowserSessionState = {
   waitingFor: "ask_user",
   interaction: {
     interactionId: WAITING_INTERACTION_ID,
+    requestId: WAITING_REQUEST_ID,
     kind: "question",
     runId: WAITING_RUN_ID,
   },
@@ -96,6 +98,7 @@ const waitingSessionEnvelope: BrowserGoalSessionEnvelope = {
       runId: WAITING_RUN_ID,
       kind: "question",
       interactionId: WAITING_INTERACTION_ID,
+      requestId: WAITING_REQUEST_ID,
       decisions: ["answer_questions", "reply_to_question", "skip_question"],
       truncated: false,
     },
@@ -122,6 +125,7 @@ const waitingStateEnvelope: BrowserGoalSessionStateEnvelope = {
       runId: WAITING_RUN_ID,
       kind: "question",
       interactionId: WAITING_INTERACTION_ID,
+      requestId: WAITING_REQUEST_ID,
       decisions: ["answer_questions", "reply_to_question", "skip_question"],
       truncated: false,
     },
@@ -136,7 +140,6 @@ const waitingInteractionDetail: BrowserInteractionDetailResult = {
   interactionId: WAITING_INTERACTION_ID,
   detail: {
     kind: "question",
-    mode: "execution",
     questions: [
       {
         id: "q-gateway",
@@ -145,6 +148,7 @@ const waitingInteractionDetail: BrowserInteractionDetailResult = {
         options: [
           { id: "opt-stripe", label: "Stripe", description: "Direct credit card & ACH processing" },
           { id: "opt-paypal", label: "PayPal", description: "Express checkout buttons" },
+          { id: "opt-both", label: "Stripe and PayPal", description: "Offer both payment gateways" },
         ],
         multiSelect: false,
       },

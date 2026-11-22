@@ -303,59 +303,60 @@ test("跳过问卷提交未回答并要求继续的控制语义，不把 Run 标
     assert.equal(settled.state.messages.some((message) => message.content.includes("Answer: ")), false);
 });
 
-test("整体回复或跳过中的“批准”字样不批准路线扩展，明确批准选项仍然生效", async () => {
-    const base = await reachQuestionForRoute();
-    const replyScenario = base;
-    const runId = replyScenario.goal.state.run.id;
+test("路线修订审批只接受本种类的显式决定，问答回应不结算等待", async () => {
+    const base = await reachRouteApproval();
+    const runId = base.goal.state.run.id;
+    const ledgerBefore = base.goal.state.inputLedger?.length ?? 0;
 
-    const replied = await replyScenario.harness.sessions.sendSessionInput(replyScenario.goalId, {
-        kind: "respond",
-        inputId: "input-route-reply",
-        runId,
-        requestId: replyScenario.requestId,
-        response: { kind: "reply_to_question", content: "我批准扩展后的路线，直接执行。" },
-    });
-    assert.equal(replied.ok, true);
-    await replyScenario.harness.sessions.waitForIdle();
-    const afterReply = (await replyScenario.store.restore(replyScenario.goalId))!;
-    assert.equal(afterReply.state.run.planRoute?.revision, 1, "整体回复不能改变路线修订");
+    for (const response of [
+        { kind: "answer_ask_user" as const, answers: [] },
+        { kind: "reply_to_question" as const, content: "我批准扩展后的路线，直接执行。" },
+        { kind: "skip_question" as const },
+    ]) {
+        const rejected = await base.harness.sessions.sendSessionInput(base.goalId, {
+            kind: "respond",
+            inputId: `input-route-cross-${response.kind}`,
+            runId,
+            requestId: base.requestId,
+            response,
+        });
+        assert.equal(rejected.ok, false, "问答回应不得结算路线审批等待");
+    }
+    const afterCrossKind = (await base.store.restore(base.goalId))!;
+    assert.equal(afterCrossKind.state.run.planRoute?.revision, 1, "交叉回应不能改变路线修订");
+    assert.equal(afterCrossKind.state.run.pendingInteraction?.kind, "plan_route_approval");
+    assert.equal(afterCrossKind.state.inputLedger?.length ?? 0, ledgerBefore, "业务拒绝不写入受理账本");
 
-    const skipBase = await reachQuestionForRoute();
-    const skipped = await skipBase.harness.sessions.sendSessionInput(skipBase.goalId, {
-        kind: "respond",
-        inputId: "input-route-skip",
-        runId: skipBase.goal.state.run.id,
-        requestId: skipBase.requestId,
-        response: { kind: "skip_question" },
-    });
-    assert.equal(skipped.ok, true);
-    await skipBase.harness.sessions.waitForIdle();
-    const afterSkip = (await skipBase.store.restore(skipBase.goalId))!;
-    assert.equal(afterSkip.state.run.planRoute?.revision, 1, "跳过不能改变路线修订");
-
-    const approveBase = await reachQuestionForRoute();
-    const approveOptionId = approveBase.goal.state.run.pendingInteraction?.kind === "ask_user"
-        ? approveBase.goal.state.run.pendingInteraction.routeRevision?.approvalOptionId
-        : undefined;
-    assert.ok(approveOptionId);
-    const approved = await approveBase.harness.sessions.sendSessionInput(approveBase.goalId, {
+    const approved = await base.harness.sessions.sendSessionInput(base.goalId, {
         kind: "respond",
         inputId: "input-route-approve",
-        runId: approveBase.goal.state.run.id,
-        requestId: approveBase.requestId,
-        response: {
-            kind: "answer_ask_user",
-            answers: [{ questionId: approveBase.questionId, optionIds: [approveOptionId!] }],
-        },
+        runId,
+        requestId: base.requestId,
+        response: { kind: "approve_plan_route_revision" },
     });
     assert.equal(approved.ok, true);
-    await approveBase.harness.sessions.waitForIdle();
-    const afterApprove = (await approveBase.store.restore(approveBase.goalId))!;
-    assert.equal(afterApprove.state.run.planRoute?.revision, 2, "只有明确批准选项改变路线修订");
+    await base.harness.sessions.waitForIdle();
+    const afterApprove = (await base.store.restore(base.goalId))!;
+    assert.equal(afterApprove.state.run.planRoute?.revision, 2, "显式批准应用候选路线");
+    assert.equal(afterApprove.state.run.planRoute?.stages.length, 2);
+
+    const kept = await reachRouteApproval();
+    const rejected = await kept.harness.sessions.sendSessionInput(kept.goalId, {
+        kind: "respond",
+        inputId: "input-route-keep",
+        runId: kept.goal.state.run.id,
+        requestId: kept.requestId,
+        response: { kind: "reject_plan_route_revision" },
+    });
+    assert.equal(rejected.ok, true);
+    await kept.harness.sessions.waitForIdle();
+    const afterKeep = (await kept.store.restore(kept.goalId))!;
+    assert.equal(afterKeep.state.run.planRoute?.revision, 1, "保留原路线不产生路线修订");
+    assert.equal(afterKeep.state.run.planRoute?.stages.length, 1);
 });
 
-/** 构造带路线扩展审批的问答等待；第一轮提案建立版本 1 的路线。 */
-async function reachQuestionForRoute(): Promise<Awaited<ReturnType<typeof reachQuestion>>> {
+/** 构造路线修订审批等待；第一轮提案建立版本 1 的路线。 */
+async function reachRouteApproval(): Promise<Awaited<ReturnType<typeof reachQuestion>>> {
     const store = new InMemoryGoalStore();
     const harness = createHarness({
         store,
@@ -411,16 +412,16 @@ async function reachQuestionForRoute(): Promise<Awaited<ReturnType<typeof reachQ
 
     const goal = (await store.restore(goalId))!;
     const pending = goal.state.run.pendingInteraction;
-    assert.ok(pending !== undefined && pending.kind === "ask_user");
-    assert.ok(pending.routeRevision !== undefined);
-    assert.equal(pending.routeRevision.approvalOptionId, "o-1");
+    assert.ok(pending !== undefined && pending.kind === "plan_route_approval");
+    assert.equal(pending.baseRevision, 1);
+    assert.equal(pending.candidate.stages.length, 2);
     return {
         store,
         goalId,
         goal,
         requestId: pending.requestId,
-        questionId: pending.questions[0]!.id,
-        optionId: pending.questions[0]!.options[0]!.id,
+        questionId: "",
+        optionId: "",
         harness,
     };
 }

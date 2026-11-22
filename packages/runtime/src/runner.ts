@@ -32,6 +32,7 @@ import type {
     AskUserQuestion,
     GoalTask,
     PendingInteractionAskUser,
+    PendingInteractionPlanRouteApproval,
     PendingInteractionTaskApproval,
     PendingThink,
     PendingModelRepair,
@@ -5610,11 +5611,9 @@ class RunExecutor {
 
                 if (normalized.decision.kind === "ask_user") {
                     const normalizedReq = normalizeAskUserRequest(normalized.decision.questions);
-                    const mode: "plan" | "execution" = goal.state.run.approvedTask === undefined ? "plan" : "execution";
                     const pendingInteraction: PendingInteractionAskUser = {
                         kind: "ask_user",
                         requestId: normalizedReq.requestId,
-                        mode,
                         questions: normalizedReq.questions,
                     };
 
@@ -5677,29 +5676,14 @@ class RunExecutor {
                         );
                     }
                     if (decision.approvalRequest !== undefined) {
-                        const normalizedAsk = normalizeAskUserRequest({
-                            questions: [{
-                                header: "Plan route revision",
-                                question: decision.approvalRequest,
-                                options: [
-                                    { label: "Approve revised route" },
-                                    { label: "Keep current route" },
-                                ],
-                                multiSelect: false,
-                            }],
-                        });
-                        const pendingInteraction: PendingInteractionAskUser = {
-                            kind: "ask_user",
-                            requestId: normalizedAsk.requestId,
-                            mode: "execution",
-                            questions: normalizedAsk.questions,
-                            routeRevision: {
-                                baseRevision: decision.baseRevision,
-                                candidate: decision.route,
-                                reason: decision.reason,
-                                approvalRequest: decision.approvalRequest,
-                                approvalOptionId: normalizedAsk.questions[0]!.options[0]!.id,
-                            },
+                        const requestId = `route-approval-${randomUUID()}`;
+                        const pendingInteraction: PendingInteractionPlanRouteApproval = {
+                            kind: "plan_route_approval",
+                            requestId,
+                            baseRevision: decision.baseRevision,
+                            candidate: decision.route,
+                            reason: decision.reason,
+                            approvalRequest: decision.approvalRequest,
                         };
                         const nextRun = this.applyTransition(goal.state.run, {
                             kind: "stage_interaction",
@@ -5707,10 +5691,10 @@ class RunExecutor {
                         });
                         const nextGoal = this.appendAssistantContent(
                             this.withRun(goal, nextRun),
-                            this.formatAskUserQuestions(normalizedAsk.questions),
+                            this.formatPlanRouteApproval(pendingInteraction),
                             {
                                 purpose: "notice",
-                                source: { kind: "runtime_notice", noticeId: `ask_user:${normalizedAsk.requestId}` },
+                                source: { kind: "runtime_notice", noticeId: `plan_route_approval:${requestId}` },
                             },
                         );
                         goal = await this.commitDecision(
@@ -5736,8 +5720,8 @@ class RunExecutor {
                                     eventType: "run_waiting",
                                     payload: {
                                         type: "run_waiting",
-                                        reason: "ask_user",
-                                        requestId: normalizedAsk.requestId,
+                                        reason: "plan_route_approval",
+                                        requestId,
                                     },
                                 },
                             ],
@@ -7499,6 +7483,25 @@ class RunExecutor {
             blocks.push(lines.join("\n"));
         }
         return blocks.join("\n\n");
+    }
+
+    private formatPlanRouteApproval(
+        approval: PendingInteractionPlanRouteApproval,
+    ): string {
+        const stages = approval.candidate.stages.map((stage, index) => {
+            const criteria = stage.acceptanceCriteria.length === 0
+                ? ["   None"]
+                : stage.acceptanceCriteria.map((criterion) => `   - ${criterion}`);
+            return [`${index + 1}. ${stage.target}`, ...criteria].join("\n");
+        });
+        return [
+            "Plan route revision requested",
+            `Reason: ${approval.reason}`,
+            `Base route revision: ${approval.baseRevision}`,
+            "Candidate route:",
+            ...stages,
+            `Approval request: ${approval.approvalRequest}`,
+        ].join("\n");
     }
 
     private formatTaskProposal(task: GoalTask, approvalRequest: string): string {

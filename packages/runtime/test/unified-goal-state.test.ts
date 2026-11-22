@@ -57,7 +57,6 @@ test("transition 处理 stage_interaction (ask_user) 进入 waiting，且不增�
     const askUserInteraction: PendingInteractionAskUser = {
         kind: "ask_user",
         requestId: "ask-100",
-        mode: "plan",
         questions: [
             {
                 id: "q-1",

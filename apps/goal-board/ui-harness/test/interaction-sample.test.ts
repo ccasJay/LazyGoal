@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sessionWaitingScenario } from "../src/scenarios/session-scenarios";
 import { launchEnvironment } from "../src/view-registry";
 
 test("interaction flow: click, type, scroll, and navigate between views without state leakage", { timeout: 30_000 }, async () => {
@@ -47,6 +48,55 @@ test("interaction flow: click, type, scroll, and navigate between views without 
     // 验证返回后 Board 卡片重新可见
     await firstCard.waitFor({ state: "visible", timeout: 5000 });
     assert.equal(await firstCard.isVisible(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("the single-question answer row stays visible and sends only the selected answer", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "session", scenario: sessionWaitingScenario });
+  const { page } = env;
+
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    const region = page.getByRole("region", { name: "Your answer is needed" });
+    const customInput = region.getByRole("textbox", { name: "Write your own answer" });
+    const customChoice = region.getByRole("radio", { name: "Custom answer" });
+    const stripe = region.getByRole("radio", { name: /Stripe Direct/ });
+    const send = region.getByRole("button", { name: "Send answer" });
+    await customInput.waitFor();
+    assert.equal(await region.getByRole("radio").count(), 4);
+    const initialHeight = (await region.boundingBox())?.height;
+    assert.equal(await send.isDisabled(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+    await customInput.fill("  ");
+    assert.equal(await customChoice.isChecked(), true);
+    assert.equal(await send.isDisabled(), true);
+    await customInput.fill("Enable invoicing first.");
+    assert.equal((await region.boundingBox())?.height, initialHeight);
+
+    await stripe.click();
+    assert.equal(await stripe.isChecked(), true);
+    assert.equal(await customInput.inputValue(), "Enable invoicing first.");
+    assert.equal(await customInput.isVisible(), true);
+    assert.equal((await region.boundingBox())?.height, initialHeight);
+
+    await page.keyboard.down("ArrowUp");
+    await region.getByRole("radio", { name: "Custom answer", checked: true }).waitFor();
+    await page.keyboard.up("ArrowUp");
+    await customChoice.press("Tab");
+    assert.equal(await customInput.evaluate(input => input === document.activeElement), true);
+
+    const request = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/control"));
+    await page.route("**/api/control", route => route.abort());
+    await send.click();
+    const { input } = (await request).postDataJSON();
+    assert.equal(input.requestId, "ask-payment-1");
+    assert.deepEqual(input.response, {
+      kind: "answer_ask_user",
+      answers: [{ questionId: "q-gateway", optionIds: [], otherText: "Enable invoicing first." }],
+    });
   } finally {
     await env.cleanup();
   }

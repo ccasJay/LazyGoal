@@ -339,7 +339,6 @@ test("Coordinator records waiting facts before the committed Snapshot when Run p
                                 pendingInteraction: {
                                     kind: "ask_user",
                                     requestId: "ask-1",
-                                    mode: "plan",
                                     questions: [{
                                         id: "q1",
                                         header: "信息",

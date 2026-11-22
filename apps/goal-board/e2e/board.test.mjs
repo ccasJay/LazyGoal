@@ -227,7 +227,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "[...document.querySelectorAll('label.answer-option')].find(label => label.innerText.includes('Approved notes')).querySelector('[role=radio], [role=checkbox]').getAttribute('aria-checked') === 'true'"), true);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.current-model-control[aria-expanded=\"true\"]').click()", returnByValue: true });
     await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('button')].find(button => button.textContent.includes('Send answers')).click()",
+      expression: "[...document.querySelectorAll('button')].find(button => button.textContent.includes('Send answer')).click()",
       returnByValue: true,
     });
     await value(socket, "document.querySelector('.jump')?.click()");
@@ -299,7 +299,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
       "a details read error does not create a follow-up composer");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-region button')].find(button => button.textContent.includes('Retry loading')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.question-nav-item') !== null");
+    await waitForExpression(socket, "document.querySelector('.other-answer input') !== null");
 
     // 旧引用（409）同样只报告限制，可重试后恢复问卷。
     mock.failNextInteractionDetails("interaction_not_waiting");
@@ -309,7 +309,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.interaction-region')?.innerText.includes('latest saved state')");
     assert.equal(await value(socket, "document.querySelector('.task-state')?.textContent"), "Awaiting your response");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-region button')].find(button => button.textContent.includes('Retry loading')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.question-nav-item') !== null");
+    await waitForExpression(socket, "document.querySelector('.other-answer input') !== null");
 
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.permission-trigger').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.permission-popover') !== null");

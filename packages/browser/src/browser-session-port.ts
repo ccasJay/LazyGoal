@@ -862,8 +862,8 @@ export class LiveEventQueue implements AsyncIterable<BrowserGoalEvent>, AsyncIte
 }
 
 function projectInteractionKind(
-    kind: "ask_user" | "task_approval" | "action_approval" | "action_recovery",
-): "question" | "task_approval" | "action_approval" | "action_recovery" {
+    kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery",
+): "question" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" {
     return kind === "ask_user" ? "question" : kind;
 }
 
@@ -1047,7 +1047,7 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
  */
 function projectInteractionSummary(event: SessionInteractionEvent): {
     readonly interactionId: string;
-    readonly kind: "ask_user" | "task_approval" | "action_approval" | "action_recovery";
+    readonly kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
     readonly runId: string;
 } {
     return {

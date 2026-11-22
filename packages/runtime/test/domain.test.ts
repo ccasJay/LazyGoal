@@ -225,7 +225,6 @@ test("resolveWaitingFor derives all supported waiting reasons from Run state", (
         pendingInteraction: {
             kind: "ask_user",
             requestId: "question-1",
-            mode: "execution",
             questions: [],
         },
     };

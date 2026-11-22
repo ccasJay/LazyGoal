@@ -11,6 +11,7 @@ import type {
 import {
   ActionInteractionRegion,
   QuestionInteractionRegion,
+  PlanRouteApprovalRegion,
   TaskApprovalRegion,
   type AcceptedDecisionSummary,
 } from "./interaction-panel";
@@ -211,6 +212,18 @@ export function WaitingInteraction({
     case "task_approval":
       return (
         <TaskApprovalRegion
+          key={`${view.runId}:${view.interactionId}`}
+          view={view}
+          chrome={chrome}
+          control={control}
+          onRefreshSession={onRefreshSession}
+          onInterrupt={onInterrupt}
+          onDecisionAccepted={onDecisionAccepted}
+        />
+      );
+    case "plan_route_approval":
+      return (
+        <PlanRouteApprovalRegion
           key={`${view.runId}:${view.interactionId}`}
           view={view}
           chrome={chrome}

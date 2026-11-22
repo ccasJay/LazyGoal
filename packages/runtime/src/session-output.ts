@@ -242,7 +242,7 @@ export interface SessionInteractionEvent {
     /** 来源信封。 */
     readonly source: SessionEventSource;
     /** 等待种类。 */
-    readonly interactionKind: "ask_user" | "task_approval" | "action_approval" | "action_recovery";
+    readonly interactionKind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
     /** 规范交互引用；同一等待在重连后保持不变。 */
     readonly interactionId: string;
     /** 等待所属 Run。 */

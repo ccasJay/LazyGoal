@@ -35,7 +35,7 @@ const questions = [
   },
 ] as const;
 
-const detail = { kind: "question", mode: "execution", questions } as const;
+const detail = { kind: "question", questions } as const;
 
 async function render(overrides: Record<string, unknown> = {}): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -78,6 +78,19 @@ test("新问答区域提供问题导航、逐题状态与完整答案审阅", as
   assert.match(await render({ draft: otherDraft }), /Other: Notes I wrote/);
 });
 
+test("单题直接展示选项和常驻文本输入", async () => {
+  const question = {
+    ...questions[0],
+    options: [...questions[0].options, { id: "wiki", label: "Wiki" }],
+  };
+  const html = await render({ detail: { ...detail, questions: [question] } });
+
+  assert.equal((html.match(/role="radio"/g) ?? []).length, 4);
+  assert.match(html, /<input[^>]+type="text"[^>]+placeholder="Write your own answer…"/);
+  assert.match(html, />Send answer</);
+  assert.doesNotMatch(html, /Response method|Previous question|Answer review/);
+});
+
 test("完整问卷提交前必须每题作答，单选 Other 与选项互斥", async () => {
   const { canSubmitAnswers, createQuestionDraft, toggleOption, setOtherText, buildAnswers } = await import("../src/interaction-state");
   let draft = createQuestionDraft();
@@ -92,11 +105,15 @@ test("完整问卷提交前必须每题作答，单选 Other 与选项互斥", a
     { questionId: "sections", optionIds: ["summary", "details"] },
   ]);
 
-  // 单选 Other 文本清空选项，输入选项清空 Other，保持互斥。
+  // 单选题保留自定义草稿，仅提交当前选择。
   draft = setOtherText(draft, questions[0], "Use the wiki");
   assert.deepEqual(buildAnswers(draft, questions)[0], { questionId: "source", optionIds: [], otherText: "Use the wiki" });
   draft = toggleOption(draft, questions[0], "all", true);
   assert.deepEqual(buildAnswers(draft, questions)[0], { questionId: "source", optionIds: ["all"] });
+  const { questionDraftFor } = await import("../src/interaction-state");
+  assert.equal(questionDraftFor(draft, "source").otherText, "Use the wiki");
+  draft = setOtherText(draft, questions[0], "  ");
+  assert.equal(canSubmitAnswers(draft, questions), false);
 });
 
 test("切换整体回复保留两份草稿且只提交当前模式", async () => {
@@ -112,13 +129,12 @@ test("切换整体回复保留两份草稿且只提交当前模式", async () =>
   assert.equal(draft.answers.source.optionIds[0], "approved");
 });
 
-test("整体回复是并列模式：说明只提交当前方式，跳过需要显式确认", async () => {
+test("整体回复可以返回问卷，跳过需要显式确认", async () => {
   const { createQuestionDraft, setReplyText, setResponseMode } = await import("../src/interaction-state");
   const draft = setReplyText(setResponseMode(createQuestionDraft(), "reply"), "Send one overall reply");
   const html = await render({ draft });
-  assert.match(html, /Response method/);
-  assert.match(html, /Reply instead/);
-  assert.match(html, /Only the selected response method is submitted/);
+  assert.match(html, /Back to questions/);
+  assert.match(html, /This reply replaces the questionnaire/);
   assert.match(html, />Overall reply</);
   assert.match(html, /Send reply/);
   assert.doesNotMatch(html, /Confirm skip/);
@@ -215,31 +231,31 @@ test("失效请求不再提供任何决定操作", async () => {
   assert.doesNotMatch(html, /Send answers|Send reply|Confirm skip/);
 });
 
-test("路线扩展问卷展示审批性质、理由与完整候选阶段", async () => {
-  const { createQuestionDraft } = await import("../src/interaction-state");
-  const html = await render({
-    draft: createQuestionDraft(),
+test("路线修订审批展示理由、完整候选阶段与两个明确决定", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { PlanRouteApprovalInteractionView } = await import("../src/interaction-panel");
+  const { createInteractionSubmissionState } = await import("../src/interaction-state");
+  const html = renderToStaticMarkup(React.createElement(PlanRouteApprovalInteractionView, {
     detail: {
-      kind: "question",
-      mode: "execution",
-      questions,
-      routeRevision: {
-        baseRevision: 2,
-        reason: "New evidence adds a promised deliverable",
-        approvalRequest: "Approve adding this report to the task?",
-        approvalOptionId: "approve-route",
-        stages: [
-          { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
-          { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
-        ],
-      },
+      kind: "plan_route_approval",
+      baseRevision: 2,
+      reason: "New evidence adds a promised deliverable",
+      approvalRequest: "Approve adding this report to the task?",
+      stages: [
+        { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
+        { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
+      ],
     },
-  });
+    submission: createInteractionSubmissionState(),
+    chrome: { label: "plan_route_approval", stopping: false, busy: false, stopOutcomeUnknown: false },
+    onEvent: () => {},
+  }));
   assert.match(html, /New evidence adds a promised deliverable/);
   assert.match(html, /Approve adding this report to the task\?/);
   assert.match(html, /Write compatibility report/);
   assert.match(html, /Report covers affected callers/);
-  assert.match(html, /an overall reply or a skip keeps the current route/);
+  assert.match(html, /Approve revised route/);
+  assert.match(html, /Keep current route/);
 });
 
 test("任务审批区域完整展示目标、验收与有序阶段，反馈不是批准", async () => {

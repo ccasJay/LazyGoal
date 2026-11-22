@@ -53,7 +53,7 @@ class RouteExpansionExecutor extends BaseTestStepExecutor {
         assert.ok(route);
         if (this.index === 4) {
             assert.equal(route.revision, goal.state.messages.some((message) =>
-                message.role === "user" && message.content.includes("Approve revised route")) ? 2 : 1);
+                message.role === "user" && message.content.includes("approved the revised Plan route")) ? 2 : 1);
             assert.equal(route.stages.length, route.revision === 2 ? 2 : 1);
             return {
                 kind: "run_stage_complete",
@@ -112,15 +112,22 @@ test("范围扩展先等待用户决定；批准后原子修订路线并在同�
         action: { kind: "approve_task", requestId: taskApproval.requestId },
     });
     assert.equal(waiting.ok, true);
-    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "ask_user") {
+    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "plan_route_approval") {
         assert.fail("Expected route expansion approval wait");
     }
     const pending = waiting.goal.state.run.pendingInteraction;
-    assert.equal(pending.routeRevision?.baseRevision, 1);
-    assert.equal(pending.routeRevision?.reason, "调查发现用户要求还需要单独兼容性报告");
-    assert.equal(pending.routeRevision?.candidate.stages.length, 2);
+    assert.equal(pending.baseRevision, 1);
+    assert.equal(pending.reason, "调查发现用户要求还需要单独兼容性报告");
+    assert.equal(pending.approvalRequest, "兼容性报告扩大了原承诺，请决定是否加入本次任务。");
+    assert.equal(pending.candidate.stages.length, 2);
     assert.equal(waiting.goal.state.run.planRoute?.revision, 1, "candidate must not mutate the approved route before the user decision");
     assert.equal(waiting.goal.state.run.planRoute?.stages.length, 1);
+    assert.deepEqual(
+        waiting.goal.state.run.pendingInteraction?.kind === "plan_route_approval"
+            ? waiting.goal.state.run.pendingInteraction.candidate.stages.map((stage) => stage.target)
+            : [],
+        ["完成修复", "编写兼容性报告"],
+    );
 
     const restored = goalSnapshotCodec.decode(goalSnapshotCodec.encode(waiting.goal));
     assert.deepEqual(restored.state.run.pendingInteraction, pending);
@@ -131,7 +138,7 @@ test("范围扩展先等待用户决定；批准后原子修订路线并在同�
     const restoredCoordinator = new GoalCoordinator({ store, trajectoryStore: trajectory, toolRegistry: registry, scheduler: new InlineScheduler(restoredRunner) });
     const completed = await restoredCoordinator.resume({
         ref,
-        action: { kind: "answer_ask_user", requestId: pending.requestId, answers: [{ questionId: "q-1", optionIds: [pending.routeRevision!.approvalOptionId] }] },
+        action: { kind: "approve_plan_route_revision", requestId: pending.requestId },
     });
     assert.equal(completed.ok, true);
     if (!completed.ok || completed.kind !== "terminal") assert.fail("Expected execution to finish after route approval");
@@ -156,13 +163,13 @@ test("用户拒绝路线扩展时保留原路线并继续其余获批工作", as
         ref,
         action: { kind: "approve_task", requestId: proposed.goal.state.run.pendingInteraction.requestId },
     });
-    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "ask_user") {
+    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "plan_route_approval") {
         assert.fail("Expected route expansion approval wait");
     }
     const pending = waiting.goal.state.run.pendingInteraction;
     const completed = await coordinator.resume({
         ref,
-        action: { kind: "answer_ask_user", requestId: pending.requestId, answers: [{ questionId: "q-1", optionIds: ["o-2"] }] },
+        action: { kind: "reject_plan_route_revision", requestId: pending.requestId },
     });
     assert.equal(completed.ok, true);
     if (!completed.ok || completed.kind !== "terminal") assert.fail("Expected existing route to finish");
@@ -170,6 +177,42 @@ test("用户拒绝路线扩展时保留原路线并继续其余获批工作", as
     assert.equal(completed.goal.state.run.planRoute?.stages.length, 1);
     assert.equal((await store.restore(goal.id))?.state.run.planRoute?.revision, 1);
     assert.equal((await trajectory.read(ref)).filter((event) => event.eventType === "run_plan_route_revised").length, 0);
+    assert.equal(
+        completed.goal.state.messages.some((message) =>
+            message.role === "user" && message.content.includes("kept the current Plan route")),
+        true,
+    );
+});
+
+test("路线审批只接受本种类的决定，交叉回应不结算等待", async () => {
+    const { store, coordinator, ref } = await createRouteExpansionRig();
+    const proposed = await coordinator.advance(ref);
+    if (!proposed.ok || proposed.kind !== "waiting" || proposed.goal.state.run.pendingInteraction?.kind !== "task_approval") {
+        assert.fail("Expected initial task approval");
+    }
+    const waiting = await coordinator.resume({
+        ref,
+        action: { kind: "approve_task", requestId: proposed.goal.state.run.pendingInteraction.requestId },
+    });
+    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "plan_route_approval") {
+        assert.fail("Expected route expansion approval wait");
+    }
+    const pending = waiting.goal.state.run.pendingInteraction;
+
+    for (const action of [
+        { kind: "answer_ask_user" as const, requestId: pending.requestId, answers: [] },
+        { kind: "reply_to_question" as const, requestId: pending.requestId, content: "批准" },
+        { kind: "skip_question" as const, requestId: pending.requestId },
+        { kind: "approve_task" as const, requestId: pending.requestId },
+    ]) {
+        const rejected = await coordinator.resume({ ref, action });
+        assert.equal(rejected.ok, false, "cross-kind decision must not settle the route approval");
+    }
+
+    const unchanged = (await store.restore(ref.goalId))!;
+    assert.equal(unchanged.state.run.pendingInteraction?.kind, "plan_route_approval");
+    assert.equal(unchanged.state.run.planRoute?.revision, 1);
+    assert.equal(unchanged.state.run.status, "waiting");
 });
 
 test("路线修订审批检查点失败时不开始后续阶段", async () => {
@@ -208,7 +251,7 @@ test("路线修订审批检查点失败时不开始后续阶段", async () => {
         ref,
         action: { kind: "approve_task", requestId: proposed.goal.state.run.pendingInteraction.requestId },
     });
-    if (!routeApproval.ok || routeApproval.kind !== "waiting" || routeApproval.goal.state.run.pendingInteraction?.kind !== "ask_user") {
+    if (!routeApproval.ok || routeApproval.kind !== "waiting" || routeApproval.goal.state.run.pendingInteraction?.kind !== "plan_route_approval") {
         assert.fail("Expected route revision approval wait");
     }
     const pending = routeApproval.goal.state.run.pendingInteraction;
@@ -216,15 +259,15 @@ test("路线修订审批检查点失败时不开始后续阶段", async () => {
     failRevisionSave = true;
     await assert.rejects(coordinator.resume({
         ref,
-        action: { kind: "answer_ask_user", requestId: pending.requestId, answers: [{ questionId: "q-1", optionIds: ["o-1"] }] },
+        action: { kind: "approve_plan_route_revision", requestId: pending.requestId },
     }), /route revision checkpoint failed/);
     assert.equal(executor.callCount, 3, "no model/tool action may follow a failed route revision checkpoint");
     const unchanged = await backingStore.restore(goal.id);
     assert.equal(unchanged?.state.run.planRoute?.revision, 1);
-    assert.equal(unchanged?.state.run.pendingInteraction?.kind, "ask_user");
+    assert.equal(unchanged?.state.run.pendingInteraction?.kind, "plan_route_approval");
 });
 
-test("路线审批等待中的停止不批准候选，迟到的批准与整体回复都不再生效", async () => {
+test("路线审批等待中的停止不批准候选，迟到的决定都不再生效", async () => {
     const { store, runner, coordinator, ref } = await createRouteExpansionRig();
     const proposed = await coordinator.advance(ref);
     assert.equal(proposed.ok, true);
@@ -237,11 +280,10 @@ test("路线审批等待中的停止不批准候选，迟到的批准与整体�
         action: { kind: "approve_task", requestId: taskApproval.requestId },
     });
     assert.equal(waiting.ok, true);
-    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "ask_user") {
+    if (!waiting.ok || waiting.kind !== "waiting" || waiting.goal.state.run.pendingInteraction?.kind !== "plan_route_approval") {
         assert.fail("Expected route expansion approval wait");
     }
     const pending = waiting.goal.state.run.pendingInteraction;
-    const approvalOptionId = pending.routeRevision!.approvalOptionId;
 
     const interrupted = await runner.interrupt(ref, "interrupt-route-approval");
     assert.equal(interrupted.ok, true);
@@ -253,9 +295,8 @@ test("路线审批等待中的停止不批准候选，迟到的批准与整体�
     assert.equal(afterInterrupt.state.run.status, "cancelled");
 
     for (const action of [
-        { kind: "answer_ask_user" as const, requestId: pending.requestId, answers: [{ questionId: pending.questions[0]!.id, optionIds: [approvalOptionId] }] },
-        { kind: "reply_to_question" as const, requestId: pending.requestId, content: "我批准扩展后的路线" },
-        { kind: "skip_question" as const, requestId: pending.requestId },
+        { kind: "approve_plan_route_revision" as const, requestId: pending.requestId },
+        { kind: "reject_plan_route_revision" as const, requestId: pending.requestId },
     ]) {
         const late = await coordinator.resume({ ref, action });
         assert.equal(late.ok, false, "停止后旧路线审批引用不可复活");

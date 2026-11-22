@@ -79,7 +79,7 @@
           "GoalSnapshotAskUserOptionV1",
           "GoalSnapshotAskUserQuestionV1",
           "GoalSnapshotPendingInteractionAskUserV1",
-          "GoalSnapshotPendingPlanRouteRevisionApprovalV1",
+          "GoalSnapshotPendingInteractionPlanRouteApprovalV1",
           "GoalSnapshotPendingInteractionTaskApprovalV1",
           "GoalSnapshotPlanRouteCandidateStageV1",
           "GoalSnapshotPlanRouteCandidateV1",

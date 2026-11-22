@@ -464,9 +464,10 @@ function isGapNotice(event: SessionOutputEvent): boolean {
 
 function resolveInteractionKind(
     state: GoalSessionState,
-): "ask_user" | "task_approval" | "action_approval" | "action_recovery" {
+): "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" {
     const kind = state.interaction?.kind;
     if (kind === "task_approval") return "task_approval";
+    if (kind === "plan_route_approval") return "plan_route_approval";
     if (kind === "action_approval") return "action_approval";
     if (kind === "action_recovery") return "action_recovery";
     return "ask_user";

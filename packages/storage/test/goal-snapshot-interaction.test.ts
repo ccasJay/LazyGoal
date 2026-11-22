@@ -44,7 +44,6 @@ test("Snapshot round-trip: 处于 ask_user 等待问答的 Goal 能够完整编�
     const askUserInteraction: PendingInteractionAskUser = {
         kind: "ask_user",
         requestId: "req-123",
-        mode: "plan",
         questions: [
             {
                 id: "q-1",

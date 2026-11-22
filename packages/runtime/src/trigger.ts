@@ -30,6 +30,7 @@ type GoalUserAskUserAnswer = {
  * - `message` 向普通 wait/blocked 等待追加用户消息。
  * - `approve_task` 与 `feedback_task` 必须匹配当前提案请求；兼容分支 `approve` 与 `approve_task` 行为一致。
  * - `answer_ask_user`、`reply_to_question` 与 `skip_question` 分别表示结构化答案、整体回复和明确跳过；跳过不取消 Run。
+ * - `approve_plan_route_revision` 与 `reject_plan_route_revision` 只决定当前 Plan 路线修订等待；拒绝保留原路线。
  * - `approve_action` 只作用于当前待审批工具调用；`approve_action_revision` 还须绑定预审引用和最终参数版本。
  * - `retry_unknown_action` 与 `decline_unknown_action_retry` 只决定当前未知结果等待；拒绝保留效果未知事实。
  *
@@ -51,6 +52,8 @@ export type GoalUserAction =
     }
     | { readonly kind: "reply_to_question"; readonly requestId: string; readonly content: string }
     | { readonly kind: "skip_question"; readonly requestId: string }
+    | { readonly kind: "approve_plan_route_revision"; readonly requestId: string }
+    | { readonly kind: "reject_plan_route_revision"; readonly requestId: string }
     | {
         readonly kind: "approve_action";
         readonly actionId: string;
@@ -159,7 +162,7 @@ export type Trigger =
                 readonly action: "progress";
                 readonly runId: string;
                 readonly status: "waiting";
-                readonly waitingFor: "ask_user" | "task_approval" | "action_approval" | "action_recovery" | "blocked";
+                readonly waitingFor: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" | "blocked";
             };
         readonly sentAt: string;
         readonly goalId: string;

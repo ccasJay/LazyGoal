@@ -7,9 +7,9 @@ import type { Goal, JsonValue } from "./domain";
  * 当前已提交等待点的类型化交互视图种类。
  *
  * @remarks
- * `question` 对应模型发起的结构化问卷（可携带路线扩展审批）；`task_approval`
- * 对应 Plan 任务提案审批；`action_approval` 对应工具／沙箱审批；`action_recovery`
- * 对应结果未知的 Action 恢复等待。等待之外不产生交互视图。
+ * `question` 对应模型发起的结构化问卷；`task_approval` 对应 Plan 任务提案审批；
+ * `plan_route_approval` 对应获批 Plan 路线的修订审批；`action_approval` 对应工具／
+ * 沙箱审批；`action_recovery` 对应结果未知的 Action 恢复等待。等待之外不产生交互视图。
  *
  * @example
  * ```ts
@@ -19,6 +19,7 @@ import type { Goal, JsonValue } from "./domain";
 export type InteractionViewKind =
     | "question"
     | "task_approval"
+    | "plan_route_approval"
     | "action_approval"
     | "action_recovery";
 
@@ -40,6 +41,8 @@ export type InteractionDecision =
     | "skip_question"
     | "approve_task"
     | "send_task_feedback"
+    | "approve_plan_route_revision"
+    | "reject_plan_route_revision"
     | "approve_action"
     | "approve_action_revision"
     | "reject_action"
@@ -51,9 +54,9 @@ export type InteractionDecision =
  *
  * @remarks
  * `interactionId` 由种类与等待身份构成（`question:<requestId>`、
- * `task_approval:<requestId>`、`action_approval:<actionId>`、
- * `action_recovery:<actionId>`），因此同一等待在初始同步、重复通知与重连后
- * 得到相同引用；不同 Goal／Run 或新等待不会继承旧引用。
+ * `task_approval:<requestId>`、`plan_route_approval:<requestId>`、
+ * `action_approval:<actionId>`、`action_recovery:<actionId>`），因此同一等待在初始同步、
+ * 重复通知与重连后得到相同引用；不同 Goal／Run 或新等待不会继承旧引用。
  *
  * @example
  * ```ts
@@ -88,9 +91,6 @@ export type GoalInteractionView =
         readonly runId: string;
         readonly interactionId: string;
         readonly requestId: string;
-        readonly mode: "plan" | "execution";
-        /** 是否携带 Plan 路线扩展审批。 */
-        readonly routeApproval: boolean;
         readonly decisions: readonly InteractionDecision[];
     }
     | {
@@ -99,6 +99,18 @@ export type GoalInteractionView =
         readonly runId: string;
         readonly interactionId: string;
         readonly requestId: string;
+        /** 候选路线阶段数量；完整有序路线由详情读取提供。 */
+        readonly stageCount: number;
+        readonly decisions: readonly InteractionDecision[];
+    }
+    | {
+        readonly kind: "plan_route_approval";
+        readonly goalId: string;
+        readonly runId: string;
+        readonly interactionId: string;
+        readonly requestId: string;
+        /** 当前已批准路线的基础版本；批准时必须与之一致。 */
+        readonly baseRevision: number;
         /** 候选路线阶段数量；完整有序路线由详情读取提供。 */
         readonly stageCount: number;
         readonly decisions: readonly InteractionDecision[];
@@ -142,8 +154,8 @@ export type GoalInteractionView =
  * 当前交互的完整审阅内容。
  *
  * @remarks
- * 详情读取只返回身份匹配的当前等待内容：问题的完整正文与选项、任务提案的完整
- * 目标／验收／有序路线，或待审 Action 的完整 canonical 输入。读取不推进状态、
+ * 详情读取只返回身份匹配的当前等待内容：问题的完整正文与选项、任务提案或路线修订
+ * 的完整目标／验收／有序路线，或待审 Action 的完整 canonical 输入。读取不推进状态、
  * 不调用模型或工具，也不返回其他 Action 的数据。
  *
  * @example
@@ -154,24 +166,23 @@ export type GoalInteractionView =
 export type InteractionDetail =
     | {
         readonly kind: "question";
-        readonly mode: "plan" | "execution";
         readonly questions: readonly AskUserQuestion[];
-        readonly routeRevision?: {
-            readonly baseRevision: number;
-            readonly reason: string;
-            readonly approvalRequest: string;
-            readonly approvalOptionId: string;
-            readonly stages: readonly {
-                readonly target: string;
-                readonly acceptanceCriteria: readonly string[];
-            }[];
-        } | undefined;
     }
     | {
         readonly kind: "task_approval";
         readonly objective: string;
         readonly approvalRequest: string;
         readonly completionCriteria: readonly string[];
+        readonly stages: readonly {
+            readonly target: string;
+            readonly acceptanceCriteria: readonly string[];
+        }[];
+    }
+    | {
+        readonly kind: "plan_route_approval";
+        readonly baseRevision: number;
+        readonly reason: string;
+        readonly approvalRequest: string;
         readonly stages: readonly {
             readonly target: string;
             readonly acceptanceCriteria: readonly string[];
@@ -242,9 +253,19 @@ export function projectInteractionView(goal: Goal): GoalInteractionView | undefi
                 runId: run.id,
                 interactionId: formatInteractionId("question", interaction.requestId),
                 requestId: interaction.requestId,
-                mode: interaction.mode,
-                routeApproval: interaction.routeRevision !== undefined,
                 decisions: ["answer_questions", "reply_to_question", "skip_question"],
+            };
+        }
+        if (interaction.kind === "plan_route_approval") {
+            return {
+                kind: "plan_route_approval",
+                goalId: goal.id,
+                runId: run.id,
+                interactionId: formatInteractionId("plan_route_approval", interaction.requestId),
+                requestId: interaction.requestId,
+                baseRevision: interaction.baseRevision,
+                stageCount: interaction.candidate.stages.length,
+                decisions: ["approve_plan_route_revision", "reject_plan_route_revision"],
             };
         }
         return {
@@ -333,7 +354,6 @@ export function readInteractionDetail(goal: Goal, ref: InteractionViewRef): Inte
             interactionId: view.interactionId,
             detail: {
                 kind: "question",
-                mode: interaction.mode,
                 questions: interaction.questions.map((question) => ({
                     id: question.id,
                     header: question.header,
@@ -345,18 +365,27 @@ export function readInteractionDetail(goal: Goal, ref: InteractionViewRef): Inte
                         ...(option.description === undefined ? {} : { description: option.description }),
                     })),
                 })),
-                ...(interaction.routeRevision === undefined ? {} : {
-                    routeRevision: {
-                        baseRevision: interaction.routeRevision.baseRevision,
-                        reason: interaction.routeRevision.reason,
-                        approvalRequest: interaction.routeRevision.approvalRequest,
-                        approvalOptionId: interaction.routeRevision.approvalOptionId,
-                        stages: interaction.routeRevision.candidate.stages.map((stage) => ({
-                            target: stage.target,
-                            acceptanceCriteria: [...stage.acceptanceCriteria],
-                        })),
-                    },
-                }),
+            },
+        };
+    }
+
+    if (view.kind === "plan_route_approval") {
+        const interaction = run.pendingInteraction;
+        if (interaction === undefined || interaction.kind !== "plan_route_approval") {
+            return mismatch(goal, ref);
+        }
+        return {
+            ok: true,
+            interactionId: view.interactionId,
+            detail: {
+                kind: "plan_route_approval",
+                baseRevision: interaction.baseRevision,
+                reason: interaction.reason,
+                approvalRequest: interaction.approvalRequest,
+                stages: interaction.candidate.stages.map((stage) => ({
+                    target: stage.target,
+                    acceptanceCriteria: [...stage.acceptanceCriteria],
+                })),
             },
         };
     }

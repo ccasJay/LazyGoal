@@ -224,7 +224,6 @@ async function saveWaitingSession(
         interaction: {
             kind: "ask_user",
             requestId: "request-recovery-1",
-            mode: "execution",
             questions: [{
                 id: "source",
                 header: "Choose a source",

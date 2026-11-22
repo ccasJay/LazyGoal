@@ -424,7 +424,6 @@ test("GoalSnapshotCodec restores the complete Runtime State for every phase", ()
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "req-1",
-                    mode: "plan",
                     questions: [
                         {
                             id: "q-1",

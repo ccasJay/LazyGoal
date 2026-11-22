@@ -786,7 +786,6 @@ export interface GoalSnapshotAskUserQuestionV1 {
  * const pending: GoalSnapshotPendingInteractionAskUserV1 = {
  *     kind: "ask_user",
  *     requestId: "req-1",
- *     mode: "plan",
  *     questions: [],
  * };
  * ```
@@ -794,18 +793,31 @@ export interface GoalSnapshotAskUserQuestionV1 {
 export interface GoalSnapshotPendingInteractionAskUserV1 {
     readonly kind: "ask_user";
     readonly requestId: string;
-    readonly mode: "plan" | "execution";
     readonly questions: readonly GoalSnapshotAskUserQuestionV1[];
-    readonly routeRevision?: GoalSnapshotPendingPlanRouteRevisionApprovalV1;
 }
 
-/** Snapshot 中等待确认的完整路线修订及绑定的批准选项。 */
-export interface GoalSnapshotPendingPlanRouteRevisionApprovalV1 {
+/**
+ * Snapshot 中持久化等待用户批准或保留原路线的 Plan 路线修订。
+ *
+ * @example
+ * ```ts
+ * const pending: GoalSnapshotPendingInteractionPlanRouteApprovalV1 = {
+ *     kind: "plan_route_approval",
+ *     requestId: "route-approval-1",
+ *     baseRevision: 1,
+ *     candidate: { stages: [{ target: "调查", acceptanceCriteria: ["定位入口"] }] },
+ *     reason: "新发现的要求扩大了交付范围",
+ *     approvalRequest: "是否批准扩展后的路线？",
+ * };
+ * ```
+ */
+export interface GoalSnapshotPendingInteractionPlanRouteApprovalV1 {
+    readonly kind: "plan_route_approval";
+    readonly requestId: string;
     readonly baseRevision: number;
     readonly candidate: GoalSnapshotPlanRouteCandidateV1;
     readonly reason: string;
     readonly approvalRequest: string;
-    readonly approvalOptionId: string;
 }
 
 /**
@@ -862,7 +874,8 @@ export interface GoalSnapshotPlanRouteCandidateV1 {
 /** Snapshot 中的挂起用户交互联合类型。 */
 export type GoalSnapshotPendingInteractionV1 =
     | GoalSnapshotPendingInteractionAskUserV1
-    | GoalSnapshotPendingInteractionTaskApprovalV1;
+    | GoalSnapshotPendingInteractionTaskApprovalV1
+    | GoalSnapshotPendingInteractionPlanRouteApprovalV1;
 
 /** Snapshot 中的工作流状态，仅保留统一 executing 阶段。 */
 export type GoalSnapshotWorkflowV1 = {
@@ -1183,13 +1196,11 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "id"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "label"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "description"], { minLength: 1 }),
-    integerRule(["state", "run", "pendingInteraction", "routeRevision", "baseRevision"], { min: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "routeRevision", "candidate", "stages"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "routeRevision", "candidate", "stages", "*", "target"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "routeRevision", "candidate", "stages", "*", "acceptanceCriteria"], { minLength: 1, items: "non-empty-string" }),
-    stringRule(["state", "run", "pendingInteraction", "routeRevision", "reason"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "routeRevision", "approvalRequest"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "routeRevision", "approvalOptionId"], { minLength: 1 }),
+    integerRule(["state", "run", "pendingInteraction", "baseRevision"], { min: 1 }),
+    arrayRule(["state", "run", "pendingInteraction", "candidate", "stages"], { minLength: 1 }),
+    stringRule(["state", "run", "pendingInteraction", "candidate", "stages", "*", "target"], { minLength: 1 }),
+    arrayRule(["state", "run", "pendingInteraction", "candidate", "stages", "*", "acceptanceCriteria"], { minLength: 1, items: "non-empty-string" }),
+    stringRule(["state", "run", "pendingInteraction", "reason"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "proposal", "objective"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "proposal", "completionCriteria", "*", "text"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "proposal", "completionCriteria", "*", "acceptance", "expectToolId"], { minLength: 1 }),
@@ -1685,18 +1696,16 @@ function validateSnapshotInvariants(
     const pendingModelRepair = run.pendingModelRepair;
     const interruption = run.interruption;
 
-    if (pendingInteraction?.kind === "ask_user" && pendingInteraction.routeRevision !== undefined) {
-        const approval = pendingInteraction.routeRevision;
-        const approvalQuestion = pendingInteraction.questions[0];
+    if (pendingInteraction?.kind === "plan_route_approval") {
         if (run.mode !== "plan"
-            || run.approvedTask === undefined
             || run.planRoute === undefined
-            || approval.baseRevision !== run.planRoute.revision
-            || pendingInteraction.questions.length !== 1
-            || approvalQuestion === undefined
-            || approvalQuestion.multiSelect
-            || !approvalQuestion.options.some((option) => option.id === approval.approvalOptionId)) {
-            addInvariantIssue(context, "route revision approval must bind one current Plan route and its explicit approval option", ["state", "run", "pendingInteraction", "routeRevision"]);
+            || pendingInteraction.baseRevision !== run.planRoute.revision
+            || pendingInteraction.candidate.stages.length === 0) {
+            addInvariantIssue(
+                context,
+                "plan route approval must bind the current Plan route revision and a non-empty candidate",
+                ["state", "run", "pendingInteraction"],
+            );
         }
     }
 

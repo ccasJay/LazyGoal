@@ -30,7 +30,8 @@
 | 交互视图 | 由当前已提交等待派生的类型化请求：种类、Goal／Run 与请求身份、可用决定；不复制可变请求正文。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts) |
 | 交互详情读取 | 按稳定引用返回当前等待的完整问题、任务范围或 Action 输入；引用过期时拒绝且不推进等待。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts) |
 | 交互处理器 | 会话边界按种类分派的宿主处理函数入口：单一自动所有者、按引用去重、Gate 外调用；基线一致同步完成前不启动宿主函数，派发读取在途时解除后也不再启动；故障、迟到结果、解除与关闭都不默认决定。 | [Goal Runtime](../README.md) | [交互处理器](../src/interaction-handlers.ts)、[会话所有者](../src/session-manager.ts) |
-| 问答响应分支 | 逐题答案、整体回复与跳过三种互斥分支；整体回复保留用户原文，跳过提交未回答并要求继续的控制语义，都不伪造选项。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
+| 问答响应分支 | 逐题答案（可只含部分题目或为空）、整体回复与跳过三种互斥分支；整体回复保留用户原文，跳过提交未回答并要求继续的控制语义，未作答题目在下一轮模型输入中逐题标明，都不伪造选项。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
+| 路线修订审批 | 获批 Plan 路线的修订使用独立 `plan_route_approval` 交互；只接受显式批准或保留原路线，批准匹配当前 Run、请求与基础路线版本，两种决定都继续同一 Run。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
 | 显式恢复 | 匹配最新 Run 与提交修订的恢复命令唤醒执行所有者或已受理队首；已受理 Interrupt 可恢复取消结算，但不解除队列暂停或代答等待。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 异步输入消费 | `consume` 逐条等待持久化受理；业务拒绝继续，基础设施失败停止来源，迟到项不受理；至多请求一次来源清理，清理故障按 Goal、阶段与原因单独诊断。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 单消息封装 | 等待指定 Run 的等待或终态结果并返回可恢复身份；只释放自己的资源。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |

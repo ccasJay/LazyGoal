@@ -227,7 +227,6 @@ test("统一执行生命周期: 新 Goal 直接推进，ask_user 请求进入等
     assert.ok(pending);
     assert.equal(pending.kind, "ask_user");
     if (pending.kind === "ask_user") {
-        assert.equal(pending.mode, "plan");
         assert.equal(pending.questions.length, 1);
         assert.equal(pending.questions[0]?.header, "架构风格");
     }

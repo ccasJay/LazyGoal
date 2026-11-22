@@ -649,7 +649,6 @@ test("末次提交通知丢失后仍以权威读取结算等待，公开同步�
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-settle-1",
-                    mode: "execution",
                     questions: [{
                         id: "source",
                         header: "Choose a source",

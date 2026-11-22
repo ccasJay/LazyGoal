@@ -7,7 +7,7 @@ import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Label } from "./components/ui/label";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, CircleHelp, Eye, Loader, Shield, ShieldAlert, X, Zap } from "lucide-react";
+import { Check, CircleHelp, Eye, Loader, Shield, ShieldAlert, Zap } from "lucide-react";
 
 import type {
   BrowserActionReview,
@@ -109,6 +109,14 @@ export type TaskApprovalViewEvent =
   | { readonly kind: "submit_approve" }
   | { readonly kind: "feedback_text"; readonly value: string }
   | { readonly kind: "submit_feedback" }
+  | { readonly kind: "verify" }
+  | { readonly kind: "retry" }
+  | { readonly kind: "stop" };
+
+/** Plan 路线修订审批区域的用户动作。 */
+export type PlanRouteApprovalViewEvent =
+  | { readonly kind: "submit_approve" }
+  | { readonly kind: "submit_keep" }
   | { readonly kind: "verify" }
   | { readonly kind: "retry" }
   | { readonly kind: "stop" };
@@ -391,19 +399,17 @@ export function QuestionInteractionView({
 }) {
   const baseId = useId();
   const headingId = `${baseId}-heading`;
-  const hintId = `${baseId}-hint`;
   const errorId = `${baseId}-error`;
   const questions = detail.questions;
   const current = questions[Math.min(draft.currentIndex, Math.max(questions.length - 1, 0))];
+  const multipleQuestions = questions.length > 1;
   const answeredCount = answeredQuestionCount(draft, questions);
   const locked = !canSubmitDecision(submission) && submission.phase !== "editing";
-  const review = buildReview(draft, questions);
+  const review = multipleQuestions ? buildReview(draft, questions) : [];
 
   if (submission.phase === "accepted" || submission.phase === "invalidated") {
     return <DecisionSettled submission={submission} label="Interaction decision" />;
   }
-
-  const routeRevision = detail.routeRevision;
 
   return (
     <section className="approval structured-form interaction-region question-region" aria-labelledby={headingId}>
@@ -412,117 +418,79 @@ export function QuestionInteractionView({
         <strong id={headingId}>Your answer is needed</strong>
         <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={() => onEvent({ kind: "stop" })} />
       </div>
-      <p className="interaction-note" id={hintId}>
-        {detail.mode === "plan"
-          ? "This questionnaire runs inside a Plan Run."
-          : "The Runtime is waiting for this questionnaire."}
-        {routeRevision !== undefined ? " This questionnaire also asks for a Plan route revision." : ""}
-      </p>
-      {routeRevision !== undefined && (
-        <div className="route-revision-review">
-          <h4>Plan route revision approval</h4>
-          <p>{routeRevision.approvalRequest}</p>
-          <p><strong>Reason:</strong> {routeRevision.reason}</p>
-          <p className="interaction-note">
-            Only the matching approval option accepts this route; an overall reply or a skip keeps the current route.
-          </p>
-          <div className="proposed-route" aria-label="Proposed route revision">
-            <h5>Proposed stages</h5>
-            <ol>
-              {routeRevision.stages.map((stage, index) => (
-                <li key={`${index}-${stage.target}`}>
-                  <strong>{stage.target}</strong>
-                  <ul>{stage.acceptanceCriteria.map((criterion, criterionIndex) => (
-                    <li key={`${index}-${criterionIndex}`}>{criterion}</li>
-                  ))}</ul>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      )}
-      <RadioGroup asChild value={draft.mode} onValueChange={mode => onEvent({ kind: "mode", mode: mode as "answers" | "reply" })} disabled={chrome.busy || locked}><fieldset className="interaction-mode-switch" disabled={chrome.busy || locked}>
-        <legend>Response method</legend>
-        <Label htmlFor={`${baseId}-mode-answers`}>
-          <RadioGroupItem id={`${baseId}-mode-answers`} value="answers" />
-          <span><strong>Answer each question</strong><small>Send one answer for every question.</small></span>
-        </Label>
-        <Label htmlFor={`${baseId}-mode-reply`}>
-          <RadioGroupItem id={`${baseId}-mode-reply`} value="reply" />
-          <span><strong>Reply instead</strong><small>Send one overall reply that replaces the questionnaire.</small></span>
-        </Label>
-      </fieldset></RadioGroup>
-      <p className="interaction-note">
-        Both drafts are kept while you switch. Only the selected response method is submitted.
-      </p>
-
       {draft.mode === "answers" ? (
         questions.length === 0 ? (
           <p className="interaction-note">This questionnaire has no questions. Use Skip to continue.</p>
         ) : (
           <>
-            <nav className="question-nav" aria-label="Questions">
-              <p className="question-nav-progress" role="status" aria-live="polite">
-                Answered {answeredCount} of {questions.length}
-              </p>
-              <ol>
-                {questions.map((question, index) => (
-                  <li key={question.id}>
-                    <Button variant="ghost" size="sm"
-                      type="button"
-                      className={`question-nav-item ${index === draft.currentIndex ? "current" : ""} ${isQuestionAnswered(draft, question) ? "answered" : "unanswered"}`}
-                      aria-current={index === draft.currentIndex ? "step" : undefined}
-                      disabled={chrome.busy || locked}
-                      onClick={() => onEvent({ kind: "select_question", index })}
-                    >
-                      <span className="question-nav-index">Question {index + 1}</span>
-                      <span className="question-nav-header">{question.header}</span>
-                      <span className="question-nav-state">
-                        {isQuestionAnswered(draft, question) ? "Answered" : "Not answered"}
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-            </nav>
+            {multipleQuestions && (
+              <nav className="question-nav" aria-label="Questions">
+                <p className="question-nav-progress" role="status" aria-live="polite">
+                  Answered {answeredCount} of {questions.length}
+                </p>
+                <ol>
+                  {questions.map((question, index) => (
+                    <li key={question.id}>
+                      <Button variant="ghost" size="sm"
+                        type="button"
+                        className={`question-nav-item ${index === draft.currentIndex ? "current" : ""} ${isQuestionAnswered(draft, question) ? "answered" : "unanswered"}`}
+                        aria-current={index === draft.currentIndex ? "step" : undefined}
+                        disabled={chrome.busy || locked}
+                        onClick={() => onEvent({ kind: "select_question", index })}
+                      >
+                        <span className="question-nav-index">Question {index + 1}</span>
+                        <span className="question-nav-header">{question.header}</span>
+                        <span className="question-nav-state">
+                          {isQuestionAnswered(draft, question) ? "Answered" : "Not answered"}
+                        </span>
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
             {current !== undefined && (
               <QuestionField
                 key={current.id}
                 question={current}
                 draft={questionDraftFor(draft, current.id)}
-                describedBy={submission.error === null ? hintId : `${hintId} ${errorId}`}
+                describedBy={submission.error === null ? undefined : errorId}
                 disabled={chrome.busy || locked}
                 baseId={baseId}
                 onEvent={onEvent}
               />
             )}
-            <div className="question-nav-actions">
-              <Button variant="ghost" size="sm"
-                type="button"
-                disabled={chrome.busy || locked || draft.currentIndex === 0}
-                onClick={() => onEvent({ kind: "move_question", delta: -1 })}
-              >
-                Previous question
-              </Button>
-              <Button variant="ghost" size="sm"
-                type="button"
-                disabled={chrome.busy || locked || draft.currentIndex >= questions.length - 1}
-                onClick={() => onEvent({ kind: "move_question", delta: 1 })}
-              >
-                Next question
-              </Button>
-            </div>
-            <section className="interaction-review" aria-label="Answer review">
-              <h5>Review before sending</h5>
-              <ol>
-                {review.map((entry, index) => (
-                  <li key={entry.questionId} className={entry.answered ? "" : "unanswered"}>
-                    <strong>{index + 1}. {entry.header}</strong>
-                    <span>{entry.summary}</span>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            {multipleQuestions && (
+              <>
+                <div className="question-nav-actions">
+                  <Button variant="ghost" size="sm"
+                    type="button"
+                    disabled={chrome.busy || locked || draft.currentIndex === 0}
+                    onClick={() => onEvent({ kind: "move_question", delta: -1 })}
+                  >
+                    Previous question
+                  </Button>
+                  <Button variant="ghost" size="sm"
+                    type="button"
+                    disabled={chrome.busy || locked || draft.currentIndex >= questions.length - 1}
+                    onClick={() => onEvent({ kind: "move_question", delta: 1 })}
+                  >
+                    Next question
+                  </Button>
+                </div>
+                <section className="interaction-review" aria-label="Answer review">
+                  <h5>Review before sending</h5>
+                  <ol>
+                    {review.map((entry, index) => (
+                      <li key={entry.questionId} className={entry.answered ? "" : "unanswered"}>
+                        <strong>{index + 1}. {entry.header}</strong>
+                        <span>{entry.summary}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              </>
+            )}
           </>
         )
       ) : (
@@ -539,7 +507,7 @@ export function QuestionInteractionView({
             placeholder="Explain what should happen instead of answering each question…"
           />
           <p className="interaction-note" id={`${baseId}-reply-note`}>
-            This reply replaces the questionnaire for this request. Per-question answers are kept but not submitted.
+            This reply replaces the questionnaire.
           </p>
         </div>
       )}
@@ -547,8 +515,8 @@ export function QuestionInteractionView({
       {submission.error !== null && (
         <Alert variant="destructive" className="interaction-error" id={errorId} role="alert">{submission.error}</Alert>
       )}
-      <p className="interaction-status" role="status" aria-live="polite">
-        {submissionStatusText(submission)}
+      <p className="interaction-status" role="status">
+        {submission.phase === "editing" ? null : submissionStatusText(submission)}
       </p>
       {needsVerification(submission) && (
         <div className="interaction-resolve">
@@ -561,25 +529,13 @@ export function QuestionInteractionView({
         </div>
       )}
       <div className="ask-user-actions">
-        {draft.mode === "answers" ? (
-          <Button variant="ghost" size="sm"
-            type="button"
-            className="approval-primary"
-            disabled={chrome.busy || locked || !canSubmitAnswers(draft, questions)}
-            onClick={() => onEvent({ kind: "submit_answers" })}
-          >
-            <Check size={13} aria-hidden="true" /> Send answers
-          </Button>
-        ) : (
-          <Button variant="ghost" size="sm"
-            type="button"
-            className="approval-primary"
-            disabled={chrome.busy || locked || draft.replyText.trim().length === 0}
-            onClick={() => onEvent({ kind: "submit_reply" })}
-          >
-            <Check size={13} aria-hidden="true" /> Send reply
-          </Button>
-        )}
+        <Button variant="ghost" size="sm"
+          type="button"
+          disabled={chrome.busy || locked}
+          onClick={() => onEvent({ kind: "mode", mode: draft.mode === "answers" ? "reply" : "answers" })}
+        >
+          {draft.mode === "answers" ? "Reply instead" : "Back to questions"}
+        </Button>
         {!skipConfirmOpen ? (
           <Button variant="ghost" size="sm"
             type="button"
@@ -588,7 +544,7 @@ export function QuestionInteractionView({
             disabled={chrome.busy || locked}
             onClick={() => onEvent({ kind: "request_skip" })}
           >
-            <X size={13} aria-hidden="true" /> Skip questionnaire
+            Skip questionnaire
           </Button>
         ) : (
           <div className="skip-confirm" role="group" aria-label="Confirm skipping the questionnaire">
@@ -601,6 +557,25 @@ export function QuestionInteractionView({
             </Button>
             <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "cancel_skip" })}>Keep answering</Button>
           </div>
+        )}
+        {draft.mode === "answers" ? (
+          <Button
+            type="button"
+            className="question-send"
+            disabled={chrome.busy || locked || !canSubmitAnswers(draft, questions)}
+            onClick={() => onEvent({ kind: "submit_answers" })}
+          >
+            {multipleQuestions ? "Send answers" : "Send answer"}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            className="question-send"
+            disabled={chrome.busy || locked || draft.replyText.trim().length === 0}
+            onClick={() => onEvent({ kind: "submit_reply" })}
+          >
+            Send reply
+          </Button>
         )}
       </div>
     </section>
@@ -616,45 +591,78 @@ function QuestionField({
   onEvent,
 }: {
   question: BrowserAskUserQuestion;
-  draft: { readonly optionIds: readonly string[]; readonly otherText: string };
-  describedBy: string;
+  draft: ReturnType<typeof questionDraftFor>;
+  describedBy?: string;
   disabled: boolean;
   baseId: string;
   onEvent: (event: QuestionViewEvent) => void;
 }) {
+  const questionId = `${baseId}-q-${question.id}`;
+  const customInputId = `${questionId}-other`;
+  const customInput = useRef<HTMLInputElement>(null);
+  const selectedOption = draft.optionIds[0];
+  const customSelected = selectedOption === undefined && draft.otherText !== null;
   const Options = question.multiSelect ? "div" : RadioGroup;
+
+  function updateOtherText(value: string): void {
+    onEvent({ kind: "other_text", questionId: question.id, value });
+  }
+
   return (
-    <fieldset className="question" aria-describedby={describedBy}>
+    <fieldset className="question" disabled={disabled} aria-describedby={describedBy}>
       <legend>{question.header}</legend>
-      <p>{question.question}</p>
-      <p className="interaction-note">
-        {question.multiSelect ? "Select one or more options." : "Select one option, or write an other answer."}
-      </p>
-      <Options className="question-options" {...(question.multiSelect ? {} : { value: draft.optionIds[0] ?? "", disabled, onValueChange: (value: string) => onEvent({ kind: "toggle_option", questionId: question.id, optionId: value, checked: true }) })}>
+      <p id={`${questionId}-prompt`}>{question.question}</p>
+      <Options className="question-options" {...(question.multiSelect ? {} : {
+        "aria-labelledby": `${questionId}-prompt`,
+        value: selectedOption === undefined ? customSelected ? "custom" : "" : `option:${selectedOption}`,
+        disabled,
+        onValueChange: (value: string) => {
+          if (value === "custom") {
+            updateOtherText(draft.otherText ?? "");
+          } else {
+            onEvent({ kind: "toggle_option", questionId: question.id, optionId: value.slice("option:".length), checked: true });
+          }
+        },
+      })}>
         {question.options.map((option) => {
-          const optionId = `${baseId}-q-${question.id}-o-${option.id}`;
+          const optionId = `${questionId}-o-${option.id}`;
           return (
             <Label className="answer-option" key={option.id} htmlFor={optionId}>
-              {question.multiSelect ? <Checkbox id={optionId} name={`question-${question.id}`} checked={draft.optionIds.includes(option.id)} disabled={disabled}
+              {question.multiSelect ? <Checkbox id={optionId} name={questionId} checked={draft.optionIds.includes(option.id)} disabled={disabled}
                 onCheckedChange={checked => onEvent({ kind: "toggle_option", questionId: question.id, optionId: option.id, checked: checked === true })} />
-                : <RadioGroupItem id={optionId} value={option.id} disabled={disabled} />}
-              <span>{option.label}
+                : <RadioGroupItem id={optionId} value={`option:${option.id}`} />}
+              <span><strong>{option.label}</strong>
                 {option.description && <small>{option.description}</small>}
               </span>
             </Label>
           );
         })}
+        <div className="other-answer">
+          {!question.multiSelect && (
+            <Label className="other-answer-choice" htmlFor={`${customInputId}-choice`}>
+              <RadioGroupItem
+                id={`${customInputId}-choice`}
+                value="custom"
+                aria-label="Custom answer"
+                onClick={(event) => {
+                  if (event.detail > 0) customInput.current?.focus();
+                }}
+              />
+            </Label>
+          )}
+          <Label htmlFor={customInputId} className="sr-only">Write your own answer</Label>
+          <Input
+            ref={customInput}
+            id={customInputId}
+            name={customInputId}
+            type="text"
+            placeholder="Write your own answer…"
+            value={draft.otherText ?? ""}
+            disabled={disabled}
+            onChange={(event) => updateOtherText(event.target.value)}
+          />
+        </div>
       </Options>
-      <Label className="other-answer" htmlFor={`${baseId}-q-${question.id}-other`}>
-        <span>Other answer</span>
-        <Input
-          id={`${baseId}-q-${question.id}-other`}
-          name={`question-${question.id}-other`}
-          value={draft.otherText}
-          disabled={disabled}
-          onChange={(event) => onEvent({ kind: "other_text", questionId: question.id, value: event.target.value })}
-        />
-      </Label>
     </fieldset>
   );
 }
@@ -704,16 +712,7 @@ export function TaskApprovalInteractionView({
       )}
       <div className="proposed-route" aria-label="Proposed stages">
         <h5>Proposed stages</h5>
-        <ol>
-          {detail.stages.map((stage, index) => (
-            <li key={index}>
-              <strong>{stage.target}</strong>
-              <ul>{stage.acceptanceCriteria.map((criterion, criterionIndex) => (
-                <li key={criterionIndex}>{criterion}</li>
-              ))}</ul>
-            </li>
-          ))}
-        </ol>
+        <ProposedRouteStages stages={detail.stages} />
       </div>
       <SubmissionStatus submission={submission} onEvent={onEvent} />
       <Button variant="ghost" size="sm"
@@ -741,6 +740,100 @@ export function TaskApprovalInteractionView({
           onClick={() => onEvent({ kind: "submit_feedback" })}
         >
           Send feedback
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 有序候选阶段的只读列表。
+ *
+ * @remarks 任务提案与路线修订审批共用同一审阅形态，避免两套阶段展示。
+ */
+export function ProposedRouteStages({
+  stages,
+}: {
+  stages: readonly {
+    readonly target: string;
+    readonly acceptanceCriteria: readonly string[];
+  }[];
+}) {
+  return (
+    <ol>
+      {stages.map((stage, index) => (
+        <li key={index}>
+          <strong>{stage.target}</strong>
+          <ul>{stage.acceptanceCriteria.map((criterion, criterionIndex) => (
+            <li key={criterionIndex}>{criterion}</li>
+          ))}</ul>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * Plan 路线修订审批区域的纯展示视图。
+ *
+ * @remarks
+ * 展示修订理由与完整有序候选路线。批准是明确操作，使候选路线在当前版本上生效；
+ * “Keep current route”显式拒绝修订并保留原路线。两者都继续同一 Run，反馈文本
+ * 与选项不构成批准。
+ */
+export function PlanRouteApprovalInteractionView({
+  detail,
+  submission,
+  chrome,
+  onEvent,
+}: {
+  detail: Extract<BrowserInteractionDetail, { kind: "plan_route_approval" }>;
+  submission: InteractionSubmissionState;
+  chrome: InteractionRegionChrome;
+  onEvent: (event: PlanRouteApprovalViewEvent) => void;
+}) {
+  const baseId = useId();
+  const headingId = `${baseId}-heading`;
+  const locked = submission.phase !== "editing";
+
+  if (submission.phase === "accepted" || submission.phase === "invalidated") {
+    return <DecisionSettled submission={submission} label="Route approval decision" />;
+  }
+
+  return (
+    <section className="approval structured-form interaction-region route-approval-region" aria-labelledby={headingId}>
+      <div className="approval-heading">
+        <Shield size={15} aria-hidden="true" />
+        <strong id={headingId}>Review the revised Plan route</strong>
+        <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={() => onEvent({ kind: "stop" })} />
+      </div>
+      <p>{detail.approvalRequest}</p>
+      <p><strong>Reason:</strong> {detail.reason}</p>
+      <p className="interaction-note">
+        The proposed route is based on revision {detail.baseRevision}. Approving applies it to this Run; keeping the current
+        route leaves it unchanged. Both continue the same Run.
+      </p>
+      <div className="proposed-route" aria-label="Proposed route revision">
+        <h5>Proposed stages</h5>
+        <ProposedRouteStages stages={detail.stages} />
+      </div>
+      <SubmissionStatus submission={submission} onEvent={onEvent} />
+      <div className="ask-user-actions">
+        <Button variant="ghost" size="sm"
+          type="button"
+          className="approval-primary"
+          disabled={chrome.busy || locked}
+          onClick={() => onEvent({ kind: "submit_approve" })}
+        >
+          <Check size={13} aria-hidden="true" /> Approve revised route
+        </Button>
+        <Button variant="ghost" size="sm"
+          type="button"
+          className="approval-cancel"
+          disabled={chrome.busy || locked}
+          onClick={() => onEvent({ kind: "submit_keep" })}
+        >
+          Keep current route
         </Button>
       </div>
     </section>
@@ -1206,6 +1299,78 @@ export function TaskApprovalRegion({
       detail={detail.detail}
       submission={submission}
       feedback={feedback}
+      chrome={chrome}
+      onEvent={handleEvent}
+    />
+  );
+}
+
+/**
+ * Plan 路线修订审批区域容器：完整详情读取与两种明确决定。
+ *
+ * @remarks
+ * 候选路线来自身份匹配的详情读取；读取失败或引用变化时保留等待并禁用决定。
+ */
+export function PlanRouteApprovalRegion({
+  view,
+  chrome,
+  control,
+  onRefreshSession,
+  onInterrupt,
+  onDecisionAccepted,
+}: {
+  view: BrowserInteractionView;
+  chrome: InteractionRegionChrome;
+  control: ControlIntents;
+  onRefreshSession: () => Promise<void>;
+  onInterrupt: () => Promise<void>;
+  onDecisionAccepted: (summary: AcceptedDecisionSummary) => void;
+}) {
+  const { state: detail, reload } = useInteractionDetail(view);
+  const { submission, submitCommand, verifyFrozen } = useInteractionSubmission({ view, control, onRefreshSession, onDecisionAccepted });
+
+  function handleEvent(event: PlanRouteApprovalViewEvent): void {
+    const requestId = view.requestId ?? "";
+    switch (event.kind) {
+      case "submit_approve":
+        void submitCommand({ kind: "approve_plan_route_revision", runId: view.runId, requestId });
+        return;
+      case "submit_keep":
+        void submitCommand({ kind: "reject_plan_route_revision", runId: view.runId, requestId });
+        return;
+      case "verify":
+        void verifyFrozen();
+        return;
+      case "retry":
+        if (submission.frozen !== null) void submitCommand(submission.frozen.command);
+        return;
+      case "stop":
+        void onInterrupt();
+        return;
+    }
+  }
+
+  if (detail.kind === "loading") {
+    return <InteractionLoading />;
+  }
+  if (detail.kind === "error") {
+    return (
+      <InteractionDetailFailure
+        message={detail.message}
+        stopping={chrome.stopping}
+        stopOutcomeUnknown={chrome.stopOutcomeUnknown}
+        onRetry={reload}
+        onStop={() => void onInterrupt()}
+      />
+    );
+  }
+  if (detail.detail.kind !== "plan_route_approval") {
+    return <InteractionMismatch />;
+  }
+  return (
+    <PlanRouteApprovalInteractionView
+      detail={detail.detail}
+      submission={submission}
       chrome={chrome}
       onEvent={handleEvent}
     />

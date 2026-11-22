@@ -172,9 +172,9 @@ test("real local service restores and completes one authorized Goal conversation
     });
     await setText(socket, ".other-answer input", "暂停");
     assert.equal(await value(socket, "document.querySelector('label.answer-option [role=radio][aria-checked=true]') === null"), true, "Other answer clears a single-choice radio selection");
-    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .interaction-skip')?.textContent.includes('Skip questionnaire')"), true, "the questionnaire exposes an explicit skip control beside Send answers");
+    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .interaction-skip')?.textContent.includes('Skip questionnaire')"), true, "the questionnaire exposes an explicit skip control beside the send button");
     await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.structured-form button')].find(button => button.textContent.includes('Send answers')).click()",
+      expression: "[...document.querySelectorAll('.structured-form button')].find(button => button.textContent.includes('Send answer')).click()",
       returnByValue: true,
     });
     await waitForExpression(socket, "document.querySelector('.structured-form')?.innerText.includes('Your approval is needed')", 15_000);

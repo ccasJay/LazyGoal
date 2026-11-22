@@ -83,8 +83,9 @@ export type InteractionHandlerResult =
  *
  * @remarks
  * 每个函数只处理对应种类：`onQuestion` 不得代答任务或 Action 审批，
- * `onActionApproval` 只处理工具／沙箱审批，`onActionRecovery` 必须单独注册；
- * 工具恢复请求不会降级调用普通审批函数，自动放行的工具不产生审批请求。
+ * `onPlanRouteApproval` 只处理 Plan 路线修订审批，`onActionApproval` 只处理工具／
+ * 沙箱审批，`onActionRecovery` 必须单独注册；工具恢复请求不会降级调用普通审批
+ * 函数，自动放行的工具不产生审批请求。
  *
  * @example
  * ```ts
@@ -98,6 +99,8 @@ export interface SessionInteractionHandlers {
     readonly onQuestion?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
     /** 任务提案审批的处理函数；省略表示交由真人批准或反馈。 */
     readonly onTaskApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
+    /** Plan 路线修订审批的处理函数；省略表示交由真人批准或保留原路线。 */
+    readonly onPlanRouteApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
     /** 工具／沙箱审批的处理函数；不处理未知结果恢复请求。 */
     readonly onActionApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
     /** Action 结果未知恢复的处理函数；批准意味着允许原操作再次执行。 */
@@ -190,6 +193,7 @@ export function handlerNameFor(view: GoalInteractionView): keyof SessionInteract
     switch (view.kind) {
         case "question": return "onQuestion";
         case "task_approval": return "onTaskApproval";
+        case "plan_route_approval": return "onPlanRouteApproval";
         case "action_approval": return "onActionApproval";
         case "action_recovery": return "onActionRecovery";
     }

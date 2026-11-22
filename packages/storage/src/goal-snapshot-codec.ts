@@ -169,7 +169,6 @@ function encodePendingInteraction(
             return {
                 kind: "ask_user",
                 requestId: interaction.requestId,
-                mode: interaction.mode,
                 questions: interaction.questions.map((q) => ({
                     id: q.id,
                     header: q.header,
@@ -181,20 +180,20 @@ function encodePendingInteraction(
                     })),
                     multiSelect: q.multiSelect,
                 })),
-                ...(interaction.routeRevision === undefined ? {} : {
-                    routeRevision: {
-                        baseRevision: interaction.routeRevision.baseRevision,
-                        candidate: {
-                            stages: interaction.routeRevision.candidate.stages.map((stage) => ({
-                                target: stage.target,
-                                acceptanceCriteria: [...stage.acceptanceCriteria],
-                            })),
-                        },
-                        reason: interaction.routeRevision.reason,
-                        approvalRequest: interaction.routeRevision.approvalRequest,
-                        approvalOptionId: interaction.routeRevision.approvalOptionId,
-                    },
-                }),
+            };
+        case "plan_route_approval":
+            return {
+                kind: "plan_route_approval",
+                requestId: interaction.requestId,
+                baseRevision: interaction.baseRevision,
+                candidate: {
+                    stages: interaction.candidate.stages.map((stage) => ({
+                        target: stage.target,
+                        acceptanceCriteria: [...stage.acceptanceCriteria],
+                    })),
+                },
+                reason: interaction.reason,
+                approvalRequest: interaction.approvalRequest,
             };
         case "task_approval":
             return {
@@ -761,7 +760,6 @@ function decodePendingInteraction(
             return {
                 kind: "ask_user",
                 requestId: interaction.requestId,
-                mode: interaction.mode,
                 questions: interaction.questions.map((q) => ({
                     id: q.id,
                     header: q.header,
@@ -773,20 +771,20 @@ function decodePendingInteraction(
                     })),
                     multiSelect: q.multiSelect,
                 })),
-                ...(interaction.routeRevision === undefined ? {} : {
-                    routeRevision: {
-                        baseRevision: interaction.routeRevision.baseRevision,
-                        candidate: {
-                            stages: interaction.routeRevision.candidate.stages.map((stage) => ({
-                                target: stage.target,
-                                acceptanceCriteria: [...stage.acceptanceCriteria],
-                            })),
-                        },
-                        reason: interaction.routeRevision.reason,
-                        approvalRequest: interaction.routeRevision.approvalRequest,
-                        approvalOptionId: interaction.routeRevision.approvalOptionId,
-                    },
-                }),
+            };
+        case "plan_route_approval":
+            return {
+                kind: "plan_route_approval",
+                requestId: interaction.requestId,
+                baseRevision: interaction.baseRevision,
+                candidate: {
+                    stages: interaction.candidate.stages.map((stage) => ({
+                        target: stage.target,
+                        acceptanceCriteria: [...stage.acceptanceCriteria],
+                    })),
+                },
+                reason: interaction.reason,
+                approvalRequest: interaction.approvalRequest,
             };
         case "task_approval":
             return {

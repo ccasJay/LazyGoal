@@ -588,14 +588,14 @@ export interface GoalDefinition {
  * 等待 AskUser 问答交互的挂起状态。
  *
  * @remarks
- * 包含全局请求 ID、交互模式（计划期或执行期）及规范化后的 1 至 3 个问题。
+ * 包含全局请求 ID 及规范化后的 1 至 3 个问题。问答只承载信息采集，不携带
+ * 路线授权或审批语义；路线修订使用独立的 {@link PendingInteractionPlanRouteApproval}。
  *
  * @example
  * ```ts
  * const interaction: PendingInteractionAskUser = {
  *     kind: "ask_user",
  *     requestId: "ask-1",
- *     mode: "plan",
  *     questions: [],
  * };
  * ```
@@ -603,36 +603,35 @@ export interface GoalDefinition {
 export interface PendingInteractionAskUser {
     readonly kind: "ask_user";
     readonly requestId: string;
-    readonly mode: "plan" | "execution";
     readonly questions: readonly AskUserQuestion[];
-    /** 路线扩展审批请求；只有明确选择批准选项才会应用候选路线。 */
-    readonly routeRevision?: PendingPlanRouteRevisionApproval;
 }
 
 /**
- * 等待用户决定是否批准的获批 Plan 路线修订。
+ * 等待用户批准或保留原路线的 Plan 路线修订。
  *
  * @remarks
- * 候选路线和理由与 AskUser 请求一起进入 Snapshot；Runtime 在用户批准前不更改路线，
- * 选择 ID 与已规范化的单选项绑定，Other 文本不构成批准。
+ * 候选路线、修订理由与基础路线版本随等待写入 Snapshot；Runtime 在用户明确批准前
+ * 不更改路线。`baseRevision` 必须与当前已批准路线版本一致，否则批准被拒绝。
  *
  * @example
  * ```ts
- * const approval: PendingPlanRouteRevisionApproval = {
+ * const approval: PendingInteractionPlanRouteApproval = {
+ *     kind: "plan_route_approval",
+ *     requestId: "route-approval-1",
  *     baseRevision: 1,
  *     candidate: { stages: [{ target: "新增验收", acceptanceCriteria: ["审查报告"] }] },
  *     reason: "新发现的要求扩大了交付范围",
  *     approvalRequest: "是否批准扩展后的路线？",
- *     approvalOptionId: "o-1",
  * };
  * ```
  */
-export interface PendingPlanRouteRevisionApproval {
+export interface PendingInteractionPlanRouteApproval {
+    readonly kind: "plan_route_approval";
+    readonly requestId: string;
     readonly baseRevision: number;
     readonly candidate: RunPlanRouteCandidate;
     readonly reason: string;
     readonly approvalRequest: string;
-    readonly approvalOptionId: string;
 }
 
 /**
@@ -673,12 +672,14 @@ export interface PendingInteractionTaskApproval {
  * const interaction: PendingInteraction = {
  *     kind: "ask_user",
  *     requestId: "ask-1",
- *     mode: "plan",
  *     questions: [],
  * };
  * ```
  */
-export type PendingInteraction = PendingInteractionAskUser | PendingInteractionTaskApproval;
+export type PendingInteraction =
+    | PendingInteractionAskUser
+    | PendingInteractionTaskApproval
+    | PendingInteractionPlanRouteApproval;
 
 /**
  * Goal 工作流状态。
@@ -986,6 +987,7 @@ export interface RunState {
 export type RunWaitingFor =
     | "ask_user"
     | "task_approval"
+    | "plan_route_approval"
     | "action_approval"
     | "action_recovery"
     | "blocked";

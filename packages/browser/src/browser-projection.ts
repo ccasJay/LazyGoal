@@ -1718,7 +1718,7 @@ function projectBrowserInteractionView(
         runId: view.runId,
         kind: view.kind,
         interactionId: view.interactionId,
-        ...(view.kind === "question" || view.kind === "task_approval"
+        ...(view.kind === "question" || view.kind === "task_approval" || view.kind === "plan_route_approval"
             ? { requestId: view.requestId }
             : { actionId: view.actionId }),
         ...(view.kind === "action_recovery" ? { recoveryRef: view.recoveryRef } : {}),
@@ -1727,23 +1727,23 @@ function projectBrowserInteractionView(
     };
 }
 
-/** 有界摘要是否省略了问答／任务提案的决定内容；越界内容必须经详情读取查看。 */
+/** 有界摘要是否省略了问答／任务提案／路线审批的决定内容；越界内容必须经详情读取查看。 */
 function pendingInteractionDisplayTruncated(
     pending: Goal["state"]["run"]["pendingInteraction"],
 ): boolean {
     if (pending === undefined) return false;
     if (pending.kind === "ask_user") {
-        const routeRevision = pending.routeRevision;
         return pending.questions.some((question) =>
             exceeds(question.header, 500)
             || exceeds(question.question, 2_000)
             || question.options.some((option) => exceeds(option.label, 500)
-                || (option.description !== undefined && exceeds(option.description, 1_000))))
-            || (routeRevision !== undefined && (
-                exceeds(routeRevision.approvalRequest, 1_000)
-                || exceeds(routeRevision.reason, 1_000)
-                || routeRevision.candidate.stages.some((stage) => exceeds(stage.target, 1_000)
-                    || stage.acceptanceCriteria.some((criterion) => exceeds(criterion, 500)))));
+                || (option.description !== undefined && exceeds(option.description, 1_000))));
+    }
+    if (pending.kind === "plan_route_approval") {
+        return exceeds(pending.approvalRequest, 1_000)
+            || exceeds(pending.reason, 1_000)
+            || pending.candidate.stages.some((stage) => exceeds(stage.target, 1_000)
+                || stage.acceptanceCriteria.some((criterion) => exceeds(criterion, 500)));
     }
     return exceeds(pending.proposal.objective, 2_000)
         || exceeds(pending.approvalRequest, 1_000)

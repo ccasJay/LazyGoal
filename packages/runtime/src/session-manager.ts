@@ -141,6 +141,10 @@ function toGoalUserAction(
             return { kind: "reply_to_question", requestId, content: response.content };
         case "skip_question":
             return { kind: "skip_question", requestId };
+        case "approve_plan_route_revision":
+            return { kind: "approve_plan_route_revision", requestId };
+        case "reject_plan_route_revision":
+            return { kind: "reject_plan_route_revision", requestId };
         case "approve_task":
             return { kind: "approve_task", requestId };
         case "feedback_task":
@@ -179,9 +183,9 @@ function toGoalUserAction(
     }
 }
 
-/** 交互视图的等待身份：问答与任务审批用 requestId，Action 用 actionId。 */
+/** 交互视图的等待身份：问答、任务审批与路线审批用 requestId，Action 用 actionId。 */
 function interactionLocalId(view: GoalInteractionView): string {
-    return view.kind === "question" || view.kind === "task_approval"
+    return view.kind === "question" || view.kind === "task_approval" || view.kind === "plan_route_approval"
         ? view.requestId
         : view.actionId;
 }
@@ -1391,6 +1395,15 @@ export class SessionManager implements SessionHandlePort {
                     ok: false,
                     code: "INTERACTION_MISMATCH",
                     message: "The current interaction is not an ask_user request",
+                };
+        }
+        if (response.kind === "approve_plan_route_revision" || response.kind === "reject_plan_route_revision") {
+            return pendingInteraction.kind === "plan_route_approval"
+                ? undefined
+                : {
+                    ok: false,
+                    code: "INTERACTION_MISMATCH",
+                    message: "The current interaction is not a plan route approval request",
                 };
         }
         return pendingInteraction.kind === "task_approval"

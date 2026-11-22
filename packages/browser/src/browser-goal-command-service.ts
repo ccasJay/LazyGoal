@@ -733,7 +733,6 @@ function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteracti
         case "question":
             return {
                 kind: "question",
-                mode: detail.mode,
                 questions: detail.questions.map((question) => ({
                     id: question.id,
                     header: question.header,
@@ -745,18 +744,6 @@ function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteracti
                         ...(option.description === undefined ? {} : { description: option.description }),
                     })),
                 })),
-                ...(detail.routeRevision === undefined ? {} : {
-                    routeRevision: {
-                        baseRevision: detail.routeRevision.baseRevision,
-                        reason: detail.routeRevision.reason,
-                        approvalRequest: detail.routeRevision.approvalRequest,
-                        approvalOptionId: detail.routeRevision.approvalOptionId,
-                        stages: detail.routeRevision.stages.map((stage) => ({
-                            target: stage.target,
-                            acceptanceCriteria: [...stage.acceptanceCriteria],
-                        })),
-                    },
-                }),
             };
         case "task_approval":
             return {
@@ -764,6 +751,17 @@ function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteracti
                 objective: detail.objective,
                 approvalRequest: detail.approvalRequest,
                 completionCriteria: [...detail.completionCriteria],
+                stages: detail.stages.map((stage) => ({
+                    target: stage.target,
+                    acceptanceCriteria: [...stage.acceptanceCriteria],
+                })),
+            };
+        case "plan_route_approval":
+            return {
+                kind: "plan_route_approval",
+                baseRevision: detail.baseRevision,
+                reason: detail.reason,
+                approvalRequest: detail.approvalRequest,
                 stages: detail.stages.map((stage) => ({
                     target: stage.target,
                     acceptanceCriteria: [...stage.acceptanceCriteria],

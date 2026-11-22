@@ -165,7 +165,7 @@ export type {
     PendingProgram,
     PendingInteraction,
     PendingInteractionAskUser,
-    PendingPlanRouteRevisionApproval,
+    PendingInteractionPlanRouteApproval,
     PendingInteractionTaskApproval,
     PendingThink,
     PendingModelRepair,

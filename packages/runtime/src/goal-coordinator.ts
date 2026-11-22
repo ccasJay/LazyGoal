@@ -140,6 +140,14 @@ function cloneTask(task: GoalTask): GoalTask {
 const ASK_USER_SKIP_MESSAGE =
     "The user did not answer this question and asked to continue the current task without an answer to it.";
 
+/** Plan 路线修订获批后写入模型可见历史的决定语义。 */
+const PLAN_ROUTE_APPROVED_MESSAGE =
+    "The user approved the revised Plan route. The approved route now applies to the current Run.";
+
+/** Plan 路线修订被拒后写入模型可见历史的决定语义。 */
+const PLAN_ROUTE_KEPT_MESSAGE =
+    "The user kept the current Plan route and rejected the proposed revision. Continue under the existing route.";
+
 function formatAskUserAnswers(
     questions: readonly AskUserQuestion[],
     answers: readonly AskUserAnswer[],
@@ -1925,39 +1933,6 @@ export class GoalCoordinator {
                     request.action.answers,
                 );
 
-                const routeRevision = pendingInteraction.routeRevision;
-                const approvedRouteRevision = routeRevision !== undefined
-                    && request.action.answers.some((answer) => answer.questionId === "q-1"
-                        && answer.optionIds.length === 1
-                        && answer.optionIds[0] === routeRevision.approvalOptionId
-                        && answer.otherText === undefined);
-                let nextRunState = resolvedRun.state;
-                let revisedRouteEvent: TrajectoryEventDraft | undefined;
-                if (routeRevision !== undefined && approvedRouteRevision) {
-                    const currentRoute = goal.state.run.planRoute;
-                    if (currentRoute === undefined || currentRoute.revision !== routeRevision.baseRevision) {
-                        return this.invalidGoalInput("Pending route revision no longer matches the current Plan route");
-                    }
-                    const revised = reviseRunPlanExecution(
-                        currentRoute,
-                        routeRevision.candidate,
-                        routeRevision.reason,
-                        goal.state.run.currentStage,
-                    );
-                    nextRunState = {
-                        ...nextRunState,
-                        planRoute: revised.route,
-                        ...(revised.currentStage === undefined ? {} : { currentStage: revised.currentStage }),
-                    };
-                    revisedRouteEvent = {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        eventType: "run_plan_route_revised",
-                        payload: { type: "run_plan_route_revised", route: revised.route, reason: routeRevision.reason },
-                    };
-                }
-
                 const resumedGoal: Goal = appendGoalMessage(
                     goal,
                     {
@@ -1974,7 +1949,7 @@ export class GoalCoordinator {
                     ...resumedGoal,
                     state: {
                         ...resumedGoal.state,
-                        run: nextRunState,
+                        run: resolvedRun.state,
                     },
                 };
 
@@ -1998,9 +1973,99 @@ export class GoalCoordinator {
                             answers: request.action.answers,
                         },
                     },
-                    ...(revisedRouteEvent === undefined ? [] : [revisedRouteEvent]),
                 ];
                 await this.commitGoalWithFacts(resumedGoalWithRun, facts, control);
+                return { [resumeSchedule]: true };
+            }
+
+            if (pendingInteraction.kind === "plan_route_approval") {
+                if (request.action.kind !== "approve_plan_route_revision"
+                    && request.action.kind !== "reject_plan_route_revision") {
+                    return this.invalidGoalInput(
+                        "plan_route_approval interaction requires an approve_plan_route_revision or reject_plan_route_revision action",
+                    );
+                }
+
+                if (request.action.requestId.trim().length === 0) {
+                    return this.invalidGoalInput("requestId must not be empty");
+                }
+
+                if (request.action.requestId !== pendingInteraction.requestId) {
+                    return this.invalidGoalInput(
+                        `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
+                    );
+                }
+
+                const resolvedRun = transition(goal.state.run, {
+                    kind: "resolve_interaction",
+                    interactionKind: "plan_route_approval",
+                });
+
+                if (!resolvedRun.ok) {
+                    throw new Error(
+                        `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
+                    );
+                }
+
+                const approved = request.action.kind === "approve_plan_route_revision";
+                let nextRunState = resolvedRun.state;
+                let routeFact: TrajectoryEventDraft | undefined;
+                if (approved) {
+                    const currentRoute = goal.state.run.planRoute;
+                    if (currentRoute === undefined || currentRoute.revision !== pendingInteraction.baseRevision) {
+                        return this.invalidGoalInput("Pending route revision no longer matches the current Plan route");
+                    }
+                    const revised = reviseRunPlanExecution(
+                        currentRoute,
+                        pendingInteraction.candidate,
+                        pendingInteraction.reason,
+                        goal.state.run.currentStage,
+                    );
+                    nextRunState = {
+                        ...nextRunState,
+                        planRoute: revised.route,
+                        ...(revised.currentStage === undefined ? {} : { currentStage: revised.currentStage }),
+                    };
+                    routeFact = {
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        phase: "executing",
+                        eventType: "run_plan_route_revised",
+                        payload: { type: "run_plan_route_revised", route: revised.route, reason: pendingInteraction.reason },
+                    };
+                }
+
+                const resumedGoal: Goal = appendGoalMessage(
+                    goal,
+                    {
+                        role: "user",
+                        content: approved ? PLAN_ROUTE_APPROVED_MESSAGE : PLAN_ROUTE_KEPT_MESSAGE,
+                        runId: goal.state.run.id,
+                        source: {
+                            kind: "interaction_response",
+                            requestId: pendingInteraction.requestId,
+                        },
+                    },
+                ).goal;
+                const resumedGoalWithRun: Goal = {
+                    ...resumedGoal,
+                    state: {
+                        ...resumedGoal.state,
+                        run: nextRunState,
+                    },
+                };
+
+                throwIfAborted(control);
+                await this.commitGoalWithFacts(resumedGoalWithRun, [
+                    {
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        phase: "executing",
+                        eventType: "run_resumed",
+                        payload: { type: "run_resumed" },
+                    },
+                    ...(routeFact === undefined ? [] : [routeFact]),
+                ], control);
                 return { [resumeSchedule]: true };
             }
 

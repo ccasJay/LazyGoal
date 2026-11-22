@@ -2579,7 +2579,7 @@
           "BrowserInteractionDetail",
           "BrowserAskUserQuestion",
           "BrowserAskUserOption",
-          "BrowserInteractionRouteRevision",
+          "BrowserInteractionPlanRouteApproval",
           "BrowserPlanRouteStage",
           "BrowserParentProgram"
         ],

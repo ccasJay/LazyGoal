@@ -1536,10 +1536,10 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             throw new TrajectoryProtocolError("run_waiting contains unknown fields");
         }
         assertNonEmptyString(payload.reason, "run_waiting.reason");
-        if (payload.reason === "task_approval" || payload.reason === "ask_user") {
+        if (payload.reason === "task_approval" || payload.reason === "ask_user" || payload.reason === "plan_route_approval") {
             assertNonEmptyString(payload.requestId, "run_waiting.requestId");
         } else if (payload.requestId !== undefined) {
-            throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user or task_approval");
+            throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user, task_approval or plan_route_approval");
         }
     }
     if (eventType === "session_input_admitted") {

@@ -105,7 +105,6 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "plan",
                     questions: [],
                 },
             },
@@ -208,7 +207,6 @@ test("ask_user 决定在排队等待换模提交后保留最新模型选择", as
         interaction: {
             kind: "ask_user",
             requestId: "ask-model-switch-race",
-            mode: "execution",
             questions: [{
                 id: "continue",
                 header: "继续执行",
@@ -267,7 +265,6 @@ test("同一 ask_user 等待只接受一次并发决定", async () => {
         interaction: {
             kind: "ask_user",
             requestId: "ask-two-resume-decisions",
-            mode: "execution",
             questions: [{
                 id: "continue",
                 header: "继续执行",
@@ -429,7 +426,6 @@ test("GoalModelSelectionCoordinator: Goal 不存在与 Run 不匹配明确失败
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "plan",
                     questions: [],
                 },
             },
@@ -462,7 +458,6 @@ test("GoalModelSelectionCoordinator: Store 保存失败返回旧 Goal，状态�
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
-                    mode: "plan",
                     questions: [],
                 },
             },
