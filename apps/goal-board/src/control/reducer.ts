@@ -144,7 +144,7 @@ export function pendingIntentOfKind<K extends BrowserControlIntentCommand["kind"
  *
  * @remarks
  * 同步提交类命令在 `accepted`／`existing` 时直接进入 `applied`；`create_session`、
- * `session_input`、`action_review` 与 `plan_mode` 停在 `accepted`，等待应用事实。
+ * `session_input`、`action_review` 停在 `accepted`，等待应用事实。
  * 未知收据只进入 `unknown`，不得当作成功；已结算成功或拒绝的意图不被迟到的
  * 重复收据改写。
  *
@@ -340,7 +340,6 @@ function phaseAfterReceipt(
   if (receipt.status === "unknown") return "unknown";
   if (receipt.status === "rejected") return "rejected";
   return intent.kind === "create_session" || intent.kind === "session_input" || intent.kind === "action_review"
-    || intent.kind === "plan_mode"
     ? "accepted"
     : "applied";
 }
@@ -387,13 +386,6 @@ function reconcileIntents(
     if (entry.phase !== "accepted") return entry;
     if (entry.intent.kind === "create_session" && entry.intent.goalId === snapshot.goal.goalId) {
       return { ...entry, phase: "applied" };
-    }
-    if (entry.intent.kind === "plan_mode" && entry.intent.goalId === snapshot.goal.goalId
-      && entry.intent.runId === snapshot.goal.currentRunId) {
-      return snapshot.goal.nextRunMode === "plan"
-        || (snapshot.goal.currentRunMode === "plan" && snapshot.goal.runStatus === "created")
-        ? { ...entry, phase: "applied" }
-        : entry;
     }
     if (entry.intent.kind === "session_input" && entry.intent.goalId === snapshot.goal.goalId) {
       const inputId = entry.intent.input.inputId;

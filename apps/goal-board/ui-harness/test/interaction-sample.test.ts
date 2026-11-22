@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sessionRouteApprovalScenario, sessionWaitingScenario } from "../src/scenarios/session-scenarios";
+import { sessionWaitingScenario } from "../src/scenarios/session-scenarios";
 import type { BrowserControlIntentCommand, BrowserControlReceipt } from "../../../../packages/web-contracts/src/index";
 import { launchEnvironment } from "../src/view-registry";
 
@@ -98,27 +98,6 @@ test("the single-question answer row stays visible and sends only the selected a
       kind: "answer_ask_user",
       answers: [{ questionId: "q-gateway", optionIds: [], otherText: "Enable invoicing first." }],
     });
-  } finally {
-    await env.cleanup();
-  }
-});
-
-test("the route approval row shows both explicit decisions and keeps Stop reachable", { timeout: 30_000 }, async () => {
-  const env = await launchEnvironment({ view: "session", scenario: sessionRouteApprovalScenario });
-  const { page } = env;
-
-  try {
-    await page.setViewportSize({ width: 390, height: 800 });
-    const region = page.getByRole("region", { name: "Review the revised Plan route" });
-    await region.getByRole("button", { name: "Approve revised route" }).waitFor();
-
-    assert.match(await region.innerText(), /New evidence adds a deliverable outside the approved scope/);
-    assert.match(await region.innerText(), /Write compatibility report/);
-    assert.match(await region.innerText(), /Report covers affected callers/);
-    assert.equal(await region.getByRole("button", { name: "Keep current route" }).isVisible(), true);
-    assert.equal(await region.getByRole("button", { name: "Stop run" }).isVisible(), true);
-    assert.equal(await region.getByRole("textbox").count(), 0, "a route approval is not answered by free text");
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   } finally {
     await env.cleanup();
   }

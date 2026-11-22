@@ -29,7 +29,6 @@ function snapshot(revision: number, overrides: { readonly runStatus?: BrowserCon
       intent: "验证控制 reducer",
       currentRunId: "run-1",
       runStatus: overrides.runStatus ?? "running",
-      currentRunMode: "normal",
       currentRunStepCount: 0,
       history: {
         messages: { included: false, source: "activity" },
@@ -41,7 +40,6 @@ function snapshot(revision: number, overrides: { readonly runStatus?: BrowserCon
       goalId: "goal-1",
       runId: "run-1",
       runStatus: overrides.runStatus ?? "running",
-      mode: "normal",
       commitRevision: revision,
       queueRevision: 0,
       queuePaused: false,
@@ -288,63 +286,14 @@ test("重连低修订与缺失快照不能标记同步，当前连接须达到�
   assert.equal(state.connection.stale, false);
 });
 
-const planModeIntent: BrowserControlIntentCommand = {
-  kind: "plan_mode",
-  intentId: "intent-plan",
-  goalId: "goal-1",
-  runId: "run-1",
-};
-
-function planModeReceipt(intentId: string): BrowserControlReceipt {
-  return {
-    intentId,
-    status: "accepted",
-    result: { kind: "plan_mode", result: { ok: true, goalId: "goal-1", runId: "run-1", existing: false } },
-  };
-}
-
-test("Plan Mode 预约只在权威快照确认后结算", () => {
-  let state = selectControlGoal(createControlState(), "goal-1");
-  state = beginControlIntent(state, planModeIntent);
-  state = settleControlIntent(state, planModeReceipt("intent-plan"));
-  assert.equal(state.intents[0]?.phase, "accepted");
-
-  // 受理不等于预约已生效：未显示 nextRunMode 的快照保持待核验。
-  state = acceptControlSnapshot(state, snapshot(2));
-  assert.equal(state.intents[0]?.phase, "accepted");
-
-  const confirmed = snapshot(3);
-  state = acceptControlSnapshot(state, { ...confirmed, goal: { ...confirmed.goal, nextRunMode: "plan" } });
-  assert.equal(state.intents[0]?.phase, "applied");
-});
-
-test("预约不确认其他 Run 的预约，过期后迟到收据不会重新标记成功", () => {
-  let state = selectControlGoal(createControlState(), "goal-1");
-  state = beginControlIntent(state, planModeIntent);
-  state = settleControlIntent(state, planModeReceipt("intent-plan"));
-
-  const otherRun = snapshot(2);
-  state = acceptControlSnapshot(state, {
-    goal: { ...otherRun.goal, currentRunId: "run-2", nextRunMode: "plan" },
-    session: { ...otherRun.session, runId: "run-2" },
-  });
-  assert.equal(state.intents[0]?.phase, "accepted");
-
-  state = verifyControlIntent(state, "intent-plan", "expired");
-  assert.equal(state.intents.length, 0);
-
-  state = settleControlIntent(state, planModeReceipt("intent-plan"));
-  assert.equal(state.intents.length, 0);
-});
-
 test("迟到的旧收据与旧核验结果不降级已结算的意图", () => {
-  let state = beginControlIntent(createControlState(), planModeIntent);
-  state = verifyControlIntent(state, "intent-plan", "applied");
+  let state = beginControlIntent(createControlState(), sessionInput);
+  state = verifyControlIntent(state, "intent-input", "applied");
   assert.equal(state.intents[0]?.phase, "applied");
 
-  state = verifyControlIntent(state, "intent-plan", "not_applied");
+  state = verifyControlIntent(state, "intent-input", "not_applied");
   assert.equal(state.intents[0]?.phase, "applied");
 
-  state = settleControlIntent(state, { intentId: "intent-plan", status: "unknown" });
+  state = settleControlIntent(state, { intentId: "intent-input", status: "unknown" });
   assert.equal(state.intents[0]?.phase, "applied");
 });

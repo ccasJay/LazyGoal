@@ -11,8 +11,6 @@ import type {
 import type { BrowserGoalSessionStateEnvelope } from "../../web-contracts/src/index";
 import type { BrowserModelCatalogReadResult } from "./browser-model-catalog";
 import type {
-    BrowserGoalPlanModeCommand,
-    BrowserGoalPlanModeResult,
     BrowserGoalSupervisorCommand,
     BrowserGoalSupervisorResult,
     BrowserModelSelectionCommand,
@@ -43,7 +41,6 @@ import {
     browserControlIntentCommandBinding,
     browserCreateSessionCommandBinding,
     browserGoalArchiveCommandBinding,
-    browserGoalPlanModeCommandBinding,
     browserGoalSupervisorCommandBinding,
     browserModelPreferenceCommandBinding,
     browserModelSelectionCommandBinding,
@@ -147,7 +144,6 @@ export interface BrowserProviderActionPort {
  * const source: BrowserGoalApiPort = {
  *     list: async () => ({ goals: [], unreadableCount: 0 }),
  *     read: async () => undefined,
- *     enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
  *     models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
  *     setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
  *     selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -214,15 +210,6 @@ export interface BrowserGoalApiPort {
      * @remarks 省略时相关路由返回 503 `session_unavailable`，不提供替代执行路径。
      */
     readonly session?: BrowserGoalSessionPort;
-    /**
-     * 将带当前 Run 身份的 Plan Mode 选择交给 Runtime Coordinator。
-     *
-     * @param goalId - URL 路径中的 Goal 身份。
-     * @param command - 当前 Run 身份。
-     * @returns 模式提交后的受理结果或稳定拒绝码。
-     * @throws Snapshot 读取或 Coordinator 持久化失败时拒绝。
-     */
-    enterPlanMode(goalId: string, command: BrowserGoalPlanModeCommand): Promise<BrowserGoalPlanModeResult>;
     /**
      * 将带当前 Run 身份的 supervisor 提升命令交给管理服务。
      *
@@ -313,7 +300,7 @@ export interface BrowserGoalApiPort {
  * 创建同源 Goal 列表、会话读取、命令和实时事件 API。
  *
  * @param source - 返回经过白名单投影的正式工作区数据并使用 Runtime Launcher 的端口。
- * @returns 提供列表/详情、模型目录、`POST /api/goals`、交互/消息/Plan Mode、
+ * @returns 提供列表/详情、模型目录、`POST /api/goals`、交互/消息、
  *   会话事件流路由和 Hono 应用。
  * @remarks
  * 缺失 Goal 返回 404；Catalog、Snapshot 或 Trajectory 损坏统一返回 500 与稳定错误码，
@@ -891,34 +878,6 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         }
     });
 
-    routes.post("/api/goals/:goalId/plan-mode", async (context) => {
-        const goalId = context.req.param("goalId");
-        if (!isWireId(goalId, MAX_GOAL_ID_LENGTH)) {
-            return context.json({ error: "invalid_plan_mode_command" }, 400);
-        }
-        const parsed = await parsePlanModeCommand(context.req.raw);
-        if (!parsed.ok) {
-            return context.json({ error: parsed.error }, parsed.status);
-        }
-        try {
-            const result = await source.enterPlanMode(goalId, parsed.command);
-            if (result.ok) {
-                return context.json({
-                    goalId: result.goalId,
-                    runId: result.runId,
-                    existing: result.existing,
-                }, result.existing ? 200 : 202);
-            }
-            const status = result.error === "goal_not_found" ? 404
-                : result.error === "plan_mode_failed" ? 500
-                : result.error === "service_shutting_down" ? 503
-                    : 409;
-            return context.json({ error: result.error, refresh: true }, status);
-        } catch {
-            return context.json({ error: "plan_mode_failed" }, 500);
-        }
-    });
-
     routes.get("/api/goals/:goalId/events", async (context) => {
         const goalId = context.req.param("goalId");
         const query = new URL(context.req.url).searchParams;
@@ -1086,7 +1045,6 @@ async function dispatchControlIntent(
                 goalId: command.goalId,
                 inputId: command.inputId,
                 intent: command.intent,
-                ...(command.mode === undefined ? {} : { mode: command.mode }),
                 ...(command.modelId === undefined ? {} : { modelId: command.modelId }),
                 ...(command.reasoningEffort === undefined ? {} : { reasoningEffort: command.reasoningEffort }),
             });
@@ -1101,11 +1059,6 @@ async function dispatchControlIntent(
             if (session === undefined) return rejectedControl(command.intentId, "session_unavailable");
             const result = await session.submit(command.goalId, command.input);
             if (result.ok) return acceptedControl(command.intentId, { kind: "session_input", result }, result.existing, result.existing ? 200 : 202);
-            return rejectedControl(command.intentId, result.error);
-        }
-        case "plan_mode": {
-            const result = await source.enterPlanMode(command.goalId, { runId: command.runId });
-            if (result.ok) return acceptedControl(command.intentId, { kind: "plan_mode", result }, result.existing, result.existing ? 200 : 202);
             return rejectedControl(command.intentId, result.error);
         }
         case "model_selection": {
@@ -1192,7 +1145,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
         || error === "execution_unavailable") return 503;
     if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
     if (error === "stale_run" || error === "goal_busy" || error === "conflict"
-        || error === "model_switch_not_allowed" || error === "plan_mode_busy"
+        || error === "model_switch_not_allowed"
         || error === "goal_id_conflict" || error === "goal_not_terminal"
         || error === "goal_has_pending_inputs" || error === "action_not_waiting"
         || error === "action_id_mismatch" || error === "scope_unavailable"
@@ -1202,7 +1155,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
 
 function controlErrorRefresh(error: string): boolean {
     return error === "stale_run" || error === "goal_busy" || error === "conflict"
-        || error === "model_switch_not_allowed" || error === "plan_mode_busy"
+        || error === "model_switch_not_allowed"
         || error === "goal_not_terminal" || error === "goal_has_pending_inputs"
         || error === "action_not_waiting" || error === "action_id_mismatch";
 }
@@ -1328,9 +1281,6 @@ function isValidInteractionResponse(response: BrowserSessionInteractionResponse)
             && answer.optionIds.every((id) => hasUtf16LengthAtMost(id, 256)));
     }
     if (response.kind === "reply_to_question") return true;
-    if (response.kind === "feedback_task") {
-        return hasUtf16LengthAtMost(response.feedback, MAX_COMMAND_TEXT_LENGTH);
-    }
     if (response.kind === "approve_action") {
         return hasUtf16LengthAtMost(response.actionId, 256);
     }
@@ -1351,10 +1301,7 @@ function isValidInteractionResponse(response: BrowserSessionInteractionResponse)
         return hasUtf16LengthAtMost(response.actionId, 256)
             && hasUtf16LengthAtMost(response.reason, MAX_COMMAND_TEXT_LENGTH);
     }
-    return response.kind === "skip_question"
-        || response.kind === "approve_task"
-        || response.kind === "approve_plan_route_revision"
-        || response.kind === "reject_plan_route_revision";
+    return response.kind === "skip_question";
 }
 
 
@@ -1387,21 +1334,6 @@ async function parseSupervisorCommand(
     return { ok: true, command: parsed.data };
 }
 
-async function parsePlanModeCommand(
-    request: Request,
-): Promise<
-    | { readonly ok: true; readonly command: BrowserGoalPlanModeCommand }
-    | { readonly ok: false; readonly error: string; readonly status: 400 | 413 | 415 }
-> {
-    const parsedBody = await readJsonBody(request);
-    if (!parsedBody.ok) return parsedBody;
-    const parsed = browserGoalPlanModeCommandBinding.read(parsedBody.value, "strip");
-    if (!parsed.ok || !isWireId(parsed.data.runId, 256)) {
-        return { ok: false, error: "invalid_plan_mode_command", status: 400 };
-    }
-    reportWireDiagnostic(parsed.diagnostic);
-    return { ok: true, command: parsed.data };
-}
 
 
 /**

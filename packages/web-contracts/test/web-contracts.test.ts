@@ -93,7 +93,6 @@ test("isBrowserGoalSession validates complete and malformed sessions", () => {
         intent: "Test goal",
         currentRunId: "run-1",
         runStatus: "waiting",
-        currentRunMode: "normal",
         messages: [{
             messageId: "msg-1", role: "user", content: "hello", runId: "run-1",
             position: { afterSequence: 0, order: 0 },
@@ -131,7 +130,6 @@ test("isBrowserGoalSession validates complete and malformed sessions", () => {
         assert.equal(isBrowserGoalSession(withThink(think)), false);
     }
 
-    assert.equal(isBrowserGoalSession({ ...validSession, currentRunMode: "other" }), false);
     assert.equal(isBrowserGoalSession({
         ...validSession,
         messages: [{ ...validSession.messages[0]!, position: { afterSequence: -1, order: 0 } }],
@@ -266,7 +264,7 @@ test("Activity 与窄状态 wire guards 接受有界安全 DTO 并拒绝原始�
 
     const state: BrowserGoalSessionState = {
         goalId: "goal-1", intent: "inspect", currentRunId: "run-1", runStatus: "running",
-        currentRunMode: "normal", currentRunStepCount: 1,
+        currentRunStepCount: 1,
         history: {
             messages: { included: false, source: "activity" },
             steps: { included: false, source: "activity" },
@@ -343,26 +341,8 @@ test("isBrowserInteractionDetailResult validates full review content results", (
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
-        interactionId: "plan_route_approval:route-approval-1",
-        detail: {
-            kind: "plan_route_approval",
-            baseRevision: 1, reason: "Scope grew", approvalRequest: "Approve expansion?",
-            stages: [{ target: "Extend", acceptanceCriteria: ["Report complete"] }],
-        },
-    }), true);
-    assert.equal(isBrowserInteractionDetailResult({
-        ok: true,
-        goalId: "goal-1",
-        runId: "run-1",
         interactionId: "action_approval:act-1",
         detail: { kind: "action_approval", actionId: "act-1", toolId: "bash", input: { command: "ls" }, approvalKind: "tool" },
-    }), true);
-    assert.equal(isBrowserInteractionDetailResult({
-        ok: true,
-        goalId: "goal-1",
-        runId: "run-1",
-        interactionId: "task_approval:proposal-1",
-        detail: { kind: "task_approval", objective: "Ship it", approvalRequest: "Confirm", completionCriteria: ["Checks pass"], stages: [] },
     }), true);
     assert.equal(isBrowserInteractionDetailResult({ ok: false, error: "stale_run" }), true);
     assert.equal(isBrowserInteractionDetailResult({ ok: false, error: "action_not_waiting" }), false);
@@ -374,21 +354,6 @@ test("isBrowserInteractionDetailResult validates full review content results", (
         ok: true, goalId: "goal-1", runId: "run-1", interactionId: "action_approval:act-1",
         detail: { kind: "action_approval", actionId: "act-1", toolId: "bash", input: undefined },
     }), false);
-});
-
-test("isBrowserRun validates complete Plan Run route states", () => {
-    const route = {
-        revision: 2,
-        revisionReason: "Evidence confirmed another verification gate",
-        nextStageIndex: 1,
-        stages: [
-            { stageId: "stage-1", revision: 1, status: "accepted", target: "Inspect", acceptanceCriteria: ["Entry found"], acceptedSequence: 12 },
-            { stageId: "stage-2", revision: 2, status: "executing", target: "Implement", acceptanceCriteria: ["Checks pass"] },
-        ],
-    };
-    assert.equal(isBrowserRun({ runId: "run-1", status: "running", stepCount: 2, steps: [], current: true, planRoute: route }), true);
-    assert.equal(isBrowserRun({ runId: "run-1", status: "running", stepCount: 2, steps: [], current: true, planRoute: { ...route, nextStageIndex: 8 } }), false);
-    assert.equal(isBrowserRun({ runId: "run-1", status: "running", stepCount: 2, steps: [], current: true, planRoute: { ...route, stages: [{ ...route.stages[0], status: "pending" }, route.stages[1]] } }), false);
 });
 
 test("model progress only accepts known public stages and real timestamps", () => {
@@ -448,32 +413,6 @@ test("message committed live events require a valid persisted Run position", () 
 });
 
 test("isBrowserInteractionDetailResult validates complete review content", () => {
-    assert.equal(isBrowserInteractionDetailResult({
-        ok: true,
-        goalId: "goal-1",
-        runId: "run-1",
-        interactionId: "task_approval:proposal-1",
-        detail: {
-            kind: "task_approval",
-            objective: "Do task",
-            approvalRequest: "Approve?",
-            completionCriteria: ["Criterion 1"],
-            stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }],
-        },
-    }), true);
-    assert.equal(isBrowserInteractionDetailResult({
-        ok: true,
-        goalId: "goal-1",
-        runId: "run-1",
-        interactionId: "plan_route_approval:route-approval-1",
-        detail: {
-            kind: "plan_route_approval",
-            baseRevision: 2,
-            approvalRequest: "Approve the added outcome?",
-            reason: "New evidence adds a deliverable outside the approved scope",
-            stages: [{ target: "Write a report", acceptanceCriteria: ["The report is reviewed"] }],
-        },
-    }), true);
     assert.equal(isBrowserInteractionDetailResult({
         ok: true,
         goalId: "goal-1",
@@ -653,7 +592,7 @@ test("Browser session input validators accept receipts, queries and state projec
     assert.equal(isBrowserSessionInputQueryResult({ ok: false, error: "GOAL_NOT_FOUND" }), true);
     assert.equal(isBrowserSessionInputQueryResult({ ok: false, error: "unexpected" }), false);
     const state = {
-        goalId: "goal-1", runId: "run-1", runStatus: "running", mode: "normal",
+        goalId: "goal-1", runId: "run-1", runStatus: "running",
         commitRevision: 4, queueRevision: 1, queuePaused: false,
         pendingMessageCount: 1, pendingSteerCount: 0, needsRecovery: false, executionOwner: true,
         messages: {
@@ -704,7 +643,6 @@ test("session bindings strip undeclared fields and keep declared relationships",
         intent: "Test goal",
         currentRunId: "run-1",
         runStatus: "waiting",
-        currentRunMode: "normal",
         messages: [],
         runs: [],
         historyTruncated: false,
@@ -724,7 +662,6 @@ test("session bindings strip undeclared fields and keep declared relationships",
         intent: "Test goal",
         currentRunId: "run-1",
         runStatus: "waiting",
-        currentRunMode: "normal",
         currentRunStepCount: 0,
         history: {
             messages: { included: false, source: "activity" },
@@ -747,13 +684,12 @@ test("session bindings strip undeclared fields and keep declared relationships",
     }), false);
 });
 
-test("session guards enforce plan route, terminal and declared field invariants", () => {
+test("session guards enforce terminal and declared field invariants", () => {
     const validSession = {
         goalId: "goal-1",
         intent: "Test goal",
         currentRunId: "run-1",
         runStatus: "running",
-        currentRunMode: "normal",
         messages: [],
         runs: [{
             runId: "run-1",
@@ -767,39 +703,10 @@ test("session guards enforce plan route, terminal and declared field invariants"
                 status: "completed",
             }],
             current: true,
-            planRoute: {
-                revision: 2,
-                revisionReason: "Evidence confirmed another verification gate",
-                nextStageIndex: 1,
-                stages: [
-                    { stageId: "stage-1", revision: 1, status: "accepted", target: "Inspect", acceptanceCriteria: ["Entry found"], acceptedSequence: 3 },
-                    { stageId: "stage-2", revision: 2, status: "executing", target: "Implement", acceptanceCriteria: ["Checks pass"] },
-                ],
-            },
         }],
         historyTruncated: false,
     };
     assert.equal(isBrowserGoalSession(validSession), true);
-    const withRoute = (route: Record<string, unknown>) => ({
-        ...validSession,
-        runs: [{ ...validSession.runs[0], planRoute: route }],
-    });
-    const route = validSession.runs[0]!.planRoute;
-    assert.equal(isBrowserGoalSession(validSession), true);
-    const { revisionReason: _revisionReason, ...routeWithoutReason } = route;
-    assert.equal(isBrowserGoalSession(withRoute(routeWithoutReason)), false);
-    assert.equal(isBrowserGoalSession(withRoute({
-        ...route,
-        stages: [route.stages[0], { ...route.stages[1], stageId: "stage-1" }],
-    })), false);
-    assert.equal(isBrowserGoalSession(withRoute({
-        ...route,
-        stages: [{ ...route.stages[0], acceptedSequence: undefined }, route.stages[1]],
-    })), false);
-    assert.equal(isBrowserGoalSession(withRoute({
-        ...route,
-        stages: [{ ...route.stages[0], status: "pending" }, route.stages[1]],
-    })), false);
 
     const runWithoutRoute = {
         runId: "run-1",
@@ -880,7 +787,7 @@ test("Action Review 与输入状态 guard 校验声明字段和不变量", () =>
     assert.equal(isBrowserSessionInputReceipt({ ...receipt, admittedAtRevision: -1 }), false);
 
     const state = {
-        goalId: "goal-1", runId: "run-1", runStatus: "running", mode: "plan",
+        goalId: "goal-1", runId: "run-1", runStatus: "running",
         commitRevision: 0, queueRevision: 0, queuePaused: false,
         pendingMessageCount: 0, pendingSteerCount: 0, needsRecovery: false, executionOwner: true,
         messages: { count: 0, recent: [] },

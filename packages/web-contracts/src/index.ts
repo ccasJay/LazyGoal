@@ -17,9 +17,6 @@ export {
     type BrowserAskUserOption,
     type BrowserAskUserQuestion,
     type BrowserAskUserAnswer,
-    type BrowserPlanRouteStage,
-    type BrowserPlanRoute,
-    type BrowserPlanRouteStageState,
     type BrowserGoalPlanItem,
     type BrowserGoalPlan,
     type BrowserPermissionExtraFile,
@@ -60,8 +57,6 @@ export type {
 
 export {
     type AcceptedCommand,
-    type BrowserGoalPlanModeCommand,
-    type BrowserGoalPlanModeResult,
     type BrowserGoalSupervisorCommand,
     type BrowserGoalSupervisorResult,
     type BrowserModelSelectionCommand,

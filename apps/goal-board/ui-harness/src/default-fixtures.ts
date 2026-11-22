@@ -41,7 +41,6 @@ export function createDefaultSessionState(goalId: string): BrowserSessionState {
     goalId,
     runId: "run-1",
     runStatus: "waiting",
-    mode: "normal",
     commitRevision: 1,
     queueRevision: 1,
     queuePaused: false,
@@ -60,7 +59,6 @@ export function createDefaultGoalSessionState(goalId: string): BrowserGoalSessio
     intent: "Empty goal",
     currentRunId: "run-1",
     runStatus: "waiting",
-    currentRunMode: "normal",
     currentRunStepCount: 0,
     history: {
       messages: { included: false, source: "activity" },
@@ -77,7 +75,6 @@ export function createDefaultGoalSession(goalId: string): BrowserGoalSession {
     intent: "Empty goal",
     currentRunId: "run-1",
     runStatus: "waiting",
-    currentRunMode: "normal",
     messages: [],
     runs: [],
     historyTruncated: false,

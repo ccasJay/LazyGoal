@@ -12,9 +12,8 @@ export type { ControlVerification };
  * @remarks
  * 复用各资源现有身份与修订，不建立通用收据存储：SessionInput 查 `inputId`
  * 收据，权限档位查当前三轴值与 revision，边界豁免查列表中的 `id`，Goal 查存在与
- * 归档状态，模型选择查当前目录，审批预检查当前 `pendingAction`。Plan Mode 读取
- * 目标终态的 `nextRunMode`：只有同一 Goal 的当前 Run 已显示预约才算确认，Run
- * 已变化时原意图过期。读取失败一律返回 `unknown`，不推断“未执行”。
+ * 归档状态，模型选择查当前目录，审批预检查当前 `pendingAction`。
+ * 读取失败一律返回 `unknown`，不推断“未执行”。
  *
  * @param intent - 原始冻结意图。
  * @returns 核验结论。
@@ -29,8 +28,6 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand): 
       return verifyCreateSession(intent.goalId, intent.inputId);
     case "session_input":
       return verifySessionInput(intent.goalId, intent.input.inputId);
-    case "plan_mode":
-      return verifyPlanModeReservation(intent.goalId, intent.runId);
     case "model_selection":
       return verifyModelSelection(intent.modelId);
     case "permission_profile":
@@ -84,21 +81,6 @@ function receiptVerdict(
 ): ControlVerification {
   if (!receipt.found) return "not_applied";
   return receipt.receipt?.status === "applied" ? "applied" : "unknown";
-}
-
-async function verifyPlanModeReservation(goalId: string, runId: string): Promise<ControlVerification> {
-  let state: Awaited<ReturnType<typeof browserApi.readGoalSessionState>>;
-  try {
-    state = await browserApi.readGoalSessionState(goalId);
-  } catch {
-    return "unknown";
-  }
-  const goal = state.goal;
-  if (goal.goalId !== goalId) return "unknown";
-  if (goal.currentRunId !== runId) return "expired";
-  if (goal.nextRunMode === "plan") return "applied";
-  if (goal.currentRunMode === "plan" && goal.runStatus === "created") return "applied";
-  return "not_applied";
 }
 
 async function verifyModelSelection(modelId: string): Promise<ControlVerification> {

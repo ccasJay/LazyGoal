@@ -63,15 +63,7 @@ class DeterministicAdapter implements LLMAdapter {
             || event.eventType === "ask_user_replied"
             || event.eventType === "ask_user_skipped");
         let result: Record<string, unknown>;
-        if (goal.state.run.mode === "plan" && goal.state.run.approvedTask === undefined) {
-            result = {
-                kind: "task_proposal",
-                planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                task: { objective: "Finish the controlled plan-flow check", completionCriteria: [{ text: "Plan Run completed", acceptance: null }] },
-                approvalRequest: "Approve the deterministic plan-flow task?",
-                memoryPatch: null,
-            };
-        } else if (humanFlow) {
+        if (humanFlow) {
             result = humanResolved ? await completedDecision() : {
                 kind: "ask_user",
                 questions: [
@@ -101,22 +93,20 @@ class DeterministicAdapter implements LLMAdapter {
             if (needsWrite && !goal.state.run.exposedToolIds.includes("browser_fixture_write")) {
                 result = { kind: "tool_discovery", query: "browser_fixture_write" };
             } else if (goal.state.run.currentStage === undefined) {
-                const plannedStage = goal.state.run.planRoute?.stages.find(stage => stage.status === "pending");
                 result = {
                     kind: "run_stage_update",
                     stageId: null,
                     baseRevision: null,
                     reason: null,
                     contextNotes: null,
-                    target: plannedStage?.target ?? "Complete the controlled acceptance flow",
-                    acceptanceCriteria: plannedStage?.acceptanceCriteria ?? ["Complete the requested acceptance actions"],
+                    target: "Complete the controlled acceptance flow",
+                    acceptanceCriteria: ["Complete the requested acceptance actions"],
                     memoryPatch: null,
                 };
             } else if (needsWrite) {
-                const plan = goal.state.run.mode === "plan";
-                result = { kind: "tool_call", action: { actionId: plan ? "action-browser-e2e-plan-1" : "action-browser-e2e-1", toolId: "browser_fixture_write", input: { value: plan ? "controlled plan write" : "controlled write" } }, memoryPatch: null };
+                result = { kind: "tool_call", action: { actionId: "action-browser-e2e-1", toolId: "browser_fixture_write", input: { value: "controlled write" } }, memoryPatch: null };
             } else {
-                result = goal.state.run.mode === "plan" ? await completedPlanDecision() : await completedDecision();
+                result = await completedDecision();
             }
         }
         await appendFile(`${statusFile}.decisions`, JSON.stringify({ kind: result.kind, call: this.calls, feedback: request.messages.flatMap(message => { try { const data = JSON.parse(message.content); return data.source === "runtime_feedback" ? [{code: data.code, issues: data.issues.map((issue: {code: string; path: unknown}) => ({code: issue.code, path: issue.path}))}] : []; } catch { return []; } }) }) + "\n");
@@ -149,17 +139,6 @@ async function completedDecision() {
         kind: "complete",
         summary: "The controlled action completed.",
         evidenceSequences,
-        memoryPatch: null,
-        contextNotes: null,
-    };
-}
-
-async function completedPlanDecision() {
-    const result = await completedDecision();
-    return {
-        kind: "complete",
-        summary: "The controlled plan flow is complete.",
-        completionEvidence: [{ criterionIndex: 0, evidenceSequences: result.evidenceSequences }],
         memoryPatch: null,
         contextNotes: null,
     };
@@ -289,10 +268,6 @@ root.httpService.mount("/", createBrowserGoalRoutes({
         root.readWorkspaceTrajectory,
     ),
     session: browserSession,
-    enterPlanMode: (goalId, command) => {
-        activeGoalId = goalId;
-        return commands.enterPlanMode(goalId, command);
-    },
     modelSources: async (target) => {
         const family = root.defaultModelSelection.provider;
         const modelId = target === undefined

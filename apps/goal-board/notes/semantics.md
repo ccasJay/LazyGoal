@@ -21,7 +21,7 @@
 | SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、候选预览、活动事实、Run 边界与终态；候选按 `previewId` 在原展示身份转为正式消息，推送已带正文时不需要 Activity 即可完成同一交接。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（300 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |
 | 输出速率展示 | 显示已结束模型调用的端到端输出速率；在调用完成事实更新后刷新。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
-| 交互区域 | 按已提交等待种类分派的统一决定区：问答导航与审阅、任务范围审阅、Plan 路线修订审批、工具能力与期限、未知结果恢复；替换旧三套表单。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
+| 交互区域 | 按已提交等待种类分派的统一决定区：结构化问答导航与审阅、工具能力与期限审批、未知结果恢复。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |
 | 控制 reducer | 页面唯一的 `ControlState`：权威快照、意图生命周期、工具活动、独立资源与失效作用域。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[模块说明](./overview.md#控制-reducer) |
 | 控制意图生命周期 | `pending → accepted → applied` 或 `rejected`／`unknown`；同一 `intentId` 保留冻结载荷，重复登记不改写。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[控制命令 DTO](../../../packages/web-contracts/src/control.ts) |
@@ -34,14 +34,12 @@
 | 工具活动生命周期 | 以 `actionId` + `executionUnitId` 聚合尝试；工具返回停在 `result_pending`，Observation 提交后进入 `observed_committed`。 | [Goal Board](../README.md) | [工具活动 selector](../src/control/tool-activity.ts) |
 | 模型选择原子化 | 安全等待和终态续接复用 `model_selection`，一次提交模型切换与可选默认偏好；部分失败以子结果报告，重试复用同一意图身份。 | [Goal Board](../README.md) | [模型选择结果](../src/control/model-selection.ts)、[useModelSelection](../src/hooks/useModelSelection.ts) |
 | 交互决定摘要 | 当前页面暂存已受理的非权限决定摘要；工具／沙箱授权及修订授权不保留在输入区，刷新后清空。 | [Goal Board](../README.md) | [GoalSession](../src/components/GoalSession.tsx)、[交互提交](../src/interaction-panel.tsx) |
-| 交互详情读取 | 按当前 Goal／Run／交互引用读取完整问题、任务范围或 Action 输入；失败保留等待并禁用依赖完整范围的决定。 | [浏览器服务边界](../../../packages/browser/README.md) | [交互详情路由](../../../packages/browser/src/browser-goal-routes.ts) |
-| 提案阶段路线 | 批准前显示 Plan Run 的完整候选阶段及各自验收条件。 | [Goal Board](../README.md) | [任务审批视图](../src/interaction-panel.tsx) |
-| 获批 Run 路线 | Activity 时间线上独立呈现 Plan Run 当前完整阶段顺序、状态与验收条件。 | [Goal Board](../README.md) | [PlanRouteList](../src/components/PlanRouteList.tsx) |
+| 交互详情读取 | 按当前 Goal／Run／交互引用读取完整问题或 Action 输入；失败保留等待并禁用依赖完整范围的决定。 | [浏览器服务边界](../../../packages/browser/README.md) | [交互详情路由](../../../packages/browser/src/browser-goal-routes.ts) |
 | ActivityGroup | 从固定 Activity 页的已提交事实与安全实时事件派生的纯展示分组。同一 Action 的决策、审批、执行、重试与结果先按 Action 身份归入同一成员，再压缩同阶段内连续同工具调用，不代表 Runtime 阶段；断组由完整交错来源决定，正文、交互、未知事实与阶段边界都会断开相邻成员，隐藏正文不改变该判定。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts) |
 | 历史检索活动 | 同 Run 的请求与结果仅按 `lookupId` 归并为一条时间线活动；未命中与失败独立显示，展开详情只使用安全请求类别、固定状态说明与白名单错误码。分页缺少一侧时保留稳定身份。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
 | 活动成员状态 | 区分执行中、重试、审批等待、结果待保存、已提交失败／成功与已拒绝；展开详情按来源顺序显示该成员的授权、执行、重试与结果记录，已提交 Observation 才决定终态。组的运行状态与异常计数独立显示，结算后区分全部失败与部分失败；实时返回不标为已保存成功。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts) |
 | 活动组展开状态 | 标题单行显示动作描述与真实调用次数，混合失败组保留成功和失败计数；完整命令、结果计数与授权／执行／重试／结果生命周期只在展开详情中显示，阶段内每次调用直接显示独立图标、状态和折叠详情；Run 级多成员组展开后显示子条目，单成员组展开后直接展示详情。连续步骤使用 shadcn Trace，消息断开步骤组；普通工具在运行、等待保存结果和成功后默认折叠，显式 Think、失败、拒绝与审批等待默认展开，等待授权不能被筛选或手动折叠隐藏其 `Awaiting approval` 状态。手动开合在追加、结算与筛选时保留，异常摘要不随折叠或筛选隐藏。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx)、[ActivityProjector](../src/activity-projector.ts) |
-| 真实阶段展示 | 只按已提交声明或当前路线的真实阶段标题、身份与修订收拢连续活动；已接受阶段默认折叠，工作中与需处理的阶段展开，已归属的过程正文进入同阶段折叠项并保留组内顺序，其他正文和交互保留原位置。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx)、[时间线投影](../src/session-timeline.ts) |
+| 真实阶段展示 | 只按已提交声明的真实阶段标题、身份与修订收拢连续活动；已接受阶段默认折叠，工作中与需处理的阶段展开，已归属的过程正文进入同阶段折叠项并保留组内顺序，其他正文和交互保留原位置。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx)、[时间线投影](../src/session-timeline.ts) |
 | Live Activity | 当前 Goal SSE 的公开生成与连接状态；控制事实先进入控制 reducer，内容事实维持候选与临时正文路径。 | [Goal Board](../README.md) | [useRunStream](../src/hooks/useRunStream.ts) |
 | 重连与权威恢复 | 两条流结束后由既有 800ms 循环重新订阅；不发送 `Last-Event-ID`、不请求补发，以新连接的 `state_sync` 快照或最新指标快照替换旧值与旧临时正文。 | [Goal Board](../README.md) | [useRunStream](../src/hooks/useRunStream.ts)、[useGoals](../src/hooks/useGoals.ts) |
 | 临时正文来源索引 | 流式正文按 Runtime 正文来源键分块并有界：每块在首次产生时确定时间线顺序；未见来源只由块内位置 0 开启，已有来源按下一位置追加，已处理游标、完整重复区间与截断后的分片不改变可见正文；位置跳跃或部分重叠结束当前观察。已提交的同来源助手消息接管临时正文，Runtime 作废信号与缓存上限释放它且不因迟到帧重建。进度与工具节点使用同一观察顺序。只有当前活跃块显示流式光标，已关闭块标记为 `Earlier response`。 | [Goal Board](../README.md) | [流式渲染状态](../src/streaming-render.ts)、[实时顺序](../src/live-timeline.ts)、[useRunStream](../src/hooks/useRunStream.ts) |

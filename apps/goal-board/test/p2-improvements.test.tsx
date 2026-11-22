@@ -62,90 +62,6 @@ test("GoalBoard 搜索框包含 id 与 name 属性且在初始状态展示总数
   assert.match(html, /<span>2<\/span>/);
 });
 
-test("任务批准卡片在批准按钮前展示完整有序阶段路线", async () => {
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { TaskApprovalInteractionView } = await import("../src/interaction-panel");
-  const { createInteractionSubmissionState } = await import("../src/interaction-state");
-  const html = renderToStaticMarkup(React.createElement(TaskApprovalInteractionView, {
-    detail: {
-      kind: "task_approval",
-      objective: "Implement the feature",
-      approvalRequest: "Review the complete plan",
-      completionCriteria: ["All checks pass"],
-      stages: [
-        { target: "Inspect current behavior", acceptanceCriteria: ["Find the entry point"] },
-        { target: "Implement the change", acceptanceCriteria: ["Feature works", "Regression checks pass"] },
-      ],
-    },
-    submission: createInteractionSubmissionState(),
-    feedback: "",
-    chrome: { label: "task_approval", stopping: false, busy: false },
-    onEvent: () => {},
-  }));
-
-  const firstStage = html.indexOf("Inspect current behavior");
-  const secondStage = html.indexOf("Implement the change");
-  const approveButton = html.indexOf("Approve task");
-  assert.ok(firstStage >= 0 && secondStage > firstStage && approveButton > secondStage);
-  assert.match(html, /Find the entry point/);
-  assert.match(html, /Regression checks pass/);
-});
-
-test("路线修订审批卡片展示理由、完整候选阶段与两个明确决定", async () => {
-  const React = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { PlanRouteApprovalInteractionView } = await import("../src/interaction-panel");
-  const { createInteractionSubmissionState } = await import("../src/interaction-state");
-  const html = renderToStaticMarkup(React.createElement(PlanRouteApprovalInteractionView, {
-    detail: {
-      kind: "plan_route_approval",
-      baseRevision: 1,
-      reason: "New evidence adds a promised deliverable",
-      approvalRequest: "Approve adding this report to the task?",
-      stages: [
-        { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
-        { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
-      ],
-    },
-    submission: createInteractionSubmissionState(),
-    chrome: { label: "plan_route_approval", stopping: false, busy: false, stopOutcomeUnknown: false },
-    onEvent: () => {},
-  }));
-  assert.match(html, /New evidence adds a promised deliverable/);
-  assert.match(html, /Approve adding this report to the task\?/);
-  assert.match(html, /Write compatibility report/);
-  assert.match(html, /Report covers affected callers/);
-  assert.match(html, /Approve revised route/);
-  assert.match(html, /Keep current route/);
-});
-
-test("Activity 独立展示完整 Plan Run 路线，不依赖执行步骤是否展开", async () => {
-  const React = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { PlanRouteList } = await import("../src/components/PlanRouteList");
-  const html = renderToStaticMarkup(React.createElement(PlanRouteList, {
-    route: {
-      revision: 2,
-      revisionReason: "A separate verification gate was identified",
-      nextStageIndex: 1,
-      stages: [
-        { stageId: "stage-1", revision: 1, status: "accepted", target: "Inspect current behavior", acceptanceCriteria: ["Find the entry point"], acceptedSequence: 12 },
-        { stageId: "stage-2", revision: 2, status: "executing", target: "Implement the change", acceptanceCriteria: ["Feature works", "Regression checks pass"] },
-        { stageId: "stage-3", revision: 1, status: "pending", target: "Verify the result", acceptanceCriteria: ["Run targeted checks"] },
-      ],
-    },
-  }));
-
-  assert.match(html, /aria-label="Run plan"/);
-  assert.match(html, /A separate verification gate was identified/);
-  assert.ok(html.indexOf("Inspect current behavior") < html.indexOf("Implement the change"));
-  assert.ok(html.indexOf("Implement the change") < html.indexOf("Verify the result"));
-  assert.match(html, /Regression checks pass/);
-  assert.match(html, /Accepted/);
-  assert.match(html, /In progress/);
-  assert.match(html, /Pending/);
-});
-
 test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、事实和终态", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -156,15 +72,6 @@ test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、�
   const html = renderToStaticMarkup(React.createElement(SessionTimeline, {
     projection: {
       stages: [], actionGroups: [],
-      currentPlanRoute: {
-        revision: 1,
-        nextStageIndex: 1,
-        nextStageOrdinal: 2,
-        stages: [{
-          stageId: "stage-1", revision: 1, status: "accepted", target: "Review the saved evidence",
-          acceptanceCriteria: ["Use stable source positions"], acceptedSequence: 2,
-        }],
-      },
       items: [
         { kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: position(0) },
         { kind: "message", itemId: "message:user", runId: "run-1", role: "user", content: "Start review", position: position(0, "message") },
@@ -188,7 +95,6 @@ test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、�
   const positions = orderedIds.map((id) => html.indexOf(`data-item-id="${id}"`));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual(positions, [...positions].sort((left, right) => left - right));
-  assert.match(html, /Review the saved evidence/);
   assert.match(html, /Progress/);
   assert.match(html, /Run completed/);
 });
@@ -229,7 +135,7 @@ test("SessionTimeline 把真实工具活动呈现为可展开活动组，并保�
   };
   const html = renderToStaticMarkup(React.createElement(SessionTimeline, {
     projection: {
-      stages: [], actionGroups: [], currentPlanRoute: undefined,
+      stages: [], actionGroups: [],
       items: [
         { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: position(0) },
         { kind: "activity", itemId: "activity:action:run-1:a1", runId: "run-1", group, position: position(1) },
@@ -301,7 +207,7 @@ test("当前执行中的工具组默认折叠，并在 Activity Run 状态显示
   };
   const html = renderToStaticMarkup(React.createElement(SessionTimeline, {
     projection: {
-      stages: [], actionGroups: [], currentPlanRoute: undefined,
+      stages: [], actionGroups: [],
       items: [
         { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: { ...position, sequence: 0 } },
         { kind: "activity", itemId: "activity:action:run-1:a1", runId: "run-1", group, position },
@@ -401,7 +307,7 @@ test("关闭 Execution details 保留工具摘要、正文与 Run 边界", async
   };
   const html = renderToStaticMarkup(React.createElement(SessionTimeline, {
     projection: {
-      stages: [], actionGroups: [], currentPlanRoute: undefined,
+      stages: [], actionGroups: [],
       items: [
         { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: position(0) },
         { kind: "activity", itemId: "activity:action:run-1:a1", runId: "run-1", group, position: position(1) },
@@ -516,7 +422,6 @@ test("SessionTimeline 按首次出现顺序排列实时正文、工具与恢复�
         ],
         stages: [],
         actionGroups: [],
-        currentPlanRoute: undefined,
       },
       currentRunId: "run-1",
       runStatus: "running",

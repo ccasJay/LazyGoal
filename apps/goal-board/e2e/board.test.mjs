@@ -606,37 +606,6 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.command-error')?.innerText.includes('Unknown slash command')");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]').value"), "/unknown");
     assert.equal(mock.lastMessage, undefined);
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/plan extra");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.command-error')?.innerText.includes('does not accept')");
-    assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]').value"), "/plan extra");
-    assert.equal(mock.planModeRequests, 0);
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/p");
-    await waitForExpression(socket, "document.querySelector('.command-candidate')?.textContent.includes('/plan')");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('textarea[aria-label=\"Goal intent\"]').focus()",
-      returnByValue: true,
-    });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    assert.equal(await value(socket, "document.querySelector('.command-candidates') === null"), true);
-    assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]').value"), "/p");
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/pl");
-    await waitForExpression(socket, "document.querySelectorAll('.command-candidate').length === 1 && !document.querySelector('.command-candidate').disabled");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.command-candidate').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.session-intro')?.textContent === 'Plan Mode'");
-    assert.equal(mock.planModeRequests, 0, "Plan Mode is part of the new Goal request");
-    assert.equal(mock.lastMessage, undefined, "command selection does not submit a follow-up message");
-    await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]')?.disabled === false");
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/p");
-    await waitForExpression(socket, "document.querySelectorAll('.command-candidate').length === 1 && !document.querySelector('.command-candidate').disabled");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('textarea[aria-label=\"Goal intent\"]').focus()",
-      returnByValue: true,
-    });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await waitForExpression(socket, "document.querySelector('.session-intro')?.textContent === 'Plan Mode'");
-    assert.equal(mock.planModeRequests, 0, "keyboard selection also stays within the new Goal draft");
-    await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]')?.disabled === false");
     await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/mod");
     await waitForExpression(socket, "document.querySelector('.command-candidate')?.textContent.includes('/model')");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.command-candidate').click()", returnByValue: true });
@@ -661,7 +630,6 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
       returnByValue: true,
     });
     await waitForLocal(() => mock.lastCreate?.intent === "Try again with the saved history");
-    assert.equal(mock.lastCreate.mode, "plan", "the selected Plan Mode is carried by the new Goal");
     assert.equal(mock.lastMessage, undefined, "starting a Goal does not queue a follow-up message");
     mock.resetToFailed();
     await navigate(socket, `${webUrl}/?session=escaped#${token}`);
@@ -672,11 +640,10 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"New goal\"]').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.draft-timeline') !== null");
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') !== null");
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "//plan");
+    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "//model");
     assert.equal(await value(socket, "document.querySelector('.command-candidates') === null"), true);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()", returnByValue: true });
-    await waitForLocal(() => mock.lastCreate?.intent === "/plan");
-    assert.equal(mock.planModeRequests, 0, "escaped text starts a normal Goal");
+    await waitForLocal(() => mock.lastCreate?.intent === "/model");
     assert.equal(mock.lastMessage, undefined, "escaped text does not create a follow-up message");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"New goal\"]').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.draft-timeline') !== null");
@@ -1212,7 +1179,6 @@ function createMockApi({ secondGoal = false } = {}) {
   let activityResponse;
   let lastInteraction;
   let lastMessage;
-  let lastPlanMode;
   let lastModelSelection;
   let lastCreate;
   let rejectNextCreate = false;
@@ -1223,7 +1189,6 @@ function createMockApi({ secondGoal = false } = {}) {
   let failNextDefaultSave = false;
   let rejectNextSelection = false;
   let delayNextCatalog = false;
-  let planModeRequests = 0;
   let permissionMode = "default";
   let permissionRevision = 0;
   const authorizationHeaders = [];
@@ -1274,7 +1239,6 @@ function createMockApi({ secondGoal = false } = {}) {
       goalId: "goal-1",
       runId: session.currentRunId,
       runStatus: session.runStatus,
-      mode: session.currentRunMode === "plan" ? "plan" : "normal",
       commitRevision,
       queueRevision: 0,
       queuePaused: false,
@@ -1296,7 +1260,6 @@ function createMockApi({ secondGoal = false } = {}) {
     intent: "Collect approved notes from the current workspace",
     currentRunId: session.currentRunId,
     runStatus: session.runStatus,
-    currentRunMode: "normal",
     currentRunStepCount: session.runs[0]?.stepCount ?? 0,
     ...(session.interaction === undefined ? {} : { interaction: session.interaction }),
     ...(session.pendingAction === undefined ? {} : { pendingAction: session.pendingAction }),
@@ -1610,15 +1573,6 @@ function createMockApi({ secondGoal = false } = {}) {
       json(response, { ok: true, goalId: "goal-1", runId: "run-1", modelId: selectedModelId, defaultModelSaved });
       return;
     }
-    if (request.url === "/api/goals/goal-1/plan-mode" && request.method === "POST") {
-      let body = "";
-      for await (const chunk of request) body += chunk;
-      lastPlanMode = JSON.parse(body);
-      planModeRequests += 1;
-      session = { ...session, nextRunMode: "plan" };
-      json(response, { goalId: "goal-1", runId: "run-1", existing: planModeRequests > 1 });
-      return;
-    }
     if (request.url?.startsWith("/api/goals/goal-1/interaction-details?") && request.method === "GET") {
       if (nextInteractionDetailsFailure !== undefined) {
         const failure = nextInteractionDetailsFailure;
@@ -1750,7 +1704,7 @@ function createMockApi({ secondGoal = false } = {}) {
       const reject = (error, status = 409) => json(response, { intentId: intent.intentId, status: "rejected", error }, status);
       switch (intent.kind) {
         case "create_session":
-          lastCreate = { goalId: intent.goalId, inputId: intent.inputId, intent: intent.intent, ...(intent.mode === undefined ? {} : { mode: intent.mode }), ...(intent.modelId === undefined ? {} : { modelId: intent.modelId }) };
+          lastCreate = { goalId: intent.goalId, inputId: intent.inputId, intent: intent.intent, ...(intent.modelId === undefined ? {} : { modelId: intent.modelId }) };
           if (rejectNextCreate) {
             rejectNextCreate = false;
             reject("goal_busy", 409);
@@ -1793,12 +1747,6 @@ function createMockApi({ secondGoal = false } = {}) {
           reject("INVALID_INPUT", 400);
           return;
         }
-        case "plan_mode":
-          lastPlanMode = { runId: intent.runId };
-          planModeRequests += 1;
-          session = { ...session, nextRunMode: "plan" };
-          accept({ ok: true, goalId: intent.goalId, runId: intent.runId, existing: planModeRequests > 1 });
-          return;
         case "model_selection": {
           lastModelSelection = { runId: intent.runId, modelId: intent.modelId, ...(intent.providerProfileId === undefined ? {} : { providerProfileId: intent.providerProfileId }) };
           if (rejectNextSelection) {
@@ -1935,7 +1883,6 @@ function createMockApi({ secondGoal = false } = {}) {
     authorizationHeaders,
     get lastInteraction() { return lastInteraction; },
     get lastMessage() { return lastMessage; },
-    get lastPlanMode() { return lastPlanMode; },
     get lastModelSelection() { return lastModelSelection; },
     get lastCreate() { return lastCreate; },
     rejectNextCreateWithRunningGoal() {
@@ -1948,7 +1895,6 @@ function createMockApi({ secondGoal = false } = {}) {
     delayNextDraftCatalog() { delayNextDraftCatalog = true; },
     failNextInteractionDetails(error = "interaction_details_unavailable") { nextInteractionDetailsFailure = error; },
     failNextDefaultSave() { failNextDefaultSave = true; },
-    get planModeRequests() { return planModeRequests; },
     get permissionMode() { return permissionMode; },
     authorizedRequests: () => authorizedRequestCount,
     trajectoryReads: () => trajectoryReads,
@@ -2034,7 +1980,6 @@ function waitingSession() {
     intent: "Collect approved notes from the current workspace",
     currentRunId: "run-1",
     runStatus: "running",
-    currentRunMode: "normal",
     messages: [savedMessage("msg-intent", "user", "Collect approved notes from the current workspace", 0, 0)],
     runs: [{
       runId: "run-1",
@@ -2067,7 +2012,6 @@ function waitingSession() {
 /** 当前问题等待的完整详情；与 interaction 视图使用同一 request 身份。 */
 const questionInteractionDetail = {
   kind: "question",
-  mode: "execution",
   questions: [{
     id: "source",
     header: "Choose a source",

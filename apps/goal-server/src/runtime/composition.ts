@@ -1425,8 +1425,6 @@ async function assembleRuntimeComposition(
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>
             runTrackedOperation("interrupt", () => rawCommands.interrupt(ref, requestId, ledger)),
-        enterPlanMode: (ref, control) =>
-            runTrackedOperation("enter_plan_mode", () => rawCommands.enterPlanMode(ref, control)),
         getPermissionProfile: () => rawCommands.getPermissionProfile(),
         setPermissionProfile: (profile, expectedRevision) =>
             runTrackedOperation("set_permission_profile", () => rawCommands.setPermissionProfile(profile, expectedRevision)),

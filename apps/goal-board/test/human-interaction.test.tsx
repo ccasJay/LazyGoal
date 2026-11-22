@@ -233,62 +233,6 @@ test("失效请求不再提供任何决定操作", async () => {
   assert.doesNotMatch(html, /Send answers|Send reply|Confirm skip/);
 });
 
-test("路线修订审批展示理由、完整候选阶段与两个明确决定", async () => {
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { PlanRouteApprovalInteractionView } = await import("../src/interaction-panel");
-  const { createInteractionSubmissionState } = await import("../src/interaction-state");
-  const html = renderToStaticMarkup(React.createElement(PlanRouteApprovalInteractionView, {
-    detail: {
-      kind: "plan_route_approval",
-      baseRevision: 2,
-      reason: "New evidence adds a promised deliverable",
-      approvalRequest: "Approve adding this report to the task?",
-      stages: [
-        { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
-        { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
-      ],
-    },
-    submission: createInteractionSubmissionState(),
-    chrome: { label: "plan_route_approval", stopping: false, busy: false, stopOutcomeUnknown: false },
-    onEvent: () => {},
-  }));
-  assert.match(html, /New evidence adds a promised deliverable/);
-  assert.match(html, /Approve adding this report to the task\?/);
-  assert.match(html, /Write compatibility report/);
-  assert.match(html, /Report covers affected callers/);
-  assert.match(html, /Approve revised route/);
-  assert.match(html, /Keep current route/);
-});
-
-test("任务审批区域完整展示目标、验收与有序阶段，反馈不是批准", async () => {
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { TaskApprovalInteractionView } = await import("../src/interaction-panel");
-  const { createInteractionSubmissionState } = await import("../src/interaction-state");
-  const html = renderToStaticMarkup(React.createElement(TaskApprovalInteractionView, {
-    detail: {
-      kind: "task_approval",
-      objective: "Deliver the import pipeline",
-      approvalRequest: "Approve the deterministic task?",
-      completionCriteria: ["Import succeeds", "Regression checks pass"],
-      stages: [
-        { target: "Parse the input", acceptanceCriteria: ["Formats covered"] },
-        { target: "Store the result", acceptanceCriteria: ["Rows persisted"] },
-      ],
-    },
-    submission: createInteractionSubmissionState(),
-    feedback: "",
-    chrome: { label: "task_approval", stopping: false, busy: false },
-    onEvent: () => {},
-  }));
-  assert.match(html, /Review the proposed task/);
-  assert.match(html, /Approve the deterministic task\?/);
-  assert.match(html, /Parse the input/);
-  assert.match(html, /Rows persisted/);
-  assert.ok(html.indexOf("Parse the input") < html.indexOf("Approve task"));
-  assert.match(html, /Send feedback/);
-  assert.match(html, /Stop run/);
-});
-
 test("工具审批区域默认单次授权，完整输入可见且拒绝需要非空理由", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { ActionInteractionView } = await import("../src/interaction-panel");

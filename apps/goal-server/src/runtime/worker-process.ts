@@ -8,7 +8,7 @@ import { goalSnapshotCodec, type GoalSnapshotV1 } from "../../../../packages/sto
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
-import type { Goal, GoalModelSelection, RunMode } from "../../../../packages/runtime/src/domain";
+import type { Goal, GoalModelSelection } from "../../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import type { WorkerOfflineProgress, WorkerProcessRegistration } from "./worker-process-registry";
 import { WorkerExecutionUnavailableError, WorkerGoalCreationRejectedError, type WorkerExecutionFailureKind } from "./worker-execution-error";
@@ -34,7 +34,7 @@ type WorkerMessage =
 
 type WorkerCommand =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly mode: RunMode; readonly modelSelection?: GoalModelSelection }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
@@ -64,17 +64,16 @@ export type WorkerProgress =
  * Worker Runtime 构造新 Goal 所需的最小来源输入。
  *
  * @remarks
- * Profile、Prompt Bundle、Working Memory、模型上下文、检索协议与执行策略由 Worker 自身配置决定；调用方只能提供原始意图、身份、首个 Run 模式及已解析的模型选择。返回的 Goal 尚未持久化，持久写入与队列受理由 Supervisor 完成。
+ * Profile、Prompt Bundle、Working Memory、模型上下文、检索协议与执行策略由 Worker 自身配置决定；调用方只能提供原始意图、身份及已解析的模型选择。返回的 Goal 尚未持久化，持久写入与队列受理由 Supervisor 完成。
  *
  * @example
  * ```ts
- * const request: WorkerGoalCreationRequest = { goalId: "goal-1", intent: "检查失败测试", mode: "normal" };
+ * const request: WorkerGoalCreationRequest = { goalId: "goal-1", intent: "检查失败测试" };
  * ```
  */
 export interface WorkerGoalCreationRequest {
     readonly goalId: string;
     readonly intent: string;
-    readonly mode: RunMode;
     readonly modelSelection?: GoalModelSelection;
 }
 
@@ -422,7 +421,7 @@ export class SupervisorWorkerProcess {
      * @throws WorkerGoalCreationRejectedError Worker 明确拒绝构造时抛出。
      * @example
      * ```ts
-     * const goal = await worker.createGoal({ goalId: "goal-1", intent: "检查失败测试", mode: "normal" });
+     * const goal = await worker.createGoal({ goalId: "goal-1", intent: "检查失败测试" });
      * ```
      */
     async createGoal(input: WorkerGoalCreationRequest): Promise<Goal> {
@@ -757,7 +756,7 @@ function progressKey(goalId: string, result: WorkerProgress): string {
 
 function isWorkerProgress(value: unknown): value is WorkerProgress {
     if (!isRecord(value) || typeof value.kind !== "string") return false;
-    if (value.kind === "waiting") return ["ask_user", "task_approval", "plan_route_approval", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
+    if (value.kind === "waiting") return ["ask_user", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
     if (value.kind === "terminal") return ["completed", "failed", "cancelled"].includes(String(value.status));
     return value.kind === "rejected" && typeof value.code === "string" && typeof value.message === "string";
 }

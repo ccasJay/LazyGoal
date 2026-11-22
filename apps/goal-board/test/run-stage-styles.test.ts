@@ -7,13 +7,9 @@ async function readStyleCss(): Promise<string> {
   return readFile(join(import.meta.dirname, "..", "src", "style.css"), "utf8");
 }
 
-test("approved plan route and timeline stages keep their committed terminal styles", async () => {
+test("timeline stages keep their committed terminal styles", async () => {
   const style = await readStyleCss();
   for (const selector of [
-    ".plan-route-stage",
-    ".plan-route-stage-heading",
-    ".plan-route-index",
-    ".plan-route-status",
     ".timeline-stage-target",
     ".timeline-run-summary",
     ".timeline-activity",
@@ -33,8 +29,6 @@ test("approved plan route and timeline stages keep their committed terminal styl
 
 test("stage and run terminal statuses distinguish their states", async () => {
   const style = await readStyleCss();
-  assert.match(style, /\.plan-route-status\.executing/);
-  assert.match(style, /\.plan-route-status\.accepted/);
   assert.match(style, /\.timeline-terminal\.completed/);
   assert.match(style, /\.timeline-terminal\.failed/);
   assert.match(style, /\.timeline-terminal\.cancelled/);

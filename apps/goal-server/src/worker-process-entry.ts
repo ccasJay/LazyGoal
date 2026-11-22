@@ -10,14 +10,14 @@ import { createRuntimeComposition, decodeWorkerInteractionPayload, type WorkerLi
 import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
-import { createGoal, type Goal, type GoalModelSelection, type RunMode } from "../../../packages/runtime/src/domain";
+import { createGoal, type Goal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { goalSnapshotCodec, type GoalSnapshotV1 } from "../../../packages/storage/src/index";
 import { readTrigger } from "../../../packages/storage/src/trigger-wire";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 
 type ParentMessage =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly mode: RunMode; readonly modelSelection?: GoalModelSelection }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
@@ -318,7 +318,6 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
             contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
             profile: currentRuntime.profile,
             runId: currentRuntime.runIdGenerator(),
-            mode: message.mode,
             modelSelection: message.modelSelection ?? currentRuntime.defaultModelSelection,
         });
         send({ kind: "create-goal-result", requestId: message.requestId, ok: true, snapshot: goalSnapshotCodec.encode(goal) });
@@ -590,17 +589,16 @@ function parseAttachRequest(value: unknown): { readonly workerId: string; readon
 function parseParentMessage(value: unknown): ParentMessage | undefined {
     if (typeof value !== "object" || value === null || !("kind" in value) || typeof value.kind !== "string") return undefined;
     if (value.kind === "probe" && "requestId" in value && typeof value.requestId === "string") return value as ParentMessage;
-    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent", "mode"], ["modelSelection"])) {
+    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent"], ["modelSelection"])) {
         const fields = value as Record<string, unknown>;
         const requestId = fields.requestId;
         const goalId = fields.goalId;
         const intent = fields.intent;
         const modelSelection = fields.modelSelection;
-        const runMode = fields.mode === "normal" || fields.mode === "plan" ? fields.mode : undefined;
-        if (typeof requestId !== "string" || typeof goalId !== "string" || typeof intent !== "string" || runMode === undefined
+        if (typeof requestId !== "string" || typeof goalId !== "string" || typeof intent !== "string"
             || (modelSelection !== undefined && !isGoalModelSelection(modelSelection))) return undefined;
         return {
-            kind: "create-goal", requestId, goalId, intent, mode: runMode,
+            kind: "create-goal", requestId, goalId, intent,
             ...(modelSelection === undefined ? {} : { modelSelection: modelSelection as GoalModelSelection }),
         };
     }
@@ -711,7 +709,7 @@ function isDurableChildMessage(value: unknown): value is DurableChildMessage {
 
 function isWorkerProgress(value: unknown): value is WorkerProgress {
     if (typeof value !== "object" || value === null || !("kind" in value) || typeof value.kind !== "string") return false;
-    if (value.kind === "waiting") return "waitingFor" in value && ["ask_user", "task_approval", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
+    if (value.kind === "waiting") return "waitingFor" in value && ["ask_user", "action_approval", "action_recovery", "blocked"].includes(String(value.waitingFor));
     if (value.kind === "terminal") return "status" in value && ["completed", "failed", "cancelled"].includes(String(value.status));
     return value.kind === "rejected" && "code" in value && typeof value.code === "string" && "message" in value && typeof value.message === "string";
 }

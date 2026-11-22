@@ -146,14 +146,13 @@ test("可用性随上下文变化重新派生且不保留上一次结论", () =>
   assert.equal(selectWorkbenchActions(context()).send_message.available, true);
 });
 
-test("结果不明的动作按原意图身份投影，等待确认的预约单独归入", () => {
+test("结果不明的动作按原意图身份投影", () => {
   const intents: readonly ControlIntentState[] = [
     { intent: { kind: "session_input", intentId: "i-1", goalId: "goal-1", input: { kind: "message", inputId: "i-1", content: "hi" } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-2", goalId: "goal-1", input: { kind: "interrupt", inputId: "i-2", runId: "run-1" } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-3", goalId: "goal-1", input: { kind: "resume", inputId: "i-3", runId: "run-1", commitRevision: 1 } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-4", goalId: "goal-1", input: { kind: "respond", inputId: "i-4", requestId: "req-1", response: { kind: "skip_question" } } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-5", goalId: "goal-1", input: { kind: "steer", inputId: "i-5", runId: "run-1", content: "focus" } }, phase: "pending" },
-    { intent: { kind: "plan_mode", intentId: "i-6", goalId: "goal-1", runId: "run-1" }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-7", goalId: "goal-2", input: { kind: "interrupt", inputId: "i-7", runId: "run-1" } }, phase: "unknown" },
   ];
   const unresolved = selectUnverifiedWorkbenchActions(intents, "goal-1");
@@ -161,9 +160,7 @@ test("结果不明的动作按原意图身份投影，等待确认的预约单�
     ["i-1", "send_message"],
     ["i-2", "stop"],
     ["i-3", "resume"],
-    ["i-6", "plan_mode"],
   ]);
-  assert.equal(unresolved[3]?.retryLabel, "Re-confirm reservation");
   assert.equal(unresolved[0]?.retryLabel, "Retry same identity");
 });
 

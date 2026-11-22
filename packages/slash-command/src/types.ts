@@ -187,9 +187,7 @@ export interface SlashCommandRegistry<TEffect> {
  * const effect: ModelCommandEffect = { kind: "open_model_selector" };
  * ```
  */
-export type ModelCommandEffect =
-    | { readonly kind: "open_model_selector" }
-    | { readonly kind: "enter_plan_mode" };
+export type ModelCommandEffect = { readonly kind: "open_model_selector" };
 
 /**
  * `/compact` 产生的控制副作用。

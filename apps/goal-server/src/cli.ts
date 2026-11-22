@@ -212,7 +212,6 @@ export async function runServerSession(
             const goal = await workerScheduler.createGoal({
                 goalId,
                 intent,
-                mode: "normal",
                 modelSelection: root.defaultModelSelection,
             }, workspace);
             const authorization: GoalTriggerContext["authorization"] = {
@@ -534,7 +533,6 @@ export async function runServerSession(
                 root.readWorkspaceTrajectory,
             ),
             session: browserSessionPort,
-            enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
             promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
             releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),

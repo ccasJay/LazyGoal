@@ -62,8 +62,6 @@ export type BrowserSessionInputStatus = "pending" | "applied" | "cleared";
 /** 当前交互视图的种类。 */
 export type BrowserInteractionKind =
     | "question"
-    | "task_approval"
-    | "plan_route_approval"
     | "action_approval"
     | "action_recovery";
 
@@ -72,10 +70,6 @@ export type BrowserInteractionDecision =
     | "answer_questions"
     | "reply_to_question"
     | "skip_question"
-    | "approve_task"
-    | "send_task_feedback"
-    | "approve_plan_route_revision"
-    | "reject_plan_route_revision"
     | "approve_action"
     | "approve_action_revision"
     | "reject_action"
@@ -272,41 +266,6 @@ export interface BrowserRunStageGroup {
     readonly steps: readonly BrowserSessionStep[];
 }
 
-/** 已批准 Plan Run 中带 Runtime 身份的阶段状态。 */
-export interface BrowserPlanRouteStageState {
-    /** @pattern \S */
-    readonly stageId: string;
-    /** @asType integer
-     * @maximum 9007199254740991
-     * @minimum 1 */
-    readonly revision: number;
-    readonly status: "pending" | "executing" | "accepted";
-    /** @pattern \S */
-    readonly target: string;
-    /** @minItems 1 */
-    readonly acceptanceCriteria: readonly string[];
-    /** @asType integer
-     * @maximum 9007199254740991
-     * @minimum 0 */
-    readonly acceptedSequence?: number;
-}
-
-/** Plan Run 会话中的一条已批准路线。 */
-export interface BrowserPlanRoute {
-    /** @asType integer
-     * @maximum 9007199254740991
-     * @minimum 1 */
-    readonly revision: number;
-    /** @pattern \S */
-    readonly revisionReason?: string;
-    /** @asType integer
-     * @maximum 9007199254740991
-     * @minimum 0 */
-    readonly nextStageIndex: number;
-    /** @minItems 1 */
-    readonly stages: readonly BrowserPlanRouteStageState[];
-}
-
 /** Run 会话中单个 Run 的终态原因详情。 */
 export interface BrowserSessionRunTerminalDetail {
     readonly code?: string;
@@ -324,7 +283,6 @@ export interface BrowserSessionRun {
     readonly steps: readonly BrowserSessionStep[];
     readonly current: boolean;
     readonly stages?: readonly BrowserRunStageGroup[];
-    readonly planRoute?: BrowserPlanRoute;
     readonly terminalDetail?: BrowserSessionRunTerminalDetail;
 }
 
@@ -352,23 +310,6 @@ export interface BrowserAskUserAnswer {
     readonly questionId: string;
     readonly optionIds: readonly string[];
     readonly otherText?: string;
-}
-
-/**
- * Plan Run 任务提案中的一个有序阶段。
- *
- * @example
- * ```ts
- * const stage: BrowserPlanRouteStage = {
- *     target: "调查入口", acceptanceCriteria: ["定位现有实现"],
- * };
- * ```
- */
-export interface BrowserPlanRouteStage {
-    /** 阶段目标。 */
-    readonly target: string;
-    /** 阶段验收条件。 */
-    readonly acceptanceCriteria: readonly string[];
 }
 
 /** 目标拆解计划中的条目。 */
@@ -479,8 +420,6 @@ export interface BrowserGoalSession {
     /** @pattern \S */
     readonly currentRunId: string;
     readonly runStatus: BrowserRunStatus;
-    readonly currentRunMode: "normal" | "plan";
-    readonly nextRunMode?: "plan";
     /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
     readonly supervisor?: boolean;
     readonly execution?: BrowserGoalExecution;
@@ -527,8 +466,6 @@ export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly currentRunId: string;
     readonly runStatus: BrowserRunStatus;
-    readonly currentRunMode: "normal" | "plan";
-    readonly nextRunMode?: "plan";
     /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
     readonly supervisor?: boolean;
     /** @asType integer
@@ -536,7 +473,6 @@ export interface BrowserGoalSessionState {
      * @minimum 0 */
     readonly currentRunStepCount: number;
     readonly currentRunTerminalDetail?: BrowserSessionRunTerminalDetail;
-    readonly currentPlanRoute?: BrowserPlanRoute;
     readonly execution?: BrowserGoalExecution;
     readonly continuation?: BrowserGoalContinuation;
     readonly pendingSteers?: readonly BrowserPendingSteer[];
@@ -1020,14 +956,6 @@ export type BrowserSessionInteractionResponse =
         readonly content: string;
     }
     | { readonly kind: "skip_question" }
-    | { readonly kind: "approve_plan_route_revision" }
-    | { readonly kind: "reject_plan_route_revision" }
-    | { readonly kind: "approve_task" }
-    | {
-        readonly kind: "feedback_task";
-        /** @pattern \S */
-        readonly feedback: string;
-    }
     | {
         readonly kind: "approve_action";
         /** @pattern \S */
@@ -1235,7 +1163,6 @@ export interface BrowserSessionState {
     /** @pattern \S */
     readonly runId: string;
     readonly runStatus: BrowserRunStatus;
-    readonly mode: "normal" | "plan";
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
@@ -1254,7 +1181,7 @@ export interface BrowserSessionState {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly pendingSteerCount: number;
-    readonly waitingFor?: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" | "blocked";
+    readonly waitingFor?: "ask_user" | "action_approval" | "action_recovery" | "blocked";
     readonly interaction?: BrowserSessionStateInteraction;
     readonly messages: {
         /** @asType integer
@@ -1280,7 +1207,6 @@ export interface BrowserCreateSessionCommand {
     readonly inputId: string;
     /** @pattern \S */
     readonly intent: string;
-    readonly mode?: "plan";
     /** @pattern \S */
     readonly modelId?: string;
 }
@@ -1399,41 +1325,11 @@ export type BrowserActionReviewResult =
         readonly issues?: readonly BrowserActionReviewIssue[];
     };
 
-/** 问答详情中的计划路线修订提议审批。 */
-export interface BrowserInteractionPlanRouteApproval {
-    /** @asType integer
-     * @maximum 9007199254740991 */
-    readonly baseRevision: number;
-    /** @pattern \S */
-    readonly reason: string;
-    /** @pattern \S */
-    readonly approvalRequest: string;
-    readonly stages: readonly BrowserPlanRouteStage[];
-}
-
 /** 当前交互的完整审阅内容。 */
 export type BrowserInteractionDetail =
     | {
         readonly kind: "question";
         readonly questions: readonly BrowserAskUserQuestion[];
-    }
-    | {
-        readonly kind: "task_approval";
-        readonly objective: string;
-        readonly approvalRequest: string;
-        readonly completionCriteria: readonly string[];
-        readonly stages: readonly BrowserPlanRouteStage[];
-    }
-    | {
-        readonly kind: "plan_route_approval";
-        /** @asType integer
-         * @maximum 9007199254740991 */
-        readonly baseRevision: number;
-        /** @pattern \S */
-        readonly reason: string;
-        /** @pattern \S */
-        readonly approvalRequest: string;
-        readonly stages: readonly BrowserPlanRouteStage[];
     }
     | {
         readonly kind: "action_approval";
@@ -1656,33 +1552,6 @@ export interface AcceptedCommand {
     readonly runId: string;
     readonly existing: boolean;
 }
-
-/** 切换计划模式命令。 */
-export interface BrowserGoalPlanModeCommand {
-    /** @pattern \S */
-    readonly runId: string;
-}
-
-/** 切换计划模式结果。 */
-export type BrowserGoalPlanModeResult =
-    | {
-        readonly ok: true;
-        /** @pattern \S */
-        readonly goalId: string;
-        /** @pattern \S */
-        readonly runId: string;
-        readonly existing: boolean;
-    }
-    | {
-        readonly ok: false;
-        readonly error:
-            | "goal_not_found"
-            | "stale_run"
-            | "goal_busy"
-            | "plan_mode_busy"
-            | "plan_mode_failed"
-            | "service_shutting_down";
-    };
 
 /** 提升当前 Goal 为 supervisor 的命令。 */
 export interface BrowserGoalSupervisorCommand {
@@ -2171,7 +2040,7 @@ export interface BrowserCommittedMessageEvent {
 export interface BrowserInteractionRequiredEvent {
     /** @pattern \S */
     readonly interactionId: string;
-    readonly kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
+    readonly kind: "ask_user" | "action_approval" | "action_recovery";
     /** @pattern \S */
     readonly runId: string;
 }
@@ -3029,7 +2898,6 @@ export type BrowserControlIntentCommand =
         /** @pattern \S */
         readonly inputId: string;
         readonly intent: string;
-        readonly mode?: "plan";
         /** @pattern \S */
         readonly modelId?: string;
     }
@@ -3040,15 +2908,6 @@ export type BrowserControlIntentCommand =
         /** @pattern \S */
         readonly goalId: string;
         readonly input: BrowserSessionInputCommand;
-    }
-    | {
-        readonly kind: "plan_mode";
-        /** @pattern \S */
-        readonly intentId: string;
-        /** @pattern \S */
-        readonly goalId: string;
-        /** @pattern \S */
-        readonly runId: string;
     }
     | {
         readonly kind: "model_selection";
@@ -3126,7 +2985,6 @@ export type BrowserControlIntentCommand =
 export type BrowserControlIntentResult =
     | { readonly kind: "create_session"; readonly result: BrowserCreateSessionResult }
     | { readonly kind: "session_input"; readonly result: BrowserSessionInputResult }
-    | { readonly kind: "plan_mode"; readonly result: BrowserGoalPlanModeResult }
     | { readonly kind: "model_selection"; readonly result: BrowserModelSelectionResult }
     | { readonly kind: "permission_profile"; readonly result: BrowserPermissionProfileResult }
     | { readonly kind: "exemption_revoke"; readonly result: BrowserPermissionExemptionResult }

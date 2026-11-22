@@ -114,8 +114,6 @@ export interface GoalSessionContextValue {
   readonly closeSession: () => void;
   readonly openNewGoalDraft: () => void;
   readonly draftSessionOpen: boolean;
-  readonly draftPlanMode: boolean;
-  readonly setDraftPlanMode: (mode: boolean) => void;
   readonly draftModelId: string | null;
   readonly draftModelCatalog: BrowserModelCatalog | null;
   readonly draftModelError: string | null;

@@ -117,7 +117,6 @@ test("work Trigger 的原始文本由 Worker Runtime 构造 Goal，Supervisor �
             const goal = await scheduler.createGoal({
                 goalId: reserved ?? goalId,
                 intent,
-                mode: "plan",
                 modelSelection: { provider: "openai", modelId: "gpt-4o-mini", inputEstimator: { kind: "character-v1" } },
             }, authorizedWorkspace);
             return {
@@ -136,7 +135,6 @@ test("work Trigger 的原始文本由 Worker Runtime 构造 Goal，Supervisor �
         assert.deepEqual(savedGoal.definition.modelContextProtocol, { kind: "trajectory-layered", version: 1 });
         assert.deepEqual(savedGoal.definition.contextRetrievalProtocol, { kind: "bm25-lite", version: 1 });
         assert.deepEqual(savedGoal.definition.executionPolicy, { maxSteps: 0 });
-        assert.equal(savedGoal.state.run.mode, "plan");
         assert.equal(triggers.queueRecord(goalId)?.triggerId, work.id);
         const created = triggers.listGoalTriggers(goalId).find((trigger) => trigger.type === "response"
             && trigger.payload.action === "goal_created");

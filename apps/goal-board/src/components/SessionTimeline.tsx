@@ -3,11 +3,9 @@ import { Button } from "./ui/button";
 import React, { memo, useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileText, Globe, Lightbulb, LoaderCircle, Pencil, RotateCw, Save, Search, ShieldAlert, Terminal, User, X } from "lucide-react";
 import type {
-  BrowserPlanRoute,
   BrowserRunStatus,
 } from "../../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./AssistantMarkdown";
-import { PlanRouteList } from "./PlanRouteList";
 import { RunStatusIcon } from "./RunStatusIcon";
 import type { SessionTimelineEntry, SessionTimelineProjection } from "../session-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
@@ -191,10 +189,10 @@ export function runVisibleEntries(entries: readonly SessionTimelineEntry[], expa
  * 消息、事实和临时正文保留各自的稳定来源身份；状态为终态的 Run 才显示终态行，阶段事实
  * 不改变 Run 状态。后续 Run 以用户消息开头时，直接从该输入行开始显示并隐藏重复的输入应用事实；其他 Run 保留可折叠标题。
  * Run 默认全部展开，折叠后只保留 Run 标题行；折叠状态按 Run 身份记录，
- * 追加内容与结算不覆盖用户选择。Plan 路线只显示在当前 Run 边界，更早缺口由自动预取补齐。工具活动以真实
+ * 追加内容与结算不覆盖用户选择。工具活动以真实
  * 动作组呈现，普通工具默认折叠，失败与等待组默认展开。同一 Action 的授权、执行、重试
- * 与结果记录随成员详情折叠；等待审批的组仍显示明确的 `Awaiting approval`。真实阶段按服务端阶段上下文、声明
- * 或当前路线关联，不从工具类别生成阶段；阶段折叠与执行事实筛选仍保留异常活动。手动开合状态按组身份保存，
+ * 与结果记录随成员详情折叠；等待审批的组仍显示明确的 `Awaiting approval`。真实阶段按服务端阶段上下文或声明的
+ * 阶段关联，不从工具类别生成阶段；阶段折叠与执行事实筛选仍保留异常活动。手动开合状态按组身份保存，
  * 追加内容、结算和执行事实筛选不覆盖用户选择；重新进入会话时恢复默认值。
  * 同一历史检索只显示一条可展开活动，未命中与失败分别标注；展开内容只用安全请求摘要、
  * 固定结果说明和白名单错误码。阶段及 Action 来源未全部加载时，折叠状态仍保留完整性提示。
@@ -266,16 +264,16 @@ export function SessionTimeline({
     target.set(key, [...(target.get(key) ?? []), entry]);
   }
   const options = {
-    currentRunId, currentPlanRoute: projection.currentPlanRoute, stages: projection.stages, actionGroups: projection.actionGroups, runStatus, liveActivity,
+    currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus, liveActivity,
     streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem,
     latestProgressId: progress.at(-1)?.id,
     onToggleGroup: toggleGroup, onOpenTrajectory, laterAnswers, onLoadEarlier, onLoadNewer,
     olderAvailable, newerItemCount,
   };
   const runs = projection.items.filter((item): item is Extract<SessionTimelineEntry, { kind: "run" }> => item.kind === "run");
-  const stageProgress = (projection.currentPlanRoute?.stages ?? projection.stages.filter(stage => stage.runId === currentRunId && stage.target !== undefined))
+  const stageProgress = projection.stages.filter(stage => stage.runId === currentRunId && stage.target !== undefined)
     .filter(stage => stage.status === "executing" || stage.status === "accepted");
-  const historicalStageProgress = projection.currentPlanRoute === undefined && newerItemCount > 0;
+  const historicalStageProgress = newerItemCount > 0;
   const renderStepGroup = (unitId: string, entries: readonly ExecutionProgressEntry[]) => {
     const latest = entries.at(-1)!;
     const waitingForModel = latest.kind === "model_started";
@@ -324,7 +322,7 @@ export function SessionTimeline({
         </div>
       )}
       {runStatus === "running" && stageProgress.length > 0 && <div className="history-note" aria-label="Run progress">
-        {projection.currentPlanRoute === undefined && <span>Stages in loaded activity:</span>}
+        <span>Stages in loaded activity:</span>
         {stageProgress.filter(stage => stage.status === "executing").map(stage => <span key={stage.stageId}>{historicalStageProgress ? "Last recorded in progress" : "In progress"}: {stage.target}</span>)}
         {stageProgress.filter(stage => stage.status === "accepted").map(stage => <span key={stage.stageId}>{historicalStageProgress ? "Recorded as accepted" : "Accepted"}: {stage.target}</span>)}
       </div>}
@@ -345,7 +343,6 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const content = <>
-          {contentExpanded && run.runId === currentRunId && <PlanRouteList route={projection.currentPlanRoute} />}
           {renderTimelineEntries(runVisible, options)}
           {contentExpanded && run.runId === currentRunId && renderLiveTail(visible, pendingSteps)}
         </>;
@@ -425,7 +422,6 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
 
 type TimelineRenderOptions = {
     readonly currentRunId: string;
-    readonly currentPlanRoute: BrowserPlanRoute | undefined;
     readonly stages: SessionTimelineProjection["stages"];
     readonly actionGroups: SessionTimelineProjection["actionGroups"];
     readonly runStatus: SessionTimelineProps["runStatus"];
@@ -515,9 +511,6 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
       unitStages.set(key, owned);
     }
   }
-  for (const stage of options.currentPlanRoute?.stages ?? []) {
-    stages.set(`${options.currentRunId}:${stage.stageId}`, { title: stage.target, revision: stage.revision });
-  }
   for (const stage of options.stages) {
     if (stage.target !== undefined) stages.set(`${stage.runId}:${stage.stageId}`, { title: stage.target, revision: stage.revision });
   }
@@ -526,9 +519,6 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
     if (section === undefined) return;
     const { key, title, stageId, revision, entries } = section;
     const activities = entries.filter((entry) => entry.kind === "activity");
-    const routeStage = entries[0]?.runId === options.currentRunId
-      ? options.currentPlanRoute?.stages.find((stage) => stage.stageId === stageId && stage.revision === revision)
-      : undefined;
     const outcome = stageOutcomes.get(`${entries[0]?.runId}:${stageId}:${revision ?? ""}`);
     const context = options.stages.find(stage => stage.runId === entries[0]?.runId && stage.stageId === stageId);
     const contextStatus = context !== undefined && context.revision === revision ? context.status : undefined;
@@ -546,7 +536,6 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
       runStatus: options.runStatus,
       newerItemCount: options.newerItemCount,
       contextStatus,
-      routeStage,
       outcome,
       continued,
     });
@@ -1007,7 +996,6 @@ function activityStatusLabel(status: ActivityGroupStatus): string {
 
 function interactionLabel(kind: string): string {
   if (kind === "question") return "Question awaiting your response";
-  if (kind === "task_approval") return "Plan awaiting your approval";
   if (kind === "action_recovery") return "Action result awaiting your decision";
   return "Action awaiting your approval";
 }

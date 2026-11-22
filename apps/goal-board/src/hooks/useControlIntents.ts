@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useState, useRef } from "react";
 import type {
   BrowserControlIntentCommand,
   BrowserControlReceipt,
@@ -21,7 +21,6 @@ import {
   verifyControlIntent as verifyIntentState,
 } from "../control/reducer";
 import type { ControlResources, ControlState, GoalView } from "../control/types";
-import { restorePlanModeIntents, syncPlanModeIntents } from "../control/plan-mode";
 import { verifyControlIntent, type ControlVerification } from "../control/verify";
 
 /**
@@ -30,8 +29,7 @@ import { verifyControlIntent, type ControlVerification } from "../control/verify
  * @remarks
  * 所有 Goal／Workspace 命令都经由同一 `submit` 登记意图并提交 `/api/control`；
  * 受理收据、Runtime 事件与统一核验都归约到同一 `ControlState`。钩子不保存第二份
- * busy 或 unknown 状态，展示只读取 `state.intents`。同标签页记录的 Plan Mode
- * 预约在首次渲染前接回状态，并随意图集合变化保持同步。
+ * busy 或 unknown 状态，展示只读取 `state.intents`。
  *
  * @example
  * ```ts
@@ -40,7 +38,7 @@ import { verifyControlIntent, type ControlVerification } from "../control/verify
  * ```
  */
 export function useControlIntents() {
-  const [state, setState] = useState(() => restorePlanModeIntents(createControlState()));
+  const [state, setState] = useState(createControlState);
   const stateRef = useRef(state);
   const update = useCallback((reduce: (current: ControlState) => ControlState): boolean => {
     const next = reduce(stateRef.current);
@@ -92,10 +90,6 @@ export function useControlIntents() {
   const mergeResources = useCallback((resources: Partial<ControlResources>): void => {
     update((current) => mergeControlResources(current, resources));
   }, [update]);
-
-  useEffect(() => {
-    syncPlanModeIntents(state.intents);
-  }, [state.intents]);
 
   return { state, currentState, ownsView, selectGoal, acceptSnapshot, disconnect, submit, verify, discard, applyEvent, markFresh, mergeResources };
 }

@@ -70,21 +70,7 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
     contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
     profile: { id: "profile", systemPrompt: "private", instructions: [], toolIds: [] },
     runId: "run-plan",
-    mode: "plan",
   });
-  const route = {
-    revision: 1,
-    nextStageIndex: 1,
-    nextStageOrdinal: 2,
-    stages: [{
-      stageId: "stage-1",
-      revision: 1,
-      status: "accepted" as const,
-      target: "Summarize verified findings",
-      acceptanceCriteria: ["Use committed evidence"],
-      acceptedSequence: 2,
-    }],
-  };
   const messages = [
     testUserMessage("Review the issue", { runId: "run-normal", messageId: "user-start", position: { afterSequence: 0, order: 0 } }),
     testAssistantMessage("same text", { runId: "run-normal", messageId: "process-first", purpose: "process", position: { afterSequence: 1, order: 0 } }),
@@ -99,7 +85,7 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
       ...initial.state,
       messages,
       completedRuns: [{ runId: "run-normal", status: "completed", stepCount: 1, committedThroughSequence: 8, messageRange: { start: 0, end: 5 } }],
-      run: { ...initial.state.run, mode: "plan", status: "running", committedThroughSequence: 3, planRoute: route },
+      run: { ...initial.state.run, status: "running", committedThroughSequence: 3 },
     },
   };
   const event = (runId: string, sequence: number, payload: TrajectoryEventDraft["payload"]): TrajectoryEvent =>
@@ -141,7 +127,7 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.equal(resultPage.page.items.some(item => item.type === "fact" && item.eventType === "run_stage_declared"), false);
   assert.deepEqual(resultPage.page.stages, [{ runId: "run-plan", stageId: "stage-1", revision: 1,
     target: "Summarize verified findings", status: "accepted", firstSequence: 1, lastSequence: 2, completeWithinPage: false }]);
-  const partialProjection = projectSessionTimeline(resultPage.page, { ...state, currentPlanRoute: undefined }, new Map());
+  const partialProjection = projectSessionTimeline(resultPage.page, state, new Map());
   assert.deepEqual(partialProjection.stages, resultPage.page.stages);
   assert.deepEqual(partialProjection.actionGroups, resultPage.page.actionGroups);
 
@@ -174,7 +160,6 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.equal(saved.some((item) => item.kind === "terminal" && item.runId === "run-normal"), false);
   const stage = saved.find((item) => item.kind === "fact" && item.eventType === "run_stage_declared");
   assert.equal(stage?.kind === "fact" ? stage.stageTarget : undefined, "Summarize verified findings");
-  assert.deepEqual(projection.currentPlanRoute?.stages[0]?.target, "Summarize verified findings");
   assert.equal(projection.items.at(-1)?.kind, "live-preview");
 
   const multiBlock = projectSessionTimeline(activity.page, state, activityGroups, [

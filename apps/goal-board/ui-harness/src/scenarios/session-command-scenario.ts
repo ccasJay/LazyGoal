@@ -271,7 +271,6 @@ function goalSession(
     intent: INTENT,
     currentRunId: sentContent === null ? INITIAL_RUN_ID : SENT_RUN_ID,
     runStatus: sentContent === null ? "completed" : runStatus,
-    currentRunMode: "normal",
     messages: sessionMessages(sentContent, assistant),
     runs,
     historyTruncated: false,
@@ -293,7 +292,6 @@ function sessionState(
     goalId: GOAL_ID,
     runId: sentContent === null ? INITIAL_RUN_ID : SENT_RUN_ID,
     runStatus: sentContent === null ? "completed" : runStatus,
-    mode: "normal",
     commitRevision: sentContent === null ? 1 : assistant ? 4 : 2,
     queueRevision: 1,
     queuePaused: false,
@@ -328,7 +326,6 @@ function sessionStateEnvelope(
       intent: goal.intent,
       currentRunId: goal.currentRunId,
       runStatus: goal.runStatus,
-      currentRunMode: goal.currentRunMode,
       currentRunStepCount: goal.runs[goal.runs.length - 1]?.stepCount ?? 0,
       continuation: goal.runStatus === "completed"
         ? { available: true }

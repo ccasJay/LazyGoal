@@ -8,7 +8,6 @@ const sessionGoal = {
   intent: "验证核验路径",
   currentRunId: "run-1",
   runStatus: "waiting",
-  currentRunMode: "normal",
   currentRunStepCount: 0,
   history: {
     messages: { included: false, source: "activity" },
@@ -36,13 +35,13 @@ test("控制入口把拒绝收据作为结果返回，网络失败才归为 unkn
       { intentId: "intent-1", status: "rejected", error: "stale_run", refresh: true },
       { status: 409 },
     ));
-    const rejected = await browserApi.submitControl({ kind: "plan_mode", intentId: "intent-1", goalId: "goal-1", runId: "run-1" });
+    const rejected = await browserApi.submitControl({ kind: "goal_delete", intentId: "intent-1", goalId: "goal-1" });
     assert.deepEqual(rejected, { intentId: "intent-1", status: "rejected", error: "stale_run", refresh: true });
 
     t.mock.method(globalThis, "fetch", async () => {
       throw new Error("network down");
     });
-    const unknown = await browserApi.submitControl({ kind: "plan_mode", intentId: "intent-2", goalId: "goal-1", runId: "run-1" });
+    const unknown = await browserApi.submitControl({ kind: "goal_delete", intentId: "intent-2", goalId: "goal-1" });
     assert.deepEqual(unknown, { intentId: "intent-2", status: "unknown" });
   } finally {
     restoreWindow(previous);
@@ -175,37 +174,6 @@ function sessionInput(inputId: string): BrowserControlIntentCommand {
     input: { kind: "message", inputId, content: "继续" },
   };
 }
-
-function planMode(goalId: string, runId: string): BrowserControlIntentCommand {
-  return { kind: "plan_mode", intentId: `plan-${goalId}-${runId}`, goalId, runId };
-}
-
-test("Plan Mode 预约只按同一目标 Run 的权威 nextRunMode 确认", async (t) => {
-  const previous = installWindow();
-  try {
-    const { verifyControlIntent } = await import("../src/control/verify");
-    let goal: Record<string, unknown> = { ...sessionGoal, runStatus: "completed" };
-    t.mock.method(globalThis, "fetch", async () => Response.json({ goal }));
-
-    // 同一终态 Run 尚未显示预约：保持可核验，不推断为未执行。
-    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "not_applied");
-
-    goal = { ...goal, nextRunMode: "plan" };
-    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "applied");
-
-    // 目标 Run 变化后原意图过期；新 Run 自身的模式另由自己的目标确认。
-    goal = { ...sessionGoal, currentRunId: "run-2", runStatus: "created", currentRunMode: "plan" };
-    assert.equal(await verifyControlIntent(planMode("goal-1", "run-1")), "expired");
-    assert.equal(await verifyControlIntent(planMode("goal-1", "run-2")), "applied");
-
-    t.mock.method(globalThis, "fetch", async () => {
-      throw new Error("network down");
-    });
-    assert.equal(await verifyControlIntent(planMode("goal-1", "run-2")), "unknown");
-  } finally {
-    restoreWindow(previous);
-  }
-});
 
 test("只有 applied 收据确认已保存：pending 与 cleared 保持可核验", async (t) => {
   const previous = installWindow();

@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserSessionRun,BrowserRunStatus,BrowserSessionStep,BrowserSessionStepThink,BrowserBashExecutionDetail,BrowserRunStageGroup,BrowserRunStageStatus,BrowserRunStageRejection,BrowserRunStageResultRef,BrowserRunStageRevision,BrowserPlanRoute,BrowserPlanRouteStageState,BrowserSessionRunTerminalDetail",
-    "sha256": "40807ff08e4cdc7f5e34cd107dc18084d7e648871c607e620154431967485f39"
+    "path": "packages/web-contracts/src/wire.ts#BrowserSessionRun,BrowserRunStatus,BrowserSessionStep,BrowserSessionStepThink,BrowserBashExecutionDetail,BrowserRunStageGroup,BrowserRunStageStatus,BrowserRunStageRejection,BrowserRunStageResultRef,BrowserRunStageRevision,BrowserSessionRunTerminalDetail",
+    "sha256": "d510e933cd80a3b3951fb7529587758d9b90b7685f0f146a930da39eab2deecf"
   },
   "generator": {
     "name": "ts-json-schema-generator",

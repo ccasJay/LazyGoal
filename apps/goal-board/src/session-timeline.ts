@@ -61,7 +61,7 @@ export type SessionTimelineEntry =
  *
  * @remarks
  * `items` 依据服务端位置排序；阶段与 Action 上下文透传本页来源完整性，阶段声明可在页外。
- * 当前路线仍来自状态 DTO，因此正文历史保持有界。
+ * 正文历史保持有界。
  *
  * @example
  * ```ts
@@ -75,8 +75,6 @@ export interface SessionTimelineProjection {
   readonly stages: BrowserActivityPage["stages"];
   /** 服务端按 Run 和 Action 提供的来源完整性；不扩充已加载成员。 */
   readonly actionGroups: BrowserActivityPage["actionGroups"];
-  /** 当前窄状态提供的 Plan 路线；不从历史事实推断。 */
-  readonly currentPlanRoute: BrowserGoalSessionState["currentPlanRoute"];
 }
 
 /**
@@ -93,7 +91,7 @@ export interface SessionTimelineProjection {
  * @param state - 不含历史正文的当前 Goal 状态。
  * @param activityGroups - 按 Run 收集的真实活动组。
  * @param livePreviews - 当前连接尚未提交的正文块；按首次出现顺序保存。
- * @returns 按 Run 与来源位置排序的时间线及当前 Plan 路线。
+ * @returns 按 Run 与来源位置排序的时间线。
  * @example
  * ```ts
  * const timeline = projectSessionTimeline(activityPage, goalState, groups, livePreviews, outputDisplay);
@@ -352,7 +350,7 @@ export function projectSessionTimeline(
   }
 
   items.sort(compareTimelineEntries);
-  return { items, currentPlanRoute: state.currentPlanRoute, stages: page.stages, actionGroups: page.actionGroups };
+  return { items, stages: page.stages, actionGroups: page.actionGroups };
 }
 
 function compareTimelineEntries(left: SessionTimelineEntry, right: SessionTimelineEntry): number {

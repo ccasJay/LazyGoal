@@ -30,7 +30,7 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
 }
 
 function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean } = {}) {
-  return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [], currentPlanRoute: undefined }}
+  return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false}
     showExecutionFacts={options.showExecutionFacts ?? true} liveActivity={null} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
@@ -125,7 +125,7 @@ test("failed current run shows its recorded error without offering ordinary cont
     { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0) },
     { kind: "terminal", itemId: "terminal", runId: "run-1", status: "failed", detail: { code: "INVALID_AGENT_DECISION", message: "Invalid response" }, position: position(1) },
   ];
-  const html = renderToStaticMarkup(<SessionTimeline projection={{ items, stages: [], actionGroups: [], currentPlanRoute: undefined }}
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items, stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false} liveActivity={null}
     streamConnected brandMark="/logo.svg" />);
   assert.doesNotMatch(html, /Continue Goal/);

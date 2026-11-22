@@ -218,7 +218,6 @@ export function createBrowserGoalSessionPort(
                 inputId: command.inputId,
                 content: command.intent,
                 profileId: dependencies.profileId,
-                ...(command.mode === undefined ? {} : { mode: command.mode }),
                 modelSelection: resolved.selection,
             });
             if (!created.ok) {
@@ -862,8 +861,8 @@ export class LiveEventQueue implements AsyncIterable<BrowserGoalEvent>, AsyncIte
 }
 
 function projectInteractionKind(
-    kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery",
-): "question" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery" {
+    kind: "ask_user" | "action_approval" | "action_recovery",
+): "question" | "action_approval" | "action_recovery" {
     return kind === "ask_user" ? "question" : kind;
 }
 
@@ -945,7 +944,6 @@ const SESSION_COMMIT_EVENT_TYPES: ReadonlySet<string> = new Set([
     "run_stage_declared",
     "run_stage_accepted",
     "run_stage_rejected",
-    "run_plan_route_revised",
     "session_input_admitted",
     "session_input_applied",
     "session_input_cleared",
@@ -954,9 +952,6 @@ const SESSION_COMMIT_EVENT_TYPES: ReadonlySet<string> = new Set([
     "ask_user_answered",
     "ask_user_replied",
     "ask_user_skipped",
-    "task_approved",
-    "task_feedback_received",
-    "plan_mode_entered",
     "goal_plan_updated",
     "action_staged",
     "action_approved",
@@ -1047,7 +1042,7 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
  */
 function projectInteractionSummary(event: SessionInteractionEvent): {
     readonly interactionId: string;
-    readonly kind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
+    readonly kind: "ask_user" | "action_approval" | "action_recovery";
     readonly runId: string;
 } {
     return {
@@ -1067,7 +1062,6 @@ export function projectSessionState(goalId: string, state: GoalSessionState): Br
         goalId,
         runId: state.runId,
         runStatus: state.runStatus,
-        mode: state.mode,
         commitRevision: state.commitRevision,
         queueRevision: state.queueRevision,
         queuePaused: state.queuePaused,

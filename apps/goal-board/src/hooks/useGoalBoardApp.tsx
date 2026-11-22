@@ -93,10 +93,8 @@ export function useGoalBoardApp() {
     session: sessionManager.session,
     sessionState: sessionManager.sessionState,
     draftGoalId: sessionManager.draftGoalId,
-    draftPlanMode: sessionManager.draftPlanMode,
     draftModelId: modelSelectionManager.draftModelId,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
-    onSetDraftPlanMode: sessionManager.setDraftPlanMode,
     onDraftCreated: (goalId) => {
       sessionManager.setDraftSessionOpen(false);
       sessionManager.setSelectedGoalId(goalId);
@@ -249,8 +247,6 @@ export function useGoalBoardApp() {
     closeSession: sessionManager.closeSession,
     openNewGoalDraft: sessionManager.openNewGoalDraft,
     draftSessionOpen: sessionManager.draftSessionOpen,
-    draftPlanMode: sessionManager.draftPlanMode,
-    setDraftPlanMode: sessionManager.setDraftPlanMode,
     draftModelId: modelSelectionManager.draftModelId,
     draftModelCatalog: modelSelectionManager.draftModelCatalog,
     draftModelError: modelSelectionManager.draftModelError,
@@ -265,12 +261,10 @@ export function useGoalBoardApp() {
     draftGoalBusy: commandsManager.draftGoalBusy,
     setCommandError: commandsManager.setCommandError,
     stoppingRunId: commandsManager.stoppingRunId,
-    planModeGate: commandsManager.planModeGate,
     onSubmitDraftMessage: commandsManager.submitDraftMessage,
     onInterrupt: commandsManager.interruptCurrentRun,
     onSubmitResume: commandsManager.submitResume,
     onSubmitContinuation: commandsManager.onSubmitContinuation,
-    onEnterPlanMode: commandsManager.onEnterPlanMode,
     compactSession: commandsManager.compactSession,
     onVerifyIntent: commandsManager.verifyIntent,
     onRetryIntent: commandsManager.retryIntent,

@@ -50,7 +50,6 @@ import {
     isLiveEventStructure,
     isMetricValues as hasValidMetricValues,
     isNullableSafeInteger,
-    isPlanRoute,
     isRecord,
     isTrajectoryDetail as hasValidTrajectoryDetail,
 } from "./invariants";
@@ -291,8 +290,7 @@ export function isGoalList(value: unknown): value is BrowserGoalList {
  */
 export function isBrowserRun(value: unknown): value is BrowserSessionRun {
     const result = browserSessionRunBinding.read(value, "strip");
-    return result.ok
-        && (result.data.planRoute === undefined || isPlanRoute(result.data.planRoute));
+    return result.ok;
 }
 
 /**
@@ -385,10 +383,8 @@ export function isBrowserActionReviewResult(value: unknown): value is BrowserAct
 export function isBrowserGoalSession(value: unknown): value is BrowserGoalSession {
     const result = browserGoalSessionBinding.read(value, "strip");
     if (!result.ok) return false;
-    return result.data.runs.every((run) =>
-        run.planRoute === undefined || isPlanRoute(run.planRoute))
-        && (result.data.interaction === undefined
-            || isInteractionView(result.data.interaction));
+    return result.data.interaction === undefined
+        || isInteractionView(result.data.interaction);
 }
 
 /**
@@ -405,8 +401,6 @@ export function isBrowserGoalSessionState(value: unknown): value is BrowserGoalS
     const result = browserGoalSessionStateBinding.read(value, "strip");
     if (!result.ok) return false;
     return hasConsistentTerminalDetail(result.data)
-        && (result.data.currentPlanRoute === undefined
-            || isPlanRoute(result.data.currentPlanRoute))
         && (result.data.interaction === undefined
             || isInteractionView(result.data.interaction));
 }

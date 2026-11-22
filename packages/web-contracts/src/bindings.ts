@@ -25,7 +25,6 @@ export { browserGoalPlanBinding } from "./generated/goal-plan-binding";
 export { browserSessionRunBinding } from "./generated/session-run-binding";
 export { browserPendingActionBinding } from "./generated/pending-action-binding";
 export { acceptedCommandBinding } from "./generated/accepted-command-binding";
-export { browserGoalPlanModeCommandBinding } from "./generated/plan-mode-command-binding";
 export { browserGoalSupervisorCommandBinding } from "./generated/supervisor-command-binding";
 export { browserModelSelectionCommandBinding } from "./generated/model-selection-command-binding";
 export { browserModelSelectionResultBinding } from "./generated/model-selection-result-binding";

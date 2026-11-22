@@ -112,7 +112,6 @@ test("real local service restores and completes one authorized Goal conversation
     const firstRequestId = session.interaction.requestId;
     assert.equal(session.intent, "Collect approved notes and store one source record");
     assert.equal(session.runStatus, "waiting");
-    assert.equal(session.currentRunMode, "normal");
 
     const crossOrigin = await api(first.origin, "/api/goals", {
       token: first.token,
@@ -301,96 +300,24 @@ test("real local service restores and completes one authorized Goal conversation
     });
     await waitForExpression(socket, "document.querySelector('.draft-timeline') !== null && document.querySelector('textarea[aria-label=\"Goal intent\"]') !== null", 10_000);
     await waitForExpression(socket, "document.querySelector('.composer-area .current-model-control')?.textContent.includes('Alternate test model')");
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "/plan");
-    await waitForExpression(socket, "document.querySelector('button[aria-label=\"Start Goal\"]')?.disabled === false", 10_000);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()",
-      returnByValue: true,
-    });
-    await waitForExpression(socket, "document.querySelector('.session-intro')?.innerText.includes('Plan Mode')", 10_000);
     emptyList = await api(restarted.origin, "/api/goals", { token: restarted.token });
-    assert.equal(emptyList.body.goals.length, 1, "draft /plan does not persist a Goal");
+    assert.equal(emptyList.body.goals.length, 1, "a draft does not persist a Goal");
     assert.deepEqual(await readStatus(statusPath), { modelCalls: 6, toolCalls: 1 });
-    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "Plan flow: inspect and complete the acceptance path");
+    await setText(socket, "textarea[aria-label=\"Goal intent\"]", "Model selection flow: Collect approved notes and store one source record");
     await waitForExpression(socket, "document.querySelector('button[aria-label=\"Start Goal\"]')?.disabled === false", 10_000);
     await cdp(socket, "Runtime.evaluate", {
       expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()",
       returnByValue: true,
     });
-    await waitForExpression(socket, "document.querySelector('.session')?.innerText.includes('Approve the deterministic plan-flow task?')", 15_000);
+    await waitForExpression(socket, "document.querySelector('.structured-form')?.innerText.includes('Which notes should I include?')", 15_000);
     await waitForStatus(statusPath, (status) => status.modelCalls === 7 && status.toolCalls === 1);
-    const approvedList = await waitFor(async () => {
-      const response = await api(restarted.origin, "/api/goals", { token: restarted.token });
-      return response.body.goals?.some((goal) => goal.intent.includes("Plan flow") && goal.runStatus === "waiting") ? response : undefined;
-    }, "saved Plan Run approval");
-    const planGoal = approvedList.body.goals.find((goal) => goal.intent.includes("Plan flow"));
-    assert.equal((await api(restarted.origin, `/api/goals/${planGoal.goalId}/models?runId=${planGoal.runId}`, { token: restarted.token })).body.currentModelId, "model-b");
-    assert.equal(approvedList.response.status, 200, JSON.stringify(approvedList.body));
-    const planWaiting = approvedList.body.goals.some((goal) => goal.intent.includes("Plan flow") && goal.runStatus === "waiting");
-    if (!planWaiting) {
-      let stopReason;
-      try { stopReason = await readFile(`${statusPath}.run-stop`, "utf8"); } catch { stopReason = "not recorded"; }
-      assert.ok(planWaiting, `Plan Run did not reach approval: ${JSON.stringify(approvedList.body.goals)}; stop=${stopReason}`);
-    }
-    const planSession = await waitForSession(
-      restarted.origin,
-      restarted.token,
-      (candidate) => candidate.interaction?.kind === "task_approval",
-    );
-    assert.equal(planSession.currentRunMode, "plan");
-    assert.ok(planSession.messages.some((message) => message.role === "user" && message.content === "Plan flow: inspect and complete the acceptance path"));
-    assert.equal(planSession.messages.some((message) => message.content === "/plan"), false);
-    await waitForExpression(socket, "[...document.querySelectorAll('.structured-form button')].filter(button => button.textContent.includes('Approve task') && !button.disabled).length === 1");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.structured-form button')].find(button => button.textContent.includes('Approve task')).click()",
-      returnByValue: true,
-    });
-    await waitForExpression(socket, "document.querySelector('.structured-form')?.innerText.includes('Approve once')", 15_000);
-    await waitForStatus(statusPath, (status) => status.modelCalls === 10 && status.toolCalls === 1);
-    const planActionSession = await waitForSession(
-      restarted.origin,
-      restarted.token,
-      (candidate) => candidate.pendingAction?.status === "awaiting_approval",
-    );
-    assert.equal(planActionSession.pendingAction.toolId, "browser_fixture_write");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.structured-form button')].find(button => button.textContent.includes('Approve once')).click()",
-      returnByValue: true,
-    });
-    await waitForExpression(socket, "document.querySelector('.timeline-run-summary.completed .timeline-run-status')?.textContent === 'Completed'", 15_000);
-    await waitForStatus(statusPath, (status) => status.modelCalls === 12 && status.toolCalls === 2);
-    const completedPlanSession = await waitForSession(
-      restarted.origin,
-      restarted.token,
-      (candidate) => candidate.runStatus === "completed" && candidate.currentRunMode === "plan",
-    );
-    const completedPlanRun = completedPlanSession.runs.find((run) => run.current);
-    assert.equal(completedPlanRun.planRoute.stages.length, 1);
-    assert.equal(completedPlanRun.planRoute.stages[0].status, "accepted");
-    await waitForExpression(socket, "document.querySelector('.plan-route-list') !== null");
-    await waitForExpression(socket, "document.querySelector('.timeline-stage.completed button.timeline-stage-heading') !== null");
-    assert.equal(await value(socket, "document.querySelector('.timeline-stage.completed button.timeline-stage-heading')?.getAttribute('aria-expanded')"), "false");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelectorAll('.timeline-stage-heading[aria-expanded=\"false\"]').forEach(button => button.click())", returnByValue: true });
-    assert.equal(await value(socket, "document.querySelectorAll('.timeline-activity').length > 0"), true);
-    assert.equal(await value(socket, "document.querySelector('.session-timeline-feed') !== null"), true);
-    assert.equal(await value(socket, "document.querySelector('.plan-route-list') !== null"), true);
-    const completedList = await api(restarted.origin, "/api/goals", { token: restarted.token });
-    assert.equal(completedList.response.status, 200, JSON.stringify(completedList.body));
-    const planCompleted = completedList.body.goals.some((goal) => goal.intent.includes("Plan flow") && goal.runStatus === "completed");
-    if (!planCompleted) {
-      let stopReason;
-      try { stopReason = await readFile(`${statusPath}.run-stop`, "utf8"); } catch { stopReason = "not recorded"; }
-      assert.ok(planCompleted, `Plan Run did not complete: ${JSON.stringify(completedList.body.goals)}; stop=${stopReason}`);
-    }
-
-    assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
-      "a completed Plan Goal cannot be continued from its session view");
-    assert.deepEqual(await readStatus(statusPath), { modelCalls: 12, toolCalls: 2 });
+    const selectedModelGoal = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.intent.startsWith("Model selection flow:") && candidate.interaction?.kind === "question");
+    assert.equal((await api(restarted.origin, `/api/goals/${selectedModelGoal.goalId}/models?runId=${selectedModelGoal.currentRunId}`, { token: restarted.token })).body.currentModelId, "model-b");
 
     await cdp(socket, "Page.reload");
     await waitForExpression(socket, "document.readyState === 'complete' && document.querySelector('.goal-card') !== null", 10_000);
     await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelectorAll('.goal-card')[0].click()",
+      expression: "[...document.querySelectorAll('.goal-card')].find(card => !card.innerText.includes('Model selection flow')).click()",
       returnByValue: true,
     });
     await waitForExpression(socket, "document.querySelector('.timeline-run-summary.completed .timeline-run-status')?.textContent === 'Completed'", 10_000);

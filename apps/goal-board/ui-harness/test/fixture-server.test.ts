@@ -95,7 +95,6 @@ test("fixture server serves validated contract responses and catches invalid con
                 goalId: "goal-1",
                 runId: "run-1",
                 runStatus: "waiting",
-                mode: "plan",
                 commitRevision: 1,
                 queueRevision: 1,
                 queuePaused: false,

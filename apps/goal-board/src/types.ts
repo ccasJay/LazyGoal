@@ -13,7 +13,6 @@ import {
   createSlashCommandRegistry,
   compactCommandDefinition,
   modelCommandDefinition,
-  planCommandDefinition,
   supergoalCommandDefinition,
   type ModelCommandEffect,
   type SlashCommandEffect,
@@ -45,23 +44,6 @@ export type BrowserGoalInteractionCommand =
         readonly optionIds: readonly string[];
         readonly otherText?: string;
       }[];
-    }
-  | { readonly kind: "approve_task"; readonly runId: string; readonly requestId: string }
-  | {
-      readonly kind: "approve_plan_route_revision";
-      readonly runId: string;
-      readonly requestId: string;
-    }
-  | {
-      readonly kind: "reject_plan_route_revision";
-      readonly runId: string;
-      readonly requestId: string;
-    }
-  | {
-      readonly kind: "feedback_task";
-      readonly runId: string;
-      readonly requestId: string;
-      readonly feedback: string;
     }
   | {
       readonly kind: "approve_action";
@@ -117,14 +99,6 @@ export function toSessionInteractionResponse(
           ...(answer.otherText === undefined ? {} : { otherText: answer.otherText }),
         })),
       };
-    case "approve_task":
-      return { kind: "approve_task" };
-    case "approve_plan_route_revision":
-      return { kind: "approve_plan_route_revision" };
-    case "reject_plan_route_revision":
-      return { kind: "reject_plan_route_revision" };
-    case "feedback_task":
-      return { kind: "feedback_task", feedback: command.feedback };
     case "approve_action":
       return {
         kind: "approve_action",
@@ -179,14 +153,6 @@ export function fromSessionInteractionResponse(
       return { kind: "reply_to_question", runId: view.runId, requestId, content: response.content };
     case "answer_ask_user":
       return { kind: "answer_ask_user", runId: view.runId, requestId, answers: response.answers };
-    case "approve_task":
-      return { kind: "approve_task", runId: view.runId, requestId };
-    case "approve_plan_route_revision":
-      return { kind: "approve_plan_route_revision", runId: view.runId, requestId };
-    case "reject_plan_route_revision":
-      return { kind: "reject_plan_route_revision", runId: view.runId, requestId };
-    case "feedback_task":
-      return { kind: "feedback_task", runId: view.runId, requestId, feedback: response.feedback };
     case "approve_action":
       return {
         kind: "approve_action",
@@ -227,7 +193,6 @@ export const statuses: readonly GoalStatus[] = [
 ];
 
 export const slashCommands = createSlashCommandRegistry<SlashCommandEffect>();
-slashCommands.register(planCommandDefinition);
 slashCommands.register(modelCommandDefinition);
 slashCommands.register(compactCommandDefinition);
 slashCommands.register(supergoalCommandDefinition);
@@ -312,7 +277,6 @@ export function sessionStatus(session: BrowserGoalSessionState): string {
   if (session.pendingAction?.status === "outcome_unknown") return "Outcome needs review";
   if (session.pendingAction?.status === "awaiting_approval") return "Awaiting approval";
   if (session.pendingAction?.status === "approved") return "Action accepted";
-  if (session.interaction?.kind === "task_approval") return "Awaiting task approval";
   if (session.interaction !== undefined) return "Awaiting your response";
   if (session.runStatus === "cancelled") return "Stopped";
   return session.runStatus.charAt(0).toUpperCase() + session.runStatus.slice(1);
@@ -354,8 +318,6 @@ export function errorMessage(error: unknown): string {
     switch (error.code) {
       case "unauthorized": return "This browser link has expired. Restart `lazygoal web` and open its new link.";
       case "goal_busy": return "Another Goal is active. Check its progress before trying again.";
-      case "plan_mode_busy": return "Plan Mode can only be selected before this Run starts or after it ends.";
-      case "plan_mode_failed": return "The local service could not save the Plan Mode selection.";
       case "model_not_selectable": return "This model is unavailable. Choose another model from the current provider.";
       case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";
       case "model_switch_not_allowed": return "This Run cannot change models at its current step.";
@@ -382,7 +344,6 @@ export function errorMessage(error: unknown): string {
       case "profile_not_found": return "The selected Agent profile is no longer available. Choose another profile and retry.";
       case "goal_unreadable": return "The saved Goal for this request could not be read. Its local data may be from an incompatible version.";
       case "service_shutting_down": return "The local service is shutting down. Restart `lazygoal web` before retrying.";
-      case "invalid_plan_mode_command": return "This session cannot change Plan Mode because its Run identity is invalid.";
       case "invalid_goal_input":
       case "invalid_message": return "Enter a non-empty Goal or message.";
       default: return `The local service could not complete this request (${error.code}).`;
@@ -399,7 +360,6 @@ export function errorMessage(error: unknown): string {
 
 export type BrowserInputDispatch =
   | { readonly kind: "text"; readonly content: string }
-  | { readonly kind: "plan" }
   | { readonly kind: "model" }
   | { readonly kind: "compact" }
   | { readonly kind: "supervisor" }
@@ -415,12 +375,10 @@ export async function dispatchBrowserInput(input: string): Promise<BrowserInputD
     case "rejected":
       return { kind: "error", message: result.message };
     case "executed":
-      return result.effect.kind === "enter_plan_mode"
-        ? { kind: "plan" }
-        : result.effect.kind === "compact_context"
-          ? { kind: "compact" }
-          : result.effect.kind === "promote_supervisor"
-            ? { kind: "supervisor" }
-            : { kind: "model" };
+      return result.effect.kind === "compact_context"
+        ? { kind: "compact" }
+        : result.effect.kind === "promote_supervisor"
+          ? { kind: "supervisor" }
+          : { kind: "model" };
   }
 }

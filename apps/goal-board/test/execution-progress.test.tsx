@@ -47,7 +47,7 @@ test("progress stays bounded and never marks a returned tool result as saved", (
 test("the running view keeps a model wait status without inline diagnostics", () => {
   const entries = progress([], event({ kind: "model_started", stage: "completion_review",
     occurredAt: new Date(Date.now() - 42000).toISOString(), executionUnitId: "unit-1" }), Date.now());
-  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [], currentPlanRoute: undefined }}
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
     progressEntries={entries} streamConnected brandMark="/logo.svg" onOpenTrajectory={() => {}} />);
   assert.match(html, /Waiting for model response/);
@@ -58,7 +58,7 @@ test("the running view keeps a model wait status without inline diagnostics", ()
 
 test("a later Run does not inherit the last operation of the previous Run", () => {
   const entries = progress([], event({ kind: "model_started", stage: "think" }, "previous-run"), Date.now());
-  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [], currentPlanRoute: undefined }}
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
     progressEntries={entries} streamConnected brandMark="/logo.svg" />);
   assert.doesNotMatch(html, /Analyzing the question/);
@@ -69,7 +69,7 @@ test("non-running runs hide live progress even when connection events remain cac
   const entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), Date.now());
   for (const runStatus of ["created", "waiting", "completed", "failed", "cancelled"] as const) {
     for (const streamConnected of [true, false]) {
-      const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [], currentPlanRoute: undefined }}
+      const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
         currentRunId="run-1" runStatus={runStatus} olderAvailable={false} showExecutionFacts liveActivity={null}
         progressEntries={entries} streamConnected={streamConnected} brandMark="/logo.svg" />);
       assert.doesNotMatch(html, /timeline-step-progress|timeline-progress|timeline-working|Recent execution events|Waiting for model response/,
@@ -81,7 +81,7 @@ test("non-running runs hide live progress even when connection events remain cac
 test("model waiting omits connection diagnostics while response arrival updates its status", () => {
   const now = Date.now();
   const entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1", occurredAt: new Date(now - 70_000).toISOString() }), now - 61_000);
-  const render = (progress: typeof entries, connected = true) => renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [], currentPlanRoute: undefined }}
+  const render = (progress: typeof entries, connected = true) => renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
     progressEntries={progress} streamConnected={connected} brandMark="/logo.svg" />);
   assert.match(render(entries), /Waiting for model response/);
@@ -112,7 +112,7 @@ test("model completion and tool retries retain their real execution identity wit
 
 test("progress belongs to the matching correction node and never an adjacent event or another run", () => {
   const entries = progress([], event({ kind: "model_started", executionUnitId: "unit-1" }), 1);
-  const html = renderToStaticMarkup(<SessionTimeline projection={{ stages: [], actionGroups: [], currentPlanRoute: undefined, items: [
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ stages: [], actionGroups: [], items: [
     { kind: "fact", itemId: "repair", runId: "run-1", eventType: "model_repair_feedback_recorded", title: "Correcting model output",
       detail: "Correction detail", executionUnitId: "unit-1", position: { runId: "run-1", runOrder: 0, sequence: 1, itemKind: "fact", order: 0 } },
   ] }} currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
@@ -128,7 +128,7 @@ test("live tool progress stays behind the activity disclosure", () => {
   const live = event(source);
   const entries = progress([], live, Date.now());
   const groups = projectActivityGroups({ goalId: "goal-1", runId: "run-1", current: true, runStatus: "running", items: [], liveEvents: [{ event: live, order: 1 }] });
-  const html = renderToStaticMarkup(<SessionTimeline projection={{ stages: [], actionGroups: [], currentPlanRoute: undefined, items: groups.map(group => ({
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ stages: [], actionGroups: [], items: groups.map(group => ({
     kind: "activity" as const, itemId: `activity:${group.id}`, runId: "run-1", group,
   })) }} currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
     progressEntries={entries} streamConnected brandMark="/logo.svg" onOpenTrajectory={() => {}} />);
