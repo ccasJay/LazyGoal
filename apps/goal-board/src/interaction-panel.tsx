@@ -21,19 +21,16 @@ import { BrowserApiError, browserApi } from "./api";
 import {
   answeredQuestionCount,
   buildAnswers,
-  buildReview,
   canSubmitAnswers,
   canSubmitDecision,
   createQuestionDraft,
   decisionSummary,
   isInvalidatingInteractionCode,
-  isQuestionAnswered,
   moveQuestion,
   needsVerification,
   questionDraftFor,
   resolveDecisionInputId,
   selectInteractionSubmission,
-  selectQuestion,
   setOtherText,
   setReplyText,
   setResponseMode,
@@ -89,7 +86,6 @@ export interface AcceptedDecisionSummary {
 
 /** 交互区域可处理的用户动作。 */
 export type QuestionViewEvent =
-  | { readonly kind: "select_question"; readonly index: number }
   | { readonly kind: "move_question"; readonly delta: number }
   | { readonly kind: "toggle_option"; readonly questionId: string; readonly optionId: string; readonly checked: boolean }
   | { readonly kind: "other_text"; readonly questionId: string; readonly value: string }
@@ -210,9 +206,18 @@ export function useInteractionDetail(view: BrowserInteractionView): {
   return { state, reload: load };
 }
 
-/** 权限批准属于当前交互的授权操作，不作为输入区的历史摘要保留。 */
+/** 问答结果沿用会话消息；输入区摘要只留给需要保留决定记录的交互。 */
 function shouldRecordDecisionSummary(command: BrowserGoalInteractionCommand): boolean {
-  return command.kind !== "approve_action" && command.kind !== "approve_action_revision";
+  switch (command.kind) {
+    case "answer_ask_user":
+    case "reply_to_question":
+    case "skip_question":
+    case "approve_action":
+    case "approve_action_revision":
+      return false;
+    default:
+      return true;
+  }
 }
 
 /** 统一交互提交与结果核验；冻结身份、复用原身份重试并保留编辑草稿。 */
@@ -380,12 +385,11 @@ function StopRunButton({ stopping, stopOutcomeUnknown, onStop }: {
 }
 
 /**
- * 问答交互区域的纯展示视图。
+ * 问卷交互区域的纯展示视图。
  *
  * @remarks
- * 只消费显式传入的草稿、提交状态与完整详情，不读取整个会话、不自行推断交互
- * 种类。导航、审阅、模式切换与停止只发出事件；提交只发生在决定操作上，
- * 文本框 Enter／Escape 不隐式提交、批准或跳过。
+ * 同一问卷只渲染当前题目和选项；分页草稿、提交状态与完整详情由调用方提供。
+ * 上一题、下一题、回应模式切换和停止只发出事件；只有明确提交操作才会发送决定。
  */
 export function QuestionInteractionView({
   interactionId,
@@ -405,60 +409,44 @@ export function QuestionInteractionView({
   onEvent: (event: QuestionViewEvent) => void;
 }) {
   const baseId = useId();
-  const headingId = `${baseId}-heading`;
   const errorId = `${baseId}-error`;
   const questions = detail.questions;
-  const current = questions[Math.min(draft.currentIndex, Math.max(questions.length - 1, 0))];
+  const currentIndex = Math.min(draft.currentIndex, Math.max(questions.length - 1, 0));
+  const current = questions[currentIndex];
   const multipleQuestions = questions.length > 1;
   const answeredCount = answeredQuestionCount(draft, questions);
   const locked = !canSubmitDecision(submission) && submission.phase !== "editing";
-  const review = multipleQuestions ? buildReview(draft, questions) : [];
+  const showQuestionProgress = draft.mode === "answers" && questions.length > 1;
 
   if (submission.phase === "accepted" || submission.phase === "invalidated") {
     return <DecisionSettled submission={submission} label="Interaction decision" />;
   }
 
   return (
-    <section className="approval structured-form interaction-region question-region" aria-labelledby={headingId}>
-      <div className="approval-heading">
-        <CircleHelp size={15} aria-hidden="true" />
-        <strong id={headingId}>Your answer is needed</strong>
-        <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={() => onEvent({ kind: "stop" })} />
+    <section className="approval structured-form interaction-region question-region" aria-label="Questionnaire interaction">
+      <div className="question-progress">
+        <div className={`question-progress-header ${showQuestionProgress ? "" : "without-progress"}`}>
+          {showQuestionProgress && (
+            <>
+              <p className="question-progress-step" role="status" aria-live="polite">
+                Question {currentIndex + 1} of {questions.length}
+              </p>
+              <span className="question-progress-answered">{answeredCount} answered</span>
+            </>
+          )}
+          <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={() => onEvent({ kind: "stop" })} />
+        </div>
+        {showQuestionProgress && (
+          <progress className="question-progress-bar" value={currentIndex + 1} max={questions.length} aria-label="Question page progress" />
+        )}
       </div>
       {draft.mode === "answers" ? (
         questions.length === 0 ? (
           <p className="interaction-note">This questionnaire has no questions. Use Skip to continue.</p>
         ) : (
           <>
-            {multipleQuestions && (
-              <nav className="question-nav" aria-label="Questions">
-                <p className="question-nav-progress" role="status" aria-live="polite">
-                  Answered {answeredCount} of {questions.length}
-                </p>
-                <ol>
-                  {questions.map((question, index) => (
-                    <li key={question.id}>
-                      <Button variant="ghost" size="sm"
-                        type="button"
-                        className={`question-nav-item ${index === draft.currentIndex ? "current" : ""} ${isQuestionAnswered(draft, question) ? "answered" : "unanswered"}`}
-                        aria-current={index === draft.currentIndex ? "step" : undefined}
-                        disabled={chrome.busy || locked}
-                        onClick={() => onEvent({ kind: "select_question", index })}
-                      >
-                        <span className="question-nav-index">Question {index + 1}</span>
-                        <span className="question-nav-header">{question.header}</span>
-                        <span className="question-nav-state">
-                          {isQuestionAnswered(draft, question) ? "Answered" : "Not answered"}
-                        </span>
-                      </Button>
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            )}
             {current !== undefined && (
               <QuestionField
-                key={current.id}
                 question={current}
                 draft={questionDraftFor(draft, current.id)}
                 describedBy={submission.error === null ? undefined : errorId}
@@ -468,35 +456,35 @@ export function QuestionInteractionView({
               />
             )}
             {multipleQuestions && (
-              <>
-                <div className="question-nav-actions">
-                  <Button variant="ghost" size="sm"
-                    type="button"
-                    disabled={chrome.busy || locked || draft.currentIndex === 0}
-                    onClick={() => onEvent({ kind: "move_question", delta: -1 })}
-                  >
-                    Previous question
-                  </Button>
-                  <Button variant="ghost" size="sm"
-                    type="button"
-                    disabled={chrome.busy || locked || draft.currentIndex >= questions.length - 1}
-                    onClick={() => onEvent({ kind: "move_question", delta: 1 })}
-                  >
-                    Next question
-                  </Button>
+              <div className="question-page-actions">
+                <Button variant="ghost" size="sm"
+                  type="button"
+                  disabled={chrome.busy || locked || currentIndex === 0}
+                  onClick={() => onEvent({ kind: "move_question", delta: -1 })}
+                >
+                  Previous question
+                </Button>
+                <div className="question-page-next">
+                  {currentIndex < questions.length - 1 ? (
+                    <Button variant="ghost" size="sm"
+                      type="button"
+                      disabled={chrome.busy || locked}
+                      onClick={() => onEvent({ kind: "move_question", delta: 1 })}
+                    >
+                      Next question
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      className="question-send"
+                      disabled={chrome.busy || locked || !canSubmitAnswers(questions)}
+                      onClick={() => onEvent({ kind: "submit_answers" })}
+                    >
+                      Send answers
+                    </Button>
+                  )}
                 </div>
-                <section className="interaction-review" aria-label="Answer review">
-                  <h5>Review before sending</h5>
-                  <ol>
-                    {review.map((entry, index) => (
-                      <li key={entry.questionId} className={entry.answered ? "" : "unanswered"}>
-                        <strong>{index + 1}. {entry.header}</strong>
-                        <span>{entry.summary}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              </>
+              </div>
             )}
           </>
         )
@@ -567,16 +555,16 @@ export function QuestionInteractionView({
             <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "cancel_skip" })}>Keep answering</Button>
           </div>
         )}
-        {draft.mode === "answers" ? (
+        {draft.mode === "answers" && !multipleQuestions && questions.length > 0 ? (
           <Button
             type="button"
             className="question-send"
             disabled={chrome.busy || locked || !canSubmitAnswers(questions)}
             onClick={() => onEvent({ kind: "submit_answers" })}
           >
-            {multipleQuestions ? "Send answers" : "Send answer"}
+            Send answer
           </Button>
-        ) : (
+        ) : draft.mode === "reply" ? (
           <Button
             type="button"
             className="question-send"
@@ -585,7 +573,7 @@ export function QuestionInteractionView({
           >
             Send reply
           </Button>
-        )}
+        ) : null}
       </div>
     </section>
   );
@@ -609,9 +597,17 @@ function QuestionField({
   const questionId = `${baseId}-q-${question.id}`;
   const customInputId = `${questionId}-other`;
   const customInput = useRef<HTMLInputElement>(null);
+  const questionLegend = useRef<HTMLLegendElement>(null);
+  const previousQuestionId = useRef(question.id);
   const selectedOption = draft.optionIds[0];
   const customSelected = selectedOption === undefined && draft.otherText !== null;
   const Options = question.multiSelect ? "div" : RadioGroup;
+
+  useEffect(() => {
+    if (previousQuestionId.current === question.id) return;
+    previousQuestionId.current = question.id;
+    questionLegend.current?.focus();
+  }, [question.id]);
 
   function updateOtherText(value: string): void {
     onEvent({ kind: "other_text", questionId: question.id, value });
@@ -619,7 +615,7 @@ function QuestionField({
 
   return (
     <fieldset className="question" disabled={disabled} aria-describedby={describedBy}>
-      <legend>{question.header}</legend>
+      <legend ref={questionLegend} tabIndex={-1}>{question.header}</legend>
       <p id={`${questionId}-prompt`}>{question.question}</p>
       <Options className="question-options" {...(question.multiSelect ? {} : {
         "aria-labelledby": `${questionId}-prompt`,
@@ -662,6 +658,7 @@ function QuestionField({
           <Label htmlFor={customInputId} className="sr-only">Write your own answer</Label>
           <Input
             ref={customInput}
+            className="question-other-input"
             id={customInputId}
             name={customInputId}
             type="text"
@@ -1144,9 +1141,6 @@ export function QuestionInteractionRegion({
     }
     const questions = detail.detail.questions;
     switch (event.kind) {
-      case "select_question":
-        setDraft((state) => selectQuestion(state, event.index, questions));
-        return;
       case "move_question":
         setDraft((state) => moveQuestion(state, questions, event.delta));
         return;

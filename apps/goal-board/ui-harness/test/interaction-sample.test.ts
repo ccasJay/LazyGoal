@@ -60,7 +60,7 @@ test("the single-question answer row stays visible and sends only the selected a
 
   try {
     await page.setViewportSize({ width: 390, height: 800 });
-    const region = page.getByRole("region", { name: "Your answer is needed" });
+    const region = page.getByRole("region", { name: "Questionnaire interaction" });
     const customInput = region.getByRole("textbox", { name: "Write your own answer" });
     const customChoice = region.getByRole("radio", { name: "Custom answer" });
     const stripe = region.getByRole("radio", { name: /Stripe Direct/ });
@@ -155,7 +155,7 @@ test("a settled submission removes the form and keeps focus in the interaction a
   const { page } = env;
 
   try {
-    const region = page.getByRole("region", { name: "Your answer is needed" });
+    const region = page.getByRole("region", { name: "Questionnaire interaction" });
     await region.waitFor();
     await region.getByRole("radio", { name: /Stripe Direct/ }).click();
     await region.getByRole("button", { name: "Send answer" }).click();

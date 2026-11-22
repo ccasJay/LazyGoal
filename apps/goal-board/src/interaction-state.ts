@@ -44,15 +44,15 @@ export function questionDraftFor(
  * 判断某题是否已作答。
  *
  * @remarks
- * 单选与多选都要求至少一个选项或非空 Other 文本；纯空白不算回答，
- * 服务端会以同一规则拒绝不完整问卷。
+ * 只有选中选项或填写非空 Other 文本才计为已回答。空题只计入未回答，不阻止整份
+ * 问卷提交；提交载荷不会为其伪造选项，Runtime 会保留未回答语义。
  */
 export function isQuestionAnswered(state: QuestionDraftState, question: BrowserAskUserQuestion): boolean {
   const draft = questionDraftFor(state, question.id);
   return draft.optionIds.length > 0 || Boolean(draft.otherText?.trim());
 }
 
-/** 统计已作答问题数量，用于导航与审阅状态。 */
+/** 统计已作答问题数量，用于题目进度提示。 */
 export function answeredQuestionCount(
   state: QuestionDraftState,
   questions: readonly BrowserAskUserQuestion[],
@@ -173,37 +173,6 @@ export function buildAnswers(
         ...(otherText ? { otherText } : {}),
       };
     });
-}
-
-/** 审阅条目：逐题展示当前回答，未作答明确标记。 */
-export interface QuestionReviewEntry {
-  readonly questionId: string;
-  readonly header: string;
-  readonly answered: boolean;
-  readonly summary: string;
-}
-
-/** 生成完整答案审阅列表；只读，不修改草稿。 */
-export function buildReview(
-  state: QuestionDraftState,
-  questions: readonly BrowserAskUserQuestion[],
-): readonly QuestionReviewEntry[] {
-  return questions.map((question) => {
-    const draft = questionDraftFor(state, question.id);
-    const labels = question.options
-      .filter((option) => draft.optionIds.includes(option.id))
-      .map((option) => option.label);
-    const otherText = question.multiSelect || draft.optionIds.length === 0
-      ? draft.otherText?.trim()
-      : undefined;
-    if (otherText) labels.push(`Other: ${otherText}`);
-    return {
-      questionId: question.id,
-      header: question.header,
-      answered: isQuestionAnswered(state, question),
-      summary: labels.length === 0 ? "Not answered" : labels.join(", "),
-    };
-  });
 }
 
 /**

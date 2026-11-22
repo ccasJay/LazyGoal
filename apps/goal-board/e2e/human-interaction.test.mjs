@@ -10,7 +10,7 @@ import { test } from "node:test";
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
 
-test("human interaction questionnaire: navigation, review, overall reply and skip", { timeout: 240_000 }, async () => {
+test("human interaction questionnaire: pagination, partial answers, overall reply and skip", { timeout: 240_000 }, async () => {
   const fixture = await startHarness("human-interaction-questionnaire");
   const { socket, service } = fixture;
   const { origin, token, launchUrl } = await service.ready;
@@ -19,41 +19,55 @@ test("human interaction questionnaire: navigation, review, overall reply and ski
     await navigate(socket, launchUrl);
     await waitForExpression(socket, "document.querySelector('button.primary') !== null", 20_000);
 
-    // 逐题回答流程：两道题、导航回看、完整审阅与真实提交。
+    // 单题分页流程：页面只显示当前题目，返回后保留草稿，最后统一提交。
     const answersGoal = await createGoal(socket, origin, token, "Human interaction flow: questionnaire", fixture.statusPath);
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
-    assert.match(await value(socket, "document.querySelector('.question-nav-progress').textContent"), /Answered 0 of 2/);
-    assert.match(await value(socket, "document.querySelector('.interaction-review').innerText"), /Not answered/);
-    assert.equal(await value(socket, "document.querySelectorAll('.question-nav-item').length"), 2);
+    assert.equal(await value(socket, "document.activeElement?.tagName === 'LEGEND'"), false,
+      "the initial questionnaire does not take focus from the current view");
+    assert.match(await value(socket, "document.querySelector('.question-progress-step').textContent"), /Question 1 of 2/);
+    assert.equal(await value(socket, "document.querySelector('.question-progress-answered').textContent"), "0 answered");
+    assert.equal(await value(socket, "document.querySelectorAll('.question').length"), 1, "only the current question is rendered");
+    assert.equal(await value(socket, "document.querySelector('.question-region').innerText.includes('Which sections should I include?')"), false,
+      "the next question is not displayed on the current page");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') !== null"), false,
       "a waiting Goal has no ordinary follow-up composer");
-    assert.match(await value(socket, "document.querySelector('.interaction-region .approval-heading').innerText"), /Your answer is needed/);
 
     await clickLabel(socket, "label.answer-option", "Approved notes");
-    await waitForExpression(socket, "document.querySelector('.question-nav-progress').textContent.includes('Answered 1 of 2')");
+    await waitForExpression(socket, "document.querySelector('.question-progress-answered').textContent === '1 answered'");
     await clickButton(socket, "Next question");
-    await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose sections'");
+    await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose sections' && document.activeElement?.tagName === 'LEGEND'");
+    assert.equal(await value(socket, "document.querySelectorAll('.question').length"), 1);
+    assert.equal(await value(socket, "document.querySelector('.question-region').innerText.includes('Which notes should I include?')"), false,
+      "the previous question is not displayed on the current page");
     await clickLabel(socket, "label.answer-option", "Summary");
     await clickLabel(socket, "label.answer-option", "Details");
     await clickButton(socket, "Previous question");
-    await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose a source'");
+    await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose a source' && document.activeElement?.tagName === 'LEGEND'");
     assert.equal(await checked(socket, "label.answer-option", "Approved notes"), true, "navigation keeps the saved option");
+    assert.equal(await value(socket, "document.querySelector('.question-progress-answered').textContent"), "2 answered",
+      "the progress count includes the saved answer on the next page");
     const afterNavigation = await sessionDetail(origin, token, answersGoal.goalId);
     assert.equal(afterNavigation.interaction.kind, "question", "navigation never submits the questionnaire");
     assert.equal(afterNavigation.messages.filter((message) => message.role === "user").length, 1, "navigation adds no user message");
     assert.equal(afterNavigation.currentRunId, answersGoal.runId);
 
-    // 提交前审阅全部回答，然后提交整份问卷：决定写入原 Run。
-    assert.match(await value(socket, "document.querySelector('.interaction-review').innerText"), /Approved notes/);
-    assert.match(await value(socket, "document.querySelector('.interaction-review').innerText"), /Summary, Details/);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.decision-summary')?.innerText.includes('Answers sent')", 20_000);
+    // 最后一页显示整份问卷的唯一提交操作。
+    await clickButton(socket, "Next question");
+    assert.equal(await checked(socket, "label.answer-option", "Summary"), true);
+    assert.equal(await checked(socket, "label.answer-option", "Details"), true);
+    await clickLabel(socket, "label.answer-option", "Summary");
+    await clickLabel(socket, "label.answer-option", "Details");
+    assert.equal(await value(socket, "document.querySelector('.question-progress-answered').textContent"), "1 answered",
+      "an unanswered page does not block final submission");
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.question-page-actions .question-send').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') === null", 20_000);
+    assert.equal(await value(socket, "document.querySelector('.decision-summary') === null"), true, "a settled questionnaire leaves no submitted-decision card");
     const answered = await waitForRunStatus(origin, token, answersGoal, "completed");
     const answerMessages = answered.messages.filter((message) => message.role === "user" && message.content.includes("Answer:"));
     assert.equal(answerMessages.length, 1, "one committed answer message");
     assert.equal(answerMessages[0].runId, answersGoal.runId, "the answer continues the original Run");
     assert.match(answerMessages[0].content, /Approved notes/);
-    assert.match(answerMessages[0].content, /Summary, Details/);
+    assert.match(answerMessages[0].content, /Answer: Not answered/);
     assert.equal(answered.interaction, undefined, "the answered questionnaire is settled");
     assert.equal((await readStatus(fixture.statusPath)).modelCalls > answersGoal.modelCallsAtWait, true, "the answered Run continues with a real model call");
 
@@ -71,29 +85,32 @@ test("human interaction questionnaire: navigation, review, overall reply and ski
     const skipMessage = skipped.messages.find((message) => message.role === "user" && message.content.includes("did not answer"));
     assert.equal(skipMessage?.runId, skipGoal.runId, "skip continues the same Run");
     assert.equal(skipped.messages.some((message) => message.content.includes("Answer:")), false, "skip never fills default answers");
+    await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') === null", 20_000);
+    assert.equal(await value(socket, "document.querySelector('.decision-summary') === null"), true, "skipping leaves no submitted-decision card");
     // 整体回复流程：模式切换保留两种草稿，且只提交当前选中的结构化答复。
     const replyGoal = await createGoal(socket, origin, token, "Human interaction flow: reply", fixture.statusPath);
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
     await clickLabel(socket, "label.answer-option", "All notes");
-    await waitForExpression(socket, "document.querySelector('.question-nav-progress').textContent.includes('Answered 1 of 2')");
+    await waitForExpression(socket, "document.querySelector('.question-progress-answered').textContent === '1 answered'");
     await clickButton(socket, "Reply instead");
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Overall reply\"]') !== null");
     await setText(socket, "textarea[aria-label=\"Overall reply\"]", "Handle this my own way");
     await clickButton(socket, "Back to questions");
-    await waitForExpression(socket, "document.querySelector('.question-nav-progress').textContent.includes('Answered 1 of 2')");
+    await waitForExpression(socket, "document.querySelector('.question-progress-answered').textContent === '1 answered'");
     assert.equal(await checked(socket, "label.answer-option", "All notes"), true, "per-question draft survives the mode switch");
-    await waitForExpression(socket, "document.querySelector('.question-nav-item.answered') !== null");
     assert.equal(await checked(socket, "label.answer-option", "All notes"), true, "switching modes keeps the questionnaire draft");
 
     // 切回整体回复：两份草稿都在，只提交当前方式。
     await clickButton(socket, "Reply instead");
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Overall reply\"]')?.value === 'Handle this my own way'");
-    assert.equal(await value(socket, "document.querySelector('.interaction-review') === null"), true, "reply mode only shows the reply editor");
+    assert.equal(await value(socket, "document.querySelector('.question-page-actions') === null"), true, "reply mode only shows the reply editor");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.ask-user-actions button')].find(button => button.textContent.includes('Send reply')).click()", returnByValue: true });
     const replied = await waitForRunStatus(origin, token, replyGoal, "completed");
     const replyMessage = replied.messages.find((message) => message.role === "user" && message.content === "Handle this my own way");
     assert.equal(replyMessage?.runId, replyGoal.runId, "an overall reply continues the same Run");
     assert.equal(replied.messages.some((message) => message.content.includes("Answer: All notes")), false, "the reply never applies the per-question draft");
+    await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') === null", 20_000);
+    assert.equal(await value(socket, "document.querySelector('.decision-summary') === null"), true, "an overall reply leaves no submitted-decision card");
     const noFollowup = await sessionDetail(origin, token, replyGoal.goalId);
     assert.equal(noFollowup.currentRunId, replyGoal.runId, "the structured reply settles the original Run");
     assert.equal(noFollowup.messages.some((message) => message.role === "user" && message.content.includes("follow-up")), false);
@@ -226,6 +243,7 @@ test("human interaction questionnaire: waiting stop, keyboard and narrow layout"
     const cancelled = await waitForSession(origin, token, (candidate) => candidate.goalId === goal.goalId && candidate.runStatus === "cancelled");
     assert.equal(cancelled.interaction, undefined, "the interrupted questionnaire no longer stays actionable");
     assert.equal(await value(socket, "document.querySelector('.interaction-region.question-region') === null"), true);
+    assert.equal(await value(socket, "document.querySelector('.decision-summary') === null"), true, "stopping leaves no submitted-decision card");
     const callsAfterStop = (await readStatus(fixture.statusPath)).modelCalls;
     await delay(1_000);
     assert.equal((await readStatus(fixture.statusPath)).modelCalls, callsAfterStop, "a stopped questionnaire makes no further model call");
@@ -259,10 +277,10 @@ test("human interaction submit state: frozen decision, host settlement and refre
     await clickButton(socket, "Next question");
     await waitForExpression(socket, "document.querySelector('.question legend')?.textContent === 'Choose sections'");
     await clickLabel(socket, "label.answer-option", "Summary");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.question-page-actions .question-send').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.interaction-status')?.innerText.includes('could not be confirmed')", 20_000);
     assert.equal(await value(socket, "document.querySelector('.interaction-resolve button')?.textContent.includes('Check saved decision')"), true);
-    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .question-send')?.disabled"), true, "an unconfirmed decision cannot send a second identity");
+    assert.equal(await value(socket, "document.querySelector('.question-page-actions .question-send')?.disabled"), true, "an unconfirmed decision cannot send a second identity");
     assert.match(await value(socket, "document.querySelector('.interaction-resolve button + button').textContent"), /Retry the same decision/);
 
     // 原身份核验：确认未提交后保留原身份供重试。
@@ -270,11 +288,11 @@ test("human interaction submit state: frozen decision, host settlement and refre
     await waitForExpression(socket, "document.querySelector('.interaction-error')?.innerText.includes('was not saved')", 20_000);
     // 核验确认未保存后回到编辑状态，保留原身份与载荷供重试。
     assert.equal(await value(socket, "document.querySelector('.interaction-resolve') === null"), true);
-    assert.equal(await value(socket, "document.querySelector('.ask-user-actions .question-send')?.disabled"), false);
+    assert.equal(await value(socket, "document.querySelector('.question-page-actions .question-send')?.disabled"), false);
 
     // 恢复提交后按原身份重试：只应用一次答案。
     await cdp(socket, "Fetch.disable");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.ask-user-actions .question-send').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.question-page-actions .question-send').click()", returnByValue: true });
     const frozenAfter = await waitFor(async () => {
       const candidate = await sessionDetail(origin, token, frozenGoal.goalId);
       return candidate.runStatus === "completed" && candidate.interaction === undefined ? candidate : undefined;
@@ -293,7 +311,7 @@ test("human interaction submit state: frozen decision, host settlement and refre
     }, "the host decision to settle the questionnaire", 40_000);
     assert.equal(contestedAfter.messages.filter((message) => message.content.includes("Answer:")).length, 1, "the settled request keeps exactly one decision");
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') === null", 30_000);
-    assert.equal(await value(socket, "document.querySelector('.question-nav-progress') === null"), true, "the settled page no longer offers the old decision");
+    assert.equal(await value(socket, "document.querySelector('.question-progress-step') === null"), true, "the settled page no longer offers the old decision");
     const storageAfterContested = await value(socket, "Object.fromEntries(Object.entries(localStorage))");
     assert.equal(JSON.stringify(storageAfterContested).includes("Answer:"), false);
 
@@ -301,12 +319,12 @@ test("human interaction submit state: frozen decision, host settlement and refre
     const refreshGoal = await createGoal(socket, origin, token, "Human interaction flow: reply", fixture.statusPath);
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
     await clickLabel(socket, "label.answer-option", "All notes");
-    await waitForExpression(socket, "document.querySelector('.question-nav-progress')?.textContent.includes('Answered 1 of 2')");
+    await waitForExpression(socket, "document.querySelector('.question-progress-answered')?.textContent === '1 answered'");
     await cdp(socket, "Page.reload");
     await waitForExpression(socket, "document.readyState === 'complete' && document.querySelector('.goal-card') !== null", 20_000);
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-card')].find(card => card.innerText.includes('Human interaction flow: reply')).click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
-    assert.match(await value(socket, "document.querySelector('.question-nav-progress').textContent"), /Answered 0 of 2/);
+    assert.equal(await value(socket, "document.querySelector('.question-progress-answered').textContent"), "0 answered");
     assert.equal(await value(socket, "document.querySelector('.decision-summaries') === null"), true, "page-level decision history never survives a refresh");
     const afterRefresh = await sessionDetail(origin, token, refreshGoal.goalId);
     assert.equal(afterRefresh.runStatus, "waiting");
