@@ -84,7 +84,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：1f5a7e79 · 2026-11-22T15:31:47+08:00
+- 结果：R1.1–R1.4、R2.1–R2.2、R3.1–R3.6 均通过直接用例：Runtime 722 项（仅既有 program-interruption 失败）、Browser 171、Web Contracts 22、Model Contracts 45、Storage 62、Goal Board 340、UI harness 75、视觉基线 14；npm test 3184/3185；check:docs、contracts:generate --check、check:dependencies 通过。覆盖部分/空作答与逐题未回答标记、连续问答 A→B 身份隔离、路线审批批准与保留及交叉回应、Web 收据并发/重启对账、表单退场与焦点。
+- 未决：npm test 唯一失败（program-interruption）与 Goal Board e2e 的 runtime/board 两项失败均在基线 9b1fac64 复现，属既有问题，非本次回归；R3.3 以“提交后宿主失联 + 进程重启按收据对账”等价覆盖三个故障点，未实际杀进程注入；R3.4/R3.5 的全空提交与刷新由 harness/单元测试覆盖。
