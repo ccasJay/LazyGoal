@@ -10,7 +10,6 @@ import {
     type AgentDecision,
     type AgentProfile,
     type Goal,
-    type GoalTask,
     type StepExecutionInput,
     type StepExecutor,
 } from "../src/index";
@@ -92,7 +91,7 @@ function createManualSandboxTool(
     };
 }
 
-const task: GoalTask = {
+const task = {
     objective: "测试沙箱执行计划恢复与故障重放边界",
     completionCriteria: [],
 };

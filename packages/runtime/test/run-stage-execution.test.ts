@@ -774,7 +774,6 @@ test("跨 Run 场景下，新 Run 自动恢复前序 Run 的历史阶段与 note
             run: {
                 id: "run-second",
                 status: "created",
-                mode: "normal",
                 stepCount: 0,
                 exposedToolIds: [],
                 committedThroughSequence: 0,

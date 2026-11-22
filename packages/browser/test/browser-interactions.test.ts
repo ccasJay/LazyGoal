@@ -63,7 +63,7 @@ function waitingGoal(goalId: string, patch: Partial<Goal["state"]["run"]>): Goal
     };
 }
 
-test("会话投影为四种等待提供统一身份、可用决定与截断标记", async () => {
+test("会话投影为三种等待提供统一身份、可用决定与截断标记", async () => {
     const store = new MemoryStore();
     const question = waitingGoal("goal-interaction-question", {
         pendingInteraction: {
@@ -87,25 +87,6 @@ test("会话投影为四种等待提供统一身份、可用决定与截断标�
         interactionId: "question:ask-1",
         requestId: "ask-1",
         decisions: ["answer_questions", "reply_to_question", "skip_question"],
-        truncated: false,
-    });
-
-    const proposal = waitingGoal("goal-interaction-proposal", {
-        pendingInteraction: {
-            kind: "task_approval",
-            requestId: "proposal-1",
-            proposal: { objective: "实现导入", completionCriteria: [{ text: "导入成功" }] },
-            planRouteCandidate: { stages: [{ target: "解析", acceptanceCriteria: ["覆盖主要格式"] }] },
-            approvalRequest: "请确认任务目标",
-        },
-    });
-    assert.deepEqual((await project(proposal, store)).interaction, {
-        goalId: "goal-interaction-proposal",
-        runId: "run-goal-interaction-proposal",
-        kind: "task_approval",
-        interactionId: "task_approval:proposal-1",
-        requestId: "proposal-1",
-        decisions: ["approve_task", "send_task_feedback"],
         truncated: false,
     });
 
@@ -179,11 +160,11 @@ test("重复投影与未提交等待不产生新交互，超过上限的展示�
     assert.equal((await project(approved, store)).interaction, undefined);
 });
 
-test("交互详情按当前身份返回完整问题、任务范围与 Action 输入", async () => {
+test("交互详情按当前身份返回完整问题与 Action 输入", async () => {
     const store = new MemoryStore();
     const service = new BrowserGoalCommandService({
         store,
-        coordinator: { async enterPlanMode() { throw new Error("plan mode is not used here"); } },
+        coordinator: {},
     });
 
     const question = waitingGoal("goal-detail-question", {
@@ -209,44 +190,6 @@ test("交互详情按当前身份返回完整问题、任务范围与 Action 输
     assert.equal(questionDetail.detail.kind, "question");
     assert.ok(questionDetail.detail.kind === "question");
     assert.equal(questionDetail.detail.questions[0]!.question.length, 2_500);
-
-    const routeApproval = waitingGoal("goal-detail-route-approval", {
-        mode: "plan",
-        planRoute: {
-            revision: 1,
-            nextStageIndex: 0,
-            nextStageOrdinal: 1,
-            stages: [{
-                stageId: "stage-1",
-                revision: 1,
-                status: "executing",
-                target: "原阶段",
-                acceptanceCriteria: ["完成"],
-            }],
-        },
-        pendingInteraction: {
-            kind: "plan_route_approval",
-            requestId: "route-approval-1",
-            baseRevision: 1,
-            candidate: { stages: [{ target: "扩展阶段", acceptanceCriteria: ["报告完整"] }] },
-            reason: "范围扩大",
-            approvalRequest: "是否批准扩展？",
-        },
-    });
-    await store.save(routeApproval);
-    const routeDetail = await service.readInteractionDetails(
-        routeApproval.id,
-        routeApproval.state.run.id,
-        "plan_route_approval:route-approval-1",
-    );
-    assert.ok(routeDetail.ok);
-    assert.equal(routeDetail.detail.kind, "plan_route_approval");
-    assert.ok(routeDetail.detail.kind === "plan_route_approval");
-    assert.equal(routeDetail.detail.reason, "范围扩大");
-    assert.deepEqual(
-        routeDetail.detail.stages.map((stage) => stage.target),
-        ["扩展阶段"],
-    );
 
     const approval = waitingGoal("goal-detail-approval", {
         pendingAction: {
@@ -280,7 +223,7 @@ test("交互详情拒绝过期 Run、错引用与其他 Action，且不改变快
     const store = new MemoryStore();
     const service = new BrowserGoalCommandService({
         store,
-        coordinator: { async enterPlanMode() { throw new Error("plan mode is not used here"); } },
+        coordinator: {},
     });
     const goal = waitingGoal("goal-detail-refusals", {
         pendingAction: {
@@ -325,7 +268,6 @@ function interactionDetailsPort(
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -390,49 +332,43 @@ test("交互详情路由校验身份参数并只返回服务端授权读取结�
             runId,
             interactionId,
             detail: {
-                kind: "task_approval",
-                objective: "实现导入",
-                approvalRequest: "请确认任务目标",
-                completionCriteria: ["导入成功"],
-                stages: [{ target: "解析", acceptanceCriteria: ["覆盖主要格式"] }],
+                kind: "question",
+                questions: [{ id: "q-1", header: "确认", question: "是否继续？", multiSelect: false, options: [{ id: "opt-1", label: "是" }] }],
             },
         };
     }));
 
     const response = await routes.request(
-        "http://localhost/api/goals/goal-1/interaction-details?runId=run-1&interactionId=task_approval%3Aproposal-1",
+        "http://localhost/api/goals/goal-1/interaction-details?runId=run-1&interactionId=question%3Aask-1",
     );
     assert.equal(response.status, 200);
-    // 详情读取保留完整审阅内容：身份、完整目标、验收条件与有序候选阶段。
+    // 详情读取保留完整审阅内容：身份与完整问题。
     assert.deepEqual(await response.json(), {
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
-        interactionId: "task_approval:proposal-1",
+        interactionId: "question:ask-1",
         detail: {
-            kind: "task_approval",
-            objective: "实现导入",
-            approvalRequest: "请确认任务目标",
-            completionCriteria: ["导入成功"],
-            stages: [{ target: "解析", acceptanceCriteria: ["覆盖主要格式"] }],
+            kind: "question",
+            questions: [{ id: "q-1", header: "确认", question: "是否继续？", multiSelect: false, options: [{ id: "opt-1", label: "是" }] }],
         },
     });
 
     const stale = await routes.request(
-        "http://localhost/api/goals/goal-1/interaction-details?runId=run-old&interactionId=task_approval%3Aproposal-1",
+        "http://localhost/api/goals/goal-1/interaction-details?runId=run-old&interactionId=question%3Aask-1",
     );
     assert.equal(stale.status, 409);
     assert.deepEqual(await stale.json(), { error: "stale_run" });
 
     const invalid = await routes.request(
-        "http://localhost/api/goals/goal%20bad/interaction-details?runId=run-1&interactionId=task_approval%3Aproposal-1",
+        "http://localhost/api/goals/goal%20bad/interaction-details?runId=run-1&interactionId=question%3Aask-1",
     );
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), { error: "invalid_interaction_details_request" });
 
     assert.deepEqual(requests, [
-        "goal-1:run-1:task_approval:proposal-1",
-        "goal-1:run-old:task_approval:proposal-1",
+        "goal-1:run-1:question:ask-1",
+        "goal-1:run-old:question:ask-1",
     ]);
 });
 
@@ -440,7 +376,6 @@ test("交互详情路由未接线时返回稳定不可用码", async () => {
     const routes = createBrowserGoalRoutes({
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -459,7 +394,6 @@ function actionReviewPort(
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -541,7 +475,6 @@ test("审批预检路由未接线时返回稳定不可用码", async () => {
     const routes = createBrowserGoalRoutes({
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -567,7 +500,6 @@ test("审批预检服务把 Runtime 拒绝投影为稳定 wire 错误码", async
     const service = new BrowserGoalCommandService({
         store,
         coordinator: {
-            async enterPlanMode() { throw new Error("plan mode is not used here"); },
             async reviewActionApproval(request) {
                 assert.equal(request.ref.goalId, goal.id);
                 assert.equal(request.ref.runId, goal.state.run.id);

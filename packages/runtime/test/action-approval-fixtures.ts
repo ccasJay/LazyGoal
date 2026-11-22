@@ -306,7 +306,7 @@ export function createApprovalCoordinator(
 ): { readonly coordinator: GoalCoordinator; readonly runner: Runner; readonly trajectoryStore: InMemoryTrajectoryStore } {
     const decisions = options.decisions ?? [{
         kind: "decision",
-        decision: { kind: "complete", summary: "done", completionEvidence: [] },
+        decision: { kind: "complete", summary: "done", evidenceSequences: [] },
     }];
     let index = 0;
     const executor: StepExecutor = {

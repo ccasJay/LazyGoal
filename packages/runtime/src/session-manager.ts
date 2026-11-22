@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { AgentProfileRegistry } from "./agent-profile";
 import { isRunEnded } from "./domain";
-import type { GoalModelSelection, Goal, JsonValue, RunEndStatus, RunMode, RunRef } from "./domain";
+import type { GoalModelSelection, Goal, JsonValue, RunEndStatus, RunRef } from "./domain";
 import type { GoalStore } from "./goal-store";
 import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ContextCompactionCommandOutcome } from "./runner";
@@ -110,8 +110,6 @@ export interface SessionCreateRequest {
     readonly content: string;
     /** 用于冻结 Profile 的 Profile ID。 */
     readonly profileId: string;
-    /** 首个 Run 的模式；省略时为普通模式。 */
-    readonly mode?: RunMode | undefined;
     /** 非负 Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number | undefined;
     /**
@@ -141,14 +139,6 @@ function toGoalUserAction(
             return { kind: "reply_to_question", requestId, content: response.content };
         case "skip_question":
             return { kind: "skip_question", requestId };
-        case "approve_plan_route_revision":
-            return { kind: "approve_plan_route_revision", requestId };
-        case "reject_plan_route_revision":
-            return { kind: "reject_plan_route_revision", requestId };
-        case "approve_task":
-            return { kind: "approve_task", requestId };
-        case "feedback_task":
-            return { kind: "feedback_task", requestId, feedback: response.feedback };
         case "approve_action":
             return {
                 kind: "approve_action",
@@ -183,9 +173,9 @@ function toGoalUserAction(
     }
 }
 
-/** 交互视图的等待身份：问答、任务审批与路线审批用 requestId，Action 用 actionId。 */
+/** 交互视图的等待身份：问答用 requestId，Action 用 actionId。 */
 function interactionLocalId(view: GoalInteractionView): string {
-    return view.kind === "question" || view.kind === "task_approval" || view.kind === "plan_route_approval"
+    return view.kind === "question"
         ? view.requestId
         : view.actionId;
 }
@@ -561,7 +551,6 @@ export class SessionManager implements SessionHandlePort {
                         goalId: request.goalId,
                         intent: request.content,
                         profileId: request.profileId,
-                        ...(request.mode === undefined ? {} : { mode: request.mode }),
                         ...(request.maxSteps === undefined ? {} : { maxSteps: request.maxSteps }),
                         ...(effectiveSelection === undefined
                             ? {}
@@ -1386,33 +1375,7 @@ export class SessionManager implements SessionHandlePort {
                 message: `requestId "${input.requestId}" is not the current pending interaction`,
             };
         }
-        if (response.kind === "answer_ask_user"
-            || response.kind === "reply_to_question"
-            || response.kind === "skip_question") {
-            return pendingInteraction.kind === "ask_user"
-                ? undefined
-                : {
-                    ok: false,
-                    code: "INTERACTION_MISMATCH",
-                    message: "The current interaction is not an ask_user request",
-                };
-        }
-        if (response.kind === "approve_plan_route_revision" || response.kind === "reject_plan_route_revision") {
-            return pendingInteraction.kind === "plan_route_approval"
-                ? undefined
-                : {
-                    ok: false,
-                    code: "INTERACTION_MISMATCH",
-                    message: "The current interaction is not a plan route approval request",
-                };
-        }
-        return pendingInteraction.kind === "task_approval"
-            ? undefined
-            : {
-                ok: false,
-                code: "INTERACTION_MISMATCH",
-                message: "The current interaction is not a task approval request",
-            };
+        return undefined;
     }
 
     /**

@@ -23,7 +23,6 @@ function createApi(port: Partial<BrowserGoalApiPort>): BrowserGoalApiPort {
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),

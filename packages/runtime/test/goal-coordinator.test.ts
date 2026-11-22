@@ -23,10 +23,9 @@ import {
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { JsonFileGoalStore } from "../../storage/src/index";
-import { currentProtocols, InMemoryTrajectoryStore, trajectoryStoreFor, withDiscoveredProfileTools, testAssistantMessage } from "./current-fixtures";
+import { committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, trajectoryStoreFor, withDiscoveredProfileTools, testAssistantMessage } from "./current-fixtures";
 import type {
     AgentProfile,
-    CompletionCriterion,
     Goal,
     GoalProgressResult,
     GoalStore,
@@ -96,40 +95,6 @@ class RecordingGoalStore implements GoalStore {
     }
 }
 
-class SaveLatchGoalStore implements GoalStore {
-    private readonly delegate = new InMemoryGoalStore();
-    private predicate: ((goal: Goal) => boolean) | undefined;
-    private enteredResolve!: () => void;
-    private releaseResolve!: () => void;
-    readonly entered = new Promise<void>((resolve) => {
-        this.enteredResolve = resolve;
-    });
-    private readonly released = new Promise<void>((resolve) => {
-        this.releaseResolve = resolve;
-    });
-
-    arm(predicate: (goal: Goal) => boolean): void {
-        this.predicate = predicate;
-    }
-
-    release(): void {
-        this.releaseResolve();
-    }
-
-    async save(goal: Goal): Promise<void> {
-        if (this.predicate?.(goal) === true) {
-            this.predicate = undefined;
-            this.enteredResolve();
-            await this.released;
-        }
-        await this.delegate.save(goal);
-    }
-
-    async restore(goalId: string): Promise<Goal | undefined> {
-        return this.delegate.restore(goalId);
-    }
-}
-
 class FakeScheduler implements RunScheduler {
     readonly receivedRefs: RunRef[] = [];
     readonly receivedOptions: (RunExecutionOptions | undefined)[] = [];
@@ -180,7 +145,6 @@ function createAskUserWaitingGoal(): Goal {
             ],
             run: {
                 ...goal.state.run,
-                mode: "plan",
                 status: "waiting",
                 pendingInteraction: {
                     kind: "ask_user",
@@ -200,46 +164,10 @@ function createAskUserWaitingGoal(): Goal {
     };
 }
 
-function createTaskApprovalWaitingGoal(
-    proposal = {
-        objective: "Implement persistence",
-        completionCriteria: [{ text: "Snapshots can be restored" }],
-    },
-): Goal {
-    const goal = createInitialGoal();
-
-    return {
-        ...goal,
-        state: {
-            ...goal.state,
-            workflow: {
-                phase: "executing",
-            },
-            messages: [
-                ...goal.state.messages,
-                testAssistantMessage("Approve the persistence task?", { profileId: profile.id, goal }),
-            ],
-            run: {
-                ...goal.state.run,
-                mode: "plan",
-                status: "waiting",
-                pendingInteraction: {
-                    kind: "task_approval",
-                    requestId: "prop-1",
-                    proposal,
-                    planRouteCandidate: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                    approvalRequest: "Approve the persistence task?",
-                },
-            },
-        },
-    };
-}
-
 function createExecutingWaitingGoal(): Goal {
     const goal = createExecutingGoal({
         id: "goal-blocked-resume",
         objective: "Deploy release",
-        completionCriteria: [{ text: "Deployed" }],
         profile,
         runId: "run-blocked-resume",
     });
@@ -270,7 +198,6 @@ function createActionApprovalGoal(): Goal {
     const goal = createExecutingGoal({
         id: "goal-action-approval",
         objective: "Read a protected file",
-        completionCriteria: [],
         profile: { ...profile, toolIds: ["read_file"] },
         runId: "run-action-approval",
     });
@@ -366,7 +293,6 @@ function createExecutingGoal(
     input: {
         readonly id: string;
         readonly objective: string;
-        readonly completionCriteria: readonly CompletionCriterion[];
         readonly profile: typeof profile;
         readonly runId: string;
     },
@@ -387,10 +313,7 @@ function createExecutingGoal(
             workflow: {
                 phase: "executing",
             },
-            run: { ...created.state.run, mode: "plan", approvedTask: {
-                    objective: input.objective,
-                    completionCriteria: input.completionCriteria.map((criterion) => ({ ...criterion })),
-                } },
+            run: { ...created.state.run },
             messages: [],
         },
     };
@@ -400,7 +323,6 @@ test("delegates an executing Goal and returns the latest persisted terminal snap
     const executing = createExecutingGoal({
         id: "goal-executing",
         objective: "Execute",
-        completionCriteria: [{ text: "Done" }],
         profile,
         runId: "run-executing",
     });
@@ -412,7 +334,7 @@ test("delegates an executing Goal and returns the latest persisted terminal snap
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "Done",
             },
         },
@@ -447,7 +369,6 @@ test("returns an executing blocked Goal without scheduling it again", async () =
     const executing = createExecutingGoal({
         id: "goal-blocked",
         objective: "Execute",
-        completionCriteria: [],
         profile,
         runId: "run-blocked",
     });
@@ -551,7 +472,7 @@ test("saves Action approval before scheduling the matching transient authorizati
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "任务完成",
             },
         });
@@ -615,7 +536,7 @@ test("reject_action completes a rejected Observation and continues without a mes
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "任务完成",
             },
         });
@@ -674,7 +595,7 @@ test("allows re-approval of manual recovery and preserves the Action identity", 
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "任务完成",
             },
         });
@@ -740,18 +661,19 @@ test("Coordinator 与 Runner 协作恢复 manual Action 后等待重新批准", 
             };
         },
     };
-    const executor: StepExecutor = createStepExecutor(async () => {
+    const executor: StepExecutor = createStepExecutor(async ({ goal }) => {
         return {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence)],
             summary: "任务完成",
         };
     }, async () => ({ kind: "accept" }));
+    const trajectory = trajectoryStoreFor(store);
     const coordinator = new GoalCoordinator({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         scheduler: new InlineScheduler(new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+            trajectoryStore: trajectory,
             store,
             executor,
             toolRegistry: { get: () => createTestToolRegistration(manualTool) },
@@ -775,78 +697,6 @@ test("Coordinator 与 Runner 协作恢复 manual Action 后等待重新批准", 
     assert.equal(completed.goal.state.run.status, "completed");
     assert.equal(completed.goal.state.run.stepCount, 2);
     assert.equal(executedActionId, "action-approval");
-});
-
-test("/plan 与 run_started 按 Snapshot 提交顺序线性化", async () => {
-    for (const winner of ["plan", "run_started"] as const) {
-        const store = new SaveLatchGoalStore();
-        const initial = createInitialGoal();
-        await store.save(initial);
-        const trajectoryStore = new InMemoryTrajectoryStore();
-        const checkpointCommitter = new TrajectoryCheckpointCommitter({ store, trajectoryStore });
-        const observedModes: string[] = [];
-        const runner = new Runner({
-            store,
-            trajectoryStore,
-            checkpointCommitter,
-            executor: createStepExecutor(async ({ goal }) => {
-                observedModes.push(goal.state.run.mode);
-                return goal.state.run.mode === "plan"
-                    ? {
-                        kind: "task_proposal",
-                        planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                        task: { objective: "完成本次请求", completionCriteria: [{ text: "请求已处理" }] },
-                        approvalRequest: "请批准任务提案",
-                    }
-                    : { kind: "wait", reason: "等待本次运行结束" };
-            }, async () => ({ kind: "accept" })),
-        });
-        const coordinator = new GoalCoordinator({
-            store,
-            trajectoryStore,
-            checkpointCommitter,
-            scheduler: new InlineScheduler(runner),
-        });
-        const ref = { goalId: initial.id, runId: initial.state.run.id };
-
-        if (winner === "plan") {
-            store.arm((saved) => saved.state.run.status === "created" && saved.state.run.mode === "plan");
-            const planPromise = coordinator.enterPlanMode(ref);
-            await store.entered;
-            const runPromise = runner.run(ref);
-            store.release();
-
-            const [planResult, runResult] = await Promise.all([planPromise, runPromise]);
-            assert.equal(planResult.ok, true);
-            assert.equal(runResult.ok, true);
-            if (runResult.ok) assert.equal(runResult.state.status, "waiting");
-            assert.deepEqual(observedModes, ["plan"]);
-            assert.deepEqual(trajectoryStore.events
-                .filter((event) => event.payload.type === "plan_mode_entered" || event.payload.type === "run_started")
-                .map((event) => event.payload.type), ["plan_mode_entered", "run_started"]);
-        } else {
-            store.arm((saved) => saved.state.run.status === "running");
-            const runPromise = runner.run(ref);
-            await store.entered;
-            const planPromise = coordinator.enterPlanMode(ref);
-            store.release();
-
-            const [runResult, planResult] = await Promise.all([runPromise, planPromise]);
-            assert.equal(runResult.ok, true);
-            if (runResult.ok) assert.equal(runResult.state.status, "waiting");
-            assert.deepEqual(observedModes, ["normal"]);
-            assert.deepEqual(planResult, {
-                ok: false,
-                error: {
-                    code: "PLAN_MODE_BUSY",
-                    message: "Plan Mode can only be selected before run_started is committed or after a Run ends",
-                },
-            });
-            assert.deepEqual(trajectoryStore.events
-                .filter((event) => event.payload.type === "plan_mode_entered" || event.payload.type === "run_started")
-                .map((event) => event.payload.type), ["run_started"]);
-        }
-    }
 });
 
 test("rejects Action controls with the wrong waiting type or actionId without side effects", async () => {
@@ -927,11 +777,9 @@ test("saves an ask_user answer before continuing and preserves its original text
                     status: "completed" as const,
                     lastStep: {
                         kind: "decision" as const,
-                        result: { kind: "complete" as const, summary: "Done", completionEvidence: [] },
+                        result: { kind: "complete" as const, summary: "Done", evidenceSequences: [] },
                     },
                     stepCount: 1,
-
-                    mode: "plan" as const, approvedTask: { objective: "Done", completionCriteria: [] },
                 },
             },
         };
@@ -961,117 +809,6 @@ test("saves an ask_user answer before continuing and preserves its original text
         "ask_user_answered",
         "state_committed",
     ]);
-});
-
-test("saves task proposal feedback without the current proposal before replanning", async () => {
-    const events: string[] = [];
-    const waiting = createTaskApprovalWaitingGoal();
-    const store = new RecordingGoalStore(events);
-    await store.seed(waiting);
-    events.length = 0;
-    const trajectory = trajectoryStoreFor(store);
-    const scheduler = new FakeScheduler(async (ref) => {
-        const current = await store.restore(ref.goalId);
-        assert.ok(current);
-        const next = {
-            ...current,
-            state: {
-                ...current.state,
-                run: {
-                    ...current.state.run,
-                    mode: "plan" as const,
-                    status: "waiting" as const,
-                    pendingInteraction: {
-                        kind: "task_approval" as const,
-                        planRouteCandidate: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                        requestId: "prop-2",
-                        proposal: {
-                            objective: "Implement encrypted persistence",
-                            completionCriteria: [],
-                        },
-                        approvalRequest: "Approve the revised task?",
-                    },
-                },
-            },
-        };
-        await store.save(next);
-        return { ok: true, state: next.state.run };
-    }, events);
-    const coordinator = new GoalCoordinator({
-        trajectoryStore: trajectory,
-        store,
-        scheduler,
-    });
-
-    const result = requireSuccess(await coordinator.resume({
-        ref: { goalId: waiting.id, runId: waiting.state.run.id },
-        action: {
-            kind: "feedback_task",
-            requestId: "prop-1",
-            feedback: "Encrypt snapshots at rest",
-        },
-    }));
-
-    assert.equal(result.kind, "waiting");
-    assert.equal(result.phase, "executing");
-    assert.equal(result.waitingFor, "task_approval");
-    assert.equal(result.goal.state.run.approvedTask, undefined);
-    assert.deepEqual(trajectory.events.map((event) => event.eventType), [
-        "run_resumed",
-        "task_feedback_received",
-        "state_committed",
-    ]);
-    const feedbackEvent = trajectory.events.find((event) => event.eventType === "task_feedback_received");
-    assert.equal(
-        feedbackEvent?.payload.type === "task_feedback_received" ? feedbackEvent.payload.requestId : undefined,
-        "prop-1",
-    );
-});
-
-test("saves an approved proposal as the final task before scheduling execution", async () => {
-    const events: string[] = [];
-    const proposal = {
-        objective: "Implement persistence",
-        completionCriteria: [{ text: "Snapshots can be restored" }],
-    };
-    const waiting = createTaskApprovalWaitingGoal(proposal);
-    const store = new RecordingGoalStore(events);
-    await store.seed(waiting);
-    events.length = 0;
-    const scheduler = new FakeScheduler(async (ref) => {
-        const approved = await store.restore(ref.goalId);
-        assert.ok(approved);
-        assert.deepEqual(approved.state.workflow, { phase: "executing" });
-        assert.deepEqual(approved.state.run.approvedTask, proposal);
-        const completedRun = applyRunTransition(approved.state.run, {
-            kind: "decision",
-            decision: {
-                kind: "complete",
-                completionEvidence: [],
-                summary: "Done",
-            },
-        });
-        await store.save({
-            ...approved,
-            state: { ...approved.state, run: completedRun },
-        });
-        return { ok: true, state: completedRun };
-    }, events);
-    const coordinator = new GoalCoordinator({
-        trajectoryStore: trajectoryStoreFor(store),
-        store,
-        scheduler,
-    });
-
-    const result = requireSuccess(await coordinator.resume({
-        ref: { goalId: waiting.id, runId: waiting.state.run.id },
-        action: { kind: "approve", requestId: "prop-1" },
-    }));
-
-    assert.ok(events.indexOf("save:executing") < events.indexOf("schedule:goal-1"));
-    assert.equal(result.kind, "terminal");
-    assert.equal(result.phase, "executing");
-    assert.deepEqual(result.goal.state.messages, waiting.state.messages);
 });
 
 test("rejects empty or mismatched task interactions without side effects", async () => {
@@ -1199,7 +936,7 @@ test("saves a blocked user message and running state before scheduling", async (
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "Deployed",
             },
         });

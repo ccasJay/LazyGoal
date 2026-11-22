@@ -5,16 +5,10 @@ import type {
     AgentDecision,
     BlockerCreate,
     BlockerUpdate,
-    CompletionAcceptance,
-    CompletionEvidence,
-    CompletionExpectOutcome,
-    CompletionCriterion,
     FactProposal,
     FactScalar,
     FactStability,
     FactValue,
-    GoalTask,
-    RunPlanRouteCandidate,
     HypothesisCreate,
     HypothesisUpdate,
     MemoryPatchOperation,
@@ -39,7 +33,6 @@ import type {
     PreviousStageResultRef,
 } from "./run-stage";
 import type { RuntimeContextNote } from "./context-notes";
-import type { RunPlanRouteState } from "./run-plan";
 import type { SessionInputRecord, SessionMessageQueue } from "./session-input";
 
 import {
@@ -62,11 +55,6 @@ import {
 } from "../../working-memory/src/index";
 
 export type {
-    CompletionAcceptance,
-    CompletionExpectOutcome,
-    CompletionCriterion,
-    GoalTask,
-    RunPlanRouteCandidate,
     AskUserQuestion,
     AskUserAnswer,
     ToolObservation,
@@ -76,9 +64,6 @@ export type {
     PreviousStageResultRef,
 };
 export type { GoalPlan, GoalPlanItem, GoalPlanPatch, GoalPlanPatchOperation, GoalPlanStatus } from "./goal-plan";
-
-/** 单个 Run 的任务提案审批模式。 */
-export type RunMode = "normal" | "plan";
 
 /** Goal 工作流使用的稳定阶段名称。 */
 export type GoalPhase =
@@ -589,7 +574,7 @@ export interface GoalDefinition {
  *
  * @remarks
  * 包含全局请求 ID 及规范化后的 1 至 3 个问题。问答只承载信息采集，不携带
- * 路线授权或审批语义；路线修订使用独立的 {@link PendingInteractionPlanRouteApproval}。
+ * 路线授权或审批语义。
  *
  * @example
  * ```ts
@@ -607,61 +592,6 @@ export interface PendingInteractionAskUser {
 }
 
 /**
- * 等待用户批准或保留原路线的 Plan 路线修订。
- *
- * @remarks
- * 候选路线、修订理由与基础路线版本随等待写入 Snapshot；Runtime 在用户明确批准前
- * 不更改路线。`baseRevision` 必须与当前已批准路线版本一致，否则批准被拒绝。
- *
- * @example
- * ```ts
- * const approval: PendingInteractionPlanRouteApproval = {
- *     kind: "plan_route_approval",
- *     requestId: "route-approval-1",
- *     baseRevision: 1,
- *     candidate: { stages: [{ target: "新增验收", acceptanceCriteria: ["审查报告"] }] },
- *     reason: "新发现的要求扩大了交付范围",
- *     approvalRequest: "是否批准扩展后的路线？",
- * };
- * ```
- */
-export interface PendingInteractionPlanRouteApproval {
-    readonly kind: "plan_route_approval";
-    readonly requestId: string;
-    readonly baseRevision: number;
-    readonly candidate: RunPlanRouteCandidate;
-    readonly reason: string;
-    readonly approvalRequest: string;
-}
-
-/**
- * 等待用户审查并批准任务提案的挂起状态。
- *
- * @remarks
- * 包含当前 Run 的稳定请求 ID、Agent 提出的任务目标、验收标准、完整阶段路线与审批提示。
- * 用户恢复交互时必须回传相同 request ID；反馈或批准后该 ID 立即失效。
- *
- * @example
- * ```ts
- * const interaction: PendingInteractionTaskApproval = {
- *     kind: "task_approval",
- *     requestId: "proposal-1",
- *     proposal: task,
- *     planRouteCandidate: { stages: [{ target: "调查", acceptanceCriteria: ["定位入口"] }] },
- *     approvalRequest: "请确认任务目标",
- * };
- * ```
- */
-export interface PendingInteractionTaskApproval {
-    readonly kind: "task_approval";
-    readonly requestId: string;
-    readonly proposal: GoalTask;
-    /** 待用户批准的完整有序路线；仅 Plan Run 任务提案包含此交互。 */
-    readonly planRouteCandidate: RunPlanRouteCandidate;
-    readonly approvalRequest: string;
-}
-
-/**
  * 待处理的用户交互挂起状态。
  *
  * @remarks
@@ -676,16 +606,13 @@ export interface PendingInteractionTaskApproval {
  * };
  * ```
  */
-export type PendingInteraction =
-    | PendingInteractionAskUser
-    | PendingInteractionTaskApproval
-    | PendingInteractionPlanRouteApproval;
+export type PendingInteraction = PendingInteractionAskUser;
 
 /**
  * Goal 工作流状态。
  *
  * @remarks
- * 只记录统一的 `executing` 生命周期；任务提案审批与已批准任务由当前 Run 持有。
+ * 只记录统一的 `executing` 生命周期；问答交互由当前 Run 持有。
  *
  * @example
  * ```ts
@@ -760,7 +687,6 @@ export type Observation =
  */
 export type {
     AgentDecision,
-    CompletionEvidence,
     ModelContextCheckpointResult,
     StructuredAgentDecision,
 };
@@ -876,7 +802,6 @@ export type StepRecord =
             | { readonly kind: "tool_call" }
             | { readonly kind: "context_checkpoint" }
             | { readonly kind: "ask_user" }
-            | { readonly kind: "task_proposal" }
         >;
     };
 
@@ -917,12 +842,6 @@ export type RunStopReason =
  */
 export interface RunState {
     readonly id: string;
-    /** 当前 Run 是否要求先提交任务提案并等待用户审批。 */
-    readonly mode: RunMode;
-    /** Plan Run 经用户批准后固定的任务范围；普通 Run 与待审批 Run 省略。 */
-    readonly approvedTask?: GoalTask;
-    /** Plan Run 获批的完整阶段路线及其恢复游标；普通 Run 与待审批 Run 省略。 */
-    readonly planRoute?: RunPlanRouteState;
     readonly status: RunStatus;
     readonly stepCount: number;
     /** 当前 Run 已向模型暴露完整 Schema 的工具 ID；只由 Runtime 更新并持久化。 */
@@ -986,8 +905,6 @@ export interface RunState {
  */
 export type RunWaitingFor =
     | "ask_user"
-    | "task_approval"
-    | "plan_route_approval"
     | "action_approval"
     | "action_recovery"
     | "blocked";
@@ -1175,8 +1092,7 @@ export const DEFAULT_GOAL_MODEL_SELECTION: GoalModelSelection = Object.freeze({
  * Goal 当前可变且需要持久化的状态。
  *
  * @remarks
- * 当前模式与已批准任务属于当前 Run；`nextRunMode` 只表示尚未启动的下一 Run。
- * GoalPlan 可独立于当前 Run 模式存在，并在首次成功计划写入前保持缺省。
+ * GoalPlan 与当前 Run 的状态独立，并在首次成功计划写入前保持缺省。
  *
  * @example
  * ```ts
@@ -1189,8 +1105,6 @@ export const DEFAULT_GOAL_MODEL_SELECTION: GoalModelSelection = Object.freeze({
  * ```
  */
 export interface GoalState {
-    /** 已完成 Run 后为下一 Run 保存的一次性 Plan 模式选择。 */
-    readonly nextRunMode?: "plan";
     /**
      * Goal 级单调提交修订。
      *
@@ -1207,7 +1121,7 @@ export interface GoalState {
     readonly messages: readonly GoalMessage[];
     readonly run: RunState;
     readonly modelSelection: GoalModelSelection;
-    /** 可选的 Goal 进度计划；与当前 Run 模式及任务审批状态独立。 */
+    /** 可选的 Goal 进度计划；与当前 Run 的状态独立。 */
     readonly goalPlan?: GoalPlan;
     /** 已归档终态 Run 的只读摘要；初始 Goal 为空。 */
     readonly completedRuns?: readonly CompletedRunRecord[];
@@ -1383,7 +1297,6 @@ export type RunInput =
             | { readonly kind: "tool_call" }
             | { readonly kind: "context_checkpoint" }
             | { readonly kind: "ask_user" }
-            | { readonly kind: "task_proposal" }
             | { readonly kind: "goal_plan_update" }
             | { readonly kind: "run_stage_update" }
             | { readonly kind: "run_stage_complete" }
@@ -1410,7 +1323,7 @@ export type RunInput =
         readonly decision: Extract<AgentDecision, { readonly kind: "run_stage_complete" | "complete" }>;
     }
     | {
-        /** 完成一次 Plan Mode 的 GoalPlan 更新 Step；不改变 Run 的终态。 */
+        /** 完成一次 GoalPlan 更新 Step；不改变 Run 的终态。 */
         readonly kind: "plan_update";
         readonly decision: Extract<AgentDecision, { readonly kind: "goal_plan_update" }>;
     }
@@ -1578,8 +1491,6 @@ export interface GoalCreationInput {
     readonly contextRetrievalProtocol: ContextRetrievalProtocol;
     readonly profile: AgentProfile;
     readonly runId: string;
-    /** 首个 Run 的模式；未提供时直接执行。 */
-    readonly mode?: RunMode;
     readonly maxSteps?: number;
     /**
      * 创建时随 Goal 一并提交的初始消息。
@@ -1694,7 +1605,6 @@ function initialGoalMessages(input: GoalCreationInput): readonly GoalMessage[] {
  */
 export function createGoal(input: GoalCreationInput): Goal {
     const maxSteps = input.maxSteps ?? 0;
-    const mode = input.mode ?? "normal";
 
     if (!Number.isInteger(maxSteps) || maxSteps < 0) {
         throw new Error("maxSteps must be a non-negative integer");
@@ -1702,10 +1612,6 @@ export function createGoal(input: GoalCreationInput): Goal {
 
     if (input.promptBundleVersion !== 1) {
         throw new Error("promptBundleVersion must be 1");
-    }
-
-    if (mode !== "normal" && mode !== "plan") {
-        throw new Error("mode must be normal or plan");
     }
 
     if (
@@ -1732,7 +1638,7 @@ export function createGoal(input: GoalCreationInput): Goal {
                 phase: "executing",
             },
             messages: initialGoalMessages(input),
-            run: createRun(input.runId, mode),
+            run: createRun(input.runId),
             modelSelection: cloneModelSelection(input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION),
             completedRuns: [],
         },
@@ -1743,17 +1649,15 @@ export function createGoal(input: GoalCreationInput): Goal {
  * 创建只包含 Run 自身字段的初始状态。
  *
  * @param runId - Runtime 分配的 Run 稳定 ID。
- * @param mode - 当前 Run 的模式；省略时为 `normal`。
  * @returns 处于 created 状态且尚未消费 Step 的 Run。
  * @example
  * ```ts
- * const run = createRun("run-2", "plan");
+ * const run = createRun("run-1");
  * ```
  */
-export function createRun(runId: string, mode: RunMode = "normal"): RunState {
+export function createRun(runId: string): RunState {
     return {
         id: runId,
-        mode,
         status: "created",
         stepCount: 0,
         exposedToolIds: [],

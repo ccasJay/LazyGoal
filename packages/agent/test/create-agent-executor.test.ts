@@ -45,8 +45,6 @@ function executingGoal(id = "agent-factory-goal"): Goal {
             run: {
                 ...created.state.run,
                 status: "running",
-                mode: "plan",
-                approvedTask: { objective: "验证", completionCriteria: [] },
             },
         },
     };

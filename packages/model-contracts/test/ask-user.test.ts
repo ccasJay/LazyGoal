@@ -91,26 +91,6 @@ test("生成 AskUser 决策绑定限制 1 至 3 个问题并拒绝非法数量�
     );
 });
 
-test("生成 TaskProposal 绑定正确解析合法任务提案并要求必须包含 objective 与 completionCriteria", () => {
-    const validProposal = {
-        kind: "task_proposal",
-        planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-        task: {
-            objective: "重构并统一执行流程",
-            completionCriteria: [{ text: "所有测试通过" }],
-        },
-        approvalRequest: "请审批任务计划",
-    };
-    assert.equal(modelOutputBindings.executing.taskProposal.read(validProposal, "reject").ok, true);
-
-    // 缺少 approvalRequest
-    const missingApproval = {
-        kind: "task_proposal",
-        task: validProposal.task,
-    };
-    assert.equal(modelOutputBindings.executing.taskProposal.read(missingApproval, "reject").ok, false);
-});
-
 test("normalizeAskUserRequest 为问题与选项生成稳定局部 ID 与全局请求 ID", () => {
     const rawQuestions: readonly AskUserQuestionInput[] = [
         {
@@ -308,9 +288,9 @@ test("三种模型协议的确定性 ask_user 响应解码为同一决策", () =
         })),
         memoryPatch: null,
     };
-    const declaration = createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false)
+    const declaration = createBoundUnifiedToolDeclarations([], modelOutputBindings)
         .find(candidate => candidate.id === "ask_user")!;
-    const bundle = createBoundModelOutputContractBundle({ kind: "executing", taskPresent: true }, modelOutputBindings);
+    const bundle = createBoundModelOutputContractBundle({ kind: "executing" }, modelOutputBindings);
 
     // OpenAI strict：function.arguments 是 JSON 字符串，Adapter 解析后交给声明解码。
     const openaiArgumentsJson = JSON.stringify(wireArguments);

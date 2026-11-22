@@ -159,7 +159,7 @@ test("含 constructor 的轨迹索引经 Sidecar JSON 往返后仍可检索", ()
                 decision: {
                     kind: "complete",
                     summary: "constructor(private readonly delegate: Store) {}",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }),

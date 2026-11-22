@@ -7,7 +7,6 @@ import {
 } from "../../runtime/src/domain";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
 import type { WorkingMemory } from "../../working-memory/src/index";
-import { canUpdateGoalPlan } from "../../runtime/src/run-mode-capabilities";
 import type { ContextLookupResult } from "../../runtime/src/context-retrieval";
 import type {
     ModelConversationMessage,
@@ -122,46 +121,7 @@ export class ModelInferenceProjector {
         });
 
         const dynamicContext: ModelDynamicContext = deepFreeze({
-            runMode: goal.state.run.mode,
-            goalPlanWritable: canUpdateGoalPlan(goal.state.run.mode),
             authorizedTools: projectTools(tools, omitToolInputSchema),
-            ...(goal.state.run.approvedTask === undefined
-                ? {}
-                : {
-                    task: {
-                        objective: goal.state.run.approvedTask.objective,
-                        completionCriteria: goal.state.run.approvedTask.completionCriteria.map(
-                            (criterion) => ({
-                                text: criterion.text,
-                                ...(criterion.acceptance === undefined
-                                    ? {}
-                                    : {
-                                        acceptance: {
-                                            expectToolId: criterion.acceptance.expectToolId,
-                                            expectOutcome: criterion.acceptance.expectOutcome,
-                                        },
-                                    }),
-                            }),
-                        ),
-                    },
-                }),
-            ...(goal.state.run.planRoute === undefined
-                ? {}
-                : {
-                    planRoute: {
-                        revision: goal.state.run.planRoute.revision,
-                        ...(goal.state.run.planRoute.revisionReason === undefined
-                            ? {} : { revisionReason: goal.state.run.planRoute.revisionReason }),
-                        nextStageIndex: goal.state.run.planRoute.nextStageIndex,
-                        stages: goal.state.run.planRoute.stages.map((stage) => ({
-                            stageId: stage.stageId,
-                            revision: stage.revision,
-                            status: stage.status,
-                            target: stage.target,
-                            acceptanceCriteria: [...stage.acceptanceCriteria],
-                        })),
-                    },
-                }),
             ...(projectedGoalPlan === undefined ? {} : { goalPlan: projectedGoalPlan }),
             ...(projectedNavigation !== undefined ? { goalContextNavigation: projectedNavigation } : {}),
         });
@@ -425,7 +385,7 @@ function projectGoalPlan(
     plan: Goal["state"]["goalPlan"],
 ): ModelGoalPlan {
     if (plan === undefined) {
-        throw new Error("Plan Mode requires a GoalPlan projection");
+        throw new Error("GoalPlan projection requires a GoalPlan");
     }
 
     return {

@@ -37,7 +37,7 @@ const profile: AgentProfile = {
     toolIds: [],
 };
 
-function completedGoal(id: string, mode: "normal" | "plan" = "normal"): Goal {
+function completedGoal(id: string): Goal {
     const created = createGoal({
         ...currentProtocols,
         id,
@@ -45,13 +45,12 @@ function completedGoal(id: string, mode: "normal" | "plan" = "normal"): Goal {
         promptBundleVersion: 1,
         profile,
         runId: "run-1",
-        mode,
     });
     const started = transition(created.state.run, { kind: "start" });
     if (!started.ok) throw new Error(started.error.message);
     const completed = transition(started.state, {
         kind: "decision",
-        decision: { kind: "complete", summary: "首轮完成", completionEvidence: [] },
+        decision: { kind: "complete", summary: "首轮完成", evidenceSequences: [] },
     });
     if (!completed.ok) throw new Error(completed.error.message);
 
@@ -297,11 +296,11 @@ test("marker failure keeps the newly committed Run recoverable and bounds its fa
     }
 });
 
-test("advance returns one completed Plan Run and does not auto-start pending Todo items", async () => {
+test("advance returns one completed Run and does not auto-start pending Todo items", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lazygoal-multi-run-plan-boundary-"));
     try {
         const store = new JsonFileGoalStore(join(directory, "goals"));
-        const created = completedGoal("goal-plan-boundary", "plan");
+        const created = completedGoal("goal-plan-boundary");
         const added = reduceGoalPlan(createEmptyGoalPlan(), {
             baseRevision: 0,
             operations: [{ type: "add", content: "等待用户触发" }],

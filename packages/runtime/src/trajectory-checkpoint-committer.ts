@@ -324,8 +324,6 @@ function messageFactSequence(
                 event.payload.type === "ask_user_answered"
                 || event.payload.type === "ask_user_replied"
                 || event.payload.type === "ask_user_skipped"
-                || event.payload.type === "task_approved"
-                || event.payload.type === "task_feedback_received"
             ) && event.payload.requestId === source.requestId);
             return applied?.sequence;
         }
@@ -342,7 +340,7 @@ function messageFactSequence(
             return candidates.find((event) => event.payload.type === "observation_recorded"
                 && event.payload.actionId === source.actionId)?.sequence;
         case "runtime_notice": {
-            const [, requestId] = /^(?:ask_user|task_proposal):(.+)$/.exec(source.noticeId) ?? [];
+            const [, requestId] = /^ask_user:(.+)$/.exec(source.noticeId) ?? [];
             if (requestId !== undefined) {
                 const waiting = candidates.find((event) => event.payload.type === "run_waiting"
                     && event.payload.requestId === requestId);

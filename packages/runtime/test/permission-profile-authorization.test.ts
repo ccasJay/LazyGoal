@@ -12,7 +12,6 @@ import {
     type AgentDecision,
     type AgentProfile,
     type Goal,
-    type GoalTask,
     type JsonValue,
     type StepExecutionInput,
 } from "../src/index";
@@ -32,6 +31,7 @@ import {
 import { GIT_STATUS_TOOL_ID, GitStatusTool } from "../../tools/src/index";
 import {
     BaseTestStepExecutor,
+    committedToolEvidenceSequence,
     currentProtocols,
     InMemoryTrajectoryStore,
     trajectoryStoreFor,
@@ -73,20 +73,20 @@ type SandboxTestInput = {
 };
 
 class FakeStepExecutor extends BaseTestStepExecutor {
-    private readonly decisions: readonly AgentDecision[];
+    private readonly decisions: readonly (AgentDecision | ((goal: Goal) => AgentDecision))[];
     private index = 0;
 
-    constructor(decisions: readonly AgentDecision[]) {
+    constructor(decisions: readonly (AgentDecision | ((goal: Goal) => AgentDecision))[]) {
         super();
         this.decisions = decisions;
     }
 
-    async execute(_input: StepExecutionInput): Promise<AgentDecision> {
-        const decision = this.decisions[this.index++];
-        if (decision === undefined) {
+    async execute({ goal }: StepExecutionInput): Promise<AgentDecision> {
+        const entry = this.decisions[this.index++];
+        if (entry === undefined) {
             throw new Error("Unexpected StepExecutor call");
         }
-        return structuredClone(decision);
+        return structuredClone(typeof entry === "function" ? entry(goal) : entry);
     }
 }
 
@@ -161,18 +161,7 @@ function createTestGoal(goalId: string, runId: string, toolIds: readonly string[
         runId,
         maxSteps: 4,
     }));
-    const approvedTask: GoalTask = { objective: "验证权限边界判定", completionCriteria: [] };
-    return {
-        ...created,
-        state: {
-            ...created.state,
-            run: {
-                ...created.state.run,
-                mode: "plan",
-                approvedTask,
-            },
-        },
-    };
+    return created;
 }
 
 function toolCall(actionId: string, toolId: string, input: JsonValue): AgentDecision {
@@ -180,7 +169,18 @@ function toolCall(actionId: string, toolId: string, input: JsonValue): AgentDeci
 }
 
 function completeDecision(): AgentDecision {
-    return { kind: "complete", completionEvidence: [], summary: "完成" };
+    return { kind: "complete", evidenceSequences: [], summary: "完成" };
+}
+
+/** 引用当前 Run 已提交的最近一条 Tool/Observation 证据的完成决策。 */
+function completeWithEvidence(
+    trajectory: InMemoryTrajectoryStore,
+): (goal: Goal) => AgentDecision {
+    return (goal) => ({
+        kind: "complete",
+        evidenceSequences: [committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence)],
+        summary: "完成",
+    });
 }
 
 function observationFor(
@@ -232,7 +232,7 @@ test("工作区内 git_status 在 ask、read-only 与 full 三档下都直接执
                 trajectoryStore: trajectory,
                 executor: new FakeStepExecutor([
                     toolCall("act-git-status", GIT_STATUS_TOOL_ID, {}),
-                    completeDecision(),
+                    completeWithEvidence(trajectory),
                 ]),
                 toolRegistry: {
                     get(id: string) {
@@ -288,7 +288,7 @@ test("workspace-write 档位下工作区内的 bash 与 write_file 直接执行�
                         files: [{ path: target, access: "write", kind: "file", purpose: "写入结果" }],
                     },
                 }),
-                completeDecision(),
+                completeWithEvidence(trajectory),
             ]),
             toolRegistry: {
                 get(id: string) {
@@ -510,12 +510,13 @@ test("auto_review：命中规则表的越界等待人工，无风险越界自动
         for (const item of cases) {
             const executed: string[] = [];
             const store = new InMemoryGoalStore();
+            const autoTrajectory = trajectoryStoreFor(store);
             const runner = new Runner({
                 store,
-                trajectoryStore: trajectoryStoreFor(store),
+                trajectoryStore: autoTrajectory,
                 executor: new FakeStepExecutor([
                     toolCall("act-auto", "bash", item.input),
-                    completeDecision(),
+                    completeWithEvidence(autoTrajectory),
                 ]),
                 toolRegistry: {
                     get(id: string) {
@@ -647,7 +648,7 @@ test("danger-full-access：工作区外写入与网络放行，.lazygoal 写入�
                 trajectoryStore: trajectory,
                 executor: new FakeStepExecutor([
                     toolCall("act-full", "bash", item.input),
-                    completeDecision(),
+                    completeWithEvidence(trajectory),
                 ]),
                 toolRegistry: {
                     get(id: string) {

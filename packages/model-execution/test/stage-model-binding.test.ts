@@ -69,12 +69,7 @@ function createRunningGoal(runId: string): Goal {
             workflow: { phase: "executing" },
             run: {
                 ...created.state.run,
-                status: "running",
-                mode: "plan",
-                approvedTask: {
-                    objective: "完成直接 Decide 阶段测试",
-                    completionCriteria: [{ text: "返回合法完成决策" }],
-                },
+                status: "running"
             },
         },
     };
@@ -110,7 +105,7 @@ test("直接 Decide 只调用 Decide Adapter，并使用工具参数 schema", as
         result: {
             kind: "complete",
             summary: "直接完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },

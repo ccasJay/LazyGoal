@@ -36,19 +36,15 @@ import {
     SystemAskUserSpec,
     SystemCompleteRunSpec,
     SystemCompleteRunStageSpec,
-    SystemCompleteTaskSpec,
     SystemCompletionReviewSpec,
     SystemContextCheckpointSpec,
     SystemContextLookupSpec,
     SystemFailGoalSpec,
     SystemFindToolsSpec,
-    SystemProposeTaskPlanSpec,
     SystemRequestThinkSpec,
     SystemReviseRunStageSpec,
-    SystemStartNextRunStageSpec,
     SystemStartRunStageSpec,
     SystemUpdateGoalPlanSpec,
-    SystemUpdatePlanRouteSpec,
     SystemWaitForInputSpec,
     type AnySystemToolSpec,
     type RunStageToolContext,
@@ -73,11 +69,6 @@ export type BoundModelOutputRequest =
     | {
         readonly kind: "executing";
         readonly authorizedTools?: readonly AuthorizedToolBinding[];
-        readonly taskPresent?: boolean;
-        /** 当前 Run 是否按 Plan Mode 的任务提案生命周期执行。 */
-        readonly planMode?: boolean;
-        /** 当前模式是否获授权提交 GoalPlan Patch。 */
-        readonly goalPlanWritable?: boolean;
         /** Decide 请求是否允许返回 `request_think` 分支。 */
         readonly allowThink?: boolean;
         /** 是否允许 Decide 使用工具发现控制分支。 */
@@ -131,8 +122,7 @@ export function validateAndSortAuthorizedToolBindings(
  * 创建按生成绑定动态组合的请求级模型输出契约包。
  *
  * @remarks
- * 分支选择与 `createModelOutputContractBundle` 保持一致：
- * 普通模式、Plan 未批准与 Plan 已批准分别暴露对应决策；授权工具按 ID 码点序派生
+ * 分支选择覆盖 Executing 阶段全部可用决策；授权工具按 ID 码点序派生
  * 独立 `tool_call` 分支，空集合省略该分支；工具发现默认开启；`allowThink` 仅显式为真
  * 时增加 Think 控制请求。每个分支的 Provider Schema 来自同源生成投影，解码未知字段
  * 被剥离并通过 `onDiagnostic` 产生有界路径诊断；已知字段、判别值、授权与领域约束错误
@@ -160,23 +150,11 @@ export function createBoundModelOutputContractBundle<
 
     switch (request.kind) {
         case "executing": {
-            const taskPresent = request.taskPresent !== false;
-            const planMode = request.planMode === true;
-            const goalPlanWritable = request.goalPlanWritable ?? planMode;
-            name = planMode
-                ? taskPresent
-                    ? "plan_mode_approved_executing_agent_decision"
-                    : "plan_mode_unapproved_executing_agent_decision"
-                : goalPlanWritable
-                    ? "normal_goal_plan_writable_executing_agent_decision"
-                    : "normal_executing_agent_decision";
-            if (planMode && request.goalPlanWritable === false) {
-                name = `${name}_goal_plan_read_only`;
-            }
+            name = "executing_agent_decision";
 
             const tools = validateAndSortAuthorizedToolBindings(request.authorizedTools);
             const toolBranches = tools.map((tool) => buildToolCallBranch(tool, bindings.executing));
-            const nonToolBranches = selectExecutingNonToolBranches(request, planMode, taskPresent, goalPlanWritable, bindings.executing);
+            const nonToolBranches = selectExecutingNonToolBranches(request, bindings.executing);
             branches = [...toolBranches, ...nonToolBranches];
             break;
         }
@@ -311,44 +289,21 @@ export function createBoundModelOutputContractBundle<
 
 function selectExecutingNonToolBranches(
     request: Extract<BoundModelOutputRequest, { kind: "executing" }>,
-    planMode: boolean,
-    taskPresent: boolean,
-    goalPlanWritable: boolean,
     bindings: ExecutingDecisionBindings,
 ): readonly ExecutingBranch[] {
-    const branches: ExecutingBranch[] = planMode
-        ? taskPresent
-            ? [
-                branchOf("complete", bindings.executingComplete),
-                branchOf("wait", bindings.wait),
-                branchOf("fail", bindings.fail),
-                branchOf("context_lookup", bindings.contextLookup),
-                ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
-                branchOf("ask_user", bindings.askUser),
-                branchOf("run_stage_update", bindings.runStageUpdate),
-                branchOf("run_stage_complete", bindings.runStageComplete),
-            ]
-            : [
-                branchOf("ask_user", bindings.askUser),
-                branchOf("task_proposal", bindings.taskProposal),
-                branchOf("context_lookup", bindings.contextLookup),
-                ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
-            ]
-        : [
-            branchOf("complete", bindings.normalComplete),
-            branchOf("wait", bindings.wait),
-            branchOf("fail", bindings.fail),
-            branchOf("context_lookup", bindings.contextLookup),
-            ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
-            branchOf("ask_user", bindings.askUser),
-            branchOf("run_stage_update", bindings.runStageUpdate),
-            branchOf("run_stage_complete", bindings.runStageComplete),
-        ];
+    const branches: ExecutingBranch[] = [
+        branchOf("complete", bindings.normalComplete),
+        branchOf("wait", bindings.wait),
+        branchOf("fail", bindings.fail),
+        branchOf("context_lookup", bindings.contextLookup),
+        ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
+        branchOf("ask_user", bindings.askUser),
+        branchOf("run_stage_update", bindings.runStageUpdate),
+        branchOf("run_stage_complete", bindings.runStageComplete),
+        branchOf("goal_plan_update", bindings.goalPlanUpdate),
+    ];
     if (request.allowThink === true) {
         branches.push(branchOf("request_think", bindings.requestThink));
-    }
-    if (goalPlanWritable) {
-        branches.push(branchOf("goal_plan_update", bindings.goalPlanUpdate));
     }
     return branches;
 }
@@ -837,9 +792,9 @@ export function createBoundBusinessToolDeclaration(
 /**
  * 按请求快照生成当前合法的阶段工具声明。
  *
- * @param context - 当前阶段和获批路线。
+ * @param context - 当前阶段。
  * @param bindings - system tool 生成绑定集合。
- * @returns 无执行中阶段时提供开始；执行中提供修订、完成；路线结束时不提供开始。
+ * @returns 无执行中阶段时提供开始；执行中提供修订、完成。
  * @example
  * ```ts
  * const declarations = createBoundRunStageToolDeclarations({}, bindings);
@@ -862,14 +817,6 @@ export function createBoundRunStageToolDeclarations(
             ),
         ];
     }
-    if (context.planRoute !== undefined) {
-        const next = context.planRoute.stages[context.planRoute.nextStageIndex];
-        if (next?.status !== "pending") return [];
-        return [createBoundSystemToolDeclaration(
-            SystemStartNextRunStageSpec(next.target, next.acceptanceCriteria),
-            bindings.startNextRunStage,
-        )];
-    }
     return [createBoundSystemToolDeclaration(SystemStartRunStageSpec, bindings.startRunStage)];
 }
 
@@ -878,7 +825,7 @@ export function createBoundRunStageToolDeclarations(
  *
  * @param authorizedTools - 当前 Goal 授权的业务工具绑定。
  * @param bindings - 模型输出与 system tool 生成绑定集合。
- * @param stageContext - 本次请求的阶段和获批路线快照。
+ * @param stageContext - 本次请求的阶段快照。
  * @returns 业务工具、工具发现与系统执行决策的完整声明列表。
  * @throws 工具身份为空或重复时抛出 `ModelOutputContractDefinitionError`。
  * @example
@@ -894,7 +841,7 @@ export function createBoundExecutingToolDeclarations(
     const tools = validateAndSortAuthorizedToolBindings(authorizedTools);
     return [
         ...tools.map((tool) => createBoundBusinessToolDeclaration(tool)),
-        createBoundSystemToolDeclaration(SystemCompleteTaskSpec, bindings.systemTools.completeTask),
+        createBoundSystemToolDeclaration(SystemCompleteRunSpec, bindings.systemTools.completeRun),
         createBoundSystemToolDeclaration(SystemWaitForInputSpec, bindings.systemTools.waitForInput),
         createBoundSystemToolDeclaration(SystemFailGoalSpec, bindings.systemTools.failGoal),
         createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),
@@ -908,72 +855,33 @@ export function createBoundExecutingToolDeclarations(
  * 构造统一执行流的系统与业务工具声明集合。
  *
  * @remarks
- * 分支规则与 `createUnifiedToolDeclarations` 一致；差异仅在参数 Schema 与解码
- * 来自生成绑定。业务工具身份按码点序稳定排序并拒绝重复。
+ * 业务工具身份按码点序稳定排序并拒绝重复。
  *
  * @param authorizedTools - 当前 Goal 授权的业务工具绑定。
  * @param bindings - 模型输出与 system tool 生成绑定集合。
- * @param taskPresent - 是否已批准固定 GoalTask。
- * @param planMode - 是否处于 Plan Mode 任务提案生命周期。
- * @param goalPlanWritable - 当前模式是否获授权更新 GoalPlan。
  * @param allowThink - 是否向 Decide 暴露 `request_think`。
  * @param stageContext - 固定本次请求可操作的阶段。
  * @returns 对应状态下的工具声明列表。
  * @throws 工具身份为空或重复时抛出 `ModelOutputContractDefinitionError`。
  * @example
  * ```ts
- * const tools = createBoundUnifiedToolDeclarations(authorizedTools, bindings, true, false, true);
+ * const tools = createBoundUnifiedToolDeclarations(authorizedTools, bindings, true);
  * ```
  */
 export function createBoundUnifiedToolDeclarations(
     authorizedTools: readonly AuthorizedToolBinding[],
     bindings: ModelOutputBindingSet,
-    taskPresent: boolean,
-    planMode = false,
-    goalPlanWritable = planMode,
     allowThink = false,
     stageContext: RunStageToolContext = {},
 ): readonly SystemToolDeclaration<DecideOutput>[] {
     const tools = validateAndSortAuthorizedToolBindings(authorizedTools);
-    const businessTools = tools.map((tool) => createBoundBusinessToolDeclaration(tool));
     const thinkDeclaration = allowThink
         ? [createBoundSystemToolDeclaration(SystemRequestThinkSpec, bindings.systemTools.requestThink)]
         : [];
-    const goalPlanDeclaration = goalPlanWritable
-        ? [createBoundSystemToolDeclaration(SystemUpdateGoalPlanSpec, bindings.systemTools.updateGoalPlan)]
-        : [];
-
-    if (!planMode) {
-        return [
-            ...businessTools,
-            createBoundSystemToolDeclaration(SystemCompleteRunSpec, bindings.systemTools.completeRun),
-            createBoundSystemToolDeclaration(SystemWaitForInputSpec, bindings.systemTools.waitForInput),
-            createBoundSystemToolDeclaration(SystemFailGoalSpec, bindings.systemTools.failGoal),
-            createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),
-            createBoundSystemToolDeclaration(SystemFindToolsSpec, bindings.systemTools.findTools),
-            createBoundSystemToolDeclaration(SystemAskUserSpec, bindings.systemTools.askUser),
-            ...createBoundRunStageToolDeclarations(stageContext, bindings.systemTools),
-            ...goalPlanDeclaration,
-            ...thinkDeclaration,
-        ];
-    }
-
-    if (!taskPresent) {
-        return [
-            ...businessTools,
-            createBoundSystemToolDeclaration(SystemAskUserSpec, bindings.systemTools.askUser),
-            createBoundSystemToolDeclaration(SystemProposeTaskPlanSpec, bindings.systemTools.proposeTaskPlan),
-            createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),
-            createBoundSystemToolDeclaration(SystemFindToolsSpec, bindings.systemTools.findTools),
-            ...goalPlanDeclaration,
-            ...thinkDeclaration,
-        ];
-    }
 
     return [
         ...createBoundExecutingToolDeclarations(tools, bindings, stageContext),
-        createBoundSystemToolDeclaration(SystemUpdatePlanRouteSpec, bindings.systemTools.updatePlanRoute),
-        ...goalPlanDeclaration,
+        createBoundSystemToolDeclaration(SystemUpdateGoalPlanSpec, bindings.systemTools.updateGoalPlan),
         ...thinkDeclaration,
     ];
 }

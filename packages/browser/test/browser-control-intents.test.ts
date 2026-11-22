@@ -10,12 +10,7 @@ function createApi(overrides: Partial<BrowserGoalApiPort> = {}): BrowserGoalApiP
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async (goalId, command) => ({
-            ok: true,
-            goalId,
-            runId: command.runId,
-            existing: false,
-        }),
+        setArchived: async () => ({ ok: true }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -34,17 +29,17 @@ function postControl(api: BrowserGoalApiPort, body: unknown): Promise<Response> 
 
 test("control intent returns a receipt with the client intent identity", async () => {
     const response = await postControl(createApi(), {
-        kind: "plan_mode",
-        intentId: "intent-plan-1",
+        kind: "goal_archive",
+        intentId: "intent-archive-1",
         goalId: "goal-1",
-        runId: "run-1",
+        archived: true,
     });
 
-    assert.equal(response.status, 202);
+    assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
-        intentId: "intent-plan-1",
+        intentId: "intent-archive-1",
         status: "accepted",
-        result: { kind: "plan_mode", result: { ok: true, goalId: "goal-1", runId: "run-1", existing: false } },
+        result: { kind: "goal_archive", result: { ok: true, archived: true } },
     });
 });
 

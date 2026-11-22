@@ -81,7 +81,7 @@ test("advances one transition at a time through the main lifecycle", () => {
 
     const completeDecision = {
         kind: "complete",
-        completionEvidence: [],
+        evidenceSequences: [],
         summary: "目标已经完成",
     } as const;
     const completed = requireSuccessfulState(
@@ -401,7 +401,7 @@ test("decision completes, waits, or fails with exactly one Step", () => {
         {
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "文件内容已核对",
             },
             status: "completed",
@@ -555,7 +555,7 @@ test("rejects illegal Action/Observation combinations without changing state", (
             kind: "decision",
             decision: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "仍有 Action 未完成",
             },
         },
@@ -637,7 +637,7 @@ const terminalStates: readonly RunState[] = [
             kind: "decision",
             result: {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "已完成",
             },
         },

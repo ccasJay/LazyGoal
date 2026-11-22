@@ -25,23 +25,6 @@ test("validateModelOutputSemantics 拦截空白文本语义且不 trim 输入", 
     // 输入本身保持原文未被修改或 trim
     assert.equal(blankQuestion.questions[0]!.question, "   \t\n  ");
 
-    // 空白 task proposal 字段
-    const blankTask = {
-        kind: "task_proposal",
-        approvalRequest: "   ",
-        task: {
-            objective: "",
-            completionCriteria: [{ text: "标准 1" }, { text: "  ", acceptance: { expectToolId: "  ", expectOutcome: "success" } }],
-        },
-        planRoute: { stages: [{ target: "调查", acceptanceCriteria: ["定位入口"] }] },
-    };
-    const taskIssues = validateModelOutputSemantics(blankTask);
-    assert.equal(taskIssues.length, 4);
-    assert.equal(taskIssues.some((i) => i.path.join(".") === "approvalRequest"), true);
-    assert.equal(taskIssues.some((i) => i.path.join(".") === "task.objective"), true);
-    assert.equal(taskIssues.some((i) => i.path.join(".") === "task.completionCriteria.1.text"), true);
-    assert.equal(taskIssues.some((i) => i.path.join(".") === "task.completionCriteria.1.acceptance.expectToolId"), true);
-
     // 空白 Action 字段
     const blankAction = {
         kind: "tool_call",
@@ -55,23 +38,6 @@ test("validateModelOutputSemantics 拦截空白文本语义且不 trim 输入", 
     assert.equal(actionIssues.length, 2);
     assert.equal(actionIssues.some((i) => i.path.join(".") === "action.actionId"), true);
     assert.equal(actionIssues.some((i) => i.path.join(".") === "action.toolId"), true);
-
-    // 非法系统工具作为 expectToolId
-    const systemToolTask = {
-        kind: "task_proposal",
-        approvalRequest: "请确认",
-        task: {
-            objective: "分析规范",
-            completionCriteria: [
-                { text: "总结分析", acceptance: { expectToolId: "system_complete_task", expectOutcome: "success" } },
-            ],
-        },
-        planRoute: { stages: [{ target: "分析", acceptanceCriteria: ["列出发现"] }] },
-    };
-    const systemToolIssues = validateModelOutputSemantics(systemToolTask);
-    assert.equal(systemToolIssues.length, 1);
-    assert.equal(systemToolIssues[0]?.code, "invalid_tool_id");
-    assert.match(systemToolIssues[0]?.message ?? "", /must not be a system function/);
 });
 
 test("validateModelOutputSemantics 拦截反转 sequenceRange 和无变更 update 操作", () => {
@@ -136,39 +102,20 @@ test("validateModelOutputSemantics 拦截反转 sequenceRange 和无变更 updat
     assert.deepEqual(validateModelOutputSemantics(validUpdate), []);
 });
 
-test("GoalPlan 更新由独立写入能力授权，且保留独立 Working Memory Patch", () => {
+test("GoalPlan 更新始终可用，且保留独立 Working Memory Patch", () => {
     const decision = {
         kind: "goal_plan_update" as const,
         baseRevision: 0,
         operations: [{ type: "add" as const, content: "检查实现" }],
-        memoryPatch: {
-            protocolVersion: 1 as const,
-            operations: [{
-                type: "create_hypothesis" as const,
-                hypothesis: { statement: "需要先确认入口" },
-            }],
-        },
+        memoryPatch: null,
     };
 
-    const normalBundle = createBoundModelOutputContractBundle({
-        kind: "executing",
-        taskPresent: true,
-        planMode: false,
-    }, modelOutputBindings);
-    assert.equal(JSON.stringify(normalBundle.jsonSchema).includes("goal_plan_update"), false);
-    assert.throws(() => normalBundle.decode({ result: decision }));
-
-    const planBundle = createBoundModelOutputContractBundle({
-        kind: "executing",
-        taskPresent: true,
-        planMode: true,
-    }, modelOutputBindings);
-    assert.equal(JSON.stringify(planBundle.jsonSchema).includes("goal_plan_update"), true);
-    const decoded = planBundle.decode({
+    const bundle = createBoundModelOutputContractBundle({ kind: "executing" }, modelOutputBindings);
+    assert.equal(JSON.stringify(bundle.jsonSchema).includes("goal_plan_update"), true);
+    const decoded = bundle.decode({
         result: {
             ...decision,
             operations: [{ type: "add", content: "检查实现", position: null }],
-            memoryPatch: null,
         },
     });
     assert.equal(decoded.kind, "goal_plan_update");
@@ -176,31 +123,6 @@ test("GoalPlan 更新由独立写入能力授权，且保留独立 Working Memor
         assert.equal(decoded.baseRevision, 0);
         assert.deepEqual(decoded.operations, [{ type: "add", content: "检查实现" }]);
     }
-
-    const writableNormalBundle = createBoundModelOutputContractBundle({
-        kind: "executing",
-        taskPresent: true,
-        planMode: false,
-        goalPlanWritable: true,
-    }, modelOutputBindings);
-    assert.equal(JSON.stringify(writableNormalBundle.jsonSchema).includes("goal_plan_update"), true);
-    assert.equal(writableNormalBundle.name, "normal_goal_plan_writable_executing_agent_decision");
-    assert.equal(writableNormalBundle.decode({
-        result: {
-            ...decision,
-            operations: [{ type: "add", content: "检查实现", position: null }],
-            memoryPatch: null,
-        },
-    }).kind, "goal_plan_update");
-
-    const readOnlyPlanBundle = createBoundModelOutputContractBundle({
-        kind: "executing",
-        taskPresent: true,
-        planMode: true,
-        goalPlanWritable: false,
-    }, modelOutputBindings);
-    assert.equal(JSON.stringify(readOnlyPlanBundle.jsonSchema).includes("goal_plan_update"), false);
-    assert.equal(readOnlyPlanBundle.name, "plan_mode_approved_executing_agent_decision_goal_plan_read_only");
 });
 
 test("GoalPlan 完成操作必须带非空证据，其他状态不得携带证据", () => {

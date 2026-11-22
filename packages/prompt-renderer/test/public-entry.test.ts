@@ -49,7 +49,7 @@ function prompt(stage: "decide" | "think"): PromptContext {
 function view(): ModelInferenceView {
     return {
         prompt: prompt("decide"),
-        dynamicContext: { runMode: "normal", goalPlanWritable: false, authorizedTools: [] },
+        dynamicContext: { authorizedTools: [] },
         conversation: [],
         workingContext: { phase: "executing", intent: "demo", execution: { stepCount: 0 } },
         workingMemory: {
@@ -73,10 +73,10 @@ test("仅经公共入口的内存模板即可渲染固定 system 与动态 Secti
     const dynamicSectionRegistry = new DynamicSectionRegistry([{
         id: "run_mode",
         order: 10,
-        source: "RunState.mode",
+        source: "Goal.intent",
         role: "user",
         templateId: "run-mode@1",
-        project: (input) => ({ mode: input.dynamicContext.runMode }),
+        project: (input) => ({ mode: input.workingContext.intent }),
     }]);
     const renderer = createPromptBundleRenderer({
         templates,
@@ -88,7 +88,7 @@ test("仅经公共入口的内存模板即可渲染固定 system 与动态 Secti
     assert.equal(renderer.render(prompt("think")), "GLOBAL\n\nPROFILE base\n\nTHINK");
     const dynamic = renderer.renderDynamicSections(view());
     assert.equal(dynamic.length, 1);
-    assert.match(dynamic[0]?.content ?? "", /^\[Dynamic section: run_mode; source: RunState\.mode\]\nMODE normal$/);
+    assert.match(dynamic[0]?.content ?? "", /^\[Dynamic section: run_mode; source: Goal\.intent\]\nMODE demo$/);
     assert.deepEqual(renderer.dynamicSectionIdentities().map((identity) => identity.sectionId), ["run_mode"]);
 });
 

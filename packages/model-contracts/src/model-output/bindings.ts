@@ -4,33 +4,26 @@ import type {
     CompletionReviewAccept,
     CompletionReviewReject,
     ContextLookupRequest,
-    ExecutingCompleteAgentDecision,
     FailAgentDecision,
     GoalPlanUpdateAgentDecision,
     ModelContextCheckpointResult,
     NormalCompleteAgentDecision,
     RequestThink,
-    RunPlanRouteUpdateAgentDecision,
     RunStageCompleteAgentDecision,
     RunStageUpdateAgentDecision,
     SystemAskUserInput,
     SystemCompleteRunInput,
     SystemCompleteRunStageInput,
-    SystemCompleteTaskInput,
     SystemCompletionReviewInput,
     SystemContextCheckpointInput,
     SystemContextLookupInput,
     SystemFailGoalInput,
     SystemFindToolsInput,
-    SystemProposeTaskPlanInput,
     SystemRequestThinkInput,
     SystemReviseRunStageInput,
-    SystemStartNextRunStageInput,
     SystemStartRunStageInput,
     SystemUpdateGoalPlanInput,
-    SystemUpdatePlanRouteInput,
     SystemWaitForInputInput,
-    TaskProposalAgentDecision,
     ToolCallDecisionEnvelope,
     ToolDiscoveryDecision,
     WaitAgentDecision,
@@ -66,11 +59,11 @@ export interface AuthorizedToolBinding {
 }
 
 /**
- * Executing 阶段按模式可用的决策分支绑定集合。
+ * Executing 阶段可用的决策分支绑定集合。
  *
  * @remarks
- * 每个绑定对应一个 canonical 决策分支；组合器按 Run 模式、任务批准状态和授权工具集合
- * 选择分支，不把全部绑定一次性暴露。`toolCall` 只绑定固定 envelope 字段；具体工具输入
+ * 每个绑定对应一个 canonical 决策分支；组合器按授权工具集合和阶段快照选择分支，
+ * 不把全部绑定一次性暴露。`toolCall` 只绑定固定 envelope 字段；具体工具输入
  * 由 `AuthorizedToolBinding` 提供并在组合时插入。
  *
  * @example
@@ -83,8 +76,6 @@ export interface ExecutingDecisionBindings {
     readonly toolCall: ContractBinding<ToolCallDecisionEnvelope>;
     /** 普通 Run 完成决策。 */
     readonly normalComplete: ContractBinding<NormalCompleteAgentDecision>;
-    /** 获批 Plan Run 逐条件完成决策。 */
-    readonly executingComplete: ContractBinding<ExecutingCompleteAgentDecision>;
     /** 等待决策。 */
     readonly wait: ContractBinding<WaitAgentDecision>;
     /** 失败决策。 */
@@ -95,16 +86,12 @@ export interface ExecutingDecisionBindings {
     readonly toolDiscovery: ContractBinding<ToolDiscoveryDecision>;
     /** 结构化提问决策。 */
     readonly askUser: ContractBinding<AskUserAgentDecision>;
-    /** 任务提案决策。 */
-    readonly taskProposal: ContractBinding<TaskProposalAgentDecision>;
     /** GoalPlan 更新决策。 */
     readonly goalPlanUpdate: ContractBinding<GoalPlanUpdateAgentDecision>;
     /** 阶段更新决策。 */
     readonly runStageUpdate: ContractBinding<RunStageUpdateAgentDecision>;
     /** 阶段完成候选决策。 */
     readonly runStageComplete: ContractBinding<RunStageCompleteAgentDecision>;
-    /** 完整路线修订决策。 */
-    readonly runPlanRouteUpdate: ContractBinding<RunPlanRouteUpdateAgentDecision>;
     /** Think 控制请求。 */
     readonly requestThink: ContractBinding<RequestThink>;
 }
@@ -125,8 +112,6 @@ export interface ExecutingDecisionBindings {
 export interface SystemToolBindingSet {
     /** 完成审查输入。 */
     readonly completionReview: ContractBinding<SystemCompletionReviewInput>;
-    /** 逐条件完成任务输入。 */
-    readonly completeTask: ContractBinding<SystemCompleteTaskInput>;
     /** 普通 Run 完成任务输入。 */
     readonly completeRun: ContractBinding<SystemCompleteRunInput>;
     /** 等待输入。 */
@@ -139,10 +124,6 @@ export interface SystemToolBindingSet {
     readonly findTools: ContractBinding<SystemFindToolsInput>;
     /** AskUser 输入。 */
     readonly askUser: ContractBinding<SystemAskUserInput>;
-    /** 任务提案输入。 */
-    readonly proposeTaskPlan: ContractBinding<SystemProposeTaskPlanInput>;
-    /** 完整路线修订输入。 */
-    readonly updatePlanRoute: ContractBinding<SystemUpdatePlanRouteInput>;
     /** 上下文检查点输入。 */
     readonly contextCheckpoint: ContractBinding<SystemContextCheckpointInput>;
     /** GoalPlan 更新输入。 */
@@ -153,8 +134,6 @@ export interface SystemToolBindingSet {
     readonly reviseRunStage: ContractBinding<SystemReviseRunStageInput>;
     /** 当前阶段完成候选输入。 */
     readonly completeRunStage: ContractBinding<SystemCompleteRunStageInput>;
-    /** 获批路线下一阶段的空输入。 */
-    readonly startNextRunStage: ContractBinding<SystemStartNextRunStageInput>;
     /** Think 控制输入。 */
     readonly requestThink: ContractBinding<SystemRequestThinkInput>;
 }

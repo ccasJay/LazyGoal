@@ -89,8 +89,6 @@ function createTestGoal(): Goal {
                     ...created.state.run,
                     status: "running",
                     committedThroughSequence: 0,
-
-                    mode: "plan", approvedTask: { objective: "测试任务", completionCriteria: [] },
                 },
             },
         };
@@ -204,7 +202,7 @@ test("Runner 将规范化请求直接交给 invokeContextLookup", async () => {
         return {
             kind: "complete",
             summary: "完成",
-            completionEvidence: [],
+            evidenceSequences: [],
         };
     }, async () => ({ kind: "accept" }));
 

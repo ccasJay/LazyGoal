@@ -68,10 +68,10 @@ function renderer() {
         dynamicSectionRegistry: new DynamicSectionRegistry([{
             id: "run_mode",
             order: 10,
-            source: "RunState.mode",
+            source: "Goal.intent",
             role: "user",
             templateId: "run-mode@1",
-            project: (view) => ({ mode: view.dynamicContext.runMode }),
+            project: (view) => ({ mode: view.workingContext.intent }),
         }]),
     });
 }
@@ -95,8 +95,6 @@ function goal(messages: readonly GoalMessage[] = []): Goal {
                 ...created.state.run,
                 status: "running",
                 exposedToolIds: ["read_file"],
-                mode: "plan",
-                approvedTask: { objective: "请求任务", completionCriteria: [] },
             },
         },
     };
@@ -123,15 +121,15 @@ test("无 Adapter 与 Binding 即可获得 Decide 请求、绑定契约与 frame
     assert.equal(readModelMessageText(plan.request.messages[0]!), "GLOBAL\n\nPROFILE request system\n\nDECIDE");
     const runModeMessage = plan.request.messages.find(message => readModelMessageText(message).startsWith("[Dynamic section: run_mode"));
     assert.equal(runModeMessage === undefined ? undefined : readModelMessageText(runModeMessage),
-        "[Dynamic section: run_mode; source: RunState.mode]\nMODE plan");
-    assert.equal(plan.bundle.name, "plan_mode_approved_executing_agent_decision");
+        "[Dynamic section: run_mode; source: Goal.intent]\nMODE 完成请求");
+    assert.equal(plan.bundle.name, "executing_agent_decision");
     assert.deepEqual(
         plan.toolDeclarations.map((declaration) => declaration.id).sort(),
-        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_update_plan_route", "system_wait_for_input"],
+        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
     );
     assert.deepEqual(
         plan.request.tools?.map((tool) => tool.id).sort(),
-        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_update_plan_route", "system_wait_for_input"],
+        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
     );
     assert.equal(plan.request.toolChoice, "required");
     assert.equal(plan.request.structuredOutput, undefined);

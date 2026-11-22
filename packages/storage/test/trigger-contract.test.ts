@@ -14,8 +14,6 @@ const base = {
 
 const interactionAnswers: readonly GoalUserAction[] = [
     { kind: "message", content: "Continue", inputId: "input-1" },
-    { kind: "approve_task", requestId: "task-1" },
-    { kind: "feedback_task", requestId: "task-1", feedback: "Clarify the scope" },
     { kind: "answer_ask_user", requestId: "ask-1", answers: [{ questionId: "q-1", optionIds: ["o-1"], otherText: "details" }] },
     { kind: "reply_to_question", requestId: "ask-1", content: "Answer" },
     { kind: "skip_question", requestId: "ask-1" },
@@ -47,7 +45,7 @@ const acceptedTriggers: readonly Trigger[] = [
     { ...base, type: "permission", payload: { action: "requested", runId: "run-1", actionId: "action-1", interactionId: "action_approval:action-1", commitRevision: 4 }, goalId: "goal-1" },
     { ...base, type: "permission", payload: { action: "decided", decision: "approve", scope: "action" }, goalId: "goal-1", replyTo: "permission-request-1" },
     { ...base, type: "permission", payload: { action: "decided", decision: "reject", scope: "action", reason: "Not approved" }, goalId: "goal-1", replyTo: "permission-request-1" },
-    { ...base, type: "interaction", payload: { action: "answered", answer: { kind: "approve_task", requestId: "task-1" } }, goalId: "goal-1", replyTo: "work-1" },
+    { ...base, type: "interaction", payload: { action: "answered", answer: { kind: "skip_question", requestId: "ask-1" } }, goalId: "goal-1", replyTo: "work-1" },
     { ...base, type: "instruction", payload: { action: "cancel", runId: "run-1" }, goalId: "goal-1" },
     { ...base, type: "instruction", payload: { action: "resume", runId: "run-1", acknowledgeUnknownEffects: true }, goalId: "goal-1", replyTo: "exit-1" },
     { ...base, type: "lifecycle", payload: { action: "started" } },
@@ -130,8 +128,6 @@ test("generated interaction payload validates every GoalUserAction branch and re
     }
     const incompleteAnswers: readonly unknown[] = [
         { kind: "message", inputId: "input-1" },
-        { kind: "approve_task" },
-        { kind: "feedback_task", requestId: "task-1" },
         { kind: "answer_ask_user", requestId: "ask-1" },
         { kind: "reply_to_question", requestId: "ask-1" },
         { kind: "skip_question" },

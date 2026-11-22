@@ -200,7 +200,6 @@ test("真实组合根生命周期 - launch → 多阶段 → waiting → 新 Wor
             ],
             run: {
                 id: newRunId,
-                mode: "normal",
                 status: "running",
                 stepCount: 0,
                 exposedToolIds: ["sample_tool"],

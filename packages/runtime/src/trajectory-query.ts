@@ -195,7 +195,7 @@ export function projectTrajectoryEventSummary(
             ? "Tool call only"
             : "summary" in decision ? decision.summary : canonicalJson(decision);
     }
-    if (event.eventType === "run_created") preview = `Run created, ${event.payload.mode}`;
+    if (event.eventType === "run_created") preview = "Run created";
     if (event.eventType === "run_started") preview = "Run started";
     if (event.eventType === "goal_created") preview = event.payload.intent;
     if (event.eventType === "tool_attempt_started") preview = `Tool attempt ${event.payload.attempt}`;

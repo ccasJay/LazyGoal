@@ -52,7 +52,6 @@ function buildView(
         readonly promptBundleVersion?: number;
         readonly conversation?: ModelInferenceView["conversation"];
         readonly authorizedTools?: readonly ModelToolDefinition[];
-        readonly task?: ModelInferenceView["dynamicContext"]["task"];
         readonly contextLookupResult?: ModelContextLookupResult;
     } = {},
 ): ModelInferenceView {
@@ -73,10 +72,7 @@ function buildView(
             },
         },
         dynamicContext: {
-            runMode: "normal",
-            goalPlanWritable: false,
             authorizedTools: options.authorizedTools ?? [],
-            ...(options.task === undefined ? {} : { task: options.task }),
         },
         conversation: options.conversation ?? conversation,
         workingContext,
@@ -111,17 +107,18 @@ test("renderRequest 按固定 system → Conversation → 动态 section → 本
     const view = buildView(workingContext);
     const request = renderRequest(view, renderer);
 
-    assert.equal(request.messages.length, 7);
+    assert.equal(request.messages.length, 8);
     assert.equal(request.messages[0]?.role, "system");
     assert.equal(readModelMessageText(request.messages[0]!), renderer.render(view.prompt));
     assert.deepEqual(
         request.messages.slice(1, 3),
         conversation.map(({ role, content }) => ({ role, content })),
     );
-    assert.ok(request.messages.slice(3, 6).every((message) => message.role === "user"));
+    assert.ok(request.messages.slice(3, 7).every((message) => message.role === "user"));
     assert.match(readModelMessageText(request.messages[3]!), /section: run_mode/);
-    assert.match(readModelMessageText(request.messages[4]!), /section: authorized_tools/);
-    assert.match(readModelMessageText(request.messages[5]!), /section: working_memory/);
+    assert.match(readModelMessageText(request.messages[4]!), /section: goal_plan/);
+    assert.match(readModelMessageText(request.messages[5]!), /section: authorized_tools/);
+    assert.match(readModelMessageText(request.messages[6]!), /section: working_memory/);
     assert.equal(request.messages.at(-1)?.role, "user");
     assert.deepEqual(
         JSON.parse(readModelMessageText(request.messages.at(-1)!)),
@@ -139,10 +136,6 @@ test("executing 请求使用授权 ToolDefinition 渲染且不授予未授权能
         execution: { stepCount: 0 },
     };
     const view = buildView(workingContext, {
-        task: {
-            objective: "实现三阶段上下文",
-            completionCriteria: [{ text: "请求顺序稳定" }, { text: "控制消息不持久化" }],
-        },
         authorizedTools: [readFileTool],
     });
     const request = renderRequest(view, renderer);
@@ -155,7 +148,6 @@ test("executing 请求使用授权 ToolDefinition 渲染且不授予未授权能
     assert.doesNotMatch(systemContent, /read_file/);
     assert.match(dynamicText, /read_file/);
     assert.match(dynamicText, /读取工作区内文本文件/);
-    assert.match(dynamicText, /Objective: 实现三阶段上下文/);
 
     const control = JSON.parse(readModelMessageText(request.messages.at(-1)!));
     assert.equal("preparationInputEvidence" in control, false);

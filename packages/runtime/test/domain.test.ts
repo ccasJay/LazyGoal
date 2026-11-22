@@ -96,7 +96,6 @@ test("createGoal creates an initial executing snapshot with independent IDs", ()
             ],
             run: {
                 id: "run-1",
-                mode: "normal",
                 status: "created",
                 stepCount: 0,
                 exposedToolIds: [],
@@ -174,7 +173,6 @@ test("createGoal initializes an executing workflow without initial task", () => 
     });
 
     assert.equal(goal.state.workflow.phase, "executing");
-    assert.equal(goal.state.run.approvedTask, undefined);
     assert.deepEqual(goal.state.run, createRun("run-3"));
 });
 
@@ -228,19 +226,6 @@ test("resolveWaitingFor derives all supported waiting reasons from Run state", (
             questions: [],
         },
     };
-    const taskApprovalRun: RunState = {
-        ...createRun("run-waiting-task-approval", "plan"),
-        status: "waiting",
-        pendingInteraction: {
-            kind: "task_approval",
-            requestId: "proposal-1",
-            proposal: { objective: "完成任务", completionCriteria: [] },
-            planRouteCandidate: {
-                stages: [{ target: "执行任务", acceptanceCriteria: ["完成工作"] }],
-            },
-            approvalRequest: "请批准任务",
-        },
-    };
     const actionApprovalRun: RunState = {
         ...createRun("run-waiting-action-approval"),
         status: "waiting",
@@ -268,7 +253,6 @@ test("resolveWaitingFor derives all supported waiting reasons from Run state", (
     };
 
     assert.equal(resolveWaitingFor(askUserRun), "ask_user");
-    assert.equal(resolveWaitingFor(taskApprovalRun), "task_approval");
     assert.equal(resolveWaitingFor(actionApprovalRun), "action_approval");
     assert.equal(resolveWaitingFor(actionRecoveryRun), "action_recovery");
     assert.equal(resolveWaitingFor(blockedRun), "blocked");
@@ -277,7 +261,6 @@ test("resolveWaitingFor derives all supported waiting reasons from Run state", (
 test("createRun creates a deterministic core RunState", () => {
     assert.deepEqual(createRun("run-5"), {
         id: "run-5",
-        mode: "normal",
         status: "created",
         stepCount: 0,
         exposedToolIds: [],

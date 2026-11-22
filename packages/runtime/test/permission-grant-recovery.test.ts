@@ -145,13 +145,13 @@ test("持续授权生命周期：沙箱审批选择 Goal 范围并在后续 Acti
             {
                 kind: "complete",
                 summary: "done",
-                completionEvidence: [],
+                evidenceSequences: [],
             },
         ];
 
         let decisionIndex = 0;
         const executor: StepExecutor = createStepExecutor(async (_input: StepExecutionInput) => {
-            return decisions[decisionIndex++] ?? { kind: "complete", summary: "done", completionEvidence: [] };
+            return decisions[decisionIndex++] ?? { kind: "complete", summary: "done", evidenceSequences: [] };
         }, async () => ({ kind: "accept" }));
 
         const trajectoryStore = trajectoryStoreFor(store);
@@ -315,7 +315,7 @@ test("持续授权隔离与撤销：不同命令不复用，撤销后重新拦�
         assert.equal(progress1.waitingFor, "action_approval");
 
         // 批准 act-1，并设置下一步 decision 为 complete
-        currentDecision = { kind: "complete", summary: "done", completionEvidence: [] };
+        currentDecision = { kind: "complete", summary: "done", evidenceSequences: [] };
         const res1 = await coordinator.resume({
             ref: { goalId: "goal-1", runId: "run-1" },
             action: { kind: "approve_action", actionId: "act-1", scope: "goal" },
@@ -608,7 +608,7 @@ test("修订 Sandbox Action 时 pending Grant 使用最终批准的完整文件�
             executor: createStepExecutor([{
                 kind: "complete",
                 summary: "done",
-                completionEvidence: [],
+                evidenceSequences: [],
             }], async () => ({ kind: "accept" })),
             toolRegistry: registry,
             workspaceRoot: fixture.workspaceRoot,

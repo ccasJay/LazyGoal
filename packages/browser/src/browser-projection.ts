@@ -9,7 +9,6 @@ import type {
     JsonObject,
     JsonValue,
     Observation,
-    RunMode,
     TrajectoryEvent,
     TrajectoryReadQuery,
     TrajectoryReadResult,
@@ -49,8 +48,6 @@ import type {
     BrowserSessionStep,
     BrowserRunStageGroup,
     BrowserRunStageStatus,
-    BrowserPlanRoute,
-    BrowserPlanRouteStage,
 } from "../../web-contracts/src/index";
 import { BROWSER_ACTIVITY_EVENT_TYPES, isRecord } from "../../web-contracts/src/index";
 
@@ -68,8 +65,6 @@ export type {
     BrowserSessionStep,
     BrowserRunStageGroup,
     BrowserRunStageStatus,
-    BrowserPlanRoute,
-    BrowserPlanRouteStage,
 };
 
 const MAX_TEXT_LENGTH = 4_000;
@@ -202,7 +197,6 @@ export async function readBrowserGoalSession(
     const currentSteps = projectBrowserSteps(currentRun.id, currentResult.committed, bashDetailsBudget);
     if (currentSteps.length > MAX_STEPS_PER_RUN) historyTruncated = true;
     const currentStages = projectBrowserRunStages(currentResult.committed, currentSteps);
-    const currentPlanRoute = currentRun.planRoute === undefined ? undefined : projectBrowserPlanRoute(currentRun.planRoute);
     projectedRuns.push({
         runId: currentRun.id,
         status: currentRun.status,
@@ -210,7 +204,6 @@ export async function readBrowserGoalSession(
         steps: currentSteps.slice(-MAX_STEPS_PER_RUN),
         current: true,
         ...(currentStages === undefined ? {} : { stages: currentStages }),
-        ...(currentPlanRoute === undefined ? {} : { planRoute: currentPlanRoute }),
         ...projectRunTerminalDetail(currentResult.committed, currentRun.status, currentRun.stopReason),
     });
 
@@ -267,8 +260,6 @@ export async function readBrowserGoalSession(
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
-        currentRunMode: currentRun.mode,
-        ...(goal.state.nextRunMode === undefined ? {} : { nextRunMode: goal.state.nextRunMode }),
         ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         execution: {
             state: executionState,
@@ -341,19 +332,15 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
     const pendingMessages = (queue?.items ?? [])
         .map((item) => ({ inputId: item.inputId, content: boundedText(item.content, MAX_MESSAGE_LENGTH) }));
     const goalPlan = goal.state.goalPlan === undefined ? undefined : projectGoalPlan(goal.state.goalPlan);
-    const planRoute = currentRun.planRoute === undefined ? undefined : projectBrowserPlanRoute(currentRun.planRoute);
 
     return {
         goalId: goal.id,
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
-        currentRunMode: currentRun.mode,
-        ...(goal.state.nextRunMode === undefined ? {} : { nextRunMode: goal.state.nextRunMode }),
         ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         currentRunStepCount: currentRun.stepCount,
         ...(terminalDetail === undefined ? {} : { currentRunTerminalDetail: terminalDetail }),
-        ...(planRoute === undefined ? {} : { currentPlanRoute: planRoute }),
         execution: {
             state: executionState,
             committedThroughSequence: currentRun.committedThroughSequence ?? 0,
@@ -1188,22 +1175,6 @@ function boundedActivityMessage(value: string, maxLength: number): { readonly co
     return { content: value.slice(0, end), truncated: end < value.length };
 }
 
-function projectBrowserPlanRoute(route: NonNullable<Goal["state"]["run"]["planRoute"]>): BrowserPlanRoute {
-    return {
-        revision: route.revision,
-        ...(route.revisionReason === undefined ? {} : { revisionReason: boundedText(route.revisionReason, 1_000) }),
-        nextStageIndex: route.nextStageIndex,
-        stages: route.stages.map((stage) => ({
-            stageId: stage.stageId,
-            revision: stage.revision,
-            status: stage.status,
-            target: boundedText(stage.target, 1_000),
-            acceptanceCriteria: stage.acceptanceCriteria.map((criterion) => boundedText(criterion, 500)),
-            ...(stage.acceptedSequence === undefined ? {} : { acceptedSequence: stage.acceptedSequence }),
-        })),
-    };
-}
-
 function projectPendingAction(
     action: NonNullable<Goal["state"]["run"]["pendingAction"]>,
     program?: Goal["state"]["run"]["pendingProgram"],
@@ -1475,12 +1446,9 @@ function isActivityBoundaryEvent(event: TrajectoryEvent): boolean {
         || payload.type === "ask_user_answered"
         || payload.type === "ask_user_replied"
         || payload.type === "ask_user_skipped"
-        || payload.type === "task_approved"
-        || payload.type === "task_feedback_received"
         || payload.type === "run_stage_declared"
         || payload.type === "run_stage_accepted"
         || payload.type === "run_stage_rejected"
-        || payload.type === "run_plan_route_revised"
         || payload.type === "run_completed"
         || payload.type === "run_failed"
         || payload.type === "run_cancelled"
@@ -1718,7 +1686,7 @@ function projectBrowserInteractionView(
         runId: view.runId,
         kind: view.kind,
         interactionId: view.interactionId,
-        ...(view.kind === "question" || view.kind === "task_approval" || view.kind === "plan_route_approval"
+        ...(view.kind === "question"
             ? { requestId: view.requestId }
             : { actionId: view.actionId }),
         ...(view.kind === "action_recovery" ? { recoveryRef: view.recoveryRef } : {}),
@@ -1727,30 +1695,16 @@ function projectBrowserInteractionView(
     };
 }
 
-/** 有界摘要是否省略了问答／任务提案／路线审批的决定内容；越界内容必须经详情读取查看。 */
+/** 有界摘要是否省略了问答的决定内容；越界内容必须经详情读取查看。 */
 function pendingInteractionDisplayTruncated(
     pending: Goal["state"]["run"]["pendingInteraction"],
 ): boolean {
     if (pending === undefined) return false;
-    if (pending.kind === "ask_user") {
-        return pending.questions.some((question) =>
-            exceeds(question.header, 500)
-            || exceeds(question.question, 2_000)
-            || question.options.some((option) => exceeds(option.label, 500)
-                || (option.description !== undefined && exceeds(option.description, 1_000))));
-    }
-    if (pending.kind === "plan_route_approval") {
-        return exceeds(pending.approvalRequest, 1_000)
-            || exceeds(pending.reason, 1_000)
-            || pending.candidate.stages.some((stage) => exceeds(stage.target, 1_000)
-                || stage.acceptanceCriteria.some((criterion) => exceeds(criterion, 500)));
-    }
-    return exceeds(pending.proposal.objective, 2_000)
-        || exceeds(pending.approvalRequest, 1_000)
-        || pending.proposal.completionCriteria.length > 32
-        || pending.proposal.completionCriteria.some((criterion) => exceeds(criterion.text, 1_000))
-        || pending.planRouteCandidate.stages.some((stage) => exceeds(stage.target, 1_000)
-            || stage.acceptanceCriteria.some((criterion) => exceeds(criterion, 500)));
+    return pending.questions.some((question) =>
+        exceeds(question.header, 500)
+        || exceeds(question.question, 2_000)
+        || question.options.some((option) => exceeds(option.label, 500)
+            || (option.description !== undefined && exceeds(option.description, 1_000))));
 }
 
 function projectGoalPlan(plan: NonNullable<Goal["state"]["goalPlan"]>): BrowserGoalPlan {

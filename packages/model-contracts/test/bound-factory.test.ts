@@ -141,21 +141,6 @@ function executingBindings(): ExecutingDecisionBindings {
             evidenceSequences: { type: "array", items: { type: "number" } },
             memoryPatch: memoryPatchSchema,
         }, ["summary", "evidenceSequences"])),
-        executingComplete: binding("test.model.complete.plan", objectSchema("complete", {
-            summary: { type: "string" },
-            completionEvidence: {
-                type: "array",
-                items: {
-                    type: "object",
-                    properties: {
-                        criterionIndex: { type: "number" },
-                        evidenceSequences: { type: "array", items: { type: "number" } },
-                    },
-                    required: ["criterionIndex", "evidenceSequences"],
-                    additionalProperties: false,
-                },
-            },
-        }, ["summary", "completionEvidence"])),
         wait: binding("test.model.wait", objectSchema("wait", {
             reason: { type: "string" },
             memoryPatch: memoryPatchSchema,
@@ -172,11 +157,6 @@ function executingBindings(): ExecutingDecisionBindings {
         askUser: binding("test.model.ask-user", objectSchema("ask_user", {
             questions: { type: "array", items: emptyObjectSchema() },
         }, ["questions"])),
-        taskProposal: binding("test.model.task-proposal", objectSchema("task_proposal", {
-            task: emptyObjectSchema(),
-            planRoute: emptyObjectSchema(),
-            approvalRequest: { type: "string" },
-        }, ["task", "planRoute", "approvalRequest"])),
         goalPlanUpdate: binding("test.model.goal-plan-update", objectSchema("goal_plan_update", {
             baseRevision: { type: "number" },
             operations: { type: "array", items: emptyObjectSchema() },
@@ -189,11 +169,6 @@ function executingBindings(): ExecutingDecisionBindings {
             stageId: { type: "string" },
             summary: { type: "string" },
         }, ["stageId", "summary"])),
-        runPlanRouteUpdate: binding("test.model.run-plan-route-update", objectSchema("run_plan_route_update", {
-            baseRevision: { type: "number" },
-            reason: { type: "string" },
-            route: emptyObjectSchema(),
-        }, ["baseRevision", "reason", "route"])),
         requestThink: binding("test.model.request-think", objectSchema("request_think", {
             goal: { type: "string" },
         }, ["goal"])),
@@ -216,26 +191,6 @@ function systemToolBindings(): SystemToolBindingSet {
                 },
             },
             required: ["result"],
-            additionalProperties: false,
-        }),
-        completeTask: binding("test.system.complete-task", {
-            type: "object",
-            properties: {
-                summary: { type: "string" },
-                completionEvidence: {
-                    type: "array",
-                    items: {
-                        type: "object",
-                        properties: {
-                            criterionIndex: { type: "number" },
-                            evidenceSequences: { type: "array", items: { type: "number" } },
-                        },
-                        required: ["criterionIndex", "evidenceSequences"],
-                        additionalProperties: false,
-                    },
-                },
-            },
-            required: ["summary", "completionEvidence"],
             additionalProperties: false,
         }),
         completeRun: binding("test.system.complete-run", {
@@ -298,8 +253,6 @@ function systemToolBindings(): SystemToolBindingSet {
             required: ["questions"],
             additionalProperties: false,
         }),
-        proposeTaskPlan: binding("test.system.propose-task-plan", emptyObjectSchema()),
-        updatePlanRoute: binding("test.system.update-plan-route", emptyObjectSchema()),
         contextCheckpoint: binding("test.system.checkpoint", emptyObjectSchema()),
         updateGoalPlan: binding("test.system.update-goal-plan", emptyObjectSchema()),
         startRunStage: binding("test.system.start-run-stage", {
@@ -330,7 +283,6 @@ function systemToolBindings(): SystemToolBindingSet {
             required: ["summary", "evidenceSequences"],
             additionalProperties: false,
         }),
-        startNextRunStage: binding("test.system.start-next-run-stage", emptyObjectSchema()),
         requestThink: binding("test.system.request-think", {
             type: "object",
             properties: { goal: { type: "string" } },
@@ -414,24 +366,13 @@ test("授权工具、阶段与模式动态组合 Provider Schema", () => {
         authorizedTools: [writeTool("write_file"), readTool("read_file")],
     }, bindings);
     const branches = anyOfBranches(bundle);
-    assert.equal(branches.length, 10);
+    assert.equal(branches.length, 11);
     assert.deepEqual(branchToolIds(branches), ["read_file", "write_file"]);
     assert.deepEqual(branchKinds(branches).slice(0, 2), ["tool_call", "tool_call"]);
 
     const noTools = createBoundModelOutputContractBundle({ kind: "executing", authorizedTools: [] }, bindings);
     assert.equal(anyOfBranches(noTools).some((branch) => branchKinds([branch])[0] === "tool_call"), false);
-    assert.equal(anyOfBranches(noTools).length, 8);
-
-    const planUnapproved = createBoundModelOutputContractBundle({
-        kind: "executing",
-        taskPresent: false,
-        planMode: true,
-        authorizedTools: [readTool("read_file")],
-    }, bindings);
-    const planKinds = branchKinds(anyOfBranches(planUnapproved));
-    assert.equal(planKinds.includes("task_proposal"), true);
-    assert.equal(planKinds.includes("wait"), false);
-    assert.equal(planKinds.includes("goal_plan_update"), true);
+    assert.equal(anyOfBranches(noTools).length, 9);
 
     const think = createBoundModelOutputContractBundle({
         kind: "executing",
@@ -644,20 +585,13 @@ test("统一工具声明按模式组合并复用同源绑定解码", () => {
     const bindings = modelBindings();
     const tools = [readTool("read_file")];
 
-    const normal = createBoundUnifiedToolDeclarations(tools, bindings, true, false, false);
+    const normal = createBoundUnifiedToolDeclarations(tools, bindings);
     const normalIds = normal.map((declaration) => declaration.id);
     assert.ok(normalIds.includes("system_complete_task"));
     assert.ok(normalIds.includes("system_find_tools"));
     assert.ok(normalIds.includes("ask_user"));
     assert.equal(normalIds.includes("system_update_plan_route"), false);
     assert.equal(normalIds.includes("system_propose_task_plan"), false);
-
-    const planApproved = createBoundUnifiedToolDeclarations(tools, bindings, true, true, true);
-    assert.equal(planApproved.some((declaration) => declaration.id === "system_update_plan_route"), true);
-
-    const planUnapproved = createBoundUnifiedToolDeclarations(tools, bindings, false, true);
-    assert.equal(planUnapproved.some((declaration) => declaration.id === "system_propose_task_plan"), true);
-    assert.equal(planUnapproved.some((declaration) => declaration.id === "system_complete_task"), false);
 
     const diagnostics: string[] = [];
     const discovery = decodePhaseToolCall(
@@ -679,9 +613,9 @@ test("统一工具声明按模式组合并复用同源绑定解码", () => {
     );
 });
 
-test("阶段工具绑定从请求快照注入身份并限制开始条件", () => {
+test("阶段工具绑定从请求快照注入身份", () => {
     const bindings = modelBindings();
-    const executing = createBoundUnifiedToolDeclarations([], bindings, true, false, false, false, {
+    const executing = createBoundUnifiedToolDeclarations([], bindings, false, {
         currentStage: { stageId: "stage-1", revision: 2, status: "executing" },
     });
     const revise = decodePhaseToolCall(executing, "system_revise_run_stage", {
@@ -697,29 +631,6 @@ test("阶段工具绑定从请求快照注入身份并限制开始条件", () =>
         acceptanceCriteria: ["测试通过"],
         reason: "补充范围",
     });
-
-    const approvedRoute = createBoundUnifiedToolDeclarations([], bindings, true, false, false, false, {
-        planRoute: {
-            revision: 1,
-            nextStageIndex: 0,
-            stages: [{ target: "实现修复", acceptanceCriteria: ["回归通过"], status: "pending" }],
-        },
-    });
-    const start = decodePhaseToolCall(approvedRoute, "system_start_run_stage", {});
-    assert.deepEqual(start, {
-        kind: "run_stage_update",
-        target: "实现修复",
-        acceptanceCriteria: ["回归通过"],
-    });
-
-    const finishedRoute = createBoundUnifiedToolDeclarations([], bindings, true, false, false, false, {
-        planRoute: {
-            revision: 1,
-            nextStageIndex: 1,
-            stages: [{ target: "实现修复", acceptanceCriteria: ["回归通过"], status: "accepted" }],
-        },
-    });
-    assert.equal(finishedRoute.some((declaration) => declaration.id === "system_start_run_stage"), false);
 });
 
 test("Checkpoint 与 Completion Review 声明来自绑定集合", () => {
@@ -779,7 +690,7 @@ test("组合 Schema 与工具参数落在 Provider 严格可移植子集内", ()
     assert.equal(bundle.shapeGuide.startsWith(SHAPE_GUIDE_PREFIX), true);
     assert.equal(JSON.parse(bundle.shapeGuide.slice(SHAPE_GUIDE_PREFIX.length + 1)).type, "object");
 
-    const declarations = createBoundUnifiedToolDeclarations([readTool("read_file")], bindings, true, false, false);
+    const declarations = createBoundUnifiedToolDeclarations([readTool("read_file")], bindings);
     for (const declaration of declarations) {
         const toolValidate = new Ajv2020({ strict: true, allErrors: true }).compile(declaration.parametersSchema);
         assert.equal(typeof toolValidate, "function", declaration.id);

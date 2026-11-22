@@ -28,10 +28,10 @@ test("request_think 是独立 Decide 控制分支，默认 AgentDecision 不接�
 });
 
 test("只有启用阶段循环的 Decide 工具包暴露 request_think 控制声明", () => {
-    const disabled = createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false);
+    const disabled = createBoundUnifiedToolDeclarations([], modelOutputBindings);
     assert.equal(disabled.some((declaration) => declaration.id === "system_request_think"), false);
 
-    const enabled = createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false, true);
+    const enabled = createBoundUnifiedToolDeclarations([], modelOutputBindings, true);
     const declaration = enabled.find((item) => item.id === "system_request_think");
     assert.ok(declaration !== undefined);
     assert.deepEqual(declaration.decode({ goal: "确认 Think 目标" }), {

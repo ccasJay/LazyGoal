@@ -93,7 +93,7 @@ test("context_epoch_advanced 接受超窗恢复与命令触发的压缩切换", 
 
 test("context_epoch_advanced 拒绝压缩载荷与原因的错配", () => {
     assert.throws(
-        () => assertValidTrajectoryEventDraft(epochAdvanceDraft({ reason: "task_approved" })),
+        () => assertValidTrajectoryEventDraft(epochAdvanceDraft({ reason: "input_threshold" })),
         (error: unknown) => error instanceof TrajectoryProtocolError
             && /compaction requires a compaction reason/.test(error.message),
     );

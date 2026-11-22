@@ -4,7 +4,6 @@ import { canonicalJson, isRecord } from "../../contracts/src/index";
 import type {
     CompletedRunRecord,
     Goal,
-    GoalTask,
     GoalProtocolValidator,
     JsonValue,
     PendingInteractionAskUser,
@@ -41,7 +40,6 @@ import {
 } from "../../execution-control/src/index";
 import { transition } from "./transition";
 import { appendGoalMessage } from "./goal-message";
-import { createRunPlanRoute, reviseRunPlanExecution, RunPlanTransitionError } from "./run-plan";
 import {
     createProgramCallEnvelope,
     computeActionApprovalReviewRef,
@@ -115,38 +113,9 @@ function streamCoalescingKey(
     return `${kind}:${executionUnitId ?? actionId ?? "run"}`;
 }
 
-function cloneCriterion(criterion: GoalTask["completionCriteria"][number]): GoalTask["completionCriteria"][number] {
-    return {
-        text: criterion.text,
-        ...(criterion.acceptance === undefined
-            ? {}
-            : {
-                acceptance: {
-                    expectToolId: criterion.acceptance.expectToolId,
-                    expectOutcome: criterion.acceptance.expectOutcome,
-                },
-            }),
-    };
-}
-
-function cloneTask(task: GoalTask): GoalTask {
-    return {
-        objective: task.objective,
-        completionCriteria: task.completionCriteria.map(cloneCriterion),
-    };
-}
-
 /** 用户跳过整份问卷时写入模型可见历史的明确控制语义。 */
 const ASK_USER_SKIP_MESSAGE =
     "The user did not answer this question and asked to continue the current task without an answer to it.";
-
-/** Plan 路线修订获批后写入模型可见历史的决定语义。 */
-const PLAN_ROUTE_APPROVED_MESSAGE =
-    "The user approved the revised Plan route. The approved route now applies to the current Run.";
-
-/** Plan 路线修订被拒后写入模型可见历史的决定语义。 */
-const PLAN_ROUTE_KEPT_MESSAGE =
-    "The user kept the current Plan route and rejected the proposed revision. Continue under the existing route.";
 
 function formatAskUserAnswers(
     questions: readonly AskUserQuestion[],
@@ -188,7 +157,6 @@ export type GoalProgressErrorCode =
     | "ACTION_NOT_AUTHORIZED"
     | "INVALID_CONTEXT_LOOKUP"
     | "CONTEXT_LOOKUP_CHAIN_LIMIT"
-    | "PLAN_MODE_BUSY"
     | "SUPERVISOR_BUSY"
     | "QUEUE_REVISION_MISMATCH"
     | "TOOL_NOT_AUTHORIZED"
@@ -224,7 +192,7 @@ export interface ContinuationQueueBinding {
  * ```ts
  * const request: ResumeGoalRequest = {
  *   ref: { goalId: "goal-1", runId: "run-1" },
- *   action: { kind: "approve_task", requestId: "proposal-1" },
+ *   action: { kind: "reply_to_question", requestId: "ask-1", content: "继续" },
  * };
  * ```
  */
@@ -242,7 +210,6 @@ export interface ResumeGoalRequest {
  * 统一执行生命周期中 phase 恒为 `executing`。
  * 等待点细分为：
  * - `ask_user`: 等待回答 Agent 结构化提问；
- * - `task_approval`: 等待用户批准或反馈任务提案；
  * - `action_approval`: 等待审批副作用工具调用；
  * - `action_recovery`: 等待恢复结果未知的工具调用；
  * - `blocked`: 等待解除 Agent 主动发起的 wait。
@@ -418,7 +385,7 @@ export interface GoalCoordinatorDependencies {
  * @remarks
  * `advance` 是自动推进入口。新 Goal 直接进入统一执行生命周期。
  * 每次下游调用（调度或恢复）前都会先保存最新完整 Goal；保存失败时错误原样传播。
- * `resume` 恢复处于 `ask_user`、`task_approval`、工具审批或 blocked 等待的 Goal。
+ * `resume` 恢复处于 `ask_user`、工具审批或 blocked 等待的 Goal。
  *
  * @example
  * ```ts
@@ -591,89 +558,6 @@ export class GoalCoordinator {
     }
 
     /**
-     * 为未启动的当前 Run 或已结束 Run 的下一次 Run 选择 Plan Mode。
-     *
-     * @remarks
-     * 同一 Goal 的模式选择与 `run_started` 提交按 Store 实例上的串行边界线性化。
-     * 未启动 Run 的模式和事件一起提交；`completed`、`failed` 或 `cancelled` Run 只把
-     * 一次性选择写入 `nextRunMode`，由后续 Run 创建时消费。命令文本不会成为 Goal
-     * 消息或 Run Step。重复选择不重复写入。已经提交 `run_started` 的普通 Run 及其它
-     * 非终态等待点不能再切换；Trajectory 中存在未提交的 `run_started` 时也会拒绝。
-     *
-     * @param ref - Goal 与当前 Run 的关联键。
-     * @param control - 当前调用共享的可选中止控制。
-     * @returns 当前等待点、终态或稳定业务错误。
-     * @example
-     * ```ts
-     * await coordinator.enterPlanMode({ goalId: "goal-1", runId: "run-1" });
-     * ```
-     */
-    async enterPlanMode(
-        ref: RunRef,
-        control?: ExecutionControl,
-    ): Promise<GoalProgressResult> {
-        return withGoalMutationGate(this.store, ref.goalId, async () => {
-            throwIfAborted(control);
-            const goal = await this.restore(ref, control);
-            throwIfAborted(control);
-            if (goal === undefined) return this.runNotFound(ref);
-            this.validateGoalProtocol(goal);
-
-            if (isRunEnded(goal.state.run.status)) {
-                if (goal.state.nextRunMode === "plan") {
-                    return { ok: true, kind: "terminal", phase: "executing", goal };
-                }
-                const nextGoal: Goal = {
-                    ...goal,
-                    state: { ...goal.state, nextRunMode: "plan" },
-                };
-                const saved = await this.checkpointCommitter.saveCheckpoint(nextGoal, control);
-                return { ok: true, kind: "terminal", phase: "executing", goal: saved };
-            }
-
-            if (goal.state.run.mode === "plan") {
-                return goal.state.run.status === "waiting"
-                    ? this.executingWaitingResult(goal)
-                    : { ok: true, kind: "terminal", phase: "executing", goal };
-            }
-
-            if (goal.state.run.status !== "created") {
-                return this.planModeBusy();
-            }
-
-            if (this.trajectoryStore !== undefined) {
-                const boundary = await this.trajectoryStore.readWithBoundary(
-                    { goalId: goal.id, runId: goal.state.run.id },
-                    goal.state.run.committedThroughSequence ?? 0,
-                );
-                if (boundary.uncommittedTail.some((event) => event.payload.type === "run_started")) {
-                    return this.planModeBusy();
-                }
-            }
-
-            const planGoal: Goal = {
-                ...goal,
-                state: {
-                    ...goal.state,
-                    run: { ...goal.state.run, mode: "plan" },
-                },
-            };
-            const committed = await this.checkpointCommitter.commit(planGoal, {
-                facts: [{
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    eventType: "plan_mode_entered",
-                    payload: { type: "plan_mode_entered" },
-                }],
-                ...(control === undefined ? {} : { control }),
-            });
-            this.publishCommittedEvents(committed, committed.events);
-            return { ok: true, kind: "terminal", phase: "executing", goal: committed.goal };
-        });
-    }
-
-    /**
      * 把当前 Goal 提升为 workspace 的 supervisor。
      *
      * @remarks
@@ -823,16 +707,6 @@ export class GoalCoordinator {
         };
     }
 
-    private planModeBusy(): GoalProgressResult {
-        return {
-            ok: false,
-            error: {
-                code: "PLAN_MODE_BUSY",
-                message: "Plan Mode can only be selected before run_started is committed or after a Run ends",
-            },
-        };
-    }
-
     /**
      * 从最新快照自动推进 Goal。
      *
@@ -926,9 +800,8 @@ export class GoalCoordinator {
      *
      * @remarks
      * `continue` 只接受当前 `completed`、`failed` 或 `cancelled` Run 和非空输入。它在同一个 Goal 内先
-     * 归档上一 Run 的消息区间、追加真实用户消息、创建新 Run，并一次性消费
-     * `nextRunMode`；没有待用选择时，新 Run 使用普通模式。新 Run 的创建提交与
-     * `/plan` 选择共享同一按 Goal 串行化边界；本方法只提交快照，不推进新 Run。waiting
+     * 归档上一 Run 的消息区间、追加真实用户消息、创建新 Run。新 Run 的创建提交按
+     * Goal 串行化；本方法只提交快照，不推进新 Run。waiting
      * Run 仍必须走 {@link resume}，不会因为输入内容而创建新 Run。每个 Coordinator
      * 实例按 Goal 串行化 continue 请求，避免同一终态快照被两次消费。
      *
@@ -1064,14 +937,12 @@ export class GoalCoordinator {
                         }),
                     };
 
-                    const nextRunMode = goal.state.nextRunMode ?? "normal";
-                    const nextRun = createRun(runId, nextRunMode);
-                    const { nextRunMode: _consumedNextRunMode, ...stateWithoutNextRunMode } = goal.state;
+                    const nextRun = createRun(runId);
                     const appended = appendGoalMessage(
                         {
                             ...goal,
                             state: {
-                                ...stateWithoutNextRunMode,
+                                ...goal.state,
                                 messages: priorMessages,
                             },
                         },
@@ -1123,7 +994,6 @@ export class GoalCoordinator {
                                 eventType: "run_created",
                                 payload: {
                                     type: "run_created",
-                                    mode: nextRun.mode,
                                 },
                             },
                             ...(queueBinding === undefined
@@ -1546,8 +1416,6 @@ export class GoalCoordinator {
      * @remarks
      * 交互恢复处理逻辑：
      * - `ask_user`: 校验 requestId 和答案结构，写入 `ask_user_answered` 事实并解除等待；
-     * - `task_approval`: 批准或反馈必须匹配当前提案 requestId。批准固定任务并推进
-     *   ContextEpoch；反馈写入用户消息与 Trajectory，使旧请求失效后在同一 Run 重新规划；
      * - `approve_action`/`approve_action_revision`: 批准首次未执行的工具调用，可附带修订后的最终参数版本；
      * - `reject_action`: 拒绝首次未执行的工具调用；
      * - `retry_unknown_action`/`decline_unknown_action_retry`: 明确允许或拒绝结果未知的操作按获批版本再次执行；
@@ -1568,7 +1436,7 @@ export class GoalCoordinator {
      * ```ts
      * const result = await coordinator.resume({
      *   ref: { goalId: "g-1", runId: "r-1" },
-     *   action: { kind: "approve_task", requestId: "proposal-1" },
+     *   action: { kind: "reply_to_question", requestId: "ask-1", content: "继续" },
      * });
      * ```
      */
@@ -1882,343 +1750,100 @@ export class GoalCoordinator {
 
         const pendingInteraction = goal.state.run.pendingInteraction;
         if (pendingInteraction !== undefined) {
-            if (pendingInteraction.kind === "ask_user") {
-                if (request.action.kind === "skip_question" || request.action.kind === "reply_to_question") {
-                    return this.resolveAskUserWithoutAnswers(
-                        goal,
-                        pendingInteraction,
-                        request.action,
-                        request.ref,
-                        control,
-                    );
-                }
-
-                if (request.action.kind !== "answer_ask_user") {
-                    return this.invalidGoalInput(
-                        "ask_user interaction requires an answer_ask_user, reply_to_question or skip_question action",
-                    );
-                }
-
-                if (request.action.requestId.trim().length === 0) {
-                    return this.invalidGoalInput("requestId must not be empty");
-                }
-
-                if (request.action.requestId !== pendingInteraction.requestId) {
-                    return this.invalidGoalInput(
-                        `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
-                    );
-                }
-
-                try {
-                    validateAskUserAnswers(pendingInteraction.questions, request.action.answers);
-                } catch (error) {
-                    return this.invalidGoalInput(
-                        error instanceof Error ? error.message : String(error),
-                    );
-                }
-
-                const resolvedRun = transition(goal.state.run, {
-                    kind: "resolve_interaction",
-                    interactionKind: "ask_user",
-                });
-
-                if (!resolvedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
-                    );
-                }
-
-                const submittedAnswers = request.action.answers.filter(isAskUserAnswerProvided);
-                const answerContent = formatAskUserAnswers(
-                    pendingInteraction.questions,
-                    submittedAnswers,
+            if (request.action.kind === "skip_question" || request.action.kind === "reply_to_question") {
+                return this.resolveAskUserWithoutAnswers(
+                    goal,
+                    pendingInteraction,
+                    request.action,
+                    request.ref,
+                    control,
                 );
-
-                const resumedGoal: Goal = appendGoalMessage(
-                    goal,
-                    {
-                        role: "user",
-                        content: answerContent,
-                        runId: goal.state.run.id,
-                        source: {
-                            kind: "interaction_response",
-                            requestId: pendingInteraction.requestId,
-                        },
-                    },
-                ).goal;
-                const resumedGoalWithRun: Goal = {
-                    ...resumedGoal,
-                    state: {
-                        ...resumedGoal.state,
-                        run: resolvedRun.state,
-                    },
-                };
-
-                throwIfAborted(control);
-                const facts: TrajectoryEventDraft[] = [
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        eventType: "run_resumed",
-                        payload: { type: "run_resumed" },
-                    },
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        eventType: "ask_user_answered",
-                        payload: {
-                            type: "ask_user_answered",
-                            requestId: pendingInteraction.requestId,
-                            answers: submittedAnswers,
-                        },
-                    },
-                ];
-                await this.commitGoalWithFacts(resumedGoalWithRun, facts, control);
-                return { [resumeSchedule]: true };
             }
 
-            if (pendingInteraction.kind === "plan_route_approval") {
-                if (request.action.kind !== "approve_plan_route_revision"
-                    && request.action.kind !== "reject_plan_route_revision") {
-                    return this.invalidGoalInput(
-                        "plan_route_approval interaction requires an approve_plan_route_revision or reject_plan_route_revision action",
-                    );
-                }
-
-                if (request.action.requestId.trim().length === 0) {
-                    return this.invalidGoalInput("requestId must not be empty");
-                }
-
-                if (request.action.requestId !== pendingInteraction.requestId) {
-                    return this.invalidGoalInput(
-                        `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
-                    );
-                }
-
-                const resolvedRun = transition(goal.state.run, {
-                    kind: "resolve_interaction",
-                    interactionKind: "plan_route_approval",
-                });
-
-                if (!resolvedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
-                    );
-                }
-
-                const approved = request.action.kind === "approve_plan_route_revision";
-                let nextRunState = resolvedRun.state;
-                let routeFact: TrajectoryEventDraft | undefined;
-                if (approved) {
-                    const currentRoute = goal.state.run.planRoute;
-                    if (currentRoute === undefined || currentRoute.revision !== pendingInteraction.baseRevision) {
-                        return this.invalidGoalInput("Pending route revision no longer matches the current Plan route");
-                    }
-                    let revised: ReturnType<typeof reviseRunPlanExecution>;
-                    try {
-                        revised = reviseRunPlanExecution(
-                            currentRoute,
-                            pendingInteraction.candidate,
-                            pendingInteraction.reason,
-                            goal.state.run.currentStage,
-                        );
-                    } catch (error) {
-                        if (error instanceof RunPlanTransitionError) {
-                            return this.invalidGoalInput(error.message);
-                        }
-                        throw error;
-                    }
-                    nextRunState = {
-                        ...nextRunState,
-                        planRoute: revised.route,
-                        ...(revised.currentStage === undefined ? {} : { currentStage: revised.currentStage }),
-                    };
-                    routeFact = {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        eventType: "run_plan_route_revised",
-                        payload: { type: "run_plan_route_revised", route: revised.route, reason: pendingInteraction.reason },
-                    };
-                }
-
-                const resumedGoal: Goal = appendGoalMessage(
-                    goal,
-                    {
-                        role: "user",
-                        content: approved ? PLAN_ROUTE_APPROVED_MESSAGE : PLAN_ROUTE_KEPT_MESSAGE,
-                        runId: goal.state.run.id,
-                        source: {
-                            kind: "interaction_response",
-                            requestId: pendingInteraction.requestId,
-                        },
-                    },
-                ).goal;
-                const resumedGoalWithRun: Goal = {
-                    ...resumedGoal,
-                    state: {
-                        ...resumedGoal.state,
-                        run: nextRunState,
-                    },
-                };
-
-                throwIfAborted(control);
-                await this.commitGoalWithFacts(resumedGoalWithRun, [
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        eventType: "run_resumed",
-                        payload: { type: "run_resumed" },
-                    },
-                    ...(routeFact === undefined ? [] : [routeFact]),
-                ], control);
-                return { [resumeSchedule]: true };
-            }
-
-            if (pendingInteraction.kind === "task_approval") {
-                if (
-                    request.action.kind === "approve_task"
-                    || request.action.kind === "approve"
-                ) {
-                    if (request.action.requestId.trim().length === 0) {
-                        return this.invalidGoalInput("Task approval requestId must not be empty");
-                    }
-
-                    if (request.action.requestId !== pendingInteraction.requestId) {
-                        return this.invalidGoalInput(
-                            `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
-                        );
-                    }
-
-                    const proposal = pendingInteraction.proposal;
-                    const epoch = this.advanceGoalContextEpoch(goal, "task_approved");
-                    const resolvedRun = transition(epoch.goal.state.run, {
-                        kind: "resolve_interaction",
-                        interactionKind: "task_approval",
-                    });
-
-                    if (!resolvedRun.ok) {
-                        throw new Error(
-                            `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
-                        );
-                    }
-
-                    const { currentStage: _currentStage, ...approvedRun } = resolvedRun.state;
-                    const approvedGoal: Goal = {
-                        ...epoch.goal,
-                        state: {
-                            ...epoch.goal.state,
-                            run: {
-                                ...approvedRun,
-                                approvedTask: cloneTask(proposal),
-                                planRoute: createRunPlanRoute(pendingInteraction.planRouteCandidate),
-                            },
-                        },
-                    };
-
-                    throwIfAborted(control);
-                    await this.commitGoalWithFacts(approvedGoal, [
-                        {
-                            goalId: goal.id,
-                            runId: goal.state.run.id,
-                            phase: "executing",
-                            eventType: "run_resumed",
-                            payload: { type: "run_resumed" },
-                        },
-                        epoch.fact,
-                        {
-                            goalId: goal.id,
-                            runId: goal.state.run.id,
-                            phase: "executing",
-                            eventType: "task_approved",
-                            payload: {
-                                type: "task_approved",
-                                requestId: pendingInteraction.requestId,
-                                task: proposal,
-                            },
-                        },
-                    ], control);
-                    return { [resumeSchedule]: true };
-                }
-
-                if (request.action.kind === "feedback_task") {
-                    const feedbackText = request.action.feedback;
-
-                    if (feedbackText.trim().length === 0) {
-                        return this.invalidGoalInput("Feedback must not be empty");
-                    }
-
-                    if (request.action.requestId.trim().length === 0) {
-                        return this.invalidGoalInput("Task feedback requestId must not be empty");
-                    }
-
-                    if (request.action.requestId !== pendingInteraction.requestId) {
-                        return this.invalidGoalInput(
-                            `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
-                        );
-                    }
-
-                    const resolvedRun = transition(goal.state.run, {
-                        kind: "resolve_interaction",
-                        interactionKind: "task_approval",
-                    });
-
-                    if (!resolvedRun.ok) {
-                        throw new Error(
-                            `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
-                        );
-                    }
-
-                    const feedbackMessage = appendGoalMessage(goal, {
-                        role: "user",
-                        content: feedbackText,
-                        runId: goal.state.run.id,
-                        source: {
-                            kind: "interaction_response",
-                            requestId: pendingInteraction.requestId,
-                        },
-                    }).goal;
-                    const resumedGoal: Goal = {
-                        ...feedbackMessage,
-                        state: {
-                            ...feedbackMessage.state,
-                            run: resolvedRun.state,
-                        },
-                    };
-
-                    throwIfAborted(control);
-                    await this.commitGoalWithFacts(resumedGoal, [
-                        {
-                            goalId: goal.id,
-                            runId: goal.state.run.id,
-                            phase: "executing",
-                            eventType: "run_resumed",
-                            payload: { type: "run_resumed" },
-                        },
-                        {
-                            goalId: goal.id,
-                            runId: goal.state.run.id,
-                            phase: "executing",
-                            eventType: "task_feedback_received",
-                            payload: {
-                                type: "task_feedback_received",
-                                requestId: pendingInteraction.requestId,
-                                feedback: feedbackText,
-                            },
-                        },
-                    ], control);
-                    return { [resumeSchedule]: true };
-                }
-
+            if (request.action.kind !== "answer_ask_user") {
                 return this.invalidGoalInput(
-                    "task_approval interaction requires request-bound approve_task or feedback_task",
+                    "ask_user interaction requires an answer_ask_user, reply_to_question or skip_question action",
                 );
             }
 
-            return this.invalidGoalInput("Unknown pending interaction kind");
+            if (request.action.requestId.trim().length === 0) {
+                return this.invalidGoalInput("requestId must not be empty");
+            }
+
+            if (request.action.requestId !== pendingInteraction.requestId) {
+                return this.invalidGoalInput(
+                    `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
+                );
+            }
+
+            try {
+                validateAskUserAnswers(pendingInteraction.questions, request.action.answers);
+            } catch (error) {
+                return this.invalidGoalInput(
+                    error instanceof Error ? error.message : String(error),
+                );
+            }
+
+            const resolvedRun = transition(goal.state.run, {
+                kind: "resolve_interaction",
+                interactionKind: "ask_user",
+            });
+
+            if (!resolvedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
+                );
+            }
+
+            const submittedAnswers = request.action.answers.filter(isAskUserAnswerProvided);
+            const answerContent = formatAskUserAnswers(
+                pendingInteraction.questions,
+                submittedAnswers,
+            );
+
+            const resumedGoal: Goal = appendGoalMessage(
+                goal,
+                {
+                    role: "user",
+                    content: answerContent,
+                    runId: goal.state.run.id,
+                    source: {
+                        kind: "interaction_response",
+                        requestId: pendingInteraction.requestId,
+                    },
+                },
+            ).goal;
+            const resumedGoalWithRun: Goal = {
+                ...resumedGoal,
+                state: {
+                    ...resumedGoal.state,
+                    run: resolvedRun.state,
+                },
+            };
+
+            throwIfAborted(control);
+            const facts: TrajectoryEventDraft[] = [
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "run_resumed",
+                    payload: { type: "run_resumed" },
+                },
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    eventType: "ask_user_answered",
+                    payload: {
+                        type: "ask_user_answered",
+                        requestId: pendingInteraction.requestId,
+                        answers: submittedAnswers,
+                    },
+                },
+            ];
+            await this.commitGoalWithFacts(resumedGoalWithRun, facts, control);
+            return { [resumeSchedule]: true };
         }
 
         const pendingAction = goal.state.run.pendingAction;
@@ -2894,7 +2519,7 @@ export class GoalCoordinator {
 
     private advanceGoalContextEpoch(
         goal: Goal,
-        reason: "conversation_pruned" | "input_threshold" | "task_approved",
+        reason: "conversation_pruned" | "input_threshold",
     ): {
         readonly goal: Goal;
         readonly fact: TrajectoryEventDraft;

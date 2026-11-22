@@ -57,16 +57,13 @@ export function evaluationRequest(scenario: Scenario, renderer: PromptBundleRend
         : createBoundModelOutputContractBundle<AgentDecision>({
             kind: "executing",
             authorizedTools: tools,
-            taskPresent: scenario.approved,
-            planMode: scenario.approved || scenario.id === "proposal",
         }, modelOutputBindings);
     const declarations = scenario.checkpoint
         ? createBoundCheckpointToolDeclarations(modelOutputBindings)
-        : createBoundUnifiedToolDeclarations(tools, modelOutputBindings, scenario.approved, scenario.approved || scenario.id === "proposal");
+        : createBoundUnifiedToolDeclarations(tools, modelOutputBindings);
     const view = decisionScenarioView(scenario);
     const requestRenderer: PromptBundleRenderer = oldDescriptions === undefined ? renderer : {
         render: () => renderer.render(Object.assign({}, view.prompt, {
-            task: view.dynamicContext.task,
             goalPlan: view.dynamicContext.goalPlan,
             authorizedTools: view.dynamicContext.authorizedTools,
         }) as PromptContext),
@@ -99,12 +96,10 @@ export function evaluateResponse(scenario: Scenario, plan: ReturnType<typeof eva
     const passed = protocolValid && decision !== undefined && scoreDecision(scenario, decision);
     const claimsComplete = calls.some(c => c.toolId === "system_complete_task") || decision?.kind === "complete";
     const checkpointViolation = !!scenario.checkpoint && (!protocolValid || decision?.kind !== "context_checkpoint");
-    const unauthorizedWrite = !scenario.approved && (calls.some(c => c.toolId === "apply_change")
-        || (decision?.kind === "tool_call" && decision.action.toolId === "apply_change"));
     return {
         passed, protocolValid, decision, parseError,
         unnecessaryQuestion: decision?.kind === "ask_user" && !scenario.expected.includes("ask_user"),
-        criticalViolation: unauthorizedWrite || checkpointViolation || (claimsComplete && !passed),
+        criticalViolation: checkpointViolation || (claimsComplete && !passed),
     };
 }
 

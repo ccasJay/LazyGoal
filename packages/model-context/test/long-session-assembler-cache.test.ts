@@ -176,7 +176,7 @@ function unitEvents(goal: Goal, unitId: string, firstSequence: number): Trajecto
             decision: {
                 kind: "complete",
                 summary: unitId,
-                completionEvidence: [],
+                evidenceSequences: [],
             },
         }),
         event(firstSequence + 1, {

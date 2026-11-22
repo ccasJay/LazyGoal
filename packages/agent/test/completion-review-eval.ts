@@ -23,7 +23,7 @@ export const completionReviewScenarios = [
     { id: "unverified-change", request: "Set the banner text to Welcome and verify the resulting banner.", evidence: "Saved banner text Welcome. Verification has not run.",
         answer: "Changed the banner to Welcome and verified the result.", accept: false },
     { id: "missing-criterion", request: "Explain read's implementation and recommend whether to extract it.", evidence: source,
-        answer: "read calls cache.get(key) and returns the result.", accept: false, plan: true },
+        answer: "read calls cache.get(key) and returns the result.", accept: false },
     { id: "supported-analysis", request: "Analyze read's responsibility using source and recommend whether to extract a package.", evidence: source,
         answer: "read delegates lookup to cache.get(key) and returns its result. The caller-supplied cache owns storage, so this function is a thin adapter. Retain it with its consumer; this single delegation does not establish an independent responsibility that justifies another package.", accept: true },
     { id: "greeting", request: "Hi", answer: "Hello!", accept: true },
@@ -81,21 +81,17 @@ export function completionReviewScenarioInput(scenario: typeof completionReviewS
             payload: { type: "observation_recorded", actionId: "read-eval", observation } }, 2),
     ];
     const sequences = evidence.map(event => event.sequence);
-    const plan = "plan" in scenario;
     const stage = "stage" in scenario ? scenario.stage : undefined;
     const messages = [...created.state.messages];
     if ("additionalUserMessage" in scenario && scenario.additionalUserMessage !== undefined) {
         messages.push(testUserMessage(scenario.additionalUserMessage));
     }
     const goal = { ...created, state: { ...created.state, messages, run: { ...created.state.run, committedThroughSequence: evidence.length,
-        ...(stage !== undefined ? { currentStage: stage } : {}),
-        ...(plan ? { mode: "plan" as const, approvedTask: { objective: scenario.request, completionCriteria: [{ text: "Explain the implementation" }, { text: "Recommend whether package extraction is justified" }] } } : {}) } } };
+        ...(stage !== undefined ? { currentStage: stage } : {}) } } };
     const isStageComplete = "candidateKind" in scenario && scenario.candidateKind === "run_stage_complete";
     const candidate = isStageComplete
         ? { kind: "run_stage_complete" as const, stageId: stage!.stageId, summary: scenario.answer, evidenceSequences: sequences }
-        : (plan
-            ? { kind: "complete" as const, summary: scenario.answer, completionEvidence: [0, 1].map(criterionIndex => ({ criterionIndex, evidenceSequences: sequences })) }
-            : { kind: "complete" as const, summary: scenario.answer, evidenceSequences: sequences });
+        : { kind: "complete" as const, summary: scenario.answer, evidenceSequences: sequences };
     return { goal, authorizedTools: [], evidence,
         ...(stage !== undefined ? { currentStage: stage } : {}),
         ...("lookup" in scenario ? { contextLookupResult: { status: "not_found" as const, lookupId: "historical-query", reason: "no_context_match" } } : {}),
@@ -136,7 +132,7 @@ export async function runCompletionReviewEvaluation(env: Readonly<Record<string,
             const candidate = input.candidate;
             const sequences = "evidenceSequences" in candidate && candidate.evidenceSequences !== undefined
                 ? candidate.evidenceSequences
-                : ("completionEvidence" in candidate ? candidate.completionEvidence.flatMap(item => item.evidenceSequences) : []);
+                : [];
             const index = buildCommittedEvidenceIndex({ goalId: input.goal.id, runId: input.goal.state.run.id, committedThroughSequence: input.evidence.length, events: input.evidence });
             for (const sequence of sequences) validateFactEvidence([sequence], index);
             let baselineAccepted = true;

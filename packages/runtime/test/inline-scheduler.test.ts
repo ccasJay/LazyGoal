@@ -42,7 +42,6 @@ test("delegates one explicit RunRef and returns the Runner success result unchan
         ok: true,
         state: {
             id: "run-1",
-            mode: "normal",
             status: "completed",
             stepCount: 1,
             exposedToolIds: [],
@@ -58,7 +57,7 @@ test("delegates one explicit RunRef and returns the Runner success result unchan
                 result: {
                     kind: "complete",
                     summary: "目标完成",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         },
@@ -116,7 +115,6 @@ test("forwards transient Action authorization without persisting or changing it"
         ok: true,
         state: {
             id: "run-1",
-            mode: "normal",
             status: "waiting",
             stepCount: 0,
             exposedToolIds: [],

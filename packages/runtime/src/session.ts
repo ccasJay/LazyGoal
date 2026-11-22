@@ -2,7 +2,6 @@ import { resolveWaitingFor } from "./domain";
 import type {
     Goal,
     GoalMessagePosition,
-    RunMode,
     RunStatus,
     RunWaitingFor,
 } from "./domain";
@@ -135,8 +134,6 @@ export interface GoalSessionState {
     readonly runId: string;
     /** 当前 Run 的持久化状态。 */
     readonly runStatus: RunStatus;
-    /** 当前 Run 的模式。 */
-    readonly mode: RunMode;
     /** Goal 级单调提交修订；省略等同 0。 */
     readonly commitRevision: number;
     /** 消息队列修订。 */
@@ -166,7 +163,7 @@ export interface GoalSessionState {
      */
     readonly interaction?: {
         readonly interactionId: string;
-        readonly kind: "question" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
+        readonly kind: "question" | "action_approval" | "action_recovery";
         readonly runId: string;
         readonly requestId?: string | undefined;
         readonly actionId?: string | undefined;
@@ -548,7 +545,6 @@ export function projectGoalSessionState(input: GoalSessionStateInput): GoalSessi
         goalId: goal.id,
         runId: run.id,
         runStatus: run.status,
-        mode: run.mode,
         commitRevision: goal.state.commitRevision ?? 0,
         queueRevision: queue?.revision ?? 0,
         queuePaused: queue?.pause !== undefined,
@@ -563,7 +559,7 @@ export function projectGoalSessionState(input: GoalSessionStateInput): GoalSessi
                     interactionId: interaction.interactionId,
                     kind: interaction.kind,
                     runId: interaction.runId,
-                    ...(interaction.kind === "question" || interaction.kind === "task_approval" || interaction.kind === "plan_route_approval"
+                    ...(interaction.kind === "question"
                         ? { requestId: interaction.requestId }
                         : { actionId: interaction.actionId }),
                 },

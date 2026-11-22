@@ -155,8 +155,8 @@ test("真实 SDK 流按 Part 顺序分离文本、thought 与整块函数参数�
 });
 
 test("strict 结构化流缓冲原文，投影完成后才交付唯一规范块", async () => {
-    const bundle = createModelOutputContractBundle({ kind: "executing", taskPresent: true, planMode: true, authorizedTools: [] });
-    const rawText = JSON.stringify({ result: { kind: "complete", summary: "完成", memoryPatch: "__lazygoal_null__", completionEvidence: "__lazygoal_absent__" } });
+    const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
+    const rawText = JSON.stringify({ result: { kind: "complete", summary: "完成", memoryPatch: "__lazygoal_null__", evidenceSequences: "12,15" } });
     const recorded: { path: string; body: Record<string, any> }[] = [];
     await withServer(async (incoming, outgoing) => {
         recorded.push({ path: incoming.url ?? "", body: await readBody(incoming) });
@@ -198,7 +198,7 @@ test("strict 结构化流缓冲原文，投影完成后才交付唯一规范块"
         const projected = JSON.parse(readAssistantText(streamed));
         assert.equal(projected.result.kind, "complete");
         assert.equal(projected.result.memoryPatch, null);
-        assert.equal("completionEvidence" in projected.result, false);
+        assert.deepEqual(projected.result.evidenceSequences, [12, 15]);
         // generate 与 stream 共用同一投影规则。
         assert.equal(readAssistantText(streamed), readAssistantText(generated));
         assert.deepEqual(streamed.blocks, generated.blocks);

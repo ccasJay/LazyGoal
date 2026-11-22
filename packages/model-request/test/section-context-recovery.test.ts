@@ -103,7 +103,6 @@ function createRunningGoal(input: {
     const run = {
         ...base.state.run,
         status: "running" as const,
-        mode: "normal" as const,
         committedThroughSequence: input.boundary ?? 0,
         contextEpoch: {
             ...base.state.run.contextEpoch,

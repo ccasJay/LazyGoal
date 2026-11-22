@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/runtime/src/trigger.ts#Trigger,TriggerActor,TriggerTarget,GoalUserAction,GoalActionJsonValue",
-    "sha256": "25b67714e72d425dd40c51cbd3c80a4a85aac242d670b6c30e391a7245e04ebb"
+    "sha256": "c103b3265738c5325d737d54be500606026d4f7159647dafad821e04f41331f3"
   },
   "generator": {
     "name": "ts-json-schema-generator",

@@ -28,10 +28,9 @@
 | 交互回答受理 | 匹配当前等待身份的回答或 blocked 恢复把等待解除、真实用户消息与 applied 收据放在同一次 Snapshot 提交；后续推进由后台执行所有者完成，旧请求与错身份不解除等待也不写收据。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts)、[会话所有者](../src/session-manager.ts) |
 | 会话推进交接 | 受理提交后把目标 Run 与执行身份交给后台执行者；同一 Goal 已有执行者时由它接手，关闭开始后不再接受新推进。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 交互视图 | 由当前已提交等待派生的类型化请求：种类、Goal／Run 与请求身份、可用决定；不复制可变请求正文。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts) |
-| 交互详情读取 | 按稳定引用返回当前等待的完整问题、任务范围或 Action 输入；引用过期时拒绝且不推进等待。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts) |
+| 交互详情读取 | 按稳定引用返回当前等待的完整问题或 Action 输入；引用过期时拒绝且不推进等待。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts) |
 | 交互处理器 | 会话边界按种类分派的宿主处理函数入口：单一自动所有者、按引用去重、Gate 外调用；基线一致同步完成前不启动宿主函数，派发读取在途时解除后也不再启动；故障、迟到结果、解除与关闭都不默认决定。 | [Goal Runtime](../README.md) | [交互处理器](../src/interaction-handlers.ts)、[会话所有者](../src/session-manager.ts) |
 | 问答响应分支 | 逐题答案（可只含部分题目或为空）、整体回复与跳过三种互斥分支；整体回复保留用户原文，跳过提交未回答并要求继续的控制语义，未作答题目在下一轮模型输入中逐题标明，都不伪造选项。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
-| 路线修订审批 | 获批 Plan 路线的修订使用独立 `plan_route_approval` 交互；只接受显式批准或保留原路线，批准匹配当前 Run、请求与基础路线版本，两种决定都继续同一 Run。 | [Goal Runtime](../README.md) | [交互视图](../src/interaction-view.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
 | 显式恢复 | 匹配最新 Run 与提交修订的恢复命令唤醒执行所有者或已受理队首；已受理 Interrupt 可恢复取消结算，但不解除队列暂停或代答等待。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 异步输入消费 | `consume` 逐条等待持久化受理；业务拒绝继续，基础设施失败停止来源，迟到项不受理；至多请求一次来源清理，清理故障按 Goal、阶段与原因单独诊断。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 单消息封装 | 等待指定 Run 的等待或终态结果并返回可恢复身份；只释放自己的资源。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
@@ -64,8 +63,7 @@
 | Step | 一次已提交的决策或动作周期。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | 工具发现 | 在授权目录中排序并累积当前 Run 可见工具。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Memory proposal 纠错 | 模型记忆提议在副作用前校验，拒绝进入同一 Decide 预算。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts) |
-| Run 阶段 | Run 内模型自主组织的阶段说明与完成条件；业务执行需活动阶段，最终审查拒绝后可重新打开已接受阶段。 | [Goal Runtime](../README.md) | [阶段规则](../src/run-stage.ts) |
-| Plan Run 路线 | 仅已批准 Plan Run 持有的完整有序阶段、状态、修订理由和 Runtime 恢复游标；范围内修订保留已接受结果，最终审查拒绝末阶段时回拨游标并清除两处接受指针。 | [Goal Runtime](../README.md) | [路线规则](../src/run-plan.ts) |
+| Run 阶段 | Run 内模型自主组织的阶段说明与完成条件；业务执行需活动阶段，新阶段只能在前序阶段已接受后开始。 | [Goal Runtime](../README.md) | [阶段规则](../src/run-stage.ts) |
 | PTC 回放不匹配 | 恢复时程序身份或轨迹不符合回放契约会明确失败当前 Run；PTC 子调用的修订元数据按最后已提交批准决定重建，延迟停止重试沿用获批参数与停止原因。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 轨迹查询上下文 | 浏览器查询固定首次读取的 `committedThroughSequence`，列表、详情、执行单元与时间线在同一可见边界内解释。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 轨迹执行单元范围 | 只有显式携带 `executionUnitId` 的事件属于该单元；未归属事件与上下文邻居不进入单元结果集。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
@@ -79,7 +77,7 @@
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
-| 阶段请求状态核对 | 在接受与提交前核对请求的阶段和路线版本，拒绝过期结果并重新决策。 | [Goal Runtime](../README.md) | [执行循环](../src/runner.ts) |
+| 阶段请求状态核对 | 在接受与提交前核对请求的阶段身份、修订与状态，拒绝过期结果并重新决策。 | [Goal Runtime](../README.md) | [执行循环](../src/runner.ts) |
 
 | GoalTriggerContext | 记录创建 Goal 的 Trigger ID 与冻结的工作区身份、工具 ID 集合；Runner 在工具准备时强制工具 ID 不越界，沙箱边界由决策期读取的 workspace 权限档位决定。 | [Runtime](../README.md) | [领域契约](../src/domain.ts)、[Runner](../src/runner.ts) |
 | supervisor 身份 | `definition.supervisor` 记录提升时刻、触发身份与提升前 Profile；存在即表示该 Goal 持有 workspace 的 supervisor 身份，Run 终态不释放。 | [Goal Runtime](../README.md) | [领域契约](../src/domain.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |

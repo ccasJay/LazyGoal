@@ -54,10 +54,7 @@ function createStepGoal(): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...goal.state.run, status: "running" , mode: "plan", approvedTask: {
-                    objective: goal.definition.intent,
-                    completionCriteria: [{ text: "The adapter receives the signal" }],
-                } },
+            run: { ...goal.state.run, status: "running"  },
         },
     };
 }

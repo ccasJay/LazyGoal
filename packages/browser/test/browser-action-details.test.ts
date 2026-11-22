@@ -76,7 +76,6 @@ test("完整 Action 详情只对当前等待中的 Goal/Run/Action 身份开放"
     const service = new BrowserGoalCommandService({
         store,
         coordinator: {
-            async enterPlanMode() { throw new Error("plan mode is not used here"); },
         },
     });
 
@@ -116,7 +115,6 @@ function actionDetailsPort(readActionDetails: NonNullable<BrowserGoalApiPort["re
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),

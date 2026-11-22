@@ -43,10 +43,7 @@ function createExecutingGoal(id: string): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...created.state.run, mode: "plan", approvedTask: {
-                    objective: "Test objective",
-                    completionCriteria: [{ text: "Test criteria" }],
-                } },
+            run: { ...created.state.run },
         },
     };
 }

@@ -108,7 +108,7 @@ test("Interrupt rejects a model decision that arrives after cancellation", async
                     decision: {
                         kind: "complete",
                         summary: "late completion",
-                        completionEvidence: [],
+                        evidenceSequences: [],
                     },
                 });
             });

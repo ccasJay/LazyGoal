@@ -294,14 +294,14 @@
       "conditions": [
         {
           "condition": "`kind: \"executing\"`",
-          "effect": "按 Run 模式与任务批准状态选择普通完成或逐条件完成等非工具分支。",
+          "effect": "组合普通完成的非工具分支；GoalPlan 更新始终可用。",
           "sources": [
             "packages/model-contracts/src/model-output/bound-factory.ts"
           ]
         },
         {
-          "condition": "`planMode`、`taskPresent`、`goalPlanWritable`、`allowThink`、`allowToolDiscovery`",
-          "effect": "沿用现有模式分支规则；Think 与工具发现仅在请求显式允许时出现，GoalPlan 更新由独立能力决定。",
+          "condition": "`allowThink`、`allowToolDiscovery`",
+          "effect": "Think 与工具发现仅在请求显式允许时出现。",
           "sources": [
             "packages/model-contracts/src/model-output/bound-factory.ts"
           ]
@@ -335,15 +335,15 @@
       ],
       "conditions": [
         {
-          "condition": "普通模式 / Plan 未批准 / Plan 已批准",
+          "condition": "执行中阶段 / 无执行中阶段",
           "effect": "选择对应系统工具集合；业务工具来自同一授权绑定，参数 Schema 与解码不另建字段表。",
           "sources": [
             "packages/model-contracts/src/model-output/bound-factory.ts"
           ]
         },
         {
-          "condition": "`currentStage`、`planRoute` 快照",
-          "effect": "执行中仅提供修订与完成；获批路线下一 pending 阶段提供空输入开始；路线结束不提供开始。",
+          "condition": "`currentStage` 快照",
+          "effect": "执行中仅提供修订与完成；没有执行中阶段时提供开始。",
           "sources": [
             "packages/model-contracts/src/model-output/bound-factory.ts",
             "packages/model-contracts/src/model-output/system-tool-specs.ts"

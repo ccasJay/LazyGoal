@@ -50,7 +50,6 @@ test("Gemini SDK preserves unified executing and checkpoint schemas", async () =
         for (const request of [
             {
                 kind: "executing" as const,
-                taskPresent: false,
                 authorizedTools: [
                     { id: "bash", description: "Bash", inputBinding: bashInputBinding },
                     { id: "read_file", description: "Read file", inputBinding: readFileInputBinding },
@@ -202,10 +201,10 @@ test("Gemini in strict mode maps structuredOutput to responseMimeType and respon
     });
 });
 
-test("Gemini preserves valid Plan completion evidence without rewriting", async () => {
-    const bundle = createModelOutputContractBundle({ kind: "executing", taskPresent: true, planMode: true, authorizedTools: [] });
+test("Gemini preserves valid completion evidence without rewriting", async () => {
+    const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
     const value = { result: { kind: "complete", summary: "Verified fix", memoryPatch: null,
-        completionEvidence: [{ criterionIndex: 0, evidenceSequences: [96] }], contextNotes: null } };
+        evidenceSequences: [96], contextNotes: null } };
     const adapter = createAdapter();
     const text = JSON.stringify(value);
     mockClient(adapter as Gemini, async () => ({ text }));
@@ -214,63 +213,38 @@ test("Gemini preserves valid Plan completion evidence without rewriting", async 
     assert.equal(bundle.decode(JSON.parse(readAssistantText(response))).kind, "complete");
 });
 
-test("Gemini preserves and rejects invalid completion evidence formats", async () => {
+test("Gemini passes through and rejects invalid evidenceSequences formats", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
-        taskPresent: true,
-        planMode: true,
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
     });
     const adapter = createAdapter();
     let responseValue: unknown;
     mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(responseValue) }));
 
-    for (const completionEvidence of [
-        "",
-        "0:",
-        "00:96",
-        "-1:96",
-        "0:96;0:97",
-        "0:96,unsafe",
-        [{ sequence: 96, kind: "tool_observation", summary: "old evidence" }],
+    for (const evidenceSequences of [
+        "0:96",
+        ["96"],
+        [-1],
+        [1.5],
+        null,
     ]) {
         responseValue = {
             result: {
                 kind: "complete",
                 summary: "Task completed with verified evidence.",
-                completionEvidence,
+                evidenceSequences,
+                contextNotes: null,
+                memoryPatch: null,
             },
         };
         const response = await adapter.generate({
             messages: [],
             structuredOutput: { name: bundle.name, schema: bundle.jsonSchema },
         });
-        assert.deepEqual(JSON.parse(readAssistantText(response)), responseValue, JSON.stringify(completionEvidence));
-        assert.throws(() => bundle.decode(JSON.parse(readAssistantText(response))), JSON.stringify(completionEvidence));
+        assert.deepEqual(JSON.parse(readAssistantText(response)), responseValue, JSON.stringify(evidenceSequences));
+        assert.throws(() => bundle.decode(JSON.parse(readAssistantText(response))), JSON.stringify(evidenceSequences));
     }
-});
-
-test("Gemini rejects non-placeholder completion evidence on tool calls", async () => {
-    const bundle = createModelOutputContractBundle({
-        kind: "executing",
-        authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
-    });
-    const adapter = createAdapter();
-    const responseValue = {
-        result: {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "README.md" } },
-            completionEvidence: "0:96",
-        },
-    };
-    mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(responseValue) }));
-
-    const response = await adapter.generate({
-        messages: [],
-        structuredOutput: { name: bundle.name, schema: bundle.jsonSchema },
-    });
-    assert.deepEqual(JSON.parse(readAssistantText(response)), responseValue);
-    assert.throws(() => bundle.decode(JSON.parse(readAssistantText(response))));
 });
 
 test("Gemini normalizes tool call and removes extraneous summary field", async () => {
@@ -284,7 +258,6 @@ test("Gemini normalizes tool call and removes extraneous summary field", async (
             kind: "tool_call",
             action: { actionId: "act-1", toolId: "read_file", input: { path: "README.md" } },
             summary: "a complete-only field",
-            completionEvidence: "__lazygoal_absent__",
         },
     };
     mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(responseValue) }));
@@ -298,9 +271,9 @@ test("Gemini normalizes tool call and removes extraneous summary field", async (
 });
 
 test("Gemini normalizes sentinel values and missing action into complete", async () => {
-    const bundle = createModelOutputContractBundle({ kind: "executing", taskPresent: true, planMode: true, authorizedTools: [] });
+    const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
     const text = JSON.stringify({
-        result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", completionEvidence: "0:96" },
+        result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", evidenceSequences: [] },
     });
     const adapter = createAdapter();
     mockClient(adapter as Gemini, async () => ({ text }));
@@ -573,8 +546,6 @@ test("Gemini strict Schema generates nullable required properties and unconstrai
     try {
         const bundle = createModelOutputContractBundle({
             kind: "executing",
-            taskPresent: true,
-            planMode: true,
             authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
         });
         const adapter = createAdapter();
@@ -588,21 +559,26 @@ test("Gemini strict Schema generates nullable required properties and unconstrai
         assert.ok(schema);
         const resultSchema = schema.properties.result;
         assert.ok(resultSchema);
+        const branches: any[] = Array.isArray(resultSchema.anyOf) ? resultSchema.anyOf : [];
+        const completeSchema = branches.find((branch) => branch.properties?.kind?.enum?.includes("complete")) ?? resultSchema;
 
-        // 验证 Req 1.1: 关键属性全量进入 required
-        const required = resultSchema.required as string[];
-        assert.ok(required.includes("kind"));
-        assert.ok(required.includes("action"));
-        assert.ok(required.includes("summary"));
-        assert.ok(required.includes("completionEvidence"));
-        assert.ok(required.includes("memoryPatch"));
+        // 验证 Req 1.1: 完成分支的必填字段由本地契约声明；Gemini 投影取并集字段与交集必填。
+        const localResult = (bundle.jsonSchema as any).properties.result as any;
+        const localComplete = (localResult.anyOf as any[]).find((branch) => branch.properties?.kind?.enum?.includes("complete"));
+        assert.ok(localComplete);
+        const localRequired = localComplete.required as string[];
+        assert.ok(localRequired.includes("summary"));
+        assert.ok(localRequired.includes("evidenceSequences"));
+        assert.ok(Array.isArray(completeSchema.required));
+        assert.ok((completeSchema.required as string[]).includes("kind"));
+        assert.ok((completeSchema.required as string[]).includes("summary"));
 
         // 验证 Req 1.1: action 为 nullable
-        assert.equal(resultSchema.properties.action.nullable, true);
+        assert.equal(completeSchema.properties.action.nullable, true);
 
         // 验证 Req 1.2: summary 为 nullable 且无枚举
-        assert.equal(resultSchema.properties.summary.nullable, true);
-        assert.equal(resultSchema.properties.summary.enum, undefined);
+        assert.equal(completeSchema.properties.summary.nullable, true);
+        assert.equal(completeSchema.properties.summary.enum, undefined);
 
         // 验证 Req 1.3: 保留 action 内部 AST 约束 (如 read_file 的 path)
         assert.ok(resultSchema.properties.action.properties.input);
@@ -614,8 +590,6 @@ test("Gemini strict Schema generates nullable required properties and unconstrai
 test("Gemini restores response and strips null properties for all branches", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
-        taskPresent: true,
-        planMode: true,
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
     });
     const adapter = createAdapter();
@@ -626,7 +600,7 @@ test("Gemini restores response and strips null properties for all branches", asy
             kind: "complete",
             action: null,
             summary: "Finished the task",
-            completionEvidence: "0:12",
+            evidenceSequences: [12],
             memoryPatch: null,
         },
     };
@@ -645,7 +619,6 @@ test("Gemini restores response and strips null properties for all branches", asy
             summary: null,
             reason: null,
             error: null,
-            completionEvidence: "__lazygoal_absent__",
             memoryPatch: null,
         },
     };
@@ -655,7 +628,6 @@ test("Gemini restores response and strips null properties for all branches", asy
     assert.equal("summary" in parsed2.result, false);
     assert.equal("reason" in parsed2.result, false);
     assert.equal("error" in parsed2.result, false);
-    assert.equal("completionEvidence" in parsed2.result, false);
     const decoded2 = bundle.decode(parsed2);
     assert.equal(decoded2.kind, "tool_call");
 });
@@ -689,24 +661,24 @@ test("Gemini strips ask_user residue from a tool_call before restoring sentinels
     assert.equal(decoded.action.toolId, "submit_answer");
 });
 
-test("Gemini does not rollback on evidence sentinel and keeps corrupted output transparent", async () => {
+test("Gemini does not rollback on a sentinel value and keeps corrupted output transparent", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
     });
     const adapter = createAdapter();
 
-    // 响应包含证据哨兵值，反向模式匹配成功，不回退
+    // 响应包含哨兵值，反向模式匹配成功，不回退
     const validWithSentinel = {
         result: {
             kind: "tool_call",
             action: { actionId: "a1", toolId: "read_file", input: { path: "a.txt" } },
-            completionEvidence: "__lazygoal_absent__",
+            memoryPatch: "__lazygoal_null__",
         },
     };
     mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(validWithSentinel) }));
     const res = await adapter.generate({ messages: [], structuredOutput: { name: bundle.name, schema: bundle.jsonSchema } });
-    assert.equal(JSON.parse(readAssistantText(res)).result.completionEvidence, undefined);
+    assert.equal(JSON.parse(readAssistantText(res)).result.memoryPatch, null);
     assert.equal(bundle.decode(JSON.parse(readAssistantText(res))).kind, "tool_call");
 
     // 响应严重违背契约（缺少 action 且无 summary），原样输出，严禁制造假数据，由 bundle.decode 明确抛出异常
@@ -722,9 +694,9 @@ test("Gemini does not rollback on evidence sentinel and keeps corrupted output t
 });
 
 test("Gemini in two_stage mode restores sentinel values when structuredOutput is provided", async () => {
-    const bundle = createModelOutputContractBundle({ kind: "executing", taskPresent: true, planMode: true, authorizedTools: [] });
+    const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
     const text = JSON.stringify({
-        result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", completionEvidence: "0:96" },
+        result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", evidenceSequences: [] },
     });
     const adapter = createAdapter();
     mockClient(adapter as Gemini, async () => ({ text }));
@@ -739,7 +711,6 @@ test("Gemini in two_stage mode restores sentinel values when structuredOutput is
 test("Gemini restores a normal completion with request_think field residue", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
-        planMode: false,
         allowThink: true,
         authorizedTools: [{ id: "bash", description: "Bash", inputBinding: bashInputBinding }],
     });
@@ -765,11 +736,9 @@ test("Gemini restores a normal completion with request_think field residue", asy
     assert.equal(bundle.decode(wire).kind, "complete");
 });
 
-test("Gemini preserves authorized Tool calls in Plan Mode before task approval", async () => {
+test("Gemini preserves authorized Tool calls", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
-        taskPresent: false,
-        planMode: true,
         authorizedTools: [{
             id: "bash",
             description: "Bash",
@@ -797,8 +766,6 @@ test("Gemini preserves authorized Tool calls in Plan Mode before task approval",
 test("Gemini strips evidenceSequences residue from a tool_call in normal mode", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
-        taskPresent: true,
-        planMode: false,
         authorizedTools: [{
             id: "read_file",
             description: "Read file",
@@ -810,7 +777,7 @@ test("Gemini strips evidenceSequences residue from a tool_call in normal mode", 
             kind: "tool_call",
             action: { actionId: "act_read_question", toolId: "read_file", input: { path: "question.txt" } },
             memoryPatch: "__lazygoal_null__",
-            evidenceSequences: [],
+            evidenceSequences: "__lazygoal_absent__",
             summary: null,
         },
     });

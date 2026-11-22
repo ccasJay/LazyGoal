@@ -122,7 +122,7 @@ function completeAction(
  * 函数不会修改传入状态。Action 的 `stage_action` 只保存 pendingAction，不增加
  * Step；`recover_action` 只将 approved Action 转为
  * `outcome_unknown` waiting；`observe_action`、`reject_action`、Context Lookup、工具发现
- * 和非 Tool `decision` 完成一个 Step；工具发现还会累积 Run 可见 ID。Plan Mode 的 `plan_update` 也完成一个保持
+ * 和非 Tool `decision` 完成一个 Step；工具发现还会累积 Run 可见 ID。GoalPlan 的 `plan_update` 也完成一个保持
  * running 的 Step。`execution_error` 进入 failed 且不增加 Step，
  * 如果已有 pendingAction，会将其标记为 `outcome_unknown`。
  *
@@ -285,65 +285,19 @@ export function transition(
                     );
                 }
 
-                if (input.interaction.kind === "ask_user") {
-                    if (!hasText(input.interaction.requestId)) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "ask_user interaction requires a non-empty requestId",
-                        );
-                    }
-                    if (input.interaction.questions.length === 0) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "ask_user interaction requires at least one question",
-                        );
-                    }
-                } else if (input.interaction.kind === "task_approval") {
-                    if (!hasText(input.interaction.proposal.objective)) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "task_approval interaction requires a non-empty task objective",
-                        );
-                    }
-                    if (!hasText(input.interaction.approvalRequest)) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "task_approval interaction requires a non-empty approvalRequest",
-                        );
-                    }
-                } else {
-                    if (!hasText(input.interaction.requestId)) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "plan_route_approval interaction requires a non-empty requestId",
-                        );
-                    }
-                    if (!hasText(input.interaction.approvalRequest) || !hasText(input.interaction.reason)) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "plan_route_approval interaction requires a non-empty approvalRequest and reason",
-                        );
-                    }
-                    if (!Number.isSafeInteger(input.interaction.baseRevision) || input.interaction.baseRevision < 1) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "plan_route_approval interaction requires a positive baseRevision",
-                        );
-                    }
-                    if (input.interaction.candidate.stages.length === 0) {
-                        return invalidTransition(
-                            currentState,
-                            input,
-                            "plan_route_approval interaction requires at least one candidate stage",
-                        );
-                    }
+                if (!hasText(input.interaction.requestId)) {
+                    return invalidTransition(
+                        currentState,
+                        input,
+                        "ask_user interaction requires a non-empty requestId",
+                    );
+                }
+                if (input.interaction.questions.length === 0) {
+                    return invalidTransition(
+                        currentState,
+                        input,
+                        "ask_user interaction requires at least one question",
+                    );
                 }
 
                 return {

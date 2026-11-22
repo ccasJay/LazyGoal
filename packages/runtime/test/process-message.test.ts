@@ -170,7 +170,7 @@ test("混合工具响应的公开正文块按顺序保存为过程消息", async
                 { type: "text", text: "正在读取" },
             )
             : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", completionEvidence: [] }) },
+                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
             ),
     });
     await harness.store.save(createGoalFixture());
@@ -223,7 +223,7 @@ test("过程消息不推进 Step，也不新增模型调用或工具执行", asy
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
             : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", completionEvidence: [] }) },
+                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
             ),
     });
     const plain = createHarness({
@@ -232,7 +232,7 @@ test("过程消息不推进 Step，也不新增模型调用或工具执行", asy
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
             : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", completionEvidence: [] }) },
+                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
             ),
     });
     await mixed.store.save(createGoalFixture());
@@ -306,13 +306,17 @@ test("越界工具审批等待时已提交过程说明保留，等待点不被�
     }));
 });
 
-test("完成候选被审查拒绝时不留下提前的正式正文", async () => {
+test("阶段完成候选被审查拒绝时不留下提前的正式正文", async () => {
     const harness = createHarness({
         respond: (_request, callIndex) => {
-            assert.equal(callIndex, 1);
+            if (callIndex === 1) {
+                return nativeResponse(
+                    { type: "text", text: "这是完成候选" },
+                    { type: "tool_call", callId: "call-1", toolId: "system_complete_run_stage", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
+                );
+            }
             return nativeResponse(
-                { type: "text", text: "这是完成候选" },
-                { type: "tool_call", callId: "call-1", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", completionEvidence: [] }) },
+                { type: "tool_call", callId: `call-${callIndex}`, toolId: "system_wait_for_input", argumentsJson: JSON.stringify({ reason: "等待补充证据" }) },
             );
         },
         review: () => blockResponse({
@@ -328,6 +332,8 @@ test("完成候选被审查拒绝时不留下提前的正式正文", async () =>
     assert.equal(result.ok, true);
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
+    const trajectory = await harness.trajectoryStore.read({ goalId: "process-message-goal", runId: "process-message-run" });
+    assert.ok(trajectory.some((event) => event.eventType === "run_stage_rejected"));
     const processMessages = persisted.state.messages.filter((message) =>
         message.role === "assistant" && message.purpose === "process");
     assert.equal(processMessages.length, 0);
@@ -381,7 +387,7 @@ test("过程消息不进入模型可见的协议 JSON，也不包含工具参数
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
             : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", completionEvidence: [] }) },
+                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
             ),
     });
     await harness.store.save(createGoalFixture());

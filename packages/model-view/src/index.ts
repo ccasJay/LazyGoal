@@ -9,8 +9,6 @@
 
 export type {
     ModelBlocker,
-    ModelCompletionCriterion,
-    ModelCompletionEvidence,
     ModelContextControl,
     ModelContextEpochView,
     ModelContextLookupFreshness,
@@ -35,11 +33,9 @@ export type {
     ModelMemoryEntryBase,
     ModelMemoryProtocol,
     ModelPendingAction,
-    ModelPlanRoute,
     ModelProfileView,
     ModelRunStageView,
     ModelStepRecord,
-    ModelTask,
     ModelToolCallAction,
     ModelToolDefinition,
     ModelContextCompactionView,

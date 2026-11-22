@@ -315,7 +315,7 @@ export class CompletionReviewInputBudgetError extends RangeError {
  *   async decide({ goal }) {
  *     return {
  *       kind: "decision",
- *       decision: { kind: "complete", summary: "目标完成", completionEvidence: [] },
+ *       decision: { kind: "complete", summary: "目标完成", evidenceSequences: [] },
  *     };
  *   },
  *   async think() {
@@ -401,7 +401,7 @@ export interface StepExecutor {
  * const executor = createStepExecutor(async ({ goal }) => ({
  *     kind: "complete",
  *     summary: "完成",
- *     completionEvidence: [],
+ *     evidenceSequences: [],
  * }), async () => ({ kind: "accept" }));
  * ```
  */

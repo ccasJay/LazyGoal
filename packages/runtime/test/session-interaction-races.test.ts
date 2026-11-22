@@ -234,64 +234,6 @@ test("问答等待：Interrupt 先受理后迟到回答与整体回复均失效"
     assert.equal(harness.calls(), 1, "失效回答不触发新的模型阶段");
 });
 
-test("任务审批等待：Interrupt 先受理后迟到批准与反馈不改变提案", async () => {
-    const store = new InMemoryGoalStore();
-    const harness = createHarness({
-        store,
-        decide: (_input, callIndex) => callIndex === 1
-            ? {
-                kind: "task_proposal",
-                task: { objective: "实现导入", completionCriteria: [{ text: "导入成功" }] },
-                planRoute: { stages: [{ target: "解析", acceptanceCriteria: ["覆盖主要格式"] }] },
-                approvalRequest: "请确认任务目标",
-            }
-            : { kind: "complete", summary: "完成", evidenceSequences: [] },
-    });
-    const goalId = "goal-race-task-approval";
-    const created = await harness.sessions.create({
-        goalId,
-        inputId: "input-first",
-        content: "需要任务审批的任务",
-        profileId: profile.id,
-        mode: "plan",
-    });
-    assert.equal(created.ok, true);
-    await harness.sessions.waitForIdle();
-    const waiting = await waitingIdentity(harness, goalId);
-    const pending = waiting.goal.state.run.pendingInteraction;
-    assert.ok(pending !== undefined && pending.kind === "task_approval");
-
-    const interrupted = await harness.sessions.sendSessionInput(goalId, {
-        kind: "interrupt",
-        inputId: "interrupt-task",
-        runId: waiting.runId,
-    });
-    assert.equal(interrupted.ok, true);
-    await harness.sessions.waitForIdle();
-
-    const lateApprove = await harness.sessions.sendSessionInput(goalId, {
-        kind: "respond",
-        inputId: "late-approve-task",
-        runId: waiting.runId,
-        requestId: pending.requestId,
-        response: { kind: "approve_task" },
-    });
-    assert.equal(lateApprove.ok, false);
-    const lateFeedback = await harness.sessions.sendSessionInput(goalId, {
-        kind: "respond",
-        inputId: "late-feedback-task",
-        runId: waiting.runId,
-        requestId: pending.requestId,
-        response: { kind: "feedback_task", feedback: "改一下范围" },
-    });
-    assert.equal(lateFeedback.ok, false);
-
-    const settled = await readGoal(harness, goalId);
-    assert.equal(settled.state.run.approvedTask, undefined, "迟到批准不改变任务提案状态");
-    assert.equal(settled.state.run.status, "cancelled");
-    assert.equal(settled.state.run.pendingInteraction, undefined);
-});
-
 test("工具审批等待：Interrupt 先受理后迟到批准不执行工具", async () => {
     let toolCalls = 0;
     const tool: Tool = {

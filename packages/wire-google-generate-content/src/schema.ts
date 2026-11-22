@@ -227,7 +227,7 @@ function stripCrossBranchFields(
     const allowed = new Set(Object.keys(branch.properties));
     for (const key of Object.keys(result)) {
         if (allowed.has(key)) continue;
-        if (key === "completionEvidence"
+        if (key === "evidenceSequences"
             && result[key] !== GEMINI_ABSENT_SENTINEL
             && result[key] !== null) continue;
         delete result[key];
@@ -252,7 +252,7 @@ function restoreGeminiProjectedValue(value: unknown, schema: JsonSchema202012): 
     const required = new Set(Array.isArray(schema.required) ? schema.required as readonly string[] : []);
     let changed = false;
     for (const key of Object.keys(value)) {
-        if (!(key in properties) && key === "completionEvidence" && value[key] === GEMINI_ABSENT_SENTINEL) {
+        if (!(key in properties) && key === "evidenceSequences" && value[key] === GEMINI_ABSENT_SENTINEL) {
             delete value[key];
             changed = true;
         }
@@ -270,13 +270,13 @@ function restoreGeminiProjectedValue(value: unknown, schema: JsonSchema202012): 
             changed = true;
             continue;
         }
-        if (key === "completionEvidence" && value[key] === GEMINI_ABSENT_SENTINEL) {
+        if (key === "evidenceSequences" && value[key] === GEMINI_ABSENT_SENTINEL) {
             delete value[key];
             changed = true;
             continue;
         }
-        if (key === "completionEvidence" && propertySchema.type === "array" && typeof value[key] === "string") {
-            const parsed = parseGeminiCompletionEvidence(value[key]);
+        if (key === "evidenceSequences" && propertySchema.type === "array" && typeof value[key] === "string") {
+            const parsed = parseGeminiEvidenceSequences(value[key]);
             if (parsed !== undefined) {
                 value[key] = parsed;
                 changed = true;
@@ -309,13 +309,13 @@ function matchesKnownSchemaShape(value: unknown, schema: JsonSchema202012): bool
             if (!isRecord(value) || schema.properties === undefined) return false;
             const properties = schema.properties as Record<string, JsonSchema202012>;
             if (schema.additionalProperties === false && Object.keys(value).some(key =>
-                !(key in properties) && !(key === "completionEvidence" && value[key] === GEMINI_ABSENT_SENTINEL))) return false;
+                !(key in properties) && !(key === "evidenceSequences" && value[key] === GEMINI_ABSENT_SENTINEL))) return false;
             return Object.entries(value).every(([key, propertyValue]) =>
                 properties[key] === undefined
-                    || (key === "completionEvidence"
+                    || (key === "evidenceSequences"
                         && properties[key]!.type === "array"
                         && (propertyValue === GEMINI_ABSENT_SENTINEL
-                            || parseGeminiCompletionEvidence(propertyValue) !== undefined))
+                            || parseGeminiEvidenceSequences(propertyValue) !== undefined))
                     || matchesKnownSchemaShape(propertyValue, properties[key]!));
         }
         default:
@@ -323,32 +323,17 @@ function matchesKnownSchemaShape(value: unknown, schema: JsonSchema202012): bool
     }
 }
 
-function parseGeminiCompletionEvidence(
-    value: unknown,
-): readonly { criterionIndex: number; evidenceSequences: readonly number[] }[] | undefined {
+function parseGeminiEvidenceSequences(value: unknown): readonly number[] | undefined {
     if (typeof value !== "string" || value.length === 0 || value === GEMINI_ABSENT_SENTINEL) return undefined;
 
-    const seenCriteria = new Set<number>();
-    const evidence: { criterionIndex: number; evidenceSequences: readonly number[] }[] = [];
-    for (const segment of value.split(";")) {
-        const fields = segment.split(":");
-        if (fields.length !== 2) return undefined;
-        const criterionIndex = parseGeminiSafeInteger(fields[0]!);
-        if (criterionIndex === undefined || seenCriteria.has(criterionIndex)) return undefined;
-
-        const sequenceValues = fields[1]!.split(",");
-        if (sequenceValues.length === 0 || sequenceValues.some(sequence => sequence.length === 0)) return undefined;
-        const evidenceSequences: number[] = [];
-        for (const sequence of sequenceValues) {
-            const parsed = parseGeminiSafeInteger(sequence);
-            if (parsed === undefined) return undefined;
-            evidenceSequences.push(parsed);
-        }
-
-        seenCriteria.add(criterionIndex);
-        evidence.push({ criterionIndex, evidenceSequences });
+    const sequences: number[] = [];
+    for (const sequence of value.split(",")) {
+        if (sequence.length === 0) return undefined;
+        const parsed = parseGeminiSafeInteger(sequence);
+        if (parsed === undefined) return undefined;
+        sequences.push(parsed);
     }
-    return evidence.length === 0 ? undefined : evidence;
+    return sequences.length === 0 ? undefined : sequences;
 }
 
 function parseGeminiSafeInteger(value: string): number | undefined {
@@ -438,7 +423,7 @@ function mergeGeminiUnion(
                     if (path.join(".") === "properties.result" && key === "kind" && discriminatorValues.includes("tool_call")) {
                         merged = {
                             ...merged,
-                            description: "Select exactly one result shape: kind=\"tool_call\" requires action and completionEvidence=\"__lazygoal_absent__\" and forbids summary, reason, and error; kind=\"complete\" requires summary and compact completionEvidence and forbids action; kind=\"wait\" requires reason and completionEvidence=\"__lazygoal_absent__\" and forbids action, summary, and error; kind=\"fail\" requires error and completionEvidence=\"__lazygoal_absent__\" and forbids action, summary, and reason; kind=\"context_lookup\" requires need, question, filters, and completionEvidence=\"__lazygoal_absent__\".",
+                            description: "Select exactly one result shape: kind=\"tool_call\" requires action and evidenceSequences=\"__lazygoal_absent__\" and forbids summary, reason, and error; kind=\"complete\" requires summary and evidenceSequences and forbids action; kind=\"wait\" requires reason and evidenceSequences=\"__lazygoal_absent__\" and forbids action, summary, and error; kind=\"fail\" requires error and evidenceSequences=\"__lazygoal_absent__\" and forbids action, summary, and reason; kind=\"context_lookup\" requires need, question, filters, and evidenceSequences=\"__lazygoal_absent__\".",
                         };
                     }
                     if (path.join(".") === "properties.result" && key === "memoryPatch") {
@@ -449,13 +434,11 @@ function mergeGeminiUnion(
                             description: "Required. Return null. Google strict output does not emit Working Memory updates.",
                         };
                     }
-                    if (path.join(".") === "properties.result" && key === "completionEvidence") {
+                    if (path.join(".") === "properties.result" && key === "evidenceSequences") {
                         merged = {
                             type: "string",
-                            description: "For kind=\"complete\", use <criterionIndex>:<sequence>[,<sequence>][;<criterionIndex>:...] (for example, 0:96), with at least one committed observation sequence for every criterion. For every other kind, return __lazygoal_absent__.",
+                            description: "For kind=\"complete\" or kind=\"run_stage_complete\", provide comma-separated committed Tool/Observation sequence numbers (for example, \"96,97\"). For every other kind, return __lazygoal_absent__.",
                         };
-                    }
-                    if (path.join(".") === "properties.result" && key === "completionEvidence") {
                         return [key, merged];
                     }
                     if (requiredWhen.length === 0 || required.includes(key)) return [key, merged];
@@ -467,7 +450,7 @@ function mergeGeminiUnion(
                     }];
                 })),
                 required: path.join(".") === "properties.result"
-                    ? [...new Set([...required, "action", "summary", "completionEvidence", "memoryPatch"].filter(k => keys.includes(k)))]
+                    ? [...new Set([...required, "action", "summary", "evidenceSequences", "memoryPatch"].filter(k => keys.includes(k)))]
                     : required,
             });
         }

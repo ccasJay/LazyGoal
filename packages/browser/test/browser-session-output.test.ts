@@ -260,7 +260,6 @@ test("state_sync 携带可直接应用的完整控制快照且每次同步只读
     assert.equal(snapshot.goal.goalId, goal.id);
     assert.equal(snapshot.goal.currentRunId, goal.state.run.id);
     assert.equal(snapshot.goal.runStatus, "running");
-    assert.equal(snapshot.goal.currentRunMode, "normal");
     assert.equal(snapshot.goal.pendingAction?.actionId, "action-snapshot-1");
     assert.equal(snapshot.goal.pendingAction?.status, "approved");
     assert.equal(snapshot.goal.execution?.state, "active");
@@ -292,7 +291,6 @@ test("快照无法与 Runtime 状态对齐时省略，不拼接不同提交的�
             goalId: goal.id,
             runId: goal.state.run.id,
             runStatus: "running",
-            mode: "normal",
             commitRevision: 3,
             queueRevision: 0,
             queuePaused: false,
@@ -319,7 +317,6 @@ test("真实 SSE 端点输出单一会话协议事件，不保留第二条旧事
     const routes = createBrowserGoalRoutes({
         async list() { return { goals: [], unreadableCount: 0 }; },
         async read() { return undefined; },
-        async enterPlanMode() { return { ok: false as const, error: "plan_mode_failed" as const }; },
         async models() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         async selectModel() { return { ok: false as const, error: "model_selection_failed" as const }; },
@@ -345,7 +342,7 @@ test("真实 SSE 端点输出单一会话协议事件，不保留第二条旧事
             async readMessage() { return { ok: false as const, error: "message_not_found" as const }; },
         },
     });
-    events.push({ type: "state_sync", goalId: goal.id, state: { goalId: goal.id, runId: goal.state.run.id, runStatus: "running", mode: "normal", commitRevision: 1, queueRevision: 0, queuePaused: false, pendingMessageCount: 0, pendingSteerCount: 0, needsRecovery: false, executionOwner: true, messages: { count: 0, recent: [] } } });
+    events.push({ type: "state_sync", goalId: goal.id, state: { goalId: goal.id, runId: goal.state.run.id, runStatus: "running", commitRevision: 1, queueRevision: 0, queuePaused: false, pendingMessageCount: 0, pendingSteerCount: 0, needsRecovery: false, executionOwner: true, messages: { count: 0, recent: [] } } });
     const response = await routes.request(`http://localhost/api/goals/${goal.id}/events`);
     assert.equal(response.status, 200);
     const reader = response.body?.getReader();

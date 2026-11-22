@@ -163,7 +163,6 @@ test("按交互种类分派：匹配函数处理，缺少函数或 unhandled 保
             assert.equal(detail.ok, true);
             return { kind: "unhandled" };
         },
-        onTaskApproval: async () => { otherCalls.push("task"); return { kind: "unhandled" }; },
         onActionApproval: async () => { otherCalls.push("action"); return { kind: "unhandled" }; },
         onActionRecovery: async () => { otherCalls.push("recovery"); return { kind: "unhandled" }; },
     });

@@ -25,7 +25,7 @@ import {
 import {
     InMemoryToolRegistry,
 } from "../../tool-core/src/index";
-import { currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingScope } from "./current-fixtures";
+import { committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingScope } from "./current-fixtures";
 import { createTestBinding, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
@@ -52,8 +52,6 @@ function programGoal(id: string, runId: string): Goal {
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan",
-                approvedTask: { objective: "按顺序执行程序批次", completionCriteria: [] },
                 exposedToolIds: [...profile.toolIds],
                 currentStage: {
                     stageId: "stage-1",
@@ -141,8 +139,21 @@ function batchDecision(
     return { kind: "batch", decisions };
 }
 
-function completeDecision(summary: string): DecideStageResult {
-    return { kind: "decision", decision: { kind: "complete", summary, completionEvidence: [] } };
+function completeDecision(
+    summary: string,
+    input: StepExecutionInput,
+    trajectory: InMemoryTrajectoryStore,
+): DecideStageResult {
+    return {
+        kind: "decision",
+        decision: {
+            kind: "complete",
+            summary,
+            evidenceSequences: [
+                committedToolEvidenceSequence(trajectory, input.goal.state.run.committedThroughSequence),
+            ],
+        },
+    };
 }
 
 function scriptedExecutor(
@@ -169,7 +180,7 @@ test("程序位于新批次队首时，开始检查点保存剩余 Action 并在
     await fixture.store.save(goal);
     const ref = { goalId: goal.id, runId: goal.state.run.id };
     let modelCalls = 0;
-    const executor = scriptedExecutor((_input, call) => {
+    const executor = scriptedExecutor((input, call) => {
         modelCalls = call;
         return call === 1
             ? batchDecision(
@@ -177,7 +188,7 @@ test("程序位于新批次队首时，开始检查点保存剩余 Action 并在
                 { kind: "tool_call", action: readAction("read-b", "b") },
                 { kind: "tool_call", action: readAction("read-c", "c") },
             )
-            : completeDecision("Done");
+            : completeDecision("Done", input, fixture.trajectoryStore);
     });
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
@@ -228,7 +239,7 @@ test("程序位于批次中间时，开始检查点只消费队首并保留后�
     await fixture.store.save(goal);
     const ref = { goalId: goal.id, runId: goal.state.run.id };
     let modelCalls = 0;
-    const executor = scriptedExecutor((_input, call) => {
+    const executor = scriptedExecutor((input, call) => {
         modelCalls = call;
         return call === 1
             ? batchDecision(
@@ -236,7 +247,7 @@ test("程序位于批次中间时，开始检查点只消费队首并保留后�
                 { kind: "tool_call", action: programAction("parent-middle", childWriteCode) },
                 { kind: "tool_call", action: readAction("read-c", "c") },
             )
-            : completeDecision("Done");
+            : completeDecision("Done", input, fixture.trajectoryStore);
     });
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
@@ -282,12 +293,12 @@ test("程序位于批次末尾时，开始检查点清空批次游标", {
     const goal = programGoal("program-batch-tail", "run-program-batch-tail");
     await fixture.store.save(goal);
     const ref = { goalId: goal.id, runId: goal.state.run.id };
-    const executor = scriptedExecutor((_input, call) => call === 1
+    const executor = scriptedExecutor((input, call) => call === 1
         ? batchDecision(
             { kind: "tool_call", action: readAction("read-a", "a") },
             { kind: "tool_call", action: programAction("parent-tail", childWriteCode) },
         )
-        : completeDecision("Done"));
+        : completeDecision("Done", input, fixture.trajectoryStore));
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
         store: fixture.store,
@@ -325,12 +336,12 @@ test("父程序审批等待已消费批次项，批准启动时不会二次推�
     const goal = programGoal("program-batch-parent-approval", "run-program-batch-parent-approval");
     await fixture.store.save(goal);
     const ref = { goalId: goal.id, runId: goal.state.run.id };
-    const executor = scriptedExecutor((_input, call) => call === 1
+    const executor = scriptedExecutor((input, call) => call === 1
         ? batchDecision(
             { kind: "tool_call", action: programAction("parent-approval", childWriteCode) },
             { kind: "tool_call", action: readAction("read-b", "b") },
         )
-        : completeDecision("Done"));
+        : completeDecision("Done", input, fixture.trajectoryStore));
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
         store: fixture.store,
@@ -402,12 +413,12 @@ test("程序开始检查点保存前失败时不启动 worker，恢复后仍从�
             await fixture.store.save(candidate);
         },
     };
-    const executor = scriptedExecutor((_input, call) => call === 1
+    const executor = scriptedExecutor((input, call) => call === 1
         ? batchDecision(
             { kind: "tool_call", action: programAction("parent-save", childWriteCode) },
             { kind: "tool_call", action: readAction("read-b", "b") },
         )
-        : completeDecision("Done"));
+        : completeDecision("Done", input, fixture.trajectoryStore));
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
         store,
@@ -428,12 +439,12 @@ test("程序开始检查点保存前失败时不启动 worker，恢复后仍从�
         workspaceRoot: boundaryWorkspaceRoot,
         store: fixture.store,
         trajectoryStore: fixture.trajectoryStore,
-        executor: scriptedExecutor((_input, call) => call === 1
+        executor: scriptedExecutor((input, call) => call === 1
             ? batchDecision(
                 { kind: "tool_call", action: programAction("parent-save", childWriteCode) },
                 { kind: "tool_call", action: readAction("read-b", "b") },
             )
-            : completeDecision("Done")),
+            : completeDecision("Done", input, fixture.trajectoryStore)),
         toolRegistry: fixture.registry,
         toolPolicy: { evaluate: ({ action }) => action.toolId === "write_file" ? "require_approval" : "allow" },
     });
@@ -480,12 +491,12 @@ test("程序开始检查点保存后、worker 启动前中断时以同一检查�
             }
         },
     };
-    const executor = scriptedExecutor((_input, call) => call === 1
+    const executor = scriptedExecutor((input, call) => call === 1
         ? batchDecision(
             { kind: "tool_call", action: programAction("parent-saved", childWriteCode) },
             { kind: "tool_call", action: readAction("read-b", "b") },
         )
-        : completeDecision("Done"));
+        : completeDecision("Done", input, fixture.trajectoryStore));
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
         store,
@@ -515,12 +526,12 @@ test("程序开始检查点保存后、worker 启动前中断时以同一检查�
         workspaceRoot: boundaryWorkspaceRoot,
         store: fixture.store,
         trajectoryStore: fixture.trajectoryStore,
-        executor: scriptedExecutor((_input, call) => call === 1
+        executor: scriptedExecutor((input, call) => call === 1
             ? batchDecision(
                 { kind: "tool_call", action: programAction("parent-saved", childWriteCode) },
                 { kind: "tool_call", action: readAction("read-b", "b") },
             )
-            : completeDecision("Done")),
+            : completeDecision("Done", input, fixture.trajectoryStore)),
         toolRegistry: fixture.registry,
         toolPolicy: { evaluate: ({ action }) => action.toolId === "write_file" ? "require_approval" : "allow" },
     });

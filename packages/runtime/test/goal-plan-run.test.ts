@@ -11,7 +11,7 @@ import {
     type AgentDecision,
     type AgentProfile,
     type Goal,
-    type GoalTask,
+
     type StepExecutionInput,
     type StepExecutor,
 } from "../src/index";
@@ -23,7 +23,7 @@ import {
     type ToolDefinition,
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
-import { BaseTestStepExecutor, currentProtocols, InMemoryTrajectoryStore, trajectoryStoreFor } from "./current-fixtures";
+import { BaseTestStepExecutor, committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, trajectoryStoreFor } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
@@ -32,11 +32,6 @@ const profile: AgentProfile = {
     systemPrompt: "You execute one planned Todo at a time.",
     instructions: [],
     toolIds: [],
-};
-
-const task: GoalTask = {
-    objective: "执行计划项",
-    completionCriteria: [],
 };
 
 const OBSERVATION_TOOL_INPUT = objectInputSchema();
@@ -107,7 +102,11 @@ class TodoCompletionExecutor extends BaseTestStepExecutor {
                 ],
             };
         }
-        return { kind: "complete", summary: "Run 已完成", completionEvidence: [] };
+        return {
+            kind: "complete",
+            summary: "Run 已完成",
+            evidenceSequences: [committedToolEvidenceSequence(this.trajectory, goal.state.run.committedThroughSequence)],
+        };
     }
 }
 
@@ -148,7 +147,11 @@ class MultiTodoExecutor extends BaseTestStepExecutor {
             };
         }
         if (this.index === 5) {
-            return { kind: "complete", summary: "两个计划项均已完成", completionEvidence: [] };
+            return {
+                kind: "complete",
+                summary: "两个计划项均已完成",
+                evidenceSequences: [committedToolEvidenceSequence(this.trajectory, goal.state.run.committedThroughSequence)],
+            };
         }
         throw new Error("unexpected executor call");
     }
@@ -180,7 +183,6 @@ function withObservationTool(goal: Goal): Goal {
 
 function planGoal(
     runStatus: "running" | "created" = "running",
-    decisionTask: GoalTask | undefined = task,
 ): Goal {
     const created = createGoal({
         ...currentProtocols,
@@ -189,7 +191,6 @@ function planGoal(
         promptBundleVersion: 1,
         profile,
         runId: "run-1",
-        mode: "plan",
     });
     const added = reduceGoalPlan(createEmptyGoalPlan(), {
         baseRevision: 0,
@@ -197,8 +198,8 @@ function planGoal(
     }, { idFactory: () => "todo-1" });
     if (!added.ok) throw new Error(added.error.message);
     const run = runStatus === "running"
-        ? transition(createRun("run-1", "plan"), { kind: "start" })
-        : { ok: true as const, state: createRun("run-1", "plan") };
+        ? transition(createRun("run-1"), { kind: "start" })
+        : { ok: true as const, state: createRun("run-1") };
     if (!run.ok) throw new Error(run.error.message);
     return {
         ...created,
@@ -206,10 +207,7 @@ function planGoal(
             ...created.state,
             workflow: { phase: "executing" },
             goalPlan: added.plan,
-            run: {
-                ...run.state,
-                ...(decisionTask === undefined ? {} : { approvedTask: decisionTask }),
-            },
+            run: run.state,
         },
     };
 }
@@ -222,7 +220,6 @@ function emptyPlanGoal(): Goal {
         promptBundleVersion: 1,
         profile,
         runId: "run-plan-update",
-        mode: "plan",
     });
 }
 
@@ -233,7 +230,7 @@ test("首次成功 GoalPlan Patch 才创建计划，并作为非终态 Step 持�
         ...created,
         state: {
             ...created.state,
-            run: createRun("run-plan-update", "plan"),
+            run: createRun("run-plan-update"),
         },
     };
     await store.save(initial);
@@ -248,10 +245,8 @@ test("首次成功 GoalPlan Patch 才创建计划，并作为非终态 Step 持�
                 operations: [{ type: "add", content: "先建立清单" }],
             },
             {
-                kind: "task_proposal",
-                task: { objective: "执行当前计划请求", completionCriteria: [{ text: "请求已完成" }] },
-                planRoute: { stages: [{ target: "完成请求", acceptanceCriteria: ["请求已完成"] }] },
-                approvalRequest: "请批准执行目标",
+                kind: "wait",
+                reason: "等待计划请求的下一次输入",
             },
         ]),
     });
@@ -260,15 +255,9 @@ test("首次成功 GoalPlan Patch 才创建计划，并作为非终态 Step 持�
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "waiting");
-    assert.equal(result.state.stepCount, 1);
+    assert.equal(result.state.stepCount, 2);
     const saved = await store.restore(initial.id);
-    assert.equal(saved?.state.run.mode, "plan");
-    assert.equal(saved?.state.run.pendingInteraction?.kind, "task_approval");
-    if (saved?.state.run.pendingInteraction?.kind === "task_approval") {
-        assert.deepEqual(saved.state.run.pendingInteraction.planRouteCandidate, {
-            stages: [{ target: "完成请求", acceptanceCriteria: ["请求已完成"] }],
-        });
-    }
+    assert.equal(saved?.state.run.pendingInteraction, undefined);
     assert.deepEqual(saved?.state.goalPlan, {
         revision: 1,
         items: [{ id: "todo-1-1", content: "先建立清单", position: 0, status: "pending" }],
@@ -321,7 +310,7 @@ test("当前 Run 完成后，GoalPlan Todo 状态独立保留", async () => {
         executor: new SequenceExecutor([{
             kind: "complete",
             summary: "计划项已完成",
-            completionEvidence: [],
+            evidenceSequences: [],
         }]),
     }).run({ goalId: initial.id, runId: initial.state.run.id });
 

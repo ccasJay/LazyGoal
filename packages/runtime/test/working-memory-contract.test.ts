@@ -150,7 +150,7 @@ test("protocol validator is a side-effect-free boundary and object input carries
             calls.push(received);
             return {
                 kind: "complete" as const,
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "contract test",
             };
         },

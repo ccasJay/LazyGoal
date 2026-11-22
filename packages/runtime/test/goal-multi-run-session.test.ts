@@ -11,7 +11,6 @@ import {
     type AgentProfile,
     type Goal,
     type GoalProgressResult,
-    type GoalTask,
     type RunRef,
     type RunScheduler,
     type RunnerResult,
@@ -27,30 +26,24 @@ const profile: AgentProfile = {
     toolIds: [],
 };
 
-const task: GoalTask = {
-    objective: "完成会话目标",
-    completionCriteria: [],
-};
-
-function completedGoal(mode: "normal" | "plan"): Goal {
+function completedGoal(withGoalPlan = false): Goal {
     const created = createGoal({
         ...currentProtocols,
-        id: `goal-continue-${mode}`,
+        id: `goal-continue-${withGoalPlan ? "plan" : "normal"}`,
         intent: "首轮输入",
         promptBundleVersion: 1,
         profile,
         runId: "run-1",
-        mode,
     });
     const started = transition(created.state.run, { kind: "start" });
     if (!started.ok) throw new Error(started.error.message);
     const completed = transition(started.state, {
         kind: "decision",
-        decision: { kind: "complete", summary: "首轮完成", completionEvidence: [] },
+        decision: { kind: "complete", summary: "首轮完成", evidenceSequences: [] },
     });
     if (!completed.ok) throw new Error(completed.error.message);
 
-    const plan = mode === "plan"
+    const plan = withGoalPlan
         ? reduceGoalPlan(createEmptyGoalPlan(), {
             baseRevision: 0,
             operations: [{ type: "add", content: "下一项工作" }],
@@ -65,7 +58,6 @@ function completedGoal(mode: "normal" | "plan"): Goal {
             workflow: { phase: "executing" },
             run: {
                 ...completed.state,
-                ...(mode === "plan" ? { approvedTask: task } : {}),
             },
             ...(plan === undefined ? {} : { goalPlan: plan.plan }),
         },
@@ -103,7 +95,7 @@ function requireFailure(result: GoalProgressResult) {
 
 test("completed normal Run is archived before a new Run is scheduled", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("normal");
+    const initial = completedGoal();
     await store.save(initial);
     const scheduler = new WaitingScheduler(store);
     const trajectoryStore = trajectoryStoreFor(store);
@@ -127,7 +119,6 @@ test("completed normal Run is archived before a new Run is scheduled", async () 
     const persisted = await store.restore(initial.id);
     assert.ok(persisted);
     assert.equal(persisted.state.run.id, "run-2");
-    assert.equal(persisted.state.run.mode, "normal");
     const continuationMessage = persisted.state.messages.at(-1);
     assert.equal(continuationMessage?.role, "user");
     assert.equal(continuationMessage?.content, "继续处理新的输入");
@@ -150,7 +141,7 @@ test("completed normal Run is archived before a new Run is scheduled", async () 
 
 test("failed Run can accept a new message while preserving its failure in history", async () => {
     const store = new InMemoryGoalStore();
-    const completed = completedGoal("normal");
+    const completed = completedGoal();
     const initial: Goal = {
         ...completed,
         state: {
@@ -234,7 +225,7 @@ test("cancelled Run can accept a continuation in the same Goal", async () => {
 
 test("continuing a Plan Run defaults to normal mode and preserves its independent GoalPlan", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("plan");
+    const initial = completedGoal(true);
     await store.save(initial);
     const scheduler = new WaitingScheduler(store);
     const coordinator = new GoalCoordinator({
@@ -253,7 +244,6 @@ test("continuing a Plan Run defaults to normal mode and preserves its independen
     assert.equal(result.kind, "waiting");
     const persisted = await store.restore(initial.id);
     assert.ok(persisted);
-    assert.equal(persisted.state.run.mode, "normal");
     assert.equal(persisted.state.run.id, "run-2");
     assert.deepEqual(persisted.state.goalPlan?.items, [{
         id: "todo-1",
@@ -262,12 +252,11 @@ test("continuing a Plan Run defaults to normal mode and preserves its independen
         status: "pending",
     }]);
     assert.equal(persisted.state.goalPlan?.revision, 1);
-    assert.equal(persisted.state.nextRunMode, undefined);
 });
 
 test("continue only requires a completed current Run and non-empty input", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("normal");
+    const initial = completedGoal();
     await store.save(initial);
     const coordinator = new GoalCoordinator({
         store,
@@ -308,7 +297,7 @@ test("continue only requires a completed current Run and non-empty input", async
     assert.equal(wrongState.error.code, "GOAL_NOT_COMPLETED");
     assert.equal((await store.restore(initial.id))?.state.run.id, "run-1");
 
-    const plan = completedGoal("plan");
+    const plan = completedGoal(true);
     const completedTodo = {
         ...plan,
         state: {
@@ -332,13 +321,12 @@ test("continue only requires a completed current Run and non-empty input", async
     assert.equal(noTodo.ok, true);
     const continued = await store.restore(completedTodo.id);
     assert.equal(continued?.state.run.id, "run-3");
-    assert.equal(continued?.state.run.mode, "normal");
     assert.deepEqual(continued?.state.goalPlan, completedTodo.state.goalPlan);
 });
 
 test("同一 Goal 的并发 continue 只消费一次 completed Run", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("normal");
+    const initial = completedGoal();
     await store.save(initial);
     let nextId = 1;
     const scheduler = new WaitingScheduler(store);
@@ -361,7 +349,7 @@ test("同一 Goal 的并发 continue 只消费一次 completed Run", async () =>
 
 test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("normal");
+    const initial = completedGoal();
     await store.save(initial);
     const scheduler = new WaitingScheduler(store);
     const coordinator = new GoalCoordinator({
@@ -402,7 +390,7 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
 
 test("continuation without an explicit thinking effort uses the provider default", async () => {
     const store = new InMemoryGoalStore();
-    const initial = completedGoal("normal");
+    const initial = completedGoal();
     await store.save({
         ...initial,
         state: {

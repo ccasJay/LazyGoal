@@ -139,8 +139,6 @@ export function buildCompletionReviewRequest(
                 conversation,
                 conversationSources,
                 currentRunStart,
-                runMode: input.goal.state.run.mode,
-                approvedTask: input.goal.state.run.approvedTask,
                 ...(currentStage !== undefined ? { currentStage } : {}),
                 historicalLookup: input.contextLookupResult === undefined ? undefined : projectContextLookupResult(input.contextLookupResult),
                 candidate: input.candidate,

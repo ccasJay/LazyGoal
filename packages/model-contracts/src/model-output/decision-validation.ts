@@ -44,12 +44,8 @@ export function decodeBoundAgentDecision(
     switch (value.kind) {
         case "context_checkpoint":
             return decodeWithBinding(bindings.checkpoint, value);
-        case "complete": {
-            const candidates = Object.hasOwn(value, "completionEvidence")
-                ? [bindings.executing.executingComplete, bindings.executing.normalComplete]
-                : [bindings.executing.normalComplete, bindings.executing.executingComplete];
-            return decodeFirst(candidates, value);
-        }
+        case "complete":
+            return decodeWithBinding(bindings.executing.normalComplete, value);
         case "wait":
             return decodeWithBinding(bindings.executing.wait, value);
         case "fail":
@@ -60,16 +56,12 @@ export function decodeBoundAgentDecision(
             return decodeWithBinding(bindings.executing.toolDiscovery, value);
         case "ask_user":
             return decodeWithBinding(bindings.executing.askUser, value);
-        case "task_proposal":
-            return decodeWithBinding(bindings.executing.taskProposal, value);
         case "goal_plan_update":
             return decodeWithBinding(bindings.executing.goalPlanUpdate, value);
         case "run_stage_update":
             return decodeWithBinding(bindings.executing.runStageUpdate, value);
         case "run_stage_complete":
             return decodeWithBinding(bindings.executing.runStageComplete, value);
-        case "run_plan_route_update":
-            return decodeWithBinding(bindings.executing.runPlanRouteUpdate, value);
         default:
             throw validationError(
                 "invalid_enum_value",

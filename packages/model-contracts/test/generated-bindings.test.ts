@@ -43,17 +43,14 @@ test("真实生成绑定装配全部模型组合入口", () => {
     assert.equal(completionReview.reject.contractId, "model.output.review.reject");
     for (const binding of [
         executing.normalComplete,
-        executing.executingComplete,
         executing.wait,
         executing.fail,
         executing.contextLookup,
         executing.toolDiscovery,
         executing.askUser,
-        executing.taskProposal,
         executing.goalPlanUpdate,
         executing.runStageUpdate,
         executing.runStageComplete,
-        executing.runPlanRouteUpdate,
         executing.requestThink,
         ...Object.values(systemTools),
     ]) {
@@ -63,7 +60,7 @@ test("真实生成绑定装配全部模型组合入口", () => {
 });
 
 test("生成 Provider Schema 保留数组长度、整数元素与过滤器上限", () => {
-    const declarations = createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false);
+    const declarations = createBoundUnifiedToolDeclarations([], modelOutputBindings);
     const askUser = declarations.find((declaration) => declaration.id === "ask_user");
     assert.ok(askUser !== undefined);
     const askProperties = askUser.parametersSchema.properties as Record<string, unknown>;
@@ -156,9 +153,9 @@ test("真实绑定拒绝越界数组与非法整数元素", () => {
     assert.equal(badStepIndex.ok, false);
     if (!badStepIndex.ok) assert.ok(badStepIndex.issues.some((issue) => issue.code === "number_minimum" && issue.path === "/request/filters/stepIndexes/0"));
 
-    const emptyEvidence = modelOutputBindings.systemTools.completeTask.read({
+    const emptyEvidence = modelOutputBindings.systemTools.completeRun.read({
         summary: "done",
-        completionEvidence: [],
+        evidenceSequences: [],
         memoryPatch: {
             protocolVersion: 1,
             operations: [{
@@ -266,7 +263,7 @@ test("真实绑定支持 strict 与 prompt-only 共用可移植 Schema", () => {
     assert.equal(bundle.shapeGuide.startsWith(SHAPE_GUIDE_PREFIX), true);
     assert.equal(JSON.parse(bundle.shapeGuide.slice(SHAPE_GUIDE_PREFIX.length + 1)).type, "object");
 
-    for (const declaration of createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false)) {
+    for (const declaration of createBoundUnifiedToolDeclarations([], modelOutputBindings)) {
         assert.doesNotThrow(() => new Ajv2020({ strict: true, allErrors: true }).compile(declaration.parametersSchema));
         const probe = declaration.id === "ask_user"
             ? { questions: [{ header: "h", question: "q", options: [{ label: "a", description: null }, { label: "b", description: null }], multiSelect: false }], memoryPatch: null }

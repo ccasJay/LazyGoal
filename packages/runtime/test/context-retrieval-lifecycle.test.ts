@@ -90,8 +90,6 @@ function runningGoal(committedThroughSequence = 0): Goal {
                 ...created.state.run,
                 status: "running",
                 committedThroughSequence,
-
-                mode: "plan", approvedTask: { objective: "检索历史上下文", completionCriteria: [] },
             },
         },
     };
@@ -144,7 +142,7 @@ test("Runner executes Context Lookup as one step and exposes only its committed 
             need: "historical_execution",
             question: "之前读取过哪个对象？",
         },
-        { kind: "complete", summary: "完成", completionEvidence: [] },
+        { kind: "complete", summary: "完成", evidenceSequences: [] },
     ]);
     const portCalls: number[] = [];
     const port: ContextLookupPort = {
@@ -234,7 +232,7 @@ test("Runner resumes a committed lookup result after interruption without queryi
             };
         }
         controller.abort();
-        return { kind: "complete", summary: "不会提交", completionEvidence: [] };
+        return { kind: "complete", summary: "不会提交", evidenceSequences: [] };
     }, async () => ({ kind: "accept" }));
     let portCalls = 0;
     const port: ContextLookupPort = {
@@ -270,7 +268,7 @@ test("Runner resumes a committed lookup result after interruption without queryi
         },
         executor: createStepExecutor(async (input) => {
             resumedInputs.push(input);
-            return { kind: "complete", summary: "已恢复", completionEvidence: [] };
+            return { kind: "complete", summary: "已恢复", evidenceSequences: [] };
         }, async () => ({ kind: "accept" })),
     }).run({ goalId: goal.id, runId: goal.state.run.id });
 
@@ -286,7 +284,7 @@ test("Runtime 使用真实检索器处理空过滤数组", async () => {
     await store.save(goal);
     const executor = new RecordingStepExecutor([
         { kind: "context_lookup", need: "historical_execution", question: "seed", filters: { actionIds: [], paths: [], stepIndexes: [] } },
-        { kind: "complete", summary: "完成", completionEvidence: [] },
+        { kind: "complete", summary: "完成", evidenceSequences: [] },
     ]);
     const result = await new Runner({ store, executor, trajectoryStore: trajectory,
         contextLookupPort: new IndexedContextLookupService({ trajectoryStore: trajectory, minimumScore: 0 }),

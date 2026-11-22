@@ -13,7 +13,7 @@ const view: ModelInferenceView = {
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
     },
-    dynamicContext: { runMode: "normal", goalPlanWritable: false, authorizedTools: [] },
+    dynamicContext: { authorizedTools: [] },
     conversation: [],
     workingContext: { phase: "executing", intent: "完成目标", execution: { stepCount: 0 } },
     workingMemory: {

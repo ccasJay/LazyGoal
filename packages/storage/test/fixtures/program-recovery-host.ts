@@ -48,8 +48,6 @@ if (mode === "start") {
             run: {
                 ...created.state.run,
                 exposedToolIds: [...created.definition.profile.toolIds],
-                mode: "plan",
-                approvedTask: { objective: "Recover program", completionCriteria: [] },
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,

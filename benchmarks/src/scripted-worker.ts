@@ -20,7 +20,6 @@ export const CONTEXT_PROMPT_ASSETS = [
     "packages/prompt-bundle/src/prompting/profile@1.njk",
     "packages/prompt-bundle/src/prompting/authorized-tools@1.njk",
     "packages/prompt-bundle/src/prompting/run-mode@1.njk",
-    "packages/prompt-bundle/src/prompting/approved-task@1.njk",
     "packages/prompt-bundle/src/prompting/goal-plan@1.njk",
     "packages/prompt-bundle/src/prompting/working-memory@1.njk",
     "packages/prompt-bundle/src/prompting/goal-context-navigation@1.njk",

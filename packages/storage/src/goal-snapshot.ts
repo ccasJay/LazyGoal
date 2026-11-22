@@ -74,24 +74,6 @@ export interface GoalSnapshotDefinitionV1 {
     readonly executionPolicy: { readonly maxSteps: number };
 }
 
-/** Snapshot 中单条完成条件的验收声明。 */
-export interface GoalSnapshotCompletionAcceptanceV1 {
-    readonly expectToolId: string;
-    readonly expectOutcome: "success" | "failure";
-}
-
-/** Snapshot 中的单条完成条件。 */
-export interface GoalSnapshotCompletionCriterionV1 {
-    readonly text: string;
-    readonly acceptance?: GoalSnapshotCompletionAcceptanceV1 | undefined;
-}
-
-/** Snapshot 中的任务定义。 */
-export interface GoalSnapshotTaskV1 {
-    readonly objective: string;
-    readonly completionCriteria: readonly GoalSnapshotCompletionCriterionV1[];
-}
-
 /**
  * Snapshot 中保存的消息来源。
  *
@@ -236,12 +218,6 @@ export interface GoalSnapshotMemoryPatchV1 {
     readonly operations: readonly GoalSnapshotMemoryPatchOperationV1[];
 }
 
-/** Structured complete Decision 的完成证据。 */
-export interface GoalSnapshotCompletionEvidenceV1 {
-    readonly criterionIndex: number;
-    readonly evidenceSequences: readonly number[];
-}
-
 /** Snapshot 中可回放的 GoalPlan 增量操作。 */
 export type GoalSnapshotGoalPlanPatchOperationV1 =
     | {
@@ -284,12 +260,6 @@ export type GoalSnapshotStructuredDecisionResultV1 =
         readonly kind: "complete";
         readonly summary: string;
         readonly evidenceSequences: readonly number[];
-        readonly memoryPatch?: GoalSnapshotMemoryPatchV1 | undefined;
-    }
-    | {
-        readonly kind: "complete";
-        readonly summary: string;
-        readonly completionEvidence: readonly GoalSnapshotCompletionEvidenceV1[];
         readonly memoryPatch?: GoalSnapshotMemoryPatchV1 | undefined;
     }
     | {
@@ -339,14 +309,6 @@ export type GoalSnapshotStructuredDecisionResultV1 =
         readonly stageId: string;
         readonly summary: string;
         readonly evidenceSequences?: readonly number[] | undefined;
-        readonly memoryPatch?: GoalSnapshotMemoryPatchV1 | undefined;
-    }
-    | {
-        readonly kind: "run_plan_route_update";
-        readonly baseRevision: number;
-        readonly reason: string;
-        readonly route: GoalSnapshotPlanRouteCandidateV1;
-        readonly approvalRequest?: string | undefined;
         readonly memoryPatch?: GoalSnapshotMemoryPatchV1 | undefined;
     };
 
@@ -563,57 +525,15 @@ export interface GoalSnapshotRunStageV1 {
 }
 
 /**
- * Snapshot 中单个 Plan Run 路线阶段。
- *
- * @example
- * ```ts
- * const stage: GoalSnapshotPlanRouteStageV1 = {
- *     stageId: "stage-1", revision: 1, status: "pending",
- *     target: "调查入口", acceptanceCriteria: ["定位实现"],
- * };
- * ```
- */
-export interface GoalSnapshotPlanRouteStageV1 {
-    readonly stageId: string;
-    readonly revision: number;
-    readonly status: "pending" | "executing" | "accepted";
-    readonly target: string;
-    readonly acceptanceCriteria: readonly string[];
-    readonly acceptedSequence?: number | undefined;
-}
-
-/**
- * Snapshot 中已批准 Plan Run 的完整阶段路线与恢复游标。
- *
- * @remarks 普通 Run 和尚未批准任务提案的 Plan Run 不包含该状态。
- *
- * @example
- * ```ts
- * const route: GoalSnapshotPlanRouteV1 = {
- *     revision: 1, nextStageIndex: 0, nextStageOrdinal: 2,
- *     stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "调查", acceptanceCriteria: ["定位入口"] }],
- * };
- * ```
- */
-export interface GoalSnapshotPlanRouteV1 {
-    readonly revision: number;
-    readonly revisionReason?: string;
-    readonly nextStageIndex: number;
-    readonly nextStageOrdinal: number;
-    readonly stages: readonly GoalSnapshotPlanRouteStageV1[];
-}
-
-/**
  * Snapshot 中的 Run 状态。
  *
  * @remarks
- * Run 自己持有模式与已批准任务；它不引用 GoalPlan Todo。
+ * Run 不引用 GoalPlan Todo。
  *
  * @example
  * ```ts
  * const run: GoalSnapshotRunStateV1 = {
  *   id: "run-1",
- *   mode: "normal",
  *   status: "created",
  *   stepCount: 0,
  *   committedThroughSequence: 0,
@@ -623,8 +543,6 @@ export interface GoalSnapshotPlanRouteV1 {
  */
 export interface GoalSnapshotRunStateV1 {
     readonly id: string;
-    readonly mode: "normal" | "plan";
-    readonly approvedTask?: GoalSnapshotTaskV1 | undefined;
     readonly status:
         | "created"
         | "running"
@@ -640,8 +558,6 @@ export interface GoalSnapshotRunStateV1 {
     readonly memoryRevision?: GoalSnapshotMemoryRevisionV1 | undefined;
     /** Snapshot 中当前活动或最新已接受的 Run 内部阶段。 */
     readonly currentStage?: GoalSnapshotRunStageV1 | undefined;
-    /** 已批准 Plan Run 的完整路线；普通 Run 和待审批 Run 省略。 */
-    readonly planRoute?: GoalSnapshotPlanRouteV1 | undefined;
     readonly lastStep?: GoalSnapshotStepRecordV1 | undefined;
     readonly pendingAction?: GoalSnapshotPendingActionV1 | undefined;
     /** 多调用批次中尚未暂存的后续决策；与 `pendingAction` 共同构成恢复点。 */
@@ -796,86 +712,8 @@ export interface GoalSnapshotPendingInteractionAskUserV1 {
     readonly questions: readonly GoalSnapshotAskUserQuestionV1[];
 }
 
-/**
- * Snapshot 中持久化等待用户批准或保留原路线的 Plan 路线修订。
- *
- * @example
- * ```ts
- * const pending: GoalSnapshotPendingInteractionPlanRouteApprovalV1 = {
- *     kind: "plan_route_approval",
- *     requestId: "route-approval-1",
- *     baseRevision: 1,
- *     candidate: { stages: [{ target: "调查", acceptanceCriteria: ["定位入口"] }] },
- *     reason: "新发现的要求扩大了交付范围",
- *     approvalRequest: "是否批准扩展后的路线？",
- * };
- * ```
- */
-export interface GoalSnapshotPendingInteractionPlanRouteApprovalV1 {
-    readonly kind: "plan_route_approval";
-    readonly requestId: string;
-    readonly baseRevision: number;
-    readonly candidate: GoalSnapshotPlanRouteCandidateV1;
-    readonly reason: string;
-    readonly approvalRequest: string;
-}
-
-/**
- * Snapshot 中持久化绑定当前 Run 与 request ID 的任务提案批准等待点。
- *
- * @example
- * ```ts
- * const pending: GoalSnapshotPendingInteractionTaskApprovalV1 = {
- *     kind: "task_approval",
- *     requestId: "proposal-1",
- *     proposal: { objective: "重构模块", completionCriteria: [] },
- *     planRouteCandidate: { stages: [{ target: "调查", acceptanceCriteria: ["定位入口"] }] },
- *     approvalRequest: "请确认任务目标",
- * };
- * ```
- */
-export interface GoalSnapshotPendingInteractionTaskApprovalV1 {
-    readonly kind: "task_approval";
-    readonly requestId: string;
-    readonly proposal: GoalSnapshotTaskV1;
-    readonly planRouteCandidate: GoalSnapshotPlanRouteCandidateV1;
-    readonly approvalRequest: string;
-}
-
-/**
- * Snapshot 中待审批路线的单个候选阶段。
- *
- * @example
- * ```ts
- * const stage: GoalSnapshotPlanRouteCandidateStageV1 = {
- *     target: "调查入口", acceptanceCriteria: ["定位现有实现"],
- * };
- * ```
- */
-export interface GoalSnapshotPlanRouteCandidateStageV1 {
-    readonly target: string;
-    readonly acceptanceCriteria: readonly string[];
-}
-
-/**
- * Snapshot 中任务审批交互携带的完整候选路线；获批后 Runtime 才分配阶段身份。
- *
- * @example
- * ```ts
- * const route: GoalSnapshotPlanRouteCandidateV1 = {
- *     stages: [{ target: "调查入口", acceptanceCriteria: ["定位现有实现"] }],
- * };
- * ```
- */
-export interface GoalSnapshotPlanRouteCandidateV1 {
-    readonly stages: readonly GoalSnapshotPlanRouteCandidateStageV1[];
-}
-
 /** Snapshot 中的挂起用户交互联合类型。 */
-export type GoalSnapshotPendingInteractionV1 =
-    | GoalSnapshotPendingInteractionAskUserV1
-    | GoalSnapshotPendingInteractionTaskApprovalV1
-    | GoalSnapshotPendingInteractionPlanRouteApprovalV1;
+export type GoalSnapshotPendingInteractionV1 = GoalSnapshotPendingInteractionAskUserV1;
 
 /** Snapshot 中的工作流状态，仅保留统一 executing 阶段。 */
 export type GoalSnapshotWorkflowV1 = {
@@ -923,7 +761,7 @@ export interface GoalSnapshotModelSelectionV1 {
 /**
  * Snapshot 中的 Goal 状态。
  *
- * @remarks 模式和已批准任务属于 Run；GoalPlan 与当前 Run 模式独立保存。
+ * @remarks GoalPlan 与当前 Run 独立保存。
  *
  * @example
  * ```ts
@@ -934,7 +772,6 @@ export interface GoalSnapshotModelSelectionV1 {
  * ```
  */
 export interface GoalSnapshotStateV1 {
-    readonly nextRunMode?: "plan" | undefined;
     /** Goal 级单调提交修订；省略等同 0。 */
     readonly commitRevision?: number | undefined;
     /** 已受理输入账本；省略表示尚未受理输入。 */
@@ -1108,9 +945,6 @@ const snapshotRules: readonly SnapshotRule[] = [
     integerRule(["state", "run", "committedThroughSequence"], { min: 0 }),
     stringRule(["state", "run", "memoryRevision", "eventId"], { minLength: 1 }),
     integerRule(["state", "run", "memoryRevision", "sequence"], { min: 1 }),
-    stringRule(["state", "run", "approvedTask", "objective"], { minLength: 1 }),
-    stringRule(["state", "run", "approvedTask", "completionCriteria", "*", "text"], { minLength: 1 }),
-    stringRule(["state", "run", "approvedTask", "completionCriteria", "*", "acceptance", "expectToolId"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "action", "actionId"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "action", "toolId"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "action", "observation", "summary"], { minLength: 1 }),
@@ -1177,16 +1011,6 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "currentStage", "latestReviewRejection", "feedback"], { minLength: 1 }),
     integerRule(["state", "run", "currentStage", "latestReviewRejection", "rejectedAtSequence"], { min: 0 }),
     integerRule(["state", "run", "currentStage", "acceptedSequence"], { min: 0 }),
-    integerRule(["state", "run", "planRoute", "revision"], { min: 1 }),
-    stringRule(["state", "run", "planRoute", "revisionReason"], { minLength: 1 }),
-    integerRule(["state", "run", "planRoute", "nextStageIndex"], { min: 0 }),
-    integerRule(["state", "run", "planRoute", "nextStageOrdinal"], { min: 1 }),
-    arrayRule(["state", "run", "planRoute", "stages"], { minLength: 1 }),
-    stringRule(["state", "run", "planRoute", "stages", "*", "stageId"], { minLength: 1 }),
-    integerRule(["state", "run", "planRoute", "stages", "*", "revision"], { min: 1 }),
-    stringRule(["state", "run", "planRoute", "stages", "*", "target"], { minLength: 1 }),
-    arrayRule(["state", "run", "planRoute", "stages", "*", "acceptanceCriteria"], { minLength: 1, items: "non-empty-string" }),
-    integerRule(["state", "run", "planRoute", "stages", "*", "acceptedSequence"], { min: 0 }),
     stringRule(["state", "run", "pendingInteraction", "requestId"], { minLength: 1 }),
     arrayRule(["state", "run", "pendingInteraction", "questions"], { minLength: 1, maxLength: 3 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "id"], { minLength: 1 }),
@@ -1196,18 +1020,6 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "id"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "label"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "description"], { minLength: 1 }),
-    integerRule(["state", "run", "pendingInteraction", "baseRevision"], { min: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "candidate", "stages"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "candidate", "stages", "*", "target"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "candidate", "stages", "*", "acceptanceCriteria"], { minLength: 1, items: "non-empty-string" }),
-    stringRule(["state", "run", "pendingInteraction", "reason"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "proposal", "objective"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "proposal", "completionCriteria", "*", "text"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "proposal", "completionCriteria", "*", "acceptance", "expectToolId"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "planRouteCandidate", "stages"], { minLength: 1 }),
-    stringRule(["state", "run", "pendingInteraction", "planRouteCandidate", "stages", "*", "target"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "planRouteCandidate", "stages", "*", "acceptanceCriteria"], { minLength: 1, items: "non-empty-string" }),
-    stringRule(["state", "run", "pendingInteraction", "approvalRequest"], { minLength: 1 }),
     integerRule(["state", "run", "contextEpoch", "number"], { min: 0 }),
     integerRule(["state", "run", "contextEpoch", "conversationStartIndex"], { min: 0 }),
     integerRule(["state", "run", "contextEpoch", "openedAtSequence"], { min: 0 }),
@@ -1245,9 +1057,7 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "lastStep", "result", "reason"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "result", "error"], { minLength: 1 }),
     integerRule(["state", "run", "lastStep", "result", "criterionIndex"], { min: 0 }),
-    integerRule(["state", "run", "lastStep", "result", "completionEvidence", "*", "criterionIndex"], { min: 0 }),
     arrayRule(["state", "run", "lastStep", "result", "evidenceSequences"], { items: "non-negative-integer" }),
-    arrayRule(["state", "run", "lastStep", "result", "completionEvidence", "*", "evidenceSequences"], { items: "positive-integer" }),
     stringRule(["state", "run", "lastStep", "result", "question"], { minLength: 1, maxLength: 1024 }),
     stringRule(["state", "run", "lastStep", "result", "query"], { minLength: 1, maxLength: 512 }),
     stringRule(["state", "run", "lastStep", "result", "cursor"], { minLength: 1, maxLength: 512 }),
@@ -1456,74 +1266,6 @@ function validateSnapshotInvariants(
     context: SnapshotInvariantContext,
 ): void {
     const { run } = goal.state;
-    const pendingTaskApproval = run.pendingInteraction?.kind === "task_approval";
-    if (run.mode === "normal" && run.approvedTask !== undefined) {
-        addInvariantIssue(context, "normal Run cannot contain an approved task", ["state", "run", "approvedTask"]);
-    }
-    if (run.mode === "normal" && run.planRoute !== undefined) {
-        addInvariantIssue(context, "normal Run cannot contain a full Plan route", ["state", "run", "planRoute"]);
-    }
-    if (run.planRoute !== undefined) {
-        const route = run.planRoute;
-        if (run.approvedTask === undefined) {
-            addInvariantIssue(context, "Plan route requires an approved task", ["state", "run", "planRoute"]);
-        }
-        if (route.nextStageIndex > route.stages.length) {
-            addInvariantIssue(context, "Plan route cursor exceeds its stage count", ["state", "run", "planRoute", "nextStageIndex"]);
-        }
-        const stageIds = new Set<string>();
-        let maximumOrdinal = 0;
-        for (const [index, stage] of route.stages.entries()) {
-            if (stageIds.has(stage.stageId)) {
-                addInvariantIssue(context, "Plan route stage IDs must be unique", ["state", "run", "planRoute", "stages", index, "stageId"]);
-            }
-            stageIds.add(stage.stageId);
-            const ordinal = /^stage-(\d+)$/.exec(stage.stageId)?.[1];
-            if (ordinal !== undefined) maximumOrdinal = Math.max(maximumOrdinal, Number(ordinal));
-            const expectedStatus = index < route.nextStageIndex
-                ? "accepted"
-                : index === route.nextStageIndex && stage.status === "executing"
-                    ? "executing"
-                    : "pending";
-            if (stage.status !== expectedStatus) {
-                addInvariantIssue(context, "Plan route stage status does not match its order and cursor", ["state", "run", "planRoute", "stages", index, "status"]);
-            }
-            if ((stage.status === "accepted") !== (stage.acceptedSequence !== undefined)) {
-                addInvariantIssue(context, "Only accepted Plan route stages may contain acceptedSequence", ["state", "run", "planRoute", "stages", index, "acceptedSequence"]);
-            }
-            if (stage.acceptedSequence !== undefined && stage.acceptedSequence > run.committedThroughSequence) {
-                addInvariantIssue(context, "Plan route acceptedSequence exceeds the committed Snapshot boundary", ["state", "run", "planRoute", "stages", index, "acceptedSequence"]);
-            }
-        }
-        if (route.nextStageOrdinal <= maximumOrdinal) {
-            addInvariantIssue(context, "Plan route nextStageOrdinal must exceed assigned stage ordinals", ["state", "run", "planRoute", "nextStageOrdinal"]);
-        }
-        if (route.revision > 1 && route.revisionReason === undefined) {
-            addInvariantIssue(context, "Revised Plan route requires its persisted reason", ["state", "run", "planRoute", "revisionReason"]);
-        }
-        if (run.currentStage !== undefined) {
-            const routeStageIndex = run.currentStage.status === "executing"
-                ? route.nextStageIndex
-                : route.nextStageIndex - 1;
-            const routeStage = route.stages[routeStageIndex];
-            if (routeStage === undefined
-                || routeStage.stageId !== run.currentStage.stageId
-                || routeStage.revision !== run.currentStage.revision
-                || routeStage.status !== run.currentStage.status
-                || routeStage.target !== run.currentStage.target
-                || routeStage.acceptanceCriteria.length !== run.currentStage.acceptanceCriteria.length
-                || routeStage.acceptanceCriteria.some((criterion, index) => criterion !== run.currentStage?.acceptanceCriteria[index])
-                || (routeStage.status === "accepted" && routeStage.acceptedSequence !== run.currentStage.acceptedSequence)) {
-                addInvariantIssue(context, "Current RunStage must match the active or latest accepted Plan route stage", ["state", "run", "currentStage"]);
-            }
-        }
-    }
-    if (pendingTaskApproval && run.mode !== "plan") {
-        addInvariantIssue(context, "task approval requires a Plan Run", ["state", "run", "pendingInteraction"]);
-    }
-    if (pendingTaskApproval && run.approvedTask !== undefined) {
-        addInvariantIssue(context, "pending task approval cannot coexist with an approved task", ["state", "run"]);
-    }
     if (goal.state.goalPlan !== undefined) {
         const ids = new Set<string>();
         let inProgress = 0;
@@ -1642,14 +1384,6 @@ function validateSnapshotInvariants(
     const step = run.lastStep;
     const result = step?.kind === "decision" ? step.result : undefined;
 
-    if (result?.kind === "goal_plan_update" && run.mode !== "plan") {
-        addInvariantIssue(
-            context,
-            "goal_plan_update requires Plan Mode",
-            ["state", "run", "lastStep", "result"],
-        );
-    }
-
     if (run.contextEpoch.conversationStartIndex > goal.state.messages.length) {
         addInvariantIssue(
             context,
@@ -1695,19 +1429,6 @@ function validateSnapshotInvariants(
     const pendingThink = run.pendingThink;
     const pendingModelRepair = run.pendingModelRepair;
     const interruption = run.interruption;
-
-    if (pendingInteraction?.kind === "plan_route_approval") {
-        if (run.mode !== "plan"
-            || run.planRoute === undefined
-            || pendingInteraction.baseRevision !== run.planRoute.revision
-            || pendingInteraction.candidate.stages.length === 0) {
-            addInvariantIssue(
-                context,
-                "plan route approval must bind the current Plan route revision and a non-empty candidate",
-                ["state", "run", "pendingInteraction"],
-            );
-        }
-    }
 
     if (interruption !== undefined) {
         if (interruption.status === "finished" && run.status !== "cancelled") {
@@ -1859,7 +1580,6 @@ function validateSnapshotInvariants(
                 || result?.kind === "goal_plan_update"
                 || result?.kind === "run_stage_update"
                 || result?.kind === "run_stage_complete"
-                || result?.kind === "run_plan_route_update"
                 || (result?.kind === "complete" && run.currentStage?.status === "executing"
                     && run.currentStage.latestReviewRejection !== undefined);
             const maxSteps = goal.definition.executionPolicy.maxSteps;
@@ -1878,7 +1598,6 @@ function validateSnapshotInvariants(
         && result?.kind !== "goal_plan_update"
         && result?.kind !== "run_stage_update"
         && result?.kind !== "run_stage_complete"
-        && result?.kind !== "run_plan_route_update"
         && !(result?.kind === "complete" && run.currentStage?.status === "executing"
             && run.currentStage.latestReviewRejection !== undefined)
     ) {

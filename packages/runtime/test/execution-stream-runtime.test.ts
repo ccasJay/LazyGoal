@@ -18,7 +18,7 @@ import {
     InMemoryExecutionStreamPublisher,
     type ExecutionStreamPublisher,
 } from "../../execution-stream/src/index";
-import { BaseTestStepExecutor, currentProtocols, trajectoryStoreFor, withDiscoveredProfileTools } from "./current-fixtures";
+import { BaseTestStepExecutor, committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, trajectoryStoreFor, withDiscoveredProfileTools } from "./current-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 import type { JsonValue } from "../../contracts/src/index";
 import { createTestBinding, openObjectSchema } from "../../tool-core/test/binding-fixtures";
@@ -46,7 +46,7 @@ function createStreamGoal(): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...created.state.run, mode: "plan", approvedTask: { objective: "stream", completionCriteria: [] } },
+            run: { ...created.state.run },
         },
     };
 }
@@ -54,11 +54,11 @@ function createStreamGoal(): Goal {
 class StreamDecisionExecutor extends BaseTestStepExecutor {
     private calls = 0;
 
-    constructor() {
+    constructor(private readonly trajectory: InMemoryTrajectoryStore) {
         super();
     }
 
-    async execute(_input: StepExecutionInput): Promise<AgentDecision> {
+    async execute(input: StepExecutionInput): Promise<AgentDecision> {
         this.calls += 1;
         return this.calls === 1
             ? {
@@ -69,7 +69,13 @@ class StreamDecisionExecutor extends BaseTestStepExecutor {
                     input: { command: "echo stream" },
                 },
             }
-            : { kind: "complete", summary: "done", completionEvidence: [] };
+            : {
+                kind: "complete",
+                summary: "done",
+                evidenceSequences: [
+                    committedToolEvidenceSequence(this.trajectory, input.goal.state.run.committedThroughSequence),
+                ],
+            };
     }
 }
 
@@ -113,11 +119,12 @@ test("Runner 映射 Step/Tool 生命周期并在提交边界发布 step_committe
     );
     subscription.onEvent((event) => events.push(event.kind));
 
+    const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({
         store,
-        executor: new StreamDecisionExecutor(),
+        executor: new StreamDecisionExecutor(trajectory),
         toolRegistry: { get: () => createTestToolRegistration(createStreamingTool()) },
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         executionStream: publisher,
     });
     const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
@@ -149,11 +156,12 @@ test("Runner 发布执行流失败时不改变执行结果", async () => {
         closeGoal() {},
         dispose() {},
     };
+    const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({
         store,
-        executor: new StreamDecisionExecutor(),
+        executor: new StreamDecisionExecutor(trajectory),
         toolRegistry: { get: () => createTestToolRegistration(createStreamingTool()) },
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         executionStream: failingPublisher,
     });
 

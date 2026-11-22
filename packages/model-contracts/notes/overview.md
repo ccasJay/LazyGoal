@@ -6,11 +6,13 @@
 
 [公开入口](../src/index.ts) 导出决策、完成审查、工作记忆及上下文检索类型，以及请求级契约包、原生工具声明与生成决策校验。结构化 Provider Schema 由同源生成绑定投影；调用方仍需校验模型的实际响应，不把 Schema 约束当作完成证据。
 
+Executing 的完成决策只有一种形状：`complete` 携带面向用户的 `summary` 与当前 Run 的 `evidenceSequences`，没有其他完成变体。
+
 ## TS 单源与生成绑定
 
 [TS 契约类型](../src/model-output/schema-types.ts) 是模型 canonical 输出与全部 system tool 输入字段、可选性和约束的单源；[绑定集合接口](../src/model-output/bindings.ts) 固定模型线从生成能力线接收的 `ContractBinding` 边界。模型根契约已按 `typescript-binding` 生成 Schema、Ajv standalone 校验器、Manifest 与绑定，产物位于 [`src/generated`](../src/generated)，并由 [generated-bindings.ts](../src/model-output/generated-bindings.ts) 装配为 `modelOutputBindings`。canonical `ToolCallAgentDecision` 的开放 `JsonValue` 输入不进入生成；`tool_call` 使用封闭的 `ToolCallDecisionEnvelope` 外壳并在组合时插入工具绑定。模型请求、原生工具声明、响应解码与 [Runtime 决策校验](../src/model-output/decision-validation.ts) 均消费这些生成绑定。
 
-[绑定组合器](../src/model-output/bound-factory.ts) 按请求阶段、Run 模式、任务批准状态与授权工具集合组合 Provider Schema、原生工具声明和解码。业务工具输入来自工具线提供的同一绑定；模型线不维护工具字段表。未知字段在分支确定后剥离，并通过可选 `onDiagnostic` 回报契约身份与有界路径；未声明键名统一替换为 `*`。已知字段、判别值、未授权工具和领域约束错误直接拒绝，不返回部分数据。原生工具参数省略可选字段时按 `null` 占位补齐，再复用同一 wire 解码；生成数组与整数注解保留在 Provider Schema 与本地解码中。
+[绑定组合器](../src/model-output/bound-factory.ts) 按请求种类与授权工具集合组合 Provider Schema、原生工具声明和解码。业务工具输入来自工具线提供的同一绑定；模型线不维护工具字段表。Executing 决策契约始终包含 `goal_plan_update` 分支，统一执行流的工具声明集合始终提供 `system_update_goal_plan`。未知字段在分支确定后剥离，并通过可选 `onDiagnostic` 回报契约身份与有界路径；未声明键名统一替换为 `*`。已知字段、判别值、未授权工具和领域约束错误直接拒绝，不返回部分数据。原生工具参数省略可选字段时按 `null` 占位补齐，再复用同一 wire 解码；生成数组与整数注解保留在 Provider Schema 与本地解码中。
 
 [Trigger 准入判断契约](../src/trigger-admission.ts) 定义 Supervisor 慢路径的接受或忽略结果及 shared/worktree 策略选择；模型不生成或改写 Goal 意图，原始 work material 保持唯一工作来源。模型结果不授予动作权限，生成绑定用于 Provider 结构投影与模型响应校验。
 
@@ -26,8 +28,4 @@
 
 ## 阶段控制声明
 
-阶段模型入口由 `createBoundRunStageToolDeclarations` 按请求快照生成：无执行中阶段时提供 `system_start_run_stage`，执行中提供 `system_revise_run_stage` 与 `system_complete_run_stage`。普通开始只接受目标和条件；获批 Plan 开始只接受空对象并复用下一待执行阶段的获批内容。三个工具不接受身份、版本或 Memory Patch；解码闭包绑定请求中的当前身份和修订，转换为 Runtime 内部命令。阶段完成必须提交证据数组，既有证据规则继续决定其有效性。
-
-`RunPlanRouteCandidate` 生成绑定校验 Plan Run 阶段路线候选中的有序目标与验收条件。候选作为 `task_proposal` 的一部分提交，与任务范围及总体验收条件共用一次审批；候选不包含由 Runtime 管理的阶段身份、状态或恢复游标。
-
-获批路线只在 Plan Run 的执行声明中暴露。`system_update_plan_route` 要求模型提供当前修订号、完整候选路线与具体理由；超出批准范围时一并提供用户审批请求。Runtime 保留已接受阶段并在检查点提交修订。
+阶段模型入口由 `createBoundRunStageToolDeclarations` 按请求快照生成：无执行中阶段时提供 `system_start_run_stage`，执行中提供 `system_revise_run_stage` 与 `system_complete_run_stage`。开始只接受目标与完成条件，身份和版本由 Runtime 分配；修订工具由闭包绑定请求中的当前阶段身份与修订，完成工具绑定当前阶段身份。三个工具都不接受 Memory Patch；解码闭包将参数转换为 Runtime 内部命令。阶段完成必须提交证据数组，既有证据规则继续决定其有效性。

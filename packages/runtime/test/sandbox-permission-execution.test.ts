@@ -11,7 +11,6 @@ import {
     type AgentDecision,
     type AgentProfile,
     type Goal,
-    type GoalTask,
     type StepExecutionInput,
     type StepExecutor,
 } from "../src/index";
@@ -108,7 +107,7 @@ function createSandboxTestTool(
     };
 }
 
-const task: GoalTask = {
+const task = {
     objective: "测试沙箱执行计划与权限核准",
     completionCriteria: [],
 };

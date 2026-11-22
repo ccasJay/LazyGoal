@@ -5,8 +5,6 @@ import type {
 } from "../../model-contracts/src/index";
 import type {
     AgentProfile,
-    CompletionAcceptance,
-    CompletionCriterion,
     CompletedRunRecord,
     Goal,
     GoalPlan,
@@ -14,8 +12,6 @@ import type {
     GoalPlanPatchOperation,
     GoalMessage,
     GoalModelSelection,
-    GoalTask,
-    RunPlanRouteState,
     GoalWorkflowState,
     Observation,
     PendingAction,
@@ -32,8 +28,6 @@ import type {
 import {
     GoalSnapshotProtocolError,
     assertGoalSnapshotSemantics,
-    type GoalSnapshotCompletionAcceptanceV1,
-    type GoalSnapshotCompletionCriterionV1,
     type GoalSnapshotCompletedRunV1,
     type GoalSnapshotDecisionResultV1,
     type GoalSnapshotGoalPlanItemV1,
@@ -48,13 +42,10 @@ import {
     type GoalSnapshotPendingInteractionV1,
     type GoalSnapshotPendingThinkV1,
     type GoalSnapshotPendingModelRepairV1,
-    type GoalSnapshotPlanRouteStageV1,
-    type GoalSnapshotPlanRouteV1,
     type GoalSnapshotProfileV1,
     type GoalSnapshotSessionInputV1,
     type GoalSnapshotMessageQueueV1,
     type GoalSnapshotStepRecordV1,
-    type GoalSnapshotTaskV1,
     type GoalSnapshotToolCallActionV1,
     type GoalSnapshotV1,
     type GoalSnapshotWorkflowV1,
@@ -115,48 +106,6 @@ function encodeProfile(profile: AgentProfile): GoalSnapshotProfileV1 {
     };
 }
 
-function encodeAcceptance(
-    acceptance: CompletionAcceptance,
-): GoalSnapshotCompletionAcceptanceV1 {
-    return {
-        expectToolId: acceptance.expectToolId,
-        expectOutcome: acceptance.expectOutcome,
-    };
-}
-
-function encodeCriterion(criterion: CompletionCriterion): GoalSnapshotCompletionCriterionV1 {
-    return {
-        text: criterion.text,
-        ...(criterion.acceptance === undefined
-            ? {}
-            : { acceptance: encodeAcceptance(criterion.acceptance) }),
-    };
-}
-
-function encodeTask(task: GoalTask): GoalSnapshotTaskV1 {
-    return {
-        objective: task.objective,
-        completionCriteria: task.completionCriteria.map(encodeCriterion),
-    };
-}
-
-function encodePlanRoute(route: RunPlanRouteState): GoalSnapshotPlanRouteV1 {
-    return {
-        revision: route.revision,
-        ...(route.revisionReason === undefined ? {} : { revisionReason: route.revisionReason }),
-        nextStageIndex: route.nextStageIndex,
-        nextStageOrdinal: route.nextStageOrdinal,
-        stages: route.stages.map((stage): GoalSnapshotPlanRouteStageV1 => ({
-            stageId: stage.stageId,
-            revision: stage.revision,
-            status: stage.status,
-            target: stage.target,
-            acceptanceCriteria: [...stage.acceptanceCriteria],
-            ...(stage.acceptedSequence === undefined ? {} : { acceptedSequence: stage.acceptedSequence }),
-        })),
-    };
-}
-
 function encodeWorkflow(workflow: GoalWorkflowState): GoalSnapshotWorkflowV1 {
     return { phase: workflow.phase };
 }
@@ -180,33 +129,6 @@ function encodePendingInteraction(
                     })),
                     multiSelect: q.multiSelect,
                 })),
-            };
-        case "plan_route_approval":
-            return {
-                kind: "plan_route_approval",
-                requestId: interaction.requestId,
-                baseRevision: interaction.baseRevision,
-                candidate: {
-                    stages: interaction.candidate.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                reason: interaction.reason,
-                approvalRequest: interaction.approvalRequest,
-            };
-        case "task_approval":
-            return {
-                kind: "task_approval",
-                requestId: interaction.requestId,
-                proposal: encodeTask(interaction.proposal),
-                planRouteCandidate: {
-                    stages: interaction.planRouteCandidate.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                approvalRequest: interaction.approvalRequest,
             };
     }
 }
@@ -276,14 +198,7 @@ function encodeDecision(result: Exclude<StepRecord, { readonly kind: "action" }>
             return {
                 kind: "complete",
                 summary: result.summary,
-                ...( "completionEvidence" in result
-                    ? {
-                        completionEvidence: result.completionEvidence.map((evidence) => ({
-                            criterionIndex: evidence.criterionIndex,
-                            evidenceSequences: [...evidence.evidenceSequences],
-                        })),
-                    }
-                    : { evidenceSequences: [...result.evidenceSequences] }),
+                evidenceSequences: [...result.evidenceSequences],
                 ...(result.memoryPatch === undefined
                     ? {}
                     : { memoryPatch: structuredClone(result.memoryPatch) }),
@@ -351,22 +266,6 @@ function encodeDecision(result: Exclude<StepRecord, { readonly kind: "action" }>
                 ...(result.evidenceSequences !== undefined
                     ? { evidenceSequences: [...result.evidenceSequences] }
                     : {}),
-                ...(result.memoryPatch === undefined
-                    ? {}
-                    : { memoryPatch: structuredClone(result.memoryPatch) }),
-            };
-        case "run_plan_route_update":
-            return {
-                kind: "run_plan_route_update",
-                baseRevision: result.baseRevision,
-                reason: result.reason,
-                route: {
-                    stages: result.route.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                ...(result.approvalRequest === undefined ? {} : { approvalRequest: result.approvalRequest }),
                 ...(result.memoryPatch === undefined
                     ? {}
                     : { memoryPatch: structuredClone(result.memoryPatch) }),
@@ -551,7 +450,6 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
             executionPolicy: { maxSteps: goal.definition.executionPolicy.maxSteps },
         },
         state: {
-            ...(goal.state.nextRunMode === undefined ? {} : { nextRunMode: goal.state.nextRunMode }),
             ...(goal.state.commitRevision === undefined ? {} : { commitRevision: goal.state.commitRevision }),
             ...(goal.state.inputLedger === undefined
                 ? {}
@@ -563,8 +461,6 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
             messages: goal.state.messages.map(encodeMessage),
             run: {
                 id: run.id,
-                mode: run.mode,
-                ...(run.approvedTask === undefined ? {} : { approvedTask: encodeTask(run.approvedTask) }),
                 status: run.status,
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
@@ -609,7 +505,6 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                                 : { acceptedSequence: run.currentStage.acceptedSequence }),
                         },
                     }),
-                ...(run.planRoute === undefined ? {} : { planRoute: encodePlanRoute(run.planRoute) }),
                 ...(run.lastStep === undefined ? {} : { lastStep: encodeStep(run.lastStep) }),
                 ...(run.pendingAction === undefined
                     ? {}
@@ -704,50 +599,6 @@ function decodeProfile(profile: GoalSnapshotProfileV1): AgentProfile {
     };
 }
 
-function decodeAcceptance(
-    acceptance: GoalSnapshotCompletionAcceptanceV1,
-): CompletionAcceptance {
-    return {
-        expectToolId: acceptance.expectToolId,
-        expectOutcome: acceptance.expectOutcome,
-    };
-}
-
-function decodeCriterion(
-    criterion: GoalSnapshotCompletionCriterionV1,
-): CompletionCriterion {
-    return {
-        text: criterion.text,
-        ...(criterion.acceptance === undefined
-            ? {}
-            : { acceptance: decodeAcceptance(criterion.acceptance) }),
-    };
-}
-
-function decodeTask(task: GoalSnapshotTaskV1): GoalTask {
-    return {
-        objective: task.objective,
-        completionCriteria: task.completionCriteria.map(decodeCriterion),
-    };
-}
-
-function decodePlanRoute(route: GoalSnapshotPlanRouteV1): RunPlanRouteState {
-    return {
-        revision: route.revision,
-        ...(route.revisionReason === undefined ? {} : { revisionReason: route.revisionReason }),
-        nextStageIndex: route.nextStageIndex,
-        nextStageOrdinal: route.nextStageOrdinal,
-        stages: route.stages.map((stage) => ({
-            stageId: stage.stageId,
-            revision: stage.revision,
-            status: stage.status,
-            target: stage.target,
-            acceptanceCriteria: [...stage.acceptanceCriteria],
-            ...(stage.acceptedSequence === undefined ? {} : { acceptedSequence: stage.acceptedSequence }),
-        })),
-    };
-}
-
 function decodeWorkflow(workflow: GoalSnapshotWorkflowV1): GoalWorkflowState {
     return { phase: workflow.phase };
 }
@@ -771,33 +622,6 @@ function decodePendingInteraction(
                     })),
                     multiSelect: q.multiSelect,
                 })),
-            };
-        case "plan_route_approval":
-            return {
-                kind: "plan_route_approval",
-                requestId: interaction.requestId,
-                baseRevision: interaction.baseRevision,
-                candidate: {
-                    stages: interaction.candidate.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                reason: interaction.reason,
-                approvalRequest: interaction.approvalRequest,
-            };
-        case "task_approval":
-            return {
-                kind: "task_approval",
-                requestId: interaction.requestId,
-                proposal: decodeTask(interaction.proposal),
-                planRouteCandidate: {
-                    stages: interaction.planRouteCandidate.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                approvalRequest: interaction.approvalRequest,
             };
     }
 }
@@ -839,14 +663,7 @@ function decodeDecision(result: GoalSnapshotDecisionResultV1): Exclude<StepRecor
             return {
                 kind: "complete",
                 summary: result.summary,
-                ...( "completionEvidence" in result
-                    ? {
-                        completionEvidence: result.completionEvidence.map((evidence) => ({
-                            criterionIndex: evidence.criterionIndex,
-                            evidenceSequences: [...evidence.evidenceSequences],
-                        })),
-                    }
-                    : { evidenceSequences: [...result.evidenceSequences] }),
+                evidenceSequences: [...result.evidenceSequences],
                 ...(result.memoryPatch === undefined
                     ? {}
                     : { memoryPatch: structuredClone(result.memoryPatch) as ExecutingWorkingMemoryPatch }),
@@ -916,22 +733,6 @@ function decodeDecision(result: GoalSnapshotDecisionResultV1): Exclude<StepRecor
                 ...(result.evidenceSequences !== undefined
                     ? { evidenceSequences: [...result.evidenceSequences] }
                     : {}),
-                ...(result.memoryPatch === undefined
-                    ? {}
-                    : { memoryPatch: structuredClone(result.memoryPatch) as ExecutingWorkingMemoryPatch }),
-            };
-        case "run_plan_route_update":
-            return {
-                kind: "run_plan_route_update",
-                baseRevision: result.baseRevision,
-                reason: result.reason,
-                route: {
-                    stages: result.route.stages.map((stage) => ({
-                        target: stage.target,
-                        acceptanceCriteria: [...stage.acceptanceCriteria],
-                    })),
-                },
-                ...(result.approvalRequest === undefined ? {} : { approvalRequest: result.approvalRequest }),
                 ...(result.memoryPatch === undefined
                     ? {}
                     : { memoryPatch: structuredClone(result.memoryPatch) as ExecutingWorkingMemoryPatch }),
@@ -1133,7 +934,6 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             executionPolicy: { maxSteps: snapshot.definition.executionPolicy.maxSteps },
         },
         state: {
-            ...(snapshot.state.nextRunMode === undefined ? {} : { nextRunMode: snapshot.state.nextRunMode }),
             ...(snapshot.state.commitRevision === undefined ? {} : { commitRevision: snapshot.state.commitRevision }),
             ...(snapshot.state.inputLedger === undefined
                 ? {}
@@ -1165,8 +965,6 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             ),
             run: {
                 id: run.id,
-                mode: run.mode,
-                ...(run.approvedTask === undefined ? {} : { approvedTask: decodeTask(run.approvedTask) }),
                 status: run.status,
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
@@ -1211,7 +1009,6 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                                 : { acceptedSequence: run.currentStage.acceptedSequence }),
                         },
                     }),
-                ...(run.planRoute === undefined ? {} : { planRoute: decodePlanRoute(run.planRoute) }),
                 ...(run.lastStep === undefined ? {} : { lastStep: decodeStep(run.lastStep) }),
                 ...(run.pendingAction === undefined
                     ? {}
@@ -1273,32 +1070,29 @@ function assertNoLegacyPreparationWorkflow(input: unknown): void {
 }
 
 /**
- * 检查快照中是否残留旧版 `string[]` 完成条件并给出明确错误。
+ * 检查快照中是否残留已移除的 Plan Mode 状态并给出明确错误。
  *
  * @remarks
- * 开发期不保证旧快照兼容；旧形态 criteria 无法安全读取时必须 fail fast，
- * 指引用户删除或重建 Goal 而不是猜测迁移。
+ * Plan Mode、任务提案审批与路线修订状态均已退出执行契约；开发期不迁移旧快照。
+ * 残留任何 Plan 专属字段或等待点时 fail fast，保留原文件并指引重建 Goal，避免把
+ * 旧的已授权路线隐式当作普通 Run 继续推进。
  */
-function assertNoLegacyStringCriteria(input: unknown): void {
+function assertNoLegacyPlanModeState(input: unknown): void {
     if (!isRecord(input) || !isRecord(input.state)) {
         return;
     }
-
-    const workflowTask = isRecord(input.state.workflow) ? input.state.workflow.task : undefined;
-    const runTask = isRecord(input.state.run) ? input.state.run.approvedTask : undefined;
-    const pending = isRecord(input.state.run) && isRecord(input.state.run.pendingInteraction)
-        ? input.state.run.pendingInteraction
+    const state = input.state;
+    const run = isRecord(state.run) ? state.run : undefined;
+    const pending = run !== undefined && isRecord(run.pendingInteraction)
+        ? run.pendingInteraction
         : undefined;
-    const pendingTask = pending?.kind === "task_approval" && isRecord(pending.proposal)
-        ? pending.proposal
-        : undefined;
-    for (const task of [workflowTask, runTask, pendingTask]) {
-        if (isRecord(task) && Array.isArray(task.completionCriteria)
-            && task.completionCriteria.some((criterion) => typeof criterion === "string")) {
-            throw protocolError(
-                "Invalid Goal snapshot: legacy string completionCriteria are no longer supported; delete and recreate the Goal",
-            );
-        }
+    const legacyWait = pending?.kind === "task_approval" || pending?.kind === "plan_route_approval";
+    if ("nextRunMode" in state
+        || (run !== undefined && ("mode" in run || "approvedTask" in run || "planRoute" in run))
+        || legacyWait) {
+        throw protocolError(
+            "Invalid Goal snapshot: Plan Mode state is no longer supported; delete and recreate the Goal",
+        );
     }
 }
 
@@ -1369,7 +1163,7 @@ export const goalSnapshotCodec: GoalSnapshotCodec = new (class implements GoalSn
         }
 
         assertNoLegacyPreparationWorkflow(input);
-        assertNoLegacyStringCriteria(input);
+        assertNoLegacyPlanModeState(input);
         assertNoLegacyRunAndTodoBindings(input);
         assertNoLegacyModelSelectionProfile(input);
 

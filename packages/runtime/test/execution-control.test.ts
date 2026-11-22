@@ -64,12 +64,6 @@ function createExecutingGoal(
                 ...goal.state.run,
                 status: "running",
                 exposedToolIds: [...toolIds],
-
-                mode: "plan",
-                approvedTask: {
-                    objective: goal.definition.intent,
-                    completionCriteria: [{ text: "Abort is not converted into a failure" }],
-                },
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,
@@ -120,7 +114,7 @@ test("Runner propagates control into an executor and preserves the last snapshot
         return {
             kind: "complete",
             summary: "unreachable",
-            completionEvidence: [],
+            evidenceSequences: [],
         };
     }, async () => ({ kind: "accept" }));
     const runner = new Runner({ store, executor, trajectoryStore: trajectoryStoreFor(store) });
@@ -162,7 +156,7 @@ test("Runner aborts after a model result without saving a failure", async () => 
         return {
             kind: "complete",
             summary: "not persisted",
-            completionEvidence: [],
+            evidenceSequences: [],
         };
     }, async () => ({ kind: "accept" }));
     const runner = new Runner({ store, executor, trajectoryStore: trajectoryStoreFor(store) });

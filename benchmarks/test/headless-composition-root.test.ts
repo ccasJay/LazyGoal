@@ -264,8 +264,6 @@ test("runs a normal Run with benchmark context and no task proposal approval", a
     assert.equal(result.goal.state.workflow.phase, "executing");
     assert.equal(result.goal.state.run.id, "run-fake");
     assert.equal(result.goal.state.run.status, "completed");
-    assert.equal(result.goal.state.run.mode, "normal");
-    assert.equal(result.goal.state.run.approvedTask, undefined);
     assert.equal(result.goal.state.run.pendingInteraction, undefined);
     assert.equal(result.goal.state.goalPlan, undefined);
     assert.deepEqual(result.goal.state.completedRuns, []);
@@ -907,8 +905,6 @@ test("passes structured benchmark criteria as context without making them Runtim
     const result = await root.run({ prompt: "Verify structured criteria injection" });
 
     assert.equal(result.model.completed, true);
-    assert.equal(result.goal.state.run.mode, "normal");
-    assert.equal(result.goal.state.run.approvedTask, undefined);
     assert.equal(result.goal.state.run.pendingInteraction, undefined);
     const benchmarkMessage = result.goal.state.messages.find((message) => message.role === "user");
     assert.ok(benchmarkMessage);

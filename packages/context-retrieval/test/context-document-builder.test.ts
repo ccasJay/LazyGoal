@@ -145,7 +145,7 @@ function committedSource(): readonly ContextRetrievalTrajectoryEvent[] {
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "tail", completionEvidence: [] },
+                decision: { kind: "complete", summary: "tail", evidenceSequences: [] },
             },
         }),
     ];
@@ -284,7 +284,7 @@ test("Builder 对 committed 身份、顺序和结构矛盾 fail-closed", () => {
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "a", completionEvidence: [] },
+                decision: { kind: "complete", summary: "a", evidenceSequences: [] },
             },
         }),
         event(2, {
@@ -293,7 +293,7 @@ test("Builder 对 committed 身份、顺序和结构矛盾 fail-closed", () => {
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "b", completionEvidence: [] },
+                decision: { kind: "complete", summary: "b", evidenceSequences: [] },
             },
         }),
     ];

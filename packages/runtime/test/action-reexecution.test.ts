@@ -59,7 +59,7 @@ function createReexecutionHarness(
 
 const COMPLETE: DecideStageResult = {
     kind: "decision",
-    decision: { kind: "complete", summary: "done", completionEvidence: [] },
+    decision: { kind: "complete", summary: "done", evidenceSequences: [] },
 };
 
 test("首次批准不消费未知结果等待，重执行命令不消费首次审批", async () => {

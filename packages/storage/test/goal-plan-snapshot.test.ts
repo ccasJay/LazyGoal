@@ -38,7 +38,7 @@ function createPlanGoal(): Goal {
         ...goal,
         state: {
             ...goal.state,
-            run: { ...goal.state.run, mode: "plan" },
+            run: { ...goal.state.run },
             goalPlan: {
                 revision: 2,
                 items: [
@@ -57,12 +57,11 @@ function createPlanGoal(): Goal {
     };
 }
 
-test("Run mode、independent GoalPlan and completedRuns round-trip", () => {
+test("independent GoalPlan and completedRuns round-trip", () => {
     const goal = createPlanGoal();
     const encoded = goalSnapshotCodec.encode(goal);
     const decoded = goalSnapshotCodec.decode(encoded);
 
-    assert.equal(encoded.state.run.mode, "plan");
     assert.deepEqual(decoded, goal);
     assert.deepEqual(decoded.state.goalPlan?.items[1], goal.state.goalPlan?.items[1]);
     assert.deepEqual(decoded.state.completedRuns, goal.state.completedRuns);
@@ -86,7 +85,7 @@ test("Snapshot allows GoalPlan independent of Run mode and rejects invalid Todo 
         ...structuredClone(encoded),
         state: {
             ...structuredClone(encoded).state,
-            run: { ...structuredClone(encoded).state.run, mode: "normal" as const },
+            run: { ...structuredClone(encoded).state.run },
         },
     };
     assert.deepEqual(goalSnapshotCodec.decode(normalWithPlan).state.goalPlan, createPlanGoal().state.goalPlan);
@@ -105,15 +104,8 @@ test("Snapshot allows GoalPlan independent of Run mode and rejects invalid Todo 
     assert.throws(() => goalSnapshotCodec.decode(duplicate), GoalSnapshotProtocolError);
 });
 
-test("Trajectory 支持 Plan Mode、GoalPlan 更新和新 Run 事实事件", () => {
+test("Trajectory 支持 GoalPlan 更新和新 Run 事实事件", () => {
     const drafts: readonly TrajectoryEventDraft[] = [
-        {
-            goalId: "goal-1",
-            runId: "run-1",
-            phase: "executing",
-            eventType: "plan_mode_entered",
-            payload: { type: "plan_mode_entered" },
-        },
         {
             goalId: "goal-1",
             runId: "run-1",
@@ -135,7 +127,7 @@ test("Trajectory 支持 Plan Mode、GoalPlan 更新和新 Run 事实事件", () 
             runId: "run-2",
             phase: "executing",
             eventType: "run_created",
-            payload: { type: "run_created", mode: "normal" },
+            payload: { type: "run_created" },
         },
     ];
     for (const draft of drafts) assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draft));

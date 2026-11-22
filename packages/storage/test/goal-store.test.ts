@@ -35,7 +35,6 @@ import {
 } from "../src/index";
 import type {
     AgentProfile,
-    CompletionCriterion,
     Goal,
     GoalMessage,
     RunStatus,
@@ -57,7 +56,6 @@ const messages: GoalMessage[] = [
 function createExecutingGoal(input: {
     readonly id: string;
     readonly objective: string;
-    readonly completionCriteria: readonly CompletionCriterion[];
     readonly profile: AgentProfile;
     readonly messages?: readonly GoalMessage[];
     readonly runId: string;
@@ -79,10 +77,7 @@ function createExecutingGoal(input: {
             workflow: {
                 phase: "executing",
             },
-            run: { ...created.state.run, exposedToolIds: [...input.profile.toolIds], mode: "plan", approvedTask: {
-                    objective: input.objective,
-                    completionCriteria: input.completionCriteria.map((criterion) => ({ ...criterion })),
-                } },
+            run: { ...created.state.run, exposedToolIds: [...input.profile.toolIds] },
         },
     };
 }
@@ -91,7 +86,6 @@ function createSnapshot(runId = "run-1"): Goal {
     return createExecutingGoal({
         id: "goal-1",
         objective: "完成快照存储",
-        completionCriteria: [{ text: "可以恢复最新 Goal" }],
         profile,
         messages,
         runId,
@@ -159,7 +153,6 @@ function createCatalogGoal(id: string, status: RunStatus): Goal {
     const goal = createExecutingGoal({
         id,
         objective: `Intent ${id}`,
-        completionCriteria: [{ text: "完成目录测试" }],
         profile,
         runId: `run-${id}`,
     });
@@ -186,7 +179,7 @@ function createCatalogGoal(id: string, status: RunStatus): Goal {
         : status === "completed"
             ? {
                 kind: "complete" as const,
-                completionEvidence: [],
+                evidenceSequences: [],
                 summary: "目录测试完成",
             }
             : {
@@ -257,11 +250,6 @@ function createWaitingSnapshot(runId = "run-1"): Goal {
                         kind: "wait",
                         reason: "等待外部输入",
                     },
-                },
-
-                mode: "plan", approvedTask: {
-                    objective: goal.definition.intent,
-                    completionCriteria: [],
                 },
             },
         },
@@ -344,7 +332,6 @@ test("GoalSnapshotCodec round-trips bounded Action memory and approval state", (
             ...createSnapshot("run-pending").state,
             run: {
                 id: "run-pending",
-                mode: "normal",
                 status: "waiting",
                 stepCount: 0,
                 exposedToolIds: [],
@@ -382,34 +369,6 @@ test("GoalSnapshotCodec restores the complete Runtime State for every phase", ()
         profile,
         runId: "run-planning",
     });
-    const taskApprovalWaiting: Goal = {
-        ...planning,
-        state: {
-            ...planning.state,
-            workflow: {
-                phase: "executing",
-            },
-            messages: [
-                ...planning.state.messages,
-                testAssistantMessage("请批准任务", { profileId: "profile-1", goal: planning }),
-            ],
-            run: {
-                ...planning.state.run,
-                mode: "plan",
-                status: "waiting",
-                pendingInteraction: {
-                    kind: "task_approval",
-                    planRouteCandidate: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                    requestId: "proposal-1",
-                    proposal: {
-                        objective: "准备后的任务",
-                        completionCriteria: [{ text: "批准后执行" }],
-                    },
-                    approvalRequest: "请批准任务",
-                },
-            },
-        },
-    };
     const askUserWaiting: Goal = {
         ...planning,
         state: {
@@ -419,7 +378,6 @@ test("GoalSnapshotCodec restores the complete Runtime State for every phase", ()
             },
             run: {
                 ...planning.state.run,
-                mode: "plan",
                 status: "waiting",
                 pendingInteraction: {
                     kind: "ask_user",
@@ -446,7 +404,6 @@ test("GoalSnapshotCodec restores the complete Runtime State for every phase", ()
             ...createSnapshot("run-failed").state,
             run: {
                 id: "run-failed",
-                mode: "normal",
                 status: "failed",
                 stepCount: 1,
                 exposedToolIds: [],
@@ -487,7 +444,7 @@ test("GoalSnapshotCodec restores the complete Runtime State for every phase", ()
         },
     };
 
-    for (const goal of [planning, taskApprovalWaiting, askUserWaiting, failed]) {
+    for (const goal of [planning, askUserWaiting, failed]) {
         const restored = goalSnapshotCodec.decode(
             goalSnapshotCodec.encode(goal),
         );
@@ -579,73 +536,27 @@ test("GoalSnapshotCodec isolates objects between Runtime and Snapshot", () => {
     );
 });
 
-test("GoalSnapshotCodec round-trips CompletionCriterion with acceptance", () => {
-    const goal = createExecutingGoal({
-        id: "goal-with-acceptance",
-        objective: "验证 acceptance 持久化",
-        completionCriteria: [
-            { text: "纯文本标准" },
-            {
-                text: "带预期工具成功的标准",
-                acceptance: { expectToolId: "bash", expectOutcome: "success" },
-            },
-            {
-                text: "带预期工具失败的标准",
-                acceptance: { expectToolId: "test_runner", expectOutcome: "failure" },
-            },
-        ],
-        profile,
-        runId: "run-acceptance",
-    });
-
-    const encoded = goalSnapshotCodec.encode(goal);
-    assert.equal(encoded.state.workflow.phase, "executing");
-    if (encoded.state.workflow.phase === "executing") {
-        assert.ok(encoded.state.run.approvedTask);
-        assert.deepEqual(
-            encoded.state.run.approvedTask.completionCriteria,
-            [
-                { text: "纯文本标准" },
-                {
-                    text: "带预期工具成功的标准",
-                    acceptance: { expectToolId: "bash", expectOutcome: "success" },
-                },
-                {
-                    text: "带预期工具失败的标准",
-                    acceptance: { expectToolId: "test_runner", expectOutcome: "failure" },
-                },
-            ],
-        );
-    }
-
-    const restored = goalSnapshotCodec.decode(encoded);
-    assert.equal(restored.state.workflow.phase, "executing");
-    if (restored.state.workflow.phase === "executing") {
-        assert.ok(restored.state.run.approvedTask);
-        assert.deepEqual(
-            restored.state.run.approvedTask.completionCriteria,
-            goal.state.run.approvedTask?.completionCriteria ?? [],
-        );
-    }
-});
-
-test("GoalSnapshotCodec fails fast on legacy string completionCriteria", () => {
+test("GoalSnapshotCodec fails fast on legacy Plan Mode and preparation state", () => {
     const validSnapshot = goalSnapshotCodec.encode(createSnapshot());
-    const legacySnapshot = JSON.parse(JSON.stringify(validSnapshot));
-    legacySnapshot.state.workflow.task = {
-        objective: "旧版任务",
-        completionCriteria: ["旧版纯字符串条件 1", "旧版纯字符串条件 2"],
-    };
 
-    assert.throws(
-        () => goalSnapshotCodec.decode(legacySnapshot),
-        (error: unknown) => {
-            return (
-                error instanceof Error
-                && error.message.includes("legacy string completionCriteria are no longer supported")
-            );
-        },
-    );
+    for (const applyLegacyPlanState of [
+        (snapshot: any) => { snapshot.state.run.mode = "plan"; },
+        (snapshot: any) => { snapshot.state.run.approvedTask = { objective: "旧版任务", completionCriteria: [] }; },
+        (snapshot: any) => { snapshot.state.nextRunMode = "plan"; },
+        (snapshot: any) => { snapshot.state.run.pendingInteraction = { kind: "task_approval" }; },
+    ]) {
+        const legacyPlanSnapshot = JSON.parse(JSON.stringify(validSnapshot));
+        applyLegacyPlanState(legacyPlanSnapshot);
+        assert.throws(
+            () => goalSnapshotCodec.decode(legacyPlanSnapshot),
+            (error: unknown) => {
+                return (
+                    error instanceof Error
+                    && error.message.includes("Plan Mode state is no longer supported")
+                );
+            },
+        );
+    }
 
     const legacyPreparationSnapshot = JSON.parse(JSON.stringify(validSnapshot));
     legacyPreparationSnapshot.state.workflow = {
@@ -962,7 +873,6 @@ test("JsonFileGoalStore uses a safe encoded filename for arbitrary Goal IDs", as
         const goal = createExecutingGoal({
             id: goalId,
             objective: "验证路径安全",
-            completionCriteria: [{ text: "文件仍位于存储目录内" }],
             profile,
             messages,
             runId: "run-safe-path",
@@ -1255,7 +1165,7 @@ test("JsonFileGoalStore preserves filesystem errors and cleans failed temp files
                 executeCalls += 1;
                 return {
                     kind: "complete" as const,
-                    completionEvidence: [],
+                    evidenceSequences: [],
                     summary: "不应执行",
                 };
             }, async () => ({ kind: "accept" })),
@@ -1353,7 +1263,7 @@ test("a cross-process waiting Goal resumes with its run and latest snapshot", as
                 receivedGoals.push(currentGoal);
                 return {
                     kind: "complete" as const,
-                    completionEvidence: [],
+                    evidenceSequences: [],
                     summary: "跨进程恢复后完成",
                 };
             }, async () => ({ kind: "accept" })),
@@ -1421,7 +1331,6 @@ test("a cross-process Runner safely replays a persisted read_file Action once", 
         const initial = createExecutingGoal({
             id: "goal-cross-action",
             objective: "跨进程恢复读取",
-            completionCriteria: [],
             profile: { ...profile, toolIds: ["read_file"] },
             runId: "run-cross-action",
         });

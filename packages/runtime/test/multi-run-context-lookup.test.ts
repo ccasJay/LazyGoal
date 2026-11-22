@@ -119,7 +119,7 @@ function oldRunEvents(summary = "archive completed"): readonly TrajectoryEvent[]
                 decision: {
                     kind: "complete",
                     summary,
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }, 1, "old-decision"),
