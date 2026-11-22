@@ -309,3 +309,97 @@ function metricsSnapshot(
     runs: [],
   };
 }
+
+const ROUTE_APPROVAL_REQUEST_ID = "route-approval-1";
+const ROUTE_APPROVAL_INTERACTION_ID = `plan_route_approval:${ROUTE_APPROVAL_REQUEST_ID}`;
+
+const routeApprovalState: BrowserSessionState = {
+  ...waitingSessionState,
+  mode: "plan",
+  waitingFor: "plan_route_approval",
+  interaction: {
+    interactionId: ROUTE_APPROVAL_INTERACTION_ID,
+    requestId: ROUTE_APPROVAL_REQUEST_ID,
+    kind: "plan_route_approval",
+    runId: WAITING_RUN_ID,
+  },
+};
+
+const routeApprovalDetail: BrowserInteractionDetailResult = {
+  ok: true,
+  goalId: WAITING_GOAL_ID,
+  runId: WAITING_RUN_ID,
+  interactionId: ROUTE_APPROVAL_INTERACTION_ID,
+  detail: {
+    kind: "plan_route_approval",
+    baseRevision: 1,
+    reason: "New evidence adds a deliverable outside the approved scope",
+    approvalRequest: "Approve adding the compatibility report to this task?",
+    stages: [
+      { target: "Repair the feature", acceptanceCriteria: ["Behavior works"] },
+      { target: "Write compatibility report", acceptanceCriteria: ["Report covers affected callers"] },
+    ],
+  },
+};
+
+/** Plan 路线修订审批的 Session 场景，用于核验两个明确决定与 Stop 入口。 */
+export const sessionRouteApprovalScenario: FixtureScenario = {
+  ...sessionWaitingScenario,
+  id: "session-route-approval",
+  description: "Session waiting for a Plan route revision decision",
+  goalSessionEnvelopes: {
+    [WAITING_GOAL_ID]: {
+      data: {
+        ...waitingSessionEnvelope,
+        goal: {
+          ...waitingSessionEnvelope.goal,
+          currentRunMode: "plan",
+          interaction: {
+            goalId: WAITING_GOAL_ID,
+            runId: WAITING_RUN_ID,
+            kind: "plan_route_approval",
+            interactionId: ROUTE_APPROVAL_INTERACTION_ID,
+            requestId: ROUTE_APPROVAL_REQUEST_ID,
+            decisions: ["approve_plan_route_revision", "reject_plan_route_revision"],
+            truncated: false,
+          },
+        },
+        session: routeApprovalState,
+      },
+    },
+  },
+  goalSessionStateEnvelopes: {
+    [WAITING_GOAL_ID]: {
+      data: {
+        ...waitingStateEnvelope,
+        goal: {
+          ...waitingStateEnvelope.goal,
+          currentRunMode: "plan",
+          interaction: {
+            goalId: WAITING_GOAL_ID,
+            runId: WAITING_RUN_ID,
+            kind: "plan_route_approval",
+            interactionId: ROUTE_APPROVAL_INTERACTION_ID,
+            requestId: ROUTE_APPROVAL_REQUEST_ID,
+            decisions: ["approve_plan_route_revision", "reject_plan_route_revision"],
+            truncated: false,
+          },
+        },
+        session: routeApprovalState,
+      },
+    },
+  },
+  interactionDetails: {
+    [`${WAITING_GOAL_ID}:${WAITING_RUN_ID}:${ROUTE_APPROVAL_INTERACTION_ID}`]: { data: routeApprovalDetail },
+    [WAITING_GOAL_ID]: { data: routeApprovalDetail },
+  },
+  events: {
+    [WAITING_GOAL_ID]: {
+      initialEvents: [{
+        type: "state_sync",
+        goalId: WAITING_GOAL_ID,
+        state: routeApprovalState,
+      }],
+    },
+  },
+};

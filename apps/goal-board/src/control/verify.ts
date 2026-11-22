@@ -56,7 +56,7 @@ async function verifyCreateSession(goalId: string, inputId: string): Promise<Con
   try {
     const receipt = await browserApi.readInputReceipt(goalId, inputId);
     if (!receipt.ok) return "unknown";
-    return receipt.found ? "applied" : "not_applied";
+    return receiptVerdict(receipt);
   } catch {
     return "unknown";
   }
@@ -66,10 +66,24 @@ async function verifySessionInput(goalId: string, inputId: string): Promise<Cont
   try {
     const receipt = await browserApi.readInputReceipt(goalId, inputId);
     if (!receipt.ok) return "unknown";
-    return receipt.found ? "applied" : "not_applied";
+    return receiptVerdict(receipt);
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * 按持久化受理状态给出核验结论。
+ *
+ * @remarks
+ * 只有 `applied` 收据能证明决定已保存；`pending` 表示已受理但尚未应用，必须继续
+ * 可核验，不得显示为已保存。只有未命中收据才允许用原身份重试。
+ */
+function receiptVerdict(
+  receipt: { readonly found: boolean; readonly receipt?: { readonly status: string } },
+): ControlVerification {
+  if (!receipt.found) return "not_applied";
+  return receipt.receipt?.status === "applied" ? "applied" : "unknown";
 }
 
 async function verifyPlanModeReservation(goalId: string, runId: string): Promise<ControlVerification> {

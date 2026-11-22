@@ -138,19 +138,22 @@ export function setReplyText(state: QuestionDraftState, replyText: string): Ques
   return { ...state, replyText };
 }
 
-/** 判断完整问卷是否可以提交：每道题都必须已作答。 */
-export function canSubmitAnswers(
-  state: QuestionDraftState,
-  questions: readonly BrowserAskUserQuestion[],
-): boolean {
-  return questions.length > 0 && questions.every((question) => isQuestionAnswered(state, question));
+/**
+ * 判断整份问卷是否可以提交。
+ *
+ * @remarks
+ * 问卷允许部分作答与全空提交：未作答的题目在结算后按题记为未回答，不伪造默认
+ * 选项。只有完全没有问题的问卷才不能提交。
+ */
+export function canSubmitAnswers(questions: readonly BrowserAskUserQuestion[]): boolean {
+  return questions.length > 0;
 }
 
 /**
- * 按问题顺序构造完整逐题回答载荷。
+ * 按问题顺序构造逐题回答载荷。
  *
  * @remarks
- * 只包含已作答问题；未作答问题保留在草稿中并由提交前检查拦截，
+ * 只包含已作答问题，未作答的题目不进入载荷；全空提交使用空数组。
  * 单选题选择预设选项时省略自定义草稿，提交自定义文本时去掉首尾空白。
  */
 export function buildAnswers(

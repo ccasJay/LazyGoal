@@ -62,14 +62,20 @@ test("统一核验复用各资源现有身份", async (t) => {
       return match === undefined ? Response.json({ error: "not_found" }, { status: 404 }) : match[1]();
     });
 
-    // SessionInput：收据存在即已受理，不存在要求按原身份重试。
-    routes.set("/api/goals/goal-1/inputs/input-found", () => Response.json({
+    // SessionInput：只有 applied 收据确认已保存；未命中收据要求按原身份重试。
+    routes.set("/api/goals/goal-1/inputs/input-applied", () => Response.json({
       ok: true,
       found: true,
-      receipt: { goalId: "goal-1", inputId: "input-found", kind: "message", sequence: 1, status: "pending", admittedAtRevision: 1 },
+      receipt: { goalId: "goal-1", inputId: "input-applied", kind: "message", sequence: 1, status: "applied", admittedAtRevision: 1 },
+    }));
+    routes.set("/api/goals/goal-1/inputs/input-pending", () => Response.json({
+      ok: true,
+      found: true,
+      receipt: { goalId: "goal-1", inputId: "input-pending", kind: "message", sequence: 2, status: "pending", admittedAtRevision: 2 },
     }));
     routes.set("/api/goals/goal-1/inputs/input-missing", () => Response.json({ ok: true, found: false }));
-    assert.equal(await verifyControlIntent(sessionInput("input-found")), "applied");
+    assert.equal(await verifyControlIntent(sessionInput("input-applied")), "applied");
+    assert.equal(await verifyControlIntent(sessionInput("input-pending")), "unknown");
     assert.equal(await verifyControlIntent(sessionInput("input-missing")), "not_applied");
 
     // 权限档位：三轴与目标档位一致即已应用；同一 revision 且不一致即未应用。
@@ -196,6 +202,37 @@ test("Plan Mode 预约只按同一目标 Run 的权威 nextRunMode 确认", asyn
       throw new Error("network down");
     });
     assert.equal(await verifyControlIntent(planMode("goal-1", "run-2")), "unknown");
+  } finally {
+    restoreWindow(previous);
+  }
+});
+
+test("只有 applied 收据确认已保存：pending 与 cleared 保持可核验", async (t) => {
+  const previous = installWindow();
+  try {
+    const { verifyControlIntent } = await import("../src/control/verify");
+    const receipt = (status: "pending" | "applied" | "cleared") => ({
+      goalId: "goal-1",
+      inputId: "input-1",
+      kind: "respond",
+      digest: `sha256:${"0".repeat(64)}`,
+      sequence: 1,
+      status,
+      admittedAtRevision: 1,
+    });
+    let body: Record<string, unknown> = { ok: true, found: true, receipt: receipt("pending") };
+    t.mock.method(globalThis, "fetch", async () => Response.json(body));
+
+    assert.equal(await verifyControlIntent(sessionInput("input-1")), "unknown", "pending 收据不得显示为已保存");
+
+    body = { ok: true, found: true, receipt: receipt("cleared") };
+    assert.equal(await verifyControlIntent(sessionInput("input-1")), "unknown");
+
+    body = { ok: true, found: true, receipt: receipt("applied") };
+    assert.equal(await verifyControlIntent(sessionInput("input-1")), "applied");
+
+    body = { ok: true, found: false };
+    assert.equal(await verifyControlIntent(sessionInput("input-1")), "not_applied", "未命中收据才允许原身份重试");
   } finally {
     restoreWindow(previous);
   }

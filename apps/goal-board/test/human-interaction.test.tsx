@@ -91,15 +91,16 @@ test("单题直接展示选项和常驻文本输入", async () => {
   assert.doesNotMatch(html, /Response method|Previous question|Answer review/);
 });
 
-test("完整问卷提交前必须每题作答，单选 Other 与选项互斥", async () => {
+test("问卷允许部分作答与全空提交，单选 Other 与选项互斥", async () => {
   const { canSubmitAnswers, createQuestionDraft, toggleOption, setOtherText, buildAnswers } = await import("../src/interaction-state");
   let draft = createQuestionDraft();
-  assert.equal(canSubmitAnswers(draft, questions), false);
+  assert.equal(canSubmitAnswers(questions), true, "全空问卷仍可一次提交");
+  assert.deepEqual(buildAnswers(draft, questions), []);
   draft = toggleOption(draft, questions[0], "approved", true);
-  assert.equal(canSubmitAnswers(draft, questions), false);
+  assert.equal(canSubmitAnswers(questions), true);
+  assert.deepEqual(buildAnswers(draft, questions), [{ questionId: "source", optionIds: ["approved"] }]);
   draft = toggleOption(draft, questions[1], "summary", true);
   draft = toggleOption(draft, questions[1], "details", true);
-  assert.equal(canSubmitAnswers(draft, questions), true);
   assert.deepEqual(buildAnswers(draft, questions), [
     { questionId: "source", optionIds: ["approved"] },
     { questionId: "sections", optionIds: ["summary", "details"] },
@@ -113,7 +114,7 @@ test("完整问卷提交前必须每题作答，单选 Other 与选项互斥", a
   const { questionDraftFor } = await import("../src/interaction-state");
   assert.equal(questionDraftFor(draft, "source").otherText, "Use the wiki");
   draft = setOtherText(draft, questions[0], "  ");
-  assert.equal(canSubmitAnswers(draft, questions), false);
+  assert.equal(canSubmitAnswers(questions), true, "空白自填不算作答但仍可提交部分答案");
 });
 
 test("切换整体回复保留两份草稿且只提交当前模式", async () => {
@@ -166,7 +167,8 @@ test("停止 Run 独立可达，不在回答提交中或文本框内隐式触发
   };
   const busyHtml = await render({ submission: submitting });
   assert.match(busyHtml, /Stop run/);
-  assert.match(busyHtml, /Sending your decision/);
+  assert.match(busyHtml, /Waiting for confirmation/);
+  assert.match(busyHtml, /Check saved decision/, "提交在途时保留核验入口");
   assert.equal((busyHtml.match(/Send answers/g) ?? []).length, 1);
   assert.match(busyHtml, /disabled/);
 });

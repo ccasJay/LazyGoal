@@ -70,7 +70,7 @@ export function submissionStatusText(state: InteractionSubmissionState): string 
     case "editing":
       return "Not submitted yet.";
     case "submitting":
-      return "Sending your decision…";
+      return "Waiting for confirmation…";
     case "unverified":
       return "The result could not be confirmed. Check this decision before retrying.";
     case "accepted":
@@ -343,14 +343,16 @@ function SubmissionStatus({
       <p className="interaction-status" role="status" aria-live="polite">
         {submissionStatusText(submission)}
       </p>
-      {needsVerification(submission) && (
+      {submission.phase !== "editing" && (
         <div className="interaction-resolve">
           <Button variant="ghost" size="sm" type="button" className="approval-primary" onClick={() => onEvent({ kind: "verify" })}>
             <Eye size={13} aria-hidden="true" /> Check saved decision
           </Button>
-          <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
-            Retry the same decision
-          </Button>
+          {needsVerification(submission) && (
+            <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
+              Retry the same decision
+            </Button>
+          )}
         </div>
       )}
     </>
@@ -518,14 +520,16 @@ export function QuestionInteractionView({
       <p className="interaction-status" role="status">
         {submission.phase === "editing" ? null : submissionStatusText(submission)}
       </p>
-      {needsVerification(submission) && (
+      {submission.phase !== "editing" && (
         <div className="interaction-resolve">
           <Button variant="ghost" size="sm" type="button" className="approval-primary" onClick={() => onEvent({ kind: "verify" })}>
             <Eye size={13} aria-hidden="true" /> Check saved decision
           </Button>
-          <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
-            Retry the same decision
-          </Button>
+          {needsVerification(submission) && (
+            <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
+              Retry the same decision
+            </Button>
+          )}
         </div>
       )}
       <div className="ask-user-actions">
@@ -562,7 +566,7 @@ export function QuestionInteractionView({
           <Button
             type="button"
             className="question-send"
-            disabled={chrome.busy || locked || !canSubmitAnswers(draft, questions)}
+            disabled={chrome.busy || locked || !canSubmitAnswers(questions)}
             onClick={() => onEvent({ kind: "submit_answers" })}
           >
             {multipleQuestions ? "Send answers" : "Send answer"}
@@ -1161,7 +1165,6 @@ export function QuestionInteractionRegion({
         setDraft((state) => setReplyText(state, event.value));
         return;
       case "submit_answers":
-        if (!canSubmitAnswers(draft, questions)) return;
         void submitCommand({
           kind: "answer_ask_user",
           runId: view.runId,
