@@ -47,10 +47,11 @@ let harnessCounter = 0;
 
 interface QuestionHarness {
     readonly sessions: SessionManager;
+    readonly trajectory: ReturnType<typeof trajectoryStoreFor>;
     readonly calls: () => number;
     readonly inputs: () => readonly StepExecutionInput[];
     readonly failures: () => readonly unknown[];
-    /** 第二次 Decide 时按真实投影器生成的模型会话；用于断言下一轮模型输入。 */
+    /** 每次 Decide 时按真实投影器生成的模型会话；下标为调用序号减一。 */
     readonly projections: () => readonly (readonly { readonly role: string; readonly content: string }[])[];
 }
 
@@ -72,11 +73,9 @@ function createHarness(options: {
         async decide(input: StepExecutionInput) {
             calls += 1;
             inputs.push(input);
-            if (calls === 2) {
-                // 问答结算后的下一轮请求组装就在此时发生：使用真实投影器捕获模型会话。
-                projections.push(new ModelInferenceProjector().project(input.goal, [], workingMemory)
-                    .conversation.map((message) => ({ role: message.role, content: message.content })));
-            }
+            // 每个 Decide 前的模型会话都来自真实投影器，用于定位问答结算后的输入。
+            projections.push(new ModelInferenceProjector().project(input.goal, [], workingMemory)
+                .conversation.map((message) => ({ role: message.role, content: message.content })));
             return {
                 kind: "decision",
                 decision: await options.decide(input, calls),
@@ -113,6 +112,7 @@ function createHarness(options: {
     });
     return {
         sessions,
+        trajectory,
         calls: () => calls,
         inputs: () => [...inputs],
         failures: () => [...failures],
@@ -426,19 +426,19 @@ async function reachRouteApproval(): Promise<Awaited<ReturnType<typeof reachQues
     };
 }
 
-test("缺题、空正文与身份载荷冲突保留等待且不写入收据", async () => {
+test("非法答案、空正文与身份载荷冲突保留等待且不写入收据", async () => {
     const scenario = await reachQuestion();
     const runId = scenario.goal.state.run.id;
     const before = await scenario.store.restore(scenario.goalId);
 
-    const missing = await scenario.harness.sessions.sendSessionInput(scenario.goalId, {
+    const invalid = await scenario.harness.sessions.sendSessionInput(scenario.goalId, {
         kind: "respond",
         inputId: "input-invalid-missing",
         runId,
         requestId: scenario.requestId,
-        response: { kind: "answer_ask_user", answers: [] },
+        response: { kind: "answer_ask_user", answers: [{ questionId: "q-9", optionIds: [scenario.optionId] }] },
     });
-    assert.equal(missing.ok, false);
+    assert.equal(invalid.ok, false);
 
     const emptyReply = await scenario.harness.sessions.sendSessionInput(scenario.goalId, {
         kind: "respond",
@@ -567,4 +567,222 @@ test("当前交互读取反映最新等待身份，结算后不再返回问题�
     assert.equal(sent.ok, true);
     await scenario.harness.sessions.waitForIdle();
     assert.equal(await scenario.harness.sessions.readSessionInteraction(scenario.goalId), undefined);
+});
+
+const twoQuestionDecision: AgentDecision = {
+    kind: "ask_user",
+    questions: [
+        {
+            header: "Scope",
+            question: "Which scope should be delivered?",
+            options: [{ label: "Minimal" }, { label: "Complete" }],
+            multiSelect: false,
+        },
+        {
+            header: "Report",
+            question: "Which report formats should be included?",
+            options: [{ label: "Markdown" }, { label: "PDF" }],
+            multiSelect: true,
+        },
+    ],
+};
+
+async function reachTwoQuestions(): Promise<{
+    readonly harness: QuestionHarness;
+    readonly store: InMemoryGoalStore;
+    readonly goalId: string;
+    readonly runId: string;
+    readonly requestId: string;
+}> {
+    const store = new InMemoryGoalStore();
+    const harness = createHarness({
+        store,
+        decide: (_input, callIndex) => callIndex === 1
+            ? twoQuestionDecision
+            : { kind: "complete", summary: "完成", evidenceSequences: [] },
+    });
+    const goalId = "goal-two-questions";
+    const created = await harness.sessions.create({
+        goalId,
+        inputId: "input-first",
+        content: "需要回答两个问题的任务",
+        profileId: profile.id,
+    });
+    assert.equal(created.ok, true);
+    await harness.sessions.waitForIdle();
+    const goal = (await store.restore(goalId))!;
+    const pending = goal.state.run.pendingInteraction;
+    assert.ok(pending !== undefined && pending.kind === "ask_user");
+    assert.equal(pending.questions.length, 2);
+    return {
+        harness,
+        store,
+        goalId,
+        runId: goal.state.run.id,
+        requestId: pending.requestId,
+    };
+}
+
+test("普通 Run 可直接发起问答，整份问卷只占一个等待点和一个 Step", async () => {
+    const scenario = await reachTwoQuestions();
+    const goal = (await scenario.store.restore(scenario.goalId))!;
+    assert.equal(goal.state.run.mode, "normal");
+    assert.equal(goal.state.run.status, "waiting");
+    assert.equal(goal.state.run.pendingInteraction?.kind, "ask_user");
+    assert.equal(scenario.harness.calls(), 1, "多题问卷仍只发起一次 Decide 调用");
+    assert.equal(goal.state.run.stepCount, 0, "等待中的问答不计入已完成 Step");
+});
+
+test("部分作答有效：未作答题目在模型输入中逐题标明，事实只记录已作答条目", async () => {
+    const scenario = await reachTwoQuestions();
+    const result = await scenario.harness.sessions.sendSessionInput(scenario.goalId, {
+        kind: "respond",
+        inputId: "input-partial",
+        runId: scenario.runId,
+        requestId: scenario.requestId,
+        response: {
+            kind: "answer_ask_user",
+            answers: [{ questionId: "q-1", optionIds: ["o-2"] }],
+        },
+    });
+    assert.equal(result.ok, true);
+    await scenario.harness.sessions.waitForIdle();
+
+    const settled = (await scenario.store.restore(scenario.goalId))!;
+    assert.equal(settled.state.run.pendingInteraction, undefined);
+    const answerMessages = settled.state.messages.filter((message) =>
+        message.role === "user" && message.content.includes("Answer: "));
+    assert.equal(answerMessages.length, 1, "整份问卷只追加一条用户消息");
+    assert.match(answerMessages[0]!.content, /Answer: Complete/);
+    assert.match(answerMessages[0]!.content, /Answer: Not answered/);
+
+    const conversation = scenario.harness.projections()[1]!;
+    assert.equal(conversation.some((message) => message.content.includes("Answer: Complete")), true);
+    assert.equal(conversation.some((message) => message.content.includes("Answer: Not answered")), true);
+
+    const events = await scenario.harness.trajectory.read({ goalId: scenario.goalId, runId: scenario.runId });
+    const answered = events.filter((event) => event.eventType === "ask_user_answered");
+    assert.equal(answered.length, 1);
+    const payload = answered[0]!.payload as { answers?: readonly { questionId: string }[] };
+    assert.deepEqual(payload.answers?.map((answer) => answer.questionId), ["q-1"]);
+});
+
+test("全空提交有效：整份问卷记为未回答并继续同一 Run", async () => {
+    const scenario = await reachTwoQuestions();
+    const result = await scenario.harness.sessions.sendSessionInput(scenario.goalId, {
+        kind: "respond",
+        inputId: "input-empty",
+        runId: scenario.runId,
+        requestId: scenario.requestId,
+        response: { kind: "answer_ask_user", answers: [] },
+    });
+    assert.equal(result.ok, true);
+    await scenario.harness.sessions.waitForIdle();
+
+    const settled = (await scenario.store.restore(scenario.goalId))!;
+    assert.equal(settled.state.run.pendingInteraction, undefined);
+    assert.equal(settled.state.run.id, scenario.runId, "空提交仍继续原 Run");
+    const answerMessage = settled.state.messages.find((message) =>
+        message.role === "user" && message.content.includes("Answer: Not answered"));
+    assert.ok(answerMessage !== undefined);
+    assert.equal(answerMessage.content.match(/Answer: Not answered/g)?.length, 2);
+
+    const events = await scenario.harness.trajectory.read({ goalId: scenario.goalId, runId: scenario.runId });
+    const payload = events.filter((event) => event.eventType === "ask_user_answered")[0]?.payload as
+        { answers?: readonly unknown[] } | undefined;
+    assert.deepEqual(payload?.answers, []);
+});
+
+test("连续问答以请求身份关联：B 使用新身份，A 的迟到回应不影响 B", async () => {
+    const store = new InMemoryGoalStore();
+    const harness = createHarness({
+        store,
+        decide: (_input, callIndex) => {
+            if (callIndex === 1) return {
+                kind: "ask_user",
+                questions: [{
+                    header: "First",
+                    question: "Which first option?",
+                    options: [{ label: "One" }, { label: "Two" }],
+                    multiSelect: false,
+                }],
+            };
+            if (callIndex === 2) return {
+                kind: "ask_user",
+                questions: [{
+                    header: "Second",
+                    question: "Which second option?",
+                    options: [{ label: "Three" }, { label: "Four" }],
+                    multiSelect: false,
+                }],
+            };
+            return { kind: "complete", summary: "完成", evidenceSequences: [] };
+        },
+    });
+    const goalId = "goal-continuous-questions";
+    const created = await harness.sessions.create({
+        goalId,
+        inputId: "input-first",
+        content: "需要连续回答两次",
+        profileId: profile.id,
+    });
+    assert.equal(created.ok, true);
+    await harness.sessions.waitForIdle();
+
+    const firstWait = (await store.restore(goalId))!;
+    const firstPending = firstWait.state.run.pendingInteraction;
+    assert.ok(firstPending !== undefined && firstPending.kind === "ask_user");
+    const runId = firstWait.state.run.id;
+
+    const answeredFirst = await harness.sessions.sendSessionInput(goalId, {
+        kind: "respond",
+        inputId: "input-a",
+        runId,
+        requestId: firstPending.requestId,
+        response: { kind: "answer_ask_user", answers: [{ questionId: "q-1", optionIds: ["o-1"] }] },
+    });
+    assert.equal(answeredFirst.ok, true);
+    await harness.sessions.waitForIdle();
+
+    const secondWait = (await store.restore(goalId))!;
+    const secondPending = secondWait.state.run.pendingInteraction;
+    assert.ok(secondPending !== undefined && secondPending.kind === "ask_user");
+    assert.notEqual(secondPending.requestId, firstPending.requestId, "B 使用新请求身份");
+    assert.equal(secondWait.state.run.id, runId);
+    assert.equal(secondWait.state.messages.filter((message) =>
+        message.role === "user" && message.content.includes("Answer: One")).length, 1);
+    const conversationBeforeSecond = harness.projections()[1]!;
+    assert.equal(conversationBeforeSecond.some((message) => message.content.includes("Answer: One")), true);
+
+    const lateFirst = await harness.sessions.sendSessionInput(goalId, {
+        kind: "respond",
+        inputId: "input-a-late",
+        runId,
+        requestId: firstPending.requestId,
+        response: { kind: "answer_ask_user", answers: [{ questionId: "q-1", optionIds: ["o-2"] }] },
+    });
+    assert.equal(lateFirst.ok, false, "A 的迟到回应不能影响 B");
+    assert.equal((await store.restore(goalId))!.state.run.pendingInteraction?.requestId, secondPending.requestId);
+
+    const answeredSecond = await harness.sessions.sendSessionInput(goalId, {
+        kind: "respond",
+        inputId: "input-b",
+        runId,
+        requestId: secondPending.requestId,
+        response: { kind: "answer_ask_user", answers: [{ questionId: "q-1", optionIds: ["o-2"] }] },
+    });
+    assert.equal(answeredSecond.ok, true);
+    await harness.sessions.waitForIdle();
+
+    const completed = (await store.restore(goalId))!;
+    assert.equal(completed.state.run.pendingInteraction, undefined);
+    assert.equal(completed.state.messages.filter((message) =>
+        message.role === "user" && message.content.includes("Answer: One")).length, 1, "A 的回答只出现一次");
+    assert.equal(completed.state.messages.filter((message) =>
+        message.role === "user" && message.content.includes("Answer: Four")).length, 1);
+    const receipts = completed.state.inputLedger ?? [];
+    assert.deepEqual(
+        receipts.filter((record) => record.kind === "respond").map((record) => record.status),
+        ["applied", "applied"],
+    );
 });

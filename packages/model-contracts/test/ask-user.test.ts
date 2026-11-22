@@ -212,10 +212,29 @@ test("validateAskUserAnswers 验证单选、多选与 Other 规则并拦截非�
     ];
     assert.doesNotThrow(() => validateAskUserAnswers(questions, validOtherAnswers));
 
-    // 答案数量不匹配
+    // 部分作答有效：未列出的问题记为未回答
+    assert.doesNotThrow(() => validateAskUserAnswers(questions, [{ questionId: "q-1", optionIds: ["o-1"] }]));
+
+    // 全空提交有效：整份问卷都记为未回答
+    assert.doesNotThrow(() => validateAskUserAnswers(questions, []));
+
+    // 明确的空条目等同于未回答，不按已作答条目校验
+    assert.doesNotThrow(() => validateAskUserAnswers(questions, [
+        { questionId: "q-1", optionIds: [] },
+        { questionId: "q-2", optionIds: [] },
+    ]));
+
+    // 未知问题与重复作答仍明确拒绝
     assert.throws(
-        () => validateAskUserAnswers(questions, [{ questionId: "q-1", optionIds: ["o-1"] }]),
-        /Answer count mismatch/,
+        () => validateAskUserAnswers(questions, [{ questionId: "q-9", optionIds: ["o-1"] }]),
+        /unknown question/,
+    );
+    assert.throws(
+        () => validateAskUserAnswers(questions, [
+            { questionId: "q-1", optionIds: ["o-1"] },
+            { questionId: "q-1", optionIds: ["o-2"] },
+        ]),
+        /Duplicate answer/,
     );
 
     // 单选题选择了多个选项
@@ -238,25 +257,17 @@ test("validateAskUserAnswers 验证单选、多选与 Other 规则并拦截非�
         /Single-choice question "q-1" requires exactly one selection/,
     );
 
-    // 单选题既没选选项也没填 otherText
-    assert.throws(
-        () =>
-            validateAskUserAnswers(questions, [
-                { questionId: "q-1", optionIds: [] },
-                { questionId: "q-2", optionIds: ["o-1"] },
-            ]),
-        /Single-choice question "q-1" requires exactly one selection/,
-    );
+    // 单选题既没选选项也没填 otherText：记为未回答，不报错
+    assert.doesNotThrow(() => validateAskUserAnswers(questions, [
+        { questionId: "q-1", optionIds: [] },
+        { questionId: "q-2", optionIds: ["o-1"] },
+    ]));
 
-    // 多选题没有选择任何选项且没有 otherText
-    assert.throws(
-        () =>
-            validateAskUserAnswers(questions, [
-                { questionId: "q-1", optionIds: ["o-1"] },
-                { questionId: "q-2", optionIds: [] },
-            ]),
-        /Multi-choice question "q-2" requires at least one selection/,
-    );
+    // 多选题没有选择任何选项且没有 otherText：记为未回答，不报错
+    assert.doesNotThrow(() => validateAskUserAnswers(questions, [
+        { questionId: "q-1", optionIds: ["o-1"] },
+        { questionId: "q-2", optionIds: [] },
+    ]));
 
     // 纯空白 otherText 拒绝
     assert.throws(

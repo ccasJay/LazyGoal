@@ -25,7 +25,7 @@ import type {
     ExecutionStreamPublisher,
     StreamJsonValue,
 } from "../../execution-stream/src/index";
-import { validateAskUserAnswers } from "../../model-contracts/src/index";
+import { isAskUserAnswerProvided, validateAskUserAnswers } from "../../model-contracts/src/index";
 import type { ContextLookupPort } from "./context-retrieval";
 import type { RunScheduler } from "./scheduler";
 import type { InterruptRunResult, SteerInputResult } from "./runner";
@@ -157,21 +157,21 @@ function formatAskUserAnswers(
 
     for (const q of questions) {
         const answer = answerMap.get(q.id);
-        if (!answer) continue;
-
         const selectedLabels: string[] = [];
-        for (const optId of answer.optionIds) {
-            const matchedOpt = q.options.find((o) => o.id === optId);
-            if (matchedOpt) {
-                selectedLabels.push(matchedOpt.label);
+        if (answer !== undefined && isAskUserAnswerProvided(answer)) {
+            for (const optId of answer.optionIds) {
+                const matchedOpt = q.options.find((o) => o.id === optId);
+                if (matchedOpt) {
+                    selectedLabels.push(matchedOpt.label);
+                }
             }
-        }
-        if (answer.otherText !== undefined && answer.otherText.trim().length > 0) {
-            selectedLabels.push(`Other: ${answer.otherText.trim()}`);
+            if (answer.otherText !== undefined && answer.otherText.trim().length > 0) {
+                selectedLabels.push(`Other: ${answer.otherText.trim()}`);
+            }
         }
 
         blocks.push(
-            `### ${q.header}\n${q.question}\nAnswer: ${selectedLabels.join(", ")}`,
+            `### ${q.header}\n${q.question}\nAnswer: ${selectedLabels.length === 0 ? "Not answered" : selectedLabels.join(", ")}`,
         );
     }
 
@@ -1928,9 +1928,10 @@ export class GoalCoordinator {
                     );
                 }
 
+                const submittedAnswers = request.action.answers.filter(isAskUserAnswerProvided);
                 const answerContent = formatAskUserAnswers(
                     pendingInteraction.questions,
-                    request.action.answers,
+                    submittedAnswers,
                 );
 
                 const resumedGoal: Goal = appendGoalMessage(
@@ -1970,7 +1971,7 @@ export class GoalCoordinator {
                         payload: {
                             type: "ask_user_answered",
                             requestId: pendingInteraction.requestId,
-                            answers: request.action.answers,
+                            answers: submittedAnswers,
                         },
                     },
                 ];

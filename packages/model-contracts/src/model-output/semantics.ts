@@ -120,11 +120,35 @@ export function normalizeAskUserRequest(
 }
 
 /**
+ * 判断一条提交的答案是已作答还是未回答。
+ *
+ * @remarks
+ * 既无选项又无非空自填文本的条目记为未回答；未回答条目在模型输入中逐题标明，
+ * 不伪造默认选择。
+ *
+ * @param answer - 用户提交的单个问题答案。
+ * @returns 含至少一个选项或非空自填文本时返回 `true`。
+ *
+ * @example
+ * ```ts
+ * isAskUserAnswerProvided({ questionId: "q-1", optionIds: [] }); // false
+ * ```
+ */
+export function isAskUserAnswerProvided(answer: AskUserAnswer): boolean {
+    return answer.optionIds.length > 0 || (answer.otherText?.trim().length ?? 0) > 0;
+}
+
+/**
  * 校验用户提交的 AskUser 答案是否合法。
+ *
+ * @remarks
+ * 问卷只提交已作答条目：部分作答与全空提交都有效，未在列表中出现的问题记为未回答。
+ * 校验只作用于已作答条目，检查问题身份、选项身份与单／多选规则；重复或未知问题、
+ * 非法或重复选项、非法其他文本仍明确拒绝。
  *
  * @param questions - 原始规范化问题列表。
  * @param answers - 用户提交的答案列表。
- * @throws 答案数量不匹配、问题 ID 不对应、选项 ID 非法或单/多选规则违反时抛出异常。
+ * @throws 引用未知问题、重复作答、选项非法或单／多选规则违反时抛出异常。
  *
  * @example
  * ```ts
@@ -135,9 +159,6 @@ export function validateAskUserAnswers(
     questions: readonly AskUserQuestion[],
     answers: readonly AskUserAnswer[],
 ): void {
-    if (answers.length !== questions.length) {
-        throw new Error(`Answer count mismatch: expected ${questions.length}, received ${answers.length}`);
-    }
     const questionMap = new Map<string, AskUserQuestion>();
     for (const q of questions) {
         questionMap.set(q.id, q);
@@ -172,15 +193,12 @@ export function validateAskUserAnswers(
             throw new Error(`otherText for question "${question.id}" must not be blank if provided`);
         }
 
+        if (!isAskUserAnswerProvided(answer)) continue;
+
         if (!question.multiSelect) {
             const selectedCount = answer.optionIds.length + (hasOtherText ? 1 : 0);
             if (selectedCount !== 1) {
                 throw new Error(`Single-choice question "${question.id}" requires exactly one selection or otherText, got ${selectedCount}`);
-            }
-        } else {
-            const totalSelections = answer.optionIds.length + (hasOtherText ? 1 : 0);
-            if (totalSelections < 1) {
-                throw new Error(`Multi-choice question "${question.id}" requires at least one selection or otherText`);
             }
         }
     }

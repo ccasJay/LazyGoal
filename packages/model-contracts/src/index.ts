@@ -27,6 +27,7 @@ export type {
 
 export {
     normalizeAskUserRequest,
+    isAskUserAnswerProvided,
     validateAskUserAnswers,
     validateCompletionReviewResult,
     validateModelOutputSemantics,
