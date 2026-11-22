@@ -1,9 +1,9 @@
 ---
 feature: ask-user-independence
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-22
-delivered_at: null
+delivered_at: 2026-11-22
 supersedes: []
 superseded_by: null
 ---
@@ -73,15 +73,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | 路线扩展涉及授权，回复结算跨 Snapshot、Trigger 和 Worker，断点期间须保持至多一次应用。 | 使用隔离测试数据验证故障与恢复。旧的路线审批问卷形态遇到不兼容快照时明确拒绝，保全原数据。 |
-
-## 任务
-
-- [x] //TODO 1. 将路线修订迁入独立审批交互并复用审阅组件 → R2.1、R2.2、R3.4；检查：路线审批与交叉回应测试
-- [x] //TODO 2. 收拢普通问答语义并移除 Plan 专属数据 → R1.1、R1.2、R1.3、R1.4；检查：普通 Run 与连续问答测试
-- [x] //TODO 3. 为 Web 回应接通持久应用收据、同身份重试和断点对账 → R3.2、R3.3；检查：Trigger 回应重试测试
-- [x] //TODO 4. 用共享交互样式与控制投影呈现回执状态 → R3.1、R3.4；检查：Goal Board 核验测试和本地类型检查
-- [x] //TODO 5. 依据原请求结算表单并保留唯一的持久历史 → R3.5、R3.6；检查：表单退场与迟到回应测试
-
 ## 执行记录
 
 - 状态：passed
