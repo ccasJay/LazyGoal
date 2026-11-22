@@ -344,3 +344,46 @@ test("详情读取失败时保留等待并说明限制", async () => {
   assert.match(interactionDetailErrorText("stale_run"), /latest saved state/);
   assert.match(interactionDetailErrorText("goal_not_found"), /no longer available/);
 });
+
+test("切换问卷后旧回应的异步结果只更新原输入，不覆盖当前问卷", async () => {
+  const { selectInteractionSubmission } = await import("../src/interaction-state");
+  const intents = [
+    {
+      intent: {
+        kind: "session_input" as const,
+        intentId: "input-old",
+        goalId: "goal-1",
+        input: {
+          kind: "respond" as const,
+          inputId: "input-old",
+          runId: "run-1",
+          requestId: "ask-old",
+          response: { kind: "skip_question" as const },
+        },
+      },
+      phase: "accepted" as const,
+      receipt: { intentId: "input-old", status: "accepted" as const },
+    },
+    {
+      intent: {
+        kind: "session_input" as const,
+        intentId: "input-old-late",
+        goalId: "goal-1",
+        input: {
+          kind: "respond" as const,
+          inputId: "input-old-late",
+          runId: "run-1",
+          requestId: "ask-old",
+          response: { kind: "skip_question" as const },
+        },
+      },
+      phase: "unknown" as const,
+      receipt: { intentId: "input-old-late", status: "unknown" as const },
+      verification: "unknown" as const,
+    },
+  ];
+  const current = selectInteractionSubmission(intents, { goalId: "goal-1", runId: "run-1", requestId: "ask-new" }, () => "unused");
+  assert.equal(current.phase, "editing", "旧请求的结果不影响当前问卷");
+  assert.equal(current.frozen, null);
+  assert.equal(current.error, null);
+});

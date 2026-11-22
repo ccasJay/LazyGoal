@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sessionRouteApprovalScenario, sessionWaitingScenario } from "../src/scenarios/session-scenarios";
+import type { BrowserControlIntentCommand, BrowserControlReceipt } from "../../../../packages/web-contracts/src/index";
 import { launchEnvironment } from "../src/view-registry";
 
 test("interaction flow: click, type, scroll, and navigate between views without state leakage", { timeout: 30_000 }, async () => {
@@ -118,6 +119,57 @@ test("the route approval row shows both explicit decisions and keeps Stop reacha
     assert.equal(await region.getByRole("button", { name: "Stop run" }).isVisible(), true);
     assert.equal(await region.getByRole("textbox").count(), 0, "a route approval is not answered by free text");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a settled submission removes the form and keeps focus in the interaction area", { timeout: 30_000 }, async () => {
+  const scenario = {
+    ...sessionWaitingScenario,
+    id: "session-waiting-accepted",
+    handleControl: (command: BrowserControlIntentCommand): BrowserControlReceipt | undefined => {
+      if (command.kind !== "session_input") return undefined;
+      return {
+        intentId: command.intentId,
+        status: "accepted",
+        result: {
+          kind: "session_input",
+          result: {
+            ok: true,
+            existing: false,
+            receipt: {
+              goalId: command.goalId,
+              inputId: command.input.inputId,
+              kind: "respond" as const,
+              sequence: 1,
+              status: "applied" as const,
+              admittedAtRevision: 2,
+            },
+          },
+        },
+      };
+    },
+  };
+  const env = await launchEnvironment({ view: "session", scenario });
+  const { page } = env;
+
+  try {
+    const region = page.getByRole("region", { name: "Your answer is needed" });
+    await region.waitFor();
+    await region.getByRole("radio", { name: /Stripe Direct/ }).click();
+    await region.getByRole("button", { name: "Send answer" }).click();
+
+    const settled = page.getByRole("region", { name: "Interaction decision" });
+    await settled.waitFor();
+    assert.equal(await page.locator(".question-options").count(), 0, "提交结算后移除可操作表单");
+    assert.equal(await page.getByRole("button", { name: "Send answer" }).count(), 0);
+    assert.equal(
+      await settled.evaluate(element => element === document.activeElement),
+      true,
+      "焦点交给仍留在原位的决定记录",
+    );
+    assert.match(await settled.innerText(), /Your decision was saved/);
   } finally {
     await env.cleanup();
   }

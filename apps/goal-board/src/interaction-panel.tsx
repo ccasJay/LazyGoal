@@ -312,8 +312,13 @@ function DecisionSettled({
   submission: InteractionSubmissionState;
   label: string;
 }) {
+  const root = useRef<HTMLElement | null>(null);
+  // 表单退场后把焦点交给仍留在原位的决定记录，避免键盘用户掉回 document.body。
+  useEffect(() => {
+    root.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <section className="approval structured-form interaction-region" aria-label={label}>
+    <section ref={root} tabIndex={-1} className="approval structured-form interaction-region" aria-label={label}>
       {submission.phase === "accepted" ? (
         <div className="interaction-accepted" role="status">
           <Check size={14} aria-hidden="true" /> {submissionStatusText(submission)}
