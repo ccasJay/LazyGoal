@@ -41,7 +41,7 @@ import {
 } from "../../execution-control/src/index";
 import { transition } from "./transition";
 import { appendGoalMessage } from "./goal-message";
-import { createRunPlanRoute, reviseRunPlanExecution } from "./run-plan";
+import { createRunPlanRoute, reviseRunPlanExecution, RunPlanTransitionError } from "./run-plan";
 import {
     createProgramCallEnvelope,
     computeActionApprovalReviewRef,
@@ -2016,12 +2016,20 @@ export class GoalCoordinator {
                     if (currentRoute === undefined || currentRoute.revision !== pendingInteraction.baseRevision) {
                         return this.invalidGoalInput("Pending route revision no longer matches the current Plan route");
                     }
-                    const revised = reviseRunPlanExecution(
-                        currentRoute,
-                        pendingInteraction.candidate,
-                        pendingInteraction.reason,
-                        goal.state.run.currentStage,
-                    );
+                    let revised: ReturnType<typeof reviseRunPlanExecution>;
+                    try {
+                        revised = reviseRunPlanExecution(
+                            currentRoute,
+                            pendingInteraction.candidate,
+                            pendingInteraction.reason,
+                            goal.state.run.currentStage,
+                        );
+                    } catch (error) {
+                        if (error instanceof RunPlanTransitionError) {
+                            return this.invalidGoalInput(error.message);
+                        }
+                        throw error;
+                    }
                     nextRunState = {
                         ...nextRunState,
                         planRoute: revised.route,

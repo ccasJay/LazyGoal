@@ -1351,7 +1351,10 @@ function isValidInteractionResponse(response: BrowserSessionInteractionResponse)
         return hasUtf16LengthAtMost(response.actionId, 256)
             && hasUtf16LengthAtMost(response.reason, MAX_COMMAND_TEXT_LENGTH);
     }
-    return response.kind === "skip_question" || response.kind === "approve_task";
+    return response.kind === "skip_question"
+        || response.kind === "approve_task"
+        || response.kind === "approve_plan_route_revision"
+        || response.kind === "reject_plan_route_revision";
 }
 
 

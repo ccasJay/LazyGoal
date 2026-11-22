@@ -629,3 +629,77 @@ test("统一输入 parser 剥离未知字段并保留关系检查", async () => 
     assert.equal(leakedText.includes("Expected"), false);
     assert.equal(leakedText, JSON.stringify({ error: "INVALID_INPUT" }));
 });
+
+test("Web 入口对同一 respond 身份只应用一次：并发、结算后重试与异载荷冲突", async () => {
+    const harness = createSessionHarness();
+    const base = goalFor("goal-web-respond", { status: "waiting" });
+    const waiting = {
+        ...base,
+        state: {
+            ...base.state,
+            run: {
+                ...base.state.run,
+                mode: "plan" as const,
+                status: "waiting" as const,
+                approvedTask: { objective: "实现修复", completionCriteria: [] },
+                planRoute: {
+                    revision: 1,
+                    nextStageIndex: 0,
+                    nextStageOrdinal: 2,
+                    stages: [{
+                        stageId: "stage-1",
+                        revision: 1,
+                        status: "pending" as const,
+                        target: "实现修复",
+                        acceptanceCriteria: ["行为正确"],
+                    }],
+                },
+                pendingInteraction: {
+                    kind: "plan_route_approval" as const,
+                    requestId: "route-approval-1",
+                    baseRevision: 1,
+                    candidate: { stages: [
+                        { target: "实现修复", acceptanceCriteria: ["行为正确"] },
+                        { target: "编写报告", acceptanceCriteria: ["报告完整"] },
+                    ] },
+                    reason: "范围扩大",
+                    approvalRequest: "是否批准？",
+                },
+            },
+        },
+    };
+    await harness.store.save(waiting);
+    const api = createApi(harness);
+    const command = {
+        kind: "respond",
+        inputId: "input-web-respond",
+        runId: waiting.state.run.id,
+        requestId: "route-approval-1",
+        response: { kind: "approve_plan_route_revision" },
+    };
+
+    const [left, right] = await Promise.all([
+        postInputs(api, "goal-web-respond", command),
+        postInputs(api, "goal-web-respond", command),
+    ]);
+    assert.deepEqual([left.status, right.status].sort(), [200, 202], "并发请求只应用一次，另一个返回既有收据");
+    const bodies = await Promise.all([
+        left.json() as Promise<{ existing: boolean }>,
+        right.json() as Promise<{ existing: boolean }>,
+    ]);
+    assert.equal(bodies.filter((body) => body.existing === false).length, 1);
+
+    const retried = await postInputs(api, "goal-web-respond", command);
+    assert.equal(retried.status, 200);
+    assert.equal(((await retried.json()) as { existing: boolean }).existing, true);
+
+    const conflicted = await postInputs(api, "goal-web-respond", {
+        ...command,
+        response: { kind: "reject_plan_route_revision" },
+    });
+    assert.equal(conflicted.status, 409);
+    assert.equal(((await conflicted.json()) as { error: string }).error, "INPUT_CONFLICT");
+
+    const applied = (await harness.store.restore("goal-web-respond"))!;
+    assert.equal(applied.state.run.planRoute?.revision, 2);
+});
