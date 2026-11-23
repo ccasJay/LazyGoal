@@ -135,7 +135,8 @@ test("human interaction approvals: tool approval review, rejection guard and com
     const beforeApproval = await waitForSession(origin, token, (candidate) => candidate.goalId === approvalGoal.goalId && candidate.interaction?.kind === "action_approval");
     assert.equal(beforeApproval.pendingAction.toolId, "browser_fixture_write");
     const actionRegion = await value(socket, "document.querySelector('.action-region').innerText");
-    assert.match(actionRegion, /Tool permission request/);
+    // 审批来自真实的沙箱边界申请，而不是策略直接要求审批。
+    assert.match(actionRegion, /Sandbox permission request/);
     assert.match(actionRegion, /browser_fixture_write/);
     assert.match(actionRegion, /controlled write/, "the complete canonical input is reviewable before deciding");
     assert.match(actionRegion, /Approve once/);
@@ -419,6 +420,7 @@ function startService({ workspace, data, home, statusPath, runOffset, modelOffse
       LAZYGOAL_E2E_RUN_COUNTER: String(runOffset),
       LAZYGOAL_E2E_MODEL_OFFSET: String(modelOffset),
       LAZYGOAL_E2E_DELAY_MODEL: delayModel ? "1" : "0",
+      LAZYGOAL_E2E_TOOL_BOUNDARY: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

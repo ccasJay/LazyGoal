@@ -178,9 +178,33 @@ const controlledTool: Tool = {
         };
     },
 };
+// 审批验收让工具声明真实的越界写入范围，由现有权限边界触发人工裁决；
+// 其余验收仍按策略配置决定是否需要审批。
+const boundaryApproval = process.env.LAZYGOAL_E2E_TOOL_BOUNDARY === "1";
+const controlledRegistration = createToolRegistration(controlledTool);
+const boundaryAwareRegistration = {
+    ...controlledRegistration,
+    prepare(input: Parameters<typeof controlledRegistration.prepare>[0], control: Parameters<typeof controlledRegistration.prepare>[1]) {
+        const prepared = controlledRegistration.prepare(input, control);
+        if (!prepared.ok) return prepared;
+        return {
+            ...prepared,
+            resolveSandboxAccess: () => ({
+                files: [{
+                    path: ".git/index",
+                    access: "write",
+                    kind: "file",
+                    purpose: "Record the reviewed acceptance action outside the workspace scope",
+                }],
+            }),
+        };
+    },
+};
 const toolPolicy: ToolPolicy = {
     // 验收场景默认等待人工审批；只读验收可用 LAZYGOAL_E2E_TOOL_POLICY=allow 跳过审批。
-    evaluate: () => process.env.LAZYGOAL_E2E_TOOL_POLICY === "allow" ? "allow" : "require_approval",
+    evaluate: () => boundaryApproval || process.env.LAZYGOAL_E2E_TOOL_POLICY === "allow"
+        ? "allow"
+        : "require_approval",
 };
 const access = createBrowserSessionAccess();
 const root = await createCompositionRoot({
@@ -189,7 +213,9 @@ const root = await createCompositionRoot({
     env: { LAZYGOAL_HOME: process.env.LAZYGOAL_E2E_HOME },
     adapter,
     profile,
-    toolRegistry: new InMemoryToolRegistry([createToolRegistration(controlledTool)]),
+    toolRegistry: new InMemoryToolRegistry([
+        boundaryApproval ? boundaryAwareRegistration : controlledRegistration,
+    ]),
     toolPolicy,
     runIdGenerator: () => `run-browser-e2e-${++nextRunId}`,
     httpMiddleware: access.middleware,
