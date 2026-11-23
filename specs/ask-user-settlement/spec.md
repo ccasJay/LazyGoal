@@ -84,6 +84,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：passed
-- 验证：HEAD · 2026-11-23T18:12:40+08:00
+- 验证：23d75ca5 · 2026-11-23T18:12:40+08:00
 - 结果：R1.1–R4.2 已覆盖：文件存储故障注入下重试、改答与取消都只保留一条可见决定且模型零调用；分页、计数、详情、时间线与索引重建均排除被放弃事实，真实 rebuildWorkingMemory 通过；入口 CC ≤ 9，全量回归 3127/3130，仅 dev 已有的 3 项失败（问答组件 2、pendingStop 1）；build:web、依赖边界与 UI harness 74/74 通过
 - 未决：Crapper 覆盖率未在本环境归因到 runtime 文件，CRAP 以 CC 记录；共享 Action 路径 settleActionDecision 按 Spec 单列（CC 66），不计入问答入口阈值
