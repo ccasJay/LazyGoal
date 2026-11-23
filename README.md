@@ -48,6 +48,7 @@ Web 服务和 Worker 共用启动时解析的代理配置。显式 HTTP(S) 代�
 - [Prompt Bundle](packages/prompt-bundle/README.md)
 - [Goal Runtime](packages/runtime/README.md)
 - [沙箱执行](packages/sandbox/README.md)
+- [Spec 写作](packages/spec-writing/README.md)
 - [会话指标](packages/session-metrics/README.md)
 - [斜杠命令](packages/slash-command/README.md)
 - [持久化实现](packages/storage/README.md)

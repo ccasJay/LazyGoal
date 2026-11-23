@@ -16,6 +16,7 @@ import type {
     SystemRequestThinkInput,
     SystemReviseRunStageInput,
     SystemStartRunStageInput,
+    SystemSubmitSpecInput,
     SystemUpdateGoalPlanInput,
     SystemWaitForInputInput,
     RequestThink,
@@ -75,6 +76,17 @@ export const SystemCompleteRunSpec: SystemToolSpec<SystemCompleteRunInput, Agent
         summary: args.summary,
         evidenceSequences: args.evidenceSequences,
         ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
+    }),
+};
+
+/** Spec Mode 草案提交工具规范。 */
+export const SystemSubmitSpecSpec: SystemToolSpec<SystemSubmitSpecInput, AgentDecision> = {
+    id: "system_submit_spec",
+    description: "Submit the complete spec.md draft for this Spec Writing Run. Provide the legal feature name and the full document including frontmatter. Runtime validates it with the fixed LazySpec plan checker and saves it for this Run.",
+    build: (args) => ({
+        kind: "submit_spec",
+        feature: args.feature,
+        content: args.content,
     }),
 };
 

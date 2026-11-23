@@ -79,6 +79,8 @@
           "GoalSnapshotStateV1",
           "GoalSnapshotSessionInputV1",
           "GoalSnapshotSessionQueueItemV1",
+          "GoalSnapshotPendingSpecSubmissionV1",
+          "GoalSnapshotSpecArtifactV1",
           "GoalSnapshotMessageQueueV1",
           "GoalSnapshotV1"
         ],

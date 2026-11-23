@@ -50,6 +50,7 @@ import {
     AgentProfileConfigurationError,
     JsonFileDiagnosticTraceSink,
     JsonFileModelInputStore,
+    JsonFileRunSpecStore,
     JsonFileAgentProfileStore,
     JsonFileGoalStore,
     JsonFileMetricsStore,
@@ -143,6 +144,7 @@ import {
     createExecutionComponents,
     type ExecutionCommands,
 } from "./execution-composition";
+import { createSpecDraftChecker } from "./spec-writing-service";
 import {
     startSettingsReloader,
     type SettingsReloadDiagnostic,
@@ -548,6 +550,10 @@ export interface RuntimeComposition {
         query: TrajectoryReadQuery,
     ): Promise<Readonly<TrajectoryReadResult>>;
     readWorkspaceModelInputs(goalId: string, runId: string): Promise<readonly import("../../../../packages/runtime/src/model-input").ModelInputRecord[]>;
+    /** 读取已提交草稿正文；摘要必须与 Snapshot 引用一致。 */
+    readWorkspaceRunSpec(goalId: string, runId: string, digest: string): Promise<string>;
+    /** 启动 Spec Run 前检查固定上游校验依赖；不可用时抛出。 */
+    checkSpecWritingAvailable(): Promise<void>;
     readonly checkpointStore: CheckpointGateGoalStore;
     /**
      * 现有无界面装配暴露的内部会话操作。
@@ -955,6 +961,8 @@ async function assembleRuntimeComposition(
     });
     const traceSink = new JsonFileDiagnosticTraceSink(goalsDirectory);
     const modelInputStore = new JsonFileModelInputStore(goalsDirectory);
+    const specDraftChecker = createSpecDraftChecker();
+    const runSpecStore = new JsonFileRunSpecStore(goalsDirectory);
     const trajectoryContextAssembler = new TrajectoryModelContextAssembler({
         trajectoryStore,
         policy: modelContextPolicy,
@@ -1353,6 +1361,8 @@ async function assembleRuntimeComposition(
         contextLookupPort: contextLookupService,
         executionStream,
         runIdGenerator,
+        specDraftChecker,
+        runSpecStore,
     });
     const sessionDependencies: SessionManagerDependencies = {
         store: checkpointStore,
@@ -1367,6 +1377,7 @@ async function assembleRuntimeComposition(
         alignModelBinding,
         defaultModelSelection: bootModelSelection,
         executionStream,
+        specDraftChecker,
         onBackgroundFailure: (goalId, error) => {
             // 后台执行异常已经写入真实恢复状态；这里只保留诊断事实。
             void traceSink.append(allocateDiagnosticTraceRecord({
@@ -1419,8 +1430,8 @@ async function assembleRuntimeComposition(
             ),
         continue: (ref, content, control, continuation, queueBinding) =>
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
-        commitContinuation: (ref, content, inputId, control, reasoningEffort) =>
-            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort)),
+        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose) =>
+            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose)),
         steer: (ref, messageId, content, ledger) =>
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>
@@ -1548,6 +1559,8 @@ async function assembleRuntimeComposition(
         readTrajectory,
         readWorkspaceTrajectory,
         readWorkspaceModelInputs: (goalId, runId) => new JsonFileModelInputStore(goalsDirectory).read(goalId, runId),
+        readWorkspaceRunSpec: (goalId, runId, digest) => runSpecStore.read({ goalId, runId, digest }),
+        checkSpecWritingAvailable: () => specDraftChecker.assertAvailable(),
         checkpointStore,
         sessions,
         interactions: {

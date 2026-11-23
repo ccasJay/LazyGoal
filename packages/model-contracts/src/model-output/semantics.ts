@@ -563,6 +563,11 @@ export function validateModelOutputSemantics(
                 checkNonBlank(value.error, [...basePath, "error"], issues, "error");
                 break;
             }
+            case "submit_spec": {
+                checkNonBlank(value.feature, [...basePath, "feature"], issues, "feature");
+                checkNonBlank(value.content, [...basePath, "content"], issues, "content");
+                break;
+            }
             case "goal_plan_update": {
                 validateGoalPlanPatchSemantics(value, basePath, issues);
                 break;

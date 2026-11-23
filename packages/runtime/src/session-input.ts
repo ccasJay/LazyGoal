@@ -19,6 +19,7 @@ export type SessionInputDigest = `sha256:${string}`;
 /** 会话输入种类。 */
 export type SessionInputKind =
     | "message"
+    | "spec"
     | "steer"
     | "interrupt"
     | "respond"
@@ -96,8 +97,9 @@ export type SessionInteractionResponse =
  *
  * @remarks
  * 每项都携带 Goal 内稳定 `inputId`；相同身份与规范化载荷重试返回原收据。
- * 普通 `message` 面向 Goal 的后续队列；`steer`、`interrupt`、`respond` 与
- * `resume` 必须携带目标 `runId`；`queue_control` 携带被观察到的队列修订。
+ * 普通 `message` 面向 Goal 的后续队列；`spec` 只接受已结算终态并让下一 Run
+ * 以需求正文开始写作；`steer`、`interrupt`、`respond` 与 `resume` 必须携带
+ * 目标 `runId`；`queue_control` 携带被观察到的队列修订。
  * `steer.queueBinding` 将同一已排队消息原子地转为当前 Run 的 Steer。
  * 正文只接受非空文本，会话不猜测隐含的消息种类。
  *
@@ -108,6 +110,7 @@ export type SessionInteractionResponse =
  */
 export type SessionInput =
     | { readonly kind: "message"; readonly inputId: string; readonly content: string }
+    | { readonly kind: "spec"; readonly inputId: string; readonly content: string }
     | {
         readonly kind: "steer";
         readonly inputId: string;
@@ -308,7 +311,9 @@ export type SessionInputRejectionCode =
     | "RUN_NOT_FOUND"
     | "RUN_NOT_RUNNING"
     | "RUN_CONTROL_UNAVAILABLE"
-    | "CONTEXT_COMPACTION_UNAVAILABLE";
+    | "CONTEXT_COMPACTION_UNAVAILABLE"
+    | "SPEC_UNAVAILABLE"
+    | "SPEC_CHECKER_UNAVAILABLE";
 
 /**
  * 输入受理的稳定结果。
@@ -417,6 +422,7 @@ export function validateSessionInputShape(
 
     switch (input.kind) {
         case "message":
+        case "spec":
         case "steer": {
             if (typeof input.content !== "string" || input.content.trim().length === 0) {
                 return { code: "INVALID_INPUT", message: "Session input content must be non-empty text" };

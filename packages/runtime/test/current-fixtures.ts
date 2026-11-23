@@ -19,6 +19,7 @@ import type { ToolRegistration, ToolRegistry } from "../../tool-core/src/index";
 import type { SandboxAccessRequest } from "../../sandbox/src/index";
 import {
     allocateImmutableEvent,
+    classifyTrajectoryTail,
     type TrajectoryEvent,
     type TrajectoryEventDraft,
     type TrajectoryReadQuery,
@@ -166,11 +167,7 @@ export class InMemoryTrajectoryStore implements TrajectoryStore {
         readonly committed: readonly TrajectoryEvent[];
         readonly uncommittedTail: readonly TrajectoryEvent[];
     }> {
-        const events = await this.read(query);
-        return {
-            committed: events.filter((event) => event.sequence <= committedThroughSequence),
-            uncommittedTail: events.filter((event) => event.sequence > committedThroughSequence),
-        };
+        return classifyTrajectoryTail(await this.read(query), committedThroughSequence);
     }
 }
 

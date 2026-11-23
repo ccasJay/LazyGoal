@@ -32,6 +32,8 @@ export type {
     BrowserPermissionExtraFile,
     BrowserRunStageGroup,
     BrowserRunStageRevision,
+    BrowserRunSpecContent,
+    BrowserRunSpecDraft,
     BrowserRunStageStatus,
     BrowserRunStatus,
     BrowserSandboxReview,

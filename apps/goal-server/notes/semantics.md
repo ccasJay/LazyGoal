@@ -39,3 +39,5 @@
 | supervisor 提升与卸任 | 管理服务串行检查 Run 边界与单例，Coordinator 以一次快照提交替换 Profile 与授权并写入绑定；卸任恢复提升前的 Profile。 | [Goal Server](../README.md) | [管理命令](../../../packages/browser/src/browser-goal-command-service.ts)、[Coordinator](../../../packages/runtime/src/goal-coordinator.ts) |
 | supervisor 自动恢复 | Supervisor Goal 的 Worker 异常退出后，仅当快照无 `outcome_unknown`、无在途 `manual` Tool Action、无 Interrupt 与进行中 Program 时自动 resume；其他情况要求人工确认。 | [Goal Server](../README.md) | [恢复判定](../src/runtime/supervisor-recovery.ts)、[Worker 调度](../src/runtime/worker-scheduler.ts) |
 | supervisor Profile 校验 | 启动时校验 `supervisor.json` 的 Tool 集合仅含 `bash`、Git 只读与只读文件工具，越界或未注册即失败。 | [Goal Server](../README.md) | [Profile 校验](../src/runtime/supervisor-profile.ts) |
+| 固定上游草案校验 | 随包提供的 LazySpec plan 检查器；启动前可用性检查与提交期正文校验使用同一份资产。 | [Goal Server](../README.md) | [校验适配](../src/runtime/spec-writing-service.ts)、[固定资产](../../../packages/spec-writing/notes/overview.md) |
+| Spec 续接 Trigger | `instruction.continue` 的 `purpose: "spec"` 让下一 Run 以写作目的开始；只接受 web-manual Goal。 | [Goal Server](../README.md) | [浏览器端口](../src/browser-session-port.ts)、[Worker 调度](../src/runtime/worker-scheduler.ts) |

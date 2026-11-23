@@ -6,6 +6,7 @@ import type { ModelContextFramePayload } from "../../runtime/src/index";
 import type { ContextLookupResult } from "../../runtime/src/context-retrieval";
 import type { RuntimeFeedback } from "../../runtime/src/runtime-feedback";
 import type { AnyBoundToolDefinition, ToolDefinition } from "../../tool-core/src/index";
+import { buildSpecWritingSection } from "../../spec-writing/src/index";
 import type { ToolDiscoveryResult } from "../../runtime/src/tool-discovery";
 import type { ContextCompactor } from "../../context-budget/src/index";
 import {
@@ -43,6 +44,7 @@ import type {
 import {
     createBoundCheckpointToolDeclarations,
     createBoundModelOutputContractBundle,
+    createBoundSpecWritingToolDeclarations,
     createBoundUnifiedToolDeclarations,
     modelOutputBindings,
 } from "../../model-contracts/src/index";
@@ -180,6 +182,7 @@ function project(
         contextLookupResult,
         stage,
         omitToolInputSchema,
+        goal.state.run.purpose === "spec" ? buildSpecWritingSection() : undefined,
     );
 }
 
@@ -357,20 +360,27 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
             authorizedTools,
             allowThink: stage === "decide" && stageContext?.allowThink === true,
             allowToolDiscovery: stage === "decide",
+            ...(goal.state.run.purpose === "spec" ? { runPurpose: "spec" as const } : {}),
         }, modelOutputBindings);
 
     const toolDeclarations = isInitialCheckpoint
         ? createBoundCheckpointToolDeclarations(modelOutputBindings)
         : stage === "think"
             ? []
-        : createBoundUnifiedToolDeclarations(
-            authorizedTools,
-            modelOutputBindings,
-            stage === "decide" && stageContext?.allowThink === true,
-            {
-                ...(goal.state.run.currentStage === undefined ? {} : { currentStage: goal.state.run.currentStage }),
-            },
-        );
+        : goal.state.run.purpose === "spec"
+            ? createBoundSpecWritingToolDeclarations(
+                authorizedTools,
+                modelOutputBindings,
+                stage === "decide" && stageContext?.allowThink === true,
+            )
+            : createBoundUnifiedToolDeclarations(
+                authorizedTools,
+                modelOutputBindings,
+                stage === "decide" && stageContext?.allowThink === true,
+                {
+                    ...(goal.state.run.currentStage === undefined ? {} : { currentStage: goal.state.run.currentStage }),
+                },
+            );
 
     return renderFinalRequest(
         dedupedView,

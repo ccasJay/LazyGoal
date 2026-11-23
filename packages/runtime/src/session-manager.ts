@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { AgentProfileRegistry } from "./agent-profile";
 import { isRunEnded } from "./domain";
+import type { SpecDraftChecker } from "./spec-writing";
 import type { GoalModelSelection, Goal, JsonValue, RunEndStatus, RunRef } from "./domain";
 import type { GoalStore } from "./goal-store";
 import type { ExecutionControl } from "../../execution-control/src/index";
@@ -369,6 +370,12 @@ export interface SessionManagerDependencies {
     readonly trackBackgroundTask?: ((label: string, task: Promise<void>) => void) | undefined;
     /** 可选日志端口；只用于观察后台执行异常。 */
     readonly onBackgroundFailure?: ((goalId: string, error: unknown) => void) | undefined;
+    /**
+     * 可选的固定上游草案校验器。
+     *
+     * @remarks 省略时 `spec` 输入以 `SPEC_CHECKER_UNAVAILABLE` 拒绝。
+     */
+    readonly specDraftChecker?: SpecDraftChecker | undefined;
     /** 与执行链共享的实时事件发布端口；省略时输出流只依赖快照同步。 */
     readonly executionStream?: ExecutionStreamPublisher | undefined;
     /**
@@ -442,6 +449,7 @@ export class SessionManager implements SessionHandlePort {
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly trackBackgroundTask: ((label: string, task: Promise<void>) => void) | undefined;
     private readonly onBackgroundFailure: ((goalId: string, error: unknown) => void) | undefined;
+    private readonly specDraftChecker: SpecDraftChecker | undefined;
     private readonly alignModelBinding: ((selection: GoalModelSelection) => void) | undefined;
     private readonly defaultModelSelection: GoalModelSelection | undefined;
     private readonly executionStream: ExecutionStreamPublisher | undefined;
@@ -474,6 +482,7 @@ export class SessionManager implements SessionHandlePort {
         this.traceSink = dependencies.traceSink;
         this.trackBackgroundTask = dependencies.trackBackgroundTask;
         this.onBackgroundFailure = dependencies.onBackgroundFailure;
+        this.specDraftChecker = dependencies.specDraftChecker;
         this.alignModelBinding = dependencies.alignModelBinding;
         this.defaultModelSelection = dependencies.defaultModelSelection;
         this.executionStream = dependencies.executionStream;
@@ -868,7 +877,9 @@ export class SessionManager implements SessionHandlePort {
                         ? await this.admitResume(goalId, input)
                         : input.kind === "compact"
                             ? await this.admitCompact(goalId, input)
-                            : await this.admission.admit(goalId, input);
+                            : input.kind === "spec"
+                                ? await this.admitSpec(goalId, input)
+                                : await this.admission.admit(goalId, input);
         await this.publishInputResult(goalId, input, result);
         return result;
     }
@@ -1002,6 +1013,39 @@ export class SessionManager implements SessionHandlePort {
             this.releasePromotion(goalId, claim);
             throw error;
         }
+    }
+
+    /**
+     * 在受理 Spec Run 前检查固定上游校验器，再进入共享输入受理边界。
+     *
+     * @remarks 已提交的收据在调用本方法前返回，因此同身份重试不会重复检查依赖；
+     * 检查不持有 Goal 提交边界，也不写入任何状态。
+     */
+    private async admitSpec(
+        goalId: string,
+        input: Extract<SessionInput, { readonly kind: "spec" }>,
+    ): Promise<SessionInputAdmissionResult> {
+        const shape = validateSessionInputShape(input);
+        if (shape !== undefined) return { ok: false, code: shape.code, message: shape.message };
+        const checker = this.specDraftChecker;
+        if (checker === undefined) {
+            return {
+                ok: false,
+                code: "SPEC_CHECKER_UNAVAILABLE",
+                message: "Spec writing is not available in this runtime",
+            };
+        }
+        try {
+            await checker.assertAvailable();
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            return {
+                ok: false,
+                code: "SPEC_CHECKER_UNAVAILABLE",
+                message: detail.slice(0, 300),
+            };
+        }
+        return this.admission.admit(goalId, input);
     }
 
     /** 把已生效的整理请求写入受理账本，保留可查询的收据。 */
@@ -2156,7 +2200,7 @@ export class SessionManager implements SessionHandlePort {
      */
     private wakeAfterAdmission(goalId: string, input: SessionInput): void {
         const explicitContinuation = input.kind === "queue_control" && input.action === "continue";
-        if (input.kind !== "message" && !explicitContinuation) return;
+        if (input.kind !== "message" && input.kind !== "spec" && !explicitContinuation) return;
         if (explicitContinuation) this.explicitContinuations.add(goalId);
         if (this.executions.has(goalId)) {
             // 执行所有者正在运行：在它退出前重新检查队列，避免新受理项无人消费。

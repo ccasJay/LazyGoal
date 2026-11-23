@@ -802,6 +802,7 @@ export type StepRecord =
             | { readonly kind: "tool_call" }
             | { readonly kind: "context_checkpoint" }
             | { readonly kind: "ask_user" }
+            | { readonly kind: "submit_spec" }
         >;
     };
 
@@ -816,7 +817,9 @@ export type ExecutionErrorCode =
     | "MODEL_REQUEST_FAILED"
     | "CONTEXT_WINDOW_EXCEEDED"
     | "CONTEXT_WINDOW_RECOVERY_FAILED"
-    | "TOOL_EXECUTION_ERROR";
+    | "TOOL_EXECUTION_ERROR"
+    | "SPEC_WRITING_UNAVAILABLE"
+    | "SPEC_ARTIFACT_CONFLICT";
 
 /** 非 Step 自身导致的 Run 终止原因。 */
 export type RunStopReason =
@@ -843,6 +846,12 @@ export type RunStopReason =
 export interface RunState {
     readonly id: string;
     readonly status: RunStatus;
+    /** 仅 Spec Run 存在的写作目的；省略表示普通对话 Run。 */
+    readonly purpose?: "spec";
+    /** 仅 Spec Run 的已记录待发布草案；终态提交前清理。 */
+    readonly pendingSpecSubmission?: PendingSpecSubmission;
+    /** 已提交的草案产物引用；仅完成的 Spec Run 存在。 */
+    readonly specArtifact?: RunSpecArtifact;
     readonly stepCount: number;
     /** 当前 Run 已向模型暴露完整 Schema 的工具 ID；只由 Runtime 更新并持久化。 */
     readonly exposedToolIds: readonly string[];
@@ -889,6 +898,63 @@ export interface RunState {
      * ```
      */
     readonly contextEpoch: ModelContextEpochState;
+}
+
+/**
+ * 当前 Run 已提交的 `spec.md` 产物引用。
+ *
+ * @remarks
+ * 引用只记录稳定身份与内容摘要，不复制正文；物理路径由 Storage 布局按 Goal/Run
+ * 派生，读取时重新校验摘要。该引用只随完成终态提交。
+ *
+ * @example
+ * ```ts
+ * const artifact: RunSpecArtifact = {
+ *   submissionId: "spec-submission-1",
+ *   feature: "native-spec-mode",
+ *   digest: "sha256:0123",
+ *   bytes: 1200,
+ * };
+ * ```
+ */
+export interface RunSpecArtifact {
+    /** 产生该产物的草案提交身份。 */
+    readonly submissionId: string;
+    /** 草案 frontmatter 声明的 feature 名称。 */
+    readonly feature: string;
+    /** 已落盘正文的 `sha256:<64 hex>` 摘要。 */
+    readonly digest: string;
+    /** 已落盘正文的 UTF-8 字节数。 */
+    readonly bytes: number;
+}
+
+/**
+ * 已持久化但尚未确认落盘的草案提交。
+ *
+ * @remarks
+ * 正文与摘要先随 Snapshot 提交，再执行不覆盖写入；重启后按同一提交身份和正文
+ * 摘要认领已写文件。终态提交按该身份复用已追加但尚未提交的终态事实，避免中断
+ * 重试重复写入终态；提交成功进入终态时清理该记录，只在产物引用中保留摘要。
+ *
+ * @example
+ * ```ts
+ * const pending: PendingSpecSubmission = {
+ *   submissionId: "spec-submission-1",
+ *   feature: "native-spec-mode",
+ *   content: "---\nfeature: native-spec-mode\n---",
+ *   digest: "sha256:0123",
+ * };
+ * ```
+ */
+export interface PendingSpecSubmission {
+    /** 本次草案提交的稳定身份。 */
+    readonly submissionId: string;
+    /** 草案 frontmatter 声明的 feature 名称。 */
+    readonly feature: string;
+    /** 完整 `spec.md` 正文，用于重启后重放写入。 */
+    readonly content: string;
+    /** 正文的 `sha256:<64 hex>` 摘要。 */
+    readonly digest: string;
 }
 
 /**
@@ -1170,6 +1236,8 @@ export interface CompletedRunRecord {
     readonly messageRange: { readonly start: number; readonly end: number };
     /** 若该 Run 是通过可重试的浏览器消息续写，保存消息身份与唯一后继 Run。 */
     readonly continuation?: { readonly messageId: string; readonly content: string; readonly nextRunId: string };
+    /** 该 Run 已提交的 Spec Mode 草案引用；普通 Run 省略。 */
+    readonly specArtifact?: RunSpecArtifact;
 }
 
 /**
@@ -1300,6 +1368,7 @@ export type RunInput =
             | { readonly kind: "goal_plan_update" }
             | { readonly kind: "run_stage_update" }
             | { readonly kind: "run_stage_complete" }
+            | { readonly kind: "submit_spec" }
         >;
         /** 当 decision 为 complete 时，若当前存在活动阶段，可随 Run 完成原子更新为 accepted 阶段。 */
         readonly stage?: RunStageState;
@@ -1649,16 +1718,21 @@ export function createGoal(input: GoalCreationInput): Goal {
  * 创建只包含 Run 自身字段的初始状态。
  *
  * @param runId - Runtime 分配的 Run 稳定 ID。
+ * @param options - 可选的 Run 写作目的；省略表示普通对话 Run。
  * @returns 处于 created 状态且尚未消费 Step 的 Run。
  * @example
  * ```ts
- * const run = createRun("run-1");
+ * const run = createRun("run-1", { purpose: "spec" });
  * ```
  */
-export function createRun(runId: string): RunState {
+export function createRun(
+    runId: string,
+    options?: { readonly purpose?: "spec" },
+): RunState {
     return {
         id: runId,
         status: "created",
+        ...(options?.purpose === undefined ? {} : { purpose: options.purpose }),
         stepCount: 0,
         exposedToolIds: [],
         committedThroughSequence: 0,

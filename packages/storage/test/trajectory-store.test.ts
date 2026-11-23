@@ -379,6 +379,27 @@ test("TrajectoryStore classifies the tail from the Snapshot boundary instead of 
     });
 });
 
+test("TrajectoryStore keeps only the latest terminal type in the committed view", async () => {
+    await withStore(async (store) => {
+        await store.append(draft("run_completed", { type: "run_completed", summary: "done" }));
+        await store.append(draft("run_cancelled", { type: "run_cancelled", reason: "user_interrupt" }));
+
+        const result = await store.readWithBoundary(
+            { goalId: "goal-1", runId: "run-1" },
+            2,
+        );
+
+        assert.deepEqual(
+            result.committed.map((event) => [event.eventType, event.sequence]),
+            [["run_cancelled", 2]],
+        );
+        assert.deepEqual(
+            result.uncommittedTail.map((event) => [event.eventType, event.sequence]),
+            [["run_completed", 1]],
+        );
+    });
+});
+
 test("JsonFileTrajectoryStore keeps committed/tail classification across cache and tail-scan appends", async () => {
     await withStore(async (store, directory) => {
         await store.append(draft("run_started", { type: "run_started" }));

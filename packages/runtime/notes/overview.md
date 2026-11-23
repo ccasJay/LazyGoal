@@ -130,7 +130,7 @@ Gate、控制器与注册表由资源所有者创建并交付实例；宿主借�
 
 ## 恢复与持久化
 
-Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓存第二份 Goal，也不触发调度；RunExecutor 消费经过身份校验的最新快照和 Snapshot 边界内轨迹事实，仍是唯一推进活动状态的一方。Trajectory 是恢复事实源，Snapshot 的 `committedThroughSequence` 是当前 Run 的可见边界，`memoryRevision` 是 accepted Memory Patch 链头。模型成功响应后可随共享提交器保存 `model_context_frame`，记录请求阶段、Epoch、Conversation 插入位置，以及实际发送的 Section 文本和对应结构化投影；该 frame 不写入 Goal Conversation，也不替代其他 Trajectory 事实。恢复查询只接受 Snapshot 边界内、Goal/Run/阶段/Epoch/Conversation 起点匹配且 Section 身份仍与当前注册表一致的 frame；未知或身份不匹配的 Section 不能成为比较基线。每个 `(goalId, runId)` 有独立的 Trajectory 序号；跨 Run 历史查询必须携带完整 Run 身份。`completedRuns` 记录已归档 completed、failed 或 cancelled Run 的终态、消息区间和提交边界；浏览器消息创建后继 Run 时，还会把稳定 message ID、正文和 next Run ID 一并保存为重试收据。该收据不改变当前 Run 的 Evidence 所有权。`WorkingMemorySession` 只沿可达 revision 链重放已提交 Patch，并拒绝跨 Goal/Run、断链、循环、越界或不匹配的事实。
+Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓存第二份 Goal，也不触发调度；RunExecutor 消费经过身份校验的最新快照和 Snapshot 边界内轨迹事实，仍是唯一推进活动状态的一方。Trajectory 是恢复事实源，Snapshot 的 `committedThroughSequence` 是当前 Run 的可见边界，`memoryRevision` 是 accepted Memory Patch 链头。终态提交按提交身份认领未提交 tail 中同一事实；本次追加新终态时边界照常推进，读取视图只保留该 Run 最后一种终态类型，更早的不同类型终态事实留作审计。模型成功响应后可随共享提交器保存 `model_context_frame`，记录请求阶段、Epoch、Conversation 插入位置，以及实际发送的 Section 文本和对应结构化投影；该 frame 不写入 Goal Conversation，也不替代其他 Trajectory 事实。恢复查询只接受 Snapshot 边界内、Goal/Run/阶段/Epoch/Conversation 起点匹配且 Section 身份仍与当前注册表一致的 frame；未知或身份不匹配的 Section 不能成为比较基线。每个 `(goalId, runId)` 有独立的 Trajectory 序号；跨 Run 历史查询必须携带完整 Run 身份。`completedRuns` 记录已归档 completed、failed 或 cancelled Run 的终态、消息区间和提交边界；浏览器消息创建后继 Run 时，还会把稳定 message ID、正文和 next Run ID 一并保存为重试收据。该收据不改变当前 Run 的 Evidence 所有权。`WorkingMemorySession` 只沿可达 revision 链重放已提交 Patch，并拒绝跨 Goal/Run、断链、循环、越界或不匹配的事实。
 
 阈值压缩在完整交互与已结算执行单元边界上由 Runner 调度：占用严格超过 Epoch 容量阈值时执行一轮提炼，把候选移出历史与保留的近期交互交给注入的提炼端口，并在同一提交中写入 `context_epoch_advanced`（`threshold_compaction`）与新 Epoch。压缩正文只存在该事件里，快照只保存新 Epoch 与来源 Run；下一窗口按 Epoch 序号从已提交轨迹取回正文。正文无效、未缩减、容量或占用不可用时保持旧窗口并继续执行，提交前中断只留下未提交轨迹，不推进 Epoch。
 
@@ -195,3 +195,13 @@ Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或
 失败预算分两类、各自含首次最多三次、互不占用：`attemptsStarted` 覆盖契约、Tool 选择、Tool 输入与证据类失败；`continuationsStarted` 覆盖零调用正文与无可用结果。`latestFailureClass` 决定下一次调用计入哪个预算，有效 `request_think` 结束当前链时两者一并归零。零调用正文在提交为 Goal 消息后按不推进类预算继续；预算用尽时保留每次原因与该次正文并明确失败。
 
 work Trigger payload 中的 material 只承载原始文本，不配置 GoalDefinition 的 Profile、Prompt Bundle 版本、Memory/Model Context/检索协议或执行策略。Worker Runtime 使用自身配置构造 Goal；Supervisor 再将来源 Trigger ID 与冻结的工作区、工具暴露范围写入 Goal 定义。资源边界不随 Goal 冻结，而由 workspace 级权限档位在执行期决定，越界进入裁决。
+
+
+## Spec Writing Run
+
+`RunState.purpose === "spec"` 是只存在于 Spec Run 的写作目的，随 Snapshot 持久化并跨重启保留。
+
+- Spec Run 只向模型暴露 Profile 已授权且声明 `isReadOnly` 的业务工具；系统工具限定为失败、历史查询、工具发现、问答、草案提交以及必要的上下文检查点与 Think。普通 Run 不能提交草案。
+- 模型通过 `system_submit_spec` 提交完整正文。Runtime 先以固定上游 plan 检查器校验；正文问题作为 Decide 反馈返回，依赖不可用或持久化冲突以明确执行错误结束。
+- 正文与摘要先写入 `pendingSpecSubmission`，再以不覆盖方式发布到当前 Run 的 `spec.md`；成功后在同一次终态提交写入完成状态、产物引用与 Runtime 最终答复，失败不产生已提交引用。
+- 重启后按记录身份和摘要重放发布，不再次调用模型；取消与终态提交竞争时沿用 Goal 提交门禁，未提交文件不会进入可查看列表。

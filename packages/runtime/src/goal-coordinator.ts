@@ -825,6 +825,7 @@ export class GoalCoordinator {
         control?: ExecutionControl,
         continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"] },
         queueBinding?: ContinuationQueueBinding,
+        purpose?: "spec",
     ): Promise<
         | { readonly progress: Extract<GoalProgressResult, { readonly ok: false }> }
         | { readonly nextRef: RunRef }
@@ -935,9 +936,16 @@ export class GoalCoordinator {
                         ...(continuation === undefined ? {} : {
                             continuation: { messageId: continuation.messageId, content: newInput, nextRunId: runId },
                         }),
+                        ...(goal.state.run.specArtifact === undefined
+                            ? {}
+                            : { specArtifact: goal.state.run.specArtifact }),
                     };
 
-                    const nextRun = createRun(runId);
+                    const queuedInputKind = queueState === undefined
+                        ? undefined
+                        : goal.state.inputLedger?.find((record) => record.inputId === queueState.inputId)?.kind;
+                    const runPurpose = purpose ?? (queuedInputKind === "spec" ? "spec" : undefined);
+                    const nextRun = createRun(runId, runPurpose === undefined ? undefined : { purpose: runPurpose });
                     const appended = appendGoalMessage(
                         {
                             ...goal,
@@ -1067,6 +1075,7 @@ export class GoalCoordinator {
      * @param inputId - 持久化输入身份，写入被归档 Run 的续接记录。
      * @param control - 当前调用共享的可选中止控制。
      * @param reasoningEffort - 已由宿主验证的下一 Run 推理档位。省略时采用供应商默认值。
+     * @param purpose - 指定下一 Run 的写作目的；省略时按输入账本推导。
      * @returns 新 Run 身份，或输入/状态非法时的稳定拒绝。
      * @throws GoalStore、Trajectory 或模型输入记录失败时传播原始异常。
      * @example
@@ -1080,11 +1089,19 @@ export class GoalCoordinator {
         inputId: string,
         control?: ExecutionControl,
         reasoningEffort?: GoalModelSelection["reasoningEffort"],
+        purpose?: "spec",
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
     > {
-        const preparation = await this.commitNextRun(ref, newInput, control, { messageId: inputId, reasoningEffort }, undefined);
+        const preparation = await this.commitNextRun(
+            ref,
+            newInput,
+            control,
+            { messageId: inputId, reasoningEffort },
+            undefined,
+            purpose,
+        );
         if ("progress" in preparation) {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };
         }

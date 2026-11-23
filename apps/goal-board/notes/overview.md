@@ -95,3 +95,7 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 Goal Board 进入草稿或 Run 时预加载模型来源和各组目录，输入栏与模型选择器共享结果。模型选择器按供应商分组，并在开关及搜索时复用页面缓存。供应商设置写入确认后重新读取来源与受影响的分组；手动刷新保留上一份有效列表，已换凭据或端点的分组等待新目录才可选。搜索覆盖供应商名称、模型名称和 ID；单组失败可单独重试。设置文件为权威时列出官方预设和有模型声明的自定义连接；官方预设显示在线目录，已知不支持执行的模型显示原因。环境变量为权威时只列启动连接。选择结果写入草稿默认偏好或 Goal 模型选择，受既有运行阶段约束。
 
 浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存或已保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页的模型浏览会调用 `/api/providers/models`，只读在线事实；选择后只修改草稿，保存仍按字段路径提交。连接测试端点仍不内联调用。
+
+## Spec 草案列表
+
+Goal 详情从完整会话的 `specDrafts` 摘要列出当前与历史 Run 的已提交草案；打开某项时按 Run 身份读取已提交正文，并以只读等宽文本展示。没有已提交草案时不显示该区域。

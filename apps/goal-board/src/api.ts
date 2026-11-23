@@ -12,6 +12,7 @@ import {
   browserModelCatalogBinding,
   browserModelSourcesBinding,
   browserModelInputDetailBinding,
+  browserRunSpecContentBinding,
   browserModelInputsBinding,
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
@@ -50,6 +51,7 @@ import {
   type BrowserModelCatalog,
   type BrowserModelSources,
   type BrowserModelInputDetail,
+  type BrowserRunSpecContent,
   type BrowserModelInputs,
   type BrowserPermissionExemptionResult,
   type BrowserPermissionExemptionRevokeCommand,
@@ -201,6 +203,9 @@ export const browserApi = {
   },
   modelInput(goalId: string, runId: string, callId: string, signal?: AbortSignal): Promise<BrowserModelInputDetail> {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/model-inputs?runId=${encodeURIComponent(runId)}&callId=${encodeURIComponent(callId)}`, browserModelInputDetailBinding, signal);
+  },
+  specDraft(goalId: string, runId: string, signal?: AbortSignal): Promise<BrowserRunSpecContent> {
+    return requestContract(`/api/goals/${encodeURIComponent(goalId)}/spec-drafts/${encodeURIComponent(runId)}`, browserRunSpecContentBinding, signal);
   },
   trajectoryRuns(goalId: string, offset = 0, signal?: AbortSignal): Promise<BrowserTrajectoryRuns> {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/runs?offset=${offset}`, browserTrajectoryRunsBinding, signal, {}, undefined, data => isNullableSafeInteger(data.nextOffset));

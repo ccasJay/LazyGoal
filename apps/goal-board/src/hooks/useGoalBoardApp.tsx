@@ -265,6 +265,7 @@ export function useGoalBoardApp() {
     onInterrupt: commandsManager.interruptCurrentRun,
     onSubmitResume: commandsManager.submitResume,
     onSubmitContinuation: commandsManager.onSubmitContinuation,
+    onSubmitSpec: commandsManager.submitSpec,
     compactSession: commandsManager.compactSession,
     onVerifyIntent: commandsManager.verifyIntent,
     onRetryIntent: commandsManager.retryIntent,

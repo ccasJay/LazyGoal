@@ -130,6 +130,7 @@ export type {
     RetireFactProposal,
     RunInput,
     RunExecutionOptions,
+    RunSpecArtifact,
     RunRef,
     RunState,
     RunSteerInput,
@@ -143,6 +144,7 @@ export type {
     PendingProgram,
     PendingInteraction,
     PendingInteractionAskUser,
+    PendingSpecSubmission,
     PendingThink,
     PendingModelRepair,
     StepRecord,
@@ -377,6 +379,17 @@ export type {
 } from "./session-input";
 export { SessionInputAdmission } from "./session-admission";
 export type { SessionInputAdmissionDependencies } from "./session-admission";
+export {
+    SpecDraftConflictError,
+    SpecDraftUnavailableError,
+} from "./spec-writing";
+export type {
+    PublishedSpecDraft,
+    RunSpecStore,
+    SpecDraftChecker,
+    SpecDraftIssue,
+    SpecDraftValidation,
+} from "./spec-writing";
 export { handlerNameFor } from "./interaction-handlers";
 export type {
     InteractionHandlerAttachOptions,

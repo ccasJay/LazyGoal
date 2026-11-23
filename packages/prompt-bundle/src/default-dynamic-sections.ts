@@ -25,6 +25,9 @@ export function createDefaultDynamicSectionRegistry(): DynamicSectionRegistry {
                 checkpointRequired: view.contextEpoch.control.status === "checkpoint_required",
                 allowedSystemTools: getAllowedSystemToolIds(view),
                 stageStatus: view.workingContext.execution.currentStage?.status ?? "none",
+                ...(view.workingContext.execution.runPurpose === "spec"
+                    ? { runPurpose: "spec" as const }
+                    : {}),
             }),
         },
         {
@@ -69,6 +72,15 @@ export function createDefaultDynamicSectionRegistry(): DynamicSectionRegistry {
 function getAllowedSystemToolIds(view: ModelInferenceView): readonly string[] {
     if (view.contextEpoch.control.status === "checkpoint_required") {
         return ["system_context_checkpoint"];
+    }
+    if (view.workingContext.execution.runPurpose === "spec") {
+        return [
+            "system_submit_spec",
+            "system_fail_goal",
+            "system_context_lookup",
+            "ask_user",
+            "system_find_tools",
+        ];
     }
 
     return [

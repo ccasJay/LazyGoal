@@ -136,6 +136,10 @@ const memoryPatchSchema = {
 function executingBindings(): ExecutingDecisionBindings {
     return {
         toolCall: toolCallEnvelopeBinding(),
+        submitSpec: binding("test.model.submit-spec", objectSchema("submit_spec", {
+            feature: { type: "string" },
+            content: { type: "string" },
+        }, ["feature", "content"])),
         normalComplete: binding("test.model.complete.normal", objectSchema("complete", {
             summary: { type: "string" },
             evidenceSequences: { type: "array", items: { type: "number" } },
@@ -191,6 +195,15 @@ function systemToolBindings(): SystemToolBindingSet {
                 },
             },
             required: ["result"],
+            additionalProperties: false,
+        }),
+        submitSpec: binding("test.system.submit-spec", {
+            type: "object",
+            properties: {
+                feature: { type: "string" },
+                content: { type: "string" },
+            },
+            required: ["feature", "content"],
             additionalProperties: false,
         }),
         completeRun: binding("test.system.complete-run", {

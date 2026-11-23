@@ -498,6 +498,29 @@ export interface PromptContext {
     readonly modelContextProtocol: ModelContextProtocol;
     /** Goal 冻结的 Cold Trajectory 检索协议。 */
     readonly contextRetrievalProtocol: ModelContextRetrievalProtocol;
+    /** 仅 Spec Run 存在的固定上游写作片段；普通 Run 省略。 */
+    readonly specWriting?: ModelSpecWritingSection | undefined;
+}
+
+/**
+ * Spec Run system message 中固定上游写作规则与模板的投影。
+ *
+ * @remarks
+ * 该片段只来自固定上游提交，不包含 Goal 状态之外的内容；普通 Run 不包含。
+ *
+ * @example
+ * ```ts
+ * const section: ModelSpecWritingSection = {
+ *   upstreamCommit: "618cf1baccab7e7948cf1606a8080cd928816b42",
+ *   instructions: "# Spec Writing Run",
+ * };
+ * ```
+ */
+export interface ModelSpecWritingSection {
+    /** 写作规则、模板与探针所固定的上游提交。 */
+    readonly upstreamCommit: string;
+    /** 直接进入 system message 的完整写作片段。 */
+    readonly instructions: string;
 }
 
 /**
@@ -670,6 +693,8 @@ export interface ModelWorkingContext {
     readonly execution: {
         readonly stepCount: number;
         readonly maxSteps?: number;
+        /** 当前 Run 的写作目的；省略表示普通对话 Run。 */
+        readonly runPurpose?: "spec";
         readonly previousStep?: ModelStepRecord;
         readonly pendingAction?: ModelPendingAction;
         readonly currentStage?: ModelRunStageView;

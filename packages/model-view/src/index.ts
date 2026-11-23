@@ -35,6 +35,7 @@ export type {
     ModelPendingAction,
     ModelProfileView,
     ModelRunStageView,
+    ModelSpecWritingSection,
     ModelStepRecord,
     ModelToolCallAction,
     ModelToolDefinition,

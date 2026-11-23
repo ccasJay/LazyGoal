@@ -55,10 +55,11 @@ const ALLOWED_PACKAGE_DEPENDENCIES = {
     "contract-binding": ["contracts"],
     "context-budget": ["contracts"],
     "model-view": ["context-budget", "model-contracts", "context-retrieval", "contracts"],
+    "spec-writing": [],
     "model-context": ["context-budget", "model-view", "runtime", "contracts", "model-contracts", "tool-core", "working-memory", "context-retrieval", "execution-control"],
     "prompt-renderer": ["model-view", "context-budget"],
     "prompt-bundle": ["prompt-renderer", "model-view", "runtime", "working-memory"],
-    "model-request": ["context-budget", "model-view", "model-context", "prompt-renderer", "llm-core", "runtime", "config", "model-contracts", "tool-core", "working-memory"],
+    "model-request": ["context-budget", "model-view", "model-context", "prompt-renderer", "llm-core", "runtime", "config", "model-contracts", "tool-core", "working-memory", "spec-writing"],
     "model-response": ["llm-core", "contracts", "model-contracts"],
     "model-call": ["llm-core", "runtime", "model-response", "execution-control", "execution-stream", "contracts"],
     "model-execution": ["context-budget", "model-view", "model-context", "prompt-renderer", "model-request", "model-response", "model-call", "llm-core", "runtime", "model-contracts", "execution-control"],
@@ -112,7 +113,7 @@ const AGENT_ENTRY_EXPORT_SOURCES = ["./create-agent-executor"];
 /** 每个 app 允许的出站目标 package。 */
 const ALLOWED_APP_DEPENDENCIES = {
     "goal-board": ["web-contracts", "slash-command"],
-    "goal-server": ["runtime", "storage", "agent", "llm", "llm-core", "llm-adapters", "model-contracts", "model-catalog", "config", "tools", "contracts", "slash-command", "execution-stream", "session-metrics", "http", "browser", "permission", "sandbox", "context-retrieval", "web-contracts", "tool-core", "working-memory", "process-runtime", "context-budget", "model-view", "model-context", "prompt-renderer", "prompt-bundle", "model-request", "model-response", "model-call", "model-execution"],
+    "goal-server": ["runtime", "storage", "agent", "llm", "llm-core", "llm-adapters", "model-contracts", "model-catalog", "config", "tools", "contracts", "slash-command", "execution-stream", "session-metrics", "http", "browser", "permission", "sandbox", "context-retrieval", "web-contracts", "tool-core", "working-memory", "process-runtime", "context-budget", "model-view", "model-context", "prompt-renderer", "prompt-bundle", "model-request", "model-response", "model-call", "model-execution", "spec-writing"],
 };
 
 const APPS = Object.keys(ALLOWED_APP_DEPENDENCIES);

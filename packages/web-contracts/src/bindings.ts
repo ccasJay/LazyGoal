@@ -48,6 +48,7 @@ export { browserModelCatalogBinding } from "./generated/model-catalog-binding";
 export { browserModelSourcesBinding } from "./generated/model-sources-binding";
 export { browserModelInputsBinding } from "./generated/model-inputs-binding";
 export { browserModelInputDetailBinding } from "./generated/model-input-detail-binding";
+export { browserRunSpecContentBinding } from "./generated/run-spec-content-binding";
 export { sessionMetricsSnapshotBinding } from "./generated/session-metrics-binding";
 export { sessionMetricsValuesBinding } from "./generated/session-metrics-values-binding";
 export { healthzResponseBinding } from "./generated/healthz-response-binding";

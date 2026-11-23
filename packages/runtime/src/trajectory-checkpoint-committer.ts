@@ -19,6 +19,7 @@ import {
 } from "../../execution-control/src/index";
 import {
     allocateDiagnosticTraceRecord,
+    isRunTerminalFactType,
     TrajectoryAppendError,
     TrajectoryCommitMarkerError,
     type DiagnosticTraceSink,
@@ -88,6 +89,18 @@ export interface AcceptedMemoryPatchInput {
 export interface TrajectoryCheckpointCommitRequest {
     /** 已经通过业务校验、需要进入本次边界的事实事件。 */
     readonly facts?: readonly TrajectoryEventDraft[];
+    /**
+     * 从当前 Run 未提交 tail 中认领既有事实的判定。
+     *
+     * @remarks
+     * 判定只在 mutation gate 内、追加任何事实之前执行；命中时复用既有事件的
+     * sequence 并纳入本次 Snapshot 边界，不重复追加。调用方必须按稳定业务身份
+     * 匹配，不能按正文、展示文本或其他可变状态匹配。
+     */
+    readonly claimUncommittedFact?: (
+        draft: TrajectoryEventDraft,
+        event: Readonly<TrajectoryEvent>,
+    ) => boolean;
     /** 可选的独立 accepted Memory Patch 事实。 */
     readonly acceptedPatch?: AcceptedMemoryPatchInput;
     /** 成功模型响应对应的已发送动态 Section frame。 */
@@ -580,6 +593,21 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
         goal = await this.applyPrepare(goal, persisted, request);
         throwIfAborted(request.control);
 
+        const factDrafts = request.facts ?? [];
+        const priorBoundary = goal.state.run.committedThroughSequence ?? 0;
+        const persistedRun = persisted?.state.run.id === goal.state.run.id
+            ? persisted.state.run
+            : undefined;
+        const inspectsUncommittedTail = request.claimUncommittedFact !== undefined
+            || factDrafts.some((draft) => isRunTerminalFactType(draft.eventType))
+            || persistedRun?.pendingSpecSubmission !== undefined;
+        const uncommittedTail: readonly Readonly<TrajectoryEvent>[] = inspectsUncommittedTail
+            ? (await this.trajectoryStore!.readWithBoundary(
+                { goalId: goal.id, runId: goal.state.run.id },
+                priorBoundary,
+            )).uncommittedTail
+            : [];
+
         if (request.modelContextFrame !== undefined) {
             if (request.modelContextFrame.epochNumber !== goal.state.run.contextEpoch.number) {
                 throw new TrajectoryAppendError("model context frame Epoch does not match Goal Snapshot");
@@ -590,10 +618,25 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
         }
 
         const events: Readonly<TrajectoryEvent>[] = [];
-        for (const draft of request.facts ?? []) {
+        const claimedEventIds = new Set<string>();
+        const claimedFactSequences: number[] = [];
+        for (const draft of factDrafts) {
+            const claim = request.claimUncommittedFact;
+            const claimed = claim === undefined
+                ? undefined
+                : uncommittedTail.find((event) =>
+                    !claimedEventIds.has(event.eventId) && claim(draft, event));
+            if (claimed !== undefined) {
+                claimedEventIds.add(claimed.eventId);
+                claimedFactSequences.push(claimed.sequence);
+                events.push(claimed);
+                continue;
+            }
             const event = await this.append(draft, request.control);
             if (event !== undefined) events.push(event);
         }
+        const appendedTerminal = events.some((event) =>
+            !claimedEventIds.has(event.eventId) && isRunTerminalFactType(event.eventType));
 
         let modelContextFrameEvent: Extract<
             TrajectoryEvent,
@@ -647,9 +690,9 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             const phase = patch.phase ?? goal.state.workflow.phase;
             let finalPatch = patch;
             if (patch.operationsAtSequence !== undefined) {
-                const lastSequence = events.at(-1)?.sequence
-                    ?? (await this.trajectoryStore!.read({ goalId: goal.id, runId: goal.state.run.id })).at(-1)?.sequence
-                    ?? 0;
+                const lastSequence = events.length === 0
+                    ? (await this.trajectoryStore!.read({ goalId: goal.id, runId: goal.state.run.id })).at(-1)?.sequence ?? 0
+                    : events.reduce((max, event) => Math.max(max, event.sequence), 0);
                 finalPatch = { ...patch, operations: patch.operationsAtSequence(lastSequence + 1) };
             }
             const payload = asMemoryPatchPayload(finalPatch, goal);
@@ -673,11 +716,25 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
         await this.flushTrajectoryIndex(goal);
 
         const key = trajectoryKey(goal);
-        const priorBoundary = goal.state.run.committedThroughSequence ?? 0;
-        const committedThroughSequence = Math.max(
+        const claimedBoundary = claimedFactSequences.reduce(
+            (max, sequence) => Math.max(max, sequence),
+            0,
+        );
+        let committedThroughSequence = Math.max(
             priorBoundary,
             this.trajectoryFactSequences.get(key) ?? 0,
+            claimedBoundary,
         );
+        const conflictingTerminal = inspectsUncommittedTail
+            ? uncommittedTail.find((event) =>
+                !claimedEventIds.has(event.eventId)
+                && isRunTerminalFactType(event.eventType))
+            : undefined;
+        if (conflictingTerminal !== undefined && !appendedTerminal) {
+            // 未认领的既有终态事实不能被本次边界追认；本次追加了新的终态事实时，
+            // 新终态取代旧终态，边界照常推进，由提交视图只保留最后一条终态事实。
+            committedThroughSequence = priorBoundary;
+        }
         const revision: MemoryRevision | undefined = memoryPatchEvent === undefined
             ? goal.state.run.memoryRevision
             : {

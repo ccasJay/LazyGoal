@@ -49,6 +49,7 @@ export type BrowserExecutionState = "active" | "recoverable" | "inactive";
 /** 会话输入种类。 */
 export type BrowserSessionInputKind =
     | "message"
+    | "spec"
     | "steer"
     | "interrupt"
     | "respond"
@@ -286,6 +287,81 @@ export interface BrowserSessionRun {
     readonly terminalDetail?: BrowserSessionRunTerminalDetail;
 }
 
+/**
+ * 一份已提交 Spec Mode 草案的列表摘要。
+ *
+ * @remarks
+ * 摘要只来自已提交的 Run 终态产物引用，不包含正文；正文经独立只读路由读取。
+ *
+ * @example
+ * ```ts
+ * const draft: BrowserRunSpecDraft = { runId: "run-1", feature: "native-spec-mode", bytes: 1200 };
+ * ```
+ */
+export interface BrowserRunSpecDraft {
+    /**
+     * 产出该草案的 Run 稳定标识。
+     *
+     * @pattern \S
+     */
+    readonly runId: string;
+    /**
+     * 草案 frontmatter 声明的 feature 名称。
+     *
+     * @pattern \S
+     */
+    readonly feature: string;
+    /**
+     * 已落盘正文的 UTF-8 字节数。
+     *
+     * @asType integer
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+    readonly bytes: number;
+}
+
+/**
+ * 一份已提交草案的只读正文。
+ *
+ * @example
+ * ```ts
+ * const draft: BrowserRunSpecContent = {
+ *   goalId: "goal-1", runId: "run-1", feature: "native-spec-mode", content: "---\n", bytes: 4,
+ * };
+ * ```
+ */
+export interface BrowserRunSpecContent {
+    /**
+     * Goal 稳定标识。
+     *
+     * @pattern \S
+     */
+    readonly goalId: string;
+    /**
+     * Run 稳定标识。
+     *
+     * @pattern \S
+     */
+    readonly runId: string;
+    /**
+     * 草案 feature 名称。
+     *
+     * @pattern \S
+     */
+    readonly feature: string;
+    /** 完整 `spec.md` 正文。 */
+    readonly content: string;
+    /**
+     * 正文的 UTF-8 字节数。
+     *
+     * @asType integer
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+    readonly bytes: number;
+}
+
 /** 结构化问卷选项。 */
 export interface BrowserAskUserOption {
     /** @pattern \S */
@@ -429,6 +505,8 @@ export interface BrowserGoalSession {
     readonly queue?: BrowserQueueState;
     readonly interruption?: BrowserInterruption;
     readonly runs: readonly BrowserSessionRun[];
+    /** 当前与已归档 Run 已提交的 Spec Mode 草案摘要；按 Run 顺序排列。 */
+    readonly specDrafts?: readonly BrowserRunSpecDraft[];
     readonly goalPlan?: BrowserGoalPlan;
     readonly interaction?: BrowserInteractionView;
     readonly pendingAction?: BrowserPendingAction;
@@ -482,6 +560,8 @@ export interface BrowserGoalSessionState {
     readonly goalPlan?: BrowserGoalPlan;
     readonly interaction?: BrowserInteractionView;
     readonly pendingAction?: BrowserPendingAction;
+    /** 当前与已归档 Run 已提交的 Spec Mode 草案摘要；按 Run 顺序排列。 */
+    readonly specDrafts?: readonly BrowserRunSpecDraft[];
     readonly history: {
         readonly messages: BrowserActivityHistoryMarker;
         readonly steps: BrowserActivityHistoryMarker;
@@ -906,6 +986,8 @@ export type BrowserActivityReadResult =
 /** 输入受理与查询的稳定 wire 拒绝代码。 */
 export type BrowserSessionInputErrorCode =
     | "INVALID_INPUT"
+    | "SPEC_UNAVAILABLE"
+    | "SPEC_CHECKER_UNAVAILABLE"
     | "reasoning_effort_unsupported"
     | "INPUT_CONFLICT"
     | "INPUT_NOT_FOUND"
@@ -1019,6 +1101,13 @@ export type BrowserSessionInputCommand =
         readonly content: string;
         /** @pattern \S */
         readonly runId: string;
+    }
+    | {
+        readonly kind: "spec";
+        /** @pattern \S */
+        readonly inputId: string;
+        /** @pattern \S */
+        readonly content: string;
     }
     | {
         readonly kind: "steer";

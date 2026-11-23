@@ -170,3 +170,8 @@ Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已�
 [Worker 调度器](../src/runtime/worker-scheduler.ts) 按持久队列顺序认领 Goal，匹配同一授权工作区的空闲 Worker，需要时启动新进程。等待中的 Goal 保持 Worker 占用。原操作返回、终态 Snapshot 与响应保存、队列提交终态后，Worker 才可复用。取消遇到已完成或失败的 Run 时返回已有终态。
 
 [Goal 工作区管理器](../src/runtime/goal-workspace.ts) 根据准入选择使用共享目录或在干净 Git 项目中创建可恢复的独立 worktree。项目权限身份保持在项目根；合并前需要绑定 Goal、目标分支、head 和变更摘要的用户确认，合并后才清理 worktree。
+
+
+## 固定上游草案校验
+
+`packages/spec-writing/vendor` 随发行物提供固定提交的 LazySpec plan 检查器。Spec 输入在创建 Run 前检查解释器与检查器；Worker 在提交草案时用临时逻辑路径调用同一检查器，正文问题作为模型反馈，不写入工作区。

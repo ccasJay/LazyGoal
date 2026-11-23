@@ -1,6 +1,8 @@
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { useState } from "react";
+
+import { SpecDraftsPanel } from "./spec-drafts";
 import { Check, Circle, Clock3, Shield, Trash2, X } from "lucide-react";
 
 import type {
@@ -114,6 +116,7 @@ export function GoalDetails({
           <dd>{session.messages.length}</dd>
         </div>
       </dl>
+      <SpecDraftsPanel session={session} />
       <section className="exemption-panel" aria-labelledby="exemption-panel-title">
         <div className="panel-heading">
           <h3 id="exemption-panel-title">Permission exemptions</h3>

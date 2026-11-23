@@ -10,6 +10,8 @@ export {
     type BrowserSessionMessage,
     type BrowserBashExecutionDetail,
     type BrowserSessionStep,
+    type BrowserRunSpecContent,
+    type BrowserRunSpecDraft,
     type BrowserRunStageStatus,
     type BrowserRunStageRevision,
     type BrowserRunStageGroup,

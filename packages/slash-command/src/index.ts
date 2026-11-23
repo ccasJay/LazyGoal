@@ -1,6 +1,7 @@
 export { compactCommandDefinition } from "./commands/compact.js";
 export { modelCommandDefinition } from "./commands/model.js";
 export { supergoalCommandDefinition } from "./commands/supergoal.js";
+export { specCommandDefinition } from "./commands/spec.js";
 export {
     SLASH_COMMAND_ERROR_CODES,
     SlashCommandError,
@@ -16,5 +17,6 @@ export type {
     SlashCommandRegistry,
     SlashCommandSummary,
     SupervisorCommandEffect,
+    SpecCommandEffect,
     SlashInputInspection,
 } from "./types.js";
