@@ -781,8 +781,9 @@ export interface TrajectoryReadQuery {
  *
  * @remarks
  * `committed` 包含序号不大于 Snapshot 边界且未被更晚终态类型取代的事件。同一 Run
- * 只保留最后一种终态类型；更早的不同类型终态事实与序号大于边界的事件保留在
- * `uncommittedTail` 中供审计。两组结果都不代表可 replay 的 Runtime State。
+ * 只保留最后一种终态类型；水位内被取代的旧终态事实不出现在任何一组结果中，序号
+ * 大于边界的事件保留在 `uncommittedTail` 中供同次提交认领。两组结果都不代表可
+ * replay 的 Runtime State。
  *
  * @example
  * ```ts
@@ -2110,8 +2111,9 @@ export function isAskUserDecisionFactType(eventType: TrajectoryEvent["eventType"
  *
  * @remarks
  * `committed` 只包含序号不大于 Snapshot 边界的事件；同一 Run 只保留最后一种终态
- * 类型（完成、失败、取消或执行错误）。更早的不同类型终态事实与序号大于边界的事件
- * 都进入 `uncommittedTail` 供审计，不参与恢复、Activity 或模型可见投影。
+ * 类型（完成、失败、取消或执行错误）。水位内被更晚终态取代的旧终态事实与
+ * `excludedSequences` 都不出现在任何一组结果中，但物理轨迹仍可查询；序号大于
+ * 边界的事件进入 `uncommittedTail`，供 Snapshot 写入失败后的同次提交认领。
  *
  * @param events - 按同一 Goal/Run 读取的 Domain Events。
  * @param committedThroughSequence - Snapshot 声明的最大已提交序号。
@@ -2157,21 +2159,13 @@ export function classifyTrajectoryTail(
         }
     }
 
-    const committed: TrajectoryEvent[] = [];
-    const superseded: TrajectoryEvent[] = [];
     const terminalType = latestTerminal?.eventType;
-    for (const event of committedCandidates) {
-        if (terminalType !== undefined
-            && isRunTerminalFactType(event.eventType)
-            && event.eventType !== terminalType) {
-            superseded.push(event);
-        } else {
-            committed.push(event);
-        }
-    }
+    const committed = committedCandidates.filter((event) =>
+        terminalType === undefined
+        || !isRunTerminalFactType(event.eventType)
+        || event.eventType === terminalType);
 
-    const uncommittedTail = [...superseded, ...newerEvents]
-        .sort((left, right) => left.sequence - right.sequence);
+    const uncommittedTail = newerEvents;
 
     return Object.freeze({
         committed: Object.freeze(committed),

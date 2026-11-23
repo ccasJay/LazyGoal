@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import {
     createGoal,
+    rebuildWorkingMemory,
     Runner,
     transition,
     type AgentDecision,
@@ -531,7 +532,26 @@ test("cancellation after a failed terminal write stays visible and supersedes th
         cancellationTypes,
     );
     assert.equal(boundary.committed.filter(event => event.eventType === "run_completed").length, 0);
-    assert.equal(boundary.uncommittedTail.filter(event => event.eventType === "run_completed").length, 1);
+    assert.deepEqual(
+        boundary.committed
+            .filter(event => ["run_completed", "run_failed", "run_cancelled", "execution_error"].includes(event.eventType))
+            .map(event => event.eventType),
+        ["run_cancelled"],
+    );
+    assert.equal(boundary.uncommittedTail.filter(event => event.eventType === "run_completed").length, 0);
+    assert.equal(
+        boundary.uncommittedTail.every(event => event.sequence > saved.state.run.committedThroughSequence),
+        true,
+    );
+    assert.equal(
+        (await new JsonFileTrajectoryStore(directory).read(ref))
+            .filter(event => event.eventType === "run_completed").length,
+        1,
+    );
+    const memory = await rebuildWorkingMemory(saved, {
+        trajectoryStore: new JsonFileTrajectoryStore(directory),
+    });
+    assert.equal(memory.committedThroughSequence, saved.state.run.committedThroughSequence);
 
     const activity = await readBrowserGoalActivity(
         ref.goalId,
