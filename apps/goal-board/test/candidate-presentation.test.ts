@@ -214,8 +214,8 @@ test("真实 GoalSessionStream 在保存屏障前展示候选，正式保存核�
     const finalState = await readBrowserGoalSessionState(initial.id, store);
     assert.ok(finalState);
     if (finalState === undefined) return;
-    const previewProjection = projectSessionTimeline(beforePage.page, beforeState, collectActivityProjections(beforePage.page, beforePage.page.goalId, []), [], beforeSave);
-    const finalProjection = projectSessionTimeline(finalPage.page, finalState, collectActivityProjections(finalPage.page, finalPage.page.goalId, []), [], promoted);
+    const previewProjection = projectSessionTimeline(beforePage.page, beforeState, collectActivityProjections(beforePage.page, beforePage.page.goalId, []), beforeSave);
+    const finalProjection = projectSessionTimeline(finalPage.page, finalState, collectActivityProjections(finalPage.page, finalPage.page.goalId, []), promoted);
     const previewIndex = previewProjection.items.findIndex((item) =>
       item.kind === "candidate-preview" && item.presentationKey === stableKey);
     const formalIndex = finalProjection.items.findIndex((item) =>
@@ -318,7 +318,6 @@ test("携带正文的提交通知原位接管候选，重复推送与迟到作�
     page.page,
     state,
     collectActivityProjections(page.page, page.page.goalId, []),
-    [],
     committed!,
   );
   const answers = projection.items.filter((item) => item.kind === "message" && item.role === "assistant");
@@ -349,7 +348,6 @@ test("携带正文的提交通知原位接管候选，重复推送与迟到作�
     page.page,
     state,
     collectActivityProjections(page.page, page.page.goalId, []),
-    [],
     lateInvalidation!,
   );
   assert.equal(afterInvalidation.items.filter((item) => item.kind === "message" && item.role === "assistant").length, 1);
@@ -411,7 +409,7 @@ function renderTimeline(
   state: NonNullable<Awaited<ReturnType<typeof readBrowserGoalSessionState>>>,
   display: NonNullable<ReturnType<typeof applySessionOutputEvent>>,
 ): string {
-  const projection = projectSessionTimeline(page, state, collectActivityProjections(page, page.goalId, []), [], display);
+  const projection = projectSessionTimeline(page, state, collectActivityProjections(page, page.goalId, []), display);
   return renderToStaticMarkup(createElement(SessionTimeline, {
     projection,
     currentRunId: state.currentRunId,

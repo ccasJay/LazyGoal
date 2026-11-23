@@ -143,30 +143,37 @@ export function applyTextDelta(
   delta: TextDeltaInput,
 ): { readonly state: LivePreviewState; readonly outcome: TextDeltaOutcome } {
   const existing = state.sources.find((item) => item.sourceKey === delta.sourceKey);
-  if (existing === undefined) {
-    if (delta.startOffset !== 0) return { state, outcome: "ignored" };
-    const truncated = delta.truncated || delta.text.length > MAX_LIVE_PREVIEW_LENGTH;
-    const opened: LivePreviewSource = {
-      sourceKey: delta.sourceKey,
-      runId: delta.runId,
-      content: truncated ? delta.text.slice(0, MAX_LIVE_PREVIEW_LENGTH) : delta.text,
-      acceptedLength: delta.text.length,
-      cursor: delta.cursor,
-      truncated,
-    };
-    return {
-      state: { sources: [...state.sources, opened].slice(-MAX_LIVE_PREVIEW_SOURCES) },
-      outcome: "applied",
-    };
-  }
+  if (existing === undefined) return openFromDelta(state, delta);
   if (existing.truncated) return { state, outcome: "ignored" };
-  if (delta.cursor > 0 && existing.cursor > 0 && delta.cursor <= existing.cursor) {
-    return { state, outcome: "duplicate" };
-  }
+  if (isProcessedCursor(existing, delta)) return { state, outcome: "duplicate" };
   const end = delta.startOffset + delta.text.length;
   if (end <= existing.acceptedLength) return { state, outcome: "duplicate" };
   if (delta.startOffset !== existing.acceptedLength) return { state, outcome: "gap" };
   return { state: appendToExisting(state, existing, delta, end), outcome: "applied" };
+}
+
+function openFromDelta(
+  state: LivePreviewState,
+  delta: TextDeltaInput,
+): { readonly state: LivePreviewState; readonly outcome: TextDeltaOutcome } {
+  if (delta.startOffset !== 0) return { state, outcome: "ignored" };
+  const truncated = delta.truncated || delta.text.length > MAX_LIVE_PREVIEW_LENGTH;
+  const opened: LivePreviewSource = {
+    sourceKey: delta.sourceKey,
+    runId: delta.runId,
+    content: truncated ? delta.text.slice(0, MAX_LIVE_PREVIEW_LENGTH) : delta.text,
+    acceptedLength: delta.text.length,
+    cursor: delta.cursor,
+    truncated,
+  };
+  return {
+    state: { sources: [...state.sources, opened].slice(-MAX_LIVE_PREVIEW_SOURCES) },
+    outcome: "applied",
+  };
+}
+
+function isProcessedCursor(existing: LivePreviewSource, delta: TextDeltaInput): boolean {
+  return delta.cursor > 0 && existing.cursor > 0 && delta.cursor <= existing.cursor;
 }
 
 function appendToExisting(

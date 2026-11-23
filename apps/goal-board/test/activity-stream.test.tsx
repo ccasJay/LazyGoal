@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { projectActivityGroups } from "../src/activity-projector";
 import { SessionTimeline, ActivityGroupRow, isRunExpanded, runVisibleEntries } from "../src/components/SessionTimeline";
 import type { SessionTimelineEntry, SessionTimelineProjection } from "../src/session-timeline";
+import type { LiveTextBlock } from "../src/live-timeline";
 
 (globalThis as any).React = React;
 
@@ -29,13 +30,48 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false}
     showExecutionFacts={options.showExecutionFacts ?? true} liveActivity={null} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
+    livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
 }
+
+test("临时正文按来源进入时间线，增长只替换自身正文", () => {
+  const items: SessionTimelineEntry[] = [
+    { kind: "message", role: "user", itemId: "user", presentationKey: "user", runId: "run-1", content: "Question", position: position(1) },
+    { kind: "message", role: "assistant", purpose: "process", itemId: "progress", presentationKey: "progress", runId: "run-1", content: "Saved progress", position: position(2) },
+  ];
+  const block = (content: string, overrides: Partial<LiveTextBlock> = {}): LiveTextBlock => ({
+    sourceKey: "model_text:call-1:0", runId: "run-1", content, truncated: false, order: 3, active: true, ...overrides,
+  });
+  const empty = render(items, { running: true });
+  assert.doesNotMatch(empty, /data-item-id="live:model_text:call-1:0"/);
+
+  const first = render(items, { running: true, livePreviews: [block("First segment")] });
+  const live = /<article[^>]*data-item-id="live:model_text:call-1:0"[^>]*>([\s\S]*?)<\/article>/.exec(first);
+  assert.ok(live);
+  assert.match(live[1]!, /First segment/);
+  assert.match(first, /Saved progress/);
+  assert.equal((first.match(/data-item-id="live:model_text:call-1:0"/g) ?? []).length, 1);
+
+  const grown = render(items, { running: true, livePreviews: [block("First segment and more")] });
+  const grownLive = /<article[^>]*data-item-id="live:model_text:call-1:0"[^>]*>([\s\S]*?)<\/article>/.exec(grown);
+  assert.ok(grownLive);
+  assert.match(grownLive[1]!, /First segment and more/);
+  assert.match(grown, /Saved progress/);
+  assert.equal((grown.match(/data-item-id="live:model_text:call-1:0"/g) ?? []).length, 1);
+
+  const unrelated = render(items, {
+    running: true,
+    livePreviews: [block("Other run", { runId: "run-2" }), block("", { sourceKey: "model_text:call-2:0" })],
+  });
+  assert.doesNotMatch(unrelated, /data-item-id="live:/);
+  const settled = render(items, { livePreviews: [block("After completion")] });
+  assert.doesNotMatch(settled, /data-item-id="live:/);
+});
 
 test("only user messages and confirmed supervisor answers show avatars", () => {
   const messages: SessionTimelineEntry[] = [

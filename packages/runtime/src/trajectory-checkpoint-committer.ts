@@ -341,9 +341,15 @@ function messageFactSequence(
             ) && event.payload.requestId === source.requestId);
             return applied?.sequence;
         }
-        case "model_text":
-            return candidates.find((event) => event.payload.type === "model_response_received"
+        case "model_text": {
+            const response = candidates.find((event) => event.payload.type === "model_response_received"
+                && event.payload.modelCallId === source.modelCallId);
+            if (response !== undefined) return response.sequence;
+            // 没有原生响应事实时仍以同一次调用先行提交的上下文帧定位正文：
+            // 完成提交的水位还会越过决定之后的生命周期事实，不能把正文锚到它后面。
+            return candidates.find((event) => event.payload.type === "model_context_frame"
                 && event.payload.modelCallId === source.modelCallId)?.sequence;
+        }
         case "stage_output":
             return candidates.find((event) => event.payload.type === "decision_received"
                 && event.executionUnitId === source.executionUnitId)?.sequence;
@@ -376,12 +382,13 @@ function positionMessages(
 ): readonly GoalMessage[] {
     const persistedById = new Map((persisted?.state.messages ?? []).map((message) => [message.messageId, message]));
     const positionsByAnchor = new Map<string, number>();
+    const lastSequenceByRun = new Map<string, number>();
     const positioned: GoalMessage[] = [];
     for (const message of goal.state.messages) {
         const previous = persistedById.get(message.messageId);
-        let position: GoalMessagePosition;
+        let afterSequence: number;
         if (previous !== undefined) {
-            position = previous.position;
+            afterSequence = previous.position.afterSequence;
         } else {
             const completedRun = goal.state.completedRuns?.find((run) => run.runId === message.runId);
             const boundary = message.runId === goal.state.run.id
@@ -392,16 +399,19 @@ function positionMessages(
                     ? goal.state.run.excludedFactSequences ?? []
                     : completedRun?.excludedFactSequences ?? [],
             );
-            position = {
-                afterSequence: messageFactSequence(message, events.filter((event) =>
-                    event.runId !== message.runId || !excluded.has(event.sequence))) ?? boundary,
-                order: 0,
-            };
+            const anchored = messageFactSequence(message, events.filter((event) =>
+                event.runId !== message.runId || !excluded.has(event.sequence))) ?? boundary;
+            // 同一 Run 的消息位置必须单调：新点若落在已保存消息之前，推进到当前位置，
+            // 由同锚点内的 order 保持提交顺序。
+            const lastSequence = lastSequenceByRun.get(message.runId);
+            afterSequence = lastSequence === undefined ? anchored : Math.max(lastSequence, anchored);
         }
-        const anchorKey = `${message.runId}\u0000${position.afterSequence}`;
+        const lastSequence = lastSequenceByRun.get(message.runId);
+        lastSequenceByRun.set(message.runId, Math.max(lastSequence ?? 0, afterSequence));
+        const anchorKey = `${message.runId}\u0000${afterSequence}`;
         const order = positionsByAnchor.get(anchorKey) ?? 0;
         positionsByAnchor.set(anchorKey, order + 1);
-        positioned.push({ ...message, position: { afterSequence: position.afterSequence, order } });
+        positioned.push({ ...message, position: { afterSequence, order } });
     }
     return positioned;
 }

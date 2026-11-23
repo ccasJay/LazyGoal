@@ -42,7 +42,7 @@ Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进�
 
 ## 状态与推进
 
-正式消息保存稳定身份、来源、所属 Run 和 Run 内位置。位置锚定消息原始提交边界中最后一条已提交事实；首条事实前为 0，同一锚点按 Snapshot 顺序编号。恢复与会话摘要复用已保存位置，不从到达时间、Step 或未提交 Trajectory tail 推断。Goal 创建时只存在首个 Run，因此创建路径把初始消息集统一归属该 Run，并按初始次序分配 `afterSequence: 0` 的连续 `order`；调用方不能在创建时指定消息的 Run 归属或位置。恢复输入按最近一次恢复事实锚定，不会回退到更早的恢复事实。
+正式消息保存稳定身份、来源、所属 Run 和 Run 内位置。位置优先锚定与该来源对应、先于决定生效的已提交事实：模型公开正文取同一次调用的原生响应事实，缺少原生响应时取同一次调用的上下文帧；其余消息取原始提交边界中最后一条已提交事实。首条事实前为 0，同一锚点按 Snapshot 顺序编号，同一 Run 内的位置保持单调。恢复与会话摘要复用已保存位置，不从到达时间、Step 或未提交 Trajectory tail 推断。Goal 创建时只存在首个 Run，因此创建路径把初始消息集统一归属该 Run，并按初始次序分配 `afterSequence: 0` 的连续 `order`；调用方不能在创建时指定消息的 Run 归属或位置。恢复输入按最近一次恢复事实锚定，不会回退到更早的恢复事实。
 
 Goal workflow 只有 `phase: "executing"`。Goal 是可持续恢复的会话聚合，保存完整 messages、独立 GoalPlan 和 `completedRuns`；Run 是一次执行边界，保存自己的 `status`、`stepCount`、最新 Step、内部阶段（`currentStage`）、等待点、Context Epoch、Trajectory 提交边界和 Working Memory revision。Run 结束态与共用判定由[领域契约](../src/domain.ts)集中定义；`waiting` 仍可恢复，不属于结束态。GoalPlan Todo 不绑定 Run；同一 Run 可依次更新多个 Todo，结束时未完成项保留原状态。
 

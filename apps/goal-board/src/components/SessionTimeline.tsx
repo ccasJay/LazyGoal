@@ -7,7 +7,8 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
-import type { SessionTimelineEntry, SessionTimelineProjection } from "../session-timeline";
+import { livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
+import type { LiveTextBlock } from "../live-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
 import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, stageSectionIdentity } from "../stage-section-presentation";
 import { cn } from "../ui-utils";
@@ -105,6 +106,10 @@ export interface SessionTimelineProps {
   readonly showExecutionFacts: boolean;
   /** 当前安全状态摘要；不从未提交工具参数生成文案。 */
   readonly liveActivity: string | null;
+  /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
+  readonly livePreviews?: readonly LiveTextBlock[];
+  /** Activity 页是否包含当前 Run 的记录；省略时按存在处理。 */
+  readonly currentRunPresent?: boolean;
   /** 当前连接观察到的有界执行进度；归入已保存节点详情或临时步骤，等待模型响应时仅保留状态行，不显示连接诊断，也不充当已保存历史。 */
   readonly progressEntries?: readonly ExecutionProgressEntry[];
   /** 当前 Goal SSE 是否已连接。 */
@@ -216,6 +221,8 @@ export function SessionTimeline({
   loadingEarlier = false,
   showExecutionFacts,
   liveActivity,
+  livePreviews = [],
+  currentRunPresent = true,
   progressEntries = [],
   streamConnected,
   brandMark,
@@ -294,10 +301,16 @@ export function SessionTimeline({
     ? entry.liveOrder
     : entry.kind === "activity" ? entry.liveOrder : undefined;
 
+  const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
+
   /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序。 */
-  const renderLiveTail = (visible: readonly SessionTimelineEntry[], pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>) => {
+  const renderLiveTail = (
+    visible: readonly SessionTimelineEntry[],
+    pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
+    live: readonly SessionTimelineEntry[] = [],
+  ) => {
     const nodes = [
-      ...visible
+      ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
         .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], options) })),
@@ -344,7 +357,11 @@ export function SessionTimeline({
           : stableVisible;
         const content = <>
           {renderTimelineEntries(runVisible, options)}
-          {contentExpanded && run.runId === currentRunId && renderLiveTail(visible, pendingSteps)}
+          {contentExpanded && run.runId === currentRunId && renderLiveTail(
+            visible,
+            pendingSteps,
+            liveEntries.filter((entry) => entry.runId === run.runId),
+          )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           {continuationRun ? content : <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
@@ -359,7 +376,7 @@ export function SessionTimeline({
           </Collapsible>}
         </div>;
       })}
-      {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps)}</>}
+      {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps, liveEntries)}</>}
       {savedContentCount === 0 && (
         <div className="timeline-date"><span />No saved activity in this window<span /></div>
       )}
@@ -457,15 +474,23 @@ function renderCorrectionGroup(entries: readonly Extract<SessionTimelineEntry, {
 
 function correctionEnd(items: readonly SessionTimelineEntry[], start: number): number {
   const first = items[start];
-  if (first?.kind !== "fact" || first.eventType !== "model_repair_feedback_recorded" || first.executionUnitId === undefined) return start + 1;
+  if (first?.kind !== "fact"
+    || first.eventType !== "model_repair_feedback_recorded"
+    || first.executionUnitId === undefined) return start + 1;
   let end = start + 1;
-  while (end < items.length) {
-    const next = items[end];
-    if (next?.kind !== "fact" || next.eventType !== first.eventType || next.runId !== first.runId
-      || next.executionUnitId !== first.executionUnitId || next.stageId !== first.stageId) break;
-    end++;
-  }
+  while (end < items.length && continuesCorrection(items[end], first)) end++;
   return end;
+}
+
+function continuesCorrection(
+  next: SessionTimelineEntry | undefined,
+  first: Extract<SessionTimelineEntry, { kind: "fact" }>,
+): boolean {
+  return next?.kind === "fact"
+    && next.eventType === first.eventType
+    && next.runId === first.runId
+    && next.executionUnitId === first.executionUnitId
+    && next.stageId === first.stageId;
 }
 
 function renderEntryList(items: readonly SessionTimelineEntry[], options: TimelineRenderOptions): React.ReactNode[] {
@@ -480,146 +505,452 @@ function renderEntryList(items: readonly SessionTimelineEntry[], options: Timeli
   return nodes;
 }
 
-function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: TimelineRenderOptions) {
-  const rendered: React.ReactNode[] = [];
-  const stages = new Map<string, { title: string; revision?: number }>();
-  const stageOutcomes = new Map<string, string>();
-  const stageRevisions = new Map<string, Set<number>>();
-  const unitStages = new Map<string, Set<string>>();
-  const seenSections = new Set<string>();
-  const loadOffered = new Set<string>();
+interface StageSection {
+  readonly key: string;
+  readonly title: string;
+  readonly stageId: string;
+  readonly revision?: number;
+  readonly entries: SessionTimelineEntry[];
+}
+
+interface StageFacts {
+  readonly stages: Map<string, { title: string; revision?: number }>;
+  readonly stageOutcomes: Map<string, string>;
+  readonly stageRevisions: Map<string, Set<number>>;
+  readonly unitStages: Map<string, Set<string>>;
+}
+
+type StagePresentation = ReturnType<typeof selectStageSectionPresentation>;
+
+function entryStageOf(entry: SessionTimelineEntry): string | undefined {
+  if (entry.kind === "activity") return entry.group.stageId;
+  if (entry.kind === "fact" || entry.kind === "lookup" || entry.kind === "message") return entry.stageId;
+  return undefined;
+}
+
+function entryUnitsOf(entry: SessionTimelineEntry): readonly (string | undefined)[] {
+  if (entry.kind === "activity") return entry.group.members.map((member) => member.executionUnitId);
+  if (entry.kind === "fact" || entry.kind === "lookup") return [entry.executionUnitId];
+  return [];
+}
+
+function recordStageFact(fact: Extract<SessionTimelineEntry, { kind: "fact" }>, facts: StageFacts): void {
+  if (fact.stageId === undefined) return;
+  if (fact.eventType === "run_stage_accepted" || fact.eventType === "run_stage_rejected") {
+    facts.stageOutcomes.set(`${fact.runId}:${fact.stageId}:${fact.stageRevision ?? ""}`, fact.eventType);
+  }
+  if (fact.stageRevision === undefined) return;
+  const key = `${fact.runId}:${fact.stageId}`;
+  const revisions = facts.stageRevisions.get(key) ?? new Set<number>();
+  revisions.add(fact.stageRevision);
+  facts.stageRevisions.set(key, revisions);
+}
+
+function addUnitStage(
+  unit: string | undefined,
+  stageId: string,
+  runId: string,
+  unitStages: Map<string, Set<string>>,
+): void {
+  if (unit === undefined) return;
+  const key = `${runId}:${unit}`;
+  const owned = unitStages.get(key) ?? new Set<string>();
+  owned.add(stageId);
+  unitStages.set(key, owned);
+}
+
+function collectStageFacts(
+  items: readonly SessionTimelineEntry[],
+  stages: SessionTimelineProjection["stages"],
+): StageFacts {
+  const facts: StageFacts = {
+    stages: new Map(),
+    stageOutcomes: new Map(),
+    stageRevisions: new Map(),
+    unitStages: new Map(),
+  };
   for (const entry of items) {
-    if (entry.kind === "fact" && entry.stageId !== undefined
-      && (entry.eventType === "run_stage_accepted" || entry.eventType === "run_stage_rejected")) {
-      stageOutcomes.set(`${entry.runId}:${entry.stageId}:${entry.stageRevision ?? ""}`, entry.eventType);
-    }
-    if (entry.kind === "fact" && entry.stageId !== undefined && entry.stageRevision !== undefined) {
-      const key = `${entry.runId}:${entry.stageId}`;
-      const revisions = stageRevisions.get(key) ?? new Set<number>();
-      revisions.add(entry.stageRevision);
-      stageRevisions.set(key, revisions);
-    }
-    const stageId = entry.kind === "activity" ? entry.group.stageId
-      : entry.kind === "fact" || entry.kind === "lookup" ? entry.stageId : undefined;
-    const units = entry.kind === "activity" ? entry.group.members.map(member => member.executionUnitId)
-      : entry.kind === "fact" || entry.kind === "lookup" ? [entry.executionUnitId] : [];
-    if (stageId !== undefined) for (const unit of units) {
-      if (unit === undefined) continue;
-      const key = `${entry.runId}:${unit}`;
-      const owned = unitStages.get(key) ?? new Set<string>();
-      owned.add(stageId);
-      unitStages.set(key, owned);
-    }
+    if (entry.kind === "fact") recordStageFact(entry, facts);
+    const stageId = entryStageOf(entry);
+    if (stageId === undefined) continue;
+    for (const unit of entryUnitsOf(entry)) addUnitStage(unit, stageId, entry.runId, facts.unitStages);
   }
-  for (const stage of options.stages) {
-    if (stage.target !== undefined) stages.set(`${stage.runId}:${stage.stageId}`, { title: stage.target, revision: stage.revision });
+  for (const stage of stages) {
+    if (stage.target === undefined) continue;
+    facts.stages.set(`${stage.runId}:${stage.stageId}`, {
+      title: stage.target,
+      ...(stage.revision === undefined ? {} : { revision: stage.revision }),
+    });
   }
-  let section: { key: string; title: string; stageId: string; revision?: number; entries: SessionTimelineEntry[] } | undefined;
-  const flush = () => {
-    if (section === undefined) return;
-    const { key, title, stageId, revision, entries } = section;
-    const activities = entries.filter((entry) => entry.kind === "activity");
-    const outcome = stageOutcomes.get(`${entries[0]?.runId}:${stageId}:${revision ?? ""}`);
-    const context = options.stages.find(stage => stage.runId === entries[0]?.runId && stage.stageId === stageId);
-    const contextStatus = context !== undefined && context.revision === revision ? context.status : undefined;
-    const incomplete = context?.completeWithinPage === false;
-    const sectionIdentity = stageSectionIdentity(entries[0]?.runId, stageId, revision);
-    const continued = seenSections.has(sectionIdentity);
-    seenSections.add(sectionIdentity);
-    if (continued && !incomplete && entries.every(entry => entry.kind === "fact" && entry.eventType === "run_stage_accepted")) {
-      section = undefined;
-      return;
-    }
-    const presentation = selectStageSectionPresentation({
+  return facts;
+}
+
+function repairOwnedStage(entry: SessionTimelineEntry, facts: StageFacts): string | undefined {
+  if (entry.kind !== "fact"
+    || entry.eventType !== "model_repair_feedback_recorded"
+    || entry.executionUnitId === undefined) return undefined;
+  const owned = facts.unitStages.get(`${entry.runId}:${entry.executionUnitId}`);
+  if (owned === undefined || owned.size !== 1) return undefined;
+  return [...owned][0];
+}
+
+function entryStageId(
+  entry: SessionTimelineEntry,
+  facts: StageFacts,
+  section: StageSection | undefined,
+): string | undefined {
+  const direct = entryStageOf(entry);
+  if (direct !== undefined) return direct;
+  const candidate = repairOwnedStage(entry, facts);
+  if (candidate === undefined) return undefined;
+  if ((facts.stageRevisions.get(`${entry.runId}:${candidate}`)?.size ?? 0) > 1) return undefined;
+  return stageSectionMatches(section, candidate, entry) ? candidate : undefined;
+}
+
+function stageSectionMatches(
+  section: StageSection | undefined,
+  stageId: string,
+  entry: SessionTimelineEntry,
+): boolean {
+  return section?.stageId === stageId && section.entries[0]?.runId === entry.runId;
+}
+
+function stageSectionFor(
+  stage: { readonly title: string; readonly revision?: number },
+  stageId: string,
+  entry: SessionTimelineEntry,
+): StageSection {
+  return {
+    key: `stage:${entry.runId}:${stageId}:${stage.revision ?? ""}:${entry.itemId}`,
+    title: stage.title,
+    stageId,
+    ...(stage.revision === undefined ? {} : { revision: stage.revision }),
+    entries: [],
+  };
+}
+
+function repeatedAcceptedSection(
+  continued: boolean,
+  incomplete: boolean,
+  entries: readonly SessionTimelineEntry[],
+): boolean {
+  if (!continued || incomplete) return false;
+  return entries.every((entry) => entry.kind === "fact" && entry.eventType === "run_stage_accepted");
+}
+
+function stageContextStatus(
+  context: SessionTimelineProjection["stages"][number] | undefined,
+  revision: number | undefined,
+): SessionTimelineProjection["stages"][number]["status"] | undefined {
+  return context !== undefined && context.revision === revision ? context.status : undefined;
+}
+
+function stageDetails(
+  entries: readonly SessionTimelineEntry[],
+  options: TimelineRenderOptions,
+): readonly SessionTimelineEntry[] {
+  return entries.filter((entry) => entry.kind !== "fact"
+    || (entry.eventType !== "run_stage_declared"
+      && entry.eventType !== "run_stage_accepted"
+      && (options.showExecutionFacts || entry.eventType !== "model_repair_feedback_recorded")));
+}
+
+function canLoadMore(options: TimelineRenderOptions): boolean {
+  return options.olderAvailable && options.onLoadEarlier !== undefined
+    || options.newerItemCount > 0 && options.onLoadNewer !== undefined;
+}
+
+function stageLoadState(
+  incomplete: boolean,
+  options: TimelineRenderOptions,
+  identity: string,
+  loadOffered: Set<string>,
+): { readonly showLoad: boolean } {
+  const showLoad = incomplete && !loadOffered.has(identity);
+  if (showLoad && canLoadMore(options)) loadOffered.add(identity);
+  return { showLoad };
+}
+
+function stageActivityCount(entries: readonly SessionTimelineEntry[]): number {
+  let count = 0;
+  for (const entry of entries) {
+    if (entry.kind === "activity") count += entry.group.members.length;
+  }
+  return count;
+}
+
+function stageStatusLabel(status: StagePresentation["status"]): string {
+  if (status === "attention") return "Needs attention";
+  if (status === "completed") return "Accepted";
+  if (status === "running") return "In progress";
+  if (status === "rejected") return "Stage revised";
+  return "Recorded";
+}
+
+function stageStatusIcon(presentation: StagePresentation): React.ReactNode {
+  if (presentation.status === "attention") return <CircleAlert />;
+  if (presentation.animate) return <LoaderCircle className="activity-spinner" />;
+  if (presentation.status === "completed") return <Check />;
+  if (presentation.status === "rejected") return <RotateCw />;
+  return <Circle className="activity-state-dot" fill="currentColor" stroke="none" />;
+}
+
+function stageLineStatus(presentation: StagePresentation): "running" | "error" | undefined {
+  if (presentation.animate) return "running";
+  return presentation.status === "attention" ? "error" : undefined;
+}
+
+function StageHeading({
+  presentation,
+  title,
+  continued,
+  activityCount,
+  incomplete,
+}: {
+  readonly presentation: StagePresentation;
+  readonly title: string;
+  readonly continued: boolean;
+  readonly activityCount: number;
+  readonly incomplete: boolean;
+}) {
+  return (
+    <TraceLine className="timeline-stage-line" status={stageLineStatus(presentation)}>
+      <TraceIcon>{stageStatusIcon(presentation)}</TraceIcon>
+      <TraceTitle title={title}>{title}</TraceTitle>
+      {continued && <TraceDescription>Stage activity continued</TraceDescription>}
+      {activityCount > 0 && <TraceDescription>{activityCount} {activityCount === 1 ? "activity" : "activities"}</TraceDescription>}
+      <TraceDescription>{stageStatusLabel(presentation.status)}</TraceDescription>
+      {incomplete && <TraceDescription>Details not fully loaded</TraceDescription>}
+    </TraceLine>
+  );
+}
+
+function prepareStageSection(
+  section: StageSection,
+  facts: StageFacts,
+  options: TimelineRenderOptions,
+  seenSections: Set<string>,
+): StageSectionPreparation | undefined {
+  const { entries, stageId, revision } = section;
+  const firstEntry = entries[0];
+  const identity = stageSectionIdentity(firstEntry?.runId, stageId, revision);
+  const continued = seenSections.has(identity);
+  seenSections.add(identity);
+  const context = options.stages.find((stage) =>
+    stage.runId === firstEntry?.runId && stage.stageId === stageId);
+  const incomplete = context?.completeWithinPage === false;
+  if (repeatedAcceptedSection(continued, incomplete, entries)) return undefined;
+  return {
+    firstEntry,
+    identity,
+    continued,
+    incomplete,
+    presentation: selectStageSectionPresentation({
       entries,
       currentRunId: options.currentRunId,
       runStatus: options.runStatus,
       newerItemCount: options.newerItemCount,
-      contextStatus,
-      outcome,
+      contextStatus: stageContextStatus(context, revision),
+      outcome: facts.stageOutcomes.get(`${firstEntry?.runId}:${stageId}:${revision ?? ""}`),
       continued,
-    });
-    const status = presentation.status;
-    const attention = presentation.attention;
-    const expanded = options.expandedGroups.get(key) ?? (presentation.animate || attention.length > 0);
-    const detailId = `stage-detail-${encodeURIComponent(key)}`;
-    const details = entries.filter((entry) => entry.kind !== "fact"
-      || entry.eventType !== "run_stage_declared" && entry.eventType !== "run_stage_accepted"
-        && (options.showExecutionFacts || entry.eventType !== "model_repair_feedback_recorded"));
-    const showLoad = incomplete && !loadOffered.has(sectionIdentity);
-    if (showLoad && (options.olderAvailable && options.onLoadEarlier !== undefined
-      || options.newerItemCount > 0 && options.onLoadNewer !== undefined)) loadOffered.add(sectionIdentity);
-    const hasDetails = details.length > 0 || showLoad && (options.olderAvailable && options.onLoadEarlier !== undefined
-      || options.newerItemCount > 0 && options.onLoadNewer !== undefined);
-    const activityCount = activities.reduce((count, entry) => count + entry.group.members.length, 0);
-    const stageHeading = <TraceLine className="timeline-stage-line" status={presentation.animate ? "running" : status === "attention" ? "error" : undefined}>
-      <TraceIcon>
-        {status === "attention" ? <CircleAlert />
-          : presentation.animate ? <LoaderCircle className="activity-spinner" />
-            : status === "completed" ? <Check />
-              : status === "rejected" ? <RotateCw /> : <Circle className="activity-state-dot" fill="currentColor" stroke="none" />}
-      </TraceIcon>
-      <TraceTitle title={title}>{title}</TraceTitle>
-      {continued && <TraceDescription>Stage activity continued</TraceDescription>}
-      {activityCount > 0 && <TraceDescription>{activityCount} {activityCount === 1 ? "activity" : "activities"}</TraceDescription>}
-      <TraceDescription>{status === "attention" ? "Needs attention" : status === "completed" ? "Accepted" : status === "running" ? "In progress" : status === "rejected" ? "Stage revised" : "Recorded"}</TraceDescription>
-      {incomplete && <TraceDescription>Details not fully loaded</TraceDescription>}
-    </TraceLine>;
-    rendered.push(
-      <TraceCollapsible key={key} open={expanded} onOpenChange={open => options.onToggleGroup(key, open)} className={cn("timeline-stage", status)} data-stage-id={stageId}
-        data-item-id={entries[0]?.itemId} data-run-id={entries[0]?.runId}>
-        {hasDetails ? <TraceCollapsibleTrigger className="timeline-stage-heading" aria-expanded={expanded} aria-controls={detailId}>
-          {stageHeading}
-        </TraceCollapsibleTrigger> : stageHeading}
-        <TraceCollapsibleContent><Trace className="timeline-stage-activities" id={detailId}>
-          {showLoad && options.olderAvailable && options.onLoadEarlier !== undefined && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadEarlier}>Load earlier activity</Button>}
-          {showLoad && options.newerItemCount > 0 && options.onLoadNewer !== undefined && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadNewer}>Load newer activity</Button>}
-          {renderEntryList(details, { ...options, onLoadEarlier: undefined, onLoadNewer: undefined })}
-        </Trace></TraceCollapsibleContent>
-        {!expanded && attention.length > 0 && <Trace className="timeline-stage-activities">
-          {attention.map((entry) => renderEntry(entry, { ...options, onLoadEarlier: undefined, onLoadNewer: undefined }, "attention"))}
-        </Trace>}
-      </TraceCollapsible>,
-    );
-    section = undefined;
+    }),
   };
+}
 
+interface StageSectionPreparation {
+  readonly firstEntry: SessionTimelineEntry | undefined;
+  readonly identity: string;
+  readonly continued: boolean;
+  readonly incomplete: boolean;
+  readonly presentation: StagePresentation;
+}
+
+function renderStageSection(
+  section: StageSection,
+  facts: StageFacts,
+  options: TimelineRenderOptions,
+  seenSections: Set<string>,
+  loadOffered: Set<string>,
+): React.ReactNode | undefined {
+  const prepared = prepareStageSection(section, facts, options, seenSections);
+  if (prepared === undefined) return undefined;
+  const chrome = stageSectionChrome(
+    section,
+    prepared.presentation,
+    section.entries,
+    prepared.incomplete,
+    options,
+    prepared.identity,
+    loadOffered,
+  );
+  return (
+    <StageSectionBody
+      section={section}
+      prepared={prepared}
+      chrome={chrome}
+      options={options}
+    />
+  );
+}
+
+function StageSectionBody({
+  section,
+  prepared,
+  chrome,
+  options,
+}: {
+  readonly section: StageSection;
+  readonly prepared: StageSectionPreparation;
+  readonly chrome: StageSectionChrome;
+  readonly options: TimelineRenderOptions;
+}) {
+  const { presentation, continued, incomplete, firstEntry } = prepared;
+  const detailId = `stage-detail-${encodeURIComponent(section.key)}`;
+  const collapsedOptions = { ...options, onLoadEarlier: undefined, onLoadNewer: undefined };
+  const heading = (
+    <StageHeading
+      presentation={presentation}
+      title={section.title}
+      continued={continued}
+      activityCount={stageActivityCount(section.entries)}
+      incomplete={incomplete}
+    />
+  );
+  return (
+    <TraceCollapsible key={section.key} open={chrome.expanded} onOpenChange={(open) => options.onToggleGroup(section.key, open)}
+      className={cn("timeline-stage", presentation.status)} data-stage-id={section.stageId}
+      data-item-id={firstEntry?.itemId} data-run-id={firstEntry?.runId}>
+      {chrome.hasDetails ? (
+        <TraceCollapsibleTrigger className="timeline-stage-heading" aria-expanded={chrome.expanded} aria-controls={detailId}>
+          {heading}
+        </TraceCollapsibleTrigger>
+      ) : heading}
+      <TraceCollapsibleContent>
+        <Trace className="timeline-stage-activities" id={detailId}>
+          {chrome.showEarlier && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadEarlier}>Load earlier activity</Button>}
+          {chrome.showNewer && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadNewer}>Load newer activity</Button>}
+          {renderEntryList(chrome.details, collapsedOptions)}
+        </Trace>
+      </TraceCollapsibleContent>
+      {chrome.showAttention && (
+        <Trace className="timeline-stage-activities">
+          {presentation.attention.map((entry) => renderEntry(entry, collapsedOptions, "attention"))}
+        </Trace>
+      )}
+    </TraceCollapsible>
+  );
+}
+
+interface StageSectionChrome {
+  readonly expanded: boolean;
+  readonly details: readonly SessionTimelineEntry[];
+  readonly showEarlier: boolean;
+  readonly showNewer: boolean;
+  readonly hasDetails: boolean;
+  readonly showAttention: boolean;
+}
+
+function stageSectionChrome(
+  section: StageSection,
+  presentation: StagePresentation,
+  entries: readonly SessionTimelineEntry[],
+  incomplete: boolean,
+  options: TimelineRenderOptions,
+  identity: string,
+  loadOffered: Set<string>,
+): StageSectionChrome {
+  const details = stageDetails(entries, options);
+  const { showLoad } = stageLoadState(incomplete, options, identity, loadOffered);
+  const showEarlier = showLoad && options.olderAvailable && options.onLoadEarlier !== undefined;
+  const showNewer = showLoad && options.newerItemCount > 0 && options.onLoadNewer !== undefined;
+  return {
+    expanded: options.expandedGroups.get(section.key) ?? (presentation.animate || presentation.attention.length > 0),
+    details,
+    showEarlier,
+    showNewer,
+    hasDetails: details.length > 0 || showEarlier || showNewer,
+    showAttention: presentation.attention.length > 0,
+  };
+}
+
+function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: TimelineRenderOptions) {
+  const facts = collectStageFacts(items, options.stages);
+  const state: SectionRenderingState = {
+    rendered: [],
+    seenSections: new Set<string>(),
+    loadOffered: new Set<string>(),
+  };
   for (let index = 0; index < items.length; index++) {
-    const entry = items[index]!;
-    if (entry.kind === "fact" && entry.eventType === "decision_received") continue;
-    let stageId = entry.kind === "activity" ? entry.group.stageId
-      : entry.kind === "fact" || entry.kind === "lookup" || entry.kind === "message" ? entry.stageId : undefined;
-    if (stageId === undefined && entry.kind === "fact" && entry.eventType === "model_repair_feedback_recorded" && entry.executionUnitId !== undefined) {
-      const owned = unitStages.get(`${entry.runId}:${entry.executionUnitId}`);
-      if (owned?.size === 1) {
-        const candidate = [...owned][0]!;
-        if (section?.stageId === candidate && section.entries[0]?.runId === entry.runId
-          && (stageRevisions.get(`${entry.runId}:${candidate}`)?.size ?? 0) <= 1) stageId = candidate;
-      }
-    }
-    const stageKey = stageId === undefined ? undefined : `${entry.runId}:${stageId}`;
-    if (entry.kind === "fact" && entry.eventType === "run_stage_declared" && stageKey !== undefined && entry.stageTarget !== undefined) {
-      flush();
-      stages.set(stageKey, { title: entry.stageTarget, ...(entry.stageRevision === undefined ? {} : { revision: entry.stageRevision }) });
-    }
-    const stage = stageKey === undefined ? undefined : stages.get(stageKey);
-    if (stage === undefined || stageId === undefined) {
-      flush();
-      const end = correctionEnd(items, index);
-      rendered.push(end - index > 1
-        ? renderCorrectionGroup(items.slice(index, end) as Extract<SessionTimelineEntry, { kind: "fact" }>[], options)
-        : renderEntry(entry, options));
-      index = end - 1;
-      continue;
-    }
-    if (section?.stageId !== stageId || section.entries[0]?.runId !== entry.runId) {
-      flush();
-      section = { key: `stage:${entry.runId}:${stageId}:${stage.revision ?? ""}:${entry.itemId}`, title: stage.title, stageId,
-        ...(stage.revision === undefined ? {} : { revision: stage.revision }), entries: [] };
-    }
-    section.entries.push(entry);
+    index = advanceSection(items, index, options, facts, state);
   }
-  flush();
+  flushSection(state, facts, options);
+  return groupRenderedNodes(state.rendered);
+}
+
+interface SectionRenderingState {
+  readonly rendered: React.ReactNode[];
+  readonly seenSections: Set<string>;
+  readonly loadOffered: Set<string>;
+  section?: StageSection;
+}
+
+function flushSection(state: SectionRenderingState, facts: StageFacts, options: TimelineRenderOptions): void {
+  if (state.section === undefined) return;
+  const node = renderStageSection(state.section, facts, options, state.seenSections, state.loadOffered);
+  if (node !== undefined) state.rendered.push(node);
+  state.section = undefined;
+}
+
+function advanceSection(
+  items: readonly SessionTimelineEntry[],
+  index: number,
+  options: TimelineRenderOptions,
+  facts: StageFacts,
+  state: SectionRenderingState,
+): number {
+  const entry = items[index]!;
+  if (entry.kind === "fact" && entry.eventType === "decision_received") return index;
+  const stageId = entryStageId(entry, facts, state.section);
+  const stageKey = stageId === undefined ? undefined : `${entry.runId}:${stageId}`;
+  declareStage(entry, stageKey, facts, state, options);
+  const stage = stageKey === undefined ? undefined : facts.stages.get(stageKey);
+  if (stage === undefined || stageId === undefined) {
+    flushSection(state, facts, options);
+    const end = correctionEnd(items, index);
+    state.rendered.push(end - index > 1
+      ? renderCorrectionGroup(items.slice(index, end) as Extract<SessionTimelineEntry, { kind: "fact" }>[], options)
+      : renderEntry(entry, options));
+    return end - 1;
+  }
+  if (!stageSectionMatches(state.section, stageId, entry)) {
+    flushSection(state, facts, options);
+    state.section = stageSectionFor(stage, stageId, entry);
+  }
+  state.section!.entries.push(entry);
+  return index;
+}
+
+function declareStage(
+  entry: SessionTimelineEntry,
+  stageKey: string | undefined,
+  facts: StageFacts,
+  state: SectionRenderingState,
+  options: TimelineRenderOptions,
+): void {
+  if (entry.kind !== "fact" || entry.eventType !== "run_stage_declared"
+    || stageKey === undefined || entry.stageTarget === undefined) return;
+  flushSection(state, facts, options);
+  facts.stages.set(stageKey, {
+    title: entry.stageTarget,
+    ...(entry.stageRevision === undefined ? {} : { revision: entry.stageRevision }),
+  });
+}
+
+function isTraceNode(node: React.ReactNode): boolean {
+  return React.isValidElement(node) && (node.type === TraceCollapsible || node.type === ActivityGroupRow);
+}
+
+function groupRenderedNodes(rendered: readonly React.ReactNode[]): React.ReactNode[] {
   const grouped: React.ReactNode[] = [];
   let trace: React.ReactNode[] = [];
   const flushTrace = () => {
@@ -628,8 +959,11 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
     trace = [];
   };
   for (const node of rendered) {
-    if (React.isValidElement(node) && (node.type === TraceCollapsible || node.type === ActivityGroupRow)) trace.push(node);
-    else if (node !== null) { flushTrace(); grouped.push(node); }
+    if (isTraceNode(node)) trace.push(node);
+    else if (node !== null) {
+      flushTrace();
+      grouped.push(node);
+    }
   }
   flushTrace();
   return grouped;
@@ -983,15 +1317,20 @@ function activityIconForStatus(status: ActivityGroupStatus, member?: ActivityGro
   return <FileText />;
 }
 
+/** 活动与 Run 状态共用的文案；领域特有状态在各自函数中先处理。 */
+const sharedStatusLabels: Readonly<Record<string, string | undefined>> = {
+  running: "Running",
+  waiting: "Waiting",
+  completed: "Completed",
+  failed: "Failed",
+};
+
 function activityStatusLabel(status: ActivityGroupStatus): string {
   if (status === "partial-failure") return "Partially failed";
   if (status === "waiting") return "Awaiting approval";
-  if (status === "running") return "Running";
   if (status === "retrying") return "Retrying";
   if (status === "pending-result") return "Result pending save";
-  if (status === "completed") return "Completed";
-  if (status === "failed") return "Failed";
-  return "Rejected";
+  return sharedStatusLabels[status] ?? "Rejected";
 }
 
 function interactionLabel(kind: string): string {
@@ -1008,10 +1347,6 @@ function candidateStatusLabel(status: "generating" | "ready" | "pending-verifica
 
 function formatRunStatus(status: string): string {
   if (status === "created") return "Starting";
-  if (status === "running") return "Running";
-  if (status === "waiting") return "Waiting";
-  if (status === "completed") return "Completed";
-  if (status === "failed") return "Failed";
   if (status === "cancelled") return "Stopped";
-  return "Pending";
+  return sharedStatusLabels[status] ?? "Pending";
 }

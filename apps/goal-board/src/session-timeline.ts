@@ -3,6 +3,7 @@ import type {
   BrowserActivityPage,
   BrowserActivityPosition,
   BrowserGoalSessionState,
+  BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
 import {
   candidatePresentationKey,
@@ -81,233 +82,353 @@ export interface SessionTimelineProjection {
  * 从固定 Activity 页和窄 Goal 状态构建单一、稳定的会话时间线。
  *
  * @remarks
- * 已保存项只按服务端位置排序并按稳定身份去重；当前候选与临时正文排在已保存来源之后。
- * Run 完成状态只来自状态投影，不从模型正文、过程提交或阶段事实推断。同一 Action 的
- * 授权、执行、重试与结果事实先归入一个活动，组出现在其首个成员的位置；实时活动组没有
- * 已提交位置，排在当前 Run 末尾。检索请求和结果按 `lookupId` 关联，取当前窗口内最早
- * 来源位置；跨页只显示已加载的事实，不将未命中误判为失败。
+ * 已保存项只按服务端位置排序并按稳定身份去重；当前候选与推送到达的正式消息排在已保存来源之后。
+ * 结果不读取临时正文，因此同来源的逐帧正文增长不会重新计算历史投影。Run 完成状态只来自
+ * 状态投影，不从模型正文、过程提交或阶段事实推断。同一 Action 的授权、执行、重试与结果
+ * 事实先归入一个活动，组出现在其首个成员的位置；实时活动组没有已提交位置，排在当前 Run
+ * 末尾。检索请求和结果按 `lookupId` 关联，取当前窗口内最早来源位置；跨页只显示已加载的
+ * 事实，不将未命中误判为失败。
  *
  * @param page - 服务端固定水位 Activity 页。
  * @param state - 不含历史正文的当前 Goal 状态。
  * @param activityGroups - 按 Run 收集的真实活动组。
- * @param livePreviews - 当前连接尚未提交的正文块；按首次出现顺序保存。
+ * @param outputDisplay - 候选、已推送正式消息与预览结算状态。
  * @returns 按 Run 与来源位置排序的时间线。
  * @example
  * ```ts
- * const timeline = projectSessionTimeline(activityPage, goalState, groups, livePreviews, outputDisplay);
+ * const timeline = projectSessionTimeline(activityPage, goalState, groups, outputDisplay);
  * ```
  */
 export function projectSessionTimeline(
   page: BrowserActivityPage,
   state: BrowserGoalSessionState,
   activityGroups: ReadonlyMap<string, readonly ActivityGroup[]>,
-  livePreviews: readonly LiveTextBlock[] = [],
   outputDisplay: SessionOutputDisplay = EMPTY_SESSION_OUTPUT_DISPLAY,
 ): SessionTimelineProjection {
-  const unique = new Map<string, BrowserActivityItem>();
-  for (const item of page.items) unique.set(item.itemId, item);
-
+  const unique = dedupeActivityItems(page.items);
+  const byRun = groupActivityItemsByRun(unique);
   const items: SessionTimelineEntry[] = [];
-  const byRun = new Map<string, BrowserActivityItem[]>();
-  for (const item of unique.values()) {
+  for (const run of page.runs) {
+    items.push(...projectRunEntries(run, byRun.get(run.runId) ?? [], activityGroups, state, outputDisplay, page.goalId));
+  }
+  const interaction = projectInteractionEntry(state, page);
+  if (interaction !== undefined) items.push(interaction);
+  items.push(...projectCandidateEntries(outputDisplay, savedPreviewKeys(unique)));
+  items.push(...projectPushMessageEntries(outputDisplay, new Set(messageIdsOf(unique)), page));
+  items.sort(compareTimelineEntries);
+  return { items, stages: page.stages, actionGroups: page.actionGroups };
+}
+
+type ActivityItem = BrowserActivityItem;
+type ActivityMessageItem = Extract<ActivityItem, { readonly type: "message" }>;
+type ActivityFactItem = Extract<ActivityItem, { readonly type: "fact" }>;
+type ActivityThinkItem = Extract<ActivityItem, { readonly type: "think" }>;
+type ActivityEntry = Extract<SessionTimelineEntry, { readonly kind: "activity" }>;
+
+interface RunProjectionContext {
+  readonly goalId: string;
+  readonly outputDisplay: SessionOutputDisplay;
+  readonly groupsBySourceItem: ReadonlyMap<string, ActivityGroup>;
+  readonly emittedGroups: Set<string>;
+  readonly lookupFacts: ReadonlyMap<string, readonly ActivityFactItem[]>;
+  readonly emittedLookups: Set<string>;
+}
+
+function dedupeActivityItems(items: readonly ActivityItem[]): ActivityItem[] {
+  const unique = new Map<string, ActivityItem>();
+  for (const item of items) unique.set(item.itemId, item);
+  return [...unique.values()];
+}
+
+function groupActivityItemsByRun(items: readonly ActivityItem[]): Map<string, ActivityItem[]> {
+  const byRun = new Map<string, ActivityItem[]>();
+  for (const item of items) {
     const runItems = byRun.get(item.runId) ?? [];
     runItems.push(item);
     byRun.set(item.runId, runItems);
   }
+  return byRun;
+}
 
-  for (const run of page.runs) {
-    const runItems = [...(byRun.get(run.runId) ?? [])].sort((left, right) => comparePositions(left.position, right.position));
-    const first = runItems.reduce<BrowserActivityPosition | undefined>(
-      (earliest, item) => earliest === undefined || comparePositions(item.position, earliest) < 0 ? item.position : earliest,
-      undefined,
-    );
-    const last = runItems.reduce<BrowserActivityPosition | undefined>(
-      (latest, item) => latest === undefined || comparePositions(item.position, latest) > 0 ? item.position : latest,
-      undefined,
-    );
-    const runPosition = first ?? {
+function messageIdsOf(items: readonly ActivityItem[]): string[] {
+  const ids: string[] = [];
+  for (const item of items) {
+    if (item.type === "message") ids.push(item.messageId);
+  }
+  return ids;
+}
+
+function savedPreviewKeys(items: readonly ActivityItem[]): Set<string> {
+  const keys = new Set<string>();
+  for (const item of items) {
+    if (item.type !== "message" || item.previewId === undefined) continue;
+    keys.add(`${item.runId}\u0000${item.previewId}`);
+  }
+  return keys;
+}
+
+function projectRunEntries(
+  run: BrowserActivityPage["runs"][number],
+  unsorted: readonly ActivityItem[],
+  activityGroups: ReadonlyMap<string, readonly ActivityGroup[]>,
+  state: BrowserGoalSessionState,
+  outputDisplay: SessionOutputDisplay,
+  goalId: string,
+): SessionTimelineEntry[] {
+  const runItems = [...unsorted].sort((left, right) => comparePositions(left.position, right.position));
+  const groups = activityGroups.get(run.runId) ?? [];
+  const context = createRunContext(runItems, groups, outputDisplay, goalId);
+  const entries: SessionTimelineEntry[] = [runEntry(run, runItems)];
+  for (const item of runItems) {
+    const entry = projectRunItem(item, run.runId, context);
+    if (entry !== undefined) entries.push(entry);
+  }
+  appendLiveGroups(entries, groups, context, run.runId);
+  if (run.status === "failed" || run.status === "cancelled") entries.push(terminalEntry(run, runItems, state));
+  return entries;
+}
+
+function appendLiveGroups(
+  entries: SessionTimelineEntry[],
+  groups: readonly ActivityGroup[],
+  context: RunProjectionContext,
+  runId: string,
+): void {
+  for (const group of groups) {
+    if (group.live !== true || context.emittedGroups.has(group.id)) continue;
+    context.emittedGroups.add(group.id);
+    entries.push(liveGroupEntry(group, runId));
+  }
+}
+
+function createRunContext(
+  runItems: readonly ActivityItem[],
+  groups: readonly ActivityGroup[],
+  outputDisplay: SessionOutputDisplay,
+  goalId: string,
+): RunProjectionContext {
+  const groupsBySourceItem = new Map<string, ActivityGroup>();
+  for (const group of groups) {
+    const first = group.members[0];
+    if (first === undefined) continue;
+    if (groupsBySourceItem.has(first.sourceItemId)) continue;
+    groupsBySourceItem.set(first.sourceItemId, group);
+  }
+  const lookupFacts = new Map<string, ActivityFactItem[]>();
+  for (const item of runItems) {
+    if (item.type !== "fact" || item.lookupId === undefined) continue;
+    const events = lookupFacts.get(item.lookupId) ?? [];
+    events.push(item);
+    lookupFacts.set(item.lookupId, events);
+  }
+  return {
+    goalId,
+    outputDisplay,
+    groupsBySourceItem,
+    emittedGroups: new Set<string>(),
+    lookupFacts,
+    emittedLookups: new Set<string>(),
+  };
+}
+
+function projectRunItem(item: ActivityItem, runId: string, context: RunProjectionContext): SessionTimelineEntry | undefined {
+  if (item.type === "message") return projectMessageEntry(item, context.goalId, context.outputDisplay);
+  if (item.type === "think") return projectThinkEntry(item, context);
+  if (item.lookupId !== undefined) return projectLookupEntry(item, runId, context);
+  if (item.tool !== undefined) return projectToolEntry(item, runId, context);
+  return projectFactEntry(item);
+}
+
+function projectMessageEntry(
+  item: ActivityMessageItem,
+  goalId: string,
+  outputDisplay: SessionOutputDisplay,
+): SessionTimelineEntry {
+  return {
+    kind: "message",
+    itemId: item.itemId,
+    presentationKey: item.previewId === undefined
+      ? item.itemId
+      : candidatePresentationKey(goalId, item.runId, item.previewId),
+    runId: item.runId,
+    role: item.role,
+    ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
+    ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
+    content: item.content,
+    position: item.position,
+    ...findPreviewIssue(outputDisplay, goalId, item.runId, item.previewId),
+  };
+}
+
+function activityEntry(group: ActivityGroup, runId: string): ActivityEntry {
+  return {
+    kind: "activity",
+    itemId: `activity:${group.id}`,
+    runId,
+    group,
+    ...(group.position === undefined ? {} : { position: group.position }),
+  };
+}
+
+function liveGroupEntry(group: ActivityGroup, runId: string): ActivityEntry {
+  return {
+    ...activityEntry(group, runId),
+    ...(group.liveOrder === undefined ? {} : { liveOrder: group.liveOrder }),
+  };
+}
+
+function firstMemberGroup(itemId: string, context: RunProjectionContext): ActivityGroup | undefined {
+  const group = context.groupsBySourceItem.get(itemId);
+  if (group === undefined || context.emittedGroups.has(group.id)) return undefined;
+  context.emittedGroups.add(group.id);
+  return group;
+}
+
+function projectThinkEntry(item: ActivityThinkItem, context: RunProjectionContext): SessionTimelineEntry | undefined {
+  const group = firstMemberGroup(item.itemId, context);
+  return group === undefined ? undefined : activityEntry(group, item.runId);
+}
+
+function projectToolEntry(item: ActivityFactItem, runId: string, context: RunProjectionContext): SessionTimelineEntry | undefined {
+  const group = firstMemberGroup(item.itemId, context);
+  return group === undefined ? undefined : activityEntry(group, runId);
+}
+
+function lookupStatus(result: ActivityFactItem | undefined): "requested" | "completed" | "not_found" | "failed" {
+  if (result?.eventType === "context_lookup_failed") return "failed";
+  if (result?.eventType === "context_lookup_not_found") return "not_found";
+  if (result?.eventType === "context_lookup_completed") return "completed";
+  return "requested";
+}
+
+function projectLookupEntry(item: ActivityFactItem, runId: string, context: RunProjectionContext): SessionTimelineEntry | undefined {
+  const lookupId = item.lookupId;
+  if (lookupId === undefined || context.emittedLookups.has(lookupId)) return undefined;
+  context.emittedLookups.add(lookupId);
+  const events = context.lookupFacts.get(lookupId) ?? [];
+  const request = events.find((event) => event.eventType === "context_lookup_requested");
+  const result = events.find((event) => event.eventType !== "context_lookup_requested");
+  const first = events.reduce((earliest, event) =>
+    comparePositions(event.position, earliest.position) < 0 ? event : earliest, item);
+  return {
+    kind: "lookup",
+    itemId: `lookup:${runId}:${lookupId}`,
+    runId,
+    lookupId,
+    status: lookupStatus(result),
+    position: first.position,
+    ...lookupRequestFields(request),
+    ...lookupResultFields(result, first),
+  };
+}
+
+type LookupEntry = Extract<SessionTimelineEntry, { readonly kind: "lookup" }>;
+
+function lookupRequestFields(
+  request: ActivityFactItem | undefined,
+): Pick<LookupEntry, "request" | "requestDetail"> {
+  return {
+    ...(request?.lookupRequest === undefined ? {} : { request: request.lookupRequest }),
+    ...(request?.detail === undefined ? {} : { requestDetail: request.detail }),
+  };
+}
+
+function lookupResultFields(
+  result: ActivityFactItem | undefined,
+  first: ActivityFactItem,
+): Pick<LookupEntry, "resultDetail" | "errorCode" | "executionUnitId" | "stageId"> {
+  return {
+    ...(result?.detail === undefined ? {} : { resultDetail: result.detail }),
+    ...(result?.lookupErrorCode === undefined ? {} : { errorCode: result.lookupErrorCode }),
+    ...(first.executionUnitId === undefined ? {} : { executionUnitId: first.executionUnitId }),
+    ...(first.stageId === undefined ? {} : { stageId: first.stageId }),
+  };
+}
+
+function projectFactEntry(item: ActivityFactItem): SessionTimelineEntry {
+  return {
+    kind: "fact",
+    itemId: item.itemId,
+    runId: item.runId,
+    title: item.title,
+    ...(item.detail === undefined ? {} : { detail: item.detail }),
+    eventType: item.eventType,
+    ...(item.executionUnitId === undefined ? {} : { executionUnitId: item.executionUnitId }),
+    ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
+    ...(item.stageRevision === undefined ? {} : { stageRevision: item.stageRevision }),
+    ...(item.stageTarget === undefined ? {} : { stageTarget: item.stageTarget }),
+    position: item.position,
+  };
+}
+
+function defaultRunPosition(run: BrowserActivityPage["runs"][number]): BrowserActivityPosition {
+  return { runId: run.runId, runOrder: run.runOrder, sequence: 0, itemKind: "fact", order: 0 };
+}
+
+function runEntry(run: BrowserActivityPage["runs"][number], runItems: readonly ActivityItem[]): SessionTimelineEntry {
+  return {
+    kind: "run",
+    itemId: `run:${run.runId}`,
+    runId: run.runId,
+    status: run.status,
+    position: runItems[0]?.position ?? defaultRunPosition(run),
+    ...(run.terminalDetail === undefined ? {} : { detail: run.terminalDetail }),
+  };
+}
+
+function terminalDetail(
+  run: BrowserActivityPage["runs"][number],
+  state: BrowserGoalSessionState,
+): { readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"] } {
+  if (run.terminalDetail !== undefined) return { detail: run.terminalDetail };
+  if (run.status !== "failed"
+    || state.runStatus !== "failed"
+    || run.runId !== state.currentRunId
+    || state.currentRunTerminalDetail === undefined) return {};
+  return { detail: state.currentRunTerminalDetail };
+}
+
+function terminalEntry(
+  run: BrowserActivityPage["runs"][number],
+  runItems: readonly ActivityItem[],
+  state: BrowserGoalSessionState,
+): SessionTimelineEntry {
+  return {
+    kind: "terminal",
+    itemId: `terminal:${run.runId}:${run.status}`,
+    runId: run.runId,
+    status: run.status as "failed" | "cancelled",
+    ...terminalDetail(run, state),
+    position: runItems.at(-1)?.position ?? runItems[0]?.position ?? defaultRunPosition(run),
+  };
+}
+
+function projectInteractionEntry(state: BrowserGoalSessionState, page: BrowserActivityPage): SessionTimelineEntry | undefined {
+  const interaction = state.interaction;
+  if (interaction === undefined) return undefined;
+  const run = page.runs.find((candidate) => candidate.runId === interaction.runId);
+  if (run === undefined) return undefined;
+  return {
+    kind: "interaction",
+    itemId: `interaction:${interaction.interactionId}`,
+    runId: interaction.runId,
+    interactionId: interaction.interactionId,
+    interactionKind: interaction.kind,
+    position: {
       runId: run.runId,
       runOrder: run.runOrder,
-      sequence: 0,
-      itemKind: "fact" as const,
+      sequence: run.committedThroughSequence,
+      itemKind: "fact",
       order: 0,
-    };
-    items.push({ kind: "run", itemId: `run:${run.runId}`, runId: run.runId, status: run.status, position: runPosition,
-      ...(run.terminalDetail === undefined ? {} : { detail: run.terminalDetail }) });
+    },
+  };
+}
 
-    const groups = activityGroups.get(run.runId) ?? [];
-    const groupBySourceItem = new Map<string, ActivityGroup>();
-    for (const group of groups) {
-      const first = group.members[0];
-      if (first === undefined) continue;
-      if (!groupBySourceItem.has(first.sourceItemId)) groupBySourceItem.set(first.sourceItemId, group);
-    }
-    const emittedGroups = new Set<string>();
-    const lookupFacts = new Map<string, Extract<BrowserActivityItem, { readonly type: "fact" }>[]>();
-    for (const item of runItems) {
-      if (item.type !== "fact" || item.lookupId === undefined) continue;
-      const events = lookupFacts.get(item.lookupId) ?? [];
-      events.push(item);
-      lookupFacts.set(item.lookupId, events);
-    }
-    const emittedLookups = new Set<string>();
-
-    for (const item of runItems) {
-      if (item.type === "message") {
-        items.push({
-          kind: "message",
-          itemId: item.itemId,
-          presentationKey: item.previewId === undefined
-            ? item.itemId
-            : candidatePresentationKey(page.goalId, item.runId, item.previewId),
-          runId: item.runId,
-          role: item.role,
-          ...("purpose" in item && item.purpose !== undefined ? { purpose: item.purpose } : {}),
-          ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
-          content: item.content,
-          position: item.position,
-          ...findPreviewIssue(outputDisplay, page.goalId, item.runId, item.previewId),
-        });
-        continue;
-      }
-      if (item.type === "think") {
-        const group = groupBySourceItem.get(item.itemId);
-        if (group !== undefined && !emittedGroups.has(group.id)) {
-          emittedGroups.add(group.id);
-          items.push({
-            kind: "activity",
-            itemId: `activity:${group.id}`,
-            runId: item.runId,
-            group,
-            ...(group.position === undefined ? {} : { position: group.position }),
-          });
-        }
-        continue;
-      }
-      if (item.lookupId !== undefined) {
-        if (emittedLookups.has(item.lookupId)) continue;
-        emittedLookups.add(item.lookupId);
-        const events = lookupFacts.get(item.lookupId)!;
-        const request = events.find((event) => event.eventType === "context_lookup_requested");
-        const result = events.find((event) => event.eventType !== "context_lookup_requested");
-        const first = events.reduce((earliest, event) => comparePositions(event.position, earliest.position) < 0 ? event : earliest);
-        const status = result?.eventType === "context_lookup_failed" ? "failed"
-          : result?.eventType === "context_lookup_not_found" ? "not_found"
-            : result?.eventType === "context_lookup_completed" ? "completed" : "requested";
-        items.push({
-          kind: "lookup", itemId: `lookup:${run.runId}:${item.lookupId}`, runId: run.runId,
-          lookupId: item.lookupId, status, position: first.position,
-          ...(request?.lookupRequest === undefined ? {} : { request: request.lookupRequest }),
-          ...(request?.detail === undefined ? {} : { requestDetail: request.detail }),
-          ...(result?.detail === undefined ? {} : { resultDetail: result.detail }),
-          ...(result?.lookupErrorCode === undefined ? {} : { errorCode: result.lookupErrorCode }),
-          ...(first.executionUnitId === undefined ? {} : { executionUnitId: first.executionUnitId }),
-          ...(first.stageId === undefined ? {} : { stageId: first.stageId }),
-        });
-        continue;
-      }
-      if (item.tool !== undefined) {
-        const group = groupBySourceItem.get(item.itemId);
-        if (group === undefined || emittedGroups.has(group.id)) continue;
-        emittedGroups.add(group.id);
-        items.push({
-          kind: "activity",
-          itemId: `activity:${group.id}`,
-          runId: item.runId,
-          group,
-          ...(group.position === undefined ? {} : { position: group.position }),
-        });
-        continue;
-      }
-      items.push({
-        kind: "fact",
-        itemId: item.itemId,
-        runId: item.runId,
-        title: item.title,
-        ...(item.detail === undefined ? {} : { detail: item.detail }),
-        eventType: item.eventType,
-        ...(item.executionUnitId === undefined ? {} : { executionUnitId: item.executionUnitId }),
-        ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
-        ...(item.stageRevision === undefined ? {} : { stageRevision: item.stageRevision }),
-        ...(item.stageTarget === undefined ? {} : { stageTarget: item.stageTarget }),
-        position: item.position,
-      });
-    }
-
-    for (const group of groups) {
-      if (group.live !== true || emittedGroups.has(group.id)) continue;
-      emittedGroups.add(group.id);
-      items.push({
-        kind: "activity",
-        itemId: `activity:${group.id}`,
-        runId: run.runId,
-        group,
-        ...(group.liveOrder === undefined ? {} : { liveOrder: group.liveOrder }),
-      });
-    }
-
-    if (run.status === "failed" || run.status === "cancelled") {
-      const terminalPosition = last ?? runPosition;
-      items.push({
-        kind: "terminal",
-        itemId: `terminal:${run.runId}:${run.status}`,
-        runId: run.runId,
-        status: run.status,
-        ...(run.terminalDetail !== undefined ? { detail: run.terminalDetail }
-          : run.status === "failed" && state.runStatus === "failed" && run.runId === state.currentRunId
-            && state.currentRunTerminalDetail !== undefined ? { detail: state.currentRunTerminalDetail } : {}),
-        position: terminalPosition,
-      });
-    }
-  }
-
-  // 当前等待在时间线上只保留只读关联；唯一可操作区域在 Activity 下部。
-  const currentInteraction = state.interaction;
-  if (currentInteraction !== undefined) {
-    const interactionRun = page.runs.find((run) => run.runId === currentInteraction.runId);
-    if (interactionRun !== undefined) {
-      items.push({
-        kind: "interaction",
-        itemId: `interaction:${currentInteraction.interactionId}`,
-        runId: currentInteraction.runId,
-        interactionId: currentInteraction.interactionId,
-        interactionKind: currentInteraction.kind,
-        position: {
-          runId: interactionRun.runId,
-          runOrder: interactionRun.runOrder,
-          sequence: interactionRun.committedThroughSequence,
-          itemKind: "fact",
-          order: 0,
-        },
-      });
-    }
-  }
-
-  const currentRun = page.runs.find((run) => run.runId === state.currentRunId && run.current);
-  if (
-    livePreviews.length > 0
-    && currentRun !== undefined
-    && (state.runStatus === "running" || state.runStatus === "waiting")
-  ) {
-    for (const block of livePreviews) {
-      if (block.runId !== currentRun.runId || block.content.length === 0) continue;
-      items.push({
-        kind: "live-preview",
-        itemId: `live:${block.sourceKey}`,
-        runId: currentRun.runId,
-        content: block.content,
-        liveOrder: block.order,
-        active: block.active,
-      });
-    }
-  }
-
+function projectCandidateEntries(outputDisplay: SessionOutputDisplay, saved: ReadonlySet<string>): SessionTimelineEntry[] {
+  const entries: SessionTimelineEntry[] = [];
   for (const candidate of outputDisplay.candidates) {
-    const saved = Array.from(unique.values()).some((item) => item.type === "message"
-      && item.runId === candidate.runId
-      && item.previewId === candidate.candidateId);
-    if (saved) continue;
-    items.push({
+    if (saved.has(`${candidate.runId}\u0000${candidate.candidateId}`)) continue;
+    entries.push({
       kind: "candidate-preview",
       itemId: candidate.presentationKey,
       presentationKey: candidate.presentationKey,
@@ -319,16 +440,20 @@ export function projectSessionTimeline(
       truncated: candidate.truncated,
     });
   }
+  return entries;
+}
 
-  // 已保存的最终答复先由推送接管；Activity 页到达后以同位置、同展示身份的正式消息为准。
-  const pageMessageIds = new Set(Array.from(unique.values())
-    .filter((item) => item.type === "message")
-    .map((item) => item.messageId));
+function projectPushMessageEntries(
+  outputDisplay: SessionOutputDisplay,
+  pageMessageIds: ReadonlySet<string>,
+  page: BrowserActivityPage,
+): SessionTimelineEntry[] {
+  const entries: SessionTimelineEntry[] = [];
   for (const message of outputDisplay.committedMessages) {
     if (pageMessageIds.has(message.messageId)) continue;
     const run = page.runs.find((candidate) => candidate.runId === message.runId);
     if (run === undefined) continue;
-    items.push({
+    entries.push({
       kind: "message",
       itemId: `message:${message.messageId}`,
       presentationKey: message.previewId === undefined
@@ -348,24 +473,62 @@ export function projectSessionTimeline(
       ...findPreviewIssue(outputDisplay, page.goalId, message.runId, message.previewId),
     });
   }
+  return entries;
+}
 
-  items.sort(compareTimelineEntries);
-  return { items, stages: page.stages, actionGroups: page.actionGroups };
+/**
+ * 把当前连接的临时正文块转换为与活动节点同序的时间线条目。
+ *
+ * @remarks
+ * 条目身份只由 Runtime 来源键决定，正文增长只替换 `content`；只有当前 Run 且处于
+ * 运行或等待时显示，空正文不产生条目。结果不参与已保存历史投影。
+ *
+ * @param livePreviews - 当前连接已接纳的临时正文块。
+ * @param currentRunId - 窄状态中的当前 Run 身份。
+ * @param runStatus - 当前 Run 生命周期状态。
+ * @param currentRunPresent - Activity 页是否包含该 Run 的当前记录。
+ * @returns 按来源键去重的临时正文条目。
+ * @example
+ * ```ts
+ * const entries = livePreviewEntries(livePreviews, "run-1", "running", true);
+ * ```
+ */
+export function livePreviewEntries(
+  livePreviews: readonly LiveTextBlock[],
+  currentRunId: string,
+  runStatus: BrowserRunStatus,
+  currentRunPresent = true,
+): readonly SessionTimelineEntry[] {
+  if (!currentRunPresent || (runStatus !== "running" && runStatus !== "waiting")) return [];
+  return livePreviews
+    .filter((block) => block.runId === currentRunId && block.content.length > 0)
+    .map((block) => ({
+      kind: "live-preview" as const,
+      itemId: `live:${block.sourceKey}`,
+      runId: block.runId,
+      content: block.content,
+      liveOrder: block.order,
+      active: block.active,
+    }));
 }
 
 function compareTimelineEntries(left: SessionTimelineEntry, right: SessionTimelineEntry): number {
   const leftPosition = "position" in left ? left.position : undefined;
   const rightPosition = "position" in right ? right.position : undefined;
-  if (leftPosition !== undefined && rightPosition !== undefined) {
-    const byPosition = comparePositions(leftPosition, rightPosition);
-    if (byPosition !== 0) return byPosition;
-  } else if (leftPosition === undefined && rightPosition !== undefined) {
-    return 1;
-  } else if (rightPosition === undefined && leftPosition !== undefined) {
-    return -1;
-  }
+  const byPosition = compareOptionalPositions(leftPosition, rightPosition);
+  if (byPosition !== 0) return byPosition;
   const byKind = kindRank(left) - kindRank(right);
-  return byKind !== 0 ? byKind : left.itemId < right.itemId ? -1 : left.itemId > right.itemId ? 1 : 0;
+  if (byKind !== 0) return byKind;
+  return left.itemId < right.itemId ? -1 : left.itemId > right.itemId ? 1 : 0;
+}
+
+function compareOptionalPositions(
+  left: BrowserActivityPosition | undefined,
+  right: BrowserActivityPosition | undefined,
+): number {
+  if (left !== undefined && right !== undefined) return comparePositions(left, right);
+  if (left === undefined) return right === undefined ? 0 : 1;
+  return -1;
 }
 
 function kindRank(entry: SessionTimelineEntry): number {

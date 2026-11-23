@@ -138,6 +138,7 @@ function startService({ workspace, data, home, statusPath, runOffset, modelOffse
       LAZYGOAL_E2E_RUN_COUNTER: String(runOffset),
       LAZYGOAL_E2E_MODEL_OFFSET: String(modelOffset),
       LAZYGOAL_E2E_DELAY_MODEL: "0",
+      LAZYGOAL_E2E_TOOL_BOUNDARY: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

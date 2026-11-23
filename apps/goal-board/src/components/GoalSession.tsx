@@ -263,7 +263,6 @@ export function GoalSession({
   const readingAnchor = useRef<ActivityAnchor | undefined>(undefined);
   const programmaticTop = useRef<number | undefined>(undefined);
   const previousScrollTop = useRef(0);
-  const followFrame = useRef<number | null>(null);
   const currentRun = activityPage?.runs.find((run) => run.current);
   const waitingInteraction = session?.runStatus === "waiting"
     && (session.interaction !== undefined || session.pendingAction !== undefined);
@@ -285,10 +284,6 @@ export function GoalSession({
     setConfirmUnknownEffects(false);
     setContinuationText("");
   }, [projectionGoalKey]);
-
-  useEffect(() => () => {
-    if (followFrame.current !== null) window.cancelAnimationFrame(followFrame.current);
-  }, []);
 
   const sessionGoalId = session?.goalId;
   useEffect(() => {
@@ -312,8 +307,8 @@ export function GoalSession({
   const timelineProjection = useMemo(
     () => session === null || activityPage === null
       ? { items: [], stages: [], actionGroups: [] }
-      : projectSessionTimeline(activityPage, session, activityGroups, livePreviews, candidatePresentation),
-    [activityPage, session, activityGroups, livePreviews, candidatePresentation],
+      : projectSessionTimeline(activityPage, session, activityGroups, candidatePresentation),
+    [activityPage, session, activityGroups, candidatePresentation],
   );
 
 
@@ -339,20 +334,6 @@ export function GoalSession({
     if (feed) observer.observe(feed);
     return () => observer.disconnect();
   }, [follow, timelineProjection, sessionTab]);
-
-  useEffect(() => {
-    if (follow && timeline.current && followFrame.current === null) {
-      // 以帧为刻度合并滚动跳变，避免每个流式增量都同步读写布局值。
-      followFrame.current = window.requestAnimationFrame(() => {
-        followFrame.current = null;
-        if (follow && timeline.current) {
-          timeline.current.scrollTop = timeline.current.scrollHeight;
-          previousScrollTop.current = timeline.current.scrollTop;
-          programmaticTop.current = timeline.current.scrollTop;
-        }
-      });
-    }
-  }, [activityPage?.items, currentRun?.runId, livePreviews, candidatePresentation, follow]);
 
   return (
     <section className={`session${draftSessionOpen || sessionTab === "Activity" ? " session-activity" : ""}`}>
@@ -569,10 +550,6 @@ export function GoalSession({
                     ref={timeline}
                     onWheel={(event) => {
                       if (event.deltaY >= 0) return;
-                      if (followFrame.current !== null) {
-                        window.cancelAnimationFrame(followFrame.current);
-                        followFrame.current = null;
-                      }
                       readingAnchor.current = captureAnchor({ offsets: timelineOffsets(event.currentTarget), scrollTop: event.currentTarget.scrollTop });
                       setFollow(false);
                     }}
@@ -621,6 +598,8 @@ export function GoalSession({
                         loadingEarlier={loadingEarlier}
                         showExecutionFacts={false}
                         liveActivity={liveActivity}
+                        livePreviews={livePreviews}
+                        currentRunPresent={currentRun !== undefined}
                         progressEntries={progressEntries}
                         streamConnected={connection.allowsNewDecisions}
                         onOpenTrajectory={(target) => {
