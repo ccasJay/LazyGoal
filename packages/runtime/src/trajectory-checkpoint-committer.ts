@@ -17,6 +17,7 @@ import {
     throwIfAborted,
     type ExecutionControl,
 } from "../../execution-control/src/index";
+import { isAskUserAttemptFact } from "./ask-user-settlement";
 import {
     allocateDiagnosticTraceRecord,
     isRunTerminalFactType,
@@ -386,8 +387,14 @@ function positionMessages(
             const boundary = message.runId === goal.state.run.id
                 ? goal.state.run.committedThroughSequence ?? 0
                 : completedRun?.committedThroughSequence ?? 0;
+            const excluded = new Set(
+                message.runId === goal.state.run.id
+                    ? goal.state.run.excludedFactSequences ?? []
+                    : completedRun?.excludedFactSequences ?? [],
+            );
             position = {
-                afterSequence: messageFactSequence(message, events) ?? boundary,
+                afterSequence: messageFactSequence(message, events.filter((event) =>
+                    event.runId !== message.runId || !excluded.has(event.sequence))) ?? boundary,
                 order: 0,
             };
         }
@@ -600,10 +607,19 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             : undefined;
         const inspectsUncommittedTail = request.claimUncommittedFact !== undefined
             || factDrafts.some((draft) => isRunTerminalFactType(draft.eventType))
+            || factDrafts.some((draft) => isAskUserAttemptFact(draft))
+            || factDrafts.some((draft) => draft.eventType === "run_interrupt_requested")
+            || persistedRun?.pendingInteraction !== undefined
             || persistedRun?.pendingSpecSubmission !== undefined;
         const uncommittedTail: readonly Readonly<TrajectoryEvent>[] = inspectsUncommittedTail
             ? (await this.trajectoryStore!.readWithBoundary(
-                { goalId: goal.id, runId: goal.state.run.id },
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    ...(persistedRun?.excludedFactSequences === undefined
+                        ? {}
+                        : { excludedSequences: persistedRun.excludedFactSequences }),
+                },
                 priorBoundary,
             )).uncommittedTail
             : [];
@@ -735,6 +751,18 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             // 新终态取代旧终态，边界照常推进，由提交视图只保留最后一条终态事实。
             committedThroughSequence = priorBoundary;
         }
+        // 水位越过未认领的问答决定时，该决定属于被放弃的尝试：它从未进入任何
+        // Snapshot，因此必须继续对读取视图隐藏，直到运行归档。
+        const excludedFactSequences = new Set(persistedRun?.excludedFactSequences ?? []);
+        if (inspectsUncommittedTail) {
+            for (const event of uncommittedTail) {
+                if (event.sequence > committedThroughSequence) continue;
+                if (claimedEventIds.has(event.eventId)) continue;
+                if (!isAskUserAttemptFact(event)) continue;
+                excludedFactSequences.add(event.sequence);
+            }
+        }
+        const excludedSequences = [...excludedFactSequences].sort((left, right) => left - right);
         const revision: MemoryRevision | undefined = memoryPatchEvent === undefined
             ? goal.state.run.memoryRevision
             : {
@@ -746,6 +774,7 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             ...(committedThroughSequence === priorBoundary
                 ? {}
                 : { committedThroughSequence }),
+            ...(excludedSequences.length === 0 ? {} : { excludedFactSequences: excludedSequences }),
             ...(revision === undefined ? {} : { memoryRevision: revision }),
         };
         const persistedMessageIds = new Set((persisted?.state.messages ?? []).map((message) => message.messageId));
@@ -757,8 +786,19 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             const messageBoundary = messageRunId === goal.state.run.id
                 ? committedThroughSequence
                 : goal.state.completedRuns?.find((history) => history.runId === messageRunId)?.committedThroughSequence ?? 0;
+            const messageCompletedRun = goal.state.completedRuns
+                ?.find((history) => history.runId === messageRunId);
+            const messageExclusions = messageRunId === goal.state.run.id
+                ? excludedSequences
+                : messageCompletedRun?.excludedFactSequences;
             const messageEvents = await this.trajectoryStore!.readWithBoundary(
-                { goalId: goal.id, runId: messageRunId },
+                {
+                    goalId: goal.id,
+                    runId: messageRunId,
+                    ...(messageExclusions === undefined
+                        ? {}
+                        : { excludedSequences: messageExclusions }),
+                },
                 messageBoundary,
             );
             positioningEvents.push(...messageEvents.committed);

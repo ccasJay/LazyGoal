@@ -106,6 +106,15 @@ test("问卷允许部分作答与全空提交，单选 Other 与选项互斥", a
     { questionId: "sections", optionIds: ["summary", "details"] },
   ]);
 
+  // 多选取消已选项后只保留剩余选择。
+  draft = toggleOption(draft, questions[1], "summary", false);
+  assert.deepEqual(buildAnswers(draft, questions)[1], { questionId: "sections", optionIds: ["details"] });
+  draft = toggleOption(draft, questions[1], "summary", true);
+
+  // 单字符自填即视为已作答。
+  draft = setOtherText(draft, questions[0], "A");
+  assert.deepEqual(buildAnswers(draft, questions)[0], { questionId: "source", optionIds: [], otherText: "A" });
+
   // 单选题保留自定义草稿，仅提交当前选择。
   draft = setOtherText(draft, questions[0], "Use the wiki");
   assert.deepEqual(buildAnswers(draft, questions)[0], { questionId: "source", optionIds: [], otherText: "Use the wiki" });

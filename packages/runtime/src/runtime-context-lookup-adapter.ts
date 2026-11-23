@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Goal } from "./domain";
-import type { TrajectoryEvent } from "./trajectory";
+import { trajectoryVisibility, type TrajectoryEvent } from "./trajectory";
 import type {
     ContextLookupExecutionInput,
     ContextLookupPort,
@@ -78,8 +78,13 @@ export class RuntimeContextLookupAdapter implements ContextLookupPort {
         const events: TrajectoryEvent[] = [];
         if (this.options.trajectoryStore !== undefined) {
             for (const source of runBoundaries) {
+                const { excludedSequences } = trajectoryVisibility(input.goal, source.runId);
                 const raw = await this.options.trajectoryStore.readWithBoundary(
-                    { goalId: input.goal.id, runId: source.runId },
+                    {
+                        goalId: input.goal.id,
+                        runId: source.runId,
+                        ...(excludedSequences.length === 0 ? {} : { excludedSequences }),
+                    },
                     source.committedThroughSequence,
                 );
                 events.push(...raw.committed);

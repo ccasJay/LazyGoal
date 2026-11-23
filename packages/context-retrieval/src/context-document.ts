@@ -282,6 +282,8 @@ export interface ContextDocumentStoreInput {
     readonly runId: string;
     /** 最新有效 Snapshot 的 committed boundary。 */
     readonly committedThroughSequence: number;
+    /** 最新有效 Snapshot 记录的被放弃事实序号。 */
+    readonly excludedSequences?: readonly number[];
 }
 
 /**
@@ -428,7 +430,13 @@ export class ContextDocumentBuilder {
     ): Promise<Readonly<ContextDocumentBuildResult>> {
         const options = normalizeStoreInput(input);
         const read = await options.trajectoryStore.readWithBoundary(
-            { goalId: options.goalId, runId: options.runId },
+            {
+                goalId: options.goalId,
+                runId: options.runId,
+                ...(options.excludedSequences === undefined
+                    ? {}
+                    : { excludedSequences: options.excludedSequences }),
+            },
             options.committedThroughSequence,
         );
         if (!isRecord(read) || !Array.isArray(read.committed)) {

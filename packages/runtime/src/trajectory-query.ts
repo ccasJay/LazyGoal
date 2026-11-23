@@ -14,6 +14,8 @@ import {
  * @remarks
  * `committedThroughSequence` 来自 Goal Snapshot，是该次浏览会话唯一允许看到的最大
  * 序号。查询 Port 不得根据索引、事件 marker 或当前 Run 状态自行扩大边界。
+ * `excludedSequences` 同样来自 Snapshot，表示已被更晚决定放弃的事实；实现必须先排除
+ * 这些序号，再计算分页、计数与可见性。
  *
  * @example
  * ```ts
@@ -21,6 +23,7 @@ import {
  *     goalId: "goal-1",
  *     runId: "run-1",
  *     committedThroughSequence: 120,
+ *     excludedSequences: [17],
  * };
  * ```
  */
@@ -31,6 +34,8 @@ export interface TrajectoryQueryContext {
     readonly runId: string;
     /** 快照提交边界；查询只能返回序号不大于该值的事件。 */
     readonly committedThroughSequence: number;
+    /** 快照记录的被放弃事实序号；这些事件不出现在任何已提交结果中。 */
+    readonly excludedSequences?: readonly number[];
 }
 
 /**

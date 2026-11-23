@@ -690,10 +690,10 @@ export interface TrajectoryStore extends TrajectorySink {
     read(query: TrajectoryReadQuery): Promise<readonly TrajectoryEvent[]>;
 
     /**
-     * @param query - Goal/Run 必选键和可选的闭区间序列范围。
+     * @param query - Goal/Run 必选键和可选的闭区间序列范围与排除项。
      * @param committedThroughSequence - 最新有效 Goal Snapshot 记录的提交边界。
      * @returns 按 Snapshot 边界分开的有效已提交事件与未提交/被取代 tail；同一 Run
-     *   只保留最后一种终态类型。
+     *   只保留最后一种终态类型，被放弃序号在两组中都不出现。
      * @throws 边界非法、事件文件损坏或底层读取失败时拒绝。
      */
     readWithBoundary(
@@ -772,6 +772,8 @@ export interface TrajectoryReadQuery {
     readonly fromSequence?: number;
     /** 可选的最大序列（包含）。 */
     readonly toSequence?: number;
+    /** 可选：Snapshot 记录的被放弃事实序号；与提交水位共同定义可见性。 */
+    readonly excludedSequences?: readonly number[];
 }
 
 /**
@@ -779,8 +781,9 @@ export interface TrajectoryReadQuery {
  *
  * @remarks
  * `committed` 包含序号不大于 Snapshot 边界且未被更晚终态类型取代的事件。同一 Run
- * 只保留最后一种终态类型；更早的不同类型终态事实与序号大于边界的事件保留在
- * `uncommittedTail` 中供审计。两组结果都不代表可 replay 的 Runtime State。
+ * 只保留最后一种终态类型；水位内被取代的旧终态事实不出现在任何一组结果中，序号
+ * 大于边界的事件保留在 `uncommittedTail` 中供同次提交认领。两组结果都不代表可
+ * replay 的 Runtime State。
  *
  * @example
  * ```ts
@@ -821,6 +824,57 @@ export function trajectoryWatermark(goal: Pick<Goal, "state">, runId: string): n
 }
 
 /**
+ * 一个 Run 的提交水位与被放弃事实序号。
+ *
+ * @remarks
+ * 两项都只来自 Goal Snapshot；读取实现必须先排除被放弃序号，再按水位分类，
+ * 才能保证已提交视图与模型恢复看到同一组事实。
+ *
+ * @example
+ * ```ts
+ * const visibility = trajectoryVisibility(goal, "run-1");
+ * ```
+ */
+export interface TrajectoryVisibility {
+    /** 该 Run 的最大已提交序号。 */
+    readonly committedThroughSequence: number;
+    /** 已写入轨迹但被更晚决定放弃的事实序号，按升序排列。 */
+    readonly excludedSequences: readonly number[];
+}
+
+/**
+ * 读取一个 Run 的统一可见性边界。
+ *
+ * @remarks
+ * 当前 Run 使用自身字段；已完成的 Run 使用其归档记录；未知 Run 或缺少快照时
+ * 水位为 0 且没有排除项。
+ *
+ * @param goal - 提供 Run 边界与排除项的 Goal Snapshot。
+ * @param runId - 目标 Run 的稳定标识。
+ * @returns 该 Run 的提交水位与排除项。
+ * @example
+ * ```ts
+ * const { committedThroughSequence, excludedSequences } = trajectoryVisibility(goal, "run-1");
+ * ```
+ */
+export function trajectoryVisibility(
+    goal: Pick<Goal, "state">,
+    runId: string,
+): TrajectoryVisibility {
+    if (goal.state.run.id === runId) {
+        return {
+            committedThroughSequence: goal.state.run.committedThroughSequence ?? 0,
+            excludedSequences: goal.state.run.excludedFactSequences ?? [],
+        };
+    }
+    const completed = goal.state.completedRuns?.find((record) => record.runId === runId);
+    return {
+        committedThroughSequence: completed?.committedThroughSequence ?? 0,
+        excludedSequences: completed?.excludedFactSequences ?? [],
+    };
+}
+
+/**
  * 读取 Trajectory 并使用最新有效 Goal Snapshot 的提交边界完成分类。
  *
  * @param goalStore - 提供恢复权威 Snapshot 的只读 Port。
@@ -844,9 +898,14 @@ export async function readTrajectoryAtSnapshot(
     query: TrajectoryReadQuery,
 ): Promise<Readonly<TrajectoryReadResult>> {
     const goal = await goalStore.restore(query.goalId);
-    const committedThroughSequence = goal === undefined ? 0 : trajectoryWatermark(goal, query.runId);
+    const visibility = goal === undefined
+        ? { committedThroughSequence: 0, excludedSequences: [] }
+        : trajectoryVisibility(goal, query.runId);
 
-    return trajectoryStore.readWithBoundary(query, committedThroughSequence);
+    return trajectoryStore.readWithBoundary(
+        { ...query, excludedSequences: visibility.excludedSequences },
+        visibility.committedThroughSequence,
+    );
 }
 
 /**
@@ -2032,17 +2091,20 @@ export function isRunTerminalFactType(eventType: TrajectoryEvent["eventType"]): 
  *
  * @remarks
  * `committed` 只包含序号不大于 Snapshot 边界的事件；同一 Run 只保留最后一种终态
- * 类型（完成、失败、取消或执行错误）。更早的不同类型终态事实与序号大于边界的事件
- * 都进入 `uncommittedTail` 供审计，不参与恢复、Activity 或模型可见投影。
+ * 类型（完成、失败、取消或执行错误）。水位内被更晚终态取代的旧终态事实与
+ * `excludedSequences` 都不出现在任何一组结果中，但物理轨迹仍可查询；序号大于
+ * 边界的事件进入 `uncommittedTail`，供 Snapshot 写入失败后的同次提交认领。
  *
  * @param events - 按同一 Goal/Run 读取的 Domain Events。
  * @param committedThroughSequence - Snapshot 声明的最大已提交序号。
+ * @param excludedSequences - Snapshot 记录的被放弃事实序号；与水位共同定义可见性。
  * @returns 深度冻结的分类结果；不会修改输入事件或根据 marker 推导边界。
  * @throws 提交边界不是非负整数时抛出 `TrajectoryProtocolError`。
  */
 export function classifyTrajectoryTail(
     events: readonly TrajectoryEvent[],
     committedThroughSequence: number,
+    excludedSequences: readonly number[] = [],
 ): Readonly<TrajectoryReadResult> {
     if (
         !Number.isInteger(committedThroughSequence)
@@ -2053,11 +2115,15 @@ export function classifyTrajectoryTail(
         );
     }
 
+    const excluded = new Set(excludedSequences);
     const committedCandidates: TrajectoryEvent[] = [];
     const newerEvents: TrajectoryEvent[] = [];
 
     for (const event of events) {
         const immutableEvent = freezeTrajectoryEvent(event);
+        if (excluded.has(immutableEvent.sequence)) {
+            continue;
+        }
         if (immutableEvent.sequence <= committedThroughSequence) {
             committedCandidates.push(immutableEvent);
         } else {
@@ -2073,21 +2139,13 @@ export function classifyTrajectoryTail(
         }
     }
 
-    const committed: TrajectoryEvent[] = [];
-    const superseded: TrajectoryEvent[] = [];
     const terminalType = latestTerminal?.eventType;
-    for (const event of committedCandidates) {
-        if (terminalType !== undefined
-            && isRunTerminalFactType(event.eventType)
-            && event.eventType !== terminalType) {
-            superseded.push(event);
-        } else {
-            committed.push(event);
-        }
-    }
+    const committed = committedCandidates.filter((event) =>
+        terminalType === undefined
+        || !isRunTerminalFactType(event.eventType)
+        || event.eventType === terminalType);
 
-    const uncommittedTail = [...superseded, ...newerEvents]
-        .sort((left, right) => left.sequence - right.sequence);
+    const uncommittedTail = newerEvents;
 
     return Object.freeze({
         committed: Object.freeze(committed),

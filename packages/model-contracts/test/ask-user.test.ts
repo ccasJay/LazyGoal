@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    askUserAnswerSelectionCount,
     createBoundModelOutputContractBundle,
     createBoundUnifiedToolDeclarations,
     modelOutputBindings,
     normalizeAskUserRequest,
+    validateAskUserAnswer,
     validateAskUserAnswers,
     validateModelOutputSemantics,
     type AskUserAnswer,
@@ -333,4 +335,54 @@ test("三种模型协议的确定性 ask_user 响应解码为同一决策", () =
             memoryPatch: null,
         },
     }));
+});
+
+test("askUserAnswerSelectionCount 与 validateAskUserAnswer 复用单题约束", () => {
+    const [question] = normalizeAskUserRequest([{
+        header: "单选",
+        question: "Q1",
+        options: [{ label: "A" }, { label: "B" }],
+        multiSelect: false,
+    }]).questions;
+    assert.ok(question);
+
+    assert.equal(askUserAnswerSelectionCount({ questionId: question.id, optionIds: [] }), 0);
+    assert.equal(askUserAnswerSelectionCount({ questionId: question.id, optionIds: [], otherText: "   " }), 0);
+    assert.equal(askUserAnswerSelectionCount({ questionId: question.id, optionIds: [], otherText: "字" }), 1);
+    assert.equal(
+        askUserAnswerSelectionCount({ questionId: question.id, optionIds: [question.options[0]!.id], otherText: "字" }),
+        2,
+    );
+
+    assert.doesNotThrow(() => validateAskUserAnswer(question, {
+        questionId: question.id,
+        optionIds: [],
+        otherText: "单字",
+    }));
+    assert.doesNotThrow(() => validateAskUserAnswer(question, {
+        questionId: question.id,
+        optionIds: [question.options[1]!.id],
+    }));
+    assert.throws(
+        () => validateAskUserAnswer(question, {
+            questionId: question.id,
+            optionIds: [question.options[0]!.id, question.options[1]!.id],
+        }),
+        /exactly one selection/,
+    );
+    assert.throws(
+        () => validateAskUserAnswer(question, {
+            questionId: question.id,
+            optionIds: [question.options[0]!.id, question.options[0]!.id],
+        }),
+        /Duplicate option/,
+    );
+    assert.throws(
+        () => validateAskUserAnswer(question, {
+            questionId: question.id,
+            optionIds: [],
+            otherText: "  ",
+        }),
+        /must not be blank/,
+    );
 });

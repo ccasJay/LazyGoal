@@ -527,7 +527,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         committedThroughSequence: number,
     ): Promise<Readonly<TrajectoryReadResult>> {
         const events = await this.read(query);
-        return classifyTrajectoryTail(events, committedThroughSequence);
+        return classifyTrajectoryTail(events, committedThroughSequence, query.excludedSequences);
     }
 
     /**
@@ -550,6 +550,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
             readonly goalId: string;
             readonly runId: string;
             readonly afterSequence: number;
+            readonly excludedSequences?: readonly number[];
         },
         committedThroughSequence: number,
     ): Promise<Readonly<TrajectoryReadResult>> {
@@ -581,6 +582,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
                     query.runId,
                     query.afterSequence,
                     committedThroughSequence,
+                    query.excludedSequences,
                 );
             }
 
@@ -596,9 +598,10 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
                     query.runId,
                     query.afterSequence,
                     committedThroughSequence,
+                    query.excludedSequences,
                 );
             }
-            return classifyTrajectoryTail(events, committedThroughSequence);
+            return classifyTrajectoryTail(events, committedThroughSequence, query.excludedSequences);
         } catch (error) {
             if (error instanceof TrajectoryProtocolError) throw error;
             return this.readAfterFallback(
@@ -606,6 +609,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
                 query.runId,
                 query.afterSequence,
                 committedThroughSequence,
+                query.excludedSequences,
             );
         }
     }
@@ -615,11 +619,13 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         runId: string,
         afterSequence: number,
         committedThroughSequence: number,
+        excludedSequences: readonly number[] | undefined,
     ): Promise<Readonly<TrajectoryReadResult>> {
         const events = await this.readStoredEvents(goalId, runId);
         return classifyTrajectoryTail(
             events.filter((event) => event.sequence > afterSequence),
             committedThroughSequence,
+            excludedSequences,
         );
     }
 
@@ -652,7 +658,10 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         return {
             entries: rows.map(toTrajectorySummary),
             total: index.countRows(base),
-            committedCount: index.countVisible(context.committedThroughSequence),
+            committedCount: index.countVisible(
+                context.committedThroughSequence,
+                context.excludedSequences,
+            ),
             previousCursor: first !== undefined && hasBefore
                 ? encodeTrajectoryCursor(context, filterKey, first.sequence) : null,
             nextCursor: last !== undefined && hasAfter
@@ -671,7 +680,11 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         this.assertQueryContext(context);
         this.assertSequence(sequence);
         const index = await this.readyIndex(context.goalId, context.runId);
-        const row = index.rowAt(sequence, context.committedThroughSequence);
+        const row = index.rowAt(
+            sequence,
+            context.committedThroughSequence,
+            context.excludedSequences,
+        );
         if (row === undefined) return undefined;
 
         const event = await this.readEventAtRow(context, row);
@@ -778,10 +791,24 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
                 ? encodeTrajectoryCursor(context, filterKey, last.sequence) : null,
             contextBefore: firstSequence === undefined
                 ? []
-                : index.contextRows(context.committedThroughSequence, firstSequence, "before", 5, executionUnitId).map(toTrajectorySummary),
+                : index.contextRows(
+                    context.committedThroughSequence,
+                    firstSequence,
+                    "before",
+                    5,
+                    executionUnitId,
+                    context.excludedSequences,
+                ).map(toTrajectorySummary),
             contextAfter: lastSequence === undefined
                 ? []
-                : index.contextRows(context.committedThroughSequence, lastSequence, "after", 5, executionUnitId).map(toTrajectorySummary),
+                : index.contextRows(
+                    context.committedThroughSequence,
+                    lastSequence,
+                    "after",
+                    5,
+                    executionUnitId,
+                    context.excludedSequences,
+                ).map(toTrajectorySummary),
         };
     }
 
@@ -796,7 +823,11 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         }
 
         const index = await this.readyIndex(context.goalId, context.runId);
-        return index.timeline(context.committedThroughSequence, bucketSize);
+        return index.timeline(
+            context.committedThroughSequence,
+            bucketSize,
+            context.excludedSequences,
+        );
     }
 
     async listModelCallIds(
@@ -814,7 +845,11 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         this.assertQueryContext(context);
         this.assertSequence(sequence);
         const index = await this.readyIndex(context.goalId, context.runId);
-        const row = index.rowAt(sequence, context.committedThroughSequence);
+        const row = index.rowAt(
+            sequence,
+            context.committedThroughSequence,
+            context.excludedSequences,
+        );
         if (row === undefined) return undefined;
 
         if (row.payloadRef !== undefined) {
@@ -889,6 +924,9 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
             ...(query.modelCallId === undefined ? {} : { modelCallId: query.modelCallId }),
             ...(query.fromSequence === undefined ? {} : { fromSequence: query.fromSequence }),
             ...(query.toSequence === undefined ? {} : { toSequence: query.toSequence }),
+            ...(context.excludedSequences === undefined
+                ? {}
+                : { excludedSequences: context.excludedSequences }),
             direction,
             limit,
         };

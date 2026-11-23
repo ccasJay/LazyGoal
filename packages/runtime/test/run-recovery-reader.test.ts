@@ -60,7 +60,7 @@ test("RunRecoveryReader validates Run identity and reads only at the supplied Sn
     assert.equal(await reader.restoreGoal({ goalId: goal.id, runId: "other-run" }), undefined);
     const result = await reader.readTrajectory(
         { goalId: goal.id, runId: goal.state.run.id },
-        7,
+        { committedThroughSequence: 7, excludedSequences: [] },
     );
 
     assert.deepEqual(result, { committed: [], uncommittedTail: [] });

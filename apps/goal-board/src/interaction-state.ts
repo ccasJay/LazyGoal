@@ -128,6 +128,91 @@ export function selectQuestion(
   return { ...state, currentIndex: Math.min(Math.max(index, 0), questions.length - 1) };
 }
 
+/**
+ * 只修改本地草稿的问卷事件。
+ *
+ * @remarks
+ * 导航、选项、自填文本、回复方式与整体回复文本都不提交决定；调用方在同一个
+ * 归约入口更新草稿，使组件只负责布局与按钮状态。
+ *
+ * @example
+ * ```ts
+ * const next = applyQuestionDraftEvent(draft, questions, { kind: "move_question", delta: 1 });
+ * ```
+ */
+export type QuestionDraftEvent =
+  | { readonly kind: "move_question"; readonly delta: number }
+  | {
+      readonly kind: "toggle_option";
+      readonly questionId: string;
+      readonly optionId: string;
+      readonly checked: boolean;
+    }
+  | { readonly kind: "other_text"; readonly questionId: string; readonly value: string }
+  | { readonly kind: "mode"; readonly mode: QuestionDraftState["mode"] }
+  | { readonly kind: "reply_text"; readonly value: string };
+
+/**
+ * 判断问卷事件是否只修改本地草稿。
+ *
+ * @remarks
+ * 只按判别字段归类，不读取草稿或题目内容；提交、跳过、核验与停止不属于草稿事件。
+ *
+ * @param event - 交互区域收到的问卷事件。
+ * @returns 草稿事件返回 `true`，调用方可安全交给 {@link applyQuestionDraftEvent}。
+ * @example
+ * ```ts
+ * if (isQuestionDraftEvent(event)) setDraft((state) => applyQuestionDraftEvent(state, questions, event));
+ * ```
+ */
+export function isQuestionDraftEvent(
+  event: { readonly kind: string },
+): event is QuestionDraftEvent {
+  return event.kind === "move_question"
+    || event.kind === "toggle_option"
+    || event.kind === "other_text"
+    || event.kind === "mode"
+    || event.kind === "reply_text";
+}
+
+/**
+ * 应用一次本地草稿事件。
+ *
+ * @remarks
+ * 选项与自填文本按题目身份定位；题目已不存在时保持原草稿，不产生隐式提交。
+ *
+ * @param state - 当前问卷草稿。
+ * @param questions - 当前问题的规范化列表。
+ * @param event - 只影响草稿的问卷事件。
+ * @returns 更新后的草稿；事件目标无效时返回原草稿。
+ * @example
+ * ```ts
+ * setDraft((state) => applyQuestionDraftEvent(state, questions, event));
+ * ```
+ */
+export function applyQuestionDraftEvent(
+  state: QuestionDraftState,
+  questions: readonly BrowserAskUserQuestion[],
+  event: QuestionDraftEvent,
+): QuestionDraftState {
+  switch (event.kind) {
+    case "move_question":
+      return moveQuestion(state, questions, event.delta);
+    case "toggle_option": {
+      const question = questions.find((candidate) => candidate.id === event.questionId);
+      return question === undefined ? state : toggleOption(state, question, event.optionId, event.checked);
+    }
+    case "other_text": {
+      const question = questions.find((candidate) => candidate.id === event.questionId);
+      return question === undefined ? state : setOtherText(state, question, event.value);
+    }
+    case "mode":
+      return setResponseMode(state, event.mode);
+    case "reply_text":
+      return setReplyText(state, event.value);
+  }
+}
+
 /** 切换逐题回答与整体回复；两种草稿都保留。 */
 export function setResponseMode(state: QuestionDraftState, mode: QuestionDraftState["mode"]): QuestionDraftState {
   return { ...state, mode };

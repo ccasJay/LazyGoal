@@ -11,10 +11,11 @@
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
 | Goal 模型选择 | 在安全等待点或中断已结算的终态保存。后继 Run 继承已保存的选择。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
+| 被放弃的问答尝试 | 已追加但从未随 Snapshot 提交的问答恢复与决定事实；两条事实共享尝试身份，水位越过时整体记入排除集合，已提交视图、模型恢复与 Working Memory 继续忽略。 | [Goal Runtime](../README.md) | [问答结算](../src/ask-user-settlement.ts)、[提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 原生模型响应轨迹 | 仅接受后提交，并按身份与已结算事实回放；OpenAI-compatible 使用共享 blocks，其他 Provider 保留既有历史形状。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[原生历史](../../model-context/src/native-model-history.ts) |
 | 正式消息身份 | 每条已保存消息有稳定 `messageId`、所属 `runId` 和持久化 `position`；同源提交重试复用身份与位置，不从正文推导。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | Run 内消息位置 | `afterSequence` 指消息前最后一条已提交事实，首事实前为 0；同锚点 `order` 按 Snapshot 顺序从 0 连续编号。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts) |
-| 终态事实认领 | 终态提交按提交身份复用未提交 tail 中的同一事实并纳入边界；本次追加新终态事实时边界照常推进，读取视图只保留该 Run 最后一种终态类型，更早的不同类型终态事实留作审计。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts)、[轨迹契约](../src/trajectory.ts) |
+| 终态事实认领 | 终态提交按提交身份复用未提交 tail 中的同一事实并纳入边界；本次追加新终态事实时边界照常推进，读取视图只保留该 Run 最后一种终态类型，水位内被取代的旧终态事实不出现在已提交视图或 tail 中。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts)、[轨迹契约](../src/trajectory.ts) |
 | 消息来源 | 描述消息为什么存在的判别式来源：基础输入、交互回复、模型正文块、被接受的完成候选、宿主执行或 Runtime 通知；参与提交重试核对与原生历史去重。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 助手消息用途 | `process` 是模型公开过程正文，`answer` 是被审查接受的最终答复，`notice` 是等待、失败等 Runtime 通知。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 同源幂等提交 | 同一来源重试返回已提交的原消息身份，不追加第二条；同一来源正文不一致时明确失败，不覆盖已提交正文。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |

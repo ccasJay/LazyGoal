@@ -537,6 +537,18 @@ export type {
     RunIdGenerator,
 } from "./launcher";
 export type { ContinuationQueueBinding } from "./goal-coordinator";
+export {
+    ASK_USER_SKIP_MESSAGE,
+    askUserSettlementFacts,
+    claimsAskUserFact,
+    isAskUserDecisionAction,
+    planAskUserDecision,
+} from "./ask-user-settlement";
+export type {
+    AskUserDecision,
+    AskUserDecisionFact,
+    AskUserDecisionPlan,
+} from "./ask-user-settlement";
 export type { RunScheduler } from "./scheduler";
 export { GoalCoordinator } from "./goal-coordinator";
 export type {
@@ -564,6 +576,7 @@ export {
     projectTrajectoryEvent,
     readTrajectoryAtSnapshot,
     selectCommittedModelContextFrames,
+    trajectoryVisibility,
     trajectoryWatermark,
 } from "./trajectory";
 export type {
@@ -584,6 +597,7 @@ export type {
     TrajectoryReadResult,
     TrajectorySink,
     TrajectoryStore,
+    TrajectoryVisibility,
     ModelContextFramePayload,
     ModelContextSectionIdentity,
     ModelContextSectionUpdate,

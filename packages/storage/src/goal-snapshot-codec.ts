@@ -374,6 +374,9 @@ function encodeCompletedRun(record: CompletedRunRecord): GoalSnapshotCompletedRu
         status: record.status,
         stepCount: record.stepCount,
         committedThroughSequence: record.committedThroughSequence,
+        ...(record.excludedFactSequences === undefined
+            ? {}
+            : { excludedFactSequences: [...record.excludedFactSequences] }),
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
@@ -469,6 +472,9 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,
+                ...(run.excludedFactSequences === undefined
+                    ? {}
+                    : { excludedFactSequences: [...run.excludedFactSequences] }),
                 ...(run.memoryRevision === undefined
                     ? {}
                     : {
@@ -878,6 +884,9 @@ function decodeCompletedRun(record: GoalSnapshotCompletedRunV1): CompletedRunRec
         status: record.status,
         stepCount: record.stepCount,
         committedThroughSequence: record.committedThroughSequence,
+        ...(record.excludedFactSequences === undefined
+            ? {}
+            : { excludedFactSequences: [...record.excludedFactSequences] }),
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
@@ -977,6 +986,9 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,
+                ...(run.excludedFactSequences === undefined
+                    ? {}
+                    : { excludedFactSequences: [...run.excludedFactSequences] }),
                 ...(run.memoryRevision === undefined
                     ? {}
                     : {

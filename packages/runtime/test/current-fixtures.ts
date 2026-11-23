@@ -167,7 +167,11 @@ export class InMemoryTrajectoryStore implements TrajectoryStore {
         readonly committed: readonly TrajectoryEvent[];
         readonly uncommittedTail: readonly TrajectoryEvent[];
     }> {
-        return classifyTrajectoryTail(await this.read(query), committedThroughSequence);
+        return classifyTrajectoryTail(
+            await this.read(query),
+            committedThroughSequence,
+            query.excludedSequences,
+        );
     }
 }
 

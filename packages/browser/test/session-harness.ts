@@ -43,7 +43,8 @@ class InMemoryTrajectoryStore implements TrajectoryStore {
         readonly committed: readonly TrajectoryEvent[];
         readonly uncommittedTail: readonly TrajectoryEvent[];
     }> {
-        const events = await this.read(query);
+        const excluded = new Set(query.excludedSequences ?? []);
+        const events = (await this.read(query)).filter((event) => !excluded.has(event.sequence));
         return {
             committed: events.filter((event) => event.sequence <= committedThroughSequence),
             uncommittedTail: events.filter((event) => event.sequence > committedThroughSequence),

@@ -863,6 +863,14 @@ export interface RunState {
      */
     readonly committedThroughSequence: number;
     /**
+     * 已放弃问答尝试的事实序号。
+     *
+     * @remarks
+     * 这些事实已写入 Trajectory，但产生它们的 Snapshot 从未提交。提交水位越过它们
+     * 后，读取视图必须继续忽略；集合由 Runtime 维护、按升序随 Snapshot 持久化。
+     */
+    readonly excludedFactSequences?: readonly number[];
+    /**
      * 当前 Snapshot 选择的最新 accepted Memory Patch 链头。
      *
      * @remarks 仅 structured 协议使用；省略表示尚未提交任何 Patch。该指针不携带
@@ -1232,6 +1240,8 @@ export interface CompletedRunRecord {
     readonly stepCount: number;
     /** 该 Run Snapshot 最后纳入的局部 Trajectory sequence。 */
     readonly committedThroughSequence: number;
+    /** 已写入 Trajectory 但被更晚决定放弃的事实序号。 */
+    readonly excludedFactSequences?: readonly number[];
     /** 该 Run 在 Goal.messages 中占用的半开区间。 */
     readonly messageRange: { readonly start: number; readonly end: number };
     /** 若该 Run 是通过可重试的浏览器消息续写，保存消息身份与唯一后继 Run。 */
