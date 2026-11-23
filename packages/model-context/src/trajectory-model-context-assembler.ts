@@ -352,6 +352,7 @@ export class TrajectoryModelContextAssembler {
                     runId,
                     cached.boundary,
                     boundary,
+                    input.goal.state.run.excludedFactSequences ?? [],
                     input.control,
                 );
                 if (suffix !== undefined) {
@@ -371,6 +372,7 @@ export class TrajectoryModelContextAssembler {
             goalId,
             runId,
             boundary,
+            input.goal.state.run.excludedFactSequences ?? [],
             input.control,
         );
         const snapshot = this.buildSnapshot(input, committed);
@@ -390,6 +392,7 @@ export class TrajectoryModelContextAssembler {
         runId: string,
         afterSequence: number,
         boundary: number,
+        excludedSequences: readonly number[],
         control: ExecutionControl | undefined,
     ): Promise<readonly TrajectoryEvent[] | undefined> {
         const store = this.trajectoryStore;
@@ -397,7 +400,16 @@ export class TrajectoryModelContextAssembler {
         if (store === undefined || readAfter === undefined) return undefined;
 
         try {
-            const result = await readAfter.call(store, { goalId, runId, afterSequence }, boundary);
+            const result = await readAfter.call(
+                store,
+                {
+                    goalId,
+                    runId,
+                    afterSequence,
+                    ...(excludedSequences.length === 0 ? {} : { excludedSequences }),
+                },
+                boundary,
+            );
             throwIfAborted(control);
             return result.committed;
         } catch (error) {
@@ -703,7 +715,13 @@ export class TrajectoryModelContextAssembler {
                 throw new ModelContextSourceError("compaction source run requires a Trajectory store");
             }
             const read = await this.trajectoryStore.readWithBoundary(
-                { goalId: input.goal.id, runId: sourceRunId },
+                {
+                    goalId: input.goal.id,
+                    runId: sourceRunId,
+                    ...(completed.excludedFactSequences === undefined
+                        ? {}
+                        : { excludedSequences: completed.excludedFactSequences }),
+                },
                 completed.committedThroughSequence,
             );
             events = read.committed;
@@ -733,11 +751,16 @@ export class TrajectoryModelContextAssembler {
         goalId: string,
         runId: string,
         boundary: number,
+        excludedSequences: readonly number[],
         control: ExecutionControl | undefined,
     ): Promise<readonly TrajectoryEvent[]> {
         try {
             const result = await this.trajectoryStore!.readWithBoundary(
-                { goalId, runId },
+                {
+                    goalId,
+                    runId,
+                    ...(excludedSequences.length === 0 ? {} : { excludedSequences }),
+                },
                 boundary,
             );
             throwIfAborted(control);

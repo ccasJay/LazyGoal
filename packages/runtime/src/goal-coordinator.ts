@@ -11,8 +11,6 @@ import type {
     GoalModelSelection,
     RunState,
     RunWaitingFor,
-    AskUserAnswer,
-    AskUserQuestion,
 } from "./domain";
 import type { AgentProfile } from "./agent-profile";
 import { createRun, isRunEnded, resolveWaitingFor } from "./domain";
@@ -24,7 +22,12 @@ import type {
     ExecutionStreamPublisher,
     StreamJsonValue,
 } from "../../execution-stream/src/index";
-import { isAskUserAnswerProvided, validateAskUserAnswers } from "../../model-contracts/src/index";
+import {
+    askUserSettlementFacts,
+    claimsAskUserFact,
+    planAskUserDecision,
+    type AskUserDecision,
+} from "./ask-user-settlement";
 import type { ContextLookupPort } from "./context-retrieval";
 import type { RunScheduler } from "./scheduler";
 import type { InterruptRunResult, SteerInputResult } from "./runner";
@@ -113,39 +116,6 @@ function streamCoalescingKey(
     return `${kind}:${executionUnitId ?? actionId ?? "run"}`;
 }
 
-/** 用户跳过整份问卷时写入模型可见历史的明确控制语义。 */
-const ASK_USER_SKIP_MESSAGE =
-    "The user did not answer this question and asked to continue the current task without an answer to it.";
-
-function formatAskUserAnswers(
-    questions: readonly AskUserQuestion[],
-    answers: readonly AskUserAnswer[],
-): string {
-    const answerMap = new Map(answers.map((a) => [a.questionId, a]));
-    const blocks: string[] = [];
-
-    for (const q of questions) {
-        const answer = answerMap.get(q.id);
-        const selectedLabels: string[] = [];
-        if (answer !== undefined && isAskUserAnswerProvided(answer)) {
-            for (const optId of answer.optionIds) {
-                const matchedOpt = q.options.find((o) => o.id === optId);
-                if (matchedOpt) {
-                    selectedLabels.push(matchedOpt.label);
-                }
-            }
-            if (answer.otherText !== undefined && answer.otherText.trim().length > 0) {
-                selectedLabels.push(`Other: ${answer.otherText.trim()}`);
-            }
-        }
-
-        blocks.push(
-            `### ${q.header}\n${q.question}\nAnswer: ${selectedLabels.length === 0 ? "Not answered" : selectedLabels.join(", ")}`,
-        );
-    }
-
-    return blocks.join("\n\n");
-}
 
 /** Goal 推进失败时返回的稳定业务错误码。 */
 export type GoalProgressErrorCode =
@@ -929,6 +899,9 @@ export class GoalCoordinator {
                         status: goal.state.run.status,
                         stepCount: goal.state.run.stepCount,
                         committedThroughSequence: goal.state.run.committedThroughSequence,
+                        ...(goal.state.run.excludedFactSequences === undefined
+                            ? {}
+                            : { excludedFactSequences: goal.state.run.excludedFactSequences }),
                         messageRange: {
                             start: previousRangeEnd,
                             end: historyEnd,
@@ -1767,100 +1740,20 @@ export class GoalCoordinator {
 
         const pendingInteraction = goal.state.run.pendingInteraction;
         if (pendingInteraction !== undefined) {
-            if (request.action.kind === "skip_question" || request.action.kind === "reply_to_question") {
-                return this.resolveAskUserWithoutAnswers(
-                    goal,
-                    pendingInteraction,
-                    request.action,
-                    request.ref,
-                    control,
-                );
-            }
-
-            if (request.action.kind !== "answer_ask_user") {
+            if (request.action.kind !== "answer_ask_user"
+                && request.action.kind !== "reply_to_question"
+                && request.action.kind !== "skip_question") {
                 return this.invalidGoalInput(
                     "ask_user interaction requires an answer_ask_user, reply_to_question or skip_question action",
                 );
             }
 
-            if (request.action.requestId.trim().length === 0) {
-                return this.invalidGoalInput("requestId must not be empty");
-            }
-
-            if (request.action.requestId !== pendingInteraction.requestId) {
-                return this.invalidGoalInput(
-                    `Submitted requestId "${request.action.requestId}" does not match pendingInteraction requestId "${pendingInteraction.requestId}"`,
-                );
-            }
-
-            try {
-                validateAskUserAnswers(pendingInteraction.questions, request.action.answers);
-            } catch (error) {
-                return this.invalidGoalInput(
-                    error instanceof Error ? error.message : String(error),
-                );
-            }
-
-            const resolvedRun = transition(goal.state.run, {
-                kind: "resolve_interaction",
-                interactionKind: "ask_user",
-            });
-
-            if (!resolvedRun.ok) {
-                throw new Error(
-                    `GoalCoordinator invariant violated: ${resolvedRun.error.message}`,
-                );
-            }
-
-            const submittedAnswers = request.action.answers.filter(isAskUserAnswerProvided);
-            const answerContent = formatAskUserAnswers(
-                pendingInteraction.questions,
-                submittedAnswers,
-            );
-
-            const resumedGoal: Goal = appendGoalMessage(
+            return this.settleAskUserInteraction(
                 goal,
-                {
-                    role: "user",
-                    content: answerContent,
-                    runId: goal.state.run.id,
-                    source: {
-                        kind: "interaction_response",
-                        requestId: pendingInteraction.requestId,
-                    },
-                },
-            ).goal;
-            const resumedGoalWithRun: Goal = {
-                ...resumedGoal,
-                state: {
-                    ...resumedGoal.state,
-                    run: resolvedRun.state,
-                },
-            };
-
-            throwIfAborted(control);
-            const facts: TrajectoryEventDraft[] = [
-                {
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    eventType: "run_resumed",
-                    payload: { type: "run_resumed" },
-                },
-                {
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    eventType: "ask_user_answered",
-                    payload: {
-                        type: "ask_user_answered",
-                        requestId: pendingInteraction.requestId,
-                        answers: submittedAnswers,
-                    },
-                },
-            ];
-            await this.commitGoalWithFacts(resumedGoalWithRun, facts, control);
-            return { [resumeSchedule]: true };
+                pendingInteraction,
+                request.action,
+                control,
+            );
         }
 
         const pendingAction = goal.state.run.pendingAction;
@@ -2444,27 +2337,22 @@ export class GoalCoordinator {
     }
 
     /**
-     * 结算问答等待的整体回复与跳过分支。
+     * 结算当前问答等待的逐题回答、整体回复或跳过。
      *
      * @remarks
-     * 两种分支都不伪造逐题选择、不应用路线候选、也不把 Run 标记为 cancelled：
-     * 它们在同一提交中解除问答等待并追加真实用户消息，`reply_to_question` 使用
-     * 用户原文，`skip_question` 使用明确的“未回答并要求继续”控制语义。
+     * 三种决定共用一次校验、等待转换与 Snapshot 提交：用户消息、`run_resumed`
+     * 与决定事实在同一提交边界落定。提交按事实种类与规范化载荷认领未提交尾部中
+     * 同一决定的既有事实，因此首轮失败后的重试只补齐缺项，不会重复追加。
      */
-    private async resolveAskUserWithoutAnswers(
+    private async settleAskUserInteraction(
         goal: Goal,
         pending: PendingInteractionAskUser,
-        action: Extract<GoalUserAction, { readonly kind: "reply_to_question" | "skip_question" }>,
-        ref: RunRef,
+        decision: AskUserDecision,
         control?: ExecutionControl,
     ): Promise<ResumeMutationResult> {
-        if (action.requestId !== pending.requestId) {
-            return this.invalidGoalInput(
-                `Submitted requestId "${action.requestId}" does not match pendingInteraction requestId "${pending.requestId}"`,
-            );
-        }
-        if (action.kind === "reply_to_question" && action.content.trim().length === 0) {
-            return this.invalidGoalInput("Question reply must not be empty");
+        const plan = planAskUserDecision(pending, decision);
+        if (!plan.ok) {
+            return this.invalidGoalInput(plan.message);
         }
 
         const resolvedRun = transition(goal.state.run, {
@@ -2481,9 +2369,7 @@ export class GoalCoordinator {
             goal,
             {
                 role: "user",
-                content: action.kind === "reply_to_question"
-                    ? action.content
-                    : ASK_USER_SKIP_MESSAGE,
+                content: plan.content,
                 runId: goal.state.run.id,
                 source: {
                     kind: "interaction_response",
@@ -2500,37 +2386,12 @@ export class GoalCoordinator {
         };
 
         throwIfAborted(control);
-        const resumedFact: TrajectoryEventDraft = {
-            goalId: goal.id,
-            runId: goal.state.run.id,
-            phase: "executing",
-            eventType: "run_resumed",
-            payload: { type: "run_resumed" },
-        };
-        if (action.kind === "reply_to_question") {
-            await this.commitGoalWithFacts(resumedGoalWithRun, [
-                resumedFact,
-                {
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    eventType: "ask_user_replied",
-                    payload: { type: "ask_user_replied", requestId: pending.requestId, content: action.content },
-                },
-            ], control);
-        } else {
-            await this.commitGoalWithFacts(resumedGoalWithRun, [
-                resumedFact,
-                {
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    eventType: "ask_user_skipped",
-                    payload: { type: "ask_user_skipped", requestId: pending.requestId },
-                },
-            ], control);
-        }
-
+        await this.commitGoalWithFacts(
+            resumedGoalWithRun,
+            askUserSettlementFacts(goal.id, goal.state.run.id, "executing", plan.fact),
+            control,
+            { claimUncommittedFact: claimsAskUserFact },
+        );
         return { [resumeSchedule]: true };
     }
 
@@ -2614,10 +2475,19 @@ export class GoalCoordinator {
         goal: Goal,
         facts: readonly TrajectoryEventDraft[],
         control?: ExecutionControl,
+        options?: {
+            readonly claimUncommittedFact?: (
+                draft: TrajectoryEventDraft,
+                event: Readonly<TrajectoryEvent>,
+            ) => boolean;
+        },
     ): Promise<Goal> {
         const result = await this.checkpointCommitter.commit(goal, {
             facts,
             ...(control === undefined ? {} : { control }),
+            ...(options?.claimUncommittedFact === undefined
+                ? {}
+                : { claimUncommittedFact: options.claimUncommittedFact }),
         });
         if (result.events.length > 0) {
             this.publishCommittedEvents(result, result.events, "trajectory");

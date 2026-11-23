@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import {
     TrajectoryProtocolError,
+    trajectoryVisibility,
     trajectoryWatermark,
     type Goal,
     type GoalStore,
@@ -97,7 +98,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const page = await query.queryPage(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 {
                     ...(params.get("cursor") === null ? {} : { cursor: params.get("cursor")! }),
                     ...(params.get("direction") === null ? {} : { direction: params.get("direction") as "forward" | "backward" }),
@@ -146,7 +147,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const sequence = await query.locateExecutionUnit(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 executionUnitId,
             );
             return context.json({ sequence: sequence ?? null });
@@ -179,7 +180,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const page = await query.queryExecutionUnitPage(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 executionUnitId,
                 {
                     ...(params.get("cursor") === null ? {} : { cursor: params.get("cursor")! }),
@@ -222,7 +223,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const timeline = await query.queryTimeline(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 params.has("bucketSize") ? Number(params.get("bucketSize")) : 100,
             );
             const response: BrowserTrajectoryTimeline = {
@@ -266,7 +267,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const payload = await query.readPayload(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 Number(sequence),
             );
             if (payload === undefined) return context.json({ error: "event_not_found" }, 404);
@@ -299,7 +300,7 @@ export function createBrowserTrajectoryRoutes(
             const watermark = resolveWatermark(goal, runId!, params.get("watermark"));
             if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
             const detail = await query.readDetail(
-                { goalId, runId: runId!, committedThroughSequence: watermark },
+                trajectoryQueryContext(goal, goalId, runId!, watermark),
                 Number(sequence),
             );
             if (detail === undefined) return context.json({ error: "event_not_found" }, 404);
@@ -365,6 +366,26 @@ function runList(goal: Goal): BrowserTrajectoryRun[] {
 
 function findRun(goal: Goal, runId: string): BrowserTrajectoryRun | undefined {
     return runList(goal).find((run) => run.runId === runId);
+}
+
+function trajectoryQueryContext(
+    goal: Goal,
+    goalId: string,
+    runId: string,
+    committedThroughSequence: number,
+): {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly committedThroughSequence: number;
+    readonly excludedSequences?: readonly number[];
+} {
+    const { excludedSequences } = trajectoryVisibility(goal, runId);
+    return {
+        goalId,
+        runId,
+        committedThroughSequence,
+        ...(excludedSequences.length === 0 ? {} : { excludedSequences }),
+    };
 }
 
 function resolveWatermark(goal: Goal, runId: string, requested: string | null): number | undefined {

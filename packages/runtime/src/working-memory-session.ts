@@ -391,6 +391,9 @@ async function rebuild(
             {
                 goalId: goal.id,
                 runId: goal.state.run.id,
+                ...(goal.state.run.excludedFactSequences === undefined
+                    ? {}
+                    : { excludedSequences: goal.state.run.excludedFactSequences }),
             },
             committedThroughSequence,
         );

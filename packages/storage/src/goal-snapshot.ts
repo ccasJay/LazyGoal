@@ -563,6 +563,8 @@ export interface GoalSnapshotRunStateV1 {
     readonly exposedToolIds: readonly string[];
     /** Trajectory 可见高水位；包含已提交的模型上下文 frame。 */
     readonly committedThroughSequence: number;
+    /** 已写入 Trajectory 但被更晚决定放弃的事实序号；读取视图必须继续忽略。 */
+    readonly excludedFactSequences?: readonly number[] | undefined;
     readonly memoryRevision?: GoalSnapshotMemoryRevisionV1 | undefined;
     /** Snapshot 中当前活动或最新已接受的 Run 内部阶段。 */
     readonly currentStage?: GoalSnapshotRunStageV1 | undefined;
@@ -691,6 +693,8 @@ export interface GoalSnapshotCompletedRunV1 {
     readonly stepCount: number;
     /** 该 Run 的轨迹可见边界。 */
     readonly committedThroughSequence: number;
+    /** 已写入 Trajectory 但被更晚决定放弃的事实序号。 */
+    readonly excludedFactSequences?: readonly number[] | undefined;
     /** 该 Run 在 Goal 消息数组中的半开区间。 */
     readonly messageRange: { readonly start: number; readonly end: number };
     /** 浏览器续写的持久化幂等收据。 */
@@ -988,6 +992,7 @@ const snapshotRules: readonly SnapshotRule[] = [
     arrayRule(["state", "run", "exposedToolIds"], { items: "non-empty-string" }),
     integerRule(["state", "run", "stepCount"], { min: 0 }),
     integerRule(["state", "run", "committedThroughSequence"], { min: 0 }),
+    arrayRule(["state", "run", "excludedFactSequences"], { items: "positive-integer" }),
     stringRule(["state", "run", "memoryRevision", "eventId"], { minLength: 1 }),
     integerRule(["state", "run", "memoryRevision", "sequence"], { min: 1 }),
     stringRule(["state", "run", "lastStep", "action", "actionId"], { minLength: 1 }),
@@ -1089,6 +1094,7 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "completedRuns", "*", "runId"], { minLength: 1 }),
     integerRule(["state", "completedRuns", "*", "stepCount"], { min: 0 }),
     integerRule(["state", "completedRuns", "*", "committedThroughSequence"], { min: 0 }),
+    arrayRule(["state", "completedRuns", "*", "excludedFactSequences"], { items: "positive-integer" }),
     integerRule(["state", "completedRuns", "*", "messageRange", "start"], { min: 0 }),
     integerRule(["state", "completedRuns", "*", "messageRange", "end"], { min: 0 }),
     stringRule(["state", "completedRuns", "*", "continuation", "messageId"], { minLength: 1 }),
@@ -1318,6 +1324,25 @@ function snapshotMessageSourceKey(source: GoalSnapshotMessageSourceV1): string {
     }
 }
 
+function validateExcludedFactSequences(
+    sequences: readonly number[] | undefined,
+    committedThroughSequence: number,
+    path: readonly PropertyKey[],
+    context: SnapshotInvariantContext,
+): void {
+    if (sequences === undefined) return;
+    let previous = 0;
+    for (const [index, sequence] of sequences.entries()) {
+        if (sequence <= previous) {
+            addInvariantIssue(context, "excluded fact sequences must be strictly ascending", [...path, index]);
+        }
+        if (sequence > committedThroughSequence) {
+            addInvariantIssue(context, "excluded fact sequence cannot exceed the commit boundary", [...path, index]);
+        }
+        previous = sequence;
+    }
+}
+
 function validateSnapshotInvariants(
     goal: GoalSnapshotV1,
     context: SnapshotInvariantContext,
@@ -1343,8 +1368,20 @@ function validateSnapshotInvariants(
         if (history.specArtifact !== undefined && history.status !== "completed") {
             addInvariantIssue(context, "a spec artifact requires a completed archived Run", ["state", "completedRuns", index, "specArtifact"]);
         }
+        validateExcludedFactSequences(
+            history.excludedFactSequences,
+            history.committedThroughSequence,
+            ["state", "completedRuns", index, "excludedFactSequences"],
+            context,
+        );
         previousRunEnd = Math.max(previousRunEnd, history.messageRange.end);
     }
+    validateExcludedFactSequences(
+        run.excludedFactSequences,
+        run.committedThroughSequence,
+        ["state", "run", "excludedFactSequences"],
+        context,
+    );
     if (run.pendingSpecSubmission !== undefined) {
         if (run.purpose !== "spec") {
             addInvariantIssue(context, "a pending spec submission requires a Spec Run", ["state", "run", "pendingSpecSubmission"]);

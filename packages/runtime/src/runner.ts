@@ -180,6 +180,7 @@ import {
     TrajectoryAppendError,
     TrajectoryCommitMarkerError,
     allocateDiagnosticTraceRecord,
+    trajectoryVisibility,
     trajectoryWatermark,
     type DiagnosticTraceSink,
     type TrajectoryEvent,
@@ -1842,7 +1843,7 @@ class RunExecutor {
         throwIfAborted(control);
         const raw = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            boundary,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         throwIfAborted(control);
@@ -1861,7 +1862,7 @@ class RunExecutor {
             if (source.runId === goal.state.run.id) continue;
             const sourceRaw = await this.recoveryReader.readTrajectory(
                 { goalId: goal.id, runId: source.runId },
-                source.committedThroughSequence,
+                trajectoryVisibility(goal, source.runId),
                 control,
             );
             historicalEvidenceIndexes.push(buildCommittedEvidenceIndex({
@@ -1958,7 +1959,7 @@ class RunExecutor {
         throwIfAborted(control);
         const raw = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            boundary,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         throwIfAborted(control);
@@ -2199,7 +2200,13 @@ class RunExecutor {
         const lastSequence = goal.state.run.committedThroughSequence;
         if (lastSequence < firstSequence) return undefined;
         const committed = await store.readWithBoundary(
-            { goalId: goal.id, runId: goal.state.run.id },
+            {
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                ...(goal.state.run.excludedFactSequences === undefined
+                    ? {}
+                    : { excludedSequences: goal.state.run.excludedFactSequences }),
+            },
             lastSequence,
         );
         const inRange = committed.committed.filter((event) =>
@@ -2261,7 +2268,7 @@ class RunExecutor {
             throwIfAborted(control);
             const events = await this.recoveryReader.readNavigationHistory(
                 { goalId: goal.id, runId },
-                trajectoryWatermark(goal, runId),
+                trajectoryVisibility(goal, runId),
                 control,
             );
 
@@ -3620,7 +3627,7 @@ class RunExecutor {
         }
         const result = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            goal.state.run.committedThroughSequence,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         const matches = result.committed.filter((event) =>
@@ -4003,7 +4010,7 @@ class RunExecutor {
         }
         const result = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            goal.state.run.committedThroughSequence,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         const matches = result.committed.filter((event) =>
@@ -4188,7 +4195,7 @@ class RunExecutor {
             throwIfAborted(control);
             const result = await this.recoveryReader.readTrajectory(
                 { goalId: goal.id, runId: goal.state.run.id },
-                goal.state.run.committedThroughSequence,
+                trajectoryVisibility(goal, goal.state.run.id),
                 control,
             );
             if (result.committed.some((event) =>
@@ -6580,7 +6587,7 @@ class RunExecutor {
         }
         const history = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            goal.state.run.committedThroughSequence,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         const decisions = history.committed.filter((event) =>
@@ -6740,7 +6747,7 @@ class RunExecutor {
         }
         const ledger = await this.recoveryReader.readTrajectory(
             { goalId: goal.id, runId: goal.state.run.id },
-            goal.state.run.committedThroughSequence,
+            trajectoryVisibility(goal, goal.state.run.id),
             control,
         );
         const starts = ledger.committed.filter((event) => event.eventType === "program_started"

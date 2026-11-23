@@ -9,6 +9,7 @@ import type {
     TrajectoryEvent,
     TrajectoryReadResult,
     TrajectoryStore,
+    TrajectoryVisibility,
 } from "./trajectory";
 
 /**
@@ -22,7 +23,7 @@ import type {
  * @example
  * ```ts
  * try {
- *     await reader.readNavigationHistory(ref, boundary);
+ *     await reader.readNavigationHistory(ref, { committedThroughSequence: boundary, excludedSequences: [] });
  * } catch (error) {
  *     if (error instanceof RunNavigationRecoveryError) {
  *         console.error(error.goalId, error.runId, error.cause);
@@ -109,21 +110,24 @@ export class RunRecoveryReader {
      * 读取 Snapshot 提交边界内的轨迹事实及其未提交尾部。
      *
      * @param ref - 轨迹事实所属的 Goal 与 Run。
-     * @param committedThroughSequence - 最新成功提交 Snapshot 声明的事实序号。
+     * @param visibility - 最新成功提交 Snapshot 声明的事实序号与被放弃事实序号。
      * @param control - 可选的调用级取消控制。
-     * @returns Store 按指定边界读取的事实和未提交尾部。
+     * @returns Store 按指定可见性读取的事实和未提交尾部；被放弃事实不出现在两组中。
      * @throws 未配置轨迹 Store、读取失败或调用被中止时抛出异常。
      */
     async readTrajectory(
         ref: RunRef,
-        committedThroughSequence: number,
+        visibility: TrajectoryVisibility,
         control?: ExecutionControl,
     ): Promise<TrajectoryReadResult> {
         if (this.trajectoryStore === undefined) {
             throw new Error("Trajectory recovery requires an enabled Trajectory store");
         }
         throwIfAborted(control);
-        const result = await this.trajectoryStore.readWithBoundary(ref, committedThroughSequence);
+        const result = await this.trajectoryStore.readWithBoundary(
+            { ...ref, excludedSequences: visibility.excludedSequences },
+            visibility.committedThroughSequence,
+        );
         throwIfAborted(control);
         return result;
     }
@@ -137,17 +141,18 @@ export class RunRecoveryReader {
      * 返回保留 Goal/Run 身份与原错误的恢复失败；零水位且确实无历史时返回空数组。
      *
      * @param ref - 导航历史所属的 Goal 与 Run。
-     * @param committedThroughSequence - 该 Run 最新 Snapshot 声明的提交边界。
+     * @param visibility - 该 Run 最新 Snapshot 声明的提交边界与被放弃事实序号。
      * @param control - 可选的调用级取消控制。
-     * @returns 边界内按序号升序排列的只读事实。
+     * @returns 边界内按序号升序排列的只读事实；被放弃事实被排除。
      * @throws RunNavigationRecoveryError 读取失败或非零水位缺少提交边界时抛出。
      * @throws 调用被中止时传播 `ExecutionAbortedError`。
      */
     async readNavigationHistory(
         ref: RunRef,
-        committedThroughSequence: number,
+        visibility: TrajectoryVisibility,
         control?: ExecutionControl,
     ): Promise<readonly TrajectoryEvent[]> {
+        const committedThroughSequence = visibility.committedThroughSequence;
         const trajectoryStore = this.trajectoryStore;
         if (trajectoryStore === undefined) {
             throw new RunNavigationRecoveryError(
@@ -164,7 +169,10 @@ export class RunRecoveryReader {
         throwIfAborted(control);
         let result: TrajectoryReadResult;
         try {
-            result = await trajectoryStore.readWithBoundary(ref, committedThroughSequence);
+            result = await trajectoryStore.readWithBoundary(
+                { ...ref, excludedSequences: visibility.excludedSequences },
+                committedThroughSequence,
+            );
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
             throw new RunNavigationRecoveryError(

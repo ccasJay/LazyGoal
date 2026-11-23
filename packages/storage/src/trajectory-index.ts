@@ -60,6 +60,8 @@ export interface TrajectoryIndexFilter {
     readonly beforeSequence?: number;
     readonly direction: "forward" | "backward";
     readonly limit: number;
+    /** Snapshot 记录的被放弃事实序号；查询结果必须先排除它们再计算分页与计数。 */
+    readonly excludedSequences?: readonly number[];
 }
 
 /** 索引查询返回的完整元数据行。 */
@@ -328,16 +330,31 @@ export class TrajectoryIndex {
             .get(...params) as { count: number }).count;
     }
 
-    /** @param committedThroughSequence - 固定水位。 @returns 水位内的全部事件数。 */
-    countVisible(committedThroughSequence: number): number {
-        return (this.statement("SELECT COUNT(*) AS count FROM events WHERE sequence <= ?")
-            .get(committedThroughSequence) as { count: number }).count;
+    /**
+     * @param committedThroughSequence - 固定水位。
+     * @param excludedSequences - 必须排除的被放弃事实序号。
+     * @returns 水位内、排除后的可见事件数。
+     */
+    countVisible(
+        committedThroughSequence: number,
+        excludedSequences: readonly number[] = [],
+    ): number {
+        const excluded = exclusionClause(excludedSequences);
+        const filter = excluded.clause.length === 0 ? "" : ` AND ${excluded.clause}`;
+        return (this.statement(`SELECT COUNT(*) AS count FROM events WHERE sequence <= ?${filter}`)
+            .get(committedThroughSequence, ...excluded.params) as { count: number }).count;
     }
 
-    /** @returns 指定序号的事件行；不存在或超出水位时返回 `undefined`。 */
-    rowAt(sequence: number, committedThroughSequence: number): TrajectoryIndexRow | undefined {
-        const row = this.statement(`SELECT ${SELECT_COLUMNS} FROM events WHERE sequence = ? AND sequence <= ?`)
-            .get(sequence, committedThroughSequence) as unknown as RawIndexRow | undefined;
+    /** @returns 指定序号的事件行；不存在、超出水位或被排除时返回 `undefined`。 */
+    rowAt(
+        sequence: number,
+        committedThroughSequence: number,
+        excludedSequences: readonly number[] = [],
+    ): TrajectoryIndexRow | undefined {
+        const excluded = exclusionClause(excludedSequences);
+        const filter = excluded.clause.length === 0 ? "" : ` AND ${excluded.clause}`;
+        const row = this.statement(`SELECT ${SELECT_COLUMNS} FROM events WHERE sequence = ? AND sequence <= ?${filter}`)
+            .get(sequence, committedThroughSequence, ...excluded.params) as unknown as RawIndexRow | undefined;
         return row === undefined ? undefined : mapIndexRow(row);
     }
 
@@ -378,15 +395,18 @@ export class TrajectoryIndex {
         direction: "before" | "after",
         limit: number,
         executionUnitId: string,
+        excludedSequences: readonly number[] = [],
     ): TrajectoryIndexRow[] {
         const comparison = direction === "before" ? "<" : ">";
         const order = direction === "before" ? "DESC" : "ASC";
+        const excluded = exclusionClause(excludedSequences);
+        const filter = excluded.clause.length === 0 ? "" : ` AND ${excluded.clause}`;
         const rows = this.statement(`
             SELECT ${SELECT_COLUMNS} FROM events
             WHERE sequence <= ? AND (execution_unit_id IS NULL OR execution_unit_id != ?)
-                AND sequence ${comparison} ?
+                AND sequence ${comparison} ?${filter}
             ORDER BY sequence ${order} LIMIT ?
-        `).all(committedThroughSequence, executionUnitId, boundary, limit) as unknown as RawIndexRow[];
+        `).all(committedThroughSequence, executionUnitId, boundary, ...excluded.params, limit) as unknown as RawIndexRow[];
         const mapped = rows.map(mapIndexRow);
         return direction === "before" ? mapped.reverse() : mapped;
     }
@@ -397,10 +417,16 @@ export class TrajectoryIndex {
      * @returns 水位内的事件数、时间范围与固定序列桶。
      * @throws 桶数量超过 500 时拒绝。
      */
-    timeline(committedThroughSequence: number, bucketSize: number): TrajectoryIndexTimeline {
+    timeline(
+        committedThroughSequence: number,
+        bucketSize: number,
+        excludedSequences: readonly number[] = [],
+    ): TrajectoryIndexTimeline {
+        const excluded = exclusionClause(excludedSequences);
+        const filter = excluded.clause.length === 0 ? "" : ` AND ${excluded.clause}`;
         const summary = this.statement(
-            "SELECT COUNT(*) AS count, MIN(occurred_at) AS start, MAX(occurred_at) AS end FROM events WHERE sequence <= ?",
-        ).get(committedThroughSequence) as { count: number; start: string | null; end: string | null };
+            `SELECT COUNT(*) AS count, MIN(occurred_at) AS start, MAX(occurred_at) AS end FROM events WHERE sequence <= ?${filter}`,
+        ).get(committedThroughSequence, ...excluded.params) as { count: number; start: string | null; end: string | null };
 
         if (summary.count === 0) return { eventCount: 0, timeRange: null, buckets: [] };
 
@@ -411,8 +437,8 @@ export class TrajectoryIndex {
         const buckets = this.statement(`
             SELECT CAST((sequence - 1) / ? AS INTEGER) AS bucket,
                 COUNT(*) AS count, MIN(sequence) AS start, MAX(sequence) AS end
-            FROM events WHERE sequence <= ? GROUP BY bucket ORDER BY bucket
-        `).all(bucketSize, committedThroughSequence) as unknown as Array<{
+            FROM events WHERE sequence <= ?${filter} GROUP BY bucket ORDER BY bucket
+        `).all(bucketSize, committedThroughSequence, ...excluded.params) as unknown as Array<{
             bucket: number;
             count: number;
             start: number;
@@ -420,8 +446,8 @@ export class TrajectoryIndex {
         }>;
         const types = this.statement(`
             SELECT CAST((sequence - 1) / ? AS INTEGER) AS bucket, event_type, COUNT(*) AS count
-            FROM events WHERE sequence <= ? GROUP BY bucket, event_type ORDER BY bucket
-        `).all(bucketSize, committedThroughSequence) as unknown as Array<{
+            FROM events WHERE sequence <= ?${filter} GROUP BY bucket, event_type ORDER BY bucket
+        `).all(bucketSize, committedThroughSequence, ...excluded.params) as unknown as Array<{
             bucket: number;
             event_type: string;
             count: number;
@@ -509,9 +535,25 @@ export class TrajectoryIndex {
             clauses.push("sequence < ?");
             params.push(filter.beforeSequence);
         }
+        const excluded = exclusionClause(filter.excludedSequences ?? []);
+        if (excluded.clause.length > 0) {
+            clauses.push(excluded.clause);
+            params.push(...excluded.params);
+        }
 
         return { sql: clauses.join(" AND "), params };
     }
+}
+
+function exclusionClause(excludedSequences: readonly number[]): {
+    readonly clause: string;
+    readonly params: readonly number[];
+} {
+    if (excludedSequences.length === 0) return { clause: "", params: [] };
+    return {
+        clause: `sequence NOT IN (${excludedSequences.map(() => "?").join(", ")})`,
+        params: excludedSequences,
+    };
 }
 
 const SELECT_COLUMNS = `

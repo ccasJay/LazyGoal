@@ -564,6 +564,7 @@ export {
     projectTrajectoryEvent,
     readTrajectoryAtSnapshot,
     selectCommittedModelContextFrames,
+    trajectoryVisibility,
     trajectoryWatermark,
 } from "./trajectory";
 export type {
@@ -584,6 +585,7 @@ export type {
     TrajectoryReadResult,
     TrajectorySink,
     TrajectoryStore,
+    TrajectoryVisibility,
     ModelContextFramePayload,
     ModelContextSectionIdentity,
     ModelContextSectionUpdate,
