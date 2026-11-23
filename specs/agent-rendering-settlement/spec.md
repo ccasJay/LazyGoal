@@ -78,7 +78,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：blocked
+- 验证：cbc4259a · 2026-11-23T22:49:40+08:00
+- 结果：R1.1/R1.2 通过：文件 Store 复现位置回退，恢复只结算一次有效终态与答复；R2.1/R2.2/R2.3/R2.4 行为通过：临时正文与历史投影分离，真实浏览器覆盖工具审批、问答、停止、断线、迟到帧，1280×840 与 390×740 的跟随与锚点偏移均 ≤2px；R3.1/R3.2 质量：projectSessionTimeline/renderTimelineEntries/applyTextDelta 的 CC 为 4/2/6，GoalSession 234→225、useRunStream 100→94，Dryer 0.80 无重复，Mutator 拦截 37/38 与 53/54，余 2 处为等价变异
+- 未决：R3.1 的源码级覆盖率映射在本环境不可用，CRAP 未计算；R2.1 逐帧计数与 R2.3 的 2.45 万字符、4× CPU 性能采样未执行；npm test 为 3144/3148，含 2 个 Goal Board 与 1 个 runtime pendingStop 既有失败及 1 项全量负载下抖动、单独复跑通过的单测；test:web-e2e 的 session-output 与 board 仍有 dev 既有失败
