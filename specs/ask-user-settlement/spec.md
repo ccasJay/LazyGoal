@@ -1,9 +1,9 @@
 ---
 feature: ask-user-settlement
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-23
-delivered_at: null
+delivered_at: 2026-11-23
 supersedes: []
 superseded_by: null
 ---
@@ -72,15 +72,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | 持久化结算跨 Snapshot、Trajectory 和 Worker，错误排除会影响历史与模型恢复 | 故障测试使用隔离 Goal 和文件存储，现有轨迹保留原始记录。历史脏数据回填、文件裁剪和生产数据重写超出本次范围 |
-
-## 任务
-
-- [x] //TODO 1. 统一问答决定的 Runtime 结算和恢复入口，保留三类回答、Action 与普通恢复语义 → R1.1、R4.1、R4.2；检查：会话问答、Action 审批与恢复专项
-- [x] //TODO 2. 让未保存回应可安全重试、改答和取消，并持久化同一次提交的轨迹取舍 → R1.2、R1.3、R1.4；检查：文件故障注入、输入收据和 Stop 竞态
-- [x] //TODO 3. 从统一提交边界读取当前与历史轨迹，并恢复正确消息锚点和 Working Memory → R2.1、R2.2；检查：快照往返、索引分页、Working Memory 恢复及受影响契约和模块文档
-- [x] //TODO 4. 收敛单题输入校验与有效选择判断，守住输入边界 → R4.1、R4.2；检查：模型契约与单字、重复项、空白输入专项
-- [x] //TODO 5. 简化问答容器及分区视图，保留草稿、焦点和回执行为 → R3.1、R3.2、R4.2；检查：组件交互与控制状态专项
-
 ## 执行记录
 
 - 状态：passed
