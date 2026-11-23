@@ -108,3 +108,52 @@ test("the spec draft route reports unreadable or size-mismatched drafts", async 
     ));
     assert.equal((await sizeMismatch.request("http://localhost/api/goals/goal-1/spec-drafts/run-2")).status, 500);
 });
+
+function goalWithoutDrafts(): Goal {
+    const created = createGoal({
+        ...protocols,
+        promptBundleVersion: 1,
+        id: "goal-empty",
+        intent: "整理需求",
+        profile: { id: "browser-spec", systemPrompt: "", instructions: [], toolIds: [] },
+        runId: "run-2",
+    });
+    const started = transition(created.state.run, { kind: "start" });
+    if (!started.ok) throw new Error(started.error.message);
+    const { completedRuns: _completedRuns, ...state } = created.state;
+    return { ...created, state: { ...state, run: started.state } };
+}
+
+test("the spec draft route rejects malformed identities and missing drafts without reading content", async () => {
+    const goal = goalWithoutDrafts();
+    let restoreCalls = 0;
+    let readCalls = 0;
+    const routes = new Hono();
+    routes.route("/", createBrowserRunSpecRoutes(
+        {
+            restore: async () => {
+                restoreCalls += 1;
+                return goal;
+            },
+        },
+        async () => {
+            readCalls += 1;
+            return content;
+        },
+    ));
+
+    const invalidGoal = await routes.request("http://localhost/api/goals/bad.id/spec-drafts/run-2");
+    assert.equal(invalidGoal.status, 400);
+    assert.deepEqual(await invalidGoal.json(), { error: "invalid_spec_draft_query" });
+    const invalidRun = await routes.request("http://localhost/api/goals/goal-empty/spec-drafts/bad.run");
+    assert.equal(invalidRun.status, 400);
+    assert.deepEqual(await invalidRun.json(), { error: "invalid_spec_draft_query" });
+    assert.equal(restoreCalls, 0);
+    assert.equal(readCalls, 0);
+
+    const missing = await routes.request("http://localhost/api/goals/goal-empty/spec-drafts/run-9");
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { error: "spec_draft_not_found" });
+    assert.equal(restoreCalls, 1);
+    assert.equal(readCalls, 0);
+});
