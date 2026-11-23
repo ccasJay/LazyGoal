@@ -135,7 +135,71 @@ export function normalizeAskUserRequest(
  * ```
  */
 export function isAskUserAnswerProvided(answer: AskUserAnswer): boolean {
-    return answer.optionIds.length > 0 || (answer.otherText?.trim().length ?? 0) > 0;
+    return askUserAnswerSelectionCount(answer) > 0;
+}
+
+/**
+ * 统计一条答案的有效选择数。
+ *
+ * @remarks
+ * 每个已选选项计一次，非空自填文本再计一次；空白文本不计入。单题约束、
+ * 界面已作答判断与模型可见的未回答标记都使用同一计数，避免各自实现出现分歧。
+ *
+ * @param answer - 用户提交的单个问题答案。
+ * @returns 已选项数量加上非空自填文本的 0 或 1。
+ * @example
+ * ```ts
+ * askUserAnswerSelectionCount({ questionId: "q-1", optionIds: ["o-1"], otherText: "其他" }); // 2
+ * ```
+ */
+export function askUserAnswerSelectionCount(answer: AskUserAnswer): number {
+    const hasOtherText = answer.otherText !== undefined && answer.otherText.trim().length > 0;
+    return answer.optionIds.length + (hasOtherText ? 1 : 0);
+}
+
+/**
+ * 校验一条答案是否满足单题约束。
+ *
+ * @remarks
+ * 只检查该答案自身的选项身份、重复选项、空白自填文本与单选规则；题目存在性
+ * 与整份问卷的重复作答由 {@link validateAskUserAnswers} 负责。无有效选择的条目
+ * 记为未回答，不参与单选计数。
+ *
+ * @param question - 该答案对应的规范化题目。
+ * @param answer - 用户提交的单个问题答案。
+ * @throws 选项不属于该题、重复选择、自填文本为空白或单选冲突时抛出异常。
+ * @example
+ * ```ts
+ * validateAskUserAnswer(question, { questionId: question.id, optionIds: [question.options[0].id] });
+ * ```
+ */
+export function validateAskUserAnswer(
+    question: AskUserQuestion,
+    answer: AskUserAnswer,
+): void {
+    const validOptionIds = new Set(question.options.map((option) => option.id));
+    const selectedOptions = new Set<string>();
+    for (const optionId of answer.optionIds) {
+        if (!validOptionIds.has(optionId)) {
+            throw new Error(`Option "${optionId}" is not valid for question "${question.id}"`);
+        }
+        if (selectedOptions.has(optionId)) {
+            throw new Error(`Duplicate option "${optionId}" selected in question "${question.id}"`);
+        }
+        selectedOptions.add(optionId);
+    }
+
+    const hasOtherText = answer.otherText !== undefined && answer.otherText.trim().length > 0;
+    if (answer.otherText !== undefined && !hasOtherText) {
+        throw new Error(`otherText for question "${question.id}" must not be blank if provided`);
+    }
+
+    const selectionCount = askUserAnswerSelectionCount(answer);
+    if (selectionCount === 0) return;
+
+    if (!question.multiSelect && selectionCount !== 1) {
+        throw new Error(`Single-choice question "${question.id}" requires exactly one selection or otherText, got ${selectionCount}`);
+    }
 }
 
 /**
@@ -176,31 +240,7 @@ export function validateAskUserAnswers(
             throw new Error(`Answer references unknown question "${answer.questionId}"`);
         }
 
-        const validOptionIds = new Set(question.options.map((o) => o.id));
-        const selectedOptions = new Set<string>();
-        for (const optId of answer.optionIds) {
-            if (!validOptionIds.has(optId)) {
-                throw new Error(`Option "${optId}" is not valid for question "${question.id}"`);
-            }
-            if (selectedOptions.has(optId)) {
-                throw new Error(`Duplicate option "${optId}" selected in question "${question.id}"`);
-            }
-            selectedOptions.add(optId);
-        }
-
-        const hasOtherText = answer.otherText !== undefined && answer.otherText.trim().length > 0;
-        if (answer.otherText !== undefined && !hasOtherText) {
-            throw new Error(`otherText for question "${question.id}" must not be blank if provided`);
-        }
-
-        if (!isAskUserAnswerProvided(answer)) continue;
-
-        if (!question.multiSelect) {
-            const selectedCount = answer.optionIds.length + (hasOtherText ? 1 : 0);
-            if (selectedCount !== 1) {
-                throw new Error(`Single-choice question "${question.id}" requires exactly one selection or otherText, got ${selectedCount}`);
-            }
-        }
+        validateAskUserAnswer(question, answer);
     }
 }
 
