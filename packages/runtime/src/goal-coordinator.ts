@@ -1758,543 +1758,575 @@ export class GoalCoordinator {
 
         const pendingAction = goal.state.run.pendingAction;
         if (pendingAction !== undefined) {
-            if (request.action.kind === "approve_action") {
-                if (pendingAction.status !== "awaiting_approval") {
-                    return this.invalidGoalInput(
-                        "approve_action only applies to a first-time approval wait; unknown outcomes require an explicit re-execution decision",
-                    );
-                }
-
-                if (request.action.actionId.trim().length === 0) {
-                    return this.invalidGoalInput("Action ID must not be empty");
-                }
-
-                if (request.action.actionId !== pendingAction.action.actionId) {
-                    return this.invalidGoalInput(
-                        "Approved actionId does not match pendingAction",
-                    );
-                }
-
-                const approvalScope = request.action.scope ?? "action";
-                if (!this.availableApprovalScopes(pendingAction.approvalKind).includes(approvalScope)) {
-                    return this.invalidGoalInput(
-                        `Persistent authorization scope "${approvalScope}" is unavailable for this workspace`,
-                    );
-                }
-
-                const approvalInputId = request.action.approvalInputId
-                    ?? computeApprovalInputId({
-                        actionId: pendingAction.action.actionId,
-                        toolId: pendingAction.action.toolId,
-                        scope: approvalScope,
-                        finalInput: pendingAction.action.input,
-                    });
-
-                let grantId: string | undefined;
-                if (approvalScope !== "action") {
-                    const grantResolution = this.resolvePreparedGrantId(
-                        preparedGrant,
-                        pendingAction,
-                        approvalScope,
-                        approvalInputId,
-                        pendingAction.action.input,
-                        pendingAction.approvalKind,
-                        pendingAction.effectiveSandboxScope ?? { extraFiles: [], network: "none" },
-                    );
-                    if (!grantResolution.ok) return this.invalidGoalInput(grantResolution.message);
-                    grantId = grantResolution.grantId;
-                }
-
-                const approvedRun = transition(goal.state.run, {
-                    kind: "approve_action",
-                    actionId: request.action.actionId,
-                    approvalScope,
-                    ...(grantId === undefined ? {} : { grantId }),
-                    approvalInputId,
-                });
-
-                if (!approvedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
-                    );
-                }
-
-                const approvedGoal: Goal = {
-                    ...goal,
-                    state: {
-                        ...goal.state,
-                        run: approvedRun.state,
-                    },
-                };
-                throwIfAborted(control);
-                const savedGoal = await this.commitGoalWithFacts(approvedGoal, [{
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    actionId: request.action.actionId,
-                    ...(pendingAction.executionUnitId === undefined
-                        ? {}
-                        : { executionUnitId: pendingAction.executionUnitId }),
-                    eventType: "action_approved",
-                    payload: {
-                        type: "action_approved",
-                        actionId: request.action.actionId,
-                        approvalScope,
-                        ...(grantId === undefined ? {} : { grantId }),
-                        approvalInputId,
-                    },
-                }], control);
-                throwIfAborted(control);
-                if (grantId !== undefined) {
-                    await this.activatePendingGrant(savedGoal);
-                }
-                return {
-                    [resumeSchedule]: true,
-                    authorizedActionId: request.action.actionId,
-                };
-            }
-
-            if (request.action.kind === "approve_action_revision") {
-                if (pendingAction.status !== "awaiting_approval") {
-                    return this.invalidGoalInput(
-                        "approve_action_revision only applies to a first-time approval wait",
-                    );
-                }
-
-                if (request.action.actionId.trim().length === 0) {
-                    return this.invalidGoalInput("Action ID must not be empty");
-                }
-
-                if (request.action.actionId !== pendingAction.action.actionId) {
-                    return this.invalidGoalInput(
-                        "Approved actionId does not match pendingAction",
-                    );
-                }
-
-                if (request.action.reviewRef.trim().length === 0) {
-                    return this.invalidGoalInput(
-                        "An approval revision requires the review reference it was prepared with",
-                    );
-                }
-
-                const approvalScope = request.action.scope ?? "action";
-                if (!this.availableApprovalScopes(pendingAction.approvalKind).includes(approvalScope)) {
-                    return this.invalidGoalInput(
-                        `Persistent authorization scope "${approvalScope}" is unavailable for this workspace`,
-                    );
-                }
-
-                const prepared = await this.prepareApprovalReview(
-                    goal,
-                    pendingAction.action.toolId,
-                    request.action.input,
-                    control,
-                );
-                if (!prepared.ok) {
-                    return this.invalidGoalInput(
-                        `Approval revision cannot be prepared: ${prepared.message}`,
-                    );
-                }
-
-                const reviewRef = computeActionApprovalReviewRef({
-                    actionId: pendingAction.action.actionId,
-                    toolId: pendingAction.action.toolId,
-                    originalInput: pendingAction.action.input,
-                    finalInput: prepared.finalInput,
-                    scope: approvalScope,
-                    capability: prepared.capability,
-                });
-                if (reviewRef !== request.action.reviewRef) {
-                    return this.invalidGoalInput(
-                        "The approval review is no longer current; review the action again before approving",
-                    );
-                }
-
-                const approvalKind = prepared.requiresSandboxApproval
-                    ? "sandbox" as const
-                    : pendingAction.approvalKind;
-
-                const approvalInputId = request.action.approvalInputId
-                    ?? computeApprovalInputId({
-                        actionId: pendingAction.action.actionId,
-                        toolId: pendingAction.action.toolId,
-                        scope: approvalScope,
-                        finalInput: prepared.finalInput,
-                    });
-
-                let grantId: string | undefined;
-                if (approvalScope !== "action") {
-                    const grantResolution = this.resolvePreparedGrantId(
-                        preparedGrant,
-                        pendingAction,
-                        approvalScope,
-                        approvalInputId,
-                        prepared.finalInput,
-                        approvalKind,
-                        prepared.effectiveSandboxScope,
-                    );
-                    if (!grantResolution.ok) return this.invalidGoalInput(grantResolution.message);
-                    grantId = grantResolution.grantId;
-                }
-
-                const executionVersion: ActionExecutionVersion = {
-                    original: {
-                        actionId: pendingAction.action.actionId,
-                        toolId: pendingAction.action.toolId,
-                        input: structuredClone(pendingAction.action.input),
-                    },
-                    input: structuredClone(prepared.finalInput),
-                    reviewRef,
-                    scope: approvalScope,
-                    revision: { source: "user" },
-                };
-
-                const invalidatedBatchActionIds = (goal.state.run.pendingActionBatch?.remaining ?? [])
-                    .map((action) => action.actionId);
-                const approvedRun = transition(goal.state.run, {
-                    kind: "approve_action_revision",
-                    actionId: request.action.actionId,
-                    approvalScope,
-                    ...(grantId === undefined ? {} : { grantId }),
-                    approvalInputId,
-                    executionVersion,
-                    effectiveSandboxScope: prepared.effectiveSandboxScope,
-                    ...(approvalKind === undefined ? {} : { approvalKind }),
-                });
-
-                if (!approvedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
-                    );
-                }
-
-                // 修订使同批次尚未开始的旧决策失效：模型在知晓实际参数后重新决策。
-                const { pendingActionBatch: _invalidatedBatch, ...runWithoutBatch } = approvedRun.state;
-                const revisedRun: RunState = invalidatedBatchActionIds.length === 0
-                    ? approvedRun.state
-                    : runWithoutBatch;
-                const approvedGoal: Goal = {
-                    ...goal,
-                    state: {
-                        ...goal.state,
-                        run: revisedRun,
-                    },
-                };
-                throwIfAborted(control);
-                const revisionProgram = goal.state.run.pendingProgram;
-                const revisionAssociation = revisionProgram === undefined ? {} : {
-                    executionUnitId: `${revisionProgram.executionUnitId}:call:${revisionProgram.nextCallIndex}`,
-                    programId: revisionProgram.programId,
-                    callIndex: revisionProgram.nextCallIndex,
-                };
-                const savedGoal = await this.commitGoalWithFacts(approvedGoal, [{
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    actionId: request.action.actionId,
-                    ...revisionAssociation,
-                    eventType: "action_revised",
-                    payload: {
-                        type: "action_revised",
-                        actionId: request.action.actionId,
-                        reviewRef,
-                        originalInput: structuredClone(pendingAction.action.input),
-                        finalInput: structuredClone(prepared.finalInput),
-                        approvalScope,
-                        ...(grantId === undefined ? {} : { grantId }),
-                        approvalInputId,
-                        revisionSource: executionVersion.revision?.source ?? "user",
-                        effectiveSandboxScope: structuredClone(prepared.effectiveSandboxScope),
-                        ...(invalidatedBatchActionIds.length === 0
-                            ? {}
-                            : { invalidatedBatchActionIds }),
-                    },
-                }], control);
-                throwIfAborted(control);
-                if (grantId !== undefined) {
-                    await this.activatePendingGrant(savedGoal);
-                }
-                return {
-                    [resumeSchedule]: true,
-                    authorizedActionId: request.action.actionId,
-                };
-            }
-
-            if (request.action.kind === "retry_unknown_action") {
-                if (pendingAction.status !== "outcome_unknown") {
-                    return this.invalidGoalInput(
-                        "retry_unknown_action only applies to an unknown-outcome wait",
-                    );
-                }
-
-                if (request.action.actionId.trim().length === 0) {
-                    return this.invalidGoalInput("Action ID must not be empty");
-                }
-
-                if (request.action.actionId !== pendingAction.action.actionId) {
-                    return this.invalidGoalInput(
-                        "Retried actionId does not match pendingAction",
-                    );
-                }
-
-                if (resolveActionRecoveryRef(pendingAction) !== request.action.recoveryRef) {
-                    return this.invalidGoalInput(
-                        "The recovery reference no longer matches the current unknown outcome",
-                    );
-                }
-
-                const approvedRun = transition(goal.state.run, {
-                    kind: "retry_unknown_action",
-                    actionId: request.action.actionId,
-                    recoveryRef: request.action.recoveryRef,
-                });
-
-                if (!approvedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
-                    );
-                }
-
-                const approvedGoal: Goal = {
-                    ...goal,
-                    state: {
-                        ...goal.state,
-                        run: approvedRun.state,
-                    },
-                };
-                throwIfAborted(control);
-                await this.commitGoalWithFacts(approvedGoal, [{
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    phase: "executing",
-                    actionId: request.action.actionId,
-                    eventType: "action_reexecution_authorized",
-                    payload: {
-                        type: "action_reexecution_authorized",
-                        actionId: request.action.actionId,
-                        recoveryRef: request.action.recoveryRef,
-                    },
-                }], control);
-                throwIfAborted(control);
-                return {
-                    [resumeSchedule]: true,
-                    authorizedActionId: request.action.actionId,
-                };
-            }
-
-            if (request.action.kind === "decline_unknown_action_retry") {
-                if (pendingAction.status !== "outcome_unknown") {
-                    return this.invalidGoalInput(
-                        "decline_unknown_action_retry only applies to an unknown-outcome wait",
-                    );
-                }
-
-                if (request.action.actionId.trim().length === 0) {
-                    return this.invalidGoalInput("Action ID must not be empty");
-                }
-
-                if (request.action.actionId !== pendingAction.action.actionId) {
-                    return this.invalidGoalInput(
-                        "Declined actionId does not match pendingAction",
-                    );
-                }
-
-                if (resolveActionRecoveryRef(pendingAction) !== request.action.recoveryRef) {
-                    return this.invalidGoalInput(
-                        "The recovery reference no longer matches the current unknown outcome",
-                    );
-                }
-
-                if (request.action.reason.trim().length === 0) {
-                    return this.invalidGoalInput("Declining a retry requires a reason");
-                }
-
-                const declinedRun = transition(goal.state.run, {
-                    kind: "decline_unknown_action_retry",
-                    actionId: request.action.actionId,
-                    recoveryRef: request.action.recoveryRef,
-                    reason: request.action.reason,
-                });
-
-                if (!declinedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${declinedRun.error.message}`,
-                    );
-                }
-
-                const program = goal.state.run.pendingProgram;
-                const declinedObservation = {
-                    kind: "failure" as const,
-                    code: "REEXECUTION_DECLINED",
-                    message: request.action.reason,
-                    retryable: false,
-                };
-                const programAssociation = program === undefined ? {} : {
-                    executionUnitId: `${program.executionUnitId}:call:${program.nextCallIndex}`,
-                    programId: program.programId,
-                    callIndex: program.nextCallIndex,
-                };
-                const declinedResultBytes = program === undefined ? 0 : Buffer.byteLength(JSON.stringify(
-                    createProgramCallEnvelope(
-                        declinedObservation,
-                        0,
-                        resolveProgramCallRevision(pendingAction),
-                    ),
-                ));
-                const updatedRun = program === undefined ? declinedRun.state : {
-                    ...declinedRun.state,
-                    pendingProgram: {
-                        ...declinedRun.state.pendingProgram!,
-                        resultBytes: program.resultBytes + declinedResultBytes,
-                    },
-                };
-
-                const declinedGoal: Goal = {
-                    ...goal,
-                    state: {
-                        ...goal.state,
-                        run: updatedRun,
-                    },
-                };
-                throwIfAborted(control);
-                await this.commitGoalWithFacts(declinedGoal, [
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        actionId: request.action.actionId,
-                        ...programAssociation,
-                        eventType: "action_reexecution_declined",
-                        payload: {
-                            type: "action_reexecution_declined",
-                            actionId: request.action.actionId,
-                            recoveryRef: request.action.recoveryRef,
-                            reason: request.action.reason,
-                        },
-                    },
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        actionId: request.action.actionId,
-                        ...programAssociation,
-                        eventType: "observation_recorded",
-                        payload: {
-                            type: "observation_recorded",
-                            actionId: request.action.actionId,
-                            observation: declinedObservation,
-                        },
-                    },
-                ], control);
-                return { [resumeSchedule]: true };
-            }
-
-            if (request.action.kind === "reject_action") {
-                if (pendingAction.status !== "awaiting_approval") {
-                    return this.invalidGoalInput(
-                        "reject_action only applies to a first-time approval wait; unknown outcomes require an explicit re-execution decision",
-                    );
-                }
-
-                if (request.action.actionId.trim().length === 0) {
-                    return this.invalidGoalInput("Action ID must not be empty");
-                }
-
-                if (request.action.actionId !== pendingAction.action.actionId) {
-                    return this.invalidGoalInput(
-                        "Rejected actionId does not match pendingAction",
-                    );
-                }
-
-                if (request.action.reason.trim().length === 0) {
-                    return this.invalidGoalInput("Rejection reason must not be empty");
-                }
-
-                const rejectedRun = transition(goal.state.run, {
-                    kind: "reject_action",
-                    actionId: request.action.actionId,
-                    reason: request.action.reason,
-                });
-
-                if (!rejectedRun.ok) {
-                    throw new Error(
-                        `GoalCoordinator invariant violated: ${rejectedRun.error.message}`,
-                    );
-                }
-
-                const program = goal.state.run.pendingProgram;
-                const rejectedObservation = { kind: "rejected" as const, reason: request.action.reason };
-                const programAssociation = program === undefined ? {} : {
-                    executionUnitId: `${program.executionUnitId}:call:${program.nextCallIndex}`,
-                    programId: program.programId,
-                    callIndex: program.nextCallIndex,
-                };
-                const rejectedResultBytes = program === undefined ? 0 : Buffer.byteLength(JSON.stringify(
-                    createProgramCallEnvelope(
-                        rejectedObservation,
-                        0,
-                        resolveProgramCallRevision(pendingAction),
-                    ),
-                ));
-                const updatedRun = program === undefined ? rejectedRun.state : {
-                    ...rejectedRun.state,
-                    pendingProgram: {
-                        ...rejectedRun.state.pendingProgram!,
-                        resultBytes: program.resultBytes + rejectedResultBytes,
-                    },
-                };
-
-                const rejectedGoal: Goal = {
-                    ...goal,
-                    state: {
-                        ...goal.state,
-                        run: updatedRun,
-                    },
-                };
-                throwIfAborted(control);
-                await this.commitGoalWithFacts(rejectedGoal, [
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        actionId: request.action.actionId,
-                        ...programAssociation,
-                        eventType: "action_rejected",
-                        payload: {
-                            type: "action_rejected",
-                            actionId: request.action.actionId,
-                            reason: request.action.reason,
-                        },
-                    },
-                    {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        actionId: request.action.actionId,
-                        ...programAssociation,
-                        eventType: "observation_recorded",
-                        payload: {
-                            type: "observation_recorded",
-                            actionId: request.action.actionId,
-                            observation: rejectedObservation,
-                        },
-                    },
-                ], control);
-                return { [resumeSchedule]: true };
-            }
-
-            return this.invalidGoalInput(
-                "pendingAction requires approve_action or reject_action",
-            );
+            return this.settleActionDecision(goal, pendingAction, request.action, preparedGrant, control);
         }
 
-        if (request.action.kind !== "message") {
+        return this.settleBlockedMessage(goal, request.action, control);
+    }
+
+    /**
+     * 结算待审批、未知结果或已拒绝的 Action 决定。
+     *
+     * @remarks
+     * 首次批准、修订批准、未知结果重试／拒绝与拒绝执行共用同一提交边界；决定
+     * 事实、Run 转换与可选的持久授权激活都在这里完成，恢复入口只负责分派。
+     */
+    private async settleActionDecision(
+        goal: Goal,
+        pendingAction: NonNullable<Goal["state"]["run"]["pendingAction"]>,
+        action: GoalUserAction,
+        preparedGrant: PreparedResumeGrant,
+        control?: ExecutionControl,
+    ): Promise<ResumeMutationResult> {
+        if (action.kind === "approve_action") {
+            if (pendingAction.status !== "awaiting_approval") {
+                return this.invalidGoalInput(
+                    "approve_action only applies to a first-time approval wait; unknown outcomes require an explicit re-execution decision",
+                );
+            }
+
+            if (action.actionId.trim().length === 0) {
+                return this.invalidGoalInput("Action ID must not be empty");
+            }
+
+            if (action.actionId !== pendingAction.action.actionId) {
+                return this.invalidGoalInput(
+                    "Approved actionId does not match pendingAction",
+                );
+            }
+
+            const approvalScope = action.scope ?? "action";
+            if (!this.availableApprovalScopes(pendingAction.approvalKind).includes(approvalScope)) {
+                return this.invalidGoalInput(
+                    `Persistent authorization scope "${approvalScope}" is unavailable for this workspace`,
+                );
+            }
+
+            const approvalInputId = action.approvalInputId
+                ?? computeApprovalInputId({
+                    actionId: pendingAction.action.actionId,
+                    toolId: pendingAction.action.toolId,
+                    scope: approvalScope,
+                    finalInput: pendingAction.action.input,
+                });
+
+            let grantId: string | undefined;
+            if (approvalScope !== "action") {
+                const grantResolution = this.resolvePreparedGrantId(
+                    preparedGrant,
+                    pendingAction,
+                    approvalScope,
+                    approvalInputId,
+                    pendingAction.action.input,
+                    pendingAction.approvalKind,
+                    pendingAction.effectiveSandboxScope ?? { extraFiles: [], network: "none" },
+                );
+                if (!grantResolution.ok) return this.invalidGoalInput(grantResolution.message);
+                grantId = grantResolution.grantId;
+            }
+
+            const approvedRun = transition(goal.state.run, {
+                kind: "approve_action",
+                actionId: action.actionId,
+                approvalScope,
+                ...(grantId === undefined ? {} : { grantId }),
+                approvalInputId,
+            });
+
+            if (!approvedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
+                );
+            }
+
+            const approvedGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: approvedRun.state,
+                },
+            };
+            throwIfAborted(control);
+            const savedGoal = await this.commitGoalWithFacts(approvedGoal, [{
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                phase: "executing",
+                actionId: action.actionId,
+                ...(pendingAction.executionUnitId === undefined
+                    ? {}
+                    : { executionUnitId: pendingAction.executionUnitId }),
+                eventType: "action_approved",
+                payload: {
+                    type: "action_approved",
+                    actionId: action.actionId,
+                    approvalScope,
+                    ...(grantId === undefined ? {} : { grantId }),
+                    approvalInputId,
+                },
+            }], control);
+            throwIfAborted(control);
+            if (grantId !== undefined) {
+                await this.activatePendingGrant(savedGoal);
+            }
+            return {
+                [resumeSchedule]: true,
+                authorizedActionId: action.actionId,
+            };
+        }
+
+        if (action.kind === "approve_action_revision") {
+            if (pendingAction.status !== "awaiting_approval") {
+                return this.invalidGoalInput(
+                    "approve_action_revision only applies to a first-time approval wait",
+                );
+            }
+
+            if (action.actionId.trim().length === 0) {
+                return this.invalidGoalInput("Action ID must not be empty");
+            }
+
+            if (action.actionId !== pendingAction.action.actionId) {
+                return this.invalidGoalInput(
+                    "Approved actionId does not match pendingAction",
+                );
+            }
+
+            if (action.reviewRef.trim().length === 0) {
+                return this.invalidGoalInput(
+                    "An approval revision requires the review reference it was prepared with",
+                );
+            }
+
+            const approvalScope = action.scope ?? "action";
+            if (!this.availableApprovalScopes(pendingAction.approvalKind).includes(approvalScope)) {
+                return this.invalidGoalInput(
+                    `Persistent authorization scope "${approvalScope}" is unavailable for this workspace`,
+                );
+            }
+
+            const prepared = await this.prepareApprovalReview(
+                goal,
+                pendingAction.action.toolId,
+                action.input,
+                control,
+            );
+            if (!prepared.ok) {
+                return this.invalidGoalInput(
+                    `Approval revision cannot be prepared: ${prepared.message}`,
+                );
+            }
+
+            const reviewRef = computeActionApprovalReviewRef({
+                actionId: pendingAction.action.actionId,
+                toolId: pendingAction.action.toolId,
+                originalInput: pendingAction.action.input,
+                finalInput: prepared.finalInput,
+                scope: approvalScope,
+                capability: prepared.capability,
+            });
+            if (reviewRef !== action.reviewRef) {
+                return this.invalidGoalInput(
+                    "The approval review is no longer current; review the action again before approving",
+                );
+            }
+
+            const approvalKind = prepared.requiresSandboxApproval
+                ? "sandbox" as const
+                : pendingAction.approvalKind;
+
+            const approvalInputId = action.approvalInputId
+                ?? computeApprovalInputId({
+                    actionId: pendingAction.action.actionId,
+                    toolId: pendingAction.action.toolId,
+                    scope: approvalScope,
+                    finalInput: prepared.finalInput,
+                });
+
+            let grantId: string | undefined;
+            if (approvalScope !== "action") {
+                const grantResolution = this.resolvePreparedGrantId(
+                    preparedGrant,
+                    pendingAction,
+                    approvalScope,
+                    approvalInputId,
+                    prepared.finalInput,
+                    approvalKind,
+                    prepared.effectiveSandboxScope,
+                );
+                if (!grantResolution.ok) return this.invalidGoalInput(grantResolution.message);
+                grantId = grantResolution.grantId;
+            }
+
+            const executionVersion: ActionExecutionVersion = {
+                original: {
+                    actionId: pendingAction.action.actionId,
+                    toolId: pendingAction.action.toolId,
+                    input: structuredClone(pendingAction.action.input),
+                },
+                input: structuredClone(prepared.finalInput),
+                reviewRef,
+                scope: approvalScope,
+                revision: { source: "user" },
+            };
+
+            const invalidatedBatchActionIds = (goal.state.run.pendingActionBatch?.remaining ?? [])
+                .map((action) => action.actionId);
+            const approvedRun = transition(goal.state.run, {
+                kind: "approve_action_revision",
+                actionId: action.actionId,
+                approvalScope,
+                ...(grantId === undefined ? {} : { grantId }),
+                approvalInputId,
+                executionVersion,
+                effectiveSandboxScope: prepared.effectiveSandboxScope,
+                ...(approvalKind === undefined ? {} : { approvalKind }),
+            });
+
+            if (!approvedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
+                );
+            }
+
+            // 修订使同批次尚未开始的旧决策失效：模型在知晓实际参数后重新决策。
+            const { pendingActionBatch: _invalidatedBatch, ...runWithoutBatch } = approvedRun.state;
+            const revisedRun: RunState = invalidatedBatchActionIds.length === 0
+                ? approvedRun.state
+                : runWithoutBatch;
+            const approvedGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: revisedRun,
+                },
+            };
+            throwIfAborted(control);
+            const revisionProgram = goal.state.run.pendingProgram;
+            const revisionAssociation = revisionProgram === undefined ? {} : {
+                executionUnitId: `${revisionProgram.executionUnitId}:call:${revisionProgram.nextCallIndex}`,
+                programId: revisionProgram.programId,
+                callIndex: revisionProgram.nextCallIndex,
+            };
+            const savedGoal = await this.commitGoalWithFacts(approvedGoal, [{
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                phase: "executing",
+                actionId: action.actionId,
+                ...revisionAssociation,
+                eventType: "action_revised",
+                payload: {
+                    type: "action_revised",
+                    actionId: action.actionId,
+                    reviewRef,
+                    originalInput: structuredClone(pendingAction.action.input),
+                    finalInput: structuredClone(prepared.finalInput),
+                    approvalScope,
+                    ...(grantId === undefined ? {} : { grantId }),
+                    approvalInputId,
+                    revisionSource: executionVersion.revision?.source ?? "user",
+                    effectiveSandboxScope: structuredClone(prepared.effectiveSandboxScope),
+                    ...(invalidatedBatchActionIds.length === 0
+                        ? {}
+                        : { invalidatedBatchActionIds }),
+                },
+            }], control);
+            throwIfAborted(control);
+            if (grantId !== undefined) {
+                await this.activatePendingGrant(savedGoal);
+            }
+            return {
+                [resumeSchedule]: true,
+                authorizedActionId: action.actionId,
+            };
+        }
+
+        if (action.kind === "retry_unknown_action") {
+            if (pendingAction.status !== "outcome_unknown") {
+                return this.invalidGoalInput(
+                    "retry_unknown_action only applies to an unknown-outcome wait",
+                );
+            }
+
+            if (action.actionId.trim().length === 0) {
+                return this.invalidGoalInput("Action ID must not be empty");
+            }
+
+            if (action.actionId !== pendingAction.action.actionId) {
+                return this.invalidGoalInput(
+                    "Retried actionId does not match pendingAction",
+                );
+            }
+
+            if (resolveActionRecoveryRef(pendingAction) !== action.recoveryRef) {
+                return this.invalidGoalInput(
+                    "The recovery reference no longer matches the current unknown outcome",
+                );
+            }
+
+            const approvedRun = transition(goal.state.run, {
+                kind: "retry_unknown_action",
+                actionId: action.actionId,
+                recoveryRef: action.recoveryRef,
+            });
+
+            if (!approvedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${approvedRun.error.message}`,
+                );
+            }
+
+            const approvedGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: approvedRun.state,
+                },
+            };
+            throwIfAborted(control);
+            await this.commitGoalWithFacts(approvedGoal, [{
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                phase: "executing",
+                actionId: action.actionId,
+                eventType: "action_reexecution_authorized",
+                payload: {
+                    type: "action_reexecution_authorized",
+                    actionId: action.actionId,
+                    recoveryRef: action.recoveryRef,
+                },
+            }], control);
+            throwIfAborted(control);
+            return {
+                [resumeSchedule]: true,
+                authorizedActionId: action.actionId,
+            };
+        }
+
+        if (action.kind === "decline_unknown_action_retry") {
+            if (pendingAction.status !== "outcome_unknown") {
+                return this.invalidGoalInput(
+                    "decline_unknown_action_retry only applies to an unknown-outcome wait",
+                );
+            }
+
+            if (action.actionId.trim().length === 0) {
+                return this.invalidGoalInput("Action ID must not be empty");
+            }
+
+            if (action.actionId !== pendingAction.action.actionId) {
+                return this.invalidGoalInput(
+                    "Declined actionId does not match pendingAction",
+                );
+            }
+
+            if (resolveActionRecoveryRef(pendingAction) !== action.recoveryRef) {
+                return this.invalidGoalInput(
+                    "The recovery reference no longer matches the current unknown outcome",
+                );
+            }
+
+            if (action.reason.trim().length === 0) {
+                return this.invalidGoalInput("Declining a retry requires a reason");
+            }
+
+            const declinedRun = transition(goal.state.run, {
+                kind: "decline_unknown_action_retry",
+                actionId: action.actionId,
+                recoveryRef: action.recoveryRef,
+                reason: action.reason,
+            });
+
+            if (!declinedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${declinedRun.error.message}`,
+                );
+            }
+
+            const program = goal.state.run.pendingProgram;
+            const declinedObservation = {
+                kind: "failure" as const,
+                code: "REEXECUTION_DECLINED",
+                message: action.reason,
+                retryable: false,
+            };
+            const programAssociation = program === undefined ? {} : {
+                executionUnitId: `${program.executionUnitId}:call:${program.nextCallIndex}`,
+                programId: program.programId,
+                callIndex: program.nextCallIndex,
+            };
+            const declinedResultBytes = program === undefined ? 0 : Buffer.byteLength(JSON.stringify(
+                createProgramCallEnvelope(
+                    declinedObservation,
+                    0,
+                    resolveProgramCallRevision(pendingAction),
+                ),
+            ));
+            const updatedRun = program === undefined ? declinedRun.state : {
+                ...declinedRun.state,
+                pendingProgram: {
+                    ...declinedRun.state.pendingProgram!,
+                    resultBytes: program.resultBytes + declinedResultBytes,
+                },
+            };
+
+            const declinedGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: updatedRun,
+                },
+            };
+            throwIfAborted(control);
+            await this.commitGoalWithFacts(declinedGoal, [
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    actionId: action.actionId,
+                    ...programAssociation,
+                    eventType: "action_reexecution_declined",
+                    payload: {
+                        type: "action_reexecution_declined",
+                        actionId: action.actionId,
+                        recoveryRef: action.recoveryRef,
+                        reason: action.reason,
+                    },
+                },
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    actionId: action.actionId,
+                    ...programAssociation,
+                    eventType: "observation_recorded",
+                    payload: {
+                        type: "observation_recorded",
+                        actionId: action.actionId,
+                        observation: declinedObservation,
+                    },
+                },
+            ], control);
+            return { [resumeSchedule]: true };
+        }
+
+        if (action.kind === "reject_action") {
+            if (pendingAction.status !== "awaiting_approval") {
+                return this.invalidGoalInput(
+                    "reject_action only applies to a first-time approval wait; unknown outcomes require an explicit re-execution decision",
+                );
+            }
+
+            if (action.actionId.trim().length === 0) {
+                return this.invalidGoalInput("Action ID must not be empty");
+            }
+
+            if (action.actionId !== pendingAction.action.actionId) {
+                return this.invalidGoalInput(
+                    "Rejected actionId does not match pendingAction",
+                );
+            }
+
+            if (action.reason.trim().length === 0) {
+                return this.invalidGoalInput("Rejection reason must not be empty");
+            }
+
+            const rejectedRun = transition(goal.state.run, {
+                kind: "reject_action",
+                actionId: action.actionId,
+                reason: action.reason,
+            });
+
+            if (!rejectedRun.ok) {
+                throw new Error(
+                    `GoalCoordinator invariant violated: ${rejectedRun.error.message}`,
+                );
+            }
+
+            const program = goal.state.run.pendingProgram;
+            const rejectedObservation = { kind: "rejected" as const, reason: action.reason };
+            const programAssociation = program === undefined ? {} : {
+                executionUnitId: `${program.executionUnitId}:call:${program.nextCallIndex}`,
+                programId: program.programId,
+                callIndex: program.nextCallIndex,
+            };
+            const rejectedResultBytes = program === undefined ? 0 : Buffer.byteLength(JSON.stringify(
+                createProgramCallEnvelope(
+                    rejectedObservation,
+                    0,
+                    resolveProgramCallRevision(pendingAction),
+                ),
+            ));
+            const updatedRun = program === undefined ? rejectedRun.state : {
+                ...rejectedRun.state,
+                pendingProgram: {
+                    ...rejectedRun.state.pendingProgram!,
+                    resultBytes: program.resultBytes + rejectedResultBytes,
+                },
+            };
+
+            const rejectedGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: updatedRun,
+                },
+            };
+            throwIfAborted(control);
+            await this.commitGoalWithFacts(rejectedGoal, [
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    actionId: action.actionId,
+                    ...programAssociation,
+                    eventType: "action_rejected",
+                    payload: {
+                        type: "action_rejected",
+                        actionId: action.actionId,
+                        reason: action.reason,
+                    },
+                },
+                {
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: "executing",
+                    actionId: action.actionId,
+                    ...programAssociation,
+                    eventType: "observation_recorded",
+                    payload: {
+                        type: "observation_recorded",
+                        actionId: action.actionId,
+                        observation: rejectedObservation,
+                    },
+                },
+            ], control);
+            return { [resumeSchedule]: true };
+        }
+
+        return this.invalidGoalInput(
+            "pendingAction requires approve_action or reject_action",
+        );
+    }
+
+    /**
+     * 结算 blocked 等待的用户消息。
+     *
+     * @remarks
+     * 只接受非空消息；消息与恢复事实在同一提交边界落定。问答与 Action 审批
+     * 不经过该入口。
+     */
+    private async settleBlockedMessage(
+        goal: Goal,
+        action: GoalUserAction,
+        control?: ExecutionControl,
+    ): Promise<ResumeMutationResult> {
+        if (action.kind !== "message") {
             return this.invalidGoalInput(
                 "executing blocked requires a message action",
             );
         }
 
-        if (request.action.content.trim().length === 0) {
+        if (action.content.trim().length === 0) {
             return this.invalidGoalInput("Message content must not be empty");
         }
 
@@ -2310,11 +2342,11 @@ export class GoalCoordinator {
             goal,
             {
                 role: "user",
-                content: request.action.content,
+                content: action.content,
                 runId: goal.state.run.id,
                 source: {
                     kind: "user_input",
-                    inputId: request.action.inputId ?? `resume:${goal.state.run.id}`,
+                    inputId: action.inputId ?? `resume:${goal.state.run.id}`,
                 },
             },
         ).goal;
