@@ -7,7 +7,8 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
-import type { SessionTimelineEntry, SessionTimelineProjection } from "../session-timeline";
+import { livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
+import type { LiveTextBlock } from "../live-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
 import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, stageSectionIdentity } from "../stage-section-presentation";
 import { cn } from "../ui-utils";
@@ -105,6 +106,10 @@ export interface SessionTimelineProps {
   readonly showExecutionFacts: boolean;
   /** 当前安全状态摘要；不从未提交工具参数生成文案。 */
   readonly liveActivity: string | null;
+  /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
+  readonly livePreviews?: readonly LiveTextBlock[];
+  /** Activity 页是否包含当前 Run 的记录；省略时按存在处理。 */
+  readonly currentRunPresent?: boolean;
   /** 当前连接观察到的有界执行进度；归入已保存节点详情或临时步骤，等待模型响应时仅保留状态行，不显示连接诊断，也不充当已保存历史。 */
   readonly progressEntries?: readonly ExecutionProgressEntry[];
   /** 当前 Goal SSE 是否已连接。 */
@@ -216,6 +221,8 @@ export function SessionTimeline({
   loadingEarlier = false,
   showExecutionFacts,
   liveActivity,
+  livePreviews = [],
+  currentRunPresent = true,
   progressEntries = [],
   streamConnected,
   brandMark,
@@ -294,10 +301,16 @@ export function SessionTimeline({
     ? entry.liveOrder
     : entry.kind === "activity" ? entry.liveOrder : undefined;
 
+  const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
+
   /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序。 */
-  const renderLiveTail = (visible: readonly SessionTimelineEntry[], pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>) => {
+  const renderLiveTail = (
+    visible: readonly SessionTimelineEntry[],
+    pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
+    live: readonly SessionTimelineEntry[] = [],
+  ) => {
     const nodes = [
-      ...visible
+      ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
         .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], options) })),
@@ -344,7 +357,11 @@ export function SessionTimeline({
           : stableVisible;
         const content = <>
           {renderTimelineEntries(runVisible, options)}
-          {contentExpanded && run.runId === currentRunId && renderLiveTail(visible, pendingSteps)}
+          {contentExpanded && run.runId === currentRunId && renderLiveTail(
+            visible,
+            pendingSteps,
+            liveEntries.filter((entry) => entry.runId === run.runId),
+          )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           {continuationRun ? content : <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
@@ -359,7 +376,7 @@ export function SessionTimeline({
           </Collapsible>}
         </div>;
       })}
-      {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps)}</>}
+      {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps, liveEntries)}</>}
       {savedContentCount === 0 && (
         <div className="timeline-date"><span />No saved activity in this window<span /></div>
       )}

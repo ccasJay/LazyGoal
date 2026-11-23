@@ -65,8 +65,17 @@ export function useRunStream({
   }, []);
 
   const resetPreview = useCallback((): void => {
+    textBoundaryPendingRef.current = false;
     commitPreview(createLivePreviewState());
   }, [commitPreview]);
+
+  /**
+   * 工具活动之后是否还需要一条正文边界。
+   *
+   * @remarks
+   * 纯正文分片只在工具活动之后保留一条边界事实；逐帧重复边界会让活动分组随每次增量重算。
+   */
+  const textBoundaryPendingRef = useRef(false);
 
   const livePreviews: readonly LiveTextBlock[] = livePreview.sources.map((source) => ({
     ...source,
@@ -270,20 +279,28 @@ export function useRunStream({
             }
             const order = nextLiveOrder();
             setProgressEntries((current) => recordExecutionProgress(current, event, Date.now(), order));
-            const retainedActivity: BrowserGoalActivityEvent | undefined = event.activity.kind === "assistant_text_delta"
-              ? {
+            const retainedToolActivity: BrowserGoalActivityEvent | undefined = event.activity.kind === "tool_started"
+              || event.activity.kind === "tool_finished"
+              || event.activity.kind === "tool_attempt_started"
+              || event.activity.kind === "tool_attempt_failed"
+              || event.activity.kind === "activity_boundary"
+              ? event.activity
+              : undefined;
+            let retainedActivity = retainedToolActivity;
+            if (event.activity.kind === "assistant_text_delta") {
+              if (textBoundaryPendingRef.current) {
+                retainedActivity = {
                   kind: "activity_boundary",
                   sourceEventId: event.activity.sourceEventId,
                   sourceCursor: event.activity.sourceCursor,
                   reason: "assistant_reply",
-                }
-              : event.activity.kind === "tool_started"
-                || event.activity.kind === "tool_finished"
-                || event.activity.kind === "tool_attempt_started"
-                || event.activity.kind === "tool_attempt_failed"
-                || event.activity.kind === "activity_boundary"
-                ? event.activity
-                : undefined;
+                };
+                textBoundaryPendingRef.current = false;
+              }
+            } else if (retainedToolActivity !== undefined
+              && retainedToolActivity.kind !== "activity_boundary") {
+              textBoundaryPendingRef.current = true;
+            }
             if (retainedActivity !== undefined) {
               setLiveEvents((current) => [
                 ...current,

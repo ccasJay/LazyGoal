@@ -42,7 +42,7 @@
 | 真实阶段展示 | 只按已提交声明的真实阶段标题、身份与修订收拢连续活动；已接受阶段默认折叠，工作中与需处理的阶段展开，已归属的过程正文进入同阶段折叠项并保留组内顺序，其他正文和交互保留原位置。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx)、[时间线投影](../src/session-timeline.ts) |
 | Live Activity | 当前 Goal SSE 的公开生成与连接状态；控制事实先进入控制 reducer，内容事实维持候选与临时正文路径。 | [Goal Board](../README.md) | [useRunStream](../src/hooks/useRunStream.ts) |
 | 重连与权威恢复 | 两条流结束后由既有 800ms 循环重新订阅；不发送 `Last-Event-ID`、不请求补发，以新连接的 `state_sync` 快照或最新指标快照替换旧值与旧临时正文。 | [Goal Board](../README.md) | [useRunStream](../src/hooks/useRunStream.ts)、[useGoals](../src/hooks/useGoals.ts) |
-| 临时正文来源索引 | 流式正文按 Runtime 正文来源键分块并有界：每块在首次产生时确定时间线顺序；未见来源只由块内位置 0 开启，已有来源按下一位置追加，已处理游标、完整重复区间与截断后的分片不改变可见正文；位置跳跃或部分重叠结束当前观察。已提交的同来源助手消息接管临时正文，Runtime 作废信号与缓存上限释放它且不因迟到帧重建。进度与工具节点使用同一观察顺序。只有当前活跃块显示流式光标，已关闭块标记为 `Earlier response`。 | [Goal Board](../README.md) | [流式渲染状态](../src/streaming-render.ts)、[实时顺序](../src/live-timeline.ts)、[useRunStream](../src/hooks/useRunStream.ts) |
+| 临时正文来源索引 | 流式正文按 Runtime 正文来源键分块并有界：每块在首次产生时确定时间线顺序；未见来源只由块内位置 0 开启，已有来源按下一位置追加，已处理游标、完整重复区间与截断后的分片不改变可见正文；位置跳跃或部分重叠结束当前观察。已提交的同来源助手消息接管临时正文，Runtime 作废信号与缓存上限释放它且不因迟到帧重建。临时正文按来源键直接进入时间线尾部的渲染，不参与已保存历史投影；同源增长只替换该条目正文。进度与工具节点使用同一观察顺序。只有当前活跃块显示流式光标，已关闭块标记为 `Earlier response`。 | [Goal Board](../README.md) | [流式渲染状态](../src/streaming-render.ts)、[实时顺序](../src/live-timeline.ts)、[useRunStream](../src/hooks/useRunStream.ts) |
 | Run 终态展示 | `completed` 只由 Run 标题表达，不重复独立终态行；`failed` 与 `cancelled` 保留终态行及其安全详情。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
 | 安全 Markdown | 正文与 Think 输出共用同一安全 GFM 渲染：原始 HTML 与脚本不进入 DOM，模型图片与嵌入降级为链接，代码与表格只在自身区域横向滚动。 | [Goal Board](../README.md) | [AssistantMarkdown](../src/components/AssistantMarkdown.tsx) |
 | 观察同步与过期 | 订阅按 Goal 建立并先消费权威同步；断开或读取失败保留最后确认内容并标记可能过期，依赖最新状态的决定在重连并同步前不可用。 | [Goal Board](../README.md) | [观察恢复语义](../src/session-stream-recovery.ts) |
@@ -61,7 +61,7 @@
 | UI 验收工具 | 基于 Playwright 与独立 Fixture 模拟服务的确定性页面启动、截图、诊断、视觉回归与声明式交互流程。Fixture 支持有状态命令副作用、流式正文与工具事件推送；流程按步骤断言；连续观察记录带关键帧索引、控件位移和正文增长的报告，并分别报告流程和录制结果。 | [Goal Board](../README.md) | [ui-harness.md](./ui-harness.md) |
 | 不确定提交核验 | 受理结果不明时保留原 `inputId` 与冻结载荷，由统一核验按收据或资源身份结算；只有未应用允许原身份重试。 | [Goal Board](../README.md) | [控制核验](../src/control/verify.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
-| liveText 帧合并 | 打字机增量按帧合并后提交渲染，跟随滚动以帧节流，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
+| liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
 | 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |

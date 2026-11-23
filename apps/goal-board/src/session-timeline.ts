@@ -3,6 +3,7 @@ import type {
   BrowserActivityPage,
   BrowserActivityPosition,
   BrowserGoalSessionState,
+  BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
 import {
   candidatePresentationKey,
@@ -81,27 +82,27 @@ export interface SessionTimelineProjection {
  * 从固定 Activity 页和窄 Goal 状态构建单一、稳定的会话时间线。
  *
  * @remarks
- * 已保存项只按服务端位置排序并按稳定身份去重；当前候选与临时正文排在已保存来源之后。
- * Run 完成状态只来自状态投影，不从模型正文、过程提交或阶段事实推断。同一 Action 的
- * 授权、执行、重试与结果事实先归入一个活动，组出现在其首个成员的位置；实时活动组没有
- * 已提交位置，排在当前 Run 末尾。检索请求和结果按 `lookupId` 关联，取当前窗口内最早
- * 来源位置；跨页只显示已加载的事实，不将未命中误判为失败。
+ * 已保存项只按服务端位置排序并按稳定身份去重；当前候选与推送到达的正式消息排在已保存来源之后。
+ * 结果不读取临时正文，因此同来源的逐帧正文增长不会重新计算历史投影。Run 完成状态只来自
+ * 状态投影，不从模型正文、过程提交或阶段事实推断。同一 Action 的授权、执行、重试与结果
+ * 事实先归入一个活动，组出现在其首个成员的位置；实时活动组没有已提交位置，排在当前 Run
+ * 末尾。检索请求和结果按 `lookupId` 关联，取当前窗口内最早来源位置；跨页只显示已加载的
+ * 事实，不将未命中误判为失败。
  *
  * @param page - 服务端固定水位 Activity 页。
  * @param state - 不含历史正文的当前 Goal 状态。
  * @param activityGroups - 按 Run 收集的真实活动组。
- * @param livePreviews - 当前连接尚未提交的正文块；按首次出现顺序保存。
+ * @param outputDisplay - 候选、已推送正式消息与预览结算状态。
  * @returns 按 Run 与来源位置排序的时间线。
  * @example
  * ```ts
- * const timeline = projectSessionTimeline(activityPage, goalState, groups, livePreviews, outputDisplay);
+ * const timeline = projectSessionTimeline(activityPage, goalState, groups, outputDisplay);
  * ```
  */
 export function projectSessionTimeline(
   page: BrowserActivityPage,
   state: BrowserGoalSessionState,
   activityGroups: ReadonlyMap<string, readonly ActivityGroup[]>,
-  livePreviews: readonly LiveTextBlock[] = [],
   outputDisplay: SessionOutputDisplay = EMPTY_SESSION_OUTPUT_DISPLAY,
 ): SessionTimelineProjection {
   const unique = new Map<string, BrowserActivityItem>();
@@ -283,25 +284,6 @@ export function projectSessionTimeline(
     }
   }
 
-  const currentRun = page.runs.find((run) => run.runId === state.currentRunId && run.current);
-  if (
-    livePreviews.length > 0
-    && currentRun !== undefined
-    && (state.runStatus === "running" || state.runStatus === "waiting")
-  ) {
-    for (const block of livePreviews) {
-      if (block.runId !== currentRun.runId || block.content.length === 0) continue;
-      items.push({
-        kind: "live-preview",
-        itemId: `live:${block.sourceKey}`,
-        runId: currentRun.runId,
-        content: block.content,
-        liveOrder: block.order,
-        active: block.active,
-      });
-    }
-  }
-
   for (const candidate of outputDisplay.candidates) {
     const saved = Array.from(unique.values()).some((item) => item.type === "message"
       && item.runId === candidate.runId
@@ -351,6 +333,42 @@ export function projectSessionTimeline(
 
   items.sort(compareTimelineEntries);
   return { items, stages: page.stages, actionGroups: page.actionGroups };
+}
+
+/**
+ * 把当前连接的临时正文块转换为与活动节点同序的时间线条目。
+ *
+ * @remarks
+ * 条目身份只由 Runtime 来源键决定，正文增长只替换 `content`；只有当前 Run 且处于
+ * 运行或等待时显示，空正文不产生条目。结果不参与已保存历史投影。
+ *
+ * @param livePreviews - 当前连接已接纳的临时正文块。
+ * @param currentRunId - 窄状态中的当前 Run 身份。
+ * @param runStatus - 当前 Run 生命周期状态。
+ * @param currentRunPresent - Activity 页是否包含该 Run 的当前记录。
+ * @returns 按来源键去重的临时正文条目。
+ * @example
+ * ```ts
+ * const entries = livePreviewEntries(livePreviews, "run-1", "running", true);
+ * ```
+ */
+export function livePreviewEntries(
+  livePreviews: readonly LiveTextBlock[],
+  currentRunId: string,
+  runStatus: BrowserRunStatus,
+  currentRunPresent = true,
+): readonly SessionTimelineEntry[] {
+  if (!currentRunPresent || (runStatus !== "running" && runStatus !== "waiting")) return [];
+  return livePreviews
+    .filter((block) => block.runId === currentRunId && block.content.length > 0)
+    .map((block) => ({
+      kind: "live-preview" as const,
+      itemId: `live:${block.sourceKey}`,
+      runId: block.runId,
+      content: block.content,
+      liveOrder: block.order,
+      active: block.active,
+    }));
 }
 
 function compareTimelineEntries(left: SessionTimelineEntry, right: SessionTimelineEntry): number {

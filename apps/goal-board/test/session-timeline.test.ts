@@ -10,7 +10,7 @@ import {
 import { testAssistantMessage, testUserMessage } from "../../../packages/runtime/test/current-fixtures";
 import { readBrowserGoalActivity, readBrowserGoalSessionState } from "../../../packages/browser/src/index";
 import type { BrowserActivityPage, BrowserGoalSessionState } from "../../../packages/web-contracts/src/index";
-import { projectSessionTimeline } from "../src/session-timeline";
+import { livePreviewEntries, projectSessionTimeline } from "../src/session-timeline";
 import { collectActivityProjections } from "../src/collect-activity-projections";
 
 test("history lookups fold by lookupId while not found and failure remain distinct", async () => {
@@ -132,8 +132,18 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.deepEqual(partialProjection.actionGroups, resultPage.page.actionGroups);
 
   const activityGroups = collectActivityProjections(activity.page, goal.id, []);
-  const projection = projectSessionTimeline(activity.page, state, activityGroups, [{ sourceKey: "run-normal:segment:1", runId: state.currentRunId, content: "temporary answer", truncated: false, order: 1, active: true }]);
-  const saved = projection.items.filter((item) => item.kind !== "live-preview");
+  const projection = projectSessionTimeline(activity.page, state, activityGroups);
+  const saved = projection.items;
+  assert.deepEqual(
+    livePreviewEntries(
+      [{ sourceKey: "run-normal:segment:1", runId: state.currentRunId, content: "temporary answer", truncated: false, order: 1, active: true }],
+      state.currentRunId,
+      state.runStatus,
+    ).map((item) => [item.itemId, item.liveOrder]),
+    [["live:run-normal:segment:1", 1]],
+  );
+  // 临时正文不进入历史投影：同一页面的投影结果不含任何 live-preview 条目。
+  assert.equal(projection.items.some((item) => item.kind === "live-preview"), false);
   assert.deepEqual(saved.map((item) => item.itemId), [
     "run:run-normal",
     "message:user-start",
@@ -160,22 +170,27 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.equal(saved.some((item) => item.kind === "terminal" && item.runId === "run-normal"), false);
   const stage = saved.find((item) => item.kind === "fact" && item.eventType === "run_stage_declared");
   assert.equal(stage?.kind === "fact" ? stage.stageTarget : undefined, "Summarize verified findings");
-  assert.equal(projection.items.at(-1)?.kind, "live-preview");
-
-  const multiBlock = projectSessionTimeline(activity.page, state, activityGroups, [
+  const multiBlock = livePreviewEntries([
     { sourceKey: "run-normal:segment:1", runId: state.currentRunId, content: "first block", truncated: false, order: 2, active: false },
     { sourceKey: "run-normal:segment:2", runId: state.currentRunId, content: "second block", truncated: false, order: 6, active: true },
-  ]);
+  ], state.currentRunId, state.runStatus);
   assert.deepEqual(
-    multiBlock.items.filter((item) => item.kind === "live-preview").map((item) => [item.itemId, item.liveOrder]),
+    multiBlock.map((item) => [item.itemId, item.liveOrder]),
     [["live:run-normal:segment:1", 2], ["live:run-normal:segment:2", 6]],
+  );
+  assert.deepEqual(
+    livePreviewEntries([
+      { sourceKey: "other:segment:1", runId: "another-run", content: "other", truncated: false, order: 1, active: false },
+      { sourceKey: "run-normal:segment:3", runId: state.currentRunId, content: "", truncated: false, order: 3, active: false },
+    ], state.currentRunId, state.runStatus),
+    [],
   );
 
   const duplicateAndReorderedPage: BrowserActivityPage = {
     ...activity.page,
     items: [...activity.page.items].reverse().concat(activity.page.items[0]!),
   };
-  const refreshed = projectSessionTimeline(duplicateAndReorderedPage, state, activityGroups, [{ sourceKey: "run-normal:segment:1", runId: state.currentRunId, content: "temporary answer", truncated: false, order: 1, active: true }]);
+  const refreshed = projectSessionTimeline(duplicateAndReorderedPage, state, activityGroups);
   assert.deepEqual(refreshed.items.map((item) => item.itemId), projection.items.map((item) => item.itemId));
 });
 

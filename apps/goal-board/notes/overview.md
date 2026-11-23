@@ -40,7 +40,7 @@ Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../sr
 
 未限定 execution unit 的轨迹列表按服务端 cursor 每段最多读取 100 条。首屏固定该 Run 的 `committedThroughSequence`，后续段与详情复用同一水位；游标由服务端签发并绑定 Run、水位与过滤条件，客户端不改写可见边界。左右箭头在相邻段之间移动，已读取的相邻段最多保留 3 段；移出窗口的段返回时按 cursor 重读，使事件列表与内存中的页数据都有界。页脚显示当前导航段末的匹配事件序数/总量，返回上一段时序数随之回退。切换段时滚动到该段第一条实际渲染的事件，跳过列表隐藏的边界事件。限定 execution unit 的轨迹视图不提供跨段导航。
 
-首屏 Activity 查询从文件来源构建一个固定水位、有界页；打开后自动预取更早页直到 300 项预算，超出预算后滚动到顶部时继续按 cursor 读取。读取期间顶部显示只读加载提示；仍有更早页时可通过页面控件或滚动到顶部续读，阅读位置由稳定锚点保持。实时文本增量先进入按帧合并缓冲再提交渲染，跟随滚动以帧节流，流结束后逐字一致（[live-text-batch](../src/live-text-batch.ts)）。会话内容区与 Trajectory 视图的渲染异常由 SessionBoundary 捕获：在视图内显示错误摘要与 Reload session 入口，错误与组件栈进入控制台，顶层 shell 不受影响（[error-boundary](../src/components/error-boundary.tsx)）。
+首屏 Activity 查询从文件来源构建一个固定水位、有界页；打开后自动预取更早页直到 300 项预算，超出预算后滚动到顶部时继续按 cursor 读取。读取期间顶部显示只读加载提示；仍有更早页时可通过页面控件或滚动到顶部续读，阅读位置由稳定锚点保持。实时文本增量先进入按帧合并缓冲再提交渲染；临时正文不进入已保存历史投影，纯正文帧只更新该来源的条目与活动状态，跟随与阅读锚点由同一处按布局变化协调，流结束后逐字一致（[live-text-batch](../src/live-text-batch.ts)、[会话时间线](../src/session-timeline.ts)）。会话内容区与 Trajectory 视图的渲染异常由 SessionBoundary 捕获：在视图内显示错误摘要与 Reload session 入口，错误与组件栈进入控制台，顶层 shell 不受影响（[error-boundary](../src/components/error-boundary.tsx)）。
 
 当当前 Goal 持有 supervisor 身份时，会话输入区在模型控件旁显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，命令进行中按钮禁用。
 
