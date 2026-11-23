@@ -84,6 +84,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：passed
-- 验证：23d75ca5 · 2026-11-23T18:12:40+08:00
-- 结果：R1.1–R4.2 已覆盖：文件存储故障注入下重试、改答与取消都只保留一条可见决定且模型零调用；分页、计数、详情、时间线与索引重建均排除被放弃事实，真实 rebuildWorkingMemory 通过；入口 CC ≤ 9，全量回归 3127/3130，仅 dev 已有的 3 项失败（问答组件 2、pendingStop 1）；build:web、依赖边界与 UI harness 74/74 通过
-- 未决：Crapper 覆盖率未在本环境归因到 runtime 文件，CRAP 以 CC 记录；共享 Action 路径 settleActionDecision 按 Spec 单列（CC 66），不计入问答入口阈值
+- 验证：eab498b6 · 2026-11-23T18:23:18+08:00
+- 结果：R1.1–R4.2 已覆盖：文件存储故障注入下重试、改答与取消都只保留一条可见决定且模型零调用；分页、计数、详情、时间线、旧游标与索引重建均排除被放弃事实，真实 rebuildWorkingMemory 通过；入口 CC 分别为 8、9、7、9，新问答函数 CC ≤ 9；变异测试 29/30 被杀；全量回归 3130/3133，仅 dev 已有的 3 项失败（问答组件 2、pendingStop 1）；build:web、依赖边界、文档检查与 UI harness 74/74 通过
+- 未决：唯一存活变异为空白 otherText 的 `> 0` 上界（校验已先行拒绝，属等价变异）；Dryer 0.80 仅报 dev 已有的四个错误构造器重复；Crapper 覆盖率未在本环境归因到 runtime 文件，CRAP 以 CC 记录
