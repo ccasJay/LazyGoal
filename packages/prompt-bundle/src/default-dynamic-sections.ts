@@ -25,7 +25,9 @@ export function createDefaultDynamicSectionRegistry(): DynamicSectionRegistry {
                 checkpointRequired: view.contextEpoch.control.status === "checkpoint_required",
                 allowedSystemTools: getAllowedSystemToolIds(view),
                 stageStatus: view.workingContext.execution.currentStage?.status ?? "none",
-                runPurpose: view.workingContext.execution.runPurpose ?? "conversation",
+                ...(view.workingContext.execution.runPurpose === "spec"
+                    ? { runPurpose: "spec" as const }
+                    : {}),
             }),
         },
         {

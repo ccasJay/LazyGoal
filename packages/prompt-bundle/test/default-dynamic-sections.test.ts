@@ -59,3 +59,33 @@ test("默认注册表身份与当前 Manifest 模板引用保持一致", () => {
         "goal-context-navigation@1",
     ]);
 });
+
+test("run_mode projects the writing purpose only for Spec Runs", () => {
+    const registry = createDefaultDynamicSectionRegistry();
+    const ordinary = registry.project(view).find((section) => section.sectionId === "run_mode");
+    assert.ok(ordinary);
+    assert.equal("runPurpose" in (ordinary.projection as Record<string, unknown>), false);
+
+    const specView: ModelInferenceView = {
+        ...view,
+        workingContext: {
+            ...view.workingContext,
+            execution: { ...view.workingContext.execution, runPurpose: "spec" },
+        },
+    };
+    const spec = registry.project(specView).find((section) => section.sectionId === "run_mode");
+    assert.ok(spec);
+    assert.deepEqual(spec.projection, {
+        intent: "完成目标",
+        checkpointRequired: false,
+        allowedSystemTools: [
+            "system_submit_spec",
+            "system_fail_goal",
+            "system_context_lookup",
+            "ask_user",
+            "system_find_tools",
+        ],
+        stageStatus: "none",
+        runPurpose: "spec",
+    });
+});
