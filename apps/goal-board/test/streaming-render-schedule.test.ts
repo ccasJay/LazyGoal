@@ -270,3 +270,69 @@ test("作废丢弃该来源的排队帧，晚到的增量不会重建正文", ()
   assert.equal(late.outcome, "ignored", "作废后迟到分片位置非零，不能重建来源");
   assert.equal(readSource(late.state, "model_text:call-1:0"), undefined);
 });
+
+test("重复开启只保留一个来源，并为新来源分配初始接纳位置", () => {
+  let state = createLivePreviewState();
+  state = openSource(state, { sourceKey: "model_text:call-1:0", runId: "run-1" });
+  state = openSource(state, { sourceKey: "model_text:call-1:1", runId: "run-1" });
+  assert.deepEqual(state.sources.map((source) => source.sourceKey), [
+    "model_text:call-1:0",
+    "model_text:call-1:1",
+  ], "新来源在已有来源旁边开启");
+  state = openSource(state, { sourceKey: "model_text:call-1:0", runId: "run-2" });
+  assert.equal(state.sources.length, 2, "重复开启不新增来源");
+  assert.equal(readSource(state, "model_text:call-1:0")?.runId, "run-2");
+  const applied = applyTextDelta(state, delta("model_text:call-1:0", "hi", 0, { cursor: 1 }));
+  assert.equal(applied.outcome, "applied");
+  assert.equal(readSource(applied.state, "model_text:call-1:0")?.content, "hi");
+});
+
+test("已处理游标与完整重复区间不改变正文", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "abcdef", 0, { cursor: 5 }));
+  const fullRange = applyTextDelta(state, delta("model_text:call-1:0", "def", 3, { cursor: 6 }));
+  assert.equal(fullRange.outcome, "duplicate", "末端恰好等于已接纳长度时视为重复");
+  const sameCursor = applyTextDelta(state, delta("model_text:call-1:0", "g", 6, { cursor: 5 }));
+  assert.equal(sameCursor.outcome, "duplicate", "相同游标不接纳新正文");
+  const unknownCursor = applyTextDelta(state, delta("model_text:call-1:0", "g", 6, { cursor: 0 }));
+  assert.equal(unknownCursor.outcome, "applied", "游标未知时仍按块内位置继续");
+  let cursorOne = createLivePreviewState();
+  cursorOne = accept(cursorOne, delta("model_text:call-1:0", "abc", 0, { cursor: 1 }));
+  const cursorOneSame = applyTextDelta(cursorOne, delta("model_text:call-1:0", "d", 3, { cursor: 1 }));
+  assert.equal(cursorOneSame.outcome, "duplicate", "相同游标 1 的下一片段仍视为重复");
+});
+
+test("正文增至长度上限不截断，超过时保留开头", () => {
+  const opened = applyTextDelta(createLivePreviewState(), delta(
+    "model_text:call-open-limit:0", "B" + "x".repeat(MAX_LIVE_PREVIEW_LENGTH - 1), 0, { cursor: 1 },
+  ));
+  assert.equal(opened.outcome, "applied");
+  assert.equal(readSource(opened.state, "model_text:call-open-limit:0")?.truncated, false, "开启时恰好等于上限不截断");
+  assert.equal(readSource(opened.state, "model_text:call-open-limit:0")?.content.length, MAX_LIVE_PREVIEW_LENGTH);
+  const prefix = "A" + "x".repeat(MAX_LIVE_PREVIEW_LENGTH - 2);
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", prefix, 0, { cursor: 1 }));
+  const exact = applyTextDelta(state, delta("model_text:call-1:0", "y", MAX_LIVE_PREVIEW_LENGTH - 1, { cursor: 2 }));
+  assert.equal(exact.outcome, "applied");
+  const exactSource = readSource(exact.state, "model_text:call-1:0");
+  assert.equal(exactSource?.truncated, false, "恰好等于上限不截断");
+  assert.equal(exactSource?.content.length, MAX_LIVE_PREVIEW_LENGTH);
+  const beyond = applyTextDelta(exact.state, delta("model_text:call-1:0", "z", MAX_LIVE_PREVIEW_LENGTH, { cursor: 3 }));
+  const beyondSource = readSource(beyond.state, "model_text:call-1:0");
+  assert.equal(beyondSource?.truncated, true);
+  assert.equal(beyondSource?.content.length, MAX_LIVE_PREVIEW_LENGTH);
+  assert.equal(beyondSource?.content.startsWith("A"), true, "截断保留开头");
+  assert.equal(beyondSource?.content.at(-1), "y");
+});
+
+test("发布侧标记截断的分片不再追加", () => {
+  let state = createLivePreviewState();
+  state = accept(state, delta("model_text:call-1:0", "abc", 0, { cursor: 1 }));
+  const truncated = applyTextDelta(state, delta("model_text:call-1:0", "d", 3, { cursor: 2, truncated: true }));
+  const source = readSource(truncated.state, "model_text:call-1:0");
+  assert.equal(source?.truncated, true, "发布侧截断立即生效");
+  assert.equal(source?.content, "abcd");
+  const late = applyTextDelta(truncated.state, delta("model_text:call-1:0", "e", 4, { cursor: 3 }));
+  assert.equal(late.outcome, "ignored");
+  assert.equal(readSource(late.state, "model_text:call-1:0")?.content, "abcd");
+});

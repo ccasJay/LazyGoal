@@ -23,6 +23,52 @@ import {
   type TextDeltaInput,
 } from "../streaming-render";
 
+const retainedToolActivityKinds = new Set([
+  "tool_started",
+  "tool_finished",
+  "tool_attempt_started",
+  "tool_attempt_failed",
+  "activity_boundary",
+]);
+
+/**
+ * 决定一个公开活动事件是否进入实时活动列表。
+ *
+ * @remarks
+ * 工具活动始终保留，并让后续正文保留一条边界；纯正文分片只在工具活动之后保留
+ * 第一条边界，因此逐帧增长不会重算活动分组。
+ *
+ * @param activity - 已通过 wire 校验的活动事件。
+ * @param textBoundaryPending - 当前是否等待一条正文边界。
+ * @returns 需要保留的活动与更新后的边界状态。
+ * @example
+ * ```ts
+ * const retained = retainLiveEvent(event.activity, true);
+ * ```
+ */
+export function retainLiveEvent(
+  activity: BrowserGoalActivityEvent,
+  textBoundaryPending: boolean,
+): { readonly activity?: BrowserGoalActivityEvent; readonly textBoundaryPending: boolean } {
+  if (activity.kind === "assistant_text_delta") {
+    if (!textBoundaryPending) return { textBoundaryPending: false };
+    return {
+      activity: {
+        kind: "activity_boundary",
+        sourceEventId: activity.sourceEventId,
+        sourceCursor: activity.sourceCursor,
+        reason: "assistant_reply",
+      },
+      textBoundaryPending: false,
+    };
+  }
+  if (!retainedToolActivityKinds.has(activity.kind)) return { textBoundaryPending };
+  return {
+    activity,
+    textBoundaryPending: activity.kind === "activity_boundary" ? textBoundaryPending : true,
+  };
+}
+
 export function useRunStream({
   control,
   activityPage,
@@ -279,32 +325,12 @@ export function useRunStream({
             }
             const order = nextLiveOrder();
             setProgressEntries((current) => recordExecutionProgress(current, event, Date.now(), order));
-            const retainedToolActivity: BrowserGoalActivityEvent | undefined = event.activity.kind === "tool_started"
-              || event.activity.kind === "tool_finished"
-              || event.activity.kind === "tool_attempt_started"
-              || event.activity.kind === "tool_attempt_failed"
-              || event.activity.kind === "activity_boundary"
-              ? event.activity
-              : undefined;
-            let retainedActivity = retainedToolActivity;
-            if (event.activity.kind === "assistant_text_delta") {
-              if (textBoundaryPendingRef.current) {
-                retainedActivity = {
-                  kind: "activity_boundary",
-                  sourceEventId: event.activity.sourceEventId,
-                  sourceCursor: event.activity.sourceCursor,
-                  reason: "assistant_reply",
-                };
-                textBoundaryPendingRef.current = false;
-              }
-            } else if (retainedToolActivity !== undefined
-              && retainedToolActivity.kind !== "activity_boundary") {
-              textBoundaryPendingRef.current = true;
-            }
-            if (retainedActivity !== undefined) {
+            const retained = retainLiveEvent(event.activity, textBoundaryPendingRef.current);
+            textBoundaryPendingRef.current = retained.textBoundaryPending;
+            if (retained.activity !== undefined) {
               setLiveEvents((current) => [
                 ...current,
-                { event: { ...event, activity: retainedActivity }, order },
+                { event: { ...event, activity: retained.activity! }, order },
               ].slice(-256));
             }
             switch (event.activity.kind) {

@@ -146,3 +146,47 @@ test("similar tool attempts from different actions never coalesce into one step"
   assert.equal(second.length, 2);
   assert.deepEqual(second.map(entry => entry.actionId), ["a1", "a2"]);
 });
+
+test("model start detail names the exact stage and falls back when absent", () => {
+  const detailFor = (stage?: "think" | "decide" | "completion_review") =>
+    progress([], event({ kind: "model_started", stage }), 99)[0]?.detail;
+  assert.equal(detailFor("decide"), "Choosing the next action. No response received yet.");
+  assert.equal(detailFor("think"), "Analyzing the question. No response received yet.");
+  assert.equal(detailFor("completion_review"), "Checking the proposed answer. No response received yet.");
+  assert.equal(detailFor(), "Waiting for model output. No response received yet.");
+});
+
+test("an empty tool summary never gains a synthetic detail", () => {
+  const entries = progress([], event({ kind: "tool_started", sourceEventId: "e1", sourceCursor: 1,
+    actionId: "a1", executionUnitId: "unit-1", toolId: "bash", inputSummary: "" }), 1);
+  assert.equal(entries[0]?.detail, "");
+});
+
+test("only the last observed entry merges and stable identities start at one", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide" }), 1);
+  entries = progress(entries, event({ kind: "assistant_text_delta", text: "x", truncated: false,
+    sourceEventId: "e1", sourceCursor: 1, sourceKey: "model_text:call-1:0", startOffset: 0 }), 2);
+  assert.deepEqual(entries.map(entry => entry.id), [1, 2]);
+  const updated = progress(entries, event({ kind: "assistant_text_delta", text: "x", truncated: false,
+    sourceEventId: "e1", sourceCursor: 1, sourceKey: "model_text:call-1:0", startOffset: 0 }), 3);
+  assert.deepEqual(updated.map(entry => entry.label), ["Waiting for model response", "Generating a response"]);
+  assert.deepEqual(updated.map(entry => entry.id), [1, 2]);
+  assert.equal(updated[1]?.lastObservedAt, 3);
+});
+
+test("another Run never supplies execution identity", () => {
+  const base = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-a" }, "run-1"), 1);
+  const text = progress(base, event({ kind: "assistant_text_delta", text: "x", truncated: false,
+    sourceEventId: "e1", sourceCursor: 1, sourceKey: "model_text:call-1:0", startOffset: 0 }, "run-2"), 2);
+  assert.equal(text.at(-1)?.executionUnitId, undefined, "cross-Run text does not inherit the previous unit");
+  const started = progress([], event({ kind: "tool_started", sourceEventId: "e3", sourceCursor: 3,
+    actionId: "a1", executionUnitId: "unit-b", toolId: "read_file" }, "run-2"), 3);
+  const finished = progress(started, event({ kind: "tool_finished", sourceEventId: "e4", sourceCursor: 4,
+    actionId: "a2", toolId: "read_file", outcome: "success" }, "run-2"), 4);
+  assert.equal(finished.at(-1)?.executionUnitId, undefined, "another action never supplies the unit");
+  const toolFirst = progress([], event({ kind: "tool_started", sourceEventId: "e5", sourceCursor: 5,
+    actionId: "a1", executionUnitId: "unit-b", toolId: "read_file" }, "run-1"), 5);
+  const afterTool = progress(toolFirst, event({ kind: "assistant_text_delta", text: "x", truncated: false,
+    sourceEventId: "e6", sourceCursor: 6, sourceKey: "model_text:call-1:0", startOffset: 0 }, "run-1"), 6);
+  assert.equal(afterTool.at(-1)?.executionUnitId, undefined, "tool progress does not supply a text unit");
+});
