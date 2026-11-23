@@ -20,21 +20,17 @@ import type {
 import { BrowserApiError, browserApi } from "./api";
 import {
   answeredQuestionCount,
+  applyQuestionDraftEvent,
   buildAnswers,
   canSubmitAnswers,
   canSubmitDecision,
   createQuestionDraft,
   decisionSummary,
   isInvalidatingInteractionCode,
-  moveQuestion,
   needsVerification,
   questionDraftFor,
   resolveDecisionInputId,
   selectInteractionSubmission,
-  setOtherText,
-  setReplyText,
-  setResponseMode,
-  toggleOption,
   type InteractionSubmissionState,
   type QuestionDraftState,
 } from "./interaction-state";
@@ -367,12 +363,276 @@ function StopRunButton({ stopping, stopOutcomeUnknown, onStop }: {
   );
 }
 
+/** 问卷进度、已回答计数与独立停止入口。 */
+function QuestionProgress({
+  showProgress,
+  currentIndex,
+  questionCount,
+  answeredCount,
+  chrome,
+  onStop,
+}: {
+  showProgress: boolean;
+  currentIndex: number;
+  questionCount: number;
+  answeredCount: number;
+  chrome: InteractionRegionChrome;
+  onStop: () => void;
+}) {
+  return (
+    <div className="question-progress">
+      <div className={`question-progress-header ${showProgress ? "" : "without-progress"}`}>
+        {showProgress && (
+          <>
+            <p className="question-progress-step" role="status" aria-live="polite">
+              Question {currentIndex + 1} of {questionCount}
+            </p>
+            <span className="question-progress-answered">{answeredCount} answered</span>
+          </>
+        )}
+        <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={onStop} />
+      </div>
+      {showProgress && (
+        <progress className="question-progress-bar" value={currentIndex + 1} max={questionCount} aria-label="Question page progress" />
+      )}
+    </div>
+  );
+}
+
+/** 多题问卷的翻页与最后一题提交入口。 */
+function QuestionNavigation({
+  questionCount,
+  currentIndex,
+  disabled,
+  canSubmit,
+  onMove,
+  onSubmit,
+}: {
+  questionCount: number;
+  currentIndex: number;
+  disabled: boolean;
+  canSubmit: boolean;
+  onMove: (delta: number) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="question-page-actions">
+      <Button variant="ghost" size="sm"
+        type="button"
+        disabled={disabled || currentIndex === 0}
+        onClick={() => onMove(-1)}
+      >
+        Previous question
+      </Button>
+      <div className="question-page-next">
+        {currentIndex < questionCount - 1 ? (
+          <Button variant="ghost" size="sm"
+            type="button"
+            disabled={disabled}
+            onClick={() => onMove(1)}
+          >
+            Next question
+          </Button>
+        ) : (
+          <Button type="button" className="question-send" disabled={disabled || !canSubmit} onClick={onSubmit}>
+            Send answers
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 逐题回答区域：空问卷提示、当前题目与多题翻页。 */
+function QuestionAnswers({
+  questions,
+  currentIndex,
+  draft,
+  disabled,
+  errorId,
+  hasError,
+  baseId,
+  canSubmit,
+  onEvent,
+}: {
+  questions: readonly BrowserAskUserQuestion[];
+  currentIndex: number;
+  draft: QuestionDraftState;
+  disabled: boolean;
+  errorId: string;
+  hasError: boolean;
+  baseId: string;
+  canSubmit: boolean;
+  onEvent: (event: QuestionViewEvent) => void;
+}) {
+  if (questions.length === 0) {
+    return <p className="interaction-note">This questionnaire has no questions. Use Skip to continue.</p>;
+  }
+  const current = questions[currentIndex];
+  return (
+    <>
+      {current !== undefined && (
+        <QuestionField
+          question={current}
+          draft={questionDraftFor(draft, current.id)}
+          describedBy={hasError ? errorId : undefined}
+          disabled={disabled}
+          baseId={baseId}
+          onEvent={onEvent}
+        />
+      )}
+      {questions.length > 1 && (
+        <QuestionNavigation
+          questionCount={questions.length}
+          currentIndex={currentIndex}
+          disabled={disabled}
+          canSubmit={canSubmit}
+          onMove={(delta) => onEvent({ kind: "move_question", delta })}
+          onSubmit={() => onEvent({ kind: "submit_answers" })}
+        />
+      )}
+    </>
+  );
+}
+
+/** 整体回复草稿；与逐题草稿互不影响。 */
+function OverallReply({
+  baseId,
+  replyText,
+  disabled,
+  onChange,
+}: {
+  baseId: string;
+  replyText: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="overall-reply">
+      <Label htmlFor={`${baseId}-reply`}>Overall reply</Label>
+      <Textarea
+        id={`${baseId}-reply`}
+        name="overall-reply"
+        aria-label="Overall reply"
+        aria-describedby={`${baseId}-reply-note`}
+        value={replyText}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="Explain what should happen instead of answering each question…"
+      />
+      <p className="interaction-note" id={`${baseId}-reply-note`}>
+        This reply replaces the questionnaire.
+      </p>
+    </div>
+  );
+}
+
+/** 提交错误、状态播报与核验／重试入口。 */
+function QuestionSubmissionFeedback({
+  submission,
+  errorId,
+  onEvent,
+}: {
+  submission: InteractionSubmissionState;
+  errorId: string;
+  onEvent: (event: QuestionViewEvent) => void;
+}) {
+  return (
+    <>
+      {submission.error !== null && (
+        <Alert variant="destructive" className="interaction-error" id={errorId} role="alert">{submission.error}</Alert>
+      )}
+      <p className="interaction-status" role="status">
+        {submission.phase === "editing" ? null : submissionStatusText(submission)}
+      </p>
+      {submission.phase !== "editing" && (
+        <div className="interaction-resolve">
+          <Button variant="ghost" size="sm" type="button" className="approval-primary" onClick={() => onEvent({ kind: "verify" })}>
+            <Eye size={13} aria-hidden="true" /> Check saved decision
+          </Button>
+          {needsVerification(submission) && (
+            <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
+              Retry the same decision
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 回复方式切换、显式跳过确认与当前方式的提交按钮。 */
+function QuestionDecisionActions({
+  mode,
+  questionCount,
+  replyText,
+  disabled,
+  skipConfirmOpen,
+  onEvent,
+}: {
+  mode: QuestionDraftState["mode"];
+  questionCount: number;
+  replyText: string;
+  disabled: boolean;
+  skipConfirmOpen: boolean;
+  onEvent: (event: QuestionViewEvent) => void;
+}) {
+  return (
+    <div className="ask-user-actions">
+      <Button variant="ghost" size="sm"
+        type="button"
+        disabled={disabled}
+        onClick={() => onEvent({ kind: "mode", mode: mode === "answers" ? "reply" : "answers" })}
+      >
+        {mode === "answers" ? "Reply instead" : "Back to questions"}
+      </Button>
+      {!skipConfirmOpen ? (
+        <Button variant="ghost" size="sm"
+          type="button"
+          className="interaction-skip"
+          aria-expanded={false}
+          disabled={disabled}
+          onClick={() => onEvent({ kind: "request_skip" })}
+        >
+          Skip questionnaire
+        </Button>
+      ) : (
+        <div className="skip-confirm" role="group" aria-label="Confirm skipping the questionnaire">
+          <p>
+            Skipping continues this Run without answers. The model is told that you did not answer and no options are
+            chosen.
+          </p>
+          <Button variant="ghost" size="sm" type="button" className="approval-cancel" onClick={() => onEvent({ kind: "confirm_skip" })}>
+            Confirm skip
+          </Button>
+          <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "cancel_skip" })}>Keep answering</Button>
+        </div>
+      )}
+      {mode === "answers" && questionCount === 1 ? (
+        <Button type="button" className="question-send" disabled={disabled} onClick={() => onEvent({ kind: "submit_answers" })}>
+          Send answer
+        </Button>
+      ) : mode === "reply" ? (
+        <Button
+          type="button"
+          className="question-send"
+          disabled={disabled || replyText.trim().length === 0}
+          onClick={() => onEvent({ kind: "submit_reply" })}
+        >
+          Send reply
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 问卷交互区域的纯展示视图。
  *
  * @remarks
- * 同一问卷只渲染当前题目和选项；分页草稿、提交状态与完整详情由调用方提供。
- * 上一题、下一题、回应模式切换和停止只发出事件；只有明确提交操作才会发送决定。
+ * 进度、逐题回答、整体回复、提交反馈与操作入口各自独立渲染；组件只发出事件，
+ * 只有明确的提交或跳过操作才会产生决定。分页草稿、提交状态与完整详情由调用方
+ * 提供。
  */
 export function QuestionInteractionView({
   interactionId,
@@ -395,11 +655,10 @@ export function QuestionInteractionView({
   const errorId = `${baseId}-error`;
   const questions = detail.questions;
   const currentIndex = Math.min(draft.currentIndex, Math.max(questions.length - 1, 0));
-  const current = questions[currentIndex];
-  const multipleQuestions = questions.length > 1;
   const answeredCount = answeredQuestionCount(draft, questions);
   const locked = !canSubmitDecision(submission) && submission.phase !== "editing";
-  const showQuestionProgress = draft.mode === "answers" && questions.length > 1;
+  const disabled = chrome.busy || locked;
+  const showProgress = draft.mode === "answers" && questions.length > 1;
 
   if (submission.phase === "accepted" || submission.phase === "invalidated") {
     return <DecisionSettled submission={submission} label="Interaction decision" />;
@@ -407,157 +666,43 @@ export function QuestionInteractionView({
 
   return (
     <section className="approval structured-form interaction-region question-region" aria-label="Questionnaire interaction">
-      <div className="question-progress">
-        <div className={`question-progress-header ${showQuestionProgress ? "" : "without-progress"}`}>
-          {showQuestionProgress && (
-            <>
-              <p className="question-progress-step" role="status" aria-live="polite">
-                Question {currentIndex + 1} of {questions.length}
-              </p>
-              <span className="question-progress-answered">{answeredCount} answered</span>
-            </>
-          )}
-          <StopRunButton stopping={chrome.stopping} stopOutcomeUnknown={chrome.stopOutcomeUnknown} onStop={() => onEvent({ kind: "stop" })} />
-        </div>
-        {showQuestionProgress && (
-          <progress className="question-progress-bar" value={currentIndex + 1} max={questions.length} aria-label="Question page progress" />
-        )}
-      </div>
+      <QuestionProgress
+        showProgress={showProgress}
+        currentIndex={currentIndex}
+        questionCount={questions.length}
+        answeredCount={answeredCount}
+        chrome={chrome}
+        onStop={() => onEvent({ kind: "stop" })}
+      />
       {draft.mode === "answers" ? (
-        questions.length === 0 ? (
-          <p className="interaction-note">This questionnaire has no questions. Use Skip to continue.</p>
-        ) : (
-          <>
-            {current !== undefined && (
-              <QuestionField
-                question={current}
-                draft={questionDraftFor(draft, current.id)}
-                describedBy={submission.error === null ? undefined : errorId}
-                disabled={chrome.busy || locked}
-                baseId={baseId}
-                onEvent={onEvent}
-              />
-            )}
-            {multipleQuestions && (
-              <div className="question-page-actions">
-                <Button variant="ghost" size="sm"
-                  type="button"
-                  disabled={chrome.busy || locked || currentIndex === 0}
-                  onClick={() => onEvent({ kind: "move_question", delta: -1 })}
-                >
-                  Previous question
-                </Button>
-                <div className="question-page-next">
-                  {currentIndex < questions.length - 1 ? (
-                    <Button variant="ghost" size="sm"
-                      type="button"
-                      disabled={chrome.busy || locked}
-                      onClick={() => onEvent({ kind: "move_question", delta: 1 })}
-                    >
-                      Next question
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      className="question-send"
-                      disabled={chrome.busy || locked || !canSubmitAnswers(questions)}
-                      onClick={() => onEvent({ kind: "submit_answers" })}
-                    >
-                      Send answers
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-          </>
-        )
+        <QuestionAnswers
+          questions={questions}
+          currentIndex={currentIndex}
+          draft={draft}
+          disabled={disabled}
+          errorId={errorId}
+          hasError={submission.error !== null}
+          baseId={baseId}
+          canSubmit={canSubmitAnswers(questions)}
+          onEvent={onEvent}
+        />
       ) : (
-        <div className="overall-reply">
-          <Label htmlFor={`${baseId}-reply`}>Overall reply</Label>
-          <Textarea
-            id={`${baseId}-reply`}
-            name="overall-reply"
-            aria-label="Overall reply"
-            aria-describedby={`${baseId}-reply-note`}
-            value={draft.replyText}
-            disabled={chrome.busy || locked}
-            onChange={(event) => onEvent({ kind: "reply_text", value: event.target.value })}
-            placeholder="Explain what should happen instead of answering each question…"
-          />
-          <p className="interaction-note" id={`${baseId}-reply-note`}>
-            This reply replaces the questionnaire.
-          </p>
-        </div>
+        <OverallReply
+          baseId={baseId}
+          replyText={draft.replyText}
+          disabled={disabled}
+          onChange={(value) => onEvent({ kind: "reply_text", value })}
+        />
       )}
-
-      {submission.error !== null && (
-        <Alert variant="destructive" className="interaction-error" id={errorId} role="alert">{submission.error}</Alert>
-      )}
-      <p className="interaction-status" role="status">
-        {submission.phase === "editing" ? null : submissionStatusText(submission)}
-      </p>
-      {submission.phase !== "editing" && (
-        <div className="interaction-resolve">
-          <Button variant="ghost" size="sm" type="button" className="approval-primary" onClick={() => onEvent({ kind: "verify" })}>
-            <Eye size={13} aria-hidden="true" /> Check saved decision
-          </Button>
-          {needsVerification(submission) && (
-            <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "retry" })}>
-              Retry the same decision
-            </Button>
-          )}
-        </div>
-      )}
-      <div className="ask-user-actions">
-        <Button variant="ghost" size="sm"
-          type="button"
-          disabled={chrome.busy || locked}
-          onClick={() => onEvent({ kind: "mode", mode: draft.mode === "answers" ? "reply" : "answers" })}
-        >
-          {draft.mode === "answers" ? "Reply instead" : "Back to questions"}
-        </Button>
-        {!skipConfirmOpen ? (
-          <Button variant="ghost" size="sm"
-            type="button"
-            className="interaction-skip"
-            aria-expanded={false}
-            disabled={chrome.busy || locked}
-            onClick={() => onEvent({ kind: "request_skip" })}
-          >
-            Skip questionnaire
-          </Button>
-        ) : (
-          <div className="skip-confirm" role="group" aria-label="Confirm skipping the questionnaire">
-            <p>
-              Skipping continues this Run without answers. The model is told that you did not answer and no options are
-              chosen.
-            </p>
-            <Button variant="ghost" size="sm" type="button" className="approval-cancel" onClick={() => onEvent({ kind: "confirm_skip" })}>
-              Confirm skip
-            </Button>
-            <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "cancel_skip" })}>Keep answering</Button>
-          </div>
-        )}
-        {draft.mode === "answers" && !multipleQuestions && questions.length > 0 ? (
-          <Button
-            type="button"
-            className="question-send"
-            disabled={chrome.busy || locked || !canSubmitAnswers(questions)}
-            onClick={() => onEvent({ kind: "submit_answers" })}
-          >
-            Send answer
-          </Button>
-        ) : draft.mode === "reply" ? (
-          <Button
-            type="button"
-            className="question-send"
-            disabled={chrome.busy || locked || draft.replyText.trim().length === 0}
-            onClick={() => onEvent({ kind: "submit_reply" })}
-          >
-            Send reply
-          </Button>
-        ) : null}
-      </div>
+      <QuestionSubmissionFeedback submission={submission} errorId={errorId} onEvent={onEvent} />
+      <QuestionDecisionActions
+        mode={draft.mode}
+        questionCount={questions.length}
+        replyText={draft.replyText}
+        disabled={disabled}
+        skipConfirmOpen={skipConfirmOpen}
+        onEvent={onEvent}
+      />
     </section>
   );
 }
@@ -952,26 +1097,12 @@ export function QuestionInteractionRegion({
     const questions = detail.detail.questions;
     switch (event.kind) {
       case "move_question":
-        setDraft((state) => moveQuestion(state, questions, event.delta));
-        return;
-      case "toggle_option": {
-        const question = questions.find((candidate) => candidate.id === event.questionId);
-        if (question === undefined) return;
-        setDraft((state) => toggleOption(state, question, event.optionId, event.checked));
-        return;
-      }
-      case "other_text": {
-        const question = questions.find((candidate) => candidate.id === event.questionId);
-        if (question === undefined) return;
-        setDraft((state) => setOtherText(state, question, event.value));
-        return;
-      }
+      case "toggle_option":
+      case "other_text":
       case "mode":
-        setDraft((state) => setResponseMode(state, event.mode));
-        setSkipConfirmOpen(false);
-        return;
       case "reply_text":
-        setDraft((state) => setReplyText(state, event.value));
+        setDraft((state) => applyQuestionDraftEvent(state, questions, event));
+        if (event.kind === "mode") setSkipConfirmOpen(false);
         return;
       case "submit_answers":
         void submitCommand({
