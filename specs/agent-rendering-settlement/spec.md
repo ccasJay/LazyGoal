@@ -1,9 +1,9 @@
 ---
 feature: agent-rendering-settlement
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-23
-delivered_at: null
+delivered_at: 2026-11-23
 supersedes: []
 superseded_by: null
 ---
@@ -68,14 +68,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | 消息错锚会影响终态、历史与恢复，正文更新隔离会影响实时排序及滚动。R1.2、R2.2 至 R2.4 覆盖主要影响 | 故障注入和模拟越界审批仅在隔离 Goal 与临时工作区执行。历史数据回填与权限放宽超出本次范围 |
-
-## 任务
-
-- [x] //TODO 1. 修复同次模型调用的过程正文与最终答复结算，并固定故障恢复行为 → R1.1、R1.2；检查：文件 Store 复现用例先失败后通过
-- [x] //TODO 2. 隔离纯正文分片更新与历史投影，统一跟随和阅读锚点恢复 → R2.1、R2.3；检查：逐帧投影计数及滚动锚点专项
-- [x] //TODO 3. 保持工具、问答、候选交接和连接恢复行为，修正审批 fixture 的触发条件 → R2.2、R2.4；检查：单条审批与来源失效专项
-- [x] //TODO 4. 简化投影、条目渲染和正文接纳，补齐变异定位出的边界用例 → R3.1、R3.2；检查：Crapper 与正文归并专项
-
 ## 执行记录
 
 - 状态：blocked
