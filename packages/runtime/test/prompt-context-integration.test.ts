@@ -35,7 +35,6 @@ import type {
     AgentProfile,
     Goal,
     GoalModelSelection,
-    GoalTask,
     ModelContextFramePayload,
 } from "../src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
@@ -109,16 +108,6 @@ function selection(
     };
 }
 
-function createTask(): GoalTask {
-    return {
-        objective: "验证分层上下文执行",
-        completionCriteria: [{
-            text: "inspect_file 的成功 Observation 支持完成声明",
-            acceptance: { expectToolId: "inspect_file", expectOutcome: "success" },
-        }],
-    };
-}
-
 function createPlan(): NonNullable<Goal["state"]["goalPlan"]> {
     const result = reduceGoalPlan(createEmptyGoalPlan(), {
         baseRevision: 0,
@@ -131,8 +120,7 @@ function createPlan(): NonNullable<Goal["state"]["goalPlan"]> {
 function createRunningGoal(input: {
     readonly id: string;
     readonly selection: GoalModelSelection;
-    readonly mode?: "normal" | "plan";
-    readonly approvedTask?: GoalTask;
+    readonly currentStage?: boolean;
     readonly toolIds?: readonly string[];
     readonly goalPlan?: Goal["state"]["goalPlan"];
 }): Goal {
@@ -149,7 +137,6 @@ function createRunningGoal(input: {
         promptBundleVersion: 1,
         profile,
         runId: `${input.id}-run`,
-        mode: input.mode ?? "normal",
         maxSteps: 8,
         modelSelection: input.selection,
     });
@@ -161,18 +148,16 @@ function createRunningGoal(input: {
             run: {
                 ...created.state.run,
                 status: "running",
-                mode: input.mode ?? "normal",
                 exposedToolIds: [...profile.toolIds],
-                ...(input.approvedTask === undefined ? {} : {
-                    approvedTask: input.approvedTask,
+                ...(input.currentStage === true ? {
                     currentStage: {
                         stageId: "stage-1",
                         revision: 1,
                         status: "executing" as const,
-                        target: input.approvedTask.objective,
+                        target: "验证分层上下文执行",
                         acceptanceCriteria: ["测试完成"],
                     },
-                }),
+                } : {}),
             },
         },
     };
@@ -219,8 +204,7 @@ test("strict 多轮 Think 与 prompt-only 直接 Decide 都携带当前分层状
         const goal = createRunningGoal({
             id: `prompt-stage-${scenario.provider}`,
             selection: selected,
-            mode: "plan",
-            approvedTask: createTask(),
+            currentStage: true,
             goalPlan: createPlan(),
         });
         const store = new InMemoryGoalStore();
@@ -259,7 +243,6 @@ test("strict 多轮 Think 与 prompt-only 直接 Decide 都携带当前分层状
             const text = requestText(request);
             for (const sectionId of [
                 "run_mode",
-                "approved_task",
                 "goal_plan",
                 "authorized_tools",
                 "working_memory",
@@ -292,81 +275,13 @@ test("strict 多轮 Think 与 prompt-only 直接 Decide 都携带当前分层状
     }
 });
 
-test("未批准 Plan 保留先提案 Prompt，只读业务 Tool 直接执行", async () => {
-    const selected = selection("openai");
-    const goal = createRunningGoal({
-        id: "prompt-plan-unapproved",
-        selection: selected,
-        mode: "plan",
-        toolIds: [fileTool.definition.id],
-    });
-    const store = new InMemoryGoalStore();
-    const trajectory = new InMemoryTrajectoryStore();
-    await store.save(goal);
-    let toolCalls = 0;
-    const tool: Tool<any> = {
-        ...fileTool,
-        async execute(input: any) {
-            toolCalls += 1;
-            return fileTool.execute(input);
-        },
-    };
-    const registry = new InMemoryToolRegistry([createTestToolRegistration(tool)]);
-    const decideAdapter = new ScriptedAdapter([
-        response({
-            kind: "tool_call",
-            action: {
-                actionId: "plan-preproposal-read",
-                toolId: fileTool.definition.id,
-                input: { path: "README.md" },
-            },
-        }),
-        response({
-            kind: "task_proposal",
-            planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-            task: {
-                objective: "使用已读取的文件继续验证",
-                completionCriteria: [{ text: "提案等待用户批准", acceptance: null }],
-            },
-            approvalRequest: "请批准继续执行当前 Goal。",
-        }),
-    ]);
-    const runner = new Runner({
-        workspaceRoot: boundaryWorkspaceRoot,
-        store,
-        trajectoryStore: trajectory,
-        executor: createExecutor(trajectory, selected, decideAdapter),
-        toolRegistry: registry,
-    });
-
-    const actionWaiting = await runner.run({ goalId: goal.id, runId: goal.state.run.id });
-    assert.equal(actionWaiting.ok, true);
-    if (!actionWaiting.ok) return;
-    assert.equal(actionWaiting.state.status, "waiting");
-    assert.equal(actionWaiting.state.pendingAction, undefined);
-    assert.equal(actionWaiting.state.pendingInteraction?.kind, "task_approval");
-    assert.equal(toolCalls, 1);
-
-    const initialRequest = decideAdapter.requests[0]!;
-    const prompt = requestText(initialRequest);
-    assert.match(prompt, /Plan Run without an approved task: you may investigate only with business Tools explicitly marked `isReadOnly: true`/);
-    assert.match(prompt, /Do not call a mutating or unclassified Tool before task approval/);
-    assert.match(prompt, /inspect_file/);
-    assert.ok(initialRequest.tools?.length);
-
-    assert.equal(decideAdapter.requests.length, 2);
-    assert.match(requestText(decideAdapter.requests[1]!), /Plan Run without an approved task/);
-    assert.ok(trajectory.events.some((event) => event.eventType === "observation_recorded"));
-});
-
 test("授权 Tool Observation 支持 GoalPlan 完成和符合条件的 Run 完成证据", async () => {
     const selected = selection("openai");
     const goalPlan = createPlan();
     const goal = createRunningGoal({
         id: "prompt-plan-evidence",
         selection: selected,
-        mode: "plan",
-        approvedTask: createTask(),
+        currentStage: true,
         goalPlan,
         toolIds: [fileTool.definition.id],
     });
@@ -409,10 +324,7 @@ test("授权 Tool Observation 支持 GoalPlan 完成和符合条件的 Run 完�
         () => response({
             kind: "complete",
             summary: "文件已验证并完成计划项。",
-            completionEvidence: [{
-                criterionIndex: 0,
-                evidenceSequences: [currentObservationSequence(trajectory)],
-            }],
+            evidenceSequences: [currentObservationSequence(trajectory)],
             memoryPatch: null,
         }),
     ]);
@@ -447,8 +359,8 @@ test("越权 Tool 输出被拒绝，已提交未知 section 也在 Adapter 调�
         const goal = createRunningGoal({
             id: "prompt-unauthorized-tool",
             selection: selected,
-            mode: "plan",
-            approvedTask: createTask(),
+            currentStage: true,
+            toolIds: [fileTool.definition.id],
         });
         const store = new InMemoryGoalStore();
         const trajectory = new InMemoryTrajectoryStore();

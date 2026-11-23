@@ -19,7 +19,7 @@ import {
     InMemoryToolRegistry,
 } from "../../tool-core/src/index";
 import { createTestBinding, objectInputSchema } from "../../tool-core/test/binding-fixtures";
-import { currentProtocols } from "../../runtime/test/current-fixtures";
+import { committedToolEvidenceSequenceFromStore, currentProtocols } from "../../runtime/test/current-fixtures";
 import { isSeatbeltSupported } from "../../sandbox/src/index";
 import { BashTool, createExecuteProgramRegistration, ReadFileTool, WriteFileTool } from "../../tools/src/index";
 import { JsonFileGoalStore } from "../src/goal-store";
@@ -56,8 +56,6 @@ test("PTC restores committed reads and waits for a write with an unknown result"
                 run: {
                     ...created.state.run,
                     exposedToolIds: [...created.definition.profile.toolIds],
-                    mode: "plan" as const,
-                    approvedTask: { objective: "Read then write", completionCriteria: [] },
                     currentStage: {
                         stageId: "stage-1",
                         revision: 1,
@@ -120,22 +118,34 @@ test("PTC restores committed reads and waits for a write with an unknown result"
         assert.equal(writeCalls, 1);
 
         let resumedModelCalls = 0;
+        const resumedStores = createStores();
         const resumedExecutor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
-            async execute() {
+            async execute(input) {
                 resumedModelCalls += 1;
-                return { kind: "complete", summary: "Done", completionEvidence: [] };
+                return {
+                    kind: "complete" as const,
+                    summary: "Done",
+                    evidenceSequences: [
+                        await committedToolEvidenceSequenceFromStore(resumedStores.trajectoryStore, input.goal),
+                    ],
+                };
             },
-            async decide() {
+            async decide(input) {
                 resumedModelCalls += 1;
                 return {
                     kind: "decision",
-                    decision: { kind: "complete", summary: "Done", completionEvidence: [] },
+                    decision: {
+                        kind: "complete",
+                        summary: "Done",
+                        evidenceSequences: [
+                            await committedToolEvidenceSequenceFromStore(resumedStores.trajectoryStore, input.goal),
+                        ],
+                    },
                 };
             },
             async think() { throw new Error("Unexpected Think"); },
         };
-        const resumedStores = createStores();
         const resumedRunner = new Runner({
             ...resumedStores, executor: resumedExecutor, toolRegistry: registry,
         });
@@ -212,9 +222,10 @@ test("PTC resumes a reviewed real write, runs Bash, and returns one parent resul
     await mkdir(workspace);
     await writeFile(join(workspace, "input.txt"), "original\n");
     try {
+        const trajectoryStore = new JsonFileTrajectoryStore(join(root, "trajectory"));
         const stores = () => ({
             store: new JsonFileGoalStore(join(root, "goals")),
-            trajectoryStore: new JsonFileTrajectoryStore(join(root, "trajectory")),
+            trajectoryStore,
         });
         const code = "const r=await tools.read_file({path:'input.txt'}); const w=await tools.write_file({path:'output.txt',content:r.observation.output.text.trim()}); const b=await tools.bash({command:'cat output.txt'}); return {read:r.observation.output.text.trim(),write:w.observation.kind,stdout:b.observation.kind==='success'?b.observation.output.stdout.trim():null};";
         const created = createGoal({
@@ -230,8 +241,7 @@ test("PTC resumes a reviewed real write, runs Bash, and returns one parent resul
         const goal = {
             ...created,
             state: { ...created.state, run: {
-                ...created.state.run, exposedToolIds: [...created.definition.profile.toolIds], mode: "plan" as const,
-                approvedTask: { objective: "Read, write and verify", completionCriteria: [] },
+                ...created.state.run, exposedToolIds: [...created.definition.profile.toolIds],
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,
@@ -245,15 +255,27 @@ test("PTC resumes a reviewed real write, runs Bash, and returns one parent resul
         let modelCalls = 0;
         const executor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
-            async execute() {
+            async execute(input) {
                 return modelCalls++ === 0
                     ? { kind: "tool_call", action: { actionId: "real-parent", toolId: "execute_program", input: { code } } }
-                    : { kind: "complete", summary: "Done", completionEvidence: [] };
+                    : {
+                        kind: "complete",
+                        summary: "Done",
+                        evidenceSequences: [
+                            await committedToolEvidenceSequenceFromStore(trajectoryStore, input.goal),
+                        ],
+                    };
             },
-            async decide() {
+            async decide(input) {
                 return { kind: "decision", decision: modelCalls++ === 0
                     ? { kind: "tool_call", action: { actionId: "real-parent", toolId: "execute_program", input: { code } } }
-                    : { kind: "complete", summary: "Done", completionEvidence: [] } };
+                    : {
+                        kind: "complete",
+                        summary: "Done",
+                        evidenceSequences: [
+                            await committedToolEvidenceSequenceFromStore(trajectoryStore, input.goal),
+                        ],
+                    } };
             },
             async think() { throw new Error("Unexpected Think"); },
         };

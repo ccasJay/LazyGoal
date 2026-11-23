@@ -38,10 +38,6 @@ import type { PromptStage } from "../../model-view/src/index";
 import { testAssistantMessage } from "../../runtime/test/current-fixtures";
 
 const intent = "完成示例任务";
-const task = {
-    objective: "实现三阶段上下文",
-    completionCriteria: [{ text: "请求顺序稳定" }, { text: "控制消息不持久化" }],
-};
 const profile: AgentProfile = {
     id: "profile-1",
     name: "示例 Profile",
@@ -154,14 +150,6 @@ function createExecutingGoal(options: {
                 ...(options.pendingAction === undefined
                     ? {}
                     : { pendingAction: options.pendingAction }),
-
-                mode: "plan", approvedTask: task,
-                planRoute: {
-                    revision: 1,
-                    nextStageIndex: 0,
-                    nextStageOrdinal: 2,
-                    stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "已批准路线阶段", acceptanceCriteria: ["阶段验收条件"] }],
-                },
             },
         },
     };
@@ -254,8 +242,6 @@ test("Projector 投影未批准 Goal 的 PromptContext、Conversation 与 Workin
     assert.deepEqual(view.prompt.contextRetrievalProtocol, currentProtocols.contextRetrievalProtocol);
     assert.equal(view.prompt.phase, "executing");
     assert.equal(view.prompt.stage, "decide");
-    assert.equal(view.dynamicContext.runMode, "normal");
-    assert.equal(view.dynamicContext.goalPlanWritable, false);
     assert.equal(view.prompt.profile.id, "profile-1");
     assert.deepEqual(view.workingContext, { phase: "executing", intent, execution: { stepCount: 0 } });
     assert.deepEqual(view.workingMemory, currentWorkingMemory);
@@ -265,7 +251,7 @@ test("Projector 投影未批准 Goal 的 PromptContext、Conversation 与 Workin
     assert.equal(thinkView.prompt.stage, "think");
 });
 
-test("Projector 在各 Run 模式投影已提交 GoalPlan，且不混入 Working Memory plan", () => {
+test("Projector 投影已提交 GoalPlan，且不混入 Working Memory plan", () => {
     const goal = createGoal({
         ...currentProtocols,
         promptBundleVersion: 1,
@@ -273,7 +259,6 @@ test("Projector 在各 Run 模式投影已提交 GoalPlan，且不混入 Working
         intent,
         profile,
         runId: "run-plan-1",
-        mode: "plan",
     });
     const planGoal: Goal = {
         ...goal,
@@ -292,25 +277,11 @@ test("Projector 在各 Run 模式投影已提交 GoalPlan，且不混入 Working
             run: {
                 ...goal.state.run,
                 status: "running",
-                mode: "plan",
-                approvedTask: task,
-                planRoute: {
-                    revision: 1,
-                    nextStageIndex: 0,
-                    nextStageOrdinal: 2,
-                    stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "已批准路线阶段", acceptanceCriteria: ["阶段验收条件"] }],
-                },
             },
         },
     };
 
     const view = project(planGoal, [], currentWorkingMemory);
-    assert.equal(view.dynamicContext.goalPlanWritable, true);
-    assert.deepEqual(view.dynamicContext.planRoute, {
-        revision: 1,
-        nextStageIndex: 0,
-        stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "已批准路线阶段", acceptanceCriteria: ["阶段验收条件"] }],
-    });
     assert.deepEqual(view.dynamicContext.goalPlan, {
         revision: 2,
         items: [{
@@ -330,13 +301,11 @@ test("Projector 在各 Run 模式投影已提交 GoalPlan，且不混入 Working
         state: {
             ...normalGoal.state,
             goalPlan: savedPlan,
-            run: { ...normalGoal.state.run, mode: "normal" },
+            run: { ...normalGoal.state.run },
         },
     };
     const normalView = project(goalWithPlan, [], currentWorkingMemory);
     assert.deepEqual(normalView.dynamicContext.goalPlan, view.dynamicContext.goalPlan);
-    assert.equal(normalView.dynamicContext.runMode, "normal");
-    assert.equal(normalView.dynamicContext.goalPlanWritable, false);
 });
 
 test("Projector 只投影 executing 阶段的任务与有界执行记忆", () => {
@@ -490,7 +459,7 @@ test("Projector 不修改 Goal 且不泄漏 Snapshot 或瞬时资源字段", () 
             result: {
                 kind: "complete",
                 summary: "结束",
-                completionEvidence: [{ criterionIndex: 0, evidenceSequences: [1] }],
+                evidenceSequences: [1],
             },
         },
     });

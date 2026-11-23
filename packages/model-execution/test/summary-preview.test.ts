@@ -93,7 +93,7 @@ test("完整参数块读取只返回顶层 summary 字段值", () => {
 test("没有可公开字段时明确不可用", () => {
     const result = readCompleteSummaryPreview({
         toolId: COMPLETION_CANDIDATE_TOOL_ID,
-        argumentsJson: JSON.stringify({ completionEvidence: [] }),
+        argumentsJson: JSON.stringify({ evidenceSequences: [] }),
     });
     assert.equal(result.matched, false);
     assert.equal(result.text, "");
@@ -126,7 +126,7 @@ function responseWithToolCall(toolId: string, argumentsJson: string): LLMRespons
 test("只有请求实际声明完成候选工具时才产生预览", () => {
     const response = responseWithToolCall(
         COMPLETION_CANDIDATE_TOOL_ID,
-        JSON.stringify({ summary: "已完成", completionEvidence: [] }),
+        JSON.stringify({ summary: "已完成", evidenceSequences: [] }),
     );
     assert.equal(
         readCompletionCandidatePreview(requestWithTools(["read_file"]), response, "call-1"),

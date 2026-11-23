@@ -9,7 +9,7 @@
 | BrowserGoalSession | 浏览器会话投影 DTO。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | Web wire Contract | 全部 Web HTTP、SSE 与浏览器 DTO 由 `wire.ts` 原生 TS 类型定义；Catalog 生成 Schema、校验器、Manifest 和类型化绑定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md)、[构建期 Catalog](../../../contracts/README.md) |
 | unknown / openObject | 任意 JSON 与开放对象的边界策略；未知字段剥离并产生有界诊断，载荷深度独立于生成结构预算。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
-| 跨字段不变量 | 结构解析后执行的 Plan Route、Activity、交互与指标关系检查。 | [Web 传输契约](../README.md) | [不变量目录](../src/invariants) |
+| 跨字段不变量 | 结构解析后执行的 Activity 页与实时事件结构、交互摘要、Trajectory 详情、指标数值与终态摘要关系检查。 | [Web 传输契约](../README.md) | [不变量目录](../src/invariants) |
 | UTF-16 文本上限 | wire 文本按 UTF-16 code unit 计数的唯一实现。 | [Web 传输契约](../README.md) | [utf16.ts](../src/invariants/utf16.ts) |
 | BrowserGoalList | Goal 列表响应信封：可读取摘要与无法读取的历史 Goal 数量。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserGoalSessionState | 只含当前 Run 状态的窄会话 DTO；消息、步骤和阶段历史明确由 Activity 提供。`continuation` 由后端投影普通消息续接可用性，浏览器不得自行推断来源或结算状态。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
@@ -21,11 +21,8 @@
 | BrowserActivityToolState | 事实项携带的最小已提交工具状态：工具身份、执行状态、审批状态、白名单输入与结果摘要、恢复尝试、修订与恢复引用、PTC 父身份和断组边界；不含原始参数、Observation 正文或 reasoning。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityThinkItem | 显式 Think 的既有获准摘要、已提交输出和可选阶段身份；不新增 Step 计数，也不引入私有推理；`executionUnitId` 是定位 Trajectory 完整事件的详情引用。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserMessagePosition | 正式消息所属 Run 的已提交事实锚点与同锚点 Snapshot 次序；不表示墙钟时间或 Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
-| BrowserPlanRouteStage | 任务审批 DTO 中按顺序展示的候选阶段目标与验收条件。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
-| BrowserInteractionView | 当前等待的类型化 wire 摘要：种类、稳定引用、可用决定与截断标记。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
-| BrowserInteractionView | 当前已提交等待的类型化摘要：种类、稳定引用、可用决定与字段级截断标记。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
+| BrowserInteractionView | 当前已提交等待的类型化 wire 摘要：种类（`question`、`action_approval` 或 `action_recovery`）、稳定引用、可用决定与字段级截断标记；每类只允许自己的身份字段与决定子集。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts)、[交互不变量](../src/invariants/interaction.ts) |
 | BrowserInteractionDetailResult | 交互完整审阅内容的读取结果与稳定错误分类。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
-| BrowserPlanRoute | 获批 Plan Run 的完整权威路线及当前游标；普通 Run 省略。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserGoalActivityEvent | 白名单公开的短期 SSE 活动及其来源身份；不持久化。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts) |
 | BrowserGoalEvent | Goal SSE 的唯一事件联合：控制事实与内容事实原位合并，不保留第二条事件流或旧事件双解析。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts)、[Wire 类型](../src/wire.ts) |
 | BrowserControlIntentCommand | Goal／Workspace 作用域的统一控制命令；身份、目标身份与预期修订由 wire 校验。 | [Web 传输契约](../README.md) | [控制命令 DTO](../src/control.ts) |

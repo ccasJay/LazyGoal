@@ -19,7 +19,9 @@ import {
     GoalCoordinator,
     InlineScheduler,
     Runner,
+    type AgentDecision,
     type DecideStageResult,
+    type Goal,
     type JsonValue,
     type StepExecutor,
 } from "../src/index";
@@ -28,7 +30,7 @@ import {
     InMemoryToolRegistry,
     type ToolValidationResult,
 } from "../../tool-core/src/index";
-import { currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools, withDiscoveredProfileTools } from "./current-fixtures";
+import { currentProtocols, InMemoryTrajectoryStore, latestCommittedToolEvidence, withBoundaryCrossingTools, withDiscoveredProfileTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
@@ -53,8 +55,6 @@ function setup(code: string, tool?: ReturnType<typeof createToolRegistration>, c
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "Run program", completionCriteria: [] },
             },
         },
     };
@@ -65,13 +65,21 @@ function setup(code: string, tool?: ReturnType<typeof createToolRegistration>, c
         ...(tool === undefined ? [] : [tool]),
     ]);
     let modelCalls = 0;
-    const decision = () => completeAfterFirst && modelCalls++ > 0
-        ? { kind: "complete" as const, summary: "Done", completionEvidence: [] }
-        : { kind: "tool_call" as const, action: { actionId: "parent", toolId: "execute_program", input: { code } } };
+    const decision = (goal: Goal): AgentDecision => {
+        if (completeAfterFirst && modelCalls++ > 0) {
+            const evidence = latestCommittedToolEvidence(trajectoryStore, goal.state.run.committedThroughSequence);
+            return {
+                kind: "complete" as const,
+                summary: "Done",
+                evidenceSequences: evidence === undefined ? [] : [evidence],
+            };
+        }
+        return { kind: "tool_call" as const, action: { actionId: "parent", toolId: "execute_program", input: { code } } };
+    };
     const executor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
-        async execute() { return decision(); },
-        async decide() { return { kind: "decision", decision: decision() }; },
+        async execute(input) { return decision(input.goal); },
+        async decide(input) { return { kind: "decision", decision: decision(input.goal) }; },
         async think() { throw new Error("Unexpected Think"); },
     };
     return { goal, store, trajectoryStore, registry, executor };
@@ -557,8 +565,6 @@ test("重开 JSON Snapshot 后 pendingStop 的获批 Action 准备、沙箱计�
                 ...created.state,
                 run: {
                     ...created.state.run,
-                    mode: "plan" as const,
-                    approvedTask: { objective: "Recover an approved PTC write", completionCriteria: [] },
                     exposedToolIds: ["execute_program", "large_write"],
                     currentStage: {
                         stageId: "stage-1",
@@ -585,7 +591,7 @@ test("重开 JSON Snapshot 后 pendingStop 的获批 Action 准备、沙箱计�
                             action: { actionId: "pending-stop-parent", toolId: "execute_program", input: { code } },
                         },
                     }
-                    : { kind: "decision", decision: { kind: "complete", summary: "Done", completionEvidence: [] } };
+                    : { kind: "decision", decision: { kind: "complete", summary: "Done", evidenceSequences: [] } };
             },
             async think(): Promise<never> { throw new Error("Unexpected Think"); },
         };

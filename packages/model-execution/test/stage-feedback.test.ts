@@ -12,7 +12,7 @@ import { currentProtocols } from "../../agent/test/current-fixtures";
 
 const goal = createGoal({ ...currentProtocols, id: "feedback", runId: "run-1", intent: "Inspect repository", promptBundleVersion: 1,
     profile: { id: "test", systemPrompt: "Inspect sources", instructions: [], toolIds: [] } });
-const systemDeclarations = createBoundUnifiedToolDeclarations([], modelOutputBindings, true, false, false);
+const systemDeclarations = createBoundUnifiedToolDeclarations([], modelOutputBindings);
 const completeRunDeclaration = systemDeclarations.find(declaration => declaration.id === "system_complete_task")!;
 const startStageDeclaration = createBoundRunStageToolDeclarations({}, modelOutputBindings.systemTools)[0]!;
 

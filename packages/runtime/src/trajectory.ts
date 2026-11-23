@@ -12,7 +12,6 @@ import type {
     AskUserAnswer,
     ExecutionErrorCode,
     Goal,
-    GoalTask,
     JsonValue,
     Observation,
     ToolCallAction,
@@ -22,8 +21,6 @@ import type {
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { SessionInputKind } from "./session-input";
 import type { GoalPlanPatchOperation } from "./goal-plan";
-import { assertValidRunPlanRoute } from "./run-plan";
-import type { RunPlanRouteState } from "./run-plan";
 import type {
     ContextLookupRequest,
     ContextLookupResult,
@@ -119,17 +116,17 @@ export interface ModelContextFramePayload {
  * Domain Event 的稳定事实载荷集合。
  *
  * @remarks
- * 每个事件信封绑定一个 Goal 与 Run。AskUser 回答/取消及任务审批等待、批准和反馈携带
- * 同一交互的 `requestId`，消费者可据此识别过期操作；反馈或批准不会改变事件所属 Run。
+ * 每个事件信封绑定一个 Goal 与 Run。AskUser 回答与取消携带同一交互的 `requestId`，
+ * 消费者可据此识别过期操作。
  * `think_requested` 与 `think_completed` 记录一个 Step 内的阶段控制与自由文本，不是
  * AgentDecision、Tool Observation 或完成证据。
  *
  * @example
  * ```ts
- * const feedback: TrajectoryEventPayload = {
- *     type: "task_feedback_received",
- *     requestId: "proposal-1",
- *     feedback: "缩小验收范围",
+ * const answered: TrajectoryEventPayload = {
+ *     type: "ask_user_answered",
+ *     requestId: "ask-1",
+ *     answers: [],
  * };
  * ```
  */
@@ -162,10 +159,8 @@ export type TrajectoryEventPayload =
     | { readonly type: "run_interrupted_action_unknown"; readonly requestId: string; readonly actionId: string; readonly toolId: string }
     | {
         readonly type: "run_created";
-        readonly mode: "normal" | "plan";
     }
     | { readonly type: "run_resumed" }
-    | { readonly type: "plan_mode_entered" }
     | {
         readonly type: "supervisor_promoted";
         readonly supervisorProfileId: string;
@@ -190,16 +185,6 @@ export type TrajectoryEventPayload =
     | {
         readonly type: "ask_user_skipped";
         readonly requestId: string;
-    }
-    | {
-        readonly type: "task_approved";
-        readonly requestId: string;
-        readonly task: GoalTask;
-    }
-    | {
-        readonly type: "task_feedback_received";
-        readonly requestId: string;
-        readonly feedback: string;
     }
     | {
         readonly type: "decision_received";
@@ -280,7 +265,7 @@ export type TrajectoryEventPayload =
         readonly type: "context_epoch_advanced";
         readonly closedEpoch: EpochRange;
         readonly openedEpoch: ModelContextEpochState;
-        readonly reason: "conversation_pruned" | "input_threshold" | "task_approved" | "threshold_compaction" | "context_window_recovery" | "command_compaction";
+        readonly reason: "conversation_pruned" | "input_threshold" | "threshold_compaction" | "context_window_recovery" | "command_compaction";
         readonly memoryRevisionEventId?: string;
         /** 一轮提炼产物；省略表示本次切换不是由 Compact 产生。 */
         readonly compaction?: ContextEpochCompaction;
@@ -471,11 +456,6 @@ export type TrajectoryEventPayload =
         readonly revision: number;
         readonly summary?: string | undefined;
         readonly evidenceSequences?: readonly number[] | undefined;
-    }
-    | {
-        readonly type: "run_plan_route_revised";
-        readonly route: RunPlanRouteState;
-        readonly reason: string;
     }
     | {
         readonly type: "context_note_declared";
@@ -1009,15 +989,12 @@ const TRAJECTORY_EVENT_TYPES: ReadonlySet<TrajectoryEventType> = new Set([
     "run_interrupted_action_unknown",
     "run_created",
     "run_resumed",
-    "plan_mode_entered",
     "supervisor_promoted",
     "supervisor_released",
     "goal_plan_updated",
     "ask_user_answered",
     "ask_user_replied",
     "ask_user_skipped",
-    "task_approved",
-    "task_feedback_received",
     "decision_received",
     "decide_batch_accepted",
     "think_requested",
@@ -1058,7 +1035,6 @@ const TRAJECTORY_EVENT_TYPES: ReadonlySet<TrajectoryEventType> = new Set([
     "run_stage_declared",
     "run_stage_rejected",
     "run_stage_accepted",
-    "run_plan_route_revised",
     "context_note_declared",
     "execution_error",
     "state_committed",
@@ -1434,16 +1410,8 @@ function assertPayload(payload: unknown, eventType: unknown): void {
         }
     }
     if (eventType === "run_created") {
-        if (Object.keys(payload).some((key) => !["type", "mode"].includes(key))) {
-            throw new TrajectoryProtocolError("run_created contains unknown fields");
-        }
-        if (payload.mode !== "normal" && payload.mode !== "plan") {
-            throw new TrajectoryProtocolError("run_created.mode must be normal or plan");
-        }
-    }
-    if (eventType === "plan_mode_entered") {
         if (Object.keys(payload).some((key) => key !== "type")) {
-            throw new TrajectoryProtocolError("plan_mode_entered contains unknown fields");
+            throw new TrajectoryProtocolError("run_created contains unknown fields");
         }
     }
     if (eventType === "supervisor_promoted") {
@@ -1510,36 +1478,15 @@ function assertPayload(payload: unknown, eventType: unknown): void {
         }
         assertNonEmptyString(payload.requestId, "ask_user_skipped.requestId");
     }
-    if (eventType === "task_approved") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "task"].includes(key))) {
-            throw new TrajectoryProtocolError("task_approved contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "task_approved.requestId");
-        if (
-            !isRecord(payload.task)
-            || typeof payload.task.objective !== "string"
-            || !payload.task.objective
-            || !Array.isArray(payload.task.completionCriteria)
-        ) {
-            throw new TrajectoryProtocolError("task_approved task is invalid");
-        }
-    }
-    if (eventType === "task_feedback_received") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "feedback"].includes(key))) {
-            throw new TrajectoryProtocolError("task_feedback_received contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "task_feedback_received.requestId");
-        assertNonEmptyString(payload.feedback, "task_feedback_received.feedback");
-    }
     if (eventType === "run_waiting") {
         if (Object.keys(payload).some((key) => !["type", "reason", "requestId"].includes(key))) {
             throw new TrajectoryProtocolError("run_waiting contains unknown fields");
         }
         assertNonEmptyString(payload.reason, "run_waiting.reason");
-        if (payload.reason === "task_approval" || payload.reason === "ask_user" || payload.reason === "plan_route_approval") {
+        if (payload.reason === "ask_user") {
             assertNonEmptyString(payload.requestId, "run_waiting.requestId");
         } else if (payload.requestId !== undefined) {
-            throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user, task_approval or plan_route_approval");
+            throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user");
         }
     }
     if (eventType === "session_input_admitted") {
@@ -1611,7 +1558,6 @@ function assertPayload(payload: unknown, eventType: unknown): void {
         if (!isRecord(payload.closedEpoch) || !isRecord(payload.openedEpoch)
             || (payload.reason !== "conversation_pruned"
                 && payload.reason !== "input_threshold"
-                && payload.reason !== "task_approved"
                 && payload.reason !== "threshold_compaction"
                 && payload.reason !== "context_window_recovery"
                 && payload.reason !== "command_compaction")) {
@@ -1699,30 +1645,6 @@ function assertPayload(payload: unknown, eventType: unknown): void {
                     throw new TrajectoryProtocolError("run_stage_accepted.evidenceSequences items must be non-negative integers");
                 }
             }
-        }
-    }
-    if (eventType === "run_plan_route_revised") {
-        if (Object.keys(payload).some((key) => !["type", "route", "reason"].includes(key))) {
-            throw new TrajectoryProtocolError("run_plan_route_revised contains unknown fields");
-        }
-        assertNonEmptyString(payload.reason, "run_plan_route_revised.reason");
-        if (!isRecord(payload.route)
-            || Object.keys(payload.route).some((key) => !["revision", "revisionReason", "nextStageIndex", "nextStageOrdinal", "stages"].includes(key))
-            || !Number.isSafeInteger(payload.route.revision)
-            || (payload.route.revision as number) < 2
-            || payload.route.revisionReason !== payload.reason
-            || !Number.isSafeInteger(payload.route.nextStageIndex)
-            || !Number.isSafeInteger(payload.route.nextStageOrdinal)
-            || !Array.isArray(payload.route.stages)
-            || payload.route.stages.length === 0) {
-            throw new TrajectoryProtocolError("run_plan_route_revised route is invalid");
-        }
-        try {
-            assertValidRunPlanRoute(payload.route as unknown as RunPlanRouteState);
-        } catch (error) {
-            throw new TrajectoryProtocolError(
-                `run_plan_route_revised route is invalid: ${error instanceof Error ? error.message : String(error)}`,
-            );
         }
     }
     if (eventType === "context_note_declared") {
@@ -1989,14 +1911,11 @@ export function classifyTrajectoryEvent(
         case "run_started":
         case "run_created":
         case "run_resumed":
-        case "plan_mode_entered":
         case "supervisor_promoted":
         case "supervisor_released":
         case "ask_user_answered":
         case "ask_user_replied":
         case "ask_user_skipped":
-        case "task_approved":
-        case "task_feedback_received":
         case "steer_input_received":
         case "steer_input_applied":
         case "session_input_admitted":
@@ -2025,7 +1944,6 @@ export function classifyTrajectoryEvent(
         case "run_stage_declared":
         case "run_stage_rejected":
         case "run_stage_accepted":
-        case "run_plan_route_revised":
         case "context_note_declared":
             return "decision";
         case "memory_patch_accepted":

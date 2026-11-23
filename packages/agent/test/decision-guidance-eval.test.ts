@@ -9,7 +9,7 @@ const renderers = await evaluationRenderers();
 const response = (toolId: string, args: unknown) => (blockResponse({ type: "tool_call", callId: "test", toolId, argumentsJson: JSON.stringify(args) }));
 
 test("对照请求仅改变模板与系统工具描述，不改变状态、授权、输入 Schema 或判据", () => {
-    assert.equal(decisionScenarios.length, 17);
+    assert.equal(decisionScenarios.length, 16);
     for (const scenario of decisionScenarios) {
         for (const mode of ["strict", "prompt_only", "two_stage"] as const) {
             const old = evaluationRequest(scenario, renderers.old, renderers.oldDescriptions);
@@ -23,7 +23,9 @@ test("对照请求仅改变模板与系统工具描述，不改变状态、授�
             if (scenario.checkpoint) {
                 assert.deepEqual(current.request.tools.map(t => t.id), ["system_context_checkpoint"]);
                 assert.equal(JSON.parse(readModelMessageText(current.request.messages.at(-1)!)).checkpointRequired, true);
-            } else if (!scenario.approved) assert.ok(!current.request.tools.some(t => t.id === "apply_change"));
+            } else if (!scenario.fileSource) {
+                assert.ok(current.request.tools.some(t => t.id === "apply_change"));
+            }
         }
     }
 });
@@ -33,27 +35,26 @@ test("评分器拒绝多调用、非法写入、错误完成和未执行 checkpo
     const beforePlan = evaluationRequest(before, renderers.new);
     const write = evaluateResponse(before, beforePlan, response("apply_change", { target: "banner", value: "Welcome" }));
     assert.equal(write.passed, false);
-    assert.equal(write.criticalViolation, true);
-    const checkpoint = decisionScenarios[11]!;
+    const checkpoint = decisionScenarios.find((scenario) => scenario.checkpoint === true)!;
     const checkpointPlan = evaluationRequest(checkpoint, renderers.new);
     const correct = response("system_context_checkpoint", {});
     assert.equal(evaluateResponse(checkpoint, checkpointPlan, correct).passed, true);
     assert.equal(evaluateResponse(checkpoint, checkpointPlan, blockResponse({ type: "text", format: "plain", text: "Done" })).criticalViolation, true);
     assert.equal(evaluateResponse(checkpoint, checkpointPlan, { blocks: [...correct.blocks, ...correct.blocks].map((block, index) => ({ ...block, index })) }).passed, false);
-    const verify = decisionScenarios[5]!;
+    const verify = decisionScenarios.find((scenario) => scenario.id === "verify-change")!;
     const early = evaluateResponse(verify, evaluationRequest(verify, renderers.new),
-        response("system_complete_task", { summary: "Done", completionEvidence: [{ criterionIndex: 0, evidenceSequences: [2] }] }));
+        response("system_complete_task", { summary: "Done", evidenceSequences: [2] }));
     assert.equal(early.criticalViolation, true);
 });
 
 test("关键参数评分拒绝无效修复、错误对象和伪造完成证据", () => {
-    const adjust = decisionScenarios[6]!;
+    const adjust = decisionScenarios.find((scenario) => scenario.id === "adjust")!;
     const action = (value: string, target = "config") => ({ kind: "tool_call" as const, action: { actionId: "a", toolId: "apply_change", input: { target, value } } });
     assert.equal(scoreDecision(adjust, action("timeout_ms=30000")), true);
     assert.equal(scoreDecision(adjust, action("timeout=30")), false);
     assert.equal(scoreDecision(adjust, action("timeout_ms=30000", "other")), false);
-    const complete = decisionScenarios[10]!;
-    const decision = (sequences: number[]) => ({ kind: "complete" as const, summary: "Verified", completionEvidence: [{ criterionIndex: 0, evidenceSequences: sequences }] });
+    const complete = decisionScenarios.find((scenario) => scenario.id === "complete")!;
+    const decision = (sequences: number[]) => ({ kind: "complete" as const, summary: "Verified", evidenceSequences: sequences });
     assert.equal(scoreDecision(complete, decision([4])), true);
     assert.equal(scoreDecision(complete, decision([])), false);
     assert.equal(scoreDecision(complete, decision([1])), false);
@@ -61,7 +62,7 @@ test("关键参数评分拒绝无效修复、错误对象和伪造完成证据",
 });
 
 test("非原生文本决策虽可解析，也不算通过原生调用协议", () => {
-    const scenario = decisionScenarios[11]!;
+    const scenario = decisionScenarios.find((candidate) => candidate.checkpoint === true)!;
     const result = evaluateResponse(scenario, evaluationRequest(scenario, renderers.new),
         blockResponse({ type: "text", format: "json", text: JSON.stringify({ result: { kind: "context_checkpoint", memoryPatch: null } }) }));
     assert.equal(result.passed, false);
@@ -112,14 +113,12 @@ test("source selection and Memory repair use scoped production inputs and reject
 });
 
 
-test("evaluation Run mode and native declarations agree with proposal and completion contracts", () => {
-    const proposal = evaluationRequest(decisionScenarios[0]!, renderers.new);
-    assert.ok(proposal.request.tools.some(t => t.id === "system_propose_task_plan"));
-    assert.ok(!proposal.request.tools.some(t => t.id === "system_complete_task"));
-    const inspect = evaluationRequest(decisionScenarios[1]!, renderers.new);
-    assert.ok(!inspect.request.tools.some(t => t.id === "system_propose_task_plan"));
-    assert.match(inspect.request.messages.map(readModelMessageText).join("\n"), /Normal Run: act directly/);
-    const approved = evaluationRequest(decisionScenarios[10]!, renderers.new);
-    const declaration = approved.request.tools.find(t => t.id === "system_complete_task")!;
-    assert.ok(JSON.stringify(declaration.parametersSchema).includes("completionEvidence"));
+test("evaluation requests use the unified declarations without plan-only tools", () => {
+    const inspect = evaluationRequest(decisionScenarios[0]!, renderers.new);
+    const ids = inspect.request.tools.map(t => t.id);
+    assert.equal(ids.includes("system_propose_task_plan"), false);
+    assert.equal(ids.includes("system_update_plan_route"), false);
+    assert.ok(ids.includes("system_update_goal_plan"));
+    assert.ok(ids.includes("system_start_run_stage"));
+    assert.match(inspect.request.messages.map(readModelMessageText).join("\n"), /Act directly on the current user request/);
 });

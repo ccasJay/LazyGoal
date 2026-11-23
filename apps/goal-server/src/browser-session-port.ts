@@ -378,7 +378,6 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     const goal = await scheduler.createGoal({
                         goalId: id,
                         intent,
-                        mode: command.mode ?? "normal",
                         modelSelection,
                     }, workspace);
                     const authorization: GoalTriggerContext["authorization"] = {
@@ -562,8 +561,6 @@ function toGoalUserAction(
         case "answer_ask_user": return { kind: "answer_ask_user", requestId, answers: response.answers };
         case "reply_to_question": return { kind: "reply_to_question", requestId, content: response.content };
         case "skip_question": return { kind: "skip_question", requestId };
-        case "approve_task": return { kind: "approve_task", requestId };
-        case "feedback_task": return { kind: "feedback_task", requestId, feedback: response.feedback };
         case "approve_action": return {
             kind: "approve_action", actionId: response.actionId,
             ...(response.scope === undefined ? {} : { scope: response.scope }), approvalInputId,

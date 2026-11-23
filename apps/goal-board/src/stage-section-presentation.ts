@@ -1,5 +1,4 @@
 import type {
-  BrowserPlanRouteStageState,
   BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
 import type { ActivityGroupStatus } from "./activity-projector";
@@ -82,14 +81,12 @@ export function selectStageSectionPresentation(input: {
   readonly runStatus: BrowserRunStatus;
   readonly newerItemCount: number;
   readonly contextStatus?: string;
-  readonly routeStage?: BrowserPlanRouteStageState;
   readonly outcome?: string;
   readonly continued: boolean;
 }): StageSectionPresentation {
   const runId = input.entries[0]?.runId;
   const activities = input.entries.filter((entry) => entry.kind === "activity");
   const accepted = input.contextStatus === "accepted"
-    || input.routeStage?.status === "accepted"
     || input.outcome === "run_stage_accepted";
   const attention = input.entries.filter((entry) => entry.kind === "activity"
     ? entry.group.members.some((member) => needsAttentionStatus(member.status))
@@ -99,8 +96,8 @@ export function selectStageSectionPresentation(input: {
   const currentRun = runId === input.currentRunId;
   const running = !accepted && currentRun && input.runStatus === "running"
     && (!input.continued || activities.some((entry) => isActiveStatus(entry.group.status)))
-    && (input.routeStage?.status === "executing" || (input.newerItemCount === 0
-      && (input.contextStatus === "executing" || activities.some((entry) => isActiveStatus(entry.group.status)))));
+    && (input.newerItemCount === 0
+      && (input.contextStatus === "executing" || activities.some((entry) => isActiveStatus(entry.group.status))));
   const waiting = currentRun && input.runStatus === "waiting" && input.newerItemCount === 0
     && activities.some((entry) => entry.group.members.some((member) => member.status === "waiting"));
   const rejected = !accepted && (input.contextStatus === "rejected" || input.outcome === "run_stage_rejected");

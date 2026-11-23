@@ -25,21 +25,6 @@ export type {
     ReviseRunStageInput,
 } from "./run-stage";
 export {
-    acceptRunPlanStage,
-    activateRunPlanStage,
-    assertValidRunPlanRoute,
-    createRunPlanRoute,
-    reviseRunPlanRoute,
-    reviseRunPlanExecution,
-    updateRunPlanStage,
-    RunPlanTransitionError,
-} from "./run-plan";
-export type {
-    RunPlanRouteState,
-    RunPlanRouteCandidate,
-    RunPlanStageState,
-} from "./run-plan";
-export {
     validateAndReduceContextNotes,
 } from "./context-notes";
 export type {
@@ -66,7 +51,6 @@ export type {
     GoalPlanReducerResult,
     GoalPlanStatus,
 } from "./goal-plan";
-export { canUpdateGoalPlan } from "./run-mode-capabilities";
 export { findTools } from "./tool-discovery";
 export type { ToolDiscoveryResult } from "./tool-discovery";
 export {
@@ -116,10 +100,6 @@ export type {
     AssistantMessage,
     AssistantMessagePurpose,
     AgentDecision,
-    CompletionAcceptance,
-    CompletionEvidence,
-    CompletionExpectOutcome,
-    CompletionCriterion,
     StructuredAgentDecision,
     BlockerCreate,
     BlockerUpdate,
@@ -136,10 +116,8 @@ export type {
     GoalMessagePosition,
     GoalMessageSource,
     GoalModelSelection,
-    RunMode,
     CompletedRunRecord,
     GoalState,
-    GoalTask,
     GoalWorkflowState,
     HypothesisCreate,
     HypothesisUpdate,
@@ -165,8 +143,6 @@ export type {
     PendingProgram,
     PendingInteraction,
     PendingInteractionAskUser,
-    PendingInteractionPlanRouteApproval,
-    PendingInteractionTaskApproval,
     PendingThink,
     PendingModelRepair,
     StepRecord,

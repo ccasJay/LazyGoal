@@ -40,11 +40,6 @@ const profile = {
     toolIds: ["navigate_to"],
 };
 
-const task = {
-    objective: "完成前缀对齐验证",
-    completionCriteria: [{ text: "根前缀完全固定" }, { text: "尾部增量最小化" }],
-};
-
 const tools = [
     createTestToolDefinition("navigate_to", objectInputSchema({ location: { type: "string" } }), {
         description: "移动到指定目标位置",
@@ -56,7 +51,6 @@ function createExecutingGoal(options: {
     readonly stepCount?: number;
     readonly lastStep?: StepRecord;
     readonly workflow?: Goal["state"]["workflow"];
-    readonly unapproved?: boolean;
 } = {}): Goal {
     const goal = createGoal({
         ...currentProtocols,
@@ -83,11 +77,7 @@ function createExecutingGoal(options: {
                 ...goal.state.run,
                 status: "running",
                 stepCount: options.stepCount ?? 0,
-                ...(options.lastStep === undefined ? {} : { lastStep: options.lastStep }),
-
-                mode: "plan",
-                ...(options.unapproved === true ? {} : { approvedTask: task }),
-            },
+                ...(options.lastStep === undefined ? {} : { lastStep: options.lastStep }),            },
         },
     };
 }
@@ -129,10 +119,6 @@ test("同一 Goal 在 Executing 阶段连续执行 10 步，Goal-stable 根前�
         assert.equal(systemMessage.role, "system");
         assert.deepEqual(request.promptCacheBreakpoints, [{ after: "system" }]);
         const dynamicText = dynamicSectionText(request);
-        assert.match(dynamicText, /Approved Goal Task Contract:/);
-        assert.match(dynamicText, /Objective: 完成前缀对齐验证/);
-        assert.match(dynamicText, /- \[0\] 根前缀完全固定/);
-        assert.match(dynamicText, /- \[1\] 尾部增量最小化/);
 
         hashes.push(sha256(readModelMessageText(systemMessage)));
     }
@@ -310,58 +296,3 @@ test("从已持久化的 Goal Snapshot 恢复后生成的 LLM 请求完全幂等
     assert.equal(planBefore.bundle.name, planAfter.bundle.name);
 });
 
-test("任务批准前与任务批准后，前缀按需更新并在批准后恢复连续哈希稳定性", async () => {
-    const renderer = await createDefaultPromptBundleRenderer();
-    const trajectoryStore = createInMemoryTrajectoryStore();
-    const assembler = new TrajectoryModelContextAssembler({ trajectoryStore, policy });
-
-    // 1. 未批准任务：只读读取与任务提案契约
-    const unapprovedGoal = createExecutingGoal({
-        stepCount: 0,
-        unapproved: true,
-        workflow: {
-            phase: "executing",
-        },
-    });
-    const unapprovedPlan = await buildStepRequest(
-        unapprovedGoal,
-        tools,
-        renderer,
-        contextCompactor,
-        undefined,
-        currentWorkingMemory,
-        assembler,
-    );
-    assert.match(readModelMessageText(unapprovedPlan.request.messages[0]!), /Active Decide Instructions:/);
-    assert.doesNotMatch(dynamicSectionText(unapprovedPlan.request), /Approved Goal Task Contract:/);
-
-    // 2. 进入任务已批准执行阶段后，注入 Task 契约
-    const executingGoal1 = createExecutingGoal({ stepCount: 1 });
-    const executingPlan1 = await buildStepRequest(
-        executingGoal1,
-        tools,
-        renderer,
-        contextCompactor,
-        undefined,
-        currentWorkingMemory,
-        assembler,
-    );
-    assert.match(readModelMessageText(executingPlan1.request.messages[0]!), /Active Decide Instructions:/);
-    assert.match(dynamicSectionText(executingPlan1.request), /Approved Goal Task Contract:/);
-
-    // 3. 任务已批准执行阶段的后续步，哈希保持一致
-    const executingGoal2 = createExecutingGoal({ stepCount: 2 });
-    const executingPlan2 = await buildStepRequest(
-        executingGoal2,
-        tools,
-        renderer,
-        contextCompactor,
-        undefined,
-        currentWorkingMemory,
-        assembler,
-    );
-    assert.equal(
-        sha256(readModelMessageText(executingPlan1.request.messages[0]!)),
-        sha256(readModelMessageText(executingPlan2.request.messages[0]!)),
-    );
-});

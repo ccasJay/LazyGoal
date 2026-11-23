@@ -12,7 +12,7 @@ import {
     type Tool,
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
-import { BaseTestStepExecutor, trajectoryStoreFor } from "./current-fixtures";
+import { BaseTestStepExecutor, committedToolEvidenceSequence, InMemoryTrajectoryStore, trajectoryStoreFor, withDiscoveredProfileTools } from "./current-fixtures";
 import type {
     AgentDecision,
     AgentProfile,
@@ -80,7 +80,7 @@ class WorkflowStore implements GoalStore {
 }
 
 class WorkflowStepExecutor extends BaseTestStepExecutor {
-    private readonly decisions: readonly AgentDecision[] = [
+    private readonly decisions: readonly (AgentDecision | ((goal: Goal) => AgentDecision))[] = [
         {
             kind: "ask_user",
             questions: [
@@ -104,45 +104,36 @@ class WorkflowStepExecutor extends BaseTestStepExecutor {
             },
         },
         {
-            kind: "task_proposal",
-            planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-            task: {
-                objective: "Implement JSON session persistence",
-                completionCriteria: [],
-            },
-            approvalRequest: "Approve this implementation task?",
-        },
-        {
-            kind: "run_stage_update",
-            target: "Complete the proposed task",
-            acceptanceCriteria: ["The task outcome is verified"],
-        },
-        {
             kind: "wait",
             reason: "Write permission required",
         },
-        {
+        (goal) => ({
             kind: "complete",
             summary: "Persistence implemented",
-            completionEvidence: [],
-        },
+            evidenceSequences: [
+                committedToolEvidenceSequence(this.trajectory, goal.state.run.committedThroughSequence),
+            ],
+        }),
     ];
     private callCount = 0;
 
-    constructor(private readonly events: string[]) {
+    constructor(
+        private readonly events: string[],
+        private readonly trajectory: InMemoryTrajectoryStore,
+    ) {
         super();
     }
 
     async execute({ goal }: StepExecutionInput): Promise<AgentDecision> {
         this.events.push(`step:${goal.state.run.stepCount}`);
-        const decision = this.decisions[this.callCount];
+        const entry = this.decisions[this.callCount];
         this.callCount += 1;
 
-        if (decision === undefined) {
+        if (entry === undefined) {
             throw new Error("Unexpected StepExecutor call");
         }
 
-        return decision;
+        return typeof entry === "function" ? entry(goal) : entry;
     }
 }
 
@@ -156,19 +147,20 @@ function requireSuccess(
     return result;
 }
 
-test("runs the complete ask_user, ordinary read, task approval, blocked resume, and execution flow", async () => {
+test("runs the complete ask_user, ordinary read, blocked resume, and execution flow", async () => {
     const events: string[] = [];
     const store = new WorkflowStore(events);
+    const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
-        executor: new WorkflowStepExecutor(events),
+        executor: new WorkflowStepExecutor(events, trajectory),
         toolRegistry: new InMemoryToolRegistry([
             createTestToolRegistration(readFileTool),
         ]),
     });
     const coordinator = new GoalCoordinator({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         scheduler: new InlineScheduler(runner),
     });
@@ -179,7 +171,6 @@ test("runs the complete ask_user, ordinary read, task approval, blocked resume, 
             goalId: ref.goalId,
             intent: "Build resumable persistence",
             profileId: profile.id,
-            mode: "plan",
         },
         {
             profiles: new SingleProfileRegistry(),
@@ -193,16 +184,9 @@ test("runs the complete ask_user, ordinary read, task approval, blocked resume, 
     assert.equal(launched.phase, "executing");
     assert.equal(launched.waitingFor, "ask_user");
     assert.equal(launched.goal.state.run.stepCount, 0);
-    assert.equal(launched.goal.state.run.approvedTask, undefined);
     assert.equal(launched.goal.state.run.pendingInteraction?.kind, "ask_user");
 
-    await store.save({
-        ...launched.goal,
-        state: {
-            ...launched.goal.state,
-            run: { ...launched.goal.state.run, exposedToolIds: [...profile.toolIds] },
-        },
-    });
+    await store.save(withDiscoveredProfileTools(launched.goal));
 
     const askUserInteraction = launched.goal.state.run.pendingInteraction;
     assert.equal(askUserInteraction.kind, "ask_user");
@@ -225,40 +209,13 @@ test("runs the complete ask_user, ordinary read, task approval, blocked resume, 
 
     assert.equal(proposed.kind, "waiting");
     assert.equal(proposed.phase, "executing");
-    assert.equal(proposed.waitingFor, "task_approval");
-    assert.equal(proposed.goal.state.run.stepCount, 1);
-    assert.equal(proposed.goal.state.run.lastStep?.kind, "action");
-    if (proposed.goal.state.run.lastStep?.kind === "action") {
-        assert.equal(proposed.goal.state.run.lastStep.action.actionId, "workflow-read-1");
-        assert.equal(proposed.goal.state.run.lastStep.observation.kind, "success");
-    }
-    assert.equal(proposed.goal.state.run.approvedTask, undefined);
-    assert.equal(proposed.goal.state.run.pendingInteraction?.kind, "task_approval");
-    const pendingProposal = proposed.goal.state.run.pendingInteraction;
-    if (pendingProposal?.kind !== "task_approval") assert.fail("Expected a pending task proposal");
-    const requestId = pendingProposal.requestId;
+    assert.equal(proposed.waitingFor, "blocked");
+    assert.equal(proposed.goal.state.run.stepCount, 2);
+    assert.equal(proposed.goal.state.run.lastStep?.kind, "decision");
 
-    const trajectory = await trajectoryStoreFor(store).read({
-        goalId: ref.goalId,
-        runId: ref.runId,
-    });
-    assert.ok(trajectory.some((event) => event.eventType === "action_staged"));
-    assert.ok(trajectory.some((event) => event.eventType === "observation_recorded"));
-
-    events.length = 0;
-    const blocked = requireSuccess(await coordinator.resume({
-        ref,
-        action: { kind: "approve_task", requestId },
-    }));
-
-    assert.equal(blocked.kind, "waiting");
-    assert.equal(blocked.phase, "executing");
-    assert.equal(blocked.waitingFor, "blocked");
-    assert.equal(blocked.goal.state.run.stepCount, 3);
-    assert.deepEqual(blocked.goal.state.run.approvedTask, {
-        objective: "Implement JSON session persistence",
-        completionCriteria: [],
-    });
+    const trajectoryEvents = await trajectory.read({ goalId: ref.goalId, runId: ref.runId });
+    assert.ok(trajectoryEvents.some((event) => event.eventType === "action_staged"));
+    assert.ok(trajectoryEvents.some((event) => event.eventType === "observation_recorded"));
 
     events.length = 0;
     const completed = requireSuccess(await coordinator.resume({
@@ -269,9 +226,5 @@ test("runs the complete ask_user, ordinary read, task approval, blocked resume, 
     assert.equal(completed.kind, "terminal");
     assert.equal(completed.phase, "executing");
     assert.equal(completed.goal.state.run.status, "completed");
-    assert.equal(completed.goal.state.run.stepCount, 4);
-    const route = completed.goal.state.run.planRoute;
-    assert.ok(route !== undefined);
-    assert.equal(route.nextStageIndex, route.stages.length);
-    assert.equal(route.stages[0]?.status, "accepted");
+    assert.equal(completed.goal.state.run.stepCount, 3);
 });

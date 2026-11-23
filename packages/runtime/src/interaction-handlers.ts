@@ -71,7 +71,7 @@ export interface InteractionHandlerCall {
  *
  * @example
  * ```ts
- * const result: InteractionHandlerResult = { kind: "respond", response: { kind: "approve_task" } };
+ * const result: InteractionHandlerResult = { kind: "respond", response: { kind: "retry_unknown_action", actionId: "act-1", recoveryRef: "recovery-1" } };
  * ```
  */
 export type InteractionHandlerResult =
@@ -82,25 +82,21 @@ export type InteractionHandlerResult =
  * 按交互种类注册的宿主处理函数集合。
  *
  * @remarks
- * 每个函数只处理对应种类：`onQuestion` 不得代答任务或 Action 审批，
- * `onPlanRouteApproval` 只处理 Plan 路线修订审批，`onActionApproval` 只处理工具／
+ * 每个函数只处理对应种类：`onQuestion` 不得代答 Action 审批，
+ * `onActionApproval` 只处理工具／
  * 沙箱审批，`onActionRecovery` 必须单独注册；工具恢复请求不会降级调用普通审批
  * 函数，自动放行的工具不产生审批请求。
  *
  * @example
  * ```ts
  * const handlers: SessionInteractionHandlers = {
- *   onTaskApproval: async () => ({ kind: "respond", response: { kind: "approve_task" } }),
+ *   onActionRecovery: async () => ({ kind: "respond", response: { kind: "retry_unknown_action", actionId: "act-1", recoveryRef: "recovery-1" } }),
  * };
  * ```
  */
 export interface SessionInteractionHandlers {
     /** 问答等待的处理函数；省略表示交由真人回答。 */
     readonly onQuestion?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
-    /** 任务提案审批的处理函数；省略表示交由真人批准或反馈。 */
-    readonly onTaskApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
-    /** Plan 路线修订审批的处理函数；省略表示交由真人批准或保留原路线。 */
-    readonly onPlanRouteApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
     /** 工具／沙箱审批的处理函数；不处理未知结果恢复请求。 */
     readonly onActionApproval?: (call: InteractionHandlerCall) => InteractionHandlerResult | Promise<InteractionHandlerResult>;
     /** Action 结果未知恢复的处理函数；批准意味着允许原操作再次执行。 */
@@ -192,8 +188,6 @@ export interface InteractionHandlerAttachOptions {
 export function handlerNameFor(view: GoalInteractionView): keyof SessionInteractionHandlers {
     switch (view.kind) {
         case "question": return "onQuestion";
-        case "task_approval": return "onTaskApproval";
-        case "plan_route_approval": return "onPlanRouteApproval";
         case "action_approval": return "onActionApproval";
         case "action_recovery": return "onActionRecovery";
     }

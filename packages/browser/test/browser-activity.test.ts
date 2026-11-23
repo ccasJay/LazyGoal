@@ -41,7 +41,6 @@ test("Activity 路由校验双向游标并只返回受限页", async () => {
                 beforeCursor: "older-window",
             } };
         },
-        async enterPlanMode() { return { ok: false as const, error: "plan_mode_failed" as const }; },
         async models() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async setModelPreference() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async selectModel() { return { ok: false as const, error: "model_selection_failed" as const }; },
@@ -92,7 +91,6 @@ test("view=state 返回显式标注历史外置的窄状态，不读取完整会
         async read() { fullReads += 1; return { goalId: "goal-1", messages: [], runs: [], historyTruncated: false }; },
         readState: (goalId: string) => readBrowserControlSnapshot(goalId, store, () => false),
         session: { readState: async () => { throw new Error("Unexpected separate session read"); } },
-        async enterPlanMode() { return { ok: false as const, error: "plan_mode_failed" as const }; },
         async models() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async setModelPreference() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async selectModel() { return { ok: false as const, error: "model_selection_failed" as const }; },
@@ -279,7 +277,7 @@ test("Activity 事实携带最小已提交工具状态白名单，并按真实�
     const answerBoundary = allocateImmutableEvent({
         goalId: goal.id, runId: goal.state.run.id, phase: "executing", executionUnitId: "assistant-unit",
         eventType: "decision_received",
-        payload: { type: "decision_received", decision: { kind: "complete", summary: "A visible reply", completionEvidence: [] } },
+        payload: { type: "decision_received", decision: { kind: "complete", summary: "A visible reply", evidenceSequences: [] } },
     }, 7);
     const committed = [...createCall(1, "unit-1", "action-1"), answerBoundary, ...createCall(8, "unit-2", "action-2")];
     const store = { restore: async (id: string) => (id === goal.id ? goal : undefined) };
@@ -436,7 +434,6 @@ test("正式 HTTP 从重建的文件 Store 读取 Activity，并遵守 Snapshot 
                 return readBrowserGoalActivity(goalId, query, restoredGoals, (trajectoryQuery) =>
                     readTrajectoryAtSnapshot(restoredGoals, restoredTrajectory, trajectoryQuery));
             },
-            async enterPlanMode() { return { ok: false as const, error: "plan_mode_failed" as const }; },
             async models() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
             async setModelPreference() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
             async selectModel() { return { ok: false as const, error: "model_selection_failed" as const }; },
@@ -469,7 +466,6 @@ test("Activity HTTP 访问控制在 Host、Origin 或 Bearer 拒绝时先于任�
         async read() { return undefined; },
         async readState() { reads += 1; return undefined; },
         async readActivity() { reads += 1; return { ok: false as const, error: "goal_not_found" as const }; },
-        async enterPlanMode() { return { ok: false as const, error: "plan_mode_failed" as const }; },
         async models() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async setModelPreference() { return { ok: false as const, error: "model_catalog_unavailable" as const }; },
         async selectModel() { return { ok: false as const, error: "model_selection_failed" as const }; },

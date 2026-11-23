@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserInteractionDetailResult,BrowserInteractionDetail,BrowserAskUserQuestion,BrowserAskUserOption,BrowserInteractionPlanRouteApproval,BrowserPlanRouteStage,BrowserParentProgram",
-    "sha256": "7f370bbef1a9eddf6d8b670a3d9b23fdbe1be3e1229ac3b9c7669409fbe17642"
+    "path": "packages/web-contracts/src/wire.ts#BrowserInteractionDetailResult,BrowserInteractionDetail,BrowserAskUserQuestion,BrowserAskUserOption,BrowserParentProgram",
+    "sha256": "677d28d61dc1f2a25d4bae01ba1fb22d240b0b02c44f62b84117b7ba5ef58dbc"
   },
   "generator": {
     "name": "ts-json-schema-generator",

@@ -25,14 +25,13 @@ import {
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { PERMISSION_PRESETS, type PermissionProfile } from "../../permission/src/index";
-import { bindMessagesToRun, currentProtocols, InMemoryTrajectoryStore, messageOutline, trajectoryStoreFor, testUserMessage, testAssistantMessage } from "./current-fixtures";
+import { bindMessagesToRun, committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, latestCommittedToolEvidence, messageOutline, trajectoryStoreFor, testUserMessage, testAssistantMessage } from "./current-fixtures";
 import type {
     AgentDecision,
     AgentProfile,
     Goal,
     GoalMessage,
     GoalStore,
-    GoalTask,
     RunInput,
     RunnerResult,
     RunRef,
@@ -46,10 +45,7 @@ import type {
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
-const goalDefinition: GoalTask = {
-    objective: "完成最小同步 Goal Loop",
-    completionCriteria: [],
-};
+const goalIntent = "完成最小同步 Goal Loop";
 
 const profile: AgentProfile = {
     id: "profile-1",
@@ -69,6 +65,24 @@ type ExecuteAction = (
     goal: Goal,
 ) => AgentDecision | Promise<AgentDecision>;
 
+/**
+ * 为 `complete` 决策引用当前 Run 已提交的 Tool/Observation 证据。
+ *
+ * @remarks
+ * 仅在决策本身没有引用且提交边界内存在证据时补全；无业务观察的场景保留空列表。
+ */
+function withCommittedEvidence(
+    decision: AgentDecision,
+    trajectory: InMemoryTrajectoryStore | undefined,
+    goal: Goal,
+): AgentDecision {
+    if (trajectory === undefined || decision.kind !== "complete" || decision.evidenceSequences.length > 0) {
+        return decision;
+    }
+    const evidence = latestCommittedToolEvidence(trajectory, goal.state.run.committedThroughSequence);
+    return evidence === undefined ? decision : { ...decision, evidenceSequences: [evidence] };
+}
+
 class FakeStepExecutor implements StepExecutor {
     async reviewCompletion() { return { kind: "accept" as const }; }
     readonly receivedGoals: Goal[] = [];
@@ -77,6 +91,7 @@ class FakeStepExecutor implements StepExecutor {
     constructor(
         private readonly actions: readonly ExecuteAction[],
         private readonly events: string[] = [],
+        private readonly trajectory?: InMemoryTrajectoryStore,
     ) {}
 
     async execute(input: StepExecutionInput): Promise<AgentDecision> {
@@ -90,7 +105,7 @@ class FakeStepExecutor implements StepExecutor {
             throw new Error("Unexpected StepExecutor call");
         }
 
-        return action(goal);
+        return withCommittedEvidence(await action(goal), this.trajectory, goal);
     }
 
     async decide(input: StepExecutionInput): Promise<{ kind: "decision"; decision: AgentDecision }> {
@@ -134,6 +149,7 @@ class SequenceDecisionExecutor implements StepExecutor {
     constructor(
         private readonly decisions: readonly AgentDecision[],
         private readonly events: string[] = [],
+        private readonly trajectory?: InMemoryTrajectoryStore,
     ) {}
 
     async execute({ goal }: StepExecutionInput): Promise<AgentDecision> {
@@ -146,7 +162,7 @@ class SequenceDecisionExecutor implements StepExecutor {
             throw new Error("Unexpected AgentDecision call");
         }
 
-        return structuredClone(decision);
+        return withCommittedEvidence(structuredClone(decision), this.trajectory, goal);
     }
 
     async decide(input: StepExecutionInput): Promise<{ kind: "decision"; decision: AgentDecision }> {
@@ -283,7 +299,7 @@ function createInitialGoal(
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,
-        intent: goalDefinition.objective,
+        intent: goalIntent,
         profile: runProfile,
         runId,
         maxSteps,
@@ -298,17 +314,13 @@ function createInitialGoal(
             },
             run: {
                 ...created.state.run,
-                mode: "plan",
-                approvedTask: goalDefinition,
                 exposedToolIds,
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,
                     status: "executing",
-                    target: goalDefinition.objective,
-                    acceptanceCriteria: goalDefinition.completionCriteria.length > 0
-                        ? goalDefinition.completionCriteria.map(c => typeof c === "string" ? c : (c as any).text ?? "完成测试")
-                        : ["完成测试"],
+                    target: goalIntent,
+                    acceptanceCriteria: ["完成测试"],
                 },
             },
             messages: bindMessagesToRun(messages, runId),
@@ -341,14 +353,6 @@ function createWaitingGoal(runId = "run-1"): Goal {
 
 function createRef(goal: Goal, runId = goal.state.run.id): RunRef {
     return { goalId: goal.id, runId };
-}
-
-function executionTask(goal: Goal) {
-    if (goal.state.workflow.phase !== "executing") {
-        assert.fail("expected an executing Goal");
-    }
-
-    return goal.state.run.approvedTask;
 }
 
 function requireSuccessfulState(result: RunnerResult): RunState {
@@ -384,11 +388,7 @@ test("starts a created Goal, saves every transition, and executes until complete
     const store = new RecordingGoalStore(events);
     const initial = createInitialGoal("run-1", "goal-1", toolProfile);
     await store.seed(initial);
-    const completeDecision = {
-        kind: "complete",
-        completionEvidence: [],
-        summary: "目标完成",
-    } as const;
+    const trajectory = trajectoryStoreFor(store);
     const tool = createRunnerTool(async () => ({
         kind: "success",
         output: "ok",
@@ -403,10 +403,14 @@ test("starts a created Goal, saves every transition, and executes until complete
                 input: { path: "README.md" },
             },
         }),
-        () => completeDecision,
-    ], events);
+        () => ({
+            kind: "complete",
+            evidenceSequences: [],
+            summary: "目标完成",
+        }),
+    ], events, trajectory);
     const runner = new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -449,7 +453,11 @@ test("starts a created Goal, saves every transition, and executes until complete
     assert.equal(state.stepCount, 2);
     assert.deepEqual(state.lastStep, {
         kind: "decision",
-        result: completeDecision,
+        result: {
+            kind: "complete",
+            evidenceSequences: [committedToolEvidenceSequence(trajectory, state.committedThroughSequence)],
+            summary: "目标完成",
+        },
     });
     assert.deepEqual(executor.receivedGoals[1]?.state.run.lastStep, {
         kind: "action",
@@ -470,7 +478,6 @@ test("starts a created Goal, saves every transition, and executes until complete
             purpose: "answer",
         },
     ]);
-    assert.deepEqual(executionTask(persisted), executionTask(initial));
     assert.deepEqual(persisted.definition.profile, initial.definition.profile);
     assert.deepEqual(persisted.state.run, state);
 });
@@ -507,7 +514,7 @@ test("Runner records sanitized tool input diagnostics without external key names
                 },
             },
         }),
-        () => ({ kind: "complete", completionEvidence: [], summary: "目标完成" }),
+        () => ({ kind: "complete", evidenceSequences: [], summary: "目标完成" }),
     ]);
     const runner = new Runner({
         store,
@@ -538,7 +545,7 @@ test("Runner applies tool discovery against authorized tools and supplies the re
     await store.save(initial);
     const executor = new FakeStepExecutor([
         () => ({ kind: "tool_discovery", query: "read" }),
-        () => ({ kind: "complete", summary: "完成", completionEvidence: [] }),
+        () => ({ kind: "complete", summary: "完成", evidenceSequences: [] }),
     ]);
     const registered = createRunnerTool(async () => ({ kind: "success", output: "ok", summary: "OK" }));
     const runner = new Runner({
@@ -660,7 +667,7 @@ test("retries only typed transient model failures and caps the model call sequen
     const executor: StepExecutor = createStepExecutor(async () => {
         calls += 1;
         if (calls < 3) throw new TransientModelRequestFailure("service_unavailable", { status: 503 });
-        return { kind: "complete", summary: "完成", completionEvidence: [] };
+        return { kind: "complete", summary: "完成", evidenceSequences: [] };
     }, async () => ({ kind: "accept" }));
     const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({ store, executor, trajectoryStore: trajectory });
@@ -688,11 +695,11 @@ test("safe Tool 对类型化暂时错误沿用 Action 授权重试三次，retry
         if (calls < 3) throw new TransientToolExecutionFailure("network_unavailable", 0);
         return { kind: "success", output: "ok", summary: "读取完成" };
     });
+    const trajectory = new InMemoryTrajectoryStore();
     const executor = new SequenceDecisionExecutor([
         { kind: "tool_call", action: { actionId: "action-tool-retry", toolId: "read_file", input: { path: "a" } } },
-        { kind: "complete", completionEvidence: [], summary: "完成" },
-    ]);
-    const trajectory = new InMemoryTrajectoryStore();
+        { kind: "complete", evidenceSequences: [], summary: "完成" },
+    ], [], trajectory);
     const state = requireSuccessfulState(await new Runner({
         trajectoryStore: trajectory,
         store,
@@ -733,8 +740,8 @@ test("safe Tool 中断恢复沿用 Action ID 和已提交尝试次数", async ()
     assert.equal((await store.restore(initial.id))?.state.run.pendingAction?.attemptsStarted, 1);
 
     const secondExecutor = new SequenceDecisionExecutor([
-        { kind: "complete", completionEvidence: [], summary: "完成" },
-    ]);
+        { kind: "complete", evidenceSequences: [], summary: "完成" },
+    ], [], trajectory);
     const state = requireSuccessfulState(await new Runner({
         store,
         trajectoryStore: trajectory,
@@ -820,7 +827,7 @@ test("retries the same staged Decide call without advancing the Step", async () 
             if (decideCalls === 1) throw new TransientModelRequestFailure("connection");
             return {
                 kind: "decision",
-                decision: { kind: "complete", summary: "完成", completionEvidence: [] },
+                decision: { kind: "complete", summary: "完成", evidenceSequences: [] },
             };
         },
         async think() {
@@ -926,7 +933,7 @@ test("stops on blocked and continues an externally resumed Goal", async () => {
     } as const;
     const completeDecision = {
         kind: "complete",
-        completionEvidence: [],
+        evidenceSequences: [],
         summary: "批准后完成",
     } as const;
     const executor = new FakeStepExecutor([
@@ -1074,7 +1081,7 @@ test("从 InMemoryGoalStore 恢复 created 和 running Goal 时保留累计进�
                 assert.deepEqual(goal.definition.profile, scenario.goal.definition.profile);
                 return {
                     kind: "complete",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                     summary: `${scenario.label} 恢复后完成`,
                 };
             },
@@ -1099,7 +1106,7 @@ test("从 InMemoryGoalStore 恢复 waiting 和终态 Goal 时直接短路", asyn
     const waitingExecutor = new FakeStepExecutor([
         () => ({
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "恢复后完成",
         }),
     ]);
@@ -1150,7 +1157,7 @@ const inactiveGoals: ReadonlyArray<{
                 kind: "decision",
                 decision: {
                     kind: "complete",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                     summary: "已完成",
                 },
             }),
@@ -1432,6 +1439,7 @@ test("maxSteps 为 0 时连续执行不受 Step 数量限制", async () => {
         output: "ok",
         summary: "读取完成",
     }));
+    const trajectory = trajectoryStoreFor(store);
     const executor = new FakeStepExecutor([
         ...Array.from({ length: 5 }, (_, index) => () => ({
             kind: "tool_call" as const,
@@ -1443,12 +1451,12 @@ test("maxSteps 为 0 时连续执行不受 Step 数量限制", async () => {
         })),
         () => ({
             kind: "complete" as const,
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "无限模式完成",
         }),
-    ]);
+    ], [], trajectory);
     const runner = new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -1571,7 +1579,7 @@ test("propagates a recovered step save error and does not execute another step",
         }),
         () => ({
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "不应执行",
         }),
     ]);
@@ -1901,13 +1909,15 @@ test("Runner 在一次准备中隔离原始输入，并让 Policy、Action 事�
         },
     };
     let executorCalls = 0;
-    const executor: StepExecutor = createStepExecutor(async () => {
+    const executor: StepExecutor = createStepExecutor(async ({ goal }) => {
         executorCalls += 1;
         return executorCalls === 1
             ? decision
             : {
                 kind: "complete" as const,
-                completionEvidence: [],
+                evidenceSequences: [
+                    committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence),
+                ],
                 summary: "完成",
             };
     }, async () => ({ kind: "accept" }));
@@ -1971,7 +1981,11 @@ test("Runner 在一次准备中隔离原始输入，并让 Policy、Action 事�
     assert.deepEqual(validatedInput, { path: "before.txt" });
     assert.deepEqual(state.lastStep, {
         kind: "decision",
-        result: { kind: "complete", completionEvidence: [], summary: "完成" },
+        result: {
+            kind: "complete",
+            evidenceSequences: [committedToolEvidenceSequence(trajectory, state.committedThroughSequence)],
+            summary: "完成",
+        },
     });
 
     const actionInputs = trajectory.events.flatMap((event) => {
@@ -2064,13 +2078,15 @@ test("Runner 按 Registry、输入校验与 Policy 顺序处理 Action", async (
         },
     };
     let executorCalls = 0;
-    const executor: StepExecutor = createStepExecutor(async ({ authorizedTools }) => {
+    const executor: StepExecutor = createStepExecutor(async ({ authorizedTools, goal }) => {
         events.push(`executor:${authorizedTools.length}`);
 
         if (executorCalls++ > 0) {
             return {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [
+                    committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence),
+                ],
                 summary: "完成",
             };
         }
@@ -2097,8 +2113,9 @@ test("Runner 按 Registry、输入校验与 Policy 顺序处理 Action", async (
         },
     };
 
+    const trajectory = trajectoryStoreFor(store);
     const result = await new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: registry,
@@ -2122,7 +2139,7 @@ test("Runner 按 Registry、输入校验与 Policy 顺序处理 Action", async (
         kind: "decision",
         result: {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [committedToolEvidenceSequence(trajectory, state.committedThroughSequence)],
             summary: "完成",
         },
     });
@@ -2138,6 +2155,7 @@ test("Runner 按先暂存后执行再观察的顺序完成自动 Action 周期",
     );
     const store = new RecordingGoalStore(events);
     await store.seed(initial);
+    const trajectory = trajectoryStoreFor(store);
     const executor = new SequenceDecisionExecutor([
         {
             kind: "tool_call",
@@ -2149,10 +2167,10 @@ test("Runner 按先暂存后执行再观察的顺序完成自动 Action 周期",
         },
         {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "目标完成",
         },
-    ], events);
+    ], events, trajectory);
     const tool = createRunnerTool(async ({ actionId, input }) => {
         events.push(`tool:${actionId}`);
         assert.deepEqual(input, { path: "README.md" });
@@ -2164,7 +2182,7 @@ test("Runner 按先暂存后执行再观察的顺序完成自动 Action 周期",
     });
 
     const result = await new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -2221,6 +2239,7 @@ test("Runner 保留 Agent 选择的 Bash 命令，不按命令文本改写", asy
     );
     await store.save(initial);
     const command = "grep -R --line-number --exclude='*.map' src packages";
+    const trajectory = trajectoryStoreFor(store);
     const executor = new SequenceDecisionExecutor([
         {
             kind: "tool_call",
@@ -2232,10 +2251,10 @@ test("Runner 保留 Agent 选择的 Bash 命令，不按命令文本改写", asy
         },
         {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "完成",
         },
-    ]);
+    ], [], trajectory);
     const tool: TestTool = {
         definition: {
             id: "bash",
@@ -2256,7 +2275,7 @@ test("Runner 保留 Agent 选择的 Bash 命令，不按命令文本改写", asy
     };
 
     const result = await new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: (toolId) => toolId === "bash" ? registerTool(tool) : undefined },
@@ -2319,8 +2338,8 @@ async function createBoundaryApprovalHarness() {
     const counted = countPrepareCalls(registerTool(tool));
     const executor = new SequenceDecisionExecutor([
         { kind: "tool_call", action },
-        { kind: "complete", completionEvidence: [], summary: "批准后完成" },
-    ]);
+        { kind: "complete", evidenceSequences: [], summary: "批准后完成" },
+    ], [], trajectory);
     const runner = new Runner({
         store,
         trajectoryStore: trajectory,
@@ -2439,13 +2458,14 @@ test("Runner 只接受匹配的瞬时授权并且批准本身不重复计 Step",
         assert.equal(actionId, action.actionId);
         return { kind: "success", output: "文件内容", summary: "读取完成" };
     });
+    const trajectory = trajectoryStoreFor(store);
     const executor = new SequenceDecisionExecutor([{
         kind: "complete",
-        completionEvidence: [],
+        evidenceSequences: [],
         summary: "任务完成",
-    }]);
+    }], [], trajectory);
     const runner = new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -2504,9 +2524,9 @@ test("Runner 恢复 safe pending Action 时沿用原 actionId 自动重放", asy
     });
     const executor = new SequenceDecisionExecutor([{
         kind: "complete",
-        completionEvidence: [],
+        evidenceSequences: [],
         summary: "任务完成",
-    }]);
+    }], [], trajectory);
 
     const counted = countPrepareCalls(registerTool(tool));
     const result = await new Runner({
@@ -2670,6 +2690,7 @@ test("Action loop 在 maxSteps 为 0 时持续完成多个 Tool 周期", async (
     );
     const store = new InMemoryGoalStore();
     await store.save(initial);
+    const trajectory = trajectoryStoreFor(store);
     const executor = new SequenceDecisionExecutor([
         {
             kind: "tool_call",
@@ -2689,10 +2710,10 @@ test("Action loop 在 maxSteps 为 0 时持续完成多个 Tool 周期", async (
         },
         {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "任务完成",
         },
-    ]);
+    ], [], trajectory);
     const actionIds: string[] = [];
     const tool = createRunnerTool(async ({ actionId }) => {
         actionIds.push(actionId);
@@ -2700,7 +2721,7 @@ test("Action loop 在 maxSteps 为 0 时持续完成多个 Tool 周期", async (
     });
 
     const result = await new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -2721,6 +2742,7 @@ test("Runner 将领域 failure Observation 保存后继续下一轮", async () =
     );
     const store = new InMemoryGoalStore();
     await store.save(initial);
+    const trajectory = trajectoryStoreFor(store);
     const executor = new SequenceDecisionExecutor([
         {
             kind: "tool_call",
@@ -2732,10 +2754,10 @@ test("Runner 将领域 failure Observation 保存后继续下一轮", async () =
         },
         {
             kind: "complete",
-            completionEvidence: [],
+            evidenceSequences: [],
             summary: "采用替代方案完成",
         },
-    ]);
+    ], [], trajectory);
     let toolCalls = 0;
     const tool = createRunnerTool(async () => {
         toolCalls += 1;
@@ -2748,7 +2770,7 @@ test("Runner 将领域 failure Observation 保存后继续下一轮", async () =
     });
 
     const result = await new Runner({
-        trajectoryStore: trajectoryStoreFor(store),
+        trajectoryStore: trajectory,
         store,
         executor,
         toolRegistry: { get: () => registerTool(tool) },
@@ -2923,7 +2945,7 @@ test("Runner 将运行时非法 AgentDecision 保存为 INVALID_AGENT_DECISION",
     await store.save(initial);
     const executor = new FakeDecisionExecutor({
         kind: "complete",
-        completionEvidence: [],
+        evidenceSequences: [],
         summary: "完成",
         checkpoint: "legacy checkpoint field",
     } as unknown as AgentDecision);
@@ -2944,419 +2966,3 @@ test("Runner 将运行时非法 AgentDecision 保存为 INVALID_AGENT_DECISION",
     );
 });
 
-function withExecutingTask(goal: Goal, task: GoalTask): Goal {
-    return {
-        ...goal,
-        state: {
-            ...goal.state,
-            workflow: {
-                phase: "executing",
-            },
-            run: { ...goal.state.run, mode: "plan", approvedTask: task },
-        },
-    };
-}
-
-test("Runner 声明匹配：携带 acceptance 的条件引用匹配工具与成功结果时通过（Req 2.2）", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证通过条件",
-        completionCriteria: [
-            {
-                text: "成功读取文件",
-                acceptance: { expectToolId: "read_file", expectOutcome: "success" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-accept-pass", "goal-accept-pass", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "success",
-        output: { content: "ok" },
-        summary: "read ok",
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [9] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [9] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-accept-pass"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "completed", JSON.stringify(state.stopReason));
-    assert.equal(state.lastStep?.kind, "decision");
-});
-
-test("Runner 声明匹配：expect failure 声明引用匹配的 failure 观察时通过（Req 3.1）", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证失败预期条件",
-        completionCriteria: [
-            {
-                text: "预期报错测试",
-                acceptance: { expectToolId: "read_file", expectOutcome: "failure" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-accept-fail-pass", "goal-accept-fail-pass", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "failure",
-        code: "FILE_NOT_FOUND",
-        message: "文件不存在",
-        retryable: false,
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "nonexistent.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-accept-fail-pass"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "completed", JSON.stringify(state.stopReason));
-    assert.equal(state.lastStep?.kind, "decision");
-});
-
-test("Runner 声明匹配：工具标识不匹配时拒绝 complete 并返回明确缺口（Req 2.1, Req 2.4）", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证工具不匹配",
-        completionCriteria: [
-            {
-                text: "需要 bash 工具",
-                acceptance: { expectToolId: "bash", expectOutcome: "success" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-mismatch-tool", "goal-mismatch-tool", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "success",
-        output: { content: "ok" },
-        summary: "read ok",
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-mismatch-tool"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "failed");
-    assert.equal(state.stopReason?.kind, "execution_error");
-    if (state.stopReason?.kind === "execution_error") {
-        assert.equal(state.stopReason.code, "INVALID_AGENT_DECISION");
-        assert.match(
-            state.stopReason.message,
-            /exhausted after three decide attempts/u,
-        );
-    }
-});
-
-test("Runner 声明匹配：expect failure 引用 success 观察时被拒（Req 2.3）", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证 failure 声明引用 success 被拒",
-        completionCriteria: [
-            {
-                text: "期望失败但成功了",
-                acceptance: { expectToolId: "read_file", expectOutcome: "failure" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-fail-got-success", "goal-fail-got-success", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "success",
-        output: { content: "ok" },
-        summary: "read ok",
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [9] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-fail-got-success"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "failed");
-    assert.equal(state.stopReason?.kind, "execution_error");
-    if (state.stopReason?.kind === "execution_error") {
-        assert.equal(state.stopReason.code, "INVALID_AGENT_DECISION");
-        assert.match(
-            state.stopReason.message,
-            /exhausted after three decide attempts/u,
-        );
-    }
-});
-
-test("Runner 声明匹配：expect success 引用 failure 观察时被拒", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证 success 声明引用 failure 被拒",
-        completionCriteria: [
-            {
-                text: "期望成功但失败了",
-                acceptance: { expectToolId: "read_file", expectOutcome: "success" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-success-got-fail", "goal-success-got-fail", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "failure",
-        code: "ERR",
-        message: "读取错误",
-        retryable: false,
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-success-got-fail"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "failed");
-    assert.equal(state.stopReason?.kind, "execution_error");
-    if (state.stopReason?.kind === "execution_error") {
-        assert.equal(state.stopReason.code, "INVALID_AGENT_DECISION");
-        assert.match(
-            state.stopReason.message,
-            /exhausted after three decide attempts/u,
-        );
-    }
-});
-
-test("Runner 声明匹配：无 acceptance 声明的条件保持现状校验通过（Req 1.2）", async () => {
-    const store = new InMemoryGoalStore();
-    const task: GoalTask = {
-        objective: "验证无声明条件",
-        completionCriteria: [
-            {
-                text: "任意已提交观察均可",
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-no-acceptance", "goal-no-acceptance", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "success",
-        output: { content: "ok" },
-        summary: "read ok",
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务已完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-no-acceptance"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "completed", JSON.stringify(state.stopReason));
-    assert.equal(state.lastStep?.kind, "decision");
-});
-
-test("Runner 声明匹配：防御性忽略以 system_ 开头的非法工具验收声明（避免死锁崩溃）", async () => {
-    const store = new InMemoryGoalStore();
-    const toolProfile: AgentProfile = {
-        id: "profile-system-acc",
-        systemPrompt: "prompt",
-        instructions: [],
-        toolIds: ["read_file"],
-    };
-    const task: GoalTask = {
-        objective: "分析任务",
-        completionCriteria: [
-            {
-                text: "总结分析结果",
-                acceptance: { expectToolId: "system_complete_task", expectOutcome: "success" },
-            },
-        ],
-    };
-    const initial = withExecutingTask(
-        createInitialGoal("run-system-acc", "goal-system-acc", toolProfile),
-        task,
-    );
-    await store.save(initial);
-
-    const tool = createRunnerTool(async () => ({
-        kind: "success",
-        output: { content: "ok" },
-        summary: "read ok",
-    }));
-
-    const executor = new SequenceDecisionExecutor([
-        {
-            kind: "tool_call",
-            action: { actionId: "act-1", toolId: "read_file", input: { path: "a.txt" } },
-        },
-        {
-            kind: "complete",
-            completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
-            summary: "任务分析完成",
-        },
-    ]);
-
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore: trajectoryStoreFor(store),
-        toolRegistry: { get: () => registerTool(tool) },
-    });
-
-    const result = await runner.run(createRef(initial, "run-system-acc"));
-    const state = requireSuccessfulState(result);
-    assert.equal(state.status, "completed");
-    assert.equal(state.lastStep?.kind, "decision");
-});

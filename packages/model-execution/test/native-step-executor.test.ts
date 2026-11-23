@@ -6,7 +6,7 @@ import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import { createGoal, ModelStageFeedbackError } from "../../runtime/src/index";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
-import type { Goal, GoalTask } from "../../runtime/src/domain";
+import type { Goal } from "../../runtime/src/domain";
 import type { BoundToolDefinition } from "../../tool-core/src/index";
 import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 import {
@@ -27,7 +27,7 @@ import {
 const renderer = await createDefaultPromptBundleRenderer();
 const contextCompactor = new DropOldestContextCompactor();
 
-const mockTask: GoalTask = {
+const mockTask = {
     objective: "实现原生双通道调用",
     completionCriteria: [{ text: "验证单步 1 RTT 与工具解析" }],
 };
@@ -56,7 +56,7 @@ function createExecutingGoal(): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...created.state.run, status: "running", mode: "plan", approvedTask: mockTask, exposedToolIds: ["bash"] },
+            run: { ...created.state.run, status: "running", exposedToolIds: ["bash"] },
             messages: [],
         },
     };
@@ -98,7 +98,7 @@ test("LLMStepExecutor 的兼容 execute 入口单次 Decide 返回 AgentDecision
                     toolId: "system_complete_task",
                     argumentsJson: JSON.stringify({
                         summary: "执行完毕且通过检验",
-                        completionEvidence: [],
+                        evidenceSequences: [],
                         memoryPatch: null,
                     }),
                 },

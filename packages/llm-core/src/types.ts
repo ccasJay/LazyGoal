@@ -207,7 +207,7 @@ export type LLMContentBlock = ModelContentBlock;
  * const response: LLMResponse = {
  *     blocks: [{
  *         index: 0, type: "text", format: "json",
- *         text: '{"result":{"kind":"complete","summary":"完成","completionEvidence":[],"memoryPatch":null}}',
+ *         text: '{"result":{"kind":"complete","summary":"完成","evidenceSequences":[],"memoryPatch":null}}',
  *     }],
  *     providerMetadata: {
  *         requestId: "req-1",

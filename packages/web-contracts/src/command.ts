@@ -11,8 +11,6 @@ export type {
     BrowserGoalArchiveCommand,
     BrowserGoalArchiveResult,
     BrowserGoalDeleteResult,
-    BrowserGoalPlanModeCommand,
-    BrowserGoalPlanModeResult,
     BrowserGoalSupervisorCommand,
     BrowserGoalSupervisorResult,
     BrowserModelPreferenceCommand,

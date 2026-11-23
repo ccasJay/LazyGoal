@@ -25,8 +25,6 @@ export {
     BrowserGoalCommandService,
     type BrowserGoalCommandDependencies,
     type BrowserGoalCoordinator,
-    type BrowserGoalPlanModeCommand,
-    type BrowserGoalPlanModeResult,
     type BrowserModelSelectionCommand,
     type BrowserModelSelectionResult,
     type BrowserActionDetailsResult,

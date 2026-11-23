@@ -31,6 +31,7 @@ import { ModelCatalogError, type LLMConfig, type LlmModelDescriptor } from "../.
 import {
     RuntimeLifecycleUnavailableError,
     SUPERVISOR_PROFILE_ID,
+    isRunEnded,
     type GoalModelSelection,
     type ModelPreference,
     type ModelPreferenceStore,
@@ -212,7 +213,6 @@ export async function runServerSession(
             const goal = await workerScheduler.createGoal({
                 goalId,
                 intent,
-                mode: "normal",
                 modelSelection: root.defaultModelSelection,
             }, workspace);
             const authorization: GoalTriggerContext["authorization"] = {
@@ -439,8 +439,11 @@ export async function runServerSession(
             },
             supervisorProfile: () => root.profiles.get(SUPERVISOR_PROFILE_ID),
             findSupervisorGoalId: async () => {
-                for (const entry of await supervisorGoals.listResumable()) {
-                    const candidate = await supervisorGoals.restore(entry.goalId);
+                // 历史扫描会跳过当前版本无法解码的旧快照，避免它们阻断 Supervisor 查找。
+                const history = await supervisorGoals.listHistory();
+                for (const entry of history.entries) {
+                    if (isRunEnded(entry.runStatus)) continue;
+                    const candidate = await supervisorGoals.restore(entry.goalId).catch(() => undefined);
                     if (candidate?.definition.supervisor !== undefined) return candidate.id;
                 }
                 return undefined;
@@ -534,7 +537,6 @@ export async function runServerSession(
                 root.readWorkspaceTrajectory,
             ),
             session: browserSessionPort,
-            enterPlanMode: (goalId, command) => commandService.enterPlanMode(goalId, command),
             promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
             releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),

@@ -71,7 +71,6 @@ export function useGoalSession({
   const sessionReadVersion = useRef(0);
 
   const [draftSessionOpen, setDraftSessionOpen] = useState(false);
-  const [draftPlanMode, setDraftPlanMode] = useState(false);
   const [draftGeneration, setDraftGeneration] = useState(0);
   const draftGoalId = useRef<string | null>(null);
   const fullLoadVersion = useRef(0);
@@ -82,7 +81,6 @@ export function useGoalSession({
     draftGoalId.current = null;
     setDraftGeneration(generation => generation + 1);
     setSelectedGoalId(null);
-    setDraftPlanMode(false);
     setDraftSessionOpen(true);
   }, [setSelectedGoalId]);
 
@@ -337,8 +335,6 @@ export function useGoalSession({
     refreshActivity,
     draftSessionOpen,
     setDraftSessionOpen,
-    draftPlanMode,
-    setDraftPlanMode,
     draftGeneration,
     draftGoalId,
     openNewGoalDraft,

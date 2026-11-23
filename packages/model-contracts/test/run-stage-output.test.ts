@@ -159,24 +159,14 @@ test("阶段工具只暴露工作参数并绑定请求中的活动阶段", () =>
     assert.throws(() => declarations[1]!.decode({ summary: "Done" }));
 });
 
-test("Plan 阶段启动使用空对象并在构造时捕获下一获批阶段", () => {
-    const stage = { target: "Approved investigation", acceptanceCriteria: ["Read source"], status: "pending" as const };
-    const route = { revision: 2, nextStageIndex: 0, stages: [stage] };
-    const tools = createBoundRunStageToolDeclarations({ planRoute: route }, modelOutputBindings.systemTools);
-    assert.deepEqual(tools.map(tool => tool.id), ["system_start_run_stage"]);
-    stage.target = "Changed later";
-    stage.acceptanceCriteria.push("Changed later");
-    assert.deepEqual(tools[0]!.decode({}), { kind: "run_stage_update", target: "Approved investigation", acceptanceCriteria: ["Read source"] });
-    const startDiagnostics: string[] = [];
-    const started = tools[0]!.decode({ target: "Skip approval" }, {
-        onDiagnostic: diagnostic => startDiagnostics.push(...diagnostic.paths),
-    });
-    assert.deepEqual(started, { kind: "run_stage_update", target: "Approved investigation", acceptanceCriteria: ["Read source"] });
-    assert.deepEqual(startDiagnostics, ["/*"]);
-    assert.deepEqual(createBoundRunStageToolDeclarations({ planRoute: { ...route, nextStageIndex: 1 } }, modelOutputBindings.systemTools), []);
+test("阶段工具声明按当前阶段状态选择开始或修订", () => {
+    assert.deepEqual(createBoundRunStageToolDeclarations({}, modelOutputBindings.systemTools).map(tool => tool.id), ["system_start_run_stage"]);
     assert.deepEqual(createBoundRunStageToolDeclarations({
         currentStage: { stageId: "stage-1", revision: 1, status: "accepted" },
     }, modelOutputBindings.systemTools).map(tool => tool.id), ["system_start_run_stage"]);
+    assert.deepEqual(createBoundRunStageToolDeclarations({
+        currentStage: { stageId: "stage-1", revision: 1, status: "executing" },
+    }, modelOutputBindings.systemTools).map(tool => tool.id), ["system_revise_run_stage", "system_complete_run_stage"]);
 });
 
 test("阶段启动剥离伪造身份与无关记忆并拒绝空白工作描述", () => {

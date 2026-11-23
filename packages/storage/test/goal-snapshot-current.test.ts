@@ -313,7 +313,6 @@ test("无最终任务的普通只读 Step 可以通过当前 Snapshot 编解码"
     const encoded = goalSnapshotCodec.encode(progressed);
     const decoded = goalSnapshotCodec.decode(encoded);
 
-    assert.equal(decoded.state.run.approvedTask, undefined);
     assert.equal(decoded.state.run.stepCount, 1);
     assert.deepEqual(decoded.state.run.lastStep, observed.state.lastStep);
 });
@@ -404,7 +403,6 @@ test("无最终任务的普通只读 Action 可以保存为可恢复 pendingActi
     });
     const decoded = goalSnapshotCodec.decode(encoded);
 
-    assert.equal(decoded.state.run.approvedTask, undefined);
     assert.deepEqual(decoded.state.run.pendingAction, waiting.state.pendingAction);
     assert.equal(decoded.state.run.stepCount, 0);
 });
@@ -517,15 +515,9 @@ test("当前 Snapshot 往返保存 pendingModelRepair，并验证其 Step 与身
     assert.throws(() => goalSnapshotCodec.decode(excessiveAttempts), assertProtocolError);
 });
 
-test("Run mode、approvedTask、nextRunMode 与 GoalPlan 独立往返", () => {
+test("GoalPlan 独立往返", () => {
     const snapshot = JSON.parse(JSON.stringify(goalSnapshotCodec.encode(createCurrentGoal()))) as any;
-    snapshot.state.nextRunMode = "plan";
-    snapshot.state.run.mode = "plan";
     snapshot.state.run.status = "running";
-    snapshot.state.run.approvedTask = {
-        objective: "当前 Run 任务",
-        completionCriteria: [{ text: "当前 Run 完成条件" }],
-    };
     snapshot.state.goalPlan = {
         revision: 1,
         items: [{ id: "todo-1", content: "后续计划项", position: 0, status: "pending" }],
@@ -533,9 +525,6 @@ test("Run mode、approvedTask、nextRunMode 与 GoalPlan 独立往返", () => {
 
     const restored = goalSnapshotCodec.decode(snapshot);
     const encoded = goalSnapshotCodec.encode(restored);
-    assert.equal(restored.state.run.mode, "plan");
-    assert.equal(restored.state.run.approvedTask?.objective, "当前 Run 任务");
-    assert.equal(restored.state.nextRunMode, "plan");
     assert.deepEqual(restored.state.goalPlan, snapshot.state.goalPlan);
     assert.deepEqual(encoded, snapshot);
     assert.equal("mode" in encoded.state, false);
@@ -566,13 +555,13 @@ test("Snapshot 明确拒绝旧 Goal mode 与 Todo/Run 绑定字段", () => {
     }
 });
 
-test("Snapshot rejects an approved task on a normal Run", () => {
+test("Snapshot rejects a legacy approved task", () => {
     const invalid = JSON.parse(JSON.stringify(goalSnapshotCodec.encode(createCurrentGoal()))) as any;
     invalid.state.run.approvedTask = { objective: "不一致任务", completionCriteria: [] };
     assert.throws(() => goalSnapshotCodec.decode(invalid), assertProtocolError);
 });
 
-test("Plan Mode 的 GoalPlan 更新 Step 可以通过当前 Snapshot 编解码", () => {
+test("GoalPlan 更新 Step 可以通过当前 Snapshot 编解码", () => {
     const created = createGoal({
         ...currentProtocols,
         id: "goal-plan-step-roundtrip",
@@ -580,7 +569,6 @@ test("Plan Mode 的 GoalPlan 更新 Step 可以通过当前 Snapshot 编解码",
         promptBundleVersion: 1,
         profile,
         runId: "run-plan-step-roundtrip",
-        mode: "plan",
     });
     const running = transition(created.state.run, { kind: "start" });
     assert.equal(running.ok, true);
@@ -606,7 +594,6 @@ test("Plan Mode 的 GoalPlan 更新 Step 可以通过当前 Snapshot 编解码",
         state: { ...created.state, run: progressed.state },
     });
     const decoded = goalSnapshotCodec.decode(encoded);
-    assert.equal(decoded.state.run.mode, "plan");
     assert.deepEqual(decoded.state.run.lastStep, progressed.state.lastStep);
 
     const invalid = structuredClone(encoded) as any;

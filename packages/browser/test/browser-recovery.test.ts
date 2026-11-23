@@ -73,7 +73,7 @@ test("recreated browser services restore committed messages, steps, wait, and pl
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "not committed", completionEvidence: [] },
+                decision: { kind: "complete", summary: "not committed", evidenceSequences: [] },
             },
         });
 
@@ -341,7 +341,6 @@ function createApi(store: JsonFileGoalStore, trajectory: JsonFileTrajectoryStore
     const commands = new BrowserGoalCommandService({
         store,
         coordinator: {
-            async enterPlanMode() { throw new Error("Browser reads must not change a Goal mode"); },
         },
     });
     return createBrowserGoalRoutes({
@@ -402,7 +401,6 @@ function createApi(store: JsonFileGoalStore, trajectory: JsonFileTrajectoryStore
             async listMessages() { return { ok: true as const, messages: [], total: 0 }; },
             async readMessage() { return { ok: false as const, error: "message_not_found" as const }; },
         },
-        enterPlanMode: (goalId, command) => commands.enterPlanMode(goalId, command),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),

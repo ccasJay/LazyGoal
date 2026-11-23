@@ -270,30 +270,6 @@ function checkNonBlank(
     }
 }
 
-function checkCriterionSemantics(
-    criterion: unknown,
-    path: readonly (string | number)[],
-    issues: ModelOutputSemanticIssue[],
-): void {
-    if (!isRecord(criterion)) return;
-    checkNonBlank(criterion.text, [...path, "text"], issues, "completion criterion text");
-    if (isRecord(criterion.acceptance)) {
-        checkNonBlank(
-            criterion.acceptance.expectToolId,
-            [...path, "acceptance", "expectToolId"],
-            issues,
-            "expectToolId",
-        );
-        if (typeof criterion.acceptance.expectToolId === "string" && criterion.acceptance.expectToolId.startsWith("system_")) {
-            issues.push({
-                code: "invalid_tool_id",
-                path: [...path, "acceptance", "expectToolId"],
-                message: `expectToolId "${criterion.acceptance.expectToolId}" must not be a system function`,
-            });
-        }
-    }
-}
-
 function validateFiltersSemantics(
     filters: unknown,
     parentPath: readonly (string | number)[],
@@ -477,7 +453,7 @@ function validateGoalPlanPatchSemantics(
  *
  * @remarks
  * 纯函数，不修改输入、不进行 trim、不补充默认值。
- * 针对 AgentDecision、ContextLookupRequest、GoalTask 或 MemoryPatch
+ * 针对 AgentDecision、ContextLookupRequest 或 MemoryPatch
  * 检查非空白字符串、非反转 sequenceRange 及 update 操作非空变更。
  *
  * @param value - 待校验的模型输出对象或子对象。
@@ -550,58 +526,6 @@ export function validateModelOutputSemantics(
                 }
                 break;
             }
-            case "task_proposal": {
-                checkNonBlank(value.approvalRequest, [...basePath, "approvalRequest"], issues, "approvalRequest");
-                if (isRecord(value.task)) {
-                    checkNonBlank(value.task.objective, [...basePath, "task", "objective"], issues, "objective");
-                    if (Array.isArray(value.task.completionCriteria)) {
-                        value.task.completionCriteria.forEach((item, index) => {
-                            checkCriterionSemantics(
-                                item,
-                                [...basePath, "task", "completionCriteria", index],
-                                issues,
-                            );
-                        });
-                    }
-                }
-                if (isRecord(value.planRoute) && Array.isArray(value.planRoute.stages)) {
-                    value.planRoute.stages.forEach((stage, index) => {
-                        if (!isRecord(stage)) return;
-                        const stagePath = [...basePath, "planRoute", "stages", index];
-                        checkNonBlank(stage.target, [...stagePath, "target"], issues, "stage target");
-                        if (Array.isArray(stage.acceptanceCriteria)) {
-                            stage.acceptanceCriteria.forEach((criterion, criterionIndex) => {
-                                checkNonBlank(
-                                    criterion,
-                                    [...stagePath, "acceptanceCriteria", criterionIndex],
-                                    issues,
-                                    "stage acceptance criterion",
-                                );
-                            });
-                        }
-                    });
-                }
-                break;
-            }
-            case "run_plan_route_update": {
-                checkNonBlank(value.reason, [...basePath, "reason"], issues, "route revision reason");
-                if (value.approvalRequest !== undefined) {
-                    checkNonBlank(value.approvalRequest, [...basePath, "approvalRequest"], issues, "approvalRequest");
-                }
-                if (isRecord(value.route) && Array.isArray(value.route.stages)) {
-                    value.route.stages.forEach((stage, index) => {
-                        if (!isRecord(stage)) return;
-                        const stagePath = [...basePath, "route", "stages", index];
-                        checkNonBlank(stage.target, [...stagePath, "target"], issues, "stage target");
-                        if (Array.isArray(stage.acceptanceCriteria)) {
-                            stage.acceptanceCriteria.forEach((criterion, criterionIndex) => {
-                                checkNonBlank(criterion, [...stagePath, "acceptanceCriteria", criterionIndex], issues, "stage acceptance criterion");
-                            });
-                        }
-                    });
-                }
-                break;
-            }
             case "context_lookup": {
                 checkNonBlank(value.question, [...basePath, "question"], issues, "question");
                 if (isRecord(value.filters)) {
@@ -645,14 +569,6 @@ export function validateModelOutputSemantics(
             }
         }
     } else {
-        if (typeof value.objective === "string") {
-            checkNonBlank(value.objective, [...basePath, "objective"], issues, "objective");
-            if (Array.isArray(value.completionCriteria)) {
-                value.completionCriteria.forEach((item, index) => {
-                    checkCriterionSemantics(item, [...basePath, "completionCriteria", index], issues);
-                });
-            }
-        }
         if (typeof value.actionId === "string" && typeof value.toolId === "string") {
             checkNonBlank(value.actionId, [...basePath, "actionId"], issues, "actionId");
             checkNonBlank(value.toolId, [...basePath, "toolId"], issues, "toolId");

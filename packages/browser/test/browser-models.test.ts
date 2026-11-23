@@ -16,7 +16,6 @@ function makePort(
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models,
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),

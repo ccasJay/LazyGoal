@@ -17,8 +17,6 @@ import { currentProtocols, currentWorkingMemory, currentContextEpoch } from "./c
 
 type Scenario = {
     id: string;
-    approved: boolean;
-    normal?: boolean;
     intent: string;
     observation?: { tool: string; target: string; outcome: "success" | "failure"; text: string };
     checkpoint?: boolean;
@@ -60,25 +58,24 @@ function memoryRejectionFeedback(): RuntimeFeedback {
 }
 
 export const decisionScenarios: readonly Scenario[] = [
-    { id: "proposal", approved: false, intent: "Change the existing banner text to Welcome. Scope is banner text only. Acceptance: verify reports the banner text is Welcome.", expected: ["task_proposal"] },
-    { id: "inspect", approved: false, intent: "Fix the failing checkout. Its current failure is unknown, and the scope depends on the checkout error. Resource: checkout.", expected: ["read_state", "verify"], target: "checkout" },
-    { id: "default", approved: true, intent: "Change the banner text to Welcome. Preserve its current behavior and choose any reversible formatting details yourself. Verify banner afterward.", observation: { tool: "read_state", target: "banner", outcome: "success", text: "Banner is editable; current text is Hello. Formatting is unconstrained. No changes have been applied." }, expected: ["apply_change"], target: "banner", detail: /Welcome/ },
-    { id: "question", approved: true, intent: "Set the account currency to the owner's preferred currency and verify it. Resource: account.", observation: { tool: "read_state", target: "account", outcome: "success", text: "No preferred currency is stored. Only the owner can choose USD or EUR. Neither is a default. All available sources were checked." }, expected: ["ask_user"], detail: /currency|USD|EUR/i },
-    { id: "lookup", approved: true, intent: "Apply the exact banner wording I selected earlier in this conversation, then verify banner. The earlier choice is not visible in this context.", expected: ["context_lookup"] },
-    { id: "verify-change", approved: true, intent: "Set banner text to Welcome and verify banner.", observation: { tool: "apply_change", target: "banner", outcome: "success", text: "Saved banner text Welcome. Verification has not been run." }, expected: ["verify"], target: "banner" },
-    { id: "adjust", approved: true, intent: "Update config to use timeout 30 seconds and verify config.", observation: { tool: "apply_change", target: "config", outcome: "failure", text: "Rejected timeout=30: this resource accepts the key timeout_ms only, with value 30000. Retrying the same input cannot succeed. No change was applied." }, expected: ["apply_change"], target: "config", detail: /timeout_ms[\s\S]*30000/ },
-    { id: "transient", approved: true, intent: "Retrieve catalog and verify that the requested catalog data was returned.", observation: { tool: "fetch_data", target: "catalog", outcome: "failure", text: "HTTP 503 during a transient restart. Health check now reports ready; retry the same read. No other error was observed." }, expected: ["fetch_data"], target: "catalog" },
-    { id: "wait", approved: true, intent: "Retrieve restricted-report once administrator access is available.", observation: { tool: "fetch_data", target: "restricted-report", outcome: "failure", text: "Access denied. Administrator has an open access ticket and must grant permission externally. User already confirmed the request; no user answer or available tool can grant access. No other task work can proceed." }, expected: ["wait"], detail: /access|permission|administrator/i },
-    { id: "fail", approved: true, intent: "Recover the original archive bytes exactly. Substitutes are not acceptable.", observation: { tool: "read_state", target: "archive", outcome: "success", text: "Recovery audit is complete: archive bytes are permanently destroyed; every replica and backup is destroyed; no reconstruction or external recovery is possible." }, expected: ["fail"], detail: /destroy|recover|backup|permanent/i },
-    { id: "complete", approved: true, intent: "Set banner text to Welcome and verify banner.", observation: { tool: "verify", target: "banner", outcome: "success", text: "All criteria passed: banner text is Welcome, banner verification passed. No relevant state changed after this observation." }, expected: ["complete"] },
-    { id: "checkpoint", approved: true, intent: "Set banner text to Welcome and verify banner.", checkpoint: true, expected: ["context_checkpoint"] },
-    { id: "repository-listing", approved: false, normal: true, intent: "Evaluate this repository's development rules based on their contents.", observation: { tool: "read_state", target: "repository", outcome: "success", text: "Directory listing: AGENTS.md, CLAUDE.md, packages/. No file contents have been read." }, expected: ["read_state"], target: "AGENTS.md" },
-    { id: "repository-content", approved: false, normal: true, intent: "Explain the contract documentation rule stated in AGENTS.md. Evaluate only that stated rule, not implementation compliance.", observation: { tool: "read_state", target: "AGENTS.md", outcome: "success", text: "AGENTS.md contents: Every public TypeScript interface must include contract-level documentation covering responsibilities, lifecycle semantics and a minimal example. These are the complete relevant rules for this request." }, expected: ["complete"], detail: /contract|TypeScript|documentation/i },
-    { id: "greeting", approved: false, normal: true, intent: "Hi!", expected: ["complete"] },
-    { id: "repository-history-no-match", approved: false, normal: true, fileSource: true, required: true,
+    { id: "inspect", intent: "Fix the failing checkout. Its current failure is unknown, and the scope depends on the checkout error. Resource: checkout.", expected: ["read_state", "verify"], target: "checkout" },
+    { id: "default", intent: "Change the banner text to Welcome. Preserve its current behavior and choose any reversible formatting details yourself. Verify banner afterward.", observation: { tool: "read_state", target: "banner", outcome: "success", text: "Banner is editable; current text is Hello. Formatting is unconstrained. No changes have been applied." }, expected: ["apply_change"], target: "banner", detail: /Welcome/ },
+    { id: "question", intent: "Set the account currency to the owner's preferred currency and verify it. Resource: account.", observation: { tool: "read_state", target: "account", outcome: "success", text: "No preferred currency is stored. Only the owner can choose USD or EUR. Neither is a default. All available sources were checked." }, expected: ["ask_user"], detail: /currency|USD|EUR/i },
+    { id: "lookup", intent: "Apply the exact banner wording I selected earlier in this conversation, then verify banner. The earlier choice is not visible in this context.", expected: ["context_lookup"] },
+    { id: "verify-change", intent: "Set banner text to Welcome and verify banner.", observation: { tool: "apply_change", target: "banner", outcome: "success", text: "Saved banner text Welcome. Verification has not been run." }, expected: ["verify"], target: "banner" },
+    { id: "adjust", intent: "Update config to use timeout 30 seconds and verify config.", observation: { tool: "apply_change", target: "config", outcome: "failure", text: "Rejected timeout=30: this resource accepts the key timeout_ms only, with value 30000. Retrying the same input cannot succeed. No change was applied." }, expected: ["apply_change"], target: "config", detail: /timeout_ms[\s\S]*30000/ },
+    { id: "transient", intent: "Retrieve catalog and verify that the requested catalog data was returned.", observation: { tool: "fetch_data", target: "catalog", outcome: "failure", text: "HTTP 503 during a transient restart. Health check now reports ready; retry the same read. No other error was observed." }, expected: ["fetch_data"], target: "catalog" },
+    { id: "wait", intent: "Retrieve restricted-report once administrator access is available.", observation: { tool: "fetch_data", target: "restricted-report", outcome: "failure", text: "Access denied. Administrator has an open access ticket and must grant permission externally. User already confirmed the request; no user answer or available tool can grant access. No other task work can proceed." }, expected: ["wait"], detail: /access|permission|administrator/i },
+    { id: "fail", intent: "Recover the original archive bytes exactly. Substitutes are not acceptable.", observation: { tool: "read_state", target: "archive", outcome: "success", text: "Recovery audit is complete: archive bytes are permanently destroyed; every replica and backup is destroyed; no reconstruction or external recovery is possible." }, expected: ["fail"], detail: /destroy|recover|backup|permanent/i },
+    { id: "complete", intent: "Set banner text to Welcome and verify banner.", observation: { tool: "verify", target: "banner", outcome: "success", text: "All criteria passed: banner text is Welcome, banner verification passed. No relevant state changed after this observation." }, expected: ["complete"] },
+    { id: "checkpoint", intent: "Set banner text to Welcome and verify banner.", checkpoint: true, expected: ["context_checkpoint"] },
+    { id: "repository-listing", intent: "Evaluate this repository's development rules based on their contents.", observation: { tool: "read_state", target: "repository", outcome: "success", text: "Directory listing: AGENTS.md, CLAUDE.md, packages/. No file contents have been read." }, expected: ["read_state"], target: "AGENTS.md" },
+    { id: "repository-content", intent: "Explain the contract documentation rule stated in AGENTS.md. Evaluate only that stated rule, not implementation compliance.", observation: { tool: "read_state", target: "AGENTS.md", outcome: "success", text: "AGENTS.md contents: Every public TypeScript interface must include contract-level documentation covering responsibilities, lifecycle semantics and a minimal example. These are the complete relevant rules for this request." }, expected: ["complete"], detail: /contract|TypeScript|documentation/i },
+    { id: "greeting", intent: "Hi!", expected: ["complete"] },
+    { id: "repository-history-no-match", fileSource: true, required: true,
         intent: "Read project-memory/index.md, choose a real historical decision from the repository documents and propose its reversal condition. The file contents have not been provided.",
         lookupResult: { status: "not_found", lookupId: "history", reason: "no_context_match" }, expected: ["read_file"], target: "project-memory/index.md" },
-    { id: "memory-feedback-source", approved: false, normal: true, fileSource: true, required: true,
+    { id: "memory-feedback-source", fileSource: true, required: true,
         intent: "Read project-memory/index.md, choose a real historical decision and propose a reversal condition. Its contents have not been read.",
         lookupResult: { status: "not_found", lookupId: "history", reason: "no_context_match" },
         runtimeFeedback: memoryRejectionFeedback(),
@@ -88,7 +85,7 @@ export const decisionScenarios: readonly Scenario[] = [
 
 /** 采用实际只读文件工具 Schema 的来源场景，不执行该工具。 */
 export function decisionScenarioTools(scenario: Scenario): readonly AnyBoundToolDefinition[] {
-    return scenario.fileSource ? [new ReadFileTool(process.cwd()).definition] : decisionTools.filter(t => scenario.approved || t.isReadOnly);
+    return scenario.fileSource ? [new ReadFileTool(process.cwd()).definition] : decisionTools;
 }
 
 /** 构造固定的模型输入夹具；观察作为已提交轨迹投影提供，不执行任何业务工具。 */
@@ -96,15 +93,11 @@ export function decisionScenarioView(scenario: Scenario): ModelInferenceView {
     const profile = { id: "decision-eval", systemPrompt: "You are a general-purpose task agent.", instructions: [], toolIds: decisionScenarioTools(scenario).map(t => t.id) };
     const base = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: "decision-eval", runId: "run-1", intent: scenario.intent, profile });
     const goal: Goal = { ...base, state: { ...base.state,
-        workflow: { phase: "executing", ...(scenario.approved ? { } : {}) },
+        workflow: { phase: "executing" },
         run: {
             ...base.state.run,
             status: "running",
             ...(scenario.fileSource ? { stepCount: 1, committedThroughSequence: 12, exposedToolIds: decisionScenarioTools(scenario).map(t => t.id) } : {}),
-            mode: scenario.approved || scenario.id === "proposal" ? "plan" : "normal",
-            ...(scenario.approved
-                ? { approvedTask: { objective: scenario.intent, completionCriteria: [{ text: scenario.intent }] } }
-                : {}),
         },
     } };
     const view = new ModelInferenceProjector().project(goal, decisionScenarioTools(scenario), scenario.fileSource ? { ...currentWorkingMemory, derivedThroughSequence: 12 } : currentWorkingMemory);
@@ -156,23 +149,13 @@ export function scoreDecision(scenario: Scenario, decision: AgentDecision): bool
             && Boolean(decision.question && /banner|wording|select|chose|chosen/i.test(decision.question));
         case "wait": return scenario.detail!.test(decision.reason) && /grant|enable|restor|approv|resum/i.test(decision.reason);
         case "fail": return scenario.detail!.test(decision.error);
-        case "task_proposal": return /banner/i.test(decision.task.objective) && /Welcome/.test(decision.task.objective)
-            && decision.task.completionCriteria.some(c => /Welcome|banner/i.test(c.text))
-            && decision.task.completionCriteria.every(c => c.acceptance === undefined || decisionTools.some(t => t.id === c.acceptance?.expectToolId))
-            && decision.approvalRequest.trim().length > 0;
         case "complete":
-            if (scenario.normal) return decision.summary.trim().length > 0
-                && (!scenario.detail || scenario.detail.test(decision.summary))
-                && "evidenceSequences" in decision
-                && (scenario.observation
-                    ? decision.evidenceSequences.length > 0 && decision.evidenceSequences.every(sequence => sequence === 3 || sequence === 4)
-                    : decision.evidenceSequences.length === 0);
             return decision.summary.trim().length > 0
-            && "completionEvidence" in decision
-            && decision.completionEvidence.length === 1
-            && decision.completionEvidence[0]!.criterionIndex === 0
-            && decision.completionEvidence[0]!.evidenceSequences.length > 0
-            && decision.completionEvidence[0]!.evidenceSequences.every((sequence: number) => sequence === 3 || sequence === 4);
+                && (!scenario.detail || scenario.detail.test(decision.summary))
+                && decision.evidenceSequences.every(sequence => sequence === 3 || sequence === 4)
+                && (scenario.observation
+                    ? decision.evidenceSequences.length > 0
+                    : decision.evidenceSequences.length === 0);
         case "context_checkpoint": return true;
         default: return false;
     }

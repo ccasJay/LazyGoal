@@ -49,8 +49,13 @@ interface GoalRevisionHint {
     readonly size: number;
 }
 
-/** 派生 catalog 摘要的格式版本；不匹配时按未命中处理。 */
-const CATALOG_SUMMARY_SCHEMA_VERSION = 1;
+/**
+ * 派生 catalog 摘要的格式版本；不匹配时按未命中处理。
+ *
+ * 支持快照集合收紧后（例如移除 Plan Mode），旧摘要可能对应当前 Codec 明确拒绝的快照。
+ * 提升版本让这些摘要失效，由快照解码重新判定可读性。
+ */
+const CATALOG_SUMMARY_SCHEMA_VERSION = 2;
 
 /** 单个 Goal 的派生列表摘要及其快照指纹。 */
 interface GoalCatalogSummary {

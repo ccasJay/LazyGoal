@@ -139,7 +139,6 @@ const trajSessionEnvelope: BrowserGoalSessionEnvelope = {
     intent: "Security audit of npm dependencies",
     currentRunId: TRAJ_RUN_ID,
     runStatus: "completed",
-    currentRunMode: "normal",
     messages: [
       {
         messageId: "msg-1",
@@ -173,7 +172,6 @@ const trajStateEnvelope: BrowserGoalSessionStateEnvelope = {
     intent: "Security audit of npm dependencies",
     currentRunId: TRAJ_RUN_ID,
     runStatus: "completed",
-    currentRunMode: "normal",
     currentRunStepCount: 1,
     history: {
       messages: { included: false, source: "activity" },

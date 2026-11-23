@@ -83,7 +83,6 @@ function serviceFor(store: Store, resolve = async (modelId: string, current: Goa
     return new BrowserGoalCommandService({
         store,
         coordinator: {
-            async enterPlanMode() { throw new Error("unused"); },
         },
         modelSelectionCoordinator: new DefaultGoalModelSelectionCoordinator({ store }),
         resolveModelSelection: resolve,
@@ -169,7 +168,6 @@ test("模型提交剥离精确 wire 之外的字段，并隐藏服务端错误�
     const port: BrowserGoalApiPort = {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: (goalId, command) => {
@@ -208,7 +206,6 @@ test("模型偏好路由剥离未知字段并区分不可选与持久化故障",
     const route = createBrowserGoalRoutes({
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
         setModelPreference: async (modelId) => {

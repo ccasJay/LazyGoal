@@ -91,11 +91,7 @@ function createExecutingGoal(input: {
             run: {
                 ...created.state.run,
                 exposedToolIds: [...input.profile.toolIds],
-                mode: "plan",
-                approvedTask: {
-                    objective: "验证 Action/Observation 恢复",
-                    completionCriteria: [],
-                },
+
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,

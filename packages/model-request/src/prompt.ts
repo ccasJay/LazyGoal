@@ -343,9 +343,6 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const dedupedView = omitCoveredProcessMessages(assembled.view);
 
     const isInitialCheckpoint = dedupedView.contextEpoch?.control.status === "checkpoint_required";
-    const taskPresent = !isInitialCheckpoint && goal.state.run.approvedTask !== undefined;
-    const planMode = !isInitialCheckpoint && goal.state.run.mode === "plan";
-    const goalPlanWritable = !isInitialCheckpoint && dedupedView.dynamicContext.goalPlanWritable;
     const authorizedTools: readonly AuthorizedToolBinding[] = visibleTools.map((t) => ({
         id: t.id,
         description: t.description,
@@ -358,9 +355,6 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         : createBoundModelOutputContractBundle<Result>({
             kind: "executing",
             authorizedTools,
-            taskPresent,
-            planMode,
-            goalPlanWritable,
             allowThink: stage === "decide" && stageContext?.allowThink === true,
             allowToolDiscovery: stage === "decide",
         }, modelOutputBindings);
@@ -372,13 +366,9 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         : createBoundUnifiedToolDeclarations(
             authorizedTools,
             modelOutputBindings,
-            taskPresent,
-            planMode,
-            goalPlanWritable,
             stage === "decide" && stageContext?.allowThink === true,
             {
                 ...(goal.state.run.currentStage === undefined ? {} : { currentStage: goal.state.run.currentStage }),
-                ...(goal.state.run.planRoute === undefined ? {} : { planRoute: goal.state.run.planRoute }),
             },
         );
 

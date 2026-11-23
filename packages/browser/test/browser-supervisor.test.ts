@@ -126,7 +126,7 @@ test("promoteSupervisor 在协调器缺少能力时返回稳定错误", async ()
     await store.save(initial);
     const commands = new BrowserGoalCommandService({
         store,
-        coordinator: { enterPlanMode: async () => ({ ok: false, error: { code: "PLAN_MODE_BUSY", message: "" } }) },
+        coordinator: {},
         supervisorProfile: () => supervisorProfile,
         findSupervisorGoalId: async () => undefined,
     });

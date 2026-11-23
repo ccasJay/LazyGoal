@@ -202,6 +202,93 @@ export function messageOutline(
         : { role: "assistant", content: message.content, purpose: message.purpose });
 }
 
+/**
+ * 读取当前 Run 提交边界内最近一条可引用的 Tool/Observation 证据 sequence。
+ *
+ * @remarks
+ * 证据事件类型与 Runtime 的 committed Evidence 索引一致：`tool_finished` 与
+ * 未被拒绝的 `observation_recorded`。夹具据此为 `complete` 决策提供真实引用，
+ * 不硬编码序号，也不伪造证据。
+ *
+ * @param trajectory - 该 Goal 共享的 Trajectory 存储。
+ * @param committedThroughSequence - 目标 Run 当前已提交到的 sequence。
+ * @returns 最近一条已提交证据事件的 sequence。
+ * @throws 提交边界内没有可引用证据时抛出。
+ * @example
+ * ```ts
+ * const [evidence] = [committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence)];
+ * ```
+ */
+export function committedToolEvidenceSequence(
+    trajectory: { readonly events: readonly TrajectoryEvent[] },
+    committedThroughSequence: number,
+): number {
+    const sequence = latestCommittedToolEvidence(trajectory, committedThroughSequence);
+    if (sequence === undefined) {
+        throw new Error("committed Tool/Observation evidence is missing");
+    }
+    return sequence;
+}
+
+/**
+ * 读取当前 Run 提交边界内最近一条可引用的 Tool/Observation 证据 sequence；没有时返回 `undefined`。
+ *
+ * @remarks
+ * 供既有场景并不总是产生业务 Tool 观察的夹具使用：空列表在无业务观察时是合法完成，
+ * 有观察时必须引用真实已提交序号。
+ *
+ * @param trajectory - 该 Goal 共享的 Trajectory 存储。
+ * @param committedThroughSequence - 目标 Run 当前已提交到的 sequence。
+ * @returns 最近一条已提交证据事件的 sequence；提交边界内没有证据时返回 `undefined`。
+ * @example
+ * ```ts
+ * const evidence = latestCommittedToolEvidence(trajectory, boundary);
+ * ```
+ */
+export function latestCommittedToolEvidence(
+    trajectory: { readonly events: readonly TrajectoryEvent[] },
+    committedThroughSequence: number,
+): number | undefined {
+    return [...trajectory.events].reverse().find((event) =>
+        event.sequence <= committedThroughSequence && isToolEvidence(event))?.sequence;
+}
+
+/**
+ * 从任意 Trajectory 读取端口获取当前 Run 已提交的最近一条 Tool/Observation 证据 sequence。
+ *
+ * @remarks
+ * 用于 Trajectory 不暴露内存事件数组的夹具（如 JSON 文件存储）。判断口径与
+ * {@link committedToolEvidenceSequence} 相同。
+ *
+ * @param trajectory - 目标 Goal/Run 的 Trajectory 读取端口。
+ * @param goal - 当前 Goal 快照；其 Run 的 committed boundary 限定可引用范围。
+ * @returns 最近一条已提交证据事件的 sequence。
+ * @throws 提交边界内没有可引用证据时抛出。
+ * @example
+ * ```ts
+ * evidenceSequences: [await committedToolEvidenceSequenceFromStore(trajectory, goal)]
+ * ```
+ */
+export async function committedToolEvidenceSequenceFromStore(
+    trajectory: Pick<TrajectoryStore, "read">,
+    goal: Goal,
+): Promise<number> {
+    const events = await trajectory.read({ goalId: goal.id, runId: goal.state.run.id });
+    const boundary = goal.state.run.committedThroughSequence;
+    const evidence = [...events].reverse().find((event) =>
+        event.sequence <= boundary && isToolEvidence(event));
+    if (evidence === undefined) {
+        throw new Error("committed Tool/Observation evidence is missing");
+    }
+    return evidence.sequence;
+}
+
+function isToolEvidence(event: TrajectoryEvent): boolean {
+    return event.eventType === "tool_finished"
+        || (event.eventType === "observation_recorded"
+            && event.payload.observation.kind !== "rejected");
+}
+
 const trajectoryStoresByGoalStore = new WeakMap<object, InMemoryTrajectoryStore>();
 
 let fixtureMessageCounter = 0;

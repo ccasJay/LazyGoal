@@ -30,10 +30,7 @@ import type {
     WorkingMemoryPatch,
     GoalProtocolValidator,
     AskUserQuestion,
-    GoalTask,
     PendingInteractionAskUser,
-    PendingInteractionPlanRouteApproval,
-    PendingInteractionTaskApproval,
     PendingThink,
     PendingModelRepair,
     AssistantMessagePurpose,
@@ -163,17 +160,9 @@ import {
     type RunStageState,
 } from "./run-stage";
 import {
-    acceptRunPlanStage,
-    reviseRunPlanExecution,
-    reviseRunPlanRoute,
-    updateRunPlanStage,
-    RunPlanTransitionError,
-} from "./run-plan";
-import {
     createEmptyGoalPlan,
     reduceGoalPlan,
 } from "./goal-plan";
-import { canUpdateGoalPlan } from "./run-mode-capabilities";
 import {
     recordToolInputDiagnostic,
     type ToolInputDiagnostic,
@@ -287,11 +276,10 @@ class StaleStageRequestError extends Error {
 }
 
 function stageRequestKey(goal: Goal): string {
-    const { id, currentStage, planRoute } = goal.state.run;
+    const { id, currentStage } = goal.state.run;
     return JSON.stringify({
         runId: id,
         stage: currentStage === undefined ? null : [currentStage.stageId, currentStage.revision, currentStage.status],
-        route: planRoute === undefined ? null : [planRoute.revision, planRoute.nextStageIndex],
     });
 }
 class RunInterruptAcceptedError extends Error {}
@@ -494,8 +482,6 @@ function createThinkInputBoundary(
         messages: goal.state.messages,
         run: {
             id: goal.state.run.id,
-            mode: goal.state.run.mode,
-            approvedTask: goal.state.run.approvedTask,
             stepCount: goal.state.run.stepCount,
             lastStep: goal.state.run.lastStep,
             contextEpoch: goal.state.run.contextEpoch,
@@ -598,7 +584,7 @@ function createRunnerFeedbackError(
                     : origin === "tool_input"
                         ? ["result", "action", "input"]
                         : origin === "completion_evidence"
-                            ? ["result", "completionEvidence"]
+                            ? ["result", "evidenceSequences"]
                             : ["result"],
                 message,
             }],
@@ -711,9 +697,7 @@ type ActionAuthorization =
         readonly reason: string;
     };
 
-function isPlanRunAwaitingTaskApproval(goal: Goal): boolean {
-    return goal.state.run.mode === "plan" && goal.state.run.approvedTask === undefined;
-}
+
 
 function resolveCommittedProgramCallRevision(
     events: readonly TrajectoryEvent[],
@@ -805,14 +789,6 @@ function prepareToolAction(
         throw new RunnerExecutionError(
             "TOOL_NOT_FOUND",
             `Authorized Tool "${action.toolId}" is not registered`,
-        );
-    }
-
-    if (isPlanRunAwaitingTaskApproval(goal)
-        && registration.definition.isReadOnly !== true) {
-        throw new RunnerExecutionError(
-            "TOOL_NOT_AUTHORIZED",
-            `Tool "${action.toolId}" is not explicitly read-only before the Plan task is approved`,
         );
     }
 
@@ -2052,9 +2028,6 @@ class RunExecutor {
         try {
             body = await scheduler.compact({
                 intent: goal.definition.intent,
-                ...(goal.state.run.approvedTask === undefined
-                    ? {}
-                    : { objective: goal.state.run.approvedTask.objective }),
                 evictedTranscript,
                 recentTranscript: renderCompactionTranscript(window.retained),
                 evictedCharacters: evictedTranscript.length,
@@ -2591,15 +2564,7 @@ class RunExecutor {
 
         if (decision.kind === "run_stage_update") {
             try {
-                if (goal.state.run.planRoute !== undefined) {
-                    updateRunPlanStage(goal.state.run.planRoute, {
-                        target: decision.target,
-                        acceptanceCriteria: decision.acceptanceCriteria,
-                        ...(decision.stageId !== undefined ? { stageId: decision.stageId } : {}),
-                        ...(decision.baseRevision !== undefined ? { baseRevision: decision.baseRevision } : {}),
-                        ...(decision.reason !== undefined ? { reason: decision.reason } : {}),
-                    });
-                } else if (decision.stageId === undefined) {
+                if (decision.stageId === undefined) {
                     const previousStage = goal.state.run.currentStage;
                     const stageOrdinal = previousStage !== undefined
                         ? parseInt(previousStage.stageId.replace("stage-", ""), 10) + 1
@@ -2628,7 +2593,7 @@ class RunExecutor {
                     });
                 }
             } catch (error) {
-                if (error instanceof RunStageTransitionError || error instanceof RunPlanTransitionError) {
+                if (error instanceof RunStageTransitionError) {
                     throw new ModelStageFeedbackError(createRuntimeFeedback({
                         goalId: goal.id,
                         runId: goal.state.run.id,
@@ -2645,50 +2610,7 @@ class RunExecutor {
                         }],
                         constraints: [goal.state.run.currentStage?.status === "executing"
                             ? "The call was not applied. Use system_revise_run_stage with target, acceptanceCriteria and reason, or system_complete_run_stage with summary and evidenceSequences. Runtime binds the active stage."
-                            : goal.state.run.planRoute !== undefined
-                                ? "The call was not applied. Start only the next pending approved stage with system_start_run_stage and an empty object. If no stage remains, complete the Run under its completion contract."
-                                : "The call was not applied. No executing stage exists. Use system_start_run_stage with target and acceptanceCriteria; Runtime allocates its identity. Do not supply stageId, baseRevision or memoryPatch."],
-                    }), error.message);
-                }
-                throw error;
-            }
-            return {
-                decision,
-                ...(acceptedContextNotes !== undefined ? { acceptedContextNotes } : {}),
-            };
-        }
-
-        if (decision.kind === "run_plan_route_update") {
-            try {
-                const route = goal.state.run.planRoute;
-                if (goal.state.run.mode !== "plan"
-                    || goal.state.run.approvedTask === undefined
-                    || route === undefined) {
-                    throw new RunPlanTransitionError("完整路线修订仅允许用于已批准的 Plan Run");
-                }
-                if (decision.baseRevision !== route.revision) {
-                    throw new RunPlanTransitionError("路线修订 baseRevision 与当前路线不匹配");
-                }
-                reviseRunPlanRoute(route, decision.route, decision.reason);
-            } catch (error) {
-                if (error instanceof RunPlanTransitionError) {
-                    throw new ModelStageFeedbackError(createRuntimeFeedback({
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        executionUnitId,
-                        stepOrdinal: goal.state.run.stepCount + 1,
-                        stage: "decide",
-                        origin: "decision_semantics",
-                        code: "INVALID_AGENT_DECISION",
-                        attempt: 1,
-                        issues: [{
-                            code: "INVALID_AGENT_DECISION",
-                            path: ["result", "route"],
-                            message: error.message,
-                        }],
-                        constraints: [
-                            "Use the current route revision, provide a concrete reason, and preserve every accepted stage exactly.",
-                        ],
+                            : "The call was not applied. No executing stage exists. Use system_start_run_stage with target and acceptanceCriteria; Runtime allocates its identity. Do not supply stageId, baseRevision or memoryPatch."],
                     }), error.message);
                 }
                 throw error;
@@ -2742,32 +2664,6 @@ class RunExecutor {
             };
         }
 
-        if (decision.kind === "complete" && goal.state.run.planRoute !== undefined) {
-            const route = goal.state.run.planRoute;
-            const allStagesAccepted = route.nextStageIndex === route.stages.length;
-            const completingFinalActiveStage = route.nextStageIndex === route.stages.length - 1
-                && goal.state.run.currentStage?.status === "executing"
-                && goal.state.run.currentStage.stageId === route.stages[route.nextStageIndex]?.stageId;
-            if (!allStagesAccepted && !completingFinalActiveStage) {
-                throw new ModelStageFeedbackError(createRuntimeFeedback({
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    executionUnitId,
-                    stepOrdinal: goal.state.run.stepCount + 1,
-                    stage: "decide",
-                    origin: "decision_semantics",
-                    code: "INVALID_AGENT_DECISION",
-                    attempt: 1,
-                    issues: [{
-                        code: "INVALID_AGENT_DECISION",
-                        path: ["result"],
-                        message: "The approved Plan route still has an incomplete stage.",
-                    }],
-                    constraints: ["Complete each approved route stage in order before completing the Run."],
-                }), "Approved Plan route is incomplete");
-            }
-        }
-
         if (decision.kind !== "tool_call") {
             return {
                 decision,
@@ -2776,8 +2672,7 @@ class RunExecutor {
         }
 
         const isSystemTool = decision.action.toolId.startsWith("system_");
-        const isPlanModePreApproval = isPlanRunAwaitingTaskApproval(goal);
-        if (!isSystemTool && !isPlanModePreApproval) {
+        if (!isSystemTool) {
             if (goal.state.run.currentStage === undefined || goal.state.run.currentStage.status !== "executing") {
                 throw new ModelStageFeedbackError(createRuntimeFeedback({
                     goalId: goal.id,
@@ -2869,38 +2764,6 @@ class RunExecutor {
         decision: AgentDecision,
         session: WorkingMemorySession,
     ): void {
-        const run = goal.state.run;
-        const task = goal.state.run.approvedTask;
-        if (decision.kind === "run_plan_route_update"
-            && (run.mode !== "plan" || task === undefined || run.planRoute === undefined)) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "run_plan_route_update is only allowed for an approved Plan route",
-            );
-        }
-        if (decision.kind === "task_proposal" && (run.mode !== "plan" || task !== undefined)) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "task_proposal is only allowed before approval in Plan Mode",
-            );
-        }
-        if (decision.kind === "goal_plan_update" && !canUpdateGoalPlan(run.mode)) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "goal_plan_update is not authorized in the current Run mode",
-            );
-        }
-
-        if (run.mode === "plan" && task === undefined) {
-            if (["complete", "wait", "fail"].includes(decision.kind)) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    `${decision.kind} is not allowed before a Plan task is approved`,
-                );
-            }
-            return;
-        }
-
         if (decision.kind === "run_stage_complete") {
             if (decision.evidenceSequences && decision.evidenceSequences.length > 0) {
                 try {
@@ -2917,90 +2780,15 @@ class RunExecutor {
 
         if (decision.kind !== "complete") return;
 
-        if (run.mode === "normal") {
-            if (!("evidenceSequences" in decision) || !Array.isArray(decision.evidenceSequences)) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    "normal complete must include evidenceSequences",
-                );
-            }
-            if (decision.evidenceSequences.length > 0) {
-                try {
-                    session.validateEvidence(decision.evidenceSequences);
-                } catch (error) {
-                    throw new RunnerExecutionError(
-                        "INVALID_AGENT_DECISION",
-                        error instanceof Error ? error.message : String(error),
-                    );
-                }
-            }
-
-            const evidenceIndex = session.evidenceIndex;
-            const hasBusinessObservation = [...evidenceIndex.events.values()].some((event) =>
-                event.payload.type === "tool_finished",
-            );
-            if (hasBusinessObservation && decision.evidenceSequences.length === 0) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    "normal complete must cite current Run Tool/Observation evidence",
-                );
-            }
-            return;
-        }
-
-        if (task === undefined) {
+        if (!("evidenceSequences" in decision) || !Array.isArray(decision.evidenceSequences)) {
             throw new RunnerExecutionError(
                 "INVALID_AGENT_DECISION",
-                "Plan complete requires an approved Goal Task",
+                "complete must include evidenceSequences",
             );
         }
-
-        if (!("completionEvidence" in decision)) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "structured complete must include completionEvidence",
-            );
-        }
-
-        const evidence = decision.completionEvidence;
-        if (!Array.isArray(evidence) || evidence.length !== task.completionCriteria.length) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "completionEvidence must cover every completion criterion exactly once",
-            );
-        }
-
-        const seen = new Set<number>();
-        for (const item of evidence as readonly unknown[]) {
-            const criterionIndexValue = isRecord(item)
-                ? item.criterionIndex
-                : undefined;
-            if (
-                !isRecord(item)
-                || !hasOnlyKeys(item, ["criterionIndex", "evidenceSequences"])
-                || typeof criterionIndexValue !== "number"
-                || !Number.isSafeInteger(criterionIndexValue)
-                || criterionIndexValue < 0
-                || criterionIndexValue >= task.completionCriteria.length
-                || !Array.isArray(item.evidenceSequences)
-            ) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    "completionEvidence item is invalid",
-                );
-            }
-
-            const criterionIndex = criterionIndexValue;
-            if (seen.has(criterionIndex)) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    "completionEvidence contains duplicate criterionIndex",
-                );
-            }
-            seen.add(criterionIndex);
-
+        if (decision.evidenceSequences.length > 0) {
             try {
-                session.validateEvidence(item.evidenceSequences as readonly number[]);
+                session.validateEvidence(decision.evidenceSequences);
             } catch (error) {
                 throw new RunnerExecutionError(
                     "INVALID_AGENT_DECISION",
@@ -3009,38 +2797,15 @@ class RunExecutor {
             }
         }
 
-        for (let index = 0; index < task.completionCriteria.length; index += 1) {
-            if (!seen.has(index)) {
-                throw new RunnerExecutionError(
-                    "INVALID_AGENT_DECISION",
-                    "completionEvidence is missing a criterion",
-                );
-            }
-        }
-
         const evidenceIndex = session.evidenceIndex;
-        for (const item of evidence as readonly { readonly criterionIndex: number; readonly evidenceSequences: readonly number[] }[]) {
-            const criterion = task.completionCriteria[item.criterionIndex];
-            if (criterion?.acceptance !== undefined) {
-                const { expectToolId, expectOutcome } = criterion.acceptance;
-                if (expectToolId.startsWith("system_")) {
-                    continue;
-                }
-                const hasMatch = item.evidenceSequences.some((seq) => {
-                    const observation = resolveEvidenceObservation(seq, evidenceIndex);
-                    return (
-                        observation !== undefined
-                        && observation.toolId === expectToolId
-                        && observation.outcome === expectOutcome
-                    );
-                });
-                if (!hasMatch) {
-                    throw new RunnerExecutionError(
-                        "INVALID_AGENT_DECISION",
-                        `completion criterion ${item.criterionIndex} requires ${expectToolId} ${expectOutcome} observation, referenced evidence does not match`,
-                    );
-                }
-            }
+        const hasBusinessObservation = [...evidenceIndex.events.values()].some((event) =>
+            event.payload.type === "tool_finished",
+        );
+        if (hasBusinessObservation && decision.evidenceSequences.length === 0) {
+            throw new RunnerExecutionError(
+                "INVALID_AGENT_DECISION",
+                "complete must cite current Run Tool/Observation evidence",
+            );
         }
     }
 
@@ -4369,9 +4134,7 @@ class RunExecutor {
                 this.toolRegistry,
             );
             throwIfAborted(control);
-            return isPlanRunAwaitingTaskApproval(goal)
-                ? definitions.filter((definition) => definition.isReadOnly === true)
-                : definitions;
+            return definitions;
         } catch (error) {
             if (isExecutionAbortedError(error)) {
                 throw error;
@@ -5374,19 +5137,6 @@ class RunExecutor {
                         );
                     }
 
-                    // 未批准任务时，当前协议尚未允许 fail Decision 形成执行 Step。
-                    // 直接记录稳定执行错误，保持无任务快照仍满足 stepCount/lastStep 不变量。
-                    if (goal.state.run.mode === "plan" && goal.state.run.approvedTask === undefined) {
-                        return this.stopWithExecutionError(
-                            goal,
-                            new RunnerExecutionError(
-                                "INVALID_AGENT_DECISION",
-                                error instanceof Error ? error.message : String(error),
-                            ),
-                            control,
-                        );
-                    }
-
                     // 非协议 Executor 异常规范化为当前 fail Decision；错误文本保持
                     // 用户可见内容。
                     const decision: AgentDecision = {
@@ -5665,193 +5415,6 @@ class RunExecutor {
                     continue;
                 }
 
-                if (normalized.decision.kind === "run_plan_route_update") {
-                    const decision = normalized.decision;
-                    const currentRoute = goal.state.run.planRoute;
-                    if (currentRoute === undefined) {
-                        return this.stopWithExecutionError(
-                            goal,
-                            new RunnerExecutionError("INVALID_AGENT_DECISION", "Approved Plan route is unavailable"),
-                            control,
-                        );
-                    }
-                    if (decision.approvalRequest !== undefined) {
-                        const requestId = `route-approval-${randomUUID()}`;
-                        const pendingInteraction: PendingInteractionPlanRouteApproval = {
-                            kind: "plan_route_approval",
-                            requestId,
-                            baseRevision: decision.baseRevision,
-                            candidate: decision.route,
-                            reason: decision.reason,
-                            approvalRequest: decision.approvalRequest,
-                        };
-                        const nextRun = this.applyTransition(goal.state.run, {
-                            kind: "stage_interaction",
-                            interaction: pendingInteraction,
-                        });
-                        const nextGoal = this.appendAssistantContent(
-                            this.withRun(goal, nextRun),
-                            this.formatPlanRouteApproval(pendingInteraction),
-                            {
-                                purpose: "notice",
-                                source: { kind: "runtime_notice", noticeId: `plan_route_approval:${requestId}` },
-                            },
-                        );
-                        goal = await this.commitDecision(
-                            nextGoal,
-                            [
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "decision_received",
-                                    payload: {
-                                        type: "decision_received",
-                                        decision,
-                                        ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                                    },
-                                },
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "run_waiting",
-                                    payload: {
-                                        type: "run_waiting",
-                                        reason: "plan_route_approval",
-                                        requestId,
-                                    },
-                                },
-                            ],
-                            acceptedPatch,
-                            control,
-                        );
-                        contextLookupResult = undefined;
-                        contextLookupChainCount = 0;
-                        continue;
-                    }
-
-                    const revised = reviseRunPlanExecution(
-                        currentRoute,
-                        decision.route,
-                        decision.reason,
-                        goal.state.run.currentStage,
-                    );
-                    const nextGoal = this.withRun(goal, {
-                        ...goal.state.run,
-                        planRoute: revised.route,
-                        ...(revised.currentStage === undefined ? {} : { currentStage: revised.currentStage }),
-                    });
-                    goal = await this.commitDecision(
-                        nextGoal,
-                        [
-                            {
-                                goalId: goal.id,
-                                runId: goal.state.run.id,
-                                phase: "executing",
-                                executionUnitId,
-                                eventType: "decision_received",
-                                payload: {
-                                    type: "decision_received",
-                                    decision,
-                                    ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                                },
-                            },
-                            {
-                                goalId: goal.id,
-                                runId: goal.state.run.id,
-                                phase: "executing",
-                                executionUnitId,
-                                eventType: "run_plan_route_revised",
-                                payload: {
-                                    type: "run_plan_route_revised",
-                                    route: revised.route,
-                                    reason: decision.reason,
-                                },
-                            },
-                        ],
-                        acceptedPatch,
-                        control,
-                    );
-                    contextLookupResult = undefined;
-                    contextLookupChainCount = 0;
-                    continue;
-                }
-
-                if (normalized.decision.kind === "task_proposal") {
-                    if (goal.state.run.mode !== "plan" || goal.state.run.approvedTask !== undefined) {
-                        return this.stopWithExecutionError(
-                            goal,
-                            new RunnerExecutionError(
-                                "INVALID_AGENT_DECISION",
-                                "task_proposal is only allowed before approval in Plan Mode",
-                            ),
-                            control,
-                        );
-                    }
-
-                    const requestId = `proposal-${randomUUID()}`;
-                    const pendingInteraction: PendingInteractionTaskApproval = {
-                        kind: "task_approval",
-                        requestId,
-                        proposal: normalized.decision.task,
-                        planRouteCandidate: normalized.decision.planRoute,
-                        approvalRequest: normalized.decision.approvalRequest,
-                    };
-
-                    const nextRun = this.applyTransition(goal.state.run, {
-                        kind: "stage_interaction",
-                        interaction: pendingInteraction,
-                    });
-                    const transitionedGoal = this.withRun(goal, nextRun);
-                    const formattedContent = this.formatTaskProposal(
-                        normalized.decision.task,
-                        normalized.decision.approvalRequest,
-                    );
-                    const nextGoal = this.appendAssistantContent(transitionedGoal, formattedContent, {
-                        purpose: "notice",
-                        source: { kind: "runtime_notice", noticeId: `task_proposal:${requestId}` },
-                    });
-
-                    const decisionFact: TrajectoryEventDraft = {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        executionUnitId,
-                        eventType: "decision_received",
-                        payload: {
-                            type: "decision_received",
-                            decision: normalized.decision,
-                            ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                        },
-                    };
-
-                    const waitingFact: TrajectoryEventDraft = {
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        executionUnitId,
-                        eventType: "run_waiting",
-                        payload: {
-                            type: "run_waiting",
-                            reason: "task_approval",
-                            requestId,
-                        },
-                    };
-
-                    goal = await this.commitDecision(
-                        nextGoal,
-                        [decisionFact, ...contextNoteDrafts, waitingFact],
-                        acceptedPatch,
-                        control,
-                    );
-                    contextLookupResult = undefined;
-                    contextLookupChainCount = 0;
-                    continue;
-                }
-
                 if (normalized.decision.kind === "tool_call") {
                     const validated = normalized.preparedToolAction;
                     if (validated === undefined) {
@@ -6070,15 +5633,6 @@ class RunExecutor {
 
                 if (normalized.decision.kind === "run_stage_update") {
                     const stageDecision = normalized.decision;
-                    const nextPlanRoute = goal.state.run.planRoute === undefined
-                        ? undefined
-                        : updateRunPlanStage(goal.state.run.planRoute, {
-                            target: stageDecision.target,
-                            acceptanceCriteria: stageDecision.acceptanceCriteria,
-                            ...(stageDecision.stageId !== undefined ? { stageId: stageDecision.stageId } : {}),
-                            ...(stageDecision.baseRevision !== undefined ? { baseRevision: stageDecision.baseRevision } : {}),
-                            ...(stageDecision.reason !== undefined ? { reason: stageDecision.reason } : {}),
-                        });
                     let nextStage: RunStageState;
                     if (stageDecision.stageId === undefined) {
                         const previousStage = goal.state.run.currentStage;
@@ -6093,10 +5647,6 @@ class RunExecutor {
                             stageOrdinal,
                             previousStage,
                         );
-                        if (nextPlanRoute !== undefined) {
-                            const plannedStage = nextPlanRoute.stages[nextPlanRoute.nextStageIndex]!;
-                            nextStage = { ...nextStage, stageId: plannedStage.stageId, revision: plannedStage.revision };
-                        }
                     } else {
                         nextStage = reviseRunStage(
                             goal.state.run.currentStage!,
@@ -6110,14 +5660,11 @@ class RunExecutor {
                         );
                     }
 
-                    const transitionedRun = this.applyTransition(goal.state.run, {
+                    const nextRun = this.applyTransition(goal.state.run, {
                         kind: "stage_update",
                         stage: nextStage,
                         decision: normalized.decision,
                     });
-                    const nextRun = nextPlanRoute === undefined
-                        ? transitionedRun
-                        : { ...transitionedRun, planRoute: nextPlanRoute };
                     const nextGoal = this.withRun(goal, nextRun);
 
                     goal = await this.commitDecision(
@@ -6153,22 +5700,6 @@ class RunExecutor {
                                     ...(stageDecision.reason !== undefined ? { reason: stageDecision.reason } : {}),
                                 },
                             },
-                            ...(nextPlanRoute !== undefined
-                                && goal.state.run.planRoute !== undefined
-                                && nextPlanRoute.revision !== goal.state.run.planRoute.revision
-                                ? [{
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing" as const,
-                                    executionUnitId,
-                                    eventType: "run_plan_route_revised" as const,
-                                    payload: {
-                                        type: "run_plan_route_revised" as const,
-                                        route: nextPlanRoute,
-                                        reason: stageDecision.reason!,
-                                    },
-                                }]
-                                : []),
                             ...contextNoteDrafts,
                         ],
                         acceptedPatch,
@@ -6182,15 +5713,12 @@ class RunExecutor {
                 }
 
                 if (normalized.decision.kind === "goal_plan_update") {
-                    if (
-                        !canUpdateGoalPlan(goal.state.run.mode)
-                        || (goal.state.goalPlan === undefined && normalized.decision.baseRevision !== 0)
-                    ) {
+                    if (goal.state.goalPlan === undefined && normalized.decision.baseRevision !== 0) {
                         return this.stopWithExecutionError(
                             goal,
                             new RunnerExecutionError(
                                 "INVALID_AGENT_DECISION",
-                                "goal_plan_update is not authorized in the current Run mode",
+                                "goal_plan_update requires baseRevision 0 before the first GoalPlan write",
                             ),
                             control,
                         );
@@ -6392,17 +5920,11 @@ class RunExecutor {
 
                     const acceptedSequence = goal.state.run.committedThroughSequence + 2;
                     const acceptedStage = acceptCurrentRunStage(goal.state.run.currentStage, acceptedSequence);
-                    const nextPlanRoute = goal.state.run.planRoute === undefined
-                        ? undefined
-                        : acceptRunPlanStage(goal.state.run.planRoute, acceptedStage.stageId, acceptedSequence);
-                    const transitionedRun = this.applyTransition(goal.state.run, {
+                    const nextRun = this.applyTransition(goal.state.run, {
                         kind: "stage_settle",
                         stage: acceptedStage,
                         decision: stageDecision,
                     });
-                    const nextRun = nextPlanRoute === undefined
-                        ? transitionedRun
-                        : { ...transitionedRun, planRoute: nextPlanRoute };
                     const nextGoal = this.withRun(goal, nextRun);
                     goal = await this.commitDecision(
                         nextGoal,
@@ -6448,14 +5970,10 @@ class RunExecutor {
                 }
 
                 let acceptedStage: RunStageState | undefined;
-                let acceptedPlanRoute = goal.state.run.planRoute;
                 if (normalized.decision.kind === "complete" && goal.state.run.currentStage !== undefined) {
                     if (goal.state.run.currentStage.status === "executing") {
                         const acceptedSequence = goal.state.run.committedThroughSequence + 2;
                         acceptedStage = acceptCurrentRunStage(goal.state.run.currentStage, acceptedSequence);
-                        if (acceptedPlanRoute !== undefined) {
-                            acceptedPlanRoute = acceptRunPlanStage(acceptedPlanRoute, acceptedStage.stageId, acceptedSequence);
-                        }
                     }
                 }
 
@@ -6478,12 +5996,9 @@ class RunExecutor {
                     decision: normalized.decision,
                     ...(acceptedStage !== undefined ? { stage: acceptedStage } : {}),
                 });
-                const nextRun = acceptedPlanRoute === undefined
-                    ? transitionedRun
-                    : { ...transitionedRun, planRoute: acceptedPlanRoute };
                 const decisionIdentity = normalized.modelCallId ?? executionUnitId;
                 const nextGoal = this.appendDecisionMessage(
-                    this.withRun(goal, nextRun),
+                    this.withRun(goal, transitionedRun),
                     normalized.decision,
                     decisionIdentity,
                 );
@@ -7485,40 +7000,6 @@ class RunExecutor {
         return blocks.join("\n\n");
     }
 
-    private formatPlanRouteApproval(
-        approval: PendingInteractionPlanRouteApproval,
-    ): string {
-        const stages = approval.candidate.stages.map((stage, index) => {
-            const criteria = stage.acceptanceCriteria.length === 0
-                ? ["   None"]
-                : stage.acceptanceCriteria.map((criterion) => `   - ${criterion}`);
-            return [`${index + 1}. ${stage.target}`, ...criteria].join("\n");
-        });
-        return [
-            "Plan route revision requested",
-            `Reason: ${approval.reason}`,
-            `Base route revision: ${approval.baseRevision}`,
-            "Candidate route:",
-            ...stages,
-            `Approval request: ${approval.approvalRequest}`,
-        ].join("\n");
-    }
-
-    private formatTaskProposal(task: GoalTask, approvalRequest: string): string {
-        const criteria = task.completionCriteria.length === 0
-            ? ["None"]
-            : task.completionCriteria.map(
-                (criterion, index) => `${index + 1}. ${criterion.text}`,
-            );
-
-        return [
-            `Objective: ${task.objective}`,
-            "Completion criteria:",
-            ...criteria,
-            `Approval request: ${approvalRequest}`,
-        ].join("\n");
-    }
-
     private withRun(goal: Goal, run: RunState): Goal {
         return {
             ...goal,
@@ -7538,11 +7019,9 @@ class RunExecutor {
                 | { readonly kind: "tool_discovery" }
                 | { readonly kind: "context_checkpoint" }
                 | { readonly kind: "ask_user" }
-                | { readonly kind: "task_proposal" }
                 | { readonly kind: "goal_plan_update" }
                 | { readonly kind: "run_stage_update" }
                 | { readonly kind: "run_stage_complete" }
-                | { readonly kind: "run_plan_route_update" }
         >,
         candidateId: string,
     ): Goal {

@@ -258,7 +258,7 @@ export class WorkerScheduler {
      * @throws WorkerGoalCreationRejectedError Worker 明确拒绝构造时抛出。
      * @example
      * ```ts
-     * const goal = await scheduler.createGoal({ goalId: "goal-1", intent: "检查测试", mode: "normal" }, workspace);
+     * const goal = await scheduler.createGoal({ goalId: "goal-1", intent: "检查测试" }, workspace);
      * ```
      */
     async createGoal(request: WorkerGoalCreationRequest, workspace: GoalTriggerContext["authorization"]["workspace"]): Promise<Goal> {
@@ -1115,10 +1115,8 @@ export class WorkerScheduler {
         }
         if (goal.state.run.status === "waiting") {
             const waitingFor = goal.state.run.pendingInteraction?.kind === "ask_user" ? "ask_user"
-                : goal.state.run.pendingInteraction?.kind === "task_approval" ? "task_approval"
-                    : goal.state.run.pendingInteraction?.kind === "plan_route_approval" ? "plan_route_approval"
-                        : goal.state.run.pendingAction?.status === "awaiting_approval" ? "action_approval"
-                            : goal.state.run.pendingAction?.status === "outcome_unknown" ? "action_recovery" : "blocked";
+                : goal.state.run.pendingAction?.status === "awaiting_approval" ? "action_approval"
+                    : goal.state.run.pendingAction?.status === "outcome_unknown" ? "action_recovery" : "blocked";
             await this.recordProgress(slot, goalId, { kind: "waiting", waitingFor });
             return;
         }
@@ -1498,9 +1496,7 @@ export class WorkerScheduler {
             const view = projectInteractionView(goal);
             const waitingFor = view?.kind === "action_approval" ? "action_approval"
                 : view?.kind === "action_recovery" ? "action_recovery"
-                    : view?.kind === "task_approval" ? "task_approval"
-                        : view?.kind === "plan_route_approval" ? "plan_route_approval"
-                            : view?.kind === "question" ? "ask_user" : "blocked";
+                    : view?.kind === "question" ? "ask_user" : "blocked";
             return { kind: "waiting", waitingFor };
         }
         return { kind: "rejected", code: "GOAL_NOT_SETTLED", message: "Goal has not reached a stable wait or terminal state" };

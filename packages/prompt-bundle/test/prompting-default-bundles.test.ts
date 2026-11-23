@@ -44,8 +44,6 @@ function view(
     return {
         prompt: prompt(),
         dynamicContext: {
-            runMode: "normal",
-            goalPlanWritable: false,
             authorizedTools: [],
             ...dynamicOverrides,
         },
@@ -97,7 +95,6 @@ test("默认 Bundle v1 只组合固定 system section，动态 section 独立注
             "agent-think@1",
             "authorized-tools@1",
             "run-mode@1",
-            "approved-task@1",
             "goal-plan@1",
             "working-memory@1",
             "goal-context-navigation@1",
@@ -105,13 +102,10 @@ test("默认 Bundle v1 只组合固定 system section，动态 section 独立注
     );
 });
 
-test("固定 system 文本与 Run、任务、GoalPlan、工具和 Working Memory 状态无关", async () => {
+test("固定 system 文本与 GoalPlan、工具和 Working Memory 状态无关", async () => {
     const renderer = await createDefaultPromptBundleRenderer();
     const normal = view();
     const plan = view({
-        runMode: "plan",
-        goalPlanWritable: true,
-        task: { objective: "Task", completionCriteria: [{ text: "Verified" }] },
         goalPlan: { revision: 2, items: [{ id: "todo-1", content: "Check", position: 0, status: "pending" }] },
         authorizedTools: [{ id: "read_file", description: "Read", inputSchema: { type: "object" } }],
     });
@@ -119,73 +113,37 @@ test("固定 system 文本与 Run、任务、GoalPlan、工具和 Working Memory
     const normalText = renderer.render(normal.prompt);
     const planText = renderer.render(plan.prompt);
     assert.equal(normalText, planText);
-    assert.doesNotMatch(normalText, /Objective: Task|revision 2|\"id\": \"read_file\"/);
+    assert.doesNotMatch(normalText, /revision 2|\"id\": \"read_file\"/);
 
     const dynamic = renderer.renderDynamicSections(plan);
     assert.deepEqual(dynamic.map((section) => section.sectionId), [
         "run_mode",
-        "approved_task",
         "goal_plan",
         "authorized_tools",
         "working_memory",
     ]);
     assert.ok(dynamic.every((section) => section.role === "user" && section.source.length > 0));
-    assert.match(sectionText("approved_task", dynamic), /Objective: Task/);
     assert.match(sectionText("goal_plan", dynamic), /revision 2/);
     assert.match(sectionText("authorized_tools", dynamic), /read_file/);
 });
 
 test("Run mode section keeps its exact tool list aligned with the active output contract", async () => {
     const renderer = await createDefaultPromptBundleRenderer();
-    for (const [runMode, taskPresent] of [["normal", false], ["plan", false], ["plan", true]] as const) {
-        const dynamicContext: ModelDynamicContext = {
-            runMode,
-            goalPlanWritable: runMode === "plan",
-            authorizedTools: [],
-            ...(taskPresent ? { task: { objective: "Test", completionCriteria: [{ text: "Verified" }] } } : {}),
-            ...(taskPresent ? { planRoute: {
-                revision: 2,
-                nextStageIndex: 1,
-                stages: [
-                    { stageId: "stage-1", revision: 1, status: "accepted", target: "Inspect", acceptanceCriteria: ["Inspect completed"] },
-                    { stageId: "stage-2", revision: 1, status: "pending", target: "Implement", acceptanceCriteria: ["Behavior verified"] },
-                ],
-            } } : {}),
-        };
-        const target = view(dynamicContext);
-        const messages = renderer.renderDynamicSections(target);
-        const text = sectionText("run_mode", messages);
-        const allowed = text.match(/Outside checkpoint, allowed system tools: (.+)\./);
-        assert.ok(allowed);
-        assert.deepEqual(
-            allowed[1]!.split(", ").sort(),
-            createBoundUnifiedToolDeclarations([], modelOutputBindings, taskPresent, runMode === "plan", runMode === "plan")
-                .map((tool) => tool.id).sort(),
-        );
+    const messages = renderer.renderDynamicSections(view());
+    const text = sectionText("run_mode", messages);
+    const allowed = text.match(/Outside checkpoint, allowed system tools: (.+)\./);
+    assert.ok(allowed);
+    assert.deepEqual(
+        allowed[1]!.split(", ").sort(),
+        createBoundUnifiedToolDeclarations([], modelOutputBindings)
+            .map((tool) => tool.id).sort(),
+    );
 
-        if (runMode === "normal") {
-            assert.match(text, /act directly on the current user request/);
-            assert.doesNotMatch(text, /system_propose_task_plan/);
-        } else if (taskPresent) {
-            assert.match(sectionText("approved_task", messages), /system_propose_task_plan is prohibited/);
-            assert.match(text, /completionEvidence/);
-            assert.match(text, /Approved Plan route \(revision 2, next stage index 1\)/);
-            assert.match(text, /1\. ACCEPTED — Inspect/);
-            assert.match(text, /2\. PENDING — Implement/);
-            assert.match(text, /start only the next pending stage.*empty object/i);
-            assert.match(text, /Do not complete the Run until every route stage is accepted/);
-            assert.match(text, /system_update_plan_route/);
-        } else {
-            assert.match(text, /one stage when the request has one coherent outcome/);
-            assert.match(text, /multiple ordered stages when it has independently verifiable deliverables/);
-            assert.match(text, /Do not split stages by expected Step, Tool call or token counts/);
-            assert.match(text, /task proposal must include the complete ordered route/);
-            assert.match(text, /Ask the user with `ask_user` first when missing information materially affects scope, correctness or authorization/);
-            assert.equal(text.includes("system_update_plan_route"), false);
-            assert.match(text, /Do not call `system_complete_task`/);
-            assert.match(text, /before the task is approved\.\n\nCurrent Goal intent:/);
-        }
-    }
+    assert.match(text, /Act directly on the current user request/);
+    assert.doesNotMatch(text, /system_propose_task_plan/);
+    assert.equal(text.includes("system_update_plan_route"), false);
+    assert.match(text, /evidenceSequences/);
+    assert.match(text, /Current Goal intent: 完成目标/);
 });
 
 test("动态 section 中的数据文本只插值一次，保留 Nunjucks 字面内容", async () => {
@@ -248,7 +206,7 @@ test("PTC 指引仅随专用 Tool 授权出现", async () => {
 
 test("GoalPlan、Working Memory 与检查点各自保持独立来源和动态 section 身份", async () => {
     const renderer = await createDefaultPromptBundleRenderer();
-    const checkpoint = view({ runMode: "plan", goalPlanWritable: true }, { checkpoint: true });
+    const checkpoint = view({}, { checkpoint: true });
     const messages = renderer.renderDynamicSections(checkpoint);
     const modeText = sectionText("run_mode", messages);
     const workingMemory = messages.find((message) => message.sectionId === "working_memory");
@@ -258,7 +216,7 @@ test("GoalPlan、Working Memory 与检查点各自保持独立来源和动态 se
     assert.equal(workingMemory?.source, "WorkingMemory");
     assert.equal(workingMemory?.role, "user");
 
-    const plan = view({ runMode: "plan", goalPlanWritable: true });
+    const plan = view();
     const planMessages = renderer.renderDynamicSections(plan);
     const planText = sectionText("goal_plan", planMessages);
     assert.match(planText, /baseRevision 0/);

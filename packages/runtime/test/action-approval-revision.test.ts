@@ -57,7 +57,7 @@ function createRevisionHarness(
 
 const COMPLETE: DecideStageResult = {
     kind: "decision",
-    decision: { kind: "complete", summary: "done", completionEvidence: [] },
+    decision: { kind: "complete", summary: "done", evidenceSequences: [] },
 };
 
 test("修订批准后实际执行最终参数，原请求与暂存事实保持不变", async () => {

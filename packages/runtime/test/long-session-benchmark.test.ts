@@ -86,7 +86,7 @@ function completeUnitEvents(goal: Goal, unitCount: number): readonly TrajectoryE
                 decision: {
                     kind: "complete",
                     summary,
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }, ++sequence));

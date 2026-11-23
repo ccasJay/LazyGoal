@@ -56,12 +56,7 @@ function createExecutingGoal(id: string): Goal {
             ...created.state,
             workflow: { phase: "executing" },
             run: {
-                ...created.state.run,
-                mode: "plan",
-                approvedTask: {
-                    objective: "完成 Think 恢复验证",
-                    completionCriteria: [{ text: "只重试对应 Decide" }],
-                },
+                ...created.state.run
             },
         },
     };

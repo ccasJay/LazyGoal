@@ -53,12 +53,7 @@ function createGoalForPhase(): Goal {
             },
             run: {
                 ...created.state.run,
-                status: "running",
-
-                mode: "plan", approvedTask: {
-                    objective: "验证诊断",
-                    completionCriteria: [{ text: "Trace 可读" }],
-                },
+                status: "running"
             },
         },
     };
@@ -94,7 +89,7 @@ test("LLMStepExecutor records bounded request/response diagnostics with redactio
             result: {
                 kind: "complete",
                 summary: "完成",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -143,7 +138,7 @@ test("LLMStepExecutor records providerMetadata.usage in model_response trace wit
             result: {
                 kind: "complete",
                 summary: "完成",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -192,7 +187,7 @@ test("LLMStepExecutor omits usage field in model_response trace when providerMet
             result: {
                 kind: "complete",
                 summary: "完成",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -228,7 +223,7 @@ test("LLM diagnostics apply a total size bound and do not require a working Trac
             result: {
                 kind: "complete",
                 summary: "x".repeat(40_000),
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -261,7 +256,7 @@ test("LLM diagnostics apply a total size bound and do not require a working Trac
                 result: {
                     kind: "complete",
                     summary: "Trace 失败不改变结果",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                     memoryPatch: null,
                     contextNotes: null,
                 },
@@ -304,7 +299,7 @@ test("invalid native arguments retain correlated response, sent schema and valid
     const traceSink = new CaptureTraceSink();
     let sentRequest: LLMRequest | undefined;
     const identity = { provider: "google" as const, endpoint: "https://example.test", model: "fixture", protocol: "gemini-content" as const };
-    const args = { summary: "Done", completionEvidence: "invalid", memoryPatch: null, protocolVersion: 1 };
+    const args = { summary: "Done", evidenceSequences: "invalid", memoryPatch: null, protocolVersion: 1 };
     const adapter: LLMAdapter = {
         nativeConversationIdentity: identity,
         async generate(request) {
@@ -318,8 +313,8 @@ test("invalid native arguments retain correlated response, sent schema and valid
         trajectoryContextAssembler: createCurrentContextAssembler() }).execute({ goal: createGoalForPhase(), authorizedTools: [], workingMemory: currentWorkingMemory }), error => {
         assert.ok(error instanceof ModelStageFeedbackError);
         const feedback = JSON.stringify(error.feedback);
-        assert.ok(feedback.includes("Provided fields: summary, completionEvidence, memoryPatch, protocolVersion"));
-        assert.ok(feedback.includes("Required fields: summary, completionEvidence, memoryPatch"));
+        assert.ok(feedback.includes("Provided fields: summary, evidenceSequences, memoryPatch, protocolVersion"));
+        assert.ok(feedback.includes("Required fields: summary, evidenceSequences, memoryPatch"));
         assert.ok(!feedback.includes("Done"));
         return true;
     });
@@ -334,14 +329,14 @@ test("invalid native arguments retain correlated response, sent schema and valid
     assert.equal(schema.callId, request.callId);
     assert.deepEqual(schema.parametersSchema, sentRequest!.tools!.find(t => t.id === "system_complete_task")!.parametersSchema);
     assert.equal(response.blocks[0].argumentsJson, JSON.stringify(args));
-    assert.ok(error.error.issues.some((issue: any) => issue.code === "invalid_type" && issue.path.join(".") === "completionEvidence"));
+    assert.ok(error.error.issues.some((issue: any) => issue.code === "invalid_type" && issue.path.join(".") === "evidenceSequences"));
 });
 
 
 test("unknown tool fields are stripped with a bounded diagnostic trace record", async () => {
     const traceSink = new CaptureTraceSink();
     const identity = { provider: "google" as const, endpoint: "https://example.test", model: "fixture", protocol: "gemini-content" as const };
-    const args = { summary: "Done", completionEvidence: [], memoryPatch: null, debugField: "PRIVATE_VALUE" };
+    const args = { summary: "Done", evidenceSequences: [], memoryPatch: null, debugField: "PRIVATE_VALUE" };
     const adapter: LLMAdapter = {
         nativeConversationIdentity: identity,
         async generate() {

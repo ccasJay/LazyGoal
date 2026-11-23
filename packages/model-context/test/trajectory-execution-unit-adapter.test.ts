@@ -80,7 +80,7 @@ test("Adapter 只投影 committed boundary 内的完整 Tool execution unit", ()
                 decision: {
                     kind: "complete",
                     summary: "not committed",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }),
@@ -112,7 +112,7 @@ test("Adapter 的 characterCount 按需计算并缓存", () => {
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "done", completionEvidence: [] },
+                decision: { kind: "complete", summary: "done", evidenceSequences: [] },
             },
         }),
         event(2, {
@@ -267,7 +267,7 @@ test("Adapter 保留完整的非 Tool Decision，排除生命周期、marker 和
                 decision: {
                     kind: "complete",
                     summary: "finished",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }),
@@ -300,7 +300,7 @@ test("Adapter 保留完整的非 Tool Decision，排除生命周期、marker 和
                 decision: {
                     kind: "complete",
                     summary: "incomplete",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         }),
@@ -329,7 +329,7 @@ test("Adapter 拒绝跨身份、乱序和非连续 execution unit", () => {
                 decision: {
                     kind: "complete",
                     summary: "done",
-                    completionEvidence: [],
+                    evidenceSequences: [],
                 },
             },
         });

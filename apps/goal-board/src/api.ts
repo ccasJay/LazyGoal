@@ -43,7 +43,6 @@ import {
   type BrowserGoalList,
   type BrowserGoalListItem,
   type BrowserGoalEvent,
-  type BrowserGoalPlanModeCommand,
   type BrowserGoalSupervisorCommand,
   type BrowserGoalSession,
   type BrowserGoalSessionState,
@@ -347,17 +346,6 @@ export const browserApi = {
       isRecord(value) && typeof value.error === "string" ? value.error : "request_failed",
       response.status,
       isRecord(value) && value.refresh === true,
-    );
-  },
-
-  enterPlanMode(
-    goalId: string,
-    command: BrowserGoalPlanModeCommand,
-  ): Promise<AcceptedCommand> {
-    return postContract(
-      `/api/goals/${encodeURIComponent(goalId)}/plan-mode`,
-      command,
-      acceptedCommandBinding,
     );
   },
 

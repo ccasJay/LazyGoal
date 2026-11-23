@@ -13,7 +13,6 @@ function makePort(providerActions: BrowserProviderActionPort): BrowserGoalApiPor
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),

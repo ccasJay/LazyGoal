@@ -14,7 +14,7 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
     module.exports.default = validate10;
     var schema12 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "interactionId": { "type": "string", "pattern": "\\S" }, "detail": { "$ref": "#/definitions/BrowserInteractionDetail" } }, "required": ["ok", "goalId", "runId", "interactionId", "detail"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "interaction_not_waiting", "interaction_mismatch", "interaction_details_unavailable"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u5F53\u524D\u4EA4\u4E92\u5B8C\u6574\u8BE6\u60C5\u8BFB\u53D6\u7684\u7ED3\u679C\u3002" };
     var pattern0 = new RegExp("\\S", "u");
-    var schema13 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "question" }, "questions": { "type": "array", "items": { "$ref": "#/definitions/BrowserAskUserQuestion" } } }, "required": ["kind", "questions"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "task_approval" }, "objective": { "type": "string" }, "approvalRequest": { "type": "string" }, "completionCriteria": { "type": "array", "items": { "type": "string" } }, "stages": { "type": "array", "items": { "$ref": "#/definitions/BrowserPlanRouteStage" } } }, "required": ["kind", "objective", "approvalRequest", "completionCriteria", "stages"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "plan_route_approval" }, "baseRevision": { "type": "integer", "maximum": 9007199254740991 }, "reason": { "type": "string", "pattern": "\\S" }, "approvalRequest": { "type": "string", "pattern": "\\S" }, "stages": { "type": "array", "items": { "$ref": "#/definitions/BrowserPlanRouteStage" } } }, "required": ["kind", "baseRevision", "reason", "approvalRequest", "stages"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "action_approval" }, "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "input": {}, "recoveryRef": { "type": "string", "pattern": "\\S" }, "parentProgram": { "$ref": "#/definitions/BrowserParentProgram" } }, "required": ["kind", "actionId", "toolId", "input"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "action_recovery" }, "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "input": {}, "recoveryRef": { "type": "string", "pattern": "\\S" }, "parentProgram": { "$ref": "#/definitions/BrowserParentProgram" } }, "required": ["kind", "actionId", "toolId", "input"], "additionalProperties": false }], "description": "\u5F53\u524D\u4EA4\u4E92\u7684\u5B8C\u6574\u5BA1\u9605\u5185\u5BB9\u3002" };
+    var schema13 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "question" }, "questions": { "type": "array", "items": { "$ref": "#/definitions/BrowserAskUserQuestion" } } }, "required": ["kind", "questions"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "action_approval" }, "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "input": {}, "recoveryRef": { "type": "string", "pattern": "\\S" }, "parentProgram": { "$ref": "#/definitions/BrowserParentProgram" } }, "required": ["kind", "actionId", "toolId", "input"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "action_recovery" }, "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "approvalKind": { "type": "string", "enum": ["tool", "sandbox"] }, "input": {}, "recoveryRef": { "type": "string", "pattern": "\\S" }, "parentProgram": { "$ref": "#/definitions/BrowserParentProgram" } }, "required": ["kind", "actionId", "toolId", "input"], "additionalProperties": false }], "description": "\u5F53\u524D\u4EA4\u4E92\u7684\u5B8C\u6574\u5BA1\u9605\u5185\u5BB9\u3002" };
     function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -342,8 +342,8 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
             }
             errors++;
           }
-          if (data.objective === void 0) {
-            const err8 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "objective" }, message: "must have required property 'objective'" };
+          if (data.actionId === void 0) {
+            const err8 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {
@@ -351,8 +351,8 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
             }
             errors++;
           }
-          if (data.approvalRequest === void 0) {
-            const err9 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "approvalRequest" }, message: "must have required property 'approvalRequest'" };
+          if (data.toolId === void 0) {
+            const err9 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "toolId" }, message: "must have required property 'toolId'" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {
@@ -360,8 +360,8 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
             }
             errors++;
           }
-          if (data.completionCriteria === void 0) {
-            const err10 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "completionCriteria" }, message: "must have required property 'completionCriteria'" };
+          if (data.input === void 0) {
+            const err10 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
             if (vErrors === null) {
               vErrors = [err10];
             } else {
@@ -369,22 +369,13 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
             }
             errors++;
           }
-          if (data.stages === void 0) {
-            const err11 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "stages" }, message: "must have required property 'stages'" };
-            if (vErrors === null) {
-              vErrors = [err11];
-            } else {
-              vErrors.push(err11);
-            }
-            errors++;
-          }
           for (const key1 in data) {
-            if (!(key1 === "kind" || key1 === "objective" || key1 === "approvalRequest" || key1 === "completionCriteria" || key1 === "stages")) {
-              const err12 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+            if (!(key1 === "kind" || key1 === "actionId" || key1 === "toolId" || key1 === "approvalKind" || key1 === "input" || key1 === "recoveryRef" || key1 === "parentProgram")) {
+              const err11 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
               if (vErrors === null) {
-                vErrors = [err12];
+                vErrors = [err11];
               } else {
-                vErrors.push(err12);
+                vErrors.push(err11);
               }
               errors++;
             }
@@ -392,7 +383,16 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
           if (data.kind !== void 0) {
             let data3 = data.kind;
             if (typeof data3 !== "string") {
-              const err13 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              const err12 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err12];
+              } else {
+                vErrors.push(err12);
+              }
+              errors++;
+            }
+            if ("action_approval" !== data3) {
+              const err13 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "action_approval" }, message: "must be equal to constant" };
               if (vErrors === null) {
                 vErrors = [err13];
               } else {
@@ -400,19 +400,21 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
               }
               errors++;
             }
-            if ("task_approval" !== data3) {
-              const err14 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "task_approval" }, message: "must be equal to constant" };
-              if (vErrors === null) {
-                vErrors = [err14];
-              } else {
-                vErrors.push(err14);
-              }
-              errors++;
-            }
           }
-          if (data.objective !== void 0) {
-            if (typeof data.objective !== "string") {
-              const err15 = { instancePath: instancePath + "/objective", schemaPath: "#/anyOf/1/properties/objective/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (data.actionId !== void 0) {
+            let data4 = data.actionId;
+            if (typeof data4 === "string") {
+              if (!pattern0.test(data4)) {
+                const err14 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/1/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                if (vErrors === null) {
+                  vErrors = [err14];
+                } else {
+                  vErrors.push(err14);
+                }
+                errors++;
+              }
+            } else {
+              const err15 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/1/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err15];
               } else {
@@ -421,34 +423,32 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
               errors++;
             }
           }
-          if (data.approvalRequest !== void 0) {
-            if (typeof data.approvalRequest !== "string") {
-              const err16 = { instancePath: instancePath + "/approvalRequest", schemaPath: "#/anyOf/1/properties/approvalRequest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (data.toolId !== void 0) {
+            let data5 = data.toolId;
+            if (typeof data5 === "string") {
+              if (!pattern0.test(data5)) {
+                const err16 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/1/properties/toolId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                if (vErrors === null) {
+                  vErrors = [err16];
+                } else {
+                  vErrors.push(err16);
+                }
+                errors++;
+              }
+            } else {
+              const err17 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/1/properties/toolId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
-                vErrors = [err16];
+                vErrors = [err17];
               } else {
-                vErrors.push(err16);
+                vErrors.push(err17);
               }
               errors++;
             }
           }
-          if (data.completionCriteria !== void 0) {
-            let data6 = data.completionCriteria;
-            if (Array.isArray(data6)) {
-              const len1 = data6.length;
-              for (let i1 = 0; i1 < len1; i1++) {
-                if (typeof data6[i1] !== "string") {
-                  const err17 = { instancePath: instancePath + "/completionCriteria/" + i1, schemaPath: "#/anyOf/1/properties/completionCriteria/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err17];
-                  } else {
-                    vErrors.push(err17);
-                  }
-                  errors++;
-                }
-              }
-            } else {
-              const err18 = { instancePath: instancePath + "/completionCriteria", schemaPath: "#/anyOf/1/properties/completionCriteria/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+          if (data.approvalKind !== void 0) {
+            let data6 = data.approvalKind;
+            if (typeof data6 !== "string") {
+              const err18 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/1/properties/approvalKind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err18];
               } else {
@@ -456,133 +456,126 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
               }
               errors++;
             }
+            if (!(data6 === "tool" || data6 === "sandbox")) {
+              const err19 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/1/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema13.anyOf[1].properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
+              if (vErrors === null) {
+                vErrors = [err19];
+              } else {
+                vErrors.push(err19);
+              }
+              errors++;
+            }
           }
-          if (data.stages !== void 0) {
-            let data8 = data.stages;
-            if (Array.isArray(data8)) {
-              const len2 = data8.length;
-              for (let i2 = 0; i2 < len2; i2++) {
-                let data9 = data8[i2];
-                if (data9 && typeof data9 == "object" && !Array.isArray(data9)) {
-                  if (data9.target === void 0) {
-                    const err19 = { instancePath: instancePath + "/stages/" + i2, schemaPath: "#/definitions/BrowserPlanRouteStage/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
-                    if (vErrors === null) {
-                      vErrors = [err19];
-                    } else {
-                      vErrors.push(err19);
-                    }
-                    errors++;
-                  }
-                  if (data9.acceptanceCriteria === void 0) {
-                    const err20 = { instancePath: instancePath + "/stages/" + i2, schemaPath: "#/definitions/BrowserPlanRouteStage/required", keyword: "required", params: { missingProperty: "acceptanceCriteria" }, message: "must have required property 'acceptanceCriteria'" };
-                    if (vErrors === null) {
-                      vErrors = [err20];
-                    } else {
-                      vErrors.push(err20);
-                    }
-                    errors++;
-                  }
-                  for (const key2 in data9) {
-                    if (!(key2 === "target" || key2 === "acceptanceCriteria")) {
-                      const err21 = { instancePath: instancePath + "/stages/" + i2, schemaPath: "#/definitions/BrowserPlanRouteStage/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
-                      if (vErrors === null) {
-                        vErrors = [err21];
-                      } else {
-                        vErrors.push(err21);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data9.target !== void 0) {
-                    if (typeof data9.target !== "string") {
-                      const err22 = { instancePath: instancePath + "/stages/" + i2 + "/target", schemaPath: "#/definitions/BrowserPlanRouteStage/properties/target/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err22];
-                      } else {
-                        vErrors.push(err22);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data9.acceptanceCriteria !== void 0) {
-                    let data11 = data9.acceptanceCriteria;
-                    if (Array.isArray(data11)) {
-                      const len3 = data11.length;
-                      for (let i3 = 0; i3 < len3; i3++) {
-                        if (typeof data11[i3] !== "string") {
-                          const err23 = { instancePath: instancePath + "/stages/" + i2 + "/acceptanceCriteria/" + i3, schemaPath: "#/definitions/BrowserPlanRouteStage/properties/acceptanceCriteria/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                          if (vErrors === null) {
-                            vErrors = [err23];
-                          } else {
-                            vErrors.push(err23);
-                          }
-                          errors++;
-                        }
-                      }
-                    } else {
-                      const err24 = { instancePath: instancePath + "/stages/" + i2 + "/acceptanceCriteria", schemaPath: "#/definitions/BrowserPlanRouteStage/properties/acceptanceCriteria/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-                      if (vErrors === null) {
-                        vErrors = [err24];
-                      } else {
-                        vErrors.push(err24);
-                      }
-                      errors++;
-                    }
-                  }
+          if (data.recoveryRef !== void 0) {
+            let data7 = data.recoveryRef;
+            if (typeof data7 === "string") {
+              if (!pattern0.test(data7)) {
+                const err20 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/1/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                if (vErrors === null) {
+                  vErrors = [err20];
                 } else {
-                  const err25 = { instancePath: instancePath + "/stages/" + i2, schemaPath: "#/definitions/BrowserPlanRouteStage/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  vErrors.push(err20);
+                }
+                errors++;
+              }
+            } else {
+              const err21 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/1/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err21];
+              } else {
+                vErrors.push(err21);
+              }
+              errors++;
+            }
+          }
+          if (data.parentProgram !== void 0) {
+            let data8 = data.parentProgram;
+            if (data8 && typeof data8 == "object" && !Array.isArray(data8)) {
+              if (data8.actionId === void 0) {
+                const err22 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                if (vErrors === null) {
+                  vErrors = [err22];
+                } else {
+                  vErrors.push(err22);
+                }
+                errors++;
+              }
+              if (data8.callNumber === void 0) {
+                const err23 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "callNumber" }, message: "must have required property 'callNumber'" };
+                if (vErrors === null) {
+                  vErrors = [err23];
+                } else {
+                  vErrors.push(err23);
+                }
+                errors++;
+              }
+              for (const key2 in data8) {
+                if (!(key2 === "actionId" || key2 === "callNumber")) {
+                  const err24 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
-                    vErrors = [err25];
+                    vErrors = [err24];
                   } else {
-                    vErrors.push(err25);
+                    vErrors.push(err24);
                   }
                   errors++;
                 }
               }
+              if (data8.actionId !== void 0) {
+                let data9 = data8.actionId;
+                if (typeof data9 === "string") {
+                  if (!pattern0.test(data9)) {
+                    const err25 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                    if (vErrors === null) {
+                      vErrors = [err25];
+                    } else {
+                      vErrors.push(err25);
+                    }
+                    errors++;
+                  }
+                } else {
+                  const err26 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err26];
+                  } else {
+                    vErrors.push(err26);
+                  }
+                  errors++;
+                }
+              }
+              if (data8.callNumber !== void 0) {
+                let data10 = data8.callNumber;
+                if (!(typeof data10 == "number" && (!(data10 % 1) && !isNaN(data10)) && isFinite(data10))) {
+                  const err27 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                  if (vErrors === null) {
+                    vErrors = [err27];
+                  } else {
+                    vErrors.push(err27);
+                  }
+                  errors++;
+                }
+                if (typeof data10 == "number" && isFinite(data10)) {
+                  if (data10 > 9007199254740991 || isNaN(data10)) {
+                    const err28 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+                    if (vErrors === null) {
+                      vErrors = [err28];
+                    } else {
+                      vErrors.push(err28);
+                    }
+                    errors++;
+                  }
+                  if (data10 < 1 || isNaN(data10)) {
+                    const err29 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+                    if (vErrors === null) {
+                      vErrors = [err29];
+                    } else {
+                      vErrors.push(err29);
+                    }
+                    errors++;
+                  }
+                }
+              }
             } else {
-              const err26 = { instancePath: instancePath + "/stages", schemaPath: "#/anyOf/1/properties/stages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-              if (vErrors === null) {
-                vErrors = [err26];
-              } else {
-                vErrors.push(err26);
-              }
-              errors++;
-            }
-          }
-        } else {
-          const err27 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-          if (vErrors === null) {
-            vErrors = [err27];
-          } else {
-            vErrors.push(err27);
-          }
-          errors++;
-        }
-        var _valid0 = _errs9 === errors;
-        valid0 = valid0 || _valid0;
-        if (!valid0) {
-          const _errs34 = errors;
-          if (data && typeof data == "object" && !Array.isArray(data)) {
-            if (data.kind === void 0) {
-              const err28 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-              if (vErrors === null) {
-                vErrors = [err28];
-              } else {
-                vErrors.push(err28);
-              }
-              errors++;
-            }
-            if (data.baseRevision === void 0) {
-              const err29 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "baseRevision" }, message: "must have required property 'baseRevision'" };
-              if (vErrors === null) {
-                vErrors = [err29];
-              } else {
-                vErrors.push(err29);
-              }
-              errors++;
-            }
-            if (data.reason === void 0) {
-              const err30 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
+              const err30 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
                 vErrors = [err30];
               } else {
@@ -590,17 +583,23 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
               }
               errors++;
             }
-            if (data.approvalRequest === void 0) {
-              const err31 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "approvalRequest" }, message: "must have required property 'approvalRequest'" };
-              if (vErrors === null) {
-                vErrors = [err31];
-              } else {
-                vErrors.push(err31);
-              }
-              errors++;
-            }
-            if (data.stages === void 0) {
-              const err32 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "stages" }, message: "must have required property 'stages'" };
+          }
+        } else {
+          const err31 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+          if (vErrors === null) {
+            vErrors = [err31];
+          } else {
+            vErrors.push(err31);
+          }
+          errors++;
+        }
+        var _valid0 = _errs9 === errors;
+        valid0 = valid0 || _valid0;
+        if (!valid0) {
+          const _errs30 = errors;
+          if (data && typeof data == "object" && !Array.isArray(data)) {
+            if (data.kind === void 0) {
+              const err32 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
               if (vErrors === null) {
                 vErrors = [err32];
               } else {
@@ -608,42 +607,36 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
               }
               errors++;
             }
+            if (data.actionId === void 0) {
+              const err33 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+              if (vErrors === null) {
+                vErrors = [err33];
+              } else {
+                vErrors.push(err33);
+              }
+              errors++;
+            }
+            if (data.toolId === void 0) {
+              const err34 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "toolId" }, message: "must have required property 'toolId'" };
+              if (vErrors === null) {
+                vErrors = [err34];
+              } else {
+                vErrors.push(err34);
+              }
+              errors++;
+            }
+            if (data.input === void 0) {
+              const err35 = { instancePath, schemaPath: "#/anyOf/2/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
+              if (vErrors === null) {
+                vErrors = [err35];
+              } else {
+                vErrors.push(err35);
+              }
+              errors++;
+            }
             for (const key3 in data) {
-              if (!(key3 === "kind" || key3 === "baseRevision" || key3 === "reason" || key3 === "approvalRequest" || key3 === "stages")) {
-                const err33 = { instancePath, schemaPath: "#/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
-                if (vErrors === null) {
-                  vErrors = [err33];
-                } else {
-                  vErrors.push(err33);
-                }
-                errors++;
-              }
-            }
-            if (data.kind !== void 0) {
-              let data13 = data.kind;
-              if (typeof data13 !== "string") {
-                const err34 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err34];
-                } else {
-                  vErrors.push(err34);
-                }
-                errors++;
-              }
-              if ("plan_route_approval" !== data13) {
-                const err35 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "plan_route_approval" }, message: "must be equal to constant" };
-                if (vErrors === null) {
-                  vErrors = [err35];
-                } else {
-                  vErrors.push(err35);
-                }
-                errors++;
-              }
-            }
-            if (data.baseRevision !== void 0) {
-              let data14 = data.baseRevision;
-              if (!(typeof data14 == "number" && (!(data14 % 1) && !isNaN(data14)) && isFinite(data14))) {
-                const err36 = { instancePath: instancePath + "/baseRevision", schemaPath: "#/anyOf/2/properties/baseRevision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+              if (!(key3 === "kind" || key3 === "actionId" || key3 === "toolId" || key3 === "approvalKind" || key3 === "input" || key3 === "recoveryRef" || key3 === "parentProgram")) {
+                const err36 = { instancePath, schemaPath: "#/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err36];
                 } else {
@@ -651,705 +644,230 @@ var require_BrowserInteractionDetailResult_validator = __commonJS({
                 }
                 errors++;
               }
-              if (typeof data14 == "number" && isFinite(data14)) {
-                if (data14 > 9007199254740991 || isNaN(data14)) {
-                  const err37 = { instancePath: instancePath + "/baseRevision", schemaPath: "#/anyOf/2/properties/baseRevision/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+            }
+            if (data.kind !== void 0) {
+              let data11 = data.kind;
+              if (typeof data11 !== "string") {
+                const err37 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err37];
+                } else {
+                  vErrors.push(err37);
+                }
+                errors++;
+              }
+              if ("action_recovery" !== data11) {
+                const err38 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "action_recovery" }, message: "must be equal to constant" };
+                if (vErrors === null) {
+                  vErrors = [err38];
+                } else {
+                  vErrors.push(err38);
+                }
+                errors++;
+              }
+            }
+            if (data.actionId !== void 0) {
+              let data12 = data.actionId;
+              if (typeof data12 === "string") {
+                if (!pattern0.test(data12)) {
+                  const err39 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/2/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                   if (vErrors === null) {
-                    vErrors = [err37];
+                    vErrors = [err39];
                   } else {
-                    vErrors.push(err37);
+                    vErrors.push(err39);
                   }
                   errors++;
                 }
+              } else {
+                const err40 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/2/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err40];
+                } else {
+                  vErrors.push(err40);
+                }
+                errors++;
               }
             }
-            if (data.reason !== void 0) {
-              let data15 = data.reason;
+            if (data.toolId !== void 0) {
+              let data13 = data.toolId;
+              if (typeof data13 === "string") {
+                if (!pattern0.test(data13)) {
+                  const err41 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/2/properties/toolId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                  if (vErrors === null) {
+                    vErrors = [err41];
+                  } else {
+                    vErrors.push(err41);
+                  }
+                  errors++;
+                }
+              } else {
+                const err42 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/2/properties/toolId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err42];
+                } else {
+                  vErrors.push(err42);
+                }
+                errors++;
+              }
+            }
+            if (data.approvalKind !== void 0) {
+              let data14 = data.approvalKind;
+              if (typeof data14 !== "string") {
+                const err43 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/2/properties/approvalKind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err43];
+                } else {
+                  vErrors.push(err43);
+                }
+                errors++;
+              }
+              if (!(data14 === "tool" || data14 === "sandbox")) {
+                const err44 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/2/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema13.anyOf[2].properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err44];
+                } else {
+                  vErrors.push(err44);
+                }
+                errors++;
+              }
+            }
+            if (data.recoveryRef !== void 0) {
+              let data15 = data.recoveryRef;
               if (typeof data15 === "string") {
                 if (!pattern0.test(data15)) {
-                  const err38 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/2/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                  const err45 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/2/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                   if (vErrors === null) {
-                    vErrors = [err38];
+                    vErrors = [err45];
                   } else {
-                    vErrors.push(err38);
+                    vErrors.push(err45);
                   }
                   errors++;
                 }
               } else {
-                const err39 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/2/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                const err46 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/2/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
-                  vErrors = [err39];
+                  vErrors = [err46];
                 } else {
-                  vErrors.push(err39);
+                  vErrors.push(err46);
                 }
                 errors++;
               }
             }
-            if (data.approvalRequest !== void 0) {
-              let data16 = data.approvalRequest;
-              if (typeof data16 === "string") {
-                if (!pattern0.test(data16)) {
-                  const err40 = { instancePath: instancePath + "/approvalRequest", schemaPath: "#/anyOf/2/properties/approvalRequest/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+            if (data.parentProgram !== void 0) {
+              let data16 = data.parentProgram;
+              if (data16 && typeof data16 == "object" && !Array.isArray(data16)) {
+                if (data16.actionId === void 0) {
+                  const err47 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
                   if (vErrors === null) {
-                    vErrors = [err40];
+                    vErrors = [err47];
                   } else {
-                    vErrors.push(err40);
+                    vErrors.push(err47);
                   }
                   errors++;
                 }
-              } else {
-                const err41 = { instancePath: instancePath + "/approvalRequest", schemaPath: "#/anyOf/2/properties/approvalRequest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err41];
-                } else {
-                  vErrors.push(err41);
-                }
-                errors++;
-              }
-            }
-            if (data.stages !== void 0) {
-              let data17 = data.stages;
-              if (Array.isArray(data17)) {
-                const len4 = data17.length;
-                for (let i4 = 0; i4 < len4; i4++) {
-                  let data18 = data17[i4];
-                  if (data18 && typeof data18 == "object" && !Array.isArray(data18)) {
-                    if (data18.target === void 0) {
-                      const err42 = { instancePath: instancePath + "/stages/" + i4, schemaPath: "#/definitions/BrowserPlanRouteStage/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
-                      if (vErrors === null) {
-                        vErrors = [err42];
-                      } else {
-                        vErrors.push(err42);
-                      }
-                      errors++;
-                    }
-                    if (data18.acceptanceCriteria === void 0) {
-                      const err43 = { instancePath: instancePath + "/stages/" + i4, schemaPath: "#/definitions/BrowserPlanRouteStage/required", keyword: "required", params: { missingProperty: "acceptanceCriteria" }, message: "must have required property 'acceptanceCriteria'" };
-                      if (vErrors === null) {
-                        vErrors = [err43];
-                      } else {
-                        vErrors.push(err43);
-                      }
-                      errors++;
-                    }
-                    for (const key4 in data18) {
-                      if (!(key4 === "target" || key4 === "acceptanceCriteria")) {
-                        const err44 = { instancePath: instancePath + "/stages/" + i4, schemaPath: "#/definitions/BrowserPlanRouteStage/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
-                        if (vErrors === null) {
-                          vErrors = [err44];
-                        } else {
-                          vErrors.push(err44);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data18.target !== void 0) {
-                      if (typeof data18.target !== "string") {
-                        const err45 = { instancePath: instancePath + "/stages/" + i4 + "/target", schemaPath: "#/definitions/BrowserPlanRouteStage/properties/target/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err45];
-                        } else {
-                          vErrors.push(err45);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data18.acceptanceCriteria !== void 0) {
-                      let data20 = data18.acceptanceCriteria;
-                      if (Array.isArray(data20)) {
-                        const len5 = data20.length;
-                        for (let i5 = 0; i5 < len5; i5++) {
-                          if (typeof data20[i5] !== "string") {
-                            const err46 = { instancePath: instancePath + "/stages/" + i4 + "/acceptanceCriteria/" + i5, schemaPath: "#/definitions/BrowserPlanRouteStage/properties/acceptanceCriteria/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err46];
-                            } else {
-                              vErrors.push(err46);
-                            }
-                            errors++;
-                          }
-                        }
-                      } else {
-                        const err47 = { instancePath: instancePath + "/stages/" + i4 + "/acceptanceCriteria", schemaPath: "#/definitions/BrowserPlanRouteStage/properties/acceptanceCriteria/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-                        if (vErrors === null) {
-                          vErrors = [err47];
-                        } else {
-                          vErrors.push(err47);
-                        }
-                        errors++;
-                      }
-                    }
+                if (data16.callNumber === void 0) {
+                  const err48 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "callNumber" }, message: "must have required property 'callNumber'" };
+                  if (vErrors === null) {
+                    vErrors = [err48];
                   } else {
-                    const err48 = { instancePath: instancePath + "/stages/" + i4, schemaPath: "#/definitions/BrowserPlanRouteStage/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    vErrors.push(err48);
+                  }
+                  errors++;
+                }
+                for (const key4 in data16) {
+                  if (!(key4 === "actionId" || key4 === "callNumber")) {
+                    const err49 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err48];
+                      vErrors = [err49];
                     } else {
-                      vErrors.push(err48);
+                      vErrors.push(err49);
                     }
                     errors++;
                   }
                 }
+                if (data16.actionId !== void 0) {
+                  let data17 = data16.actionId;
+                  if (typeof data17 === "string") {
+                    if (!pattern0.test(data17)) {
+                      const err50 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      if (vErrors === null) {
+                        vErrors = [err50];
+                      } else {
+                        vErrors.push(err50);
+                      }
+                      errors++;
+                    }
+                  } else {
+                    const err51 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err51];
+                    } else {
+                      vErrors.push(err51);
+                    }
+                    errors++;
+                  }
+                }
+                if (data16.callNumber !== void 0) {
+                  let data18 = data16.callNumber;
+                  if (!(typeof data18 == "number" && (!(data18 % 1) && !isNaN(data18)) && isFinite(data18))) {
+                    const err52 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                    if (vErrors === null) {
+                      vErrors = [err52];
+                    } else {
+                      vErrors.push(err52);
+                    }
+                    errors++;
+                  }
+                  if (typeof data18 == "number" && isFinite(data18)) {
+                    if (data18 > 9007199254740991 || isNaN(data18)) {
+                      const err53 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+                      if (vErrors === null) {
+                        vErrors = [err53];
+                      } else {
+                        vErrors.push(err53);
+                      }
+                      errors++;
+                    }
+                    if (data18 < 1 || isNaN(data18)) {
+                      const err54 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+                      if (vErrors === null) {
+                        vErrors = [err54];
+                      } else {
+                        vErrors.push(err54);
+                      }
+                      errors++;
+                    }
+                  }
+                }
               } else {
-                const err49 = { instancePath: instancePath + "/stages", schemaPath: "#/anyOf/2/properties/stages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                const err55 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err49];
+                  vErrors = [err55];
                 } else {
-                  vErrors.push(err49);
+                  vErrors.push(err55);
                 }
                 errors++;
               }
             }
           } else {
-            const err50 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err56 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err50];
+              vErrors = [err56];
             } else {
-              vErrors.push(err50);
+              vErrors.push(err56);
             }
             errors++;
           }
-          var _valid0 = _errs34 === errors;
+          var _valid0 = _errs30 === errors;
           valid0 = valid0 || _valid0;
-          if (!valid0) {
-            const _errs57 = errors;
-            if (data && typeof data == "object" && !Array.isArray(data)) {
-              if (data.kind === void 0) {
-                const err51 = { instancePath, schemaPath: "#/anyOf/3/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                if (vErrors === null) {
-                  vErrors = [err51];
-                } else {
-                  vErrors.push(err51);
-                }
-                errors++;
-              }
-              if (data.actionId === void 0) {
-                const err52 = { instancePath, schemaPath: "#/anyOf/3/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                if (vErrors === null) {
-                  vErrors = [err52];
-                } else {
-                  vErrors.push(err52);
-                }
-                errors++;
-              }
-              if (data.toolId === void 0) {
-                const err53 = { instancePath, schemaPath: "#/anyOf/3/required", keyword: "required", params: { missingProperty: "toolId" }, message: "must have required property 'toolId'" };
-                if (vErrors === null) {
-                  vErrors = [err53];
-                } else {
-                  vErrors.push(err53);
-                }
-                errors++;
-              }
-              if (data.input === void 0) {
-                const err54 = { instancePath, schemaPath: "#/anyOf/3/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
-                if (vErrors === null) {
-                  vErrors = [err54];
-                } else {
-                  vErrors.push(err54);
-                }
-                errors++;
-              }
-              for (const key5 in data) {
-                if (!(key5 === "kind" || key5 === "actionId" || key5 === "toolId" || key5 === "approvalKind" || key5 === "input" || key5 === "recoveryRef" || key5 === "parentProgram")) {
-                  const err55 = { instancePath, schemaPath: "#/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err55];
-                  } else {
-                    vErrors.push(err55);
-                  }
-                  errors++;
-                }
-              }
-              if (data.kind !== void 0) {
-                let data22 = data.kind;
-                if (typeof data22 !== "string") {
-                  const err56 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err56];
-                  } else {
-                    vErrors.push(err56);
-                  }
-                  errors++;
-                }
-                if ("action_approval" !== data22) {
-                  const err57 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "action_approval" }, message: "must be equal to constant" };
-                  if (vErrors === null) {
-                    vErrors = [err57];
-                  } else {
-                    vErrors.push(err57);
-                  }
-                  errors++;
-                }
-              }
-              if (data.actionId !== void 0) {
-                let data23 = data.actionId;
-                if (typeof data23 === "string") {
-                  if (!pattern0.test(data23)) {
-                    const err58 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/3/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                    if (vErrors === null) {
-                      vErrors = [err58];
-                    } else {
-                      vErrors.push(err58);
-                    }
-                    errors++;
-                  }
-                } else {
-                  const err59 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/3/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err59];
-                  } else {
-                    vErrors.push(err59);
-                  }
-                  errors++;
-                }
-              }
-              if (data.toolId !== void 0) {
-                let data24 = data.toolId;
-                if (typeof data24 === "string") {
-                  if (!pattern0.test(data24)) {
-                    const err60 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/3/properties/toolId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                    if (vErrors === null) {
-                      vErrors = [err60];
-                    } else {
-                      vErrors.push(err60);
-                    }
-                    errors++;
-                  }
-                } else {
-                  const err61 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/3/properties/toolId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err61];
-                  } else {
-                    vErrors.push(err61);
-                  }
-                  errors++;
-                }
-              }
-              if (data.approvalKind !== void 0) {
-                let data25 = data.approvalKind;
-                if (typeof data25 !== "string") {
-                  const err62 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/3/properties/approvalKind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err62];
-                  } else {
-                    vErrors.push(err62);
-                  }
-                  errors++;
-                }
-                if (!(data25 === "tool" || data25 === "sandbox")) {
-                  const err63 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/3/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema13.anyOf[3].properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
-                  if (vErrors === null) {
-                    vErrors = [err63];
-                  } else {
-                    vErrors.push(err63);
-                  }
-                  errors++;
-                }
-              }
-              if (data.recoveryRef !== void 0) {
-                let data26 = data.recoveryRef;
-                if (typeof data26 === "string") {
-                  if (!pattern0.test(data26)) {
-                    const err64 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/3/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                    if (vErrors === null) {
-                      vErrors = [err64];
-                    } else {
-                      vErrors.push(err64);
-                    }
-                    errors++;
-                  }
-                } else {
-                  const err65 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/3/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err65];
-                  } else {
-                    vErrors.push(err65);
-                  }
-                  errors++;
-                }
-              }
-              if (data.parentProgram !== void 0) {
-                let data27 = data.parentProgram;
-                if (data27 && typeof data27 == "object" && !Array.isArray(data27)) {
-                  if (data27.actionId === void 0) {
-                    const err66 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                    if (vErrors === null) {
-                      vErrors = [err66];
-                    } else {
-                      vErrors.push(err66);
-                    }
-                    errors++;
-                  }
-                  if (data27.callNumber === void 0) {
-                    const err67 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "callNumber" }, message: "must have required property 'callNumber'" };
-                    if (vErrors === null) {
-                      vErrors = [err67];
-                    } else {
-                      vErrors.push(err67);
-                    }
-                    errors++;
-                  }
-                  for (const key6 in data27) {
-                    if (!(key6 === "actionId" || key6 === "callNumber")) {
-                      const err68 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
-                      if (vErrors === null) {
-                        vErrors = [err68];
-                      } else {
-                        vErrors.push(err68);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data27.actionId !== void 0) {
-                    let data28 = data27.actionId;
-                    if (typeof data28 === "string") {
-                      if (!pattern0.test(data28)) {
-                        const err69 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                        if (vErrors === null) {
-                          vErrors = [err69];
-                        } else {
-                          vErrors.push(err69);
-                        }
-                        errors++;
-                      }
-                    } else {
-                      const err70 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err70];
-                      } else {
-                        vErrors.push(err70);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data27.callNumber !== void 0) {
-                    let data29 = data27.callNumber;
-                    if (!(typeof data29 == "number" && (!(data29 % 1) && !isNaN(data29)) && isFinite(data29))) {
-                      const err71 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-                      if (vErrors === null) {
-                        vErrors = [err71];
-                      } else {
-                        vErrors.push(err71);
-                      }
-                      errors++;
-                    }
-                    if (typeof data29 == "number" && isFinite(data29)) {
-                      if (data29 > 9007199254740991 || isNaN(data29)) {
-                        const err72 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-                        if (vErrors === null) {
-                          vErrors = [err72];
-                        } else {
-                          vErrors.push(err72);
-                        }
-                        errors++;
-                      }
-                      if (data29 < 1 || isNaN(data29)) {
-                        const err73 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
-                        if (vErrors === null) {
-                          vErrors = [err73];
-                        } else {
-                          vErrors.push(err73);
-                        }
-                        errors++;
-                      }
-                    }
-                  }
-                } else {
-                  const err74 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                  if (vErrors === null) {
-                    vErrors = [err74];
-                  } else {
-                    vErrors.push(err74);
-                  }
-                  errors++;
-                }
-              }
-            } else {
-              const err75 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-              if (vErrors === null) {
-                vErrors = [err75];
-              } else {
-                vErrors.push(err75);
-              }
-              errors++;
-            }
-            var _valid0 = _errs57 === errors;
-            valid0 = valid0 || _valid0;
-            if (!valid0) {
-              const _errs78 = errors;
-              if (data && typeof data == "object" && !Array.isArray(data)) {
-                if (data.kind === void 0) {
-                  const err76 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                  if (vErrors === null) {
-                    vErrors = [err76];
-                  } else {
-                    vErrors.push(err76);
-                  }
-                  errors++;
-                }
-                if (data.actionId === void 0) {
-                  const err77 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                  if (vErrors === null) {
-                    vErrors = [err77];
-                  } else {
-                    vErrors.push(err77);
-                  }
-                  errors++;
-                }
-                if (data.toolId === void 0) {
-                  const err78 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "toolId" }, message: "must have required property 'toolId'" };
-                  if (vErrors === null) {
-                    vErrors = [err78];
-                  } else {
-                    vErrors.push(err78);
-                  }
-                  errors++;
-                }
-                if (data.input === void 0) {
-                  const err79 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
-                  if (vErrors === null) {
-                    vErrors = [err79];
-                  } else {
-                    vErrors.push(err79);
-                  }
-                  errors++;
-                }
-                for (const key7 in data) {
-                  if (!(key7 === "kind" || key7 === "actionId" || key7 === "toolId" || key7 === "approvalKind" || key7 === "input" || key7 === "recoveryRef" || key7 === "parentProgram")) {
-                    const err80 = { instancePath, schemaPath: "#/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
-                    if (vErrors === null) {
-                      vErrors = [err80];
-                    } else {
-                      vErrors.push(err80);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.kind !== void 0) {
-                  let data30 = data.kind;
-                  if (typeof data30 !== "string") {
-                    const err81 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err81];
-                    } else {
-                      vErrors.push(err81);
-                    }
-                    errors++;
-                  }
-                  if ("action_recovery" !== data30) {
-                    const err82 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "action_recovery" }, message: "must be equal to constant" };
-                    if (vErrors === null) {
-                      vErrors = [err82];
-                    } else {
-                      vErrors.push(err82);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.actionId !== void 0) {
-                  let data31 = data.actionId;
-                  if (typeof data31 === "string") {
-                    if (!pattern0.test(data31)) {
-                      const err83 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/4/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      if (vErrors === null) {
-                        vErrors = [err83];
-                      } else {
-                        vErrors.push(err83);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err84 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/4/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err84];
-                    } else {
-                      vErrors.push(err84);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.toolId !== void 0) {
-                  let data32 = data.toolId;
-                  if (typeof data32 === "string") {
-                    if (!pattern0.test(data32)) {
-                      const err85 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/4/properties/toolId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      if (vErrors === null) {
-                        vErrors = [err85];
-                      } else {
-                        vErrors.push(err85);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err86 = { instancePath: instancePath + "/toolId", schemaPath: "#/anyOf/4/properties/toolId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err86];
-                    } else {
-                      vErrors.push(err86);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.approvalKind !== void 0) {
-                  let data33 = data.approvalKind;
-                  if (typeof data33 !== "string") {
-                    const err87 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/4/properties/approvalKind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err87];
-                    } else {
-                      vErrors.push(err87);
-                    }
-                    errors++;
-                  }
-                  if (!(data33 === "tool" || data33 === "sandbox")) {
-                    const err88 = { instancePath: instancePath + "/approvalKind", schemaPath: "#/anyOf/4/properties/approvalKind/enum", keyword: "enum", params: { allowedValues: schema13.anyOf[4].properties.approvalKind.enum }, message: "must be equal to one of the allowed values" };
-                    if (vErrors === null) {
-                      vErrors = [err88];
-                    } else {
-                      vErrors.push(err88);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.recoveryRef !== void 0) {
-                  let data34 = data.recoveryRef;
-                  if (typeof data34 === "string") {
-                    if (!pattern0.test(data34)) {
-                      const err89 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/4/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      if (vErrors === null) {
-                        vErrors = [err89];
-                      } else {
-                        vErrors.push(err89);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err90 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/4/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err90];
-                    } else {
-                      vErrors.push(err90);
-                    }
-                    errors++;
-                  }
-                }
-                if (data.parentProgram !== void 0) {
-                  let data35 = data.parentProgram;
-                  if (data35 && typeof data35 == "object" && !Array.isArray(data35)) {
-                    if (data35.actionId === void 0) {
-                      const err91 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                      if (vErrors === null) {
-                        vErrors = [err91];
-                      } else {
-                        vErrors.push(err91);
-                      }
-                      errors++;
-                    }
-                    if (data35.callNumber === void 0) {
-                      const err92 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/required", keyword: "required", params: { missingProperty: "callNumber" }, message: "must have required property 'callNumber'" };
-                      if (vErrors === null) {
-                        vErrors = [err92];
-                      } else {
-                        vErrors.push(err92);
-                      }
-                      errors++;
-                    }
-                    for (const key8 in data35) {
-                      if (!(key8 === "actionId" || key8 === "callNumber")) {
-                        const err93 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
-                        if (vErrors === null) {
-                          vErrors = [err93];
-                        } else {
-                          vErrors.push(err93);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data35.actionId !== void 0) {
-                      let data36 = data35.actionId;
-                      if (typeof data36 === "string") {
-                        if (!pattern0.test(data36)) {
-                          const err94 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                          if (vErrors === null) {
-                            vErrors = [err94];
-                          } else {
-                            vErrors.push(err94);
-                          }
-                          errors++;
-                        }
-                      } else {
-                        const err95 = { instancePath: instancePath + "/parentProgram/actionId", schemaPath: "#/definitions/BrowserParentProgram/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err95];
-                        } else {
-                          vErrors.push(err95);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data35.callNumber !== void 0) {
-                      let data37 = data35.callNumber;
-                      if (!(typeof data37 == "number" && (!(data37 % 1) && !isNaN(data37)) && isFinite(data37))) {
-                        const err96 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-                        if (vErrors === null) {
-                          vErrors = [err96];
-                        } else {
-                          vErrors.push(err96);
-                        }
-                        errors++;
-                      }
-                      if (typeof data37 == "number" && isFinite(data37)) {
-                        if (data37 > 9007199254740991 || isNaN(data37)) {
-                          const err97 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-                          if (vErrors === null) {
-                            vErrors = [err97];
-                          } else {
-                            vErrors.push(err97);
-                          }
-                          errors++;
-                        }
-                        if (data37 < 1 || isNaN(data37)) {
-                          const err98 = { instancePath: instancePath + "/parentProgram/callNumber", schemaPath: "#/definitions/BrowserParentProgram/properties/callNumber/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
-                          if (vErrors === null) {
-                            vErrors = [err98];
-                          } else {
-                            vErrors.push(err98);
-                          }
-                          errors++;
-                        }
-                      }
-                    }
-                  } else {
-                    const err99 = { instancePath: instancePath + "/parentProgram", schemaPath: "#/definitions/BrowserParentProgram/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                    if (vErrors === null) {
-                      vErrors = [err99];
-                    } else {
-                      vErrors.push(err99);
-                    }
-                    errors++;
-                  }
-                }
-              } else {
-                const err100 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                if (vErrors === null) {
-                  vErrors = [err100];
-                } else {
-                  vErrors.push(err100);
-                }
-                errors++;
-              }
-              var _valid0 = _errs78 === errors;
-              valid0 = valid0 || _valid0;
-            }
-          }
         }
       }
       if (!valid0) {
-        const err101 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err57 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err101];
+          vErrors = [err57];
         } else {
-          vErrors.push(err101);
+          vErrors.push(err57);
         }
         errors++;
       } else {

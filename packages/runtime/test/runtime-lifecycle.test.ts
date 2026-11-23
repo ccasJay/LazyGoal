@@ -49,7 +49,7 @@ function createPendingActionGoal(): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...initial.state.run, mode: "plan", approvedTask: task },
+            run: { ...initial.state.run },
             messages: [],
         },
     };

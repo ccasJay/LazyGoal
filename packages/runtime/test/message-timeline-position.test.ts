@@ -205,7 +205,7 @@ test("a user message that resumes an existing Run anchors to run_resumed, not it
             runId: goal.state.run.id,
             phase: "executing",
             eventType: "run_created",
-            payload: { type: "run_created", mode: "normal" },
+            payload: { type: "run_created" },
         }],
     });
     const resumedInput = appendGoalMessage(started.goal, {

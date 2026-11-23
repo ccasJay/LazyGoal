@@ -179,7 +179,6 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
             const goal = await scheduler.createGoal({
                 goalId: reservedGoalId ?? randomUUID(),
                 intent,
-                mode: "normal",
                 modelSelection: { provider: "openai-compatible", modelId: intent === firstIntent
                     ? selectedModel : defaultModel, contextWindowTokens: 16000,
                     maxOutputTokens: 4096, inputEstimator: { kind: "character-v1" } },

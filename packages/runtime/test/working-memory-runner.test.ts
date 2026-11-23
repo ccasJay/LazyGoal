@@ -108,12 +108,7 @@ function executingGoal(id: string): Goal {
             run: {
                 ...goal.state.run,
                 status: "running",
-                committedThroughSequence: 0,
-
-                mode: "plan", approvedTask: {
-                    objective: "Read a file",
-                    completionCriteria: [{ text: "A Tool observation confirms the read" }],
-                },
+                committedThroughSequence: 0
             },
         },
     };
@@ -152,7 +147,7 @@ function complete(): Extract<AgentDecision, { kind: "complete" }> {
     return {
         kind: "complete",
         summary: "read complete",
-        completionEvidence: [{ criterionIndex: 0, evidenceSequences: [5] }],
+        evidenceSequences: [5],
     };
 }
 

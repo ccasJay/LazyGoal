@@ -163,8 +163,6 @@ const dynamicPayload: StepDynamicPayload = {
 const view: ModelInferenceView = {
     prompt,
     dynamicContext: {
-        runMode: "normal",
-        goalPlanWritable: false,
         authorizedTools: [{ id: "read_file", description: "read" }],
     },
     conversation: [conversationMessage],

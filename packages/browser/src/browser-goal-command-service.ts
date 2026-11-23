@@ -23,8 +23,6 @@ import type {
     BrowserActionDetailsResult,
     BrowserActionReviewCommand,
     BrowserActionReviewResult,
-    BrowserGoalPlanModeCommand,
-    BrowserGoalPlanModeResult,
     BrowserGoalSupervisorCommand,
     BrowserGoalSupervisorResult,
     BrowserInteractionDetail,
@@ -44,8 +42,6 @@ export type {
     BrowserActionDetailsResult,
     BrowserActionReviewCommand,
     BrowserActionReviewResult,
-    BrowserGoalPlanModeCommand,
-    BrowserGoalPlanModeResult,
     BrowserGoalSupervisorCommand,
     BrowserGoalSupervisorResult,
     BrowserInteractionDetail,
@@ -64,13 +60,13 @@ export type {
  * 浏览器管理命令使用的最小 GoalCoordinator 适配边界。
  *
  * @remarks
- * 只覆盖仍保留独立入口的管理操作：Plan Mode 选择与授权查询／撤销。普通消息、
+ * 只覆盖仍保留独立入口的管理操作：supervisor 提升与授权查询／撤销。普通消息、
  * Steer、Interrupt、交互回答与恢复统一走会话 inputs 入口，不再经过本服务。
  *
  * @example
  * ```ts
  * const coordinator: BrowserGoalCoordinator = {
- *     enterPlanMode: (ref, control) => goalCoordinator.enterPlanMode(ref, control),
+ *     promoteSupervisor: (ref, input, control) => goalCoordinator.promoteSupervisor(ref, input, control),
  * };
  * ```
  */
@@ -91,12 +87,6 @@ export interface BrowserGoalCoordinator {
         input: Parameters<GoalCoordinator["promoteSupervisor"]>[1],
         control?: Parameters<GoalCoordinator["promoteSupervisor"]>[2],
     ): ReturnType<GoalCoordinator["promoteSupervisor"]>;
-
-    /** 依据当前 Goal/Run 身份选择 Plan Mode，并遵守 Runtime 的 Run 状态限制。 */
-    enterPlanMode(
-        ref: Parameters<GoalCoordinator["enterPlanMode"]>[0],
-        control?: Parameters<GoalCoordinator["enterPlanMode"]>[1],
-    ): ReturnType<GoalCoordinator["enterPlanMode"]>;
 
     /** 当前 Goal 下列出 goal 与 workspace 边界豁免。 */
     listPermissionExemptions?(ref: {
@@ -128,7 +118,7 @@ export interface BrowserGoalCoordinator {
  *
  * @remarks
  * 本服务不再持有执行预约、内存受理去重或后台推进：会话执行所有权属于 Runtime
- * 会话所有者，`readActiveGoalId` 用于归档和 Plan Mode 的前置检查。
+ * 会话所有者，`readActiveGoalId` 用于管理写入的前置检查。
  *
  * @example
  * ```ts
@@ -167,7 +157,7 @@ export interface BrowserGoalCommandDependencies {
  * 单进程浏览器会话的管理命令受理器。
  *
  * @remarks
- * 只保留未迁入统一 inputs 入口的管理写入：显式 Plan Mode、模型选择、Action 详情、
+ * 只保留未迁入统一 inputs 入口的管理写入：模型选择、Action 详情、
  * 授权与权限模式，以及终态 Goal 的归档／删除前置检查。会话创建、消息、Steer、
  * Interrupt、交互回答与恢复都由 Runtime 会话所有者在同一提交边界内完成。
  *
@@ -384,46 +374,6 @@ export class BrowserGoalCommandService {
         const next = this.supervisorOperations.then(operation, operation);
         this.supervisorOperations = next.then(() => undefined, () => undefined);
         return next;
-    }
-
-    /**
-     * 将显式 Plan Mode 命令交给 Runtime。
-     *
-     * @remarks
-     * 已经保留了同一目标的下一轮 Plan Mode，或当前未启动 Run 已是 Plan Mode 时，
-     * Runtime 不产生新的业务变化，结果标记为 `existing`。
-     *
-     * @param goalId - 路径中的 Goal 稳定身份。
-     * @param command - 带当前 Run 身份的模式选择。
-     * @returns Runtime 提交完成后的受理结果或稳定拒绝码。
-     * @throws 正式 Snapshot 读取或协调器持久化失败时拒绝。
-     */
-    async enterPlanMode(
-        goalId: string,
-        command: BrowserGoalPlanModeCommand,
-    ): Promise<BrowserGoalPlanModeResult> {
-        if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-        const active = this.dependencies.readActiveGoalId?.();
-        if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
-        const goal = await this.dependencies.store.restore(goalId);
-        if (goal === undefined) return { ok: false, error: "goal_not_found" };
-        if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
-        if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-        const existing = goal.state.nextRunMode === "plan"
-            || (goal.state.run.mode === "plan" && !isRunEnded(goal.state.run.status));
-        try {
-            const result = await this.dependencies.coordinator.enterPlanMode({ goalId, runId: command.runId });
-            return result.ok
-                ? { ok: true, goalId, runId: command.runId, existing }
-                : {
-                    ok: false,
-                    error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
-                        : result.error.code === "PLAN_MODE_BUSY" ? "plan_mode_busy"
-                            : "plan_mode_failed",
-                };
-        } catch {
-            return { ok: false, error: "plan_mode_failed" };
-        }
     }
 
     /**
@@ -743,28 +693,6 @@ function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteracti
                         label: option.label,
                         ...(option.description === undefined ? {} : { description: option.description }),
                     })),
-                })),
-            };
-        case "task_approval":
-            return {
-                kind: "task_approval",
-                objective: detail.objective,
-                approvalRequest: detail.approvalRequest,
-                completionCriteria: [...detail.completionCriteria],
-                stages: detail.stages.map((stage) => ({
-                    target: stage.target,
-                    acceptanceCriteria: [...stage.acceptanceCriteria],
-                })),
-            };
-        case "plan_route_approval":
-            return {
-                kind: "plan_route_approval",
-                baseRevision: detail.baseRevision,
-                reason: detail.reason,
-                approvalRequest: detail.approvalRequest,
-                stages: detail.stages.map((stage) => ({
-                    target: stage.target,
-                    acceptanceCriteria: [...stage.acceptanceCriteria],
                 })),
             };
         case "action_approval":

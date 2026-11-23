@@ -127,7 +127,6 @@ export function GoalSession({
     retryModelPreference,
     refreshSelectedSession,
     draftSessionOpen,
-    draftPlanMode,
     draftModelId,
     draftModelCatalog,
     draftModelError,
@@ -142,10 +141,8 @@ export function GoalSession({
     draftGoalBusy,
     setCommandError,
     stoppingRunId,
-    planModeGate,
     onSubmitDraftMessage,
     onSubmitContinuation,
-    onEnterPlanMode,
     compactSession,
     onInterrupt,
     onSubmitResume,
@@ -211,10 +208,6 @@ export function GoalSession({
     if (dispatched.kind === "error") {
       setCommandError(dispatched.message);
       return false;
-    }
-    if (dispatched.kind === "plan") {
-      // 预约成功不切换当前 Run，草稿由调用方在确认返回后才清理。
-      return onEnterPlanMode();
     }
     if (dispatched.kind === "compact") {
       setContinuationText("");
@@ -313,7 +306,7 @@ export function GoalSession({
 
   const timelineProjection = useMemo(
     () => session === null || activityPage === null
-      ? { items: [], stages: [], actionGroups: [], currentPlanRoute: undefined }
+      ? { items: [], stages: [], actionGroups: [] }
       : projectSessionTimeline(activityPage, session, activityGroups, livePreviews, candidatePresentation),
     [activityPage, session, activityGroups, livePreviews, candidatePresentation],
   );
@@ -403,9 +396,6 @@ export function GoalSession({
             <div className="timeline-date">
               <span />No saved messages<span />
             </div>
-            {draftPlanMode && (
-              <div className="session-intro">Plan Mode</div>
-            )}
           </div>
           {commandError && (
             <div className="ui-feedback command-error" role="alert">
@@ -501,7 +491,6 @@ export function GoalSession({
             <p>{sessionError}</p>
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
           </div>}
-          {session.nextRunMode === "plan" && <div className="session-intro">Next Run: Plan Mode</div>}
           {connection.isOutdated && (
             <div className="state-stale" role="alert">
               {streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
@@ -563,9 +552,7 @@ export function GoalSession({
                     >
                       <AlertCircle size={14} aria-hidden="true" />
                       <span>
-                        {session.interaction?.kind === "task_approval"
-                          ? "Awaiting task approval"
-                          : session.interaction?.kind === "action_approval" || session.interaction?.kind === "action_recovery"
+                        {session.interaction?.kind === "action_approval" || session.interaction?.kind === "action_recovery"
                           ? "Awaiting action approval"
                           : "Awaiting your response"}
                       </span>
@@ -835,17 +822,10 @@ export function GoalSession({
                 && session.pendingAction?.status === "approved" && (
                   <div className="composer-note">The approved action is being recorded.</div>
                 )}
-              {planModeGate && (
-                <div className="composer-note">
-                  Verify the Plan Mode reservation before sending this Goal's task.
-                </div>
-              )}
               {session.continuation?.available === true && (
                 <MessageComposer
                   key={`continuation-${session.currentRunId}`}
                   busy={commandBusy || !workbench.send_message.available}
-                  submitBlocked={planModeGate}
-                  submitBlockedReason="Verify the Plan Mode reservation before sending this Goal's task."
                   placeholder="Continue this Goal with another message…"
                   textareaLabel="Continue this Goal"
                   showHint={false}

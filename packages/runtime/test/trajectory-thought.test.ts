@@ -19,7 +19,7 @@ test("Trajectory draft 允许合法字符串思考链并拒绝非法类型", () 
         eventType: "decision_received",
         payload: {
             type: "decision_received",
-            decision: { kind: "complete", summary: "done", completionEvidence: [] },
+            decision: { kind: "complete", summary: "done", evidenceSequences: [] },
             thought: "推理得出目标已经全部达成。",
         },
     };
@@ -32,7 +32,7 @@ test("Trajectory draft 允许合法字符串思考链并拒绝非法类型", () 
         eventType: "decision_received",
         payload: {
             type: "decision_received",
-            decision: { kind: "complete", summary: "done", completionEvidence: [] },
+            decision: { kind: "complete", summary: "done", evidenceSequences: [] },
             thought: 12345 as any,
         },
     };

@@ -38,7 +38,6 @@ const AUTHORIZED_TOOLS_TEMPLATE: PromptTemplateAsset = {
 
 const DYNAMIC_SECTION_TEMPLATE_ASSETS: readonly PromptTemplateAsset[] = [
     { id: "run-mode@1", sourceUrl: new URL("./prompting/run-mode@1.njk", import.meta.url) },
-    { id: "approved-task@1", sourceUrl: new URL("./prompting/approved-task@1.njk", import.meta.url) },
     { id: "goal-plan@1", sourceUrl: new URL("./prompting/goal-plan@1.njk", import.meta.url) },
     { id: "working-memory@1", sourceUrl: new URL("./prompting/working-memory@1.njk", import.meta.url) },
     { id: "goal-context-navigation@1", sourceUrl: new URL("./prompting/goal-context-navigation@1.njk", import.meta.url) },

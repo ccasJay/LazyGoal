@@ -242,7 +242,7 @@ export interface SessionInteractionEvent {
     /** 来源信封。 */
     readonly source: SessionEventSource;
     /** 等待种类。 */
-    readonly interactionKind: "ask_user" | "task_approval" | "plan_route_approval" | "action_approval" | "action_recovery";
+    readonly interactionKind: "ask_user" | "action_approval" | "action_recovery";
     /** 规范交互引用；同一等待在重连后保持不变。 */
     readonly interactionId: string;
     /** 等待所属 Run。 */
@@ -599,7 +599,6 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
         case "run_stage_declared":
         case "run_stage_accepted":
         case "run_stage_rejected":
-        case "run_plan_route_revised":
             return { type: "run_status", event: { kind: "stage_changed", source } };
         case "execution_error":
         case "action_rejected":
@@ -610,18 +609,6 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
             return { type: "run_result", event: { kind: "failed", source, runId: event.runId } };
         case "run_cancelled":
             return { type: "run_result", event: { kind: "cancelled", source, runId: event.runId } };
-        case "task_approved":
-        case "task_feedback_received":
-            return {
-                type: "interaction_settled",
-                event: {
-                    kind: "settled",
-                    source,
-                    interactionKind: "task_approval",
-                    interactionId: `task_approval:${readRequestId(event.payload) ?? event.runId}`,
-                    runId: event.runId,
-                },
-            };
         case "ask_user_answered":
         case "ask_user_replied":
         case "ask_user_skipped":

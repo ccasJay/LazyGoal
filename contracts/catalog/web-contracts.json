@@ -108,7 +108,6 @@
           "BrowserControlIntentResult",
           "BrowserCreateSessionResult",
           "BrowserSessionInputResult",
-          "BrowserGoalPlanModeResult",
           "BrowserModelSelectionResult",
           "BrowserModelSelectionCommit",
           "BrowserModelPreferenceOutcome",
@@ -400,8 +399,6 @@
           "BrowserRunStageRejection",
           "BrowserRunStageResultRef",
           "BrowserRunStageRevision",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserSessionRunTerminalDetail",
           "BrowserGoalPlan",
           "BrowserGoalPlanItem",
@@ -473,8 +470,6 @@
           "BrowserGoalSessionState",
           "BrowserRunStatus",
           "BrowserSessionRunTerminalDetail",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserGoalExecution",
           "BrowserGoalContinuation",
           "BrowserExecutionState",
@@ -571,8 +566,6 @@
           "BrowserRunStageRejection",
           "BrowserRunStageResultRef",
           "BrowserRunStageRevision",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserSessionRunTerminalDetail",
           "BrowserGoalPlan",
           "BrowserGoalPlanItem",
@@ -649,8 +642,6 @@
           "BrowserGoalSessionState",
           "BrowserRunStatus",
           "BrowserSessionRunTerminalDetail",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserGoalExecution",
           "BrowserGoalContinuation",
           "BrowserExecutionState",
@@ -1435,8 +1426,6 @@
           "BrowserRunStageRejection",
           "BrowserRunStageResultRef",
           "BrowserRunStageRevision",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserSessionRunTerminalDetail"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
@@ -1577,65 +1566,6 @@
             "schema": "acceptedCommandSchema",
             "metadata": "acceptedCommandMetadata",
             "validator": "acceptedCommandValidator"
-          }
-        }
-      },
-      "validation": {
-        "state": "runtime-schema",
-        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
-      },
-      "role": "boundary-root"
-    },
-    {
-      "key": "web-contracts/src/wire#BrowserGoalPlanModeCommand",
-      "declaration": "BrowserGoalPlanModeCommand",
-      "source": {
-        "path": "packages/web-contracts/src/wire.ts",
-        "line": 1534
-      },
-      "owner": "@lazygoal/web-contracts",
-      "module": "web-contracts",
-      "boundary": "web",
-      "section": "`wire`：原生 TS 边界根",
-      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
-      "definitionKind": "native-ts",
-      "relations": [],
-      "consumers": [],
-      "protocol": {
-        "identity": {
-          "state": "declared",
-          "value": "web.commands.plan_mode.command"
-        },
-        "version": {
-          "state": "declared",
-          "value": 1
-        }
-      },
-      "generation": {
-        "state": "enabled",
-        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
-        "strategy": "typescript-binding",
-        "rootType": "BrowserGoalPlanModeCommand",
-        "declaredTypes": [
-          "BrowserGoalPlanModeCommand"
-        ],
-        "outputDirectory": "packages/web-contracts/src/generated",
-        "artifacts": {
-          "schemaModule": "plan-mode-command-schema.ts",
-          "validator": "plan-mode-command-validator.mjs",
-          "validatorTypes": "plan-mode-command-validator.d.mts",
-          "manifest": "plan-mode-command-manifest.json",
-          "binding": "plan-mode-command-binding.ts"
-        },
-        "binding": {
-          "module": "../../../contract-binding/src/index",
-          "dataType": "BrowserGoalPlanModeCommand",
-          "dataTypeModule": "../wire",
-          "exportName": "browserGoalPlanModeCommandBinding",
-          "names": {
-            "schema": "browserGoalPlanModeCommandSchema",
-            "metadata": "browserGoalPlanModeCommandMetadata",
-            "validator": "browserGoalPlanModeCommandValidator"
           }
         }
       },
@@ -2579,8 +2509,6 @@
           "BrowserInteractionDetail",
           "BrowserAskUserQuestion",
           "BrowserAskUserOption",
-          "BrowserInteractionPlanRouteApproval",
-          "BrowserPlanRouteStage",
           "BrowserParentProgram"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
@@ -3640,8 +3568,6 @@
           "BrowserControlSnapshot",
           "BrowserGoalSessionState",
           "BrowserSessionRunTerminalDetail",
-          "BrowserPlanRoute",
-          "BrowserPlanRouteStageState",
           "BrowserGoalExecution",
           "BrowserGoalContinuation",
           "BrowserExecutionState",

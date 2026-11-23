@@ -87,8 +87,6 @@ test("Projector 暴露唯一当前协议和 Context Epoch", () => {
         ...currentProtocols,
     });
     assert.deepEqual(view.dynamicContext, {
-        runMode: "normal",
-        goalPlanWritable: false,
         authorizedTools: [],
     });
     assert.deepEqual(view.contextEpoch, {

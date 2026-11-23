@@ -95,8 +95,6 @@ function layeredGoal(committedThroughSequence: number): Goal {
                 ...goal.state.run,
                 status: "running",
                 committedThroughSequence,
-                mode: "plan",
-                approvedTask: { objective: "layered", completionCriteria: [] },
             },
         },
     };
@@ -137,7 +135,7 @@ function completeUnitEvents(
     return [
         event(firstSequence, executionUnitId, {
             type: "decision_received",
-            decision: { kind: "complete", summary, completionEvidence: [] },
+            decision: { kind: "complete", summary, evidenceSequences: [] },
         }),
         event(firstSequence + 1, executionUnitId, {
             type: "run_completed",
@@ -205,12 +203,12 @@ test("文件历史 Port 与内存 Port 给出相同的 Hot/Warm 来源身份", a
         const fileStore = new JsonFileTrajectoryStore(directory);
         await fileStore.append(eventDraft(1, "unit-1", {
             type: "decision_received",
-            decision: { kind: "complete", summary: "first", completionEvidence: [] },
+            decision: { kind: "complete", summary: "first", evidenceSequences: [] },
         }));
         await fileStore.append(eventDraft(2, "unit-1", { type: "run_completed", summary: "first" }));
         await fileStore.append(eventDraft(3, "unit-2", {
             type: "decision_received",
-            decision: { kind: "complete", summary: "second", completionEvidence: [] },
+            decision: { kind: "complete", summary: "second", evidenceSequences: [] },
         }));
         await fileStore.append(eventDraft(4, "unit-2", { type: "run_completed", summary: "second" }));
         const fileView = await assemble(fileStore, layeredGoal(4));
@@ -242,7 +240,7 @@ test("执行单元来源身份非法时在组装前失败，且错误码稳定",
     const adapter = new TrajectoryExecutionUnitAdapter();
     const crossGoal = event(1, "unit-1", {
         type: "decision_received",
-        decision: { kind: "complete", summary: "first", completionEvidence: [] },
+        decision: { kind: "complete", summary: "first", evidenceSequences: [] },
     });
 
     assert.throws(
@@ -258,7 +256,7 @@ test("执行单元来源身份非法时在组装前失败，且错误码稳定",
 test("未完整单元与提交边界外的 tail 不进入模型上下文", async () => {
     const incomplete = event(1, "incomplete", {
         type: "decision_received",
-        decision: { kind: "complete", summary: "only decision", completionEvidence: [] },
+        decision: { kind: "complete", summary: "only decision", evidenceSequences: [] },
     });
     const uncommitted = completeUnitEvents(2, "uncommitted", "tail");
     const store = new MemoryTrajectoryStore([incomplete, ...uncommitted]);

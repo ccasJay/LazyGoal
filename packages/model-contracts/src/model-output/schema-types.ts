@@ -65,126 +65,6 @@ export type PositiveInteger = number;
 export type ContextLookupPageSize = number;
 
 /**
- * 完成条件声明的预期结果。
- *
- * @remarks
- * 只允许成功或失败两种证据结果；具体证据由 Runtime 校验，模型自述不构成证据。
- *
- * @example
- * ```ts
- * const outcome: CompletionExpectOutcome = "success";
- * ```
- */
-export type CompletionExpectOutcome = "success" | "failure";
-
-/**
- * 完成条件的验收声明。
- *
- * @remarks
- * 声明该条件至少需要一条指定工具与结果的可信 Observation；由任务创建方提供。
- *
- * @example
- * ```ts
- * const acceptance: CompletionAcceptance = {
- *     expectToolId: "bash",
- *     expectOutcome: "success",
- * };
- * ```
- */
-export interface CompletionAcceptance {
-    /** 预期产生证据的业务工具 ID。 */
-    readonly expectToolId: string;
-    /** 预期证据结果。 */
-    readonly expectOutcome: CompletionExpectOutcome;
-}
-
-/**
- * 单条完成条件。
- *
- * @remarks
- * `acceptance` 可选；提供时由 Runtime 在完成校验阶段验证引用证据。
- *
- * @example
- * ```ts
- * const criterion: CompletionCriterion = { text: "测试全部通过" };
- * ```
- */
-export interface CompletionCriterion {
-    /** 面向模型与用户的条件描述。 */
-    readonly text: string;
-    /** 可选的证据验收声明。 */
-    readonly acceptance?: CompletionAcceptance;
-}
-
-/**
- * Goal 任务定义。
- *
- * @remarks
- * 包含目标描述与完成条件列表；完成条件可携带可选验收声明。
- *
- * @example
- * ```ts
- * const task: GoalTask = {
- *     objective: "实现功能 X",
- *     completionCriteria: [{ text: "测试通过" }],
- * };
- * ```
- */
-export interface GoalTask {
-    /** 任务目标描述。 */
-    readonly objective: string;
-    /** 完成条件列表。 */
-    readonly completionCriteria: readonly CompletionCriterion[];
-}
-
-/**
- * Plan Run 阶段路线中的单个候选阶段。
- *
- * @remarks
- * 候选只携带目标与验收条件，不包含阶段身份、状态或恢复游标。
- *
- * @example
- * ```ts
- * const stage: RunPlanRouteStageCandidate = {
- *     target: "调查入口",
- *     acceptanceCriteria: ["定位现有实现"],
- * };
- * ```
- */
-export interface RunPlanRouteStageCandidate {
-    /** 阶段目标。 */
-    readonly target: string;
-    /**
-     * 阶段验收条件；至少包含一项。
-     *
-     * @minItems 1
-     */
-    readonly acceptanceCriteria: readonly string[];
-}
-
-/**
- * Plan Run 的有序阶段路线候选。
- *
- * @remarks
- * 阶段身份、状态和游标由 Runtime 在任务提案批准后分配和持久化；路线至少包含一个阶段。
- *
- * @example
- * ```ts
- * const route: RunPlanRouteCandidate = {
- *     stages: [{ target: "实现修复", acceptanceCriteria: ["回归通过"] }],
- * };
- * ```
- */
-export interface RunPlanRouteCandidate {
-    /**
-     * 有序候选阶段；至少包含一个阶段。
-     *
-     * @minItems 1
-     */
-    readonly stages: readonly RunPlanRouteStageCandidate[];
-}
-
-/**
  * GoalPlan Todo 的生命周期状态。
  *
  * @example
@@ -461,23 +341,6 @@ export interface RequestThink {
     readonly kind: "request_think";
     /** Think 阶段要解决的明确目标。 */
     readonly goal: string;
-}
-
-/**
- * 完成标准的事实证据引用。
- *
- * @example
- * ```ts
- * const evidence: CompletionEvidence = { criterionIndex: 0, evidenceSequences: [12, 15] };
- * ```
- */
-export interface CompletionEvidence {
-    /**
-     * Task 完成条件索引。
-     */
-    readonly criterionIndex: NonNegativeInteger;
-    /** 支撑该条件的已提交 Trajectory sequence。 */
-    readonly evidenceSequences: readonly NonNegativeInteger[];
 }
 
 /**
@@ -972,31 +835,6 @@ export interface FailAgentDecision {
 }
 
 /**
- * Plan Run 获批后的逐条件完成决策。
- *
- * @example
- * ```ts
- * const decision: ExecutingCompleteAgentDecision = {
- *     kind: "complete",
- *     summary: "已完成",
- *     completionEvidence: [{ criterionIndex: 0, evidenceSequences: [12] }],
- * };
- * ```
- */
-export interface ExecutingCompleteAgentDecision {
-    /** 决策判别值。 */
-    readonly kind: "complete";
-    /** 面向用户的完整交付内容。 */
-    readonly summary: string;
-    /** 逐条件完成证据。 */
-    readonly completionEvidence: readonly CompletionEvidence[];
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-    /** 可选的重要信息提议。 */
-    readonly contextNotes?: readonly ContextNoteProposal[];
-}
-
-/**
  * Run 阶段更新决策。
  *
  * @remarks
@@ -1141,68 +979,6 @@ export interface AskUserAgentDecision {
 }
 
 /**
- * 任务提案决策。
- *
- * @remarks
- * 提出目标、完成验收标准与完整有序路线，请求用户审查批准；批准前只允许只读工具。
- *
- * @example
- * ```ts
- * const decision: TaskProposalAgentDecision = {
- *     kind: "task_proposal",
- *     task: { objective: "修复问题", completionCriteria: [{ text: "测试通过" }] },
- *     planRoute: { stages: [{ target: "实现修复", acceptanceCriteria: ["测试通过"] }] },
- *     approvalRequest: "请批准任务计划",
- * };
- * ```
- */
-export interface TaskProposalAgentDecision {
-    /** 决策判别值。 */
-    readonly kind: "task_proposal";
-    /** 任务定义。 */
-    readonly task: GoalTask;
-    /** 完整阶段路线候选。 */
-    readonly planRoute: RunPlanRouteCandidate;
-    /** 面向用户的审批请求。 */
-    readonly approvalRequest: string;
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
-
-/**
- * 获批 Plan Run 完整路线修订决策。
- *
- * @remarks
- * 必须给出理由和完整路线；超出已批准范围时提供 `approvalRequest`。
- *
- * @example
- * ```ts
- * const decision: RunPlanRouteUpdateAgentDecision = {
- *     kind: "run_plan_route_update",
- *     baseRevision: 1,
- *     reason: "验证关口已由现有 CI 覆盖",
- *     route: { stages: [{ target: "实现修复", acceptanceCriteria: ["回归通过"] }] },
- * };
- * ```
- */
-export interface RunPlanRouteUpdateAgentDecision {
-    /** 决策判别值。 */
-    readonly kind: "run_plan_route_update";
-    /**
-     * 当前路线基础修订号。
-     */
-    readonly baseRevision: PositiveInteger;
-    /** 修订理由。 */
-    readonly reason: string;
-    /** 完整候选路线。 */
-    readonly route: RunPlanRouteCandidate;
-    /** 超出已批准范围时的审批请求。 */
-    readonly approvalRequest?: string;
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
-
-/**
  * 完整 Agent 决策。
  *
  * @remarks
@@ -1217,17 +993,14 @@ export type AgentDecision =
     | ModelContextCheckpointResult
     | ToolCallAgentDecision
     | NormalCompleteAgentDecision
-    | ExecutingCompleteAgentDecision
     | WaitAgentDecision
     | FailAgentDecision
     | ContextLookupRequest
     | ToolDiscoveryDecision
     | AskUserAgentDecision
-    | TaskProposalAgentDecision
     | GoalPlanUpdateAgentDecision
     | RunStageUpdateAgentDecision
-    | RunStageCompleteAgentDecision
-    | RunPlanRouteUpdateAgentDecision;
+    | RunStageCompleteAgentDecision;
 
 /**
  * Decide 阶段可返回业务决策或 Think 控制请求。
@@ -1250,13 +1023,11 @@ export type DecideOutput = AgentDecision | RequestThink;
 export type StructuredAgentDecision =
     | ToolCallAgentDecision
     | NormalCompleteAgentDecision
-    | ExecutingCompleteAgentDecision
     | WaitAgentDecision
     | FailAgentDecision
     | ContextLookupRequest
     | ToolDiscoveryDecision
-    | AskUserAgentDecision
-    | TaskProposalAgentDecision;
+    | AskUserAgentDecision;
 
 /**
  * 普通模式可提交的 Executing 决策。
@@ -1288,44 +1059,13 @@ export type OrdinaryExecutingDecision =
  */
 export type NonToolExecutingDecision =
     | NormalCompleteAgentDecision
-    | ExecutingCompleteAgentDecision
     | WaitAgentDecision
     | FailAgentDecision
     | ContextLookupRequest
     | ToolDiscoveryDecision
     | AskUserAgentDecision
-    | TaskProposalAgentDecision
     | RunStageUpdateAgentDecision
     | RunStageCompleteAgentDecision;
-
-/**
- * Plan Mode Executing 决策。
- *
- * @remarks
- * 仅包含 Plan Run 执行分支，并允许 `goal_plan_update` 与完整路线修订。
- *
- * @example
- * ```ts
- * const decision: PlanModeExecutingDecision = {
- *     kind: "goal_plan_update",
- *     baseRevision: 0,
- *     operations: [{ type: "add", content: "实现接口" }],
- * };
- * ```
- */
-export type PlanModeExecutingDecision =
-    | ToolCallAgentDecision
-    | ExecutingCompleteAgentDecision
-    | WaitAgentDecision
-    | FailAgentDecision
-    | ContextLookupRequest
-    | ToolDiscoveryDecision
-    | AskUserAgentDecision
-    | TaskProposalAgentDecision
-    | GoalPlanUpdateAgentDecision
-    | RunStageUpdateAgentDecision
-    | RunStageCompleteAgentDecision
-    | RunPlanRouteUpdateAgentDecision;
 
 /**
  * 完成审查接受结果。
@@ -1387,25 +1127,6 @@ export interface SystemCompletionReviewInput {
     readonly result: CompletionReviewResult;
 }
 
-/**
- * 任务完成系统工具输入。
- *
- * @example
- * ```ts
- * const input: SystemCompleteTaskInput = {
- *     summary: "已完成",
- *     completionEvidence: [{ criterionIndex: 0, evidenceSequences: [1] }],
- * };
- * ```
- */
-export interface SystemCompleteTaskInput {
-    /** 面向用户的完整交付内容。 */
-    readonly summary: string;
-    /** 逐条件完成证据。 */
-    readonly completionEvidence: readonly CompletionEvidence[];
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
 
 /**
  * 普通 Run 完成系统工具输入。
@@ -1579,28 +1300,6 @@ export interface SystemContextLookupInput {
     readonly request: ContextLookupOperationInput;
 }
 
-/**
- * 任务提案系统工具输入。
- *
- * @example
- * ```ts
- * const input: SystemProposeTaskPlanInput = {
- *     task: { objective: "修复问题", completionCriteria: [{ text: "测试通过" }] },
- *     planRoute: { stages: [{ target: "实现修复", acceptanceCriteria: ["测试通过"] }] },
- *     approvalRequest: "请批准任务计划",
- * };
- * ```
- */
-export interface SystemProposeTaskPlanInput {
-    /** 任务定义。 */
-    readonly task: GoalTask;
-    /** 完整阶段路线候选。 */
-    readonly planRoute: RunPlanRouteCandidate;
-    /** 面向用户的审批请求。 */
-    readonly approvalRequest: string;
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
 
 /**
  * 上下文检查点系统工具输入。
@@ -1750,32 +1449,6 @@ export interface SystemCompleteRunStageInput {
     readonly evidenceSequences: readonly NonNegativeInteger[];
 }
 
-/**
- * 完整路线修订系统工具输入。
- *
- * @example
- * ```ts
- * const input: SystemUpdatePlanRouteInput = {
- *     baseRevision: 1,
- *     reason: "验证关口已由现有 CI 覆盖",
- *     route: { stages: [{ target: "实现修复", acceptanceCriteria: ["回归通过"] }] },
- * };
- * ```
- */
-export interface SystemUpdatePlanRouteInput {
-    /**
-     * 当前路线基础修订号。
-     */
-    readonly baseRevision: PositiveInteger;
-    /** 修订理由。 */
-    readonly reason: string;
-    /** 完整候选路线。 */
-    readonly route: RunPlanRouteCandidate;
-    /** 超出已批准范围时的审批请求。 */
-    readonly approvalRequest?: string;
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
 
 /**
  * 工具目录查询系统工具输入。
@@ -1790,15 +1463,3 @@ export interface SystemFindToolsInput {
     readonly query: string;
 }
 
-/**
- * 获批 Plan 路线自动开始下一阶段的空输入。
- *
- * @remarks
- * Runtime 从获批路线提供目标、验收条件、身份与版本；模型不得补充字段。
- *
- * @example
- * ```ts
- * const input: SystemStartNextRunStageInput = {};
- * ```
- */
-export interface SystemStartNextRunStageInput {}

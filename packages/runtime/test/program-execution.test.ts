@@ -18,13 +18,15 @@ import {
     GoalCoordinator,
     InlineScheduler,
     Runner,
+    type AgentDecision,
+    type Goal,
     type StepExecutor,
 } from "../src/index";
 import {
     createToolRegistration,
     InMemoryToolRegistry,
 } from "../../tool-core/src/index";
-import { bindMessagesToRun, currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools } from "./current-fixtures";
+import { bindMessagesToRun, committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
@@ -51,8 +53,6 @@ test("PTC executes a program and inner tool without an extra model step", {
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "Count content", completionCriteria: [] },
                 exposedToolIds: ["execute_program", "read_file"],
                 currentStage: {
                     stageId: "stage-1",
@@ -68,9 +68,9 @@ test("PTC executes a program and inner tool without an extra model step", {
     const trajectoryStore = new InMemoryTrajectoryStore();
     await store.save(goal);
     let modelCalls = 0;
-    const decisions = [
+    const decisions: readonly (AgentDecision | ((goal: Goal) => AgentDecision))[] = [
         {
-            kind: "tool_call" as const,
+            kind: "tool_call",
             action: {
                 actionId: "parent-1",
                 toolId: "execute_program",
@@ -79,12 +79,21 @@ test("PTC executes a program and inner tool without an extra model step", {
                 },
             },
         },
-        { kind: "complete" as const, summary: "Done", completionEvidence: [] },
+        (goal) => ({
+            kind: "complete",
+            summary: "Done",
+            evidenceSequences: [committedToolEvidenceSequence(trajectoryStore, goal.state.run.committedThroughSequence)],
+        }),
     ];
+    const nextDecision = (goal: Goal): AgentDecision => {
+        const entry = decisions[modelCalls++];
+        if (entry === undefined) throw new Error("Unexpected AgentDecision call");
+        return typeof entry === "function" ? entry(goal) : entry;
+    };
     const executor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
-        async execute() { return decisions[modelCalls++]!; },
-        async decide() { return { kind: "decision", decision: decisions[modelCalls++]! }; },
+        async execute(input) { return nextDecision(input.goal); },
+        async decide(input) { return { kind: "decision", decision: nextDecision(input.goal) }; },
         async think() { throw new Error("Unexpected Think"); },
     };
     let readCalls = 0;
@@ -169,8 +178,6 @@ test("PTC rejects a child Tool outside the exposed set before preparation or exe
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "Read one file", completionCriteria: [] },
                 exposedToolIds: ["execute_program"],
                 currentStage: {
                     stageId: "stage-1",
@@ -238,8 +245,6 @@ test("PTC never automatically replays an unknown write even if the tool says saf
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "Write once", completionCriteria: [] },
                 exposedToolIds: ["execute_program", "write_file"],
                 currentStage: {
                     stageId: "stage-1",
@@ -328,8 +333,6 @@ test("PTC pauses for a real child approval and resumes the same code", {
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "Write content", completionCriteria: [] },
                 exposedToolIds: ["execute_program", "write_file"],
                 currentStage: {
                     stageId: "stage-1",
@@ -345,9 +348,9 @@ test("PTC pauses for a real child approval and resumes the same code", {
     const trajectoryStore = new InMemoryTrajectoryStore();
     await store.save(goal);
     let modelCalls = 0;
-    const decisions = [
+    const decisions: readonly (AgentDecision | ((goal: Goal) => AgentDecision))[] = [
         {
-            kind: "tool_call" as const,
+            kind: "tool_call",
             action: {
                 actionId: "write-parent",
                 toolId: "execute_program",
@@ -356,12 +359,21 @@ test("PTC pauses for a real child approval and resumes the same code", {
                 },
             },
         },
-        { kind: "complete" as const, summary: "Done", completionEvidence: [] },
+        (goal) => ({
+            kind: "complete",
+            summary: "Done",
+            evidenceSequences: [committedToolEvidenceSequence(trajectoryStore, goal.state.run.committedThroughSequence)],
+        }),
     ];
+    const nextDecision = (goal: Goal): AgentDecision => {
+        const entry = decisions[modelCalls++];
+        if (entry === undefined) throw new Error("Unexpected AgentDecision call");
+        return typeof entry === "function" ? entry(goal) : entry;
+    };
     const executor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
-        async execute() { return decisions[modelCalls++]!; },
-        async decide() { return { kind: "decision", decision: decisions[modelCalls++]! }; },
+        async execute(input) { return nextDecision(input.goal); },
+        async decide(input) { return { kind: "decision", decision: nextDecision(input.goal) }; },
         async think() { throw new Error("Unexpected Think"); },
     };
     let writes = 0;

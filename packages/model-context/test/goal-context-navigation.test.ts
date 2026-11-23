@@ -67,7 +67,6 @@ function createRunningGoal(options: {
             run: {
                 ...base.state.run,
                 status: "running",
-                mode: "normal",
                 committedThroughSequence: 10,
                 ...(options.currentStage !== undefined ? { currentStage: options.currentStage } : {}),
             },

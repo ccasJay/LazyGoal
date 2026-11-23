@@ -32,8 +32,6 @@ export type SessionInputKind =
  * @remarks 与当前等待的 `requestId` 一起提交；请求身份由会话输入携带。
  * `answer_ask_user` 提交逐题答案（可只含部分题目或为空），`reply_to_question`
  * 以非空整体回复替代整份问卷，`skip_question` 提交“未回答并要求继续”的控制语义。
- * `approve_plan_route_revision` 与 `reject_plan_route_revision` 只结算 Plan 路线
- * 修订等待，不回答问卷也不批准任务。
  *
  * @example
  * ```ts
@@ -47,10 +45,6 @@ export type SessionInteractionResponse =
     | { readonly kind: "answer_ask_user"; readonly answers: readonly AskUserAnswer[] }
     | { readonly kind: "reply_to_question"; readonly content: string }
     | { readonly kind: "skip_question" }
-    | { readonly kind: "approve_plan_route_revision" }
-    | { readonly kind: "reject_plan_route_revision" }
-    | { readonly kind: "approve_task" }
-    | { readonly kind: "feedback_task"; readonly feedback: string }
     | {
         /**
          * 批准首次未执行的工具调用。
@@ -473,9 +467,6 @@ export function validateSessionInputShape(
                         message: `Question reply exceeds ${MAX_SESSION_INPUT_TEXT_LENGTH} UTF-16 code units`,
                     };
                 }
-            }
-            if (input.response.kind === "feedback_task" && input.response.feedback.trim().length === 0) {
-                return { code: "INVALID_INPUT", message: "Task feedback must not be empty" };
             }
             if (input.response.kind === "reject_action" && input.response.reason.trim().length === 0) {
                 return { code: "INVALID_INPUT", message: "Action rejection requires a reason" };

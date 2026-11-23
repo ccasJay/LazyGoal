@@ -28,7 +28,7 @@ import {
     type StepExecutionInput,
     type StepExecutor,
 } from "../src/index";
-import { currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools } from "./current-fixtures";
+import { committedToolEvidenceSequenceFromStore, currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 import { createProgramCallEnvelope } from "../src/action-approval";
@@ -96,8 +96,6 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
             ...created.state,
             run: {
                 ...created.state.run,
-                mode: "plan" as const,
-                approvedTask: { objective: "PTC 修订执行", completionCriteria: [] },
                 exposedToolIds: ["execute_program", "write_file"],
                 currentStage: {
                     stageId: "stage-1",
@@ -122,7 +120,7 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
                     action: { actionId: "parent-1", toolId: "execute_program", input: { code } },
                 },
             }
-            : { kind: "decision", decision: { kind: "complete", summary: "Done", completionEvidence: [] } };
+            : { kind: "decision", decision: { kind: "complete", summary: "Done", evidenceSequences: [] } };
     };
     const executor: StepExecutor = {
         async reviewCompletion() { return { kind: "accept" as const }; },
@@ -267,8 +265,6 @@ test("未保存的旧 action_revised 不覆盖后来提交的原样批准", {
                 ...created.state,
                 run: {
                     ...created.state.run,
-                    mode: "plan" as const,
-                    approvedTask: { objective: "Keep a failed revision out", completionCriteria: [] },
                     exposedToolIds: ["execute_program", "write_file"],
                     currentStage: {
                         stageId: "stage-1",
@@ -294,7 +290,7 @@ test("未保存的旧 action_revised 不覆盖后来提交的原样批准", {
                             action: { actionId: "stale-revision-parent", toolId: "execute_program", input: { code } },
                         },
                     }
-                    : { kind: "decision", decision: { kind: "complete", summary: "Done", completionEvidence: [] } };
+                    : { kind: "decision", decision: { kind: "complete", summary: "Done", evidenceSequences: [] } };
             },
             async think(): Promise<never> { throw new Error("Unexpected Think"); },
         };
@@ -442,8 +438,6 @@ test("PTC 拒绝未知重试后重开 worker，按同一修订信封恢复结算
                 ...created.state,
                 run: {
                     ...created.state.run,
-                    mode: "plan" as const,
-                    approvedTask: { objective: "Decline an uncertain revised write", completionCriteria: [] },
                     exposedToolIds: ["execute_program", "write_file"],
                     currentStage: {
                         stageId: "stage-1",
@@ -460,7 +454,7 @@ test("PTC 拒绝未知重试后重开 worker，按同一修订信封恢复结算
         let modelCalls = 0;
         const executor: StepExecutor = {
             async reviewCompletion() { return { kind: "accept" as const }; },
-            async decide(): Promise<DecideStageResult> {
+            async decide(input: StepExecutionInput): Promise<DecideStageResult> {
                 modelCalls += 1;
                 return modelCalls === 1
                     ? {
@@ -470,7 +464,16 @@ test("PTC 拒绝未知重试后重开 worker，按同一修订信封恢复结算
                             action: { actionId: "decline-parent", toolId: "execute_program", input: { code } },
                         },
                     }
-                    : { kind: "decision", decision: { kind: "complete", summary: "Done", completionEvidence: [] } };
+                    : {
+                        kind: "decision",
+                        decision: {
+                            kind: "complete",
+                            summary: "Done",
+                            evidenceSequences: [
+                                await committedToolEvidenceSequenceFromStore(trajectoryStore, input.goal),
+                            ],
+                        },
+                    };
             },
             async think(): Promise<never> { throw new Error("Unexpected Think"); },
         };

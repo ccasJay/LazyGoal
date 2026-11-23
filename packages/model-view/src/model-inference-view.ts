@@ -67,49 +67,6 @@ export type ModelConversationMessage =
         readonly source: ModelMessageSource;
     };
 
-/** 模型可见的单条完成条件投影。 */
-export interface ModelCompletionCriterion {
-    readonly text: string;
-    readonly acceptance?: {
-        readonly expectToolId: string;
-        readonly expectOutcome: "success" | "failure";
-    };
-}
-
-/** 模型可见的稳定任务定义投影。 */
-export interface ModelTask {
-    readonly objective: string;
-    readonly completionCriteria: readonly ModelCompletionCriterion[];
-}
-
-/**
- * Plan Run 中模型可见的完整有序阶段路线。
- *
- * @remarks
- * ID、状态、revision 和游标均由 Runtime 分配；模型只能按获批路线声明/修订当前阶段，
- * 不得跳过待执行阶段或自行标记阶段已接受。
- *
- * @example
- * ```ts
- * const route: ModelPlanRoute = {
- *   revision: 1, nextStageIndex: 0,
- *   stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "调查", acceptanceCriteria: ["定位入口"] }],
- * };
- * ```
- */
-export interface ModelPlanRoute {
-    readonly revision: number;
-    readonly revisionReason?: string | undefined;
-    readonly nextStageIndex: number;
-    readonly stages: readonly {
-        readonly stageId: string;
-        readonly revision: number;
-        readonly status: "pending" | "executing" | "accepted";
-        readonly target: string;
-        readonly acceptanceCriteria: readonly string[];
-    }[];
-}
-
 /**
  * 模型可见的单个 GoalPlan Todo 投影。
  *
@@ -179,11 +136,6 @@ export type ModelStepRecord =
                 readonly summary: string;
                 readonly evidenceSequences: readonly number[];
             }
-            | {
-                readonly kind: "complete";
-                readonly summary: string;
-                readonly completionEvidence: readonly ModelCompletionEvidence[];
-            }
             | { readonly kind: "wait"; readonly reason: string }
             | { readonly kind: "fail"; readonly error: string }
             | {
@@ -229,13 +181,6 @@ export type ModelStepRecord =
                 readonly stageId: string;
                 readonly summary: string;
                 readonly evidenceSequences?: readonly number[] | undefined;
-            }
-            | {
-                readonly kind: "run_plan_route_update";
-                readonly baseRevision: number;
-                readonly reason: string;
-                readonly route: { readonly stages: readonly { readonly target: string; readonly acceptanceCriteria: readonly string[] }[] };
-                readonly approvalRequest?: string | undefined;
             };
     };
 
@@ -347,11 +292,6 @@ export interface ModelWorkingMemory {
 }
 
 /** Structured complete Decision 使用的模型视图。 */
-export interface ModelCompletionEvidence {
-    readonly criterionIndex: number;
-    readonly evidenceSequences: readonly number[];
-}
-
 /**
  * 模型可见的历史 Context Lookup 命中；它保留原始来源但不代表当前状态。
  *
@@ -570,23 +510,13 @@ export interface PromptContext {
  * @example
  * ```ts
  * const context: ModelDynamicContext = {
- *     runMode: "normal",
- *     goalPlanWritable: false,
  *     authorizedTools: [],
  * };
  * ```
  */
 export interface ModelDynamicContext {
-    /** 当前 Run 的提案、完成与 GoalPlan 权限模式。 */
-    readonly runMode: "normal" | "plan";
-    /** 当前 Run 是否暴露 GoalPlan 更新能力。 */
-    readonly goalPlanWritable: boolean;
     /** 按 Tool ID 稳定升序排列、由 Runtime 授权的业务工具。 */
     readonly authorizedTools: readonly ModelToolDefinition[];
-    /** 已批准任务；不存在时省略。 */
-    readonly task?: ModelTask;
-    /** 已批准 Plan Run 的完整阶段路线；未批准或普通 Run 时省略。 */
-    readonly planRoute?: ModelPlanRoute;
     /** 已提交 GoalPlan；不存在时省略。 */
     readonly goalPlan?: ModelGoalPlan;
     /** 目标工作导航视图；不存在时省略。 */

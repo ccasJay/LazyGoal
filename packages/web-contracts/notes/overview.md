@@ -4,7 +4,7 @@
 
 `HealthzResponse` 定义 Goal Server `GET /healthz` 的固定 JSON 响应。它只表示 HTTP 服务可响应，不承载 Provider、凭据、workspace、Goal、存储或诊断信息；Schema 与 binding 由 Catalog 生成。
 
-`BrowserGoalSessionState` 明确把消息、步骤和阶段历史标记为 Activity 外置，同时保留当前 Run、Plan 路线、等待、队列、中断和既有当前状态。`currentRunTerminalDetail` 只携带当前失败 Run 已保存的有界错误摘要，不包含供应商原始响应。`BrowserActivityPage` 只包含白名单事实摘要和有界正文，默认页大小为 50、上限为 100；Run 内事实序号与 Snapshot 保存的消息位置决定稳定顺序。cursor 绑定 Goal、筛选与每个相关 Run 的首次消息/轨迹水位，双向读取不吸收窗口之后追加的内容；`gaps` 给出页首尾尚未加载范围的准确项数和首尾位置。事实白名单包含模型纠错、请求失败和历史检索状态；可选 `detail` 最多 500 字符，只含固定状态文案、尝试次数及安全 HTTP 状态，不携带原始反馈或检索内容。DTO 不把原始事件 payload 或完整工具／Observation 载荷暴露给浏览器。
+`BrowserGoalSessionState` 明确把消息、步骤和阶段历史标记为 Activity 外置，同时保留当前 Run、等待、队列、中断和既有当前状态。`currentRunTerminalDetail` 只携带当前失败 Run 已保存的有界错误摘要，不包含供应商原始响应。`BrowserActivityPage` 只包含白名单事实摘要和有界正文，默认页大小为 50、上限为 100；Run 内事实序号与 Snapshot 保存的消息位置决定稳定顺序。cursor 绑定 Goal、筛选与每个相关 Run 的首次消息/轨迹水位，双向读取不吸收窗口之后追加的内容；`gaps` 给出页首尾尚未加载范围的准确项数和首尾位置。事实白名单包含模型纠错、请求失败和历史检索状态；可选 `detail` 最多 500 字符，只含固定状态文案、尝试次数及安全 HTTP 状态，不携带原始反馈或检索内容。DTO 不把原始事件 payload 或完整工具／Observation 载荷暴露给浏览器。
 
 四种检索事实必须携带有界 `lookupId`，仅请求事实可携带枚举生成的 `lookupRequest`，仅失败事实可携带已知 `lookupErrorCode`。wire guard 拒绝非检索事件上的这些字段、未知错误码以及原始查询或错误正文。
 
@@ -20,9 +20,9 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 所有 Web HTTP、SSE 与浏览器 DTO 只在 [`wire.ts`](../src/wire.ts) 声明原生 TypeScript 类型与 JSDoc 约束；[`contracts/catalog/web-contracts.json`](../../../contracts/catalog/web-contracts.json) 登记 60 个 Web 生成绑定根，构建生成固定版本的 JSON Schema、Ajv standalone 校验器、Manifest 和类型化绑定。[`validation.ts`](../src/validation.ts) 的公开 guard 与 Goal Board API 在 JSON 边界调用生成读取能力：未知字段从隔离副本剥离并产生有界路径诊断，未声明键名统一替换为 `*`；已知字段类型、必填、枚举、数值与模式错误整体失败，不转换、不补值、不返回部分数据。同进程已类型化的生产者不重复校验。
 
-跨字段与集合规则位于 [`invariants/`](../src/invariants)：Plan Route、Activity gap/range、交互决定、Trajectory 事件身份与指标数值范围都由纯函数执行。生成器已表达交互回答题数/选项数、`decisions` 最少项、Activity `gaps` 最大项和 Plan 阶段/验收条件最少项；仅生成器无法表达的可空整数等规则由 Web 不变量补充。`@asType integer` 与 `@maximum 9007199254740991` 保留安全整数语义。开放 JSON 字段由 `@lazygoal/contracts` 的 `isJsonValue` 判定（显式栈、环安全），本包只转发公开名称；wire 文本的 UTF-16 上限只由 `hasUtf16LengthAtMost` 承担，不新增 AST 节点或跨字段长度表。
+跨字段与集合规则位于 [`invariants/`](../src/invariants)：Activity 页与实时事件结构、交互摘要、Trajectory 详情、指标数值范围与终态摘要一致性都由纯函数执行。生成器已表达交互回答题数/选项数、`decisions` 最少项与 Activity `gaps` 最大项；仅生成器无法表达的可空整数等规则由 Web 不变量补充。`@asType integer` 与 `@maximum 9007199254740991` 保留安全整数语义。开放 JSON 字段由 `@lazygoal/contracts` 的 `isJsonValue` 判定（显式栈、环安全），本包只转发公开名称；wire 文本的 UTF-16 上限只由 `hasUtf16LengthAtMost` 承担，不新增 AST 节点或跨字段长度表。
 
-本包定义 Browser HTTP 命令、Session 投影和 SSE 事件的传输形状。[Session DTO](../src/session.ts) 与 [命令 DTO](../src/command.ts) 面向 Web 边界；包含内部阶段分组（`BrowserRunStageGroup`）、Plan Run 路线和步骤归属身份。待审批任务候选 `BrowserPlanRouteStage` 只含目标与验收条件；获批 Run 的 `BrowserPlanRoute` 另含 Runtime 阶段身份、修订、状态及游标，普通 Run 省略此字段。Browser 包提供路由和投影，Goal Board 只渲染接收到的视图。
+本包定义 Browser HTTP 命令、Session 投影和 SSE 事件的传输形状。[Session DTO](../src/session.ts) 与 [命令 DTO](../src/command.ts) 面向 Web 边界；包含内部阶段分组（`BrowserRunStageGroup`）和步骤归属身份。交互视图种类固定为 `question`、`action_approval` 与 `action_recovery`，每类只携带自己的身份字段与允许的决定子集。Browser 包提供路由和投影，Goal Board 只渲染接收到的视图。
 
 轨迹查询 DTO 把可见边界显式放到 wire 上：`BrowserTrajectoryPage` 携带服务端确定的 `committedThroughSequence` 与不透明游标，`BrowserExecutionUnitPage` 只包含显式归属该执行单元的事件，`BrowserTrajectoryTimeline` 提供固定水位的事件计数、时间范围与分桶类型分布。游标是字符串，不由前端解析或拼接；列表、详情、单元与时间线必须在同一水位下读取。详情额外携带 `BrowserTrajectoryCorrelation`、关联序号组与 `BrowserTrajectoryPayloadReference`，大型载荷按引用单独读取。全文搜索不在 wire 上提供。
 

@@ -100,7 +100,6 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
             },
             run: {
                 ...createBaseTestGoal().state.run,
-                mode: "plan",
                 status: "waiting",
                 pendingInteraction: {
                     kind: "ask_user",
@@ -125,45 +124,7 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
         assert.deepEqual(store1.goal?.state.modelSelection, targetSelection);
     }
 
-    // 2. task approval 等待点
-    const taskApprovalGoal: Goal = {
-        ...createBaseTestGoal(),
-        state: {
-            ...createBaseTestGoal().state,
-            workflow: {
-                phase: "executing",
-            },
-            run: {
-                ...createBaseTestGoal().state.run,
-                status: "waiting",
-                pendingInteraction: {
-                    kind: "task_approval",
-                    planRouteCandidate: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-                    requestId: "proposal-1",
-                    proposal: {
-                        objective: "测试目标",
-                        completionCriteria: [{ text: "标准 1" }],
-                    },
-                    approvalRequest: "请审批",
-                },
-            },
-        },
-    };
-    assert.equal(isSafeWaitingPointForModelSwitching(taskApprovalGoal), true);
-
-    const store2 = new FakeGoalStore(taskApprovalGoal);
-    const coordinator2 = new DefaultGoalModelSelectionCoordinator({ store: store2 });
-    const res2 = await coordinator2.updateModelSelection({
-        ref: { goalId: taskApprovalGoal.id, runId: taskApprovalGoal.state.run.id },
-        selection: targetSelection,
-    });
-    assert.equal(res2.ok, true);
-    if (res2.ok) {
-        assert.deepEqual(res2.goal.state.modelSelection, targetSelection);
-        assert.equal(store2.savedGoals.length, 1);
-    }
-
-    // 3. executing blocked 等待点 (executing / run waiting 且无 pendingAction)
+    // 2. executing blocked 等待点 (executing / run waiting 且无 pendingAction)
     const blockedGoal: Goal = {
         ...createBaseTestGoal(),
         state: {
@@ -173,12 +134,7 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
             },
             run: {
                 ...createBaseTestGoal().state.run,
-                status: "waiting",
-
-                mode: "plan", approvedTask: {
-                    objective: "执行中任务",
-                    completionCriteria: [{ text: "标准 1" }],
-                },
+                status: "waiting"
             },
         },
     };
@@ -353,8 +309,6 @@ test("GoalModelSelectionCoordinator: 运行中、Action 审批点与取消态严
                     action: { actionId: "a1", toolId: "read_file", input: {} },
                     status: "awaiting_approval",
                 },
-
-                mode: "plan", approvedTask: { objective: "t", completionCriteria: [] },
             },
         },
     };

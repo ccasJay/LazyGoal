@@ -114,7 +114,7 @@ function executingGoal(id: string): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...goal.state.run, mode: "plan", approvedTask: { objective: "execute", completionCriteria: [{ text: "done" }] } },
+            run: { ...goal.state.run },
         },
     };
 }
@@ -306,7 +306,7 @@ test("a marker append failure preserves the saved Snapshot and reports a diagnos
         trajectoryStore: sink,
         store,
         traceSink,
-        executor: createStepExecutor(async () => ({ kind: "complete", completionEvidence: [], summary: "done" }), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => ({ kind: "complete", evidenceSequences: [], summary: "done" }), async () => ({ kind: "accept" })),
     });
 
     await assert.rejects(

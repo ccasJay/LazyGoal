@@ -44,7 +44,7 @@ function aliasingGoal(): Goal {
                 runId: goal.state.run.id,
                 position: { afterSequence: 0, order: 0 },
             })],
-            run: { ...goal.state.run, mode: "plan" },
+            run: { ...goal.state.run },
             goalPlan: {
                 revision: 1,
                 items: [

@@ -24,7 +24,7 @@ Goal Snapshot 的模型选择保存当前 Run 的显式推理档位，恢复时�
 | [串行队列](../src/keyed-serial-queue.ts) | `KeyedSerialQueue` 的按键 FIFO 串行、失败隔离、簿记释放与 `drain` | 跨进程锁、事务或 exactly-once |
 | [AgentProfileFile](../src/agent-profile-file.ts) | Profile 文件 DTO（`schemaVersion: 1`）、具名 `NonEmptyString` 约束、生成绑定与 `AgentProfileConfigurationError` | 读取文件系统、构造 Runtime Profile |
 | [JsonFileAgentProfileStore](../src/json-file-agent-profile-store.ts) | 实现 Runtime `AgentProfileStore` Port，读取单个 `<profileId>.json` | 扫描其它 Profile、读取 Tool 实例、校验 Tool 注册 |
-| [GoalSnapshotV1 协议](../src/goal-snapshot.ts) | 当前唯一 Snapshot DTO、生成结构绑定与字段级/跨字段语义校验；创建 Goal 的 Trigger ID 与冻结权限范围随 Goal 保存；模型选择可保存动态执行 API、容量和能力；并保存当前 Prompt/Memory/Model Context/Retrieval 组合、完整消息、`mode`、GoalPlan、`completedRuns`、Run/todo 关系、Run 的唯一 `exposedToolIds`、Context Epoch、内部阶段（`currentStage`）、获批 Plan Run 路线（`planRoute`）、待执行 Action 的授权引用、Goal 提交修订（`commitRevision`）、输入账本（`inputLedger`）与消息队列（`messageQueue`） | 文件系统 I/O、构造 Runtime Goal、迁移历史 Snapshot |
+| [GoalSnapshotV1 协议](../src/goal-snapshot.ts) | 当前唯一 Snapshot DTO、生成结构绑定与字段级/跨字段语义校验；创建 Goal 的 Trigger ID 与冻结权限范围随 Goal 保存；模型选择可保存动态执行 API、容量和能力；并保存当前 Prompt/Memory/Model Context/Retrieval 组合、完整消息、GoalPlan、`completedRuns`、Run 的唯一 `exposedToolIds`、Context Epoch、内部阶段（`currentStage`）、待执行 Action 的授权引用、Goal 提交修订（`commitRevision`）、输入账本（`inputLedger`）与消息队列（`messageQueue`） | 文件系统 I/O、构造 Runtime Goal、迁移历史 Snapshot |
 | [GoalSnapshotCodec](../src/goal-snapshot-codec.ts) | Runtime Goal↔v1 Snapshot 的 encode/decode 转换；隔离由 `binding.read` 的副本提供，不再叠加外层 `structuredClone`；只接受当前 v1，不迁移或回写历史版本 | 文件系统 I/O、读写 Store |
 | [InMemoryGoalStore](../src/goal-store.ts) | 实现 Runtime `GoalStore` Port：save 经 Codec encode、restore 经 decode | 跨实例或跨进程恢复 |
 | [JsonFileGoalStore](../src/goal-store.ts) | 实现 `GoalStore` 与 `GoalCatalog`：base64url 文件名、经共享原语以 compact JSON + trailing newline 原子替换快照、可核对的无覆盖创建、目录扫描摘要 | 跨进程锁、乐观锁、租约或版本冲突检测 |
@@ -49,7 +49,7 @@ Retrieval Index Sidecar 顶层已使用生成绑定；嵌套文档、倒排索�
 
 每次 Profile `load` 只访问 `<directory>/<profileId>.json`：文件缺失返回 `undefined`；不安全 ID、读取失败、非法 JSON、生成绑定拒绝或文件内 ID 不一致抛出 `AgentProfileConfigurationError`（稳定错误码 `INVALID_AGENT_PROFILE`）。结构错误保留 Profile ID、文件路径和有界的字段路径/问题分类，不包含字段值或原始正文；非法 JSON 不保留可能回显正文的解析异常。
 
-Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，缺失或非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1。语义校验同时保证 normal Goal 没有 GoalPlan、Plan Mode 必须有 GoalPlan、Todo ID/position/status 与 `Run.todoId` 一致、历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本、缺失 `modelSelection` 的旧开发快照和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
+Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，缺失或非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1。语义校验同时保证 GoalPlan 的 Todo ID 唯一、position 连续且至多一个 in_progress，历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本、缺失 `modelSelection` 的旧开发快照和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
 
 具名预设选型可记录适配器线格式协议。字符估算下允许供应商省略容量；精确 Token 估算和无连接名的协议选型须同时记录上下文和输出容量。Codec 保留协议及推理、视觉和工具选择能力。Trigger 准入创建的 Goal Snapshot 保存来源 Trigger ID、项目根与执行工作区映射及由可信宿主冻结的动作范围；范围本身不等于有效授权。Snapshot 不保存 Base URL、API Key 或认证头，schemaVersion 仍为 1。
 
@@ -59,11 +59,7 @@ Trigger ingress 解析封闭消息并校验 Actor 与 Goal 访问权。`validate
 
 每条正式消息在 Snapshot 中保存 `messageId`、所属 `runId`、判别式来源与助手用途（`process`／`answer`／`notice`）。语义校验要求同一 Goal 内 `messageId` 与来源各自唯一；重复身份、重复来源或缺少身份字段的旧结构消息在 Codec 边界 fail-closed，不做兼容解析或迁移。
 
-Plan Run 的 `planRoute` 仅能出现在已有 `approvedTask` 的 Plan Run 上。语义校验路线非空、阶段身份唯一、顺序状态与恢复游标一致、已接受阶段有提交序列，且序列不超过 Snapshot 的 `committedThroughSequence`；修订后的路线还必须保存非空理由。普通 Run 和待审批 Run 不能保存完整路线。Codec 对路线及修订理由做深复制往返，旧开发快照不迁移。
-
-待审批 Plan Run 的 `task_approval` 交互必须包含非空阶段和验收条件组成的 `planRouteCandidate`。Snapshot 对候选做严格字段和非空约束校验，Codec 深复制往返；该字段不含 Runtime 身份或执行状态，批准后候选随等待交互清除并由 Runtime 创建正式路线。不迁移缺失字段的旧开发快照。
-
-路线修订等待保存为独立的 `plan_route_approval` 交互，包括基础路线 revision、完整候选、修订理由与审批提示；语义校验要求它与当前 Plan 路线版本一致且候选非空。只有显式批准才应用修订，保留原路线的决定不改变 Snapshot 中的路线。路线修订事实进入 Trajectory，Snapshot 游标决定恢复时可见的修订边界。
+Codec 在结构校验前显式拒绝仍携带 Plan Mode 状态的快照：Goal 上的 `nextRunMode`、Run 上的 `mode`／`approvedTask`／`planRoute`，以及任务审批或路线审批等待点，都会使 decode 抛出 `INVALID_GOAL_SNAPSHOT`，错误说明为 `Invalid Goal snapshot: Plan Mode state is no longer supported; delete and recreate the Goal`。该拒绝发生在任何写入之前，读取路径只读文件并保留原文件，不迁移、不回写也不删除快照。
 
 Snapshot 原样保存 Goal 级 `commitRevision`、`inputLedger` 与 `messageQueue`。账本记录只保存 `inputId`、种类、`sha256` 载荷摘要、受理序号、`admittedAtRevision` 与 pending／applied／cleared 状态及必要关联；正文只保存在队列项或 Goal 消息中。语义校验要求账本身份唯一、受理序号在账本顺序内严格递增、已应用记录指向真实 user 消息位置、队列项与一条 pending message 记录一一对应，并要求摘要为 `sha256:<64 hex>`；不一致的快照 fail-closed，不自动修正或迁移。
 
@@ -72,14 +68,14 @@ Snapshot 原样保存 Goal 级 `commitRevision`、`inputLedger` 与 `messageQueu
 
 当前 Snapshot 同时校验 `pendingProgram` 与运行中父 Action、子 `pendingAction` 的身份及调用位置；Codec 原位保存恢复指针和已用结果字节数。PTC 子事实的 `programId/callIndex` 随 Trajectory 严格解析，结果仍以 Snapshot 的提交边界为准。`program_time_reserved` 是例外：它在同一 JSONL 中单独同步到磁盘，恢复时无论 Snapshot 是否纳入该事件都要计入预算，防止崩溃重置额度。Storage 不推断工具是否已经产生外部副作用。
 
-`JsonFileGoalStore.save` 对 Snapshot 只编码一次，并调用共享 `atomicWriteJson` 以 compact JSON + trailing newline 原子替换：临时文件、`0600` 文件、`0700` 目录、`fsync`、`EINTR`／`EAGAIN`／`EBUSY` 三次重试、目标内容核对与失败清理由写入原语统一执行。替换已成功但调用返回临时错误时继续完成归档标记清理，不重放 Runtime 提交。保存快照后在 `<goal>/indexes/summary.json` 写入只读派生摘要；列表优先使用摘要并用快照 `mtime`／`size` 校验，缺失、损坏或指纹不匹配时回退完整 decode 并重写摘要。摘要写失败不影响已完成的快照保存。`listResumable` 只扫描 `goals/` 下的 Goal 目录并忽略非目录项；任一正式快照损坏都会报告协议错误而非静默跳过；过滤三个终态后按快照 `mtime` 倒序、`goalId` 升序返回摘要。`readRevision` 使用进程内 revision hint 与文件 `mtime`／`size` 校验；未命中或文件被外部替换时回退完整 `restore` 并刷新 hint。它只用于变更检测，不保证跨进程实时，也不能替代恢复读取。
+`JsonFileGoalStore.save` 对 Snapshot 只编码一次，并调用共享 `atomicWriteJson` 以 compact JSON + trailing newline 原子替换：临时文件、`0600` 文件、`0700` 目录、`fsync`、`EINTR`／`EAGAIN`／`EBUSY` 三次重试、目标内容核对与失败清理由写入原语统一执行。替换已成功但调用返回临时错误时继续完成归档标记清理，不重放 Runtime 提交。保存快照后在 `<goal>/indexes/summary.json` 写入只读派生摘要；列表优先使用摘要并用快照 `mtime`／`size` 校验，缺失、损坏或指纹不匹配时回退完整 decode 并重写摘要。摘要格式带版本；支持快照集合收紧时，旧版本摘要按未命中处理，由 decode 重新判定 Goal 是否仍可读。摘要写失败不影响已完成的快照保存。`listResumable` 只扫描 `goals/` 下的 Goal 目录并忽略非目录项；任一正式快照损坏都会报告协议错误而非静默跳过；过滤三个终态后按快照 `mtime` 倒序、`goalId` 升序返回摘要。`readRevision` 使用进程内 revision hint 与文件 `mtime`／`size` 校验；未命中或文件被外部替换时回退完整 `restore` 并刷新 hint。它只用于变更检测，不保证跨进程实时，也不能替代恢复读取。
 
 `JsonFileSandboxGrantStore` 将当前 workspace 的边界豁免写入私有账本；损坏 JSON、结构或语义错误、重复 ID/来源或同一来源冲突均失败关闭，不会重置账本。只有 active 且 workspace 与操作匹配的豁免可被 Runner 查询；goal 范围还必须匹配 `goalId`。pending 记录仅供 Coordinator 在批准 Snapshot 提交后恢复激活，revoked 记录不再匹配。Store 实例内写入经 `KeyedSerialQueue` 串行化，不提供跨进程并发事务。
 
 `JsonFileTrajectoryStore` 将轨迹写入 `<directory>/<base64url(goalId)>/runs/<base64url(runId)>/trajectory.jsonl`；超过 64 MiB 后继续写入 `trajectory.part2.jsonl` 等分段，超过 64 KiB 的 payload 写入同 Goal 的 `blobs/<sha256>.json`，JSONL 行只保留 `payloadRef`。同目录的 `trajectory.index.db` 是只保存查询元数据与字节位置的可重建索引；首次追加或查询前会校验索引与 JSONL 的最后位置，索引超前时重建、落后时从最后已验证位置补齐，缺失时从 JSONL 完整重建。索引行按 Run 缓冲，在缓冲达到 128 行、显式 `flushIndex` 或任何索引读取前合并为一个事务写入；缓冲未写入只表示索引滞后，JSONL 仍是唯一事实源，写入失败时丢弃缓冲并标记为脏，由后续读取修复。索引使用 DELETE journal，不使用 WAL。
 
 同一 Store 实现 `TrajectoryQueryPort`：分页、详情、执行单元与时间线查询都只使用调用方固定的 `committedThroughSequence`；索引负责定位与关联，不扩大可见性。分页游标绑定 Run、水位与过滤条件，跨水位或跨过滤复用会失败。列表查询不读取 JSONL 或 Blob，详情与 payload 只读取目标事件及同 Action 的有限关联事件。
-同一实例内按 Run 串行追加并严格校验存储编码版本、JSONL、事件身份和该 Run 内的单调序列；不支持旧编码时直接失败。追加结果未知时由 Store 提供的当前分段尾部核对判定：完整命中视为成功，序号恰为前一条视为未写入并交由原语重试，部分行或无法确认的状态立即失败。新 Run 从本地序号 1 开始，缺失文件或空文件读取为空。`run_created`、`plan_mode_entered` 和 `goal_plan_updated` 是事实事件，不能替代 Goal Snapshot 的当前状态。
+同一实例内按 Run 串行追加并严格校验存储编码版本、JSONL、事件身份和该 Run 内的单调序列；不支持旧编码时直接失败。追加结果未知时由 Store 提供的当前分段尾部核对判定：完整命中视为成功，序号恰为前一条视为未写入并交由原语重试，部分行或无法确认的状态立即失败。新 Run 从本地序号 1 开始，缺失文件或空文件读取为空。`run_created` 与 `goal_plan_updated` 是事实事件，不能替代 Goal Snapshot 的当前状态。
 `readWithBoundary` 只使用调用方从最新 Goal Snapshot 读取的
 `committedThroughSequence` 分类 committed 与未提交 tail，`state_committed` 不具有恢复权威。Snapshot 已保存而 marker 追加失败时，恢复仍以 Snapshot 边界为准；孤立或越界事件只保留为未提交 tail，不会被自动 replay。`model_context_frame` 在 Trajectory 协议中校验阶段、Epoch、Conversation 位置、Section 身份、结构化 JSON 投影与实际更新文本；Runtime 恢复查询还会对照当前注册表过滤未知或身份不匹配的 Section。
 

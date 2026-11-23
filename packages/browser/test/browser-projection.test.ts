@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
     computeActionRecoveryRef,
     createGoal,
-    createRunPlanRoute,
     type Goal,
     type GoalCatalog,
     type GoalCatalogEntry,
@@ -79,42 +78,6 @@ test("browser approval projection identifies the parent program and call number"
     });
 });
 
-test("Plan task approval projection preserves the complete ordered route", async () => {
-    const initial = createTestGoal();
-    const goal: Goal = {
-        ...initial,
-        state: {
-            ...initial.state,
-            run: {
-                ...initial.state.run,
-                mode: "plan",
-                status: "waiting",
-                pendingInteraction: {
-                    kind: "task_approval",
-                    requestId: "proposal-1",
-                    proposal: { objective: "Implement the feature", completionCriteria: [{ text: "All checks pass" }] },
-                    planRouteCandidate: {
-                        stages: [
-                            { target: "Inspect existing behavior", acceptanceCriteria: ["Identify the current entry point"] },
-                            { target: "Implement the change", acceptanceCriteria: ["The feature behaves as requested", "Regression coverage passes"] },
-                        ],
-                    },
-                    approvalRequest: "Review the full plan",
-                },
-            },
-        },
-    };
-    const session = await readBrowserGoalSession(goal.id, new TestGoalStore(goal), async () => ({
-        committed: [], uncommittedTail: [],
-    }));
-    assert.equal(session?.interaction?.kind, "task_approval");
-    assert.equal(session?.interaction?.interactionId, "task_approval:proposal-1");
-    assert.equal(session?.interaction?.requestId, "proposal-1");
-    assert.deepEqual(session?.interaction?.decisions, ["approve_task", "send_task_feedback"]);
-    // 完整有序路线不再复制到会话摘要；它由显式详情读取按同一引用提供。
-    assert.equal(session?.interaction?.truncated, false);
-});
-
 test("Browser session messages preserve stable identity and persisted Run position", async () => {
     const initial = createTestGoal();
     const assistant = testAssistantMessage("已保存正文", {
@@ -142,11 +105,8 @@ test("Browser session messages preserve stable identity and persisted Run positi
     });
 });
 
-test("narrow Browser state retains current Plan route, waiting decision, and server queue metadata", async () => {
+test("narrow Browser state retains waiting decision and server queue metadata", async () => {
     const initial = createTestGoal();
-    const planRoute = createRunPlanRoute({
-        stages: [{ target: "Inspect the source", acceptanceCriteria: ["Find the current route"] }],
-    });
     const goal: Goal = {
         ...initial,
         state: {
@@ -154,10 +114,8 @@ test("narrow Browser state retains current Plan route, waiting decision, and ser
             messageQueue: { revision: 9, items: [{ inputId: "queued-1", content: "continue later", sequence: 4 }] },
             run: {
                 ...initial.state.run,
-                mode: "plan",
                 status: "waiting",
                 stepCount: 3,
-                planRoute,
                 pendingInteraction: {
                     kind: "ask_user",
                     requestId: "ask-1",
@@ -169,7 +127,6 @@ test("narrow Browser state retains current Plan route, waiting decision, and ser
     const state = await readBrowserGoalSessionState(goal.id, new TestGoalStore(goal));
     assert.equal(state?.runStatus, "waiting");
     assert.equal(state?.currentRunStepCount, 3);
-    assert.deepEqual(state?.currentPlanRoute?.stages.map((stage) => stage.stageId), planRoute.stages.map((stage) => stage.stageId));
     assert.equal(state?.interaction?.kind, "question");
     assert.deepEqual(state?.pendingMessages, [{ inputId: "queued-1", content: "continue later" }]);
     assert.equal(state?.history.messages.included, false);
@@ -288,86 +245,6 @@ test("action approval projection flags the typed view without exposing another A
         truncated: false,
     });
     assert.equal(session?.pendingAction?.inputPreview.includes("npm test"), true);
-});
-
-test("Plan Run session projection includes the authoritative complete route only when present", async () => {
-    const initial = createTestGoal();
-    const planRoute = createRunPlanRoute({
-        stages: [
-            { target: "Inspect existing behavior", acceptanceCriteria: ["Find the entry point"] },
-            { target: "Implement the change", acceptanceCriteria: ["Feature works", "Regression checks pass"] },
-        ],
-    });
-    const goal: Goal = {
-        ...initial,
-        state: {
-            ...initial.state,
-            run: {
-                ...initial.state.run,
-                mode: "plan",
-                approvedTask: { objective: "Implement the feature", completionCriteria: [{ text: "All checks pass" }] },
-                planRoute: { ...planRoute, revision: 2, revisionReason: "Evidence confirmed a separate verification gate" },
-            },
-        },
-    };
-    const planSession = await readBrowserGoalSession(goal.id, new TestGoalStore(goal), async () => ({
-        committed: [], uncommittedTail: [],
-    }));
-    assert.deepEqual(planSession?.runs[0]?.planRoute, {
-        revision: 2,
-        revisionReason: "Evidence confirmed a separate verification gate",
-        nextStageIndex: 0,
-        stages: [
-            { stageId: "stage-1", revision: 1, status: "pending", target: "Inspect existing behavior", acceptanceCriteria: ["Find the entry point"] },
-            { stageId: "stage-2", revision: 1, status: "pending", target: "Implement the change", acceptanceCriteria: ["Feature works", "Regression checks pass"] },
-        ],
-    });
-
-    const normalSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({
-        committed: [], uncommittedTail: [],
-    }));
-    assert.equal(normalSession?.runs[0]?.planRoute, undefined);
-});
-
-test("Plan route revision approval projection includes reason and full candidate route", async () => {
-    const initial = createTestGoal();
-    const goal: Goal = {
-        ...initial,
-        state: {
-            ...initial.state,
-            run: {
-                ...initial.state.run,
-                mode: "plan",
-                status: "waiting",
-                approvedTask: { objective: "Repair feature", completionCriteria: [{ text: "Feature works" }] },
-                planRoute: {
-                    revision: 1,
-                    nextStageIndex: 0,
-                    nextStageOrdinal: 2,
-                    stages: [{ stageId: "stage-1", revision: 1, status: "pending", target: "Repair", acceptanceCriteria: ["Behavior works"] }],
-                },
-                pendingInteraction: {
-                    kind: "plan_route_approval",
-                    requestId: "route-approval-1",
-                    baseRevision: 1,
-                    candidate: { stages: [
-                        { target: "Repair", acceptanceCriteria: ["Behavior works"] },
-                        { target: "Write report", acceptanceCriteria: ["Report is reviewed"] },
-                    ] },
-                    reason: "New evidence adds a deliverable outside the approved scope",
-                    approvalRequest: "Approve this additional outcome?",
-                },
-            },
-        },
-    };
-    const session = await readBrowserGoalSession(goal.id, new TestGoalStore(goal), async () => ({
-        committed: [], uncommittedTail: [],
-    }));
-    // 路线扩展的完整候选路线由详情读取提供；摘要只保留身份、种类与可决定操作。
-    assert.equal(session?.interaction?.kind, "plan_route_approval");
-    assert.equal(session?.interaction?.interactionId, "plan_route_approval:route-approval-1");
-    assert.deepEqual(session?.interaction?.decisions, ["approve_plan_route_revision", "reject_plan_route_revision"]);
-    assert.equal(session?.interaction?.truncated, false);
 });
 
 function event(
@@ -645,8 +522,6 @@ test("会话只返回已提交步骤、真实消息与实际存在的计划", as
             position: { afterSequence: 4, order: 0 },
         },
     ]);
-    assert.equal(session.currentRunMode, "normal");
-    assert.equal(session.nextRunMode, undefined);
     assert.equal(session.goalPlan?.items[0]?.content, "运行检查");
     assert.equal(session.runs[0]?.steps.length, 1);
     assert.deepEqual(session.runs[0]?.steps[0], {
@@ -700,7 +575,7 @@ test("会话步骤只有来源顺序连续时才允许后续活动组拼接", as
 
     const boundary: TrajectoryEventDraft = {
         goalId: initial.id, runId: initial.state.run.id, phase: "executing", executionUnitId: "assistant-unit",
-        eventType: "decision_received", payload: { type: "decision_received", decision: { kind: "complete", summary: "A visible reply", completionEvidence: [] } },
+        eventType: "decision_received", payload: { type: "decision_received", decision: { kind: "complete", summary: "A visible reply", evidenceSequences: [] } },
     };
     const separated = [...createCall(1, "unit-1", "action-1"), allocateImmutableEvent(boundary, 4), ...createCall(5, "unit-2", "action-2")];
     const separatedSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({ committed: separated, uncommittedTail: [] }));
@@ -968,7 +843,7 @@ test("Bash 决定与跨 execution unit 的执行合并为一行，complete 决�
             eventType: "decision_received",
             payload: {
                 type: "decision_received",
-                decision: { kind: "complete", summary: "done", completionEvidence: [] },
+                decision: { kind: "complete", summary: "done", evidenceSequences: [] },
             },
         }, 6),
         allocateImmutableEvent({
@@ -1077,9 +952,6 @@ test("读取 API 区分缺失与读取失败且不泄漏底层错误", async () 
         async message() {
             return { ok: false as const, error: "message_failed" as const };
         },
-        async enterPlanMode() {
-            return { ok: false as const, error: "plan_mode_failed" as const };
-        },
         async models() {
             return { ok: false as const, error: "model_catalog_unavailable" as const };
         },
@@ -1106,14 +978,9 @@ test("读取 API 区分缺失与读取失败且不泄漏底层错误", async () 
 
 test("创建与 Plan Mode 路由拒绝非法 wire 输入并要求稳定身份", async () => {
     const calls: BrowserCreateSessionCommand[] = [];
-    const planModes: Array<{ goalId: string; runId: string }> = [];
     const routes = createBrowserGoalRoutes({
         async list() { return { goals: [], unreadableCount: 0 }; },
         async read() { return undefined; },
-        async enterPlanMode(goalId, command) {
-            planModes.push({ goalId, runId: command.runId });
-            return { ok: true as const, goalId, runId: command.runId, existing: false };
-        },
         async models() {
             return { ok: false as const, error: "model_catalog_unavailable" as const };
         },
@@ -1174,27 +1041,20 @@ test("创建与 Plan Mode 路由拒绝非法 wire 输入并要求稳定身份", 
     });
     assert.deepEqual(calls, [{ goalId: "goal-create-1", inputId: "input-1", intent: "检查当前项目" }]);
 
-    const acceptedPlan = await send(JSON.stringify({ goalId: "goal-create-2", inputId: "input-2", intent: "显式计划", mode: "plan" }));
-    assert.equal(acceptedPlan.status, 202);
-    assert.deepEqual(calls[1], { goalId: "goal-create-2", inputId: "input-2", intent: "显式计划", mode: "plan" });
-    const unsupportedMode = await send(JSON.stringify({ goalId: "goal-create-3", inputId: "input-3", intent: "普通模式", mode: "normal" }));
-    assert.equal(unsupportedMode.status, 400);
-    assert.equal(calls.length, 2);
+    const acceptedSecond = await send(JSON.stringify({ goalId: "goal-create-2", inputId: "input-2", intent: "显式计划" }));
+    assert.equal(acceptedSecond.status, 202);
+    assert.deepEqual(calls[1], { goalId: "goal-create-2", inputId: "input-2", intent: "显式计划" });
+    const removedModeField = await send(JSON.stringify({ goalId: "goal-create-3", inputId: "input-3", intent: "普通模式", mode: "normal" }));
+    assert.equal(removedModeField.status, 202);
+    assert.deepEqual(calls[2], { goalId: "goal-create-3", inputId: "input-3", intent: "普通模式" });
+    assert.equal(calls.length, 3);
 
-    const selectedPlan = await routes.request("http://localhost/api/goals/goal-create-2/plan-mode", {
+    const removedPlanModeRoute = await routes.request("http://localhost/api/goals/goal-create-2/plan-mode", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ runId: "run-current" }),
     });
-    assert.equal(selectedPlan.status, 202);
-    assert.deepEqual(planModes, [{ goalId: "goal-create-2", runId: "run-current" }]);
-    const invalidPlanCommand = await routes.request("http://localhost/api/goals/goal-create-2/plan-mode", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ runId: "" }),
-    });
-    assert.equal(invalidPlanCommand.status, 400);
-    assert.equal(planModes.length, 1);
+    assert.equal(removedPlanModeRoute.status, 404);
 
     const unsupportedMedia = await routes.request("http://localhost/api/goals", {
         method: "POST",
@@ -1203,7 +1063,7 @@ test("创建与 Plan Mode 路由拒绝非法 wire 输入并要求稳定身份", 
     assert.equal(unsupportedMedia.status, 415);
     const tooLarge = await send(JSON.stringify({ goalId: "goal-create-2", inputId: "input-2", intent: "x".repeat(20_000) }));
     assert.equal(tooLarge.status, 413);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
 });
 
 test("readBrowserGoalSession 正确投影阶段分组与 Step 的 stageId 归属", async () => {

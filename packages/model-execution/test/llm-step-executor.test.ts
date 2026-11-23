@@ -24,7 +24,6 @@ import type { AgentProfile } from "../../runtime/src/agent-profile";
 import type {
     Goal,
     GoalMessage,
-    GoalTask,
 } from "../../runtime/src/domain";
 import {
     LLMStepExecutor,
@@ -43,7 +42,7 @@ const renderer = await createDefaultPromptBundleRenderer();
 const contextCompactor = new DropOldestContextCompactor();
 
 const goalId = "goal-1";
-const task: GoalTask = {
+const task = {
     objective: "完成单步执行",
     completionCriteria: [{ text: "返回结构化结果" }],
 };
@@ -59,7 +58,7 @@ function createExecutingGoal(
     runId: string,
     runProfile: AgentProfile,
     messages: readonly GoalMessage[],
-    runTask: GoalTask = task,
+    runTask = task,
 ): Goal {
     const created = createGoal({
         promptBundleVersion: 1,
@@ -79,8 +78,6 @@ function createExecutingGoal(
             },
             run: {
                 ...created.state.run,
-                mode: "plan",
-                approvedTask: runTask,
                 exposedToolIds: [...runProfile.toolIds],
             },
             messages: bindMessagesToRun(messages, runId),
@@ -164,7 +161,7 @@ class StreamingAdapter implements LLMAdapter {
             result: {
                 kind: "complete",
                 summary: "streamed",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -248,7 +245,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
         result: {
             kind: "complete",
             summary: "继续执行",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -265,7 +262,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     assert.deepEqual(result, {
         kind: "complete",
         summary: "继续执行",
-        completionEvidence: [],
+        evidenceSequences: [],
     });
     assert.equal(adapter.requests.length, 1);
     const expectedPlan = await buildStepRequest(
@@ -300,8 +297,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
         dynamicContent,
         /Authorized business Tool definitions \(only these business Tool IDs may be requested; system tools are declared separately for this request\):\n\[\]/,
     );
-    assert.match(dynamicContent, /Approved Goal Task Contract:/);
-    assert.match(dynamicContent, /Objective: 完成单步执行/);
+    assert.match(dynamicContent, /Dynamic section: goal_plan/);
     const workingContext = JSON.parse(
         readModelMessageText(adapter.requests[0]!.messages.at(-1)!),
     ) as Record<string, unknown>;
@@ -353,7 +349,7 @@ test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退并发
         result: {
             kind: "complete",
             summary: "fallback",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -396,7 +392,7 @@ test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退并发
 test("完成候选摘要按模型分片增量公开，并在结束后发布完整预览", async () => {
     const summary = "第一段结论。第二段结论附证据。";
     const call = readToolCalls(toolResponseFixture(JSON.stringify({
-        result: { kind: "complete", summary, completionEvidence: [], memoryPatch: null, contextNotes: null },
+        result: { kind: "complete", summary, evidenceSequences: [], memoryPatch: null, contextNotes: null },
     })))[0]!;
     const json = call.argumentsJson;
     const summaryStart = json.indexOf(summary);
@@ -465,7 +461,7 @@ test("完成候选摘要按模型分片增量公开，并在结束后发布完�
 
 test("模型流失败时按同一候选身份作废临时预览", async () => {
     const call = readToolCalls(toolResponseFixture(JSON.stringify({
-        result: { kind: "complete", summary: "会被中断的正文", completionEvidence: [], memoryPatch: null, contextNotes: null },
+        result: { kind: "complete", summary: "会被中断的正文", evidenceSequences: [], memoryPatch: null, contextNotes: null },
     })))[0]!;
     const json = call.argumentsJson;
     const cut = json.indexOf("会被中断的正文") + 2;
@@ -532,7 +528,7 @@ test("LLMStepExecutor 不修改传入的 Goal", async () => {
         result: {
             kind: "complete",
             summary: "已完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -560,7 +556,7 @@ test("LLMStepExecutor 在未知 Prompt Bundle 版本时不调用 Adapter", async
         result: {
             kind: "complete",
             summary: "不应生成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -694,7 +690,7 @@ function createStoredGoal(
     runId: string,
     runProfile: AgentProfile = profile,
     messages: readonly GoalMessage[] = [],
-    runTask: GoalTask = task,
+    runTask = task,
 ): Promise<void> {
     return store.save(createExecutingGoal(runId, runProfile, messages, runTask));
 }
@@ -705,7 +701,7 @@ test("Runner 通过 LLMStepExecutor 兼容持久化终止 AgentDecision", async 
         result: {
             kind: "complete",
             summary: "完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -742,7 +738,7 @@ test("Runner 通过 LLMStepExecutor 兼容持久化终止 AgentDecision", async 
         result: {
             kind: "complete",
             summary: "完成",
-            completionEvidence: [],
+            evidenceSequences: [],
         },
     });
     assert.deepEqual(persisted?.state.run, result.state);
@@ -883,7 +879,7 @@ test("LLMStepExecutor: 连续调用能感知 bindingProvider 发布的新 genera
         result: {
             kind: "complete",
             summary: "第一代完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -892,7 +888,7 @@ test("LLMStepExecutor: 连续调用能感知 bindingProvider 发布的新 genera
         result: {
             kind: "complete",
             summary: "第二代完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -975,7 +971,7 @@ test("LLMStepExecutor: 进行中的 execute 调用保持旧 generation，外部�
         result: {
             kind: "complete",
             summary: "第二代",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -1031,7 +1027,7 @@ test("LLMStepExecutor: 进行中的 execute 调用保持旧 generation，外部�
             result: {
                 kind: "complete",
                 summary: "第一代挂起完成",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -1183,7 +1179,7 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
         const adapter: LLMAdapter = { async generate() {
             return blockResponse(
                 { type: "text", format: "plain", text: 'not JSON or a decision' },
-                { type: "tool_call", callId: "trace-valid", toolId: "system_complete_task", argumentsJson: '{"summary":"Declared result","completionEvidence":[],"memoryPatch":null}' },
+                { type: "tool_call", callId: "trace-valid", toolId: "system_complete_task", argumentsJson: '{"summary":"Declared result","evidenceSequences":[],"memoryPatch":null}' },
             );
         } };
         const result = await createExecutor(adapter).execute({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory });
@@ -1194,7 +1190,7 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
 
 test("invalid completion memory patch retains field feedback in the tool protocol", async () => {
     const adapter: LLMAdapter = { async generate() {
-        return blockResponse({ type: "tool_call", callId: "bad-patch", toolId: "system_complete_task", argumentsJson: '{"summary":"done","completionEvidence":[],"memoryPatch":"__lazygoal_null__"}' });
+        return blockResponse({ type: "tool_call", callId: "bad-patch", toolId: "system_complete_task", argumentsJson: '{"summary":"done","evidenceSequences":[],"memoryPatch":"__lazygoal_null__"}' });
     } };
     await assert.rejects(createExecutor(adapter).execute({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory }), (error: unknown) => {
         assert.ok(error instanceof ModelStageFeedbackError);

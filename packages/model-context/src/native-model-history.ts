@@ -125,7 +125,7 @@ function settle(
         return { sequence: completed.sequence, result: projector.project(completed).payload };
     }
     const terminal = events.find(event => ["run_waiting", "run_completed", "run_failed"].includes(event.eventType) && event.sequence > decisionEvent.sequence);
-    if (["wait", "ask_user", "task_proposal", "complete", "fail"].includes(decision.kind) && terminal === undefined) return undefined;
+    if (["wait", "ask_user", "complete", "fail"].includes(decision.kind) && terminal === undefined) return undefined;
     // 非工具系统决策的接受确认不宣称任何外部工具执行成功。
     return { sequence: terminal?.sequence ?? decisionEvent.sequence, result: {
         kind: "decision_accepted", decisionKind: decision.kind,

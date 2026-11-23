@@ -114,13 +114,11 @@ function createBaselineGoal(options: {
         runId: "baseline-run",
         intent: "完成基线任务",
         profile: BASELINE_PROFILE,
-        mode: "plan",
         messages: options.messages ?? [],
     });
     const run = {
         ...created.state.run,
         status: "running" as const,
-        mode: "plan" as const,
         exposedToolIds: ["read_file"],
         ...(options.approvedTask === false
             ? {}

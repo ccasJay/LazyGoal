@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserSessionState,BrowserRunStatus,BrowserSessionStateInteraction,BrowserInteractionKind,BrowserSessionStateMessage,BrowserMessagePosition,BrowserSessionStateInterruption",
-    "sha256": "7775ae7b517f1b1be997f6141677a813e4bf9241ffa132258b04da2447f76c8d"
+    "sha256": "15e140752ae4f5a895a4b412996e503db56b036b7b2cd237bce9a4a43865526d"
   },
   "generator": {
     "name": "ts-json-schema-generator",

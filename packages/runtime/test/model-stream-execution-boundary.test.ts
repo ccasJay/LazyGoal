@@ -66,10 +66,7 @@ function createExecutingGoal(goalId: string, runId: string): Goal {
             ...created.state,
             workflow: { phase: "executing" },
             run: {
-                ...created.state.run, status: "running", mode: "plan", exposedToolIds: ["bash"], approvedTask: {
-                    objective: "验证流式执行边界",
-                    completionCriteria: [{ text: "同一响应完成后才进入执行" }],
-                },
+                ...created.state.run, status: "running", exposedToolIds: ["bash"],
                 currentStage: {
                     stageId: "stage-1",
                     revision: 1,
@@ -157,7 +154,7 @@ test("完整工具块在响应正常结束前不创建待审批操作或工具�
                 callId: `call-complete-${calls}`, toolId: "system_complete_task",
                 argumentsJson: JSON.stringify({
                     summary: "The stream boundary was verified with one committed observation.",
-                    completionEvidence: [{ criterionIndex: 0, evidenceSequences: [sequence] }],
+                    evidenceSequences: [sequence],
                     memoryPatch: null,
                 }),
             };
@@ -252,7 +249,7 @@ test("完整工具块后失败或取消不产生本次响应的工具效果，�
                 callId: `call-complete-${calls}`, toolId: "system_complete_task",
                 argumentsJson: JSON.stringify({
                     summary: "The retried call produced the only tool effect.",
-                    completionEvidence: [{ criterionIndex: 0, evidenceSequences: [sequence] }],
+                    evidenceSequences: [sequence],
                     memoryPatch: null,
                 }),
             };

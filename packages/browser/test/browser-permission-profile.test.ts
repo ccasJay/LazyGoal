@@ -15,15 +15,10 @@ import {
     createBrowserGoalRoutes,
 } from "../src/index.js";
 
-class StubCoordinator implements BrowserGoalCoordinator {
-    async enterPlanMode(): Promise<never> { throw new Error("not implemented"); }
-}
-
 function createPort(service: BrowserGoalCommandService): BrowserGoalApiPort {
     return {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async (gid, cmd) => service.enterPlanMode(gid, cmd),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async (gid, cmd) => service.selectModel(gid, cmd),
@@ -56,7 +51,6 @@ test("GET /api/project/permission-profile 返回当前权限档位与修订号",
         revision: 0,
     };
     const routes = createBrowserGoalRoutes(createPort(createService({
-        enterPlanMode: () => { throw new Error("not implemented"); },
         getPermissionProfile: async () => current,
     })));
 
@@ -82,7 +76,6 @@ test("POST /api/project/permission-profile 以修订号乐观更新，冲突返�
         revision: 1,
     };
     const routes = createBrowserGoalRoutes(createPort(createService({
-        enterPlanMode: () => { throw new Error("not implemented"); },
         getPermissionProfile: async () => current,
         setPermissionProfile: async (profile: PermissionProfile, expectedRevision: number) => {
             if (expectedRevision !== current.revision) {
@@ -122,7 +115,7 @@ test("POST /api/project/permission-profile 以修订号乐观更新，冲突返�
 });
 
 test("POST /api/project/permission-profile 校验非法档位与修订号返回 400", async () => {
-    const routes = createBrowserGoalRoutes(createPort(createService(new StubCoordinator())));
+    const routes = createBrowserGoalRoutes(createPort(createService({})));
 
     const invalidBodies = [
         {},
@@ -146,7 +139,6 @@ test("POST /api/project/permission-profile 校验非法档位与修订号返回 
 test("权限档位写入只携带档位与修订号，客户端 workspaceId 被剥离", async () => {
     const received: { profile?: PermissionProfile; expectedRevision?: number } = {};
     const routes = createBrowserGoalRoutes(createPort(createService({
-        enterPlanMode: () => { throw new Error("not implemented"); },
         setPermissionProfile: async (profile: PermissionProfile, expectedRevision: number) => {
             received.profile = profile;
             received.expectedRevision = expectedRevision;
@@ -176,7 +168,6 @@ test("服务未配置或异常时返回 500 permissions_unavailable", async () =
     const emptyPort: BrowserGoalApiPort = {
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false, error: "plan_mode_failed" }),
         models: async () => ({ ok: false, error: "model_catalog_unavailable" }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
@@ -197,7 +188,6 @@ test("GET /api/goals/:goalId/exemptions 只返回当前 Run 的边界豁免", as
     const service = new BrowserGoalCommandService({
         store: { restore: async (goalId) => goalId === "goal-1" ? goal : undefined },
         coordinator: {
-            enterPlanMode: () => { throw new Error("not implemented"); },
             listPermissionExemptions: async () => [{
                 id: "grant-1",
                 scope: "goal",
@@ -235,7 +225,6 @@ test("DELETE /api/goals/:goalId/exemptions/:exemptionId 撤销后返回剩余豁
     const service = new BrowserGoalCommandService({
         store: { restore: async (goalId) => goalId === "goal-1" ? goal : undefined },
         coordinator: {
-            enterPlanMode: () => { throw new Error("not implemented"); },
             listPermissionExemptions: async () => remaining.map((id) => ({
                 id,
                 scope: "workspace" as const,

@@ -203,12 +203,12 @@ test("control receipt keeps the result payload that belongs to its command kind"
     const planned = browserControlReceiptBinding.read({
         intentId: "intent-2",
         status: "existing",
-        result: { kind: "plan_mode", result: { ok: true, goalId: "goal-1", runId: "run-1", existing: true } },
+        result: { kind: "goal_archive", result: { ok: true, archived: true } },
     }, "strip");
     assert.equal(planned.ok, true);
     if (planned.ok && planned.data.status === "existing") {
-        assert.equal(planned.data.result.kind, "plan_mode");
-        assert.deepEqual(planned.data.result.result, { ok: true, goalId: "goal-1", runId: "run-1", existing: true });
+        assert.equal(planned.data.result.kind, "goal_archive");
+        assert.deepEqual(planned.data.result.result, { ok: true, archived: true });
     }
 });
 

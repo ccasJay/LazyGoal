@@ -89,7 +89,6 @@ function createUnapprovedGoal(
         profile,
         messages,
         runId: "run-1",
-        mode: "plan",
     });
 
     return {
@@ -144,8 +143,6 @@ function createExecutingGoal(options: {
                 ...(options.pendingAction === undefined
                     ? {}
                     : { pendingAction: options.pendingAction }),
-
-                mode: "plan", approvedTask: task,
             },
         },
     };
@@ -259,7 +256,7 @@ test("请求按固定 system、真实历史、动态 section、本轮 Working Co
     const firstDynamicIndex = request.messages.findIndex((message) => readModelMessageText(message).includes("section: run_mode"));
     assert.ok(firstDynamicIndex > 1);
     assert.ok(request.messages.slice(1, firstDynamicIndex).every((message) => message.role !== "system"));
-    assert.ok(request.messages.slice(firstDynamicIndex, -1).some((message) => readModelMessageText(message).includes("section: approved_task")));
+    assert.ok(request.messages.slice(firstDynamicIndex, -1).some((message) => readModelMessageText(message).includes("section: goal_plan")));
     assert.ok(request.messages.slice(firstDynamicIndex, -1).some((message) => readModelMessageText(message).includes("section: working_memory")));
     const control = JSON.parse(readModelMessageText(request.messages.at(-1)!)) as {
         readonly phase: string;
@@ -531,7 +528,7 @@ test("Context Epoch 按 Conversation 原始索引过滤，而不是按裁剪后�
     assert.ok(request.messages.slice(3, -1).some((message) => readModelMessageText(message).includes("section: run_mode")));
 });
 
-test("Plan 未批准时仅投影 Runtime 提供的只读 ToolDefinition", async () => {
+test("仅投影 Runtime 提供的 ToolDefinition", async () => {
     const readOnlyTool: AnyBoundToolDefinition = {
         id: "read_file",
         description: "读取文件",
@@ -641,7 +638,7 @@ test("Builder 拒绝非 executing 或非 running 的 Goal", async () => {
     await assert.rejects(stepRequest(created), /running executing/);
 });
 
-test("请求构建返回成对的 request 与 bundle，未批准与已批准状态分别匹配对应 Schema", async () => {
+test("请求构建返回成对的 request 与统一 executing Schema", async () => {
     const unapprovedGoal = createUnapprovedGoal();
     const executingGoal = createExecutingGoal();
 
@@ -655,7 +652,7 @@ test("请求构建返回成对的 request 与 bundle，未批准与已批准状�
         currentWorkingMemory,
         trajectoryContextAssembler,
     );
-    assert.equal(unapprovedPlan.bundle.name, "plan_mode_unapproved_executing_agent_decision");
+    assert.equal(unapprovedPlan.bundle.name, "executing_agent_decision");
     assert.ok(unapprovedPlan.request.messages.length > 0);
 
     // 2. 已批准执行
@@ -668,7 +665,7 @@ test("请求构建返回成对的 request 与 bundle，未批准与已批准状�
         currentWorkingMemory,
         trajectoryContextAssembler,
     );
-    assert.equal(executingPlan.bundle.name, "plan_mode_approved_executing_agent_decision");
+    assert.equal(executingPlan.bundle.name, "executing_agent_decision");
 });
 
 test("Decide 两种输出模式均只注入单工具调用指令", async () => {
@@ -866,71 +863,7 @@ test("RuntimeFeedback is a tagged stage message and does not alter Conversation 
     assert.deepEqual(goal.state.messages, originalMessages);
 });
 
-test("buildStepRequest 在 Plan 提案前只编码 Runtime 提供的明确只读工具", async () => {
-    const mixedTools: readonly AnyBoundToolDefinition[] = [
-        // 1. 内置只读工具
-        {
-            id: READ_FILE_TOOL_ID,
-            description: "读取文件",
-            inputBinding: readFileInputBinding,
-            isReadOnly: true,
-        },
-        new WebSearchTool().definition,
-        // 2. 自定义扩展只读工具（模拟未来新增工具）
-        {
-            id: "custom_doc_search",
-            description: "检索技术文档",
-            inputBinding: createTestToolDefinition("custom_doc_search", objectInputSchema({
-                keyword: { type: "string" },
-            })).inputBinding,
-            isReadOnly: true,
-        },
-        // 3. 写操作与副作用工具
-        {
-            id: WRITE_FILE_TOOL_ID,
-            description: "写入文件",
-            inputBinding: writeFileInputBinding,
-            isReadOnly: false,
-        },
-        {
-            id: BASH_TOOL_ID,
-            description: "执行 shell 命令",
-            inputBinding: bashInputBinding,
-            isReadOnly: false,
-        },
-        // 4. 未声明只读性的扩展工具；传入列表表示已由 Profile 授权。
-        {
-            id: "unknown_side_effect_tool",
-            description: "未知工具",
-            inputBinding: createTestToolDefinition("unknown_side_effect_tool", objectInputSchema()).inputBinding,
-            isReadOnly: false,
-        },
-    ];
-
-    const unapprovedGoal = createUnapprovedGoal();
-    const readonlyTools = mixedTools.filter((tool) => tool.isReadOnly === true);
-    const plan = await buildStepRequest(
-        unapprovedGoal,
-        readonlyTools,
-        renderer,
-        contextCompactor,
-        undefined,
-        currentWorkingMemory,
-        trajectoryContextAssembler,
-    );
-
-    const dynamicText = plan.request.messages.slice(1, -1).map((message) => readModelMessageText(message)).join("\n");
-    for (const id of ["read_file", "web_search", "custom_doc_search"]) {
-        assert.ok(dynamicText.includes(id), `审批前明确只读的 ${id} 应保持暴露`);
-    }
-    for (const id of ["write_file", "bash", "unknown_side_effect_tool"]) {
-        assert.equal(dynamicText.includes(id), false, `审批前不应暴露 ${id}`);
-    }
-    assert.match(dynamicText, /only with business Tools explicitly marked `isReadOnly: true`/);
-    assert.match(dynamicText, /Do not call a mutating or unclassified Tool before task approval/);
-});
-
-test("GoalPlan Tool 仅在 Plan Mode 暴露，已存在的计划在普通模式仍投影", async () => {
+test("GoalPlan Tool 与 Section 始终可用", async () => {
     const created = createGoal({
         ...currentProtocols,
         promptBundleVersion: 1,
@@ -938,7 +871,6 @@ test("GoalPlan Tool 仅在 Plan Mode 暴露，已存在的计划在普通模式�
         intent,
         profile,
         runId: "run-plan-1",
-        mode: "plan",
     });
     const goal: Goal = {
         ...created,
@@ -956,7 +888,7 @@ test("GoalPlan Tool 仅在 Plan Mode 暴露，已存在的计划在普通模式�
                     status: "pending",
                 }],
             },
-            run: { ...created.state.run, status: "running" , mode: "plan", approvedTask: task },
+            run: { ...created.state.run, status: "running"  },
         },
     };
 
@@ -965,28 +897,7 @@ test("GoalPlan Tool 仅在 Plan Mode 暴露，已存在的计划在普通模式�
     const planSection = readModelMessageText(plan.request.messages.find(message => readModelMessageText(message).includes("section: goal_plan"))!);
     assert.match(planSection, /GoalPlan \(read-only projection/);
     assert.match(planSection, /todo-1/);
-
-    const createdNormal = createGoal({
-        ...currentProtocols,
-        promptBundleVersion: 1,
-        id: "goal-normal-1",
-        intent,
-        profile,
-        runId: "run-normal-1",
-    });
-    const normal = await stepPlan({
-        ...createdNormal,
-        state: {
-            ...createdNormal.state,
-            goalPlan: { revision: 1, items: [{ id: "todo-1", content: "普通模式可见", position: 0, status: "pending" }] },
-            run: { ...createdNormal.state.run, status: "running" },
-        },
-    });
-    assert.equal(normal.toolDeclarations.some((declaration) => declaration.id === "system_update_goal_plan"), false);
-    const normalSection = readModelMessageText(normal.request.messages.find(message => readModelMessageText(message).includes("section: goal_plan"))!);
-    assert.match(normalSection, /GoalPlan \(read-only projection/);
-    assert.match(normalSection, /普通模式可见/);
-    assert.doesNotMatch(normalSection, /system_update_goal_plan/);
+    assert.match(planSection, /system_update_goal_plan/);
 });
 
 test("原生路径的授权 Section 移除重复参数 Schema，保留授权身份、描述及指导；prompt_only 保留解码契约", async () => {

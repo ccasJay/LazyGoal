@@ -5,23 +5,18 @@ import type {
     AskUserAgentDecision,
     CompletionReviewResult,
     GoalPlanPatchOperation,
-    RunPlanRouteUpdateAgentDecision,
     SystemAskUserInput,
     SystemCompleteRunInput,
     SystemCompleteRunStageInput,
-    SystemCompleteTaskInput,
     SystemCompletionReviewInput,
     SystemContextCheckpointInput,
     SystemContextLookupInput,
     SystemFailGoalInput,
     SystemFindToolsInput,
-    SystemProposeTaskPlanInput,
     SystemRequestThinkInput,
     SystemReviseRunStageInput,
-    SystemStartNextRunStageInput,
     SystemStartRunStageInput,
     SystemUpdateGoalPlanInput,
-    SystemUpdatePlanRouteInput,
     SystemWaitForInputInput,
     RequestThink,
 } from "./schema-types";
@@ -69,18 +64,6 @@ export const SystemCompletionReviewSpec: SystemToolSpec<SystemCompletionReviewIn
     id: "system_review_completion",
     description: "Accept only a complete, supported user-facing deliverable. Otherwise reject with the concrete missing deliverable or evidence and what needs correction. Do not rewrite the answer or execute tools.",
     build: (args) => validateCompletionReviewResult(args.result),
-};
-
-/** 逐条件完成任务工具规范。 */
-export const SystemCompleteTaskSpec: SystemToolSpec<SystemCompleteTaskInput, AgentDecision> = {
-    id: "system_complete_task",
-    description: "Submit a completion candidate only after every approved criterion is satisfied. summary is the full user-facing answer or deliverable, including requested findings, supporting details and recommendations, not a status recap. Cite committed Tool/Observation evidence; partial progress or unverified results are not completion.",
-    build: (args) => ({
-        kind: "complete",
-        summary: args.summary,
-        completionEvidence: args.completionEvidence,
-        ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
-    }),
 };
 
 /** 普通 Run 完成任务工具规范。 */
@@ -138,33 +121,6 @@ export const SystemAskUserSpec: SystemToolSpec<SystemAskUserInput, AskUserAgentD
     build: (args) => ({
         kind: "ask_user",
         questions: args.questions,
-        ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
-    }),
-};
-
-/** 任务提案工具规范。 */
-export const SystemProposeTaskPlanSpec: SystemToolSpec<SystemProposeTaskPlanInput, AgentDecision> = {
-    id: "system_propose_task_plan",
-    description: "After collecting missing information that materially affects scope, correctness or authorization, submit one approval proposal containing the task objective, verifiable completion criteria, and the complete ordered stage route. Use one stage for one coherent outcome; use multiple stages for independently verifiable deliverables, real dependencies, or distinct verification gates. Do not split by expected Step, Tool call, duration or token counts. Each route stage needs a target and acceptance criteria. Do not add routine confirmation questions. Task criterion acceptance is optional and should only reference authorized business tools; never use system functions as expectToolId.",
-    build: (args) => ({
-        kind: "task_proposal",
-        task: args.task,
-        planRoute: args.planRoute,
-        approvalRequest: args.approvalRequest,
-        ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
-    }),
-};
-
-/** 完整路线修订工具规范。 */
-export const SystemUpdatePlanRouteSpec: SystemToolSpec<SystemUpdatePlanRouteInput, RunPlanRouteUpdateAgentDecision> = {
-    id: "system_update_plan_route",
-    description: "After new evidence changes the approved route, submit the complete revised route and a concrete reason. Preserve accepted stages exactly. Omit approvalRequest only when the revision stays within the approved task scope and promised outcomes. Include approvalRequest when it expands scope or changes promised outcomes; Runtime will pause for a user decision before applying it.",
-    build: (args) => ({
-        kind: "run_plan_route_update",
-        baseRevision: args.baseRevision,
-        reason: args.reason,
-        route: args.route,
-        ...(args.approvalRequest === undefined ? {} : { approvalRequest: args.approvalRequest }),
         ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
     }),
 };
@@ -253,33 +209,6 @@ export function SystemCompleteRunStageSpec(
     };
 }
 
-/**
- * 构造获批路线下一阶段的自动开始规范。
- *
- * @param target - 获批路线中的下一阶段目标。
- * @param acceptanceCriteria - 获批路线中的下一阶段验收条件。
- * @returns 空输入规范；Runtime 提供阶段事实。
- * @example
- * ```ts
- * const spec = SystemStartNextRunStageSpec("实现修复", ["回归通过"]);
- * ```
- */
-export function SystemStartNextRunStageSpec(
-    target: string,
-    acceptanceCriteria: readonly string[],
-): SystemToolSpec<SystemStartNextRunStageInput, AgentDecision> {
-    const approvedCriteria = [...acceptanceCriteria];
-    return {
-        id: "system_start_run_stage",
-        description: "Start the next pending stage of the approved Plan route. Pass an empty object; Runtime supplies its approved target, criteria, identity, and version.",
-        build: () => ({
-            kind: "run_stage_update",
-            target,
-            acceptanceCriteria: [...approvedCriteria],
-        }),
-    };
-}
-
 /** 请求 Think 阶段工具规范。 */
 export const SystemRequestThinkSpec: SystemToolSpec<SystemRequestThinkInput, RequestThink> = {
     id: "system_request_think",
@@ -306,21 +235,15 @@ function validateStageDescription<T extends { readonly target: string; readonly 
 
 /** 当前请求可操作的阶段状态；不接受模型回填身份或版本。 */
 export interface RunStageToolContext {
-    /** 请求构造时的阶段身份、版本及状态；accepted 阶段允许开始下一阶段。 */
+    /** 请求构造时的阶段身份、版本及状态。 */
     readonly currentStage?: { readonly stageId: string; readonly revision: number; readonly status: "executing" | "accepted" };
-    /** 已批准的完整路线；开始操作只激活游标对应的 pending 阶段。 */
-    readonly planRoute?: {
-        readonly revision: number;
-        readonly nextStageIndex: number;
-        readonly stages: readonly { readonly target: string; readonly acceptanceCriteria: readonly string[]; readonly status: "pending" | "executing" | "accepted" }[];
-    };
 }
 
 /**
  * 按请求快照选择唯一合法的阶段工具规范集合。
  *
- * @param context - 当前阶段和获批路线；闭包捕获标量及条件副本。
- * @returns 无执行中阶段时提供开始；执行中提供修订、完成；路线结束时不提供开始。
+ * @param context - 当前阶段。
+ * @returns 无执行中阶段时提供开始；执行中提供修订、完成。
  * @example
  * ```ts
  * const specs = createRunStageToolSpecs({});
@@ -335,11 +258,6 @@ export function createRunStageToolSpecs(
             SystemReviseRunStageSpec(current.stageId, current.revision),
             SystemCompleteRunStageSpec(current.stageId),
         ];
-    }
-    if (context.planRoute !== undefined) {
-        const next = context.planRoute.stages[context.planRoute.nextStageIndex];
-        if (next?.status !== "pending") return [];
-        return [SystemStartNextRunStageSpec(next.target, next.acceptanceCriteria)];
     }
     return [SystemStartRunStageSpec];
 }

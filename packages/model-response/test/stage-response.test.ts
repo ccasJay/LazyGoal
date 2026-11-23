@@ -30,10 +30,6 @@ const declarations = createBoundUnifiedToolDeclarations(
         isReadOnly: true,
     })],
     modelOutputBindings,
-    true,
-    false,
-    false,
-    false,
 );
 const completionReviewDeclaration = createBoundCompletionReviewDeclaration(modelOutputBindings);
 

@@ -6,7 +6,6 @@ import {
     type AgentProfile,
     type GoalCreationInput,
     type PendingInteractionAskUser,
-    type PendingInteractionTaskApproval,
     type RunState,
 } from "../src/index";
 
@@ -35,7 +34,6 @@ test("createGoal 创建直接进入 executing 阶段的全新 Goal，无 task，
     const goal = createGoal(buildSampleGoalInput());
 
     assert.equal(goal.state.workflow.phase, "executing");
-    assert.equal(goal.state.run.approvedTask, undefined);
     assert.equal(goal.state.run.status, "created");
     assert.equal(goal.state.run.stepCount, 0);
     assert.equal(goal.state.run.lastStep, undefined);
@@ -46,7 +44,6 @@ test("createGoal 创建直接进入 executing 阶段的全新 Goal，无 task，
 test("transition 处理 stage_interaction (ask_user) 进入 waiting，且不增加 Step", () => {
     let run: RunState = {
         id: "run-1",
-        mode: "normal",
         status: "running",
         stepCount: 0,
         exposedToolIds: [],
@@ -85,13 +82,6 @@ test("transition 处理 stage_interaction (ask_user) 进入 waiting，且不增�
     const resumeResult = transition(stagedResult.state, { kind: "resume" });
     assert.equal(resumeResult.ok, false);
 
-    // 解决交互类型不匹配时必须被拒绝
-    const mismatchResolve = transition(stagedResult.state, {
-        kind: "resolve_interaction",
-        interactionKind: "task_approval",
-    });
-    assert.equal(mismatchResolve.ok, false);
-
     // 正确解决交互：回到 running，stepCount 不变，pendingInteraction 清除
     const resolvedResult = transition(stagedResult.state, {
         kind: "resolve_interaction",
@@ -105,55 +95,3 @@ test("transition 处理 stage_interaction (ask_user) 进入 waiting，且不增�
     assert.equal(resolvedResult.state.pendingInteraction, undefined);
 });
 
-test("transition 处理 stage_interaction (task_approval) 进入 waiting，且与 pendingAction 互斥", () => {
-    let run: RunState = {
-        id: "run-1",
-        mode: "plan",
-        status: "running",
-        stepCount: 0,
-        exposedToolIds: [],
-        committedThroughSequence: 0,
-        contextEpoch: { version: 1, number: 0, conversationStartIndex: 0, openedAtSequence: 0 },
-    };
-
-    const taskApprovalInteraction: PendingInteractionTaskApproval = {
-        kind: "task_approval",
-        planRouteCandidate: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-        requestId: "proposal-1",
-        proposal: {
-            objective: "执行自动化测试",
-            completionCriteria: [{ text: "全部通过" }],
-        },
-        approvalRequest: "请批准任务方案",
-    };
-
-    const staged = transition(run, {
-        kind: "stage_interaction",
-        interaction: taskApprovalInteraction,
-    });
-    assert.equal(staged.ok, true);
-    if (!staged.ok) return;
-
-    // 当处于交互等待时，拒绝 stage_action
-    const stageActionFail = transition(staged.state, {
-        kind: "stage_action",
-        action: { actionId: "a-1", toolId: "bash", input: {} },
-    });
-    assert.equal(stageActionFail.ok, false);
-
-    // 当处于交互等待时，拒绝 terminal decision
-    const decisionFail = transition(staged.state, {
-        kind: "decision",
-        decision: { kind: "complete", summary: "已完成", completionEvidence: [] },
-    });
-    assert.equal(decisionFail.ok, false);
-
-    // 取消等待：清除 pendingInteraction，进入 cancelled，不计 Step
-    const cancelResult = transition(staged.state, { kind: "cancel" });
-    assert.equal(cancelResult.ok, true);
-    if (!cancelResult.ok) return;
-
-    assert.equal(cancelResult.state.status, "cancelled");
-    assert.equal(cancelResult.state.stepCount, 0);
-    assert.equal(cancelResult.state.pendingInteraction, undefined);
-});

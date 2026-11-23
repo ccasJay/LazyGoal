@@ -13,7 +13,7 @@ import {
     ReadFileTool,
     type ReadFileInput,
 } from "../../../tools/src/index";
-import { InMemoryTrajectoryStore, trajectoryStoreFor } from "../../../runtime/test/current-fixtures";
+import { InMemoryTrajectoryStore, committedToolEvidenceSequence, trajectoryStoreFor } from "../../../runtime/test/current-fixtures";
 import { createTestToolRegistration } from "../../../tool-core/test/helpers";
 
 const [
@@ -69,8 +69,9 @@ async function main(): Promise<void> {
             },
         };
         let observedActionId: string | undefined;
+        const trajectory = new InMemoryTrajectoryStore();
         const result = await new Runner({
-            trajectoryStore: new InMemoryTrajectoryStore(),
+            trajectoryStore: trajectory,
             store: new JsonFileGoalStore(directory),
             executor: createStepExecutor(async ({ goal }: StepExecutionInput) => {
                 const lastStep = goal.state.run.lastStep;
@@ -80,7 +81,9 @@ async function main(): Promise<void> {
                     : undefined;
                 return {
                     kind: "complete" as const,
-                    completionEvidence: [],
+                    evidenceSequences: [
+                        committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence),
+                    ],
                     summary: "跨进程重放后完成",
                 };
             }, async () => ({ kind: "accept" })),
@@ -139,6 +142,7 @@ async function main(): Promise<void> {
                 return tool.execute(request, control);
             },
         };
+        const lifecycleTrajectory = trajectoryStoreFor(store);
         const executor: StepExecutor = createStepExecutor(async ({ goal: currentGoal }: StepExecutionInput) => {
             events.push(`executor:${currentGoal.state.run.stepCount}`);
 
@@ -155,12 +159,14 @@ async function main(): Promise<void> {
 
             return {
                 kind: "complete",
-                completionEvidence: [],
+                evidenceSequences: [
+                    committedToolEvidenceSequence(lifecycleTrajectory, currentGoal.state.run.committedThroughSequence),
+                ],
                 summary: "生命周期完成",
             };
         }, async () => ({ kind: "accept" }));
         const result = await new Runner({
-            trajectoryStore: trajectoryStoreFor(store),
+            trajectoryStore: lifecycleTrajectory,
             store,
             executor,
             toolRegistry: {
@@ -212,7 +218,7 @@ async function main(): Promise<void> {
             store: new JsonFileGoalStore(directory),
             executor: createStepExecutor(async () => {
                 executorCalls += 1;
-                return { kind: "complete", completionEvidence: [], summary: "不应执行" };
+                return { kind: "complete", evidenceSequences: [], summary: "不应执行" };
             }, async () => ({ kind: "accept" })),
             toolRegistry: {
                 get(id) {
@@ -247,11 +253,18 @@ async function main(): Promise<void> {
         }
 
         const store = new JsonFileGoalStore(directory);
+        const authorizedTrajectory = trajectoryStoreFor(store);
         const buildRunner = (observe: (actionId: string) => void) => new Runner({
-            trajectoryStore: trajectoryStoreFor(store),
+            trajectoryStore: authorizedTrajectory,
             store,
-            executor: createStepExecutor(async () => {
-                return { kind: "complete", completionEvidence: [], summary: "授权后完成" };
+            executor: createStepExecutor(async ({ goal }: StepExecutionInput) => {
+                return {
+                    kind: "complete",
+                    evidenceSequences: [
+                        committedToolEvidenceSequence(authorizedTrajectory, goal.state.run.committedThroughSequence),
+                    ],
+                    summary: "授权后完成",
+                };
             }, async () => ({ kind: "accept" })),
             toolRegistry: {
                 get(id) {

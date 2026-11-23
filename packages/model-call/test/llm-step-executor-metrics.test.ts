@@ -53,8 +53,6 @@ function createGoalForMetrics(): Goal {
             run: {
                 ...created.state.run,
                 status: "running",
-                mode: "plan",
-                approvedTask: task,
             },
             messages: [message],
         },
@@ -67,7 +65,7 @@ function completedResponse(providerMetadata?: LLMResponse["providerMetadata"]): 
             result: {
                 kind: "complete",
                 summary: "检查完成",
-                completionEvidence: [],
+                evidenceSequences: [],
                 memoryPatch: null,
                 contextNotes: null,
             },
@@ -109,7 +107,7 @@ test("LLMStepExecutor records provider usage, request duration, and first-text-t
         result: {
             kind: "complete",
             summary: "检查完成",
-            completionEvidence: [],
+            evidenceSequences: [],
             memoryPatch: null,
             contextNotes: null,
         },
@@ -118,7 +116,7 @@ test("LLMStepExecutor records provider usage, request duration, and first-text-t
         ...blockResponse(
             { type: "text", format: "json", text: decisionText },
             { type: "tool_call", callId: "fixture-call", toolId: "system_complete_task",
-                argumentsJson: JSON.stringify({ summary: "检查完成", completionEvidence: [], memoryPatch: null }) },
+                argumentsJson: JSON.stringify({ summary: "检查完成", evidenceSequences: [], memoryPatch: null }) },
         ),
         providerMetadata: { usage: { inputTokens: 120, outputTokens: 18, cachedInputTokens: 45 } },
     };
@@ -135,7 +133,7 @@ test("LLMStepExecutor records provider usage, request duration, and first-text-t
             yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: decisionText.slice(5) };
             yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "json", text: decisionText } };
             yield { kind: "content_block_started", index: 1, blockType: "tool_call", delivery: "incremental" };
-            const argumentsJson = "{\"summary\":\"检查完成\",\"completionEvidence\":[],\"memoryPatch\":null}";
+            const argumentsJson = JSON.stringify({ summary: "检查完成", evidenceSequences: [], memoryPatch: null });
             yield { kind: "content_block_delta", index: 1, deltaKind: "tool_arguments", delta: argumentsJson };
             yield { kind: "content_block_completed", delivery: "incremental",
                 block: { index: 1, type: "tool_call", callId: "fixture-call", toolId: "system_complete_task", argumentsJson } };

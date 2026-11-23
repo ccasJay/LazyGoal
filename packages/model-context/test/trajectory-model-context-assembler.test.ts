@@ -486,8 +486,6 @@ test("Assembler 默认 fixed input 按原始 Conversation 索引保留当前 Epo
                     conversationStartIndex: 2,
                     openedAtSequence: 0,
                 },
-
-                mode: "plan", approvedTask: { objective: "执行", completionCriteria: [] },
             },
         },
     };
@@ -579,8 +577,6 @@ function layeredExecutingGoal(committedThroughSequence: number): Goal {
                 ...goal.state.run,
                 status: "running",
                 committedThroughSequence,
-
-                mode: "plan", approvedTask: { objective: "layered", completionCriteria: [] },
             },
         },
     };
@@ -596,7 +592,7 @@ function completeEvent(
         decision: {
             kind: "complete",
             summary,
-            completionEvidence: [],
+            evidenceSequences: [],
         },
     });
 }

@@ -26,7 +26,7 @@ import type {
     TrajectoryReadResult,
     TrajectoryStore,
 } from "../src/index";
-import { currentProtocols, withDiscoveredProfileTools } from "./current-fixtures";
+import { committedToolEvidenceSequence, currentProtocols, withDiscoveredProfileTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
@@ -103,7 +103,7 @@ function executingGoal(): Goal {
             workflow: {
                 phase: "executing",
             },
-            run: { ...goal.state.run, mode: "plan", approvedTask: { objective: "execute", completionCriteria: [] } },
+            run: { ...goal.state.run },
         },
     };
 }
@@ -143,7 +143,7 @@ test("Runner appends ordered execution facts and commits Snapshot boundary after
             kind: "tool_call",
             action: { actionId: "action-1", toolId: "echo", input: {} },
         },
-        { kind: "complete", completionEvidence: [], summary: "done" },
+        { kind: "complete", evidenceSequences: [], summary: "done" },
     ];
 
     const goal = executingGoal();
@@ -154,9 +154,17 @@ test("Runner appends ordered execution facts and commits Snapshot boundary after
         toolRegistry: {
             get: (id) => id === tool.definition.id ? createTestToolRegistration(tool) : undefined,
         },
-        executor: createStepExecutor(async () => {
+        executor: createStepExecutor(async ({ goal }) => {
             decisionCount += 1;
-            return decisions[decisionCount - 1]!;
+            const decision = decisions[decisionCount - 1]!;
+            return decision.kind === "complete"
+                ? {
+                    ...decision,
+                    evidenceSequences: [
+                        committedToolEvidenceSequence(sink, goal.state.run.committedThroughSequence),
+                    ],
+                }
+                : decision;
         }, async () => ({ kind: "accept" })),
     });
 
@@ -256,8 +264,14 @@ test("Runner 恢复 safe Action 时保持 Tool Observation 与 Snapshot 的提�
         toolRegistry: {
             get: (toolId) => toolId === action.toolId ? registration : undefined,
         },
-        executor: createStepExecutor(async () => {
-            return { kind: "complete", completionEvidence: [], summary: "done" };
+        executor: createStepExecutor(async ({ goal }) => {
+            return {
+                kind: "complete",
+                evidenceSequences: [
+                    committedToolEvidenceSequence(sink, goal.state.run.committedThroughSequence),
+                ],
+                summary: "done",
+            };
         }, async () => ({ kind: "accept" })),
     });
 

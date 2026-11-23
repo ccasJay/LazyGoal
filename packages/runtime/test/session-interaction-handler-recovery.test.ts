@@ -226,8 +226,8 @@ test("业务拒绝：报告受理拒绝并保留原等待", async () => {
     if (!opened.ok) return;
 
     const attached = opened.session.attachInteractionHandlers({
-        // 错误的响应种类：问答等待不接受任务批准。
-        onQuestion: async () => ({ kind: "respond", response: { kind: "approve_task" } }),
+        // 错误的响应种类：问答等待不接受 Action 批准。
+        onQuestion: async () => ({ kind: "respond", response: { kind: "approve_action", actionId: "stale-action" } }),
     }, { onFailure: (failure) => { handlerReports.push(failure); } });
     assert.equal(attached.ok, true);
     await unlockHistory(harness, goalId, identity.runId, (await opened.session.read())!.commitRevision);

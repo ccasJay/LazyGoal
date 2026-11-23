@@ -66,7 +66,7 @@ function ended(initial: Goal, status: "completed" | "failed"): Goal {
     const started = transition(initial.state.run, { kind: "start" });
     if (!started.ok) throw new Error(started.error.message);
     const decision = status === "completed"
-        ? { kind: "complete" as const, summary: "done", completionEvidence: [] }
+        ? { kind: "complete" as const, summary: "done", evidenceSequences: [] }
         : { kind: "fail" as const, error: "failed" };
     const finished = transition(started.state, { kind: "decision", decision });
     if (!finished.ok) throw new Error(finished.error.message);

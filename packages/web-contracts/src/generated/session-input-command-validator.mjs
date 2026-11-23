@@ -380,21 +380,18 @@ var require_BrowserSessionInputCommand_validator = __commonJS({
                 }
                 errors++;
               }
-              for (const key4 in data) {
-                if (!(key4 === "kind")) {
-                  const err33 = { instancePath, schemaPath: "#/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err33];
-                  } else {
-                    vErrors.push(err33);
-                  }
-                  errors++;
+              if (data.actionId === void 0) {
+                const err33 = { instancePath, schemaPath: "#/anyOf/3/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                if (vErrors === null) {
+                  vErrors = [err33];
+                } else {
+                  vErrors.push(err33);
                 }
+                errors++;
               }
-              if (data.kind !== void 0) {
-                let data10 = data.kind;
-                if (typeof data10 !== "string") {
-                  const err34 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              for (const key4 in data) {
+                if (!(key4 === "kind" || key4 === "actionId" || key4 === "scope")) {
+                  const err34 = { instancePath, schemaPath: "#/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
                     vErrors = [err34];
                   } else {
@@ -402,8 +399,11 @@ var require_BrowserSessionInputCommand_validator = __commonJS({
                   }
                   errors++;
                 }
-                if ("approve_plan_route_revision" !== data10) {
-                  const err35 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "approve_plan_route_revision" }, message: "must be equal to constant" };
+              }
+              if (data.kind !== void 0) {
+                let data10 = data.kind;
+                if (typeof data10 !== "string") {
+                  const err35 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
                     vErrors = [err35];
                   } else {
@@ -411,205 +411,198 @@ var require_BrowserSessionInputCommand_validator = __commonJS({
                   }
                   errors++;
                 }
+                if ("approve_action" !== data10) {
+                  const err36 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "approve_action" }, message: "must be equal to constant" };
+                  if (vErrors === null) {
+                    vErrors = [err36];
+                  } else {
+                    vErrors.push(err36);
+                  }
+                  errors++;
+                }
+              }
+              if (data.actionId !== void 0) {
+                let data11 = data.actionId;
+                if (typeof data11 === "string") {
+                  if (!pattern0.test(data11)) {
+                    const err37 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/3/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                    if (vErrors === null) {
+                      vErrors = [err37];
+                    } else {
+                      vErrors.push(err37);
+                    }
+                    errors++;
+                  }
+                } else {
+                  const err38 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/3/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err38];
+                  } else {
+                    vErrors.push(err38);
+                  }
+                  errors++;
+                }
+              }
+              if (data.scope !== void 0) {
+                let data12 = data.scope;
+                if (typeof data12 !== "string") {
+                  const err39 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err39];
+                  } else {
+                    vErrors.push(err39);
+                  }
+                  errors++;
+                }
+                if (!(data12 === "action" || data12 === "goal" || data12 === "workspace")) {
+                  const err40 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/enum", keyword: "enum", params: { allowedValues: schema16.enum }, message: "must be equal to one of the allowed values" };
+                  if (vErrors === null) {
+                    vErrors = [err40];
+                  } else {
+                    vErrors.push(err40);
+                  }
+                  errors++;
+                }
               }
             } else {
-              const err36 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              const err41 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
-                vErrors = [err36];
+                vErrors = [err41];
               } else {
-                vErrors.push(err36);
+                vErrors.push(err41);
               }
               errors++;
             }
             var _valid0 = _errs31 === errors;
             valid0 = valid0 || _valid0;
             if (!valid0) {
-              const _errs36 = errors;
+              const _errs41 = errors;
               if (data && typeof data == "object" && !Array.isArray(data)) {
                 if (data.kind === void 0) {
-                  const err37 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                  const err42 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                   if (vErrors === null) {
-                    vErrors = [err37];
+                    vErrors = [err42];
                   } else {
-                    vErrors.push(err37);
+                    vErrors.push(err42);
+                  }
+                  errors++;
+                }
+                if (data.actionId === void 0) {
+                  const err43 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                  if (vErrors === null) {
+                    vErrors = [err43];
+                  } else {
+                    vErrors.push(err43);
+                  }
+                  errors++;
+                }
+                if (data.input === void 0) {
+                  const err44 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
+                  if (vErrors === null) {
+                    vErrors = [err44];
+                  } else {
+                    vErrors.push(err44);
+                  }
+                  errors++;
+                }
+                if (data.reviewRef === void 0) {
+                  const err45 = { instancePath, schemaPath: "#/anyOf/4/required", keyword: "required", params: { missingProperty: "reviewRef" }, message: "must have required property 'reviewRef'" };
+                  if (vErrors === null) {
+                    vErrors = [err45];
+                  } else {
+                    vErrors.push(err45);
                   }
                   errors++;
                 }
                 for (const key5 in data) {
-                  if (!(key5 === "kind")) {
-                    const err38 = { instancePath, schemaPath: "#/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
+                  if (!(key5 === "kind" || key5 === "actionId" || key5 === "input" || key5 === "reviewRef" || key5 === "scope")) {
+                    const err46 = { instancePath, schemaPath: "#/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err38];
+                      vErrors = [err46];
                     } else {
-                      vErrors.push(err38);
+                      vErrors.push(err46);
                     }
                     errors++;
                   }
                 }
                 if (data.kind !== void 0) {
-                  let data11 = data.kind;
-                  if (typeof data11 !== "string") {
-                    const err39 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  let data13 = data.kind;
+                  if (typeof data13 !== "string") {
+                    const err47 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err39];
+                      vErrors = [err47];
                     } else {
-                      vErrors.push(err39);
+                      vErrors.push(err47);
                     }
                     errors++;
                   }
-                  if ("reject_plan_route_revision" !== data11) {
-                    const err40 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "reject_plan_route_revision" }, message: "must be equal to constant" };
+                  if ("approve_action_revision" !== data13) {
+                    const err48 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "approve_action_revision" }, message: "must be equal to constant" };
                     if (vErrors === null) {
-                      vErrors = [err40];
+                      vErrors = [err48];
                     } else {
-                      vErrors.push(err40);
+                      vErrors.push(err48);
                     }
                     errors++;
                   }
                 }
-              } else {
-                const err41 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                if (vErrors === null) {
-                  vErrors = [err41];
-                } else {
-                  vErrors.push(err41);
-                }
-                errors++;
-              }
-              var _valid0 = _errs36 === errors;
-              valid0 = valid0 || _valid0;
-              if (!valid0) {
-                const _errs41 = errors;
-                if (data && typeof data == "object" && !Array.isArray(data)) {
-                  if (data.kind === void 0) {
-                    const err42 = { instancePath, schemaPath: "#/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                    if (vErrors === null) {
-                      vErrors = [err42];
-                    } else {
-                      vErrors.push(err42);
-                    }
-                    errors++;
-                  }
-                  for (const key6 in data) {
-                    if (!(key6 === "kind")) {
-                      const err43 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                if (data.actionId !== void 0) {
+                  let data14 = data.actionId;
+                  if (typeof data14 === "string") {
+                    if (!pattern0.test(data14)) {
+                      const err49 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/4/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err43];
+                        vErrors = [err49];
                       } else {
-                        vErrors.push(err43);
+                        vErrors.push(err49);
                       }
                       errors++;
-                    }
-                  }
-                  if (data.kind !== void 0) {
-                    let data12 = data.kind;
-                    if (typeof data12 !== "string") {
-                      const err44 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err44];
-                      } else {
-                        vErrors.push(err44);
-                      }
-                      errors++;
-                    }
-                    if ("approve_task" !== data12) {
-                      const err45 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "approve_task" }, message: "must be equal to constant" };
-                      if (vErrors === null) {
-                        vErrors = [err45];
-                      } else {
-                        vErrors.push(err45);
-                      }
-                      errors++;
-                    }
-                  }
-                } else {
-                  const err46 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                  if (vErrors === null) {
-                    vErrors = [err46];
-                  } else {
-                    vErrors.push(err46);
-                  }
-                  errors++;
-                }
-                var _valid0 = _errs41 === errors;
-                valid0 = valid0 || _valid0;
-                if (!valid0) {
-                  const _errs46 = errors;
-                  if (data && typeof data == "object" && !Array.isArray(data)) {
-                    if (data.kind === void 0) {
-                      const err47 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                      if (vErrors === null) {
-                        vErrors = [err47];
-                      } else {
-                        vErrors.push(err47);
-                      }
-                      errors++;
-                    }
-                    if (data.feedback === void 0) {
-                      const err48 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "feedback" }, message: "must have required property 'feedback'" };
-                      if (vErrors === null) {
-                        vErrors = [err48];
-                      } else {
-                        vErrors.push(err48);
-                      }
-                      errors++;
-                    }
-                    for (const key7 in data) {
-                      if (!(key7 === "kind" || key7 === "feedback")) {
-                        const err49 = { instancePath, schemaPath: "#/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
-                        if (vErrors === null) {
-                          vErrors = [err49];
-                        } else {
-                          vErrors.push(err49);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data.kind !== void 0) {
-                      let data13 = data.kind;
-                      if (typeof data13 !== "string") {
-                        const err50 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err50];
-                        } else {
-                          vErrors.push(err50);
-                        }
-                        errors++;
-                      }
-                      if ("feedback_task" !== data13) {
-                        const err51 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "feedback_task" }, message: "must be equal to constant" };
-                        if (vErrors === null) {
-                          vErrors = [err51];
-                        } else {
-                          vErrors.push(err51);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data.feedback !== void 0) {
-                      let data14 = data.feedback;
-                      if (typeof data14 === "string") {
-                        if (!pattern0.test(data14)) {
-                          const err52 = { instancePath: instancePath + "/feedback", schemaPath: "#/anyOf/6/properties/feedback/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                          if (vErrors === null) {
-                            vErrors = [err52];
-                          } else {
-                            vErrors.push(err52);
-                          }
-                          errors++;
-                        }
-                      } else {
-                        const err53 = { instancePath: instancePath + "/feedback", schemaPath: "#/anyOf/6/properties/feedback/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err53];
-                        } else {
-                          vErrors.push(err53);
-                        }
-                        errors++;
-                      }
                     }
                   } else {
-                    const err54 = { instancePath, schemaPath: "#/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    const err50 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/4/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err50];
+                    } else {
+                      vErrors.push(err50);
+                    }
+                    errors++;
+                  }
+                }
+                if (data.reviewRef !== void 0) {
+                  let data15 = data.reviewRef;
+                  if (typeof data15 === "string") {
+                    if (!pattern0.test(data15)) {
+                      const err51 = { instancePath: instancePath + "/reviewRef", schemaPath: "#/anyOf/4/properties/reviewRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      if (vErrors === null) {
+                        vErrors = [err51];
+                      } else {
+                        vErrors.push(err51);
+                      }
+                      errors++;
+                    }
+                  } else {
+                    const err52 = { instancePath: instancePath + "/reviewRef", schemaPath: "#/anyOf/4/properties/reviewRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err52];
+                    } else {
+                      vErrors.push(err52);
+                    }
+                    errors++;
+                  }
+                }
+                if (data.scope !== void 0) {
+                  let data16 = data.scope;
+                  if (typeof data16 !== "string") {
+                    const err53 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err53];
+                    } else {
+                      vErrors.push(err53);
+                    }
+                    errors++;
+                  }
+                  if (!(data16 === "action" || data16 === "goal" || data16 === "workspace")) {
+                    const err54 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/enum", keyword: "enum", params: { allowedValues: schema16.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err54];
                     } else {
@@ -617,648 +610,400 @@ var require_BrowserSessionInputCommand_validator = __commonJS({
                     }
                     errors++;
                   }
-                  var _valid0 = _errs46 === errors;
+                }
+              } else {
+                const err55 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                if (vErrors === null) {
+                  vErrors = [err55];
+                } else {
+                  vErrors.push(err55);
+                }
+                errors++;
+              }
+              var _valid0 = _errs41 === errors;
+              valid0 = valid0 || _valid0;
+              if (!valid0) {
+                const _errs53 = errors;
+                if (data && typeof data == "object" && !Array.isArray(data)) {
+                  if (data.kind === void 0) {
+                    const err56 = { instancePath, schemaPath: "#/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                    if (vErrors === null) {
+                      vErrors = [err56];
+                    } else {
+                      vErrors.push(err56);
+                    }
+                    errors++;
+                  }
+                  if (data.actionId === void 0) {
+                    const err57 = { instancePath, schemaPath: "#/anyOf/5/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                    if (vErrors === null) {
+                      vErrors = [err57];
+                    } else {
+                      vErrors.push(err57);
+                    }
+                    errors++;
+                  }
+                  if (data.recoveryRef === void 0) {
+                    const err58 = { instancePath, schemaPath: "#/anyOf/5/required", keyword: "required", params: { missingProperty: "recoveryRef" }, message: "must have required property 'recoveryRef'" };
+                    if (vErrors === null) {
+                      vErrors = [err58];
+                    } else {
+                      vErrors.push(err58);
+                    }
+                    errors++;
+                  }
+                  for (const key6 in data) {
+                    if (!(key6 === "kind" || key6 === "actionId" || key6 === "recoveryRef")) {
+                      const err59 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                      if (vErrors === null) {
+                        vErrors = [err59];
+                      } else {
+                        vErrors.push(err59);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data.kind !== void 0) {
+                    let data17 = data.kind;
+                    if (typeof data17 !== "string") {
+                      const err60 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err60];
+                      } else {
+                        vErrors.push(err60);
+                      }
+                      errors++;
+                    }
+                    if ("retry_unknown_action" !== data17) {
+                      const err61 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "retry_unknown_action" }, message: "must be equal to constant" };
+                      if (vErrors === null) {
+                        vErrors = [err61];
+                      } else {
+                        vErrors.push(err61);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data.actionId !== void 0) {
+                    let data18 = data.actionId;
+                    if (typeof data18 === "string") {
+                      if (!pattern0.test(data18)) {
+                        const err62 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/5/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                        if (vErrors === null) {
+                          vErrors = [err62];
+                        } else {
+                          vErrors.push(err62);
+                        }
+                        errors++;
+                      }
+                    } else {
+                      const err63 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/5/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err63];
+                      } else {
+                        vErrors.push(err63);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data.recoveryRef !== void 0) {
+                    let data19 = data.recoveryRef;
+                    if (typeof data19 === "string") {
+                      if (!pattern0.test(data19)) {
+                        const err64 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/5/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                        if (vErrors === null) {
+                          vErrors = [err64];
+                        } else {
+                          vErrors.push(err64);
+                        }
+                        errors++;
+                      }
+                    } else {
+                      const err65 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/5/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err65];
+                      } else {
+                        vErrors.push(err65);
+                      }
+                      errors++;
+                    }
+                  }
+                } else {
+                  const err66 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  if (vErrors === null) {
+                    vErrors = [err66];
+                  } else {
+                    vErrors.push(err66);
+                  }
+                  errors++;
+                }
+                var _valid0 = _errs53 === errors;
+                valid0 = valid0 || _valid0;
+                if (!valid0) {
+                  const _errs62 = errors;
+                  if (data && typeof data == "object" && !Array.isArray(data)) {
+                    if (data.kind === void 0) {
+                      const err67 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                      if (vErrors === null) {
+                        vErrors = [err67];
+                      } else {
+                        vErrors.push(err67);
+                      }
+                      errors++;
+                    }
+                    if (data.actionId === void 0) {
+                      const err68 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                      if (vErrors === null) {
+                        vErrors = [err68];
+                      } else {
+                        vErrors.push(err68);
+                      }
+                      errors++;
+                    }
+                    if (data.recoveryRef === void 0) {
+                      const err69 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "recoveryRef" }, message: "must have required property 'recoveryRef'" };
+                      if (vErrors === null) {
+                        vErrors = [err69];
+                      } else {
+                        vErrors.push(err69);
+                      }
+                      errors++;
+                    }
+                    if (data.reason === void 0) {
+                      const err70 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
+                      if (vErrors === null) {
+                        vErrors = [err70];
+                      } else {
+                        vErrors.push(err70);
+                      }
+                      errors++;
+                    }
+                    for (const key7 in data) {
+                      if (!(key7 === "kind" || key7 === "actionId" || key7 === "recoveryRef" || key7 === "reason")) {
+                        const err71 = { instancePath, schemaPath: "#/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
+                        if (vErrors === null) {
+                          vErrors = [err71];
+                        } else {
+                          vErrors.push(err71);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data.kind !== void 0) {
+                      let data20 = data.kind;
+                      if (typeof data20 !== "string") {
+                        const err72 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err72];
+                        } else {
+                          vErrors.push(err72);
+                        }
+                        errors++;
+                      }
+                      if ("decline_unknown_action_retry" !== data20) {
+                        const err73 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "decline_unknown_action_retry" }, message: "must be equal to constant" };
+                        if (vErrors === null) {
+                          vErrors = [err73];
+                        } else {
+                          vErrors.push(err73);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data.actionId !== void 0) {
+                      let data21 = data.actionId;
+                      if (typeof data21 === "string") {
+                        if (!pattern0.test(data21)) {
+                          const err74 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/6/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                          if (vErrors === null) {
+                            vErrors = [err74];
+                          } else {
+                            vErrors.push(err74);
+                          }
+                          errors++;
+                        }
+                      } else {
+                        const err75 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/6/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err75];
+                        } else {
+                          vErrors.push(err75);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data.recoveryRef !== void 0) {
+                      let data22 = data.recoveryRef;
+                      if (typeof data22 === "string") {
+                        if (!pattern0.test(data22)) {
+                          const err76 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/6/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                          if (vErrors === null) {
+                            vErrors = [err76];
+                          } else {
+                            vErrors.push(err76);
+                          }
+                          errors++;
+                        }
+                      } else {
+                        const err77 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/6/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err77];
+                        } else {
+                          vErrors.push(err77);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data.reason !== void 0) {
+                      let data23 = data.reason;
+                      if (typeof data23 === "string") {
+                        if (!pattern0.test(data23)) {
+                          const err78 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/6/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                          if (vErrors === null) {
+                            vErrors = [err78];
+                          } else {
+                            vErrors.push(err78);
+                          }
+                          errors++;
+                        }
+                      } else {
+                        const err79 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/6/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err79];
+                        } else {
+                          vErrors.push(err79);
+                        }
+                        errors++;
+                      }
+                    }
+                  } else {
+                    const err80 = { instancePath, schemaPath: "#/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err80];
+                    } else {
+                      vErrors.push(err80);
+                    }
+                    errors++;
+                  }
+                  var _valid0 = _errs62 === errors;
                   valid0 = valid0 || _valid0;
                   if (!valid0) {
-                    const _errs53 = errors;
+                    const _errs73 = errors;
                     if (data && typeof data == "object" && !Array.isArray(data)) {
                       if (data.kind === void 0) {
-                        const err55 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                        const err81 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                         if (vErrors === null) {
-                          vErrors = [err55];
+                          vErrors = [err81];
                         } else {
-                          vErrors.push(err55);
+                          vErrors.push(err81);
                         }
                         errors++;
                       }
                       if (data.actionId === void 0) {
-                        const err56 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                        const err82 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
                         if (vErrors === null) {
-                          vErrors = [err56];
+                          vErrors = [err82];
                         } else {
-                          vErrors.push(err56);
+                          vErrors.push(err82);
+                        }
+                        errors++;
+                      }
+                      if (data.reason === void 0) {
+                        const err83 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
+                        if (vErrors === null) {
+                          vErrors = [err83];
+                        } else {
+                          vErrors.push(err83);
                         }
                         errors++;
                       }
                       for (const key8 in data) {
-                        if (!(key8 === "kind" || key8 === "actionId" || key8 === "scope")) {
-                          const err57 = { instancePath, schemaPath: "#/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
+                        if (!(key8 === "kind" || key8 === "actionId" || key8 === "reason")) {
+                          const err84 = { instancePath, schemaPath: "#/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
                           if (vErrors === null) {
-                            vErrors = [err57];
+                            vErrors = [err84];
                           } else {
-                            vErrors.push(err57);
+                            vErrors.push(err84);
                           }
                           errors++;
                         }
                       }
                       if (data.kind !== void 0) {
-                        let data15 = data.kind;
-                        if (typeof data15 !== "string") {
-                          const err58 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        let data24 = data.kind;
+                        if (typeof data24 !== "string") {
+                          const err85 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err58];
+                            vErrors = [err85];
                           } else {
-                            vErrors.push(err58);
+                            vErrors.push(err85);
                           }
                           errors++;
                         }
-                        if ("approve_action" !== data15) {
-                          const err59 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "approve_action" }, message: "must be equal to constant" };
+                        if ("reject_action" !== data24) {
+                          const err86 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "reject_action" }, message: "must be equal to constant" };
                           if (vErrors === null) {
-                            vErrors = [err59];
+                            vErrors = [err86];
                           } else {
-                            vErrors.push(err59);
+                            vErrors.push(err86);
                           }
                           errors++;
                         }
                       }
                       if (data.actionId !== void 0) {
-                        let data16 = data.actionId;
-                        if (typeof data16 === "string") {
-                          if (!pattern0.test(data16)) {
-                            const err60 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/7/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                        let data25 = data.actionId;
+                        if (typeof data25 === "string") {
+                          if (!pattern0.test(data25)) {
+                            const err87 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/7/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                             if (vErrors === null) {
-                              vErrors = [err60];
+                              vErrors = [err87];
                             } else {
-                              vErrors.push(err60);
+                              vErrors.push(err87);
                             }
                             errors++;
                           }
                         } else {
-                          const err61 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/7/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          const err88 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/7/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err61];
+                            vErrors = [err88];
                           } else {
-                            vErrors.push(err61);
+                            vErrors.push(err88);
                           }
                           errors++;
                         }
                       }
-                      if (data.scope !== void 0) {
-                        let data17 = data.scope;
-                        if (typeof data17 !== "string") {
-                          const err62 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                          if (vErrors === null) {
-                            vErrors = [err62];
-                          } else {
-                            vErrors.push(err62);
+                      if (data.reason !== void 0) {
+                        let data26 = data.reason;
+                        if (typeof data26 === "string") {
+                          if (!pattern0.test(data26)) {
+                            const err89 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/7/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                            if (vErrors === null) {
+                              vErrors = [err89];
+                            } else {
+                              vErrors.push(err89);
+                            }
+                            errors++;
                           }
-                          errors++;
-                        }
-                        if (!(data17 === "action" || data17 === "goal" || data17 === "workspace")) {
-                          const err63 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/enum", keyword: "enum", params: { allowedValues: schema16.enum }, message: "must be equal to one of the allowed values" };
+                        } else {
+                          const err90 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/7/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err63];
+                            vErrors = [err90];
                           } else {
-                            vErrors.push(err63);
+                            vErrors.push(err90);
                           }
                           errors++;
                         }
                       }
                     } else {
-                      const err64 = { instancePath, schemaPath: "#/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      const err91 = { instancePath, schemaPath: "#/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                       if (vErrors === null) {
-                        vErrors = [err64];
+                        vErrors = [err91];
                       } else {
-                        vErrors.push(err64);
+                        vErrors.push(err91);
                       }
                       errors++;
                     }
-                    var _valid0 = _errs53 === errors;
+                    var _valid0 = _errs73 === errors;
                     valid0 = valid0 || _valid0;
-                    if (!valid0) {
-                      const _errs63 = errors;
-                      if (data && typeof data == "object" && !Array.isArray(data)) {
-                        if (data.kind === void 0) {
-                          const err65 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                          if (vErrors === null) {
-                            vErrors = [err65];
-                          } else {
-                            vErrors.push(err65);
-                          }
-                          errors++;
-                        }
-                        if (data.actionId === void 0) {
-                          const err66 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                          if (vErrors === null) {
-                            vErrors = [err66];
-                          } else {
-                            vErrors.push(err66);
-                          }
-                          errors++;
-                        }
-                        if (data.input === void 0) {
-                          const err67 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "input" }, message: "must have required property 'input'" };
-                          if (vErrors === null) {
-                            vErrors = [err67];
-                          } else {
-                            vErrors.push(err67);
-                          }
-                          errors++;
-                        }
-                        if (data.reviewRef === void 0) {
-                          const err68 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "reviewRef" }, message: "must have required property 'reviewRef'" };
-                          if (vErrors === null) {
-                            vErrors = [err68];
-                          } else {
-                            vErrors.push(err68);
-                          }
-                          errors++;
-                        }
-                        for (const key9 in data) {
-                          if (!(key9 === "kind" || key9 === "actionId" || key9 === "input" || key9 === "reviewRef" || key9 === "scope")) {
-                            const err69 = { instancePath, schemaPath: "#/anyOf/8/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key9 }, message: "must NOT have additional properties" };
-                            if (vErrors === null) {
-                              vErrors = [err69];
-                            } else {
-                              vErrors.push(err69);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data.kind !== void 0) {
-                          let data18 = data.kind;
-                          if (typeof data18 !== "string") {
-                            const err70 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/8/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err70];
-                            } else {
-                              vErrors.push(err70);
-                            }
-                            errors++;
-                          }
-                          if ("approve_action_revision" !== data18) {
-                            const err71 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/8/properties/kind/const", keyword: "const", params: { allowedValue: "approve_action_revision" }, message: "must be equal to constant" };
-                            if (vErrors === null) {
-                              vErrors = [err71];
-                            } else {
-                              vErrors.push(err71);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data.actionId !== void 0) {
-                          let data19 = data.actionId;
-                          if (typeof data19 === "string") {
-                            if (!pattern0.test(data19)) {
-                              const err72 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/8/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                              if (vErrors === null) {
-                                vErrors = [err72];
-                              } else {
-                                vErrors.push(err72);
-                              }
-                              errors++;
-                            }
-                          } else {
-                            const err73 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/8/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err73];
-                            } else {
-                              vErrors.push(err73);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data.reviewRef !== void 0) {
-                          let data20 = data.reviewRef;
-                          if (typeof data20 === "string") {
-                            if (!pattern0.test(data20)) {
-                              const err74 = { instancePath: instancePath + "/reviewRef", schemaPath: "#/anyOf/8/properties/reviewRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                              if (vErrors === null) {
-                                vErrors = [err74];
-                              } else {
-                                vErrors.push(err74);
-                              }
-                              errors++;
-                            }
-                          } else {
-                            const err75 = { instancePath: instancePath + "/reviewRef", schemaPath: "#/anyOf/8/properties/reviewRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err75];
-                            } else {
-                              vErrors.push(err75);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data.scope !== void 0) {
-                          let data21 = data.scope;
-                          if (typeof data21 !== "string") {
-                            const err76 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err76];
-                            } else {
-                              vErrors.push(err76);
-                            }
-                            errors++;
-                          }
-                          if (!(data21 === "action" || data21 === "goal" || data21 === "workspace")) {
-                            const err77 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserGrantScope/enum", keyword: "enum", params: { allowedValues: schema16.enum }, message: "must be equal to one of the allowed values" };
-                            if (vErrors === null) {
-                              vErrors = [err77];
-                            } else {
-                              vErrors.push(err77);
-                            }
-                            errors++;
-                          }
-                        }
-                      } else {
-                        const err78 = { instancePath, schemaPath: "#/anyOf/8/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                        if (vErrors === null) {
-                          vErrors = [err78];
-                        } else {
-                          vErrors.push(err78);
-                        }
-                        errors++;
-                      }
-                      var _valid0 = _errs63 === errors;
-                      valid0 = valid0 || _valid0;
-                      if (!valid0) {
-                        const _errs75 = errors;
-                        if (data && typeof data == "object" && !Array.isArray(data)) {
-                          if (data.kind === void 0) {
-                            const err79 = { instancePath, schemaPath: "#/anyOf/9/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                            if (vErrors === null) {
-                              vErrors = [err79];
-                            } else {
-                              vErrors.push(err79);
-                            }
-                            errors++;
-                          }
-                          if (data.actionId === void 0) {
-                            const err80 = { instancePath, schemaPath: "#/anyOf/9/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                            if (vErrors === null) {
-                              vErrors = [err80];
-                            } else {
-                              vErrors.push(err80);
-                            }
-                            errors++;
-                          }
-                          if (data.recoveryRef === void 0) {
-                            const err81 = { instancePath, schemaPath: "#/anyOf/9/required", keyword: "required", params: { missingProperty: "recoveryRef" }, message: "must have required property 'recoveryRef'" };
-                            if (vErrors === null) {
-                              vErrors = [err81];
-                            } else {
-                              vErrors.push(err81);
-                            }
-                            errors++;
-                          }
-                          for (const key10 in data) {
-                            if (!(key10 === "kind" || key10 === "actionId" || key10 === "recoveryRef")) {
-                              const err82 = { instancePath, schemaPath: "#/anyOf/9/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key10 }, message: "must NOT have additional properties" };
-                              if (vErrors === null) {
-                                vErrors = [err82];
-                              } else {
-                                vErrors.push(err82);
-                              }
-                              errors++;
-                            }
-                          }
-                          if (data.kind !== void 0) {
-                            let data22 = data.kind;
-                            if (typeof data22 !== "string") {
-                              const err83 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/9/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                              if (vErrors === null) {
-                                vErrors = [err83];
-                              } else {
-                                vErrors.push(err83);
-                              }
-                              errors++;
-                            }
-                            if ("retry_unknown_action" !== data22) {
-                              const err84 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/9/properties/kind/const", keyword: "const", params: { allowedValue: "retry_unknown_action" }, message: "must be equal to constant" };
-                              if (vErrors === null) {
-                                vErrors = [err84];
-                              } else {
-                                vErrors.push(err84);
-                              }
-                              errors++;
-                            }
-                          }
-                          if (data.actionId !== void 0) {
-                            let data23 = data.actionId;
-                            if (typeof data23 === "string") {
-                              if (!pattern0.test(data23)) {
-                                const err85 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/9/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                if (vErrors === null) {
-                                  vErrors = [err85];
-                                } else {
-                                  vErrors.push(err85);
-                                }
-                                errors++;
-                              }
-                            } else {
-                              const err86 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/9/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                              if (vErrors === null) {
-                                vErrors = [err86];
-                              } else {
-                                vErrors.push(err86);
-                              }
-                              errors++;
-                            }
-                          }
-                          if (data.recoveryRef !== void 0) {
-                            let data24 = data.recoveryRef;
-                            if (typeof data24 === "string") {
-                              if (!pattern0.test(data24)) {
-                                const err87 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/9/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                if (vErrors === null) {
-                                  vErrors = [err87];
-                                } else {
-                                  vErrors.push(err87);
-                                }
-                                errors++;
-                              }
-                            } else {
-                              const err88 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/9/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                              if (vErrors === null) {
-                                vErrors = [err88];
-                              } else {
-                                vErrors.push(err88);
-                              }
-                              errors++;
-                            }
-                          }
-                        } else {
-                          const err89 = { instancePath, schemaPath: "#/anyOf/9/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                          if (vErrors === null) {
-                            vErrors = [err89];
-                          } else {
-                            vErrors.push(err89);
-                          }
-                          errors++;
-                        }
-                        var _valid0 = _errs75 === errors;
-                        valid0 = valid0 || _valid0;
-                        if (!valid0) {
-                          const _errs84 = errors;
-                          if (data && typeof data == "object" && !Array.isArray(data)) {
-                            if (data.kind === void 0) {
-                              const err90 = { instancePath, schemaPath: "#/anyOf/10/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                              if (vErrors === null) {
-                                vErrors = [err90];
-                              } else {
-                                vErrors.push(err90);
-                              }
-                              errors++;
-                            }
-                            if (data.actionId === void 0) {
-                              const err91 = { instancePath, schemaPath: "#/anyOf/10/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                              if (vErrors === null) {
-                                vErrors = [err91];
-                              } else {
-                                vErrors.push(err91);
-                              }
-                              errors++;
-                            }
-                            if (data.recoveryRef === void 0) {
-                              const err92 = { instancePath, schemaPath: "#/anyOf/10/required", keyword: "required", params: { missingProperty: "recoveryRef" }, message: "must have required property 'recoveryRef'" };
-                              if (vErrors === null) {
-                                vErrors = [err92];
-                              } else {
-                                vErrors.push(err92);
-                              }
-                              errors++;
-                            }
-                            if (data.reason === void 0) {
-                              const err93 = { instancePath, schemaPath: "#/anyOf/10/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
-                              if (vErrors === null) {
-                                vErrors = [err93];
-                              } else {
-                                vErrors.push(err93);
-                              }
-                              errors++;
-                            }
-                            for (const key11 in data) {
-                              if (!(key11 === "kind" || key11 === "actionId" || key11 === "recoveryRef" || key11 === "reason")) {
-                                const err94 = { instancePath, schemaPath: "#/anyOf/10/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key11 }, message: "must NOT have additional properties" };
-                                if (vErrors === null) {
-                                  vErrors = [err94];
-                                } else {
-                                  vErrors.push(err94);
-                                }
-                                errors++;
-                              }
-                            }
-                            if (data.kind !== void 0) {
-                              let data25 = data.kind;
-                              if (typeof data25 !== "string") {
-                                const err95 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/10/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                if (vErrors === null) {
-                                  vErrors = [err95];
-                                } else {
-                                  vErrors.push(err95);
-                                }
-                                errors++;
-                              }
-                              if ("decline_unknown_action_retry" !== data25) {
-                                const err96 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/10/properties/kind/const", keyword: "const", params: { allowedValue: "decline_unknown_action_retry" }, message: "must be equal to constant" };
-                                if (vErrors === null) {
-                                  vErrors = [err96];
-                                } else {
-                                  vErrors.push(err96);
-                                }
-                                errors++;
-                              }
-                            }
-                            if (data.actionId !== void 0) {
-                              let data26 = data.actionId;
-                              if (typeof data26 === "string") {
-                                if (!pattern0.test(data26)) {
-                                  const err97 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/10/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                  if (vErrors === null) {
-                                    vErrors = [err97];
-                                  } else {
-                                    vErrors.push(err97);
-                                  }
-                                  errors++;
-                                }
-                              } else {
-                                const err98 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/10/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                if (vErrors === null) {
-                                  vErrors = [err98];
-                                } else {
-                                  vErrors.push(err98);
-                                }
-                                errors++;
-                              }
-                            }
-                            if (data.recoveryRef !== void 0) {
-                              let data27 = data.recoveryRef;
-                              if (typeof data27 === "string") {
-                                if (!pattern0.test(data27)) {
-                                  const err99 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/10/properties/recoveryRef/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                  if (vErrors === null) {
-                                    vErrors = [err99];
-                                  } else {
-                                    vErrors.push(err99);
-                                  }
-                                  errors++;
-                                }
-                              } else {
-                                const err100 = { instancePath: instancePath + "/recoveryRef", schemaPath: "#/anyOf/10/properties/recoveryRef/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                if (vErrors === null) {
-                                  vErrors = [err100];
-                                } else {
-                                  vErrors.push(err100);
-                                }
-                                errors++;
-                              }
-                            }
-                            if (data.reason !== void 0) {
-                              let data28 = data.reason;
-                              if (typeof data28 === "string") {
-                                if (!pattern0.test(data28)) {
-                                  const err101 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/10/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                  if (vErrors === null) {
-                                    vErrors = [err101];
-                                  } else {
-                                    vErrors.push(err101);
-                                  }
-                                  errors++;
-                                }
-                              } else {
-                                const err102 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/10/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                if (vErrors === null) {
-                                  vErrors = [err102];
-                                } else {
-                                  vErrors.push(err102);
-                                }
-                                errors++;
-                              }
-                            }
-                          } else {
-                            const err103 = { instancePath, schemaPath: "#/anyOf/10/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                            if (vErrors === null) {
-                              vErrors = [err103];
-                            } else {
-                              vErrors.push(err103);
-                            }
-                            errors++;
-                          }
-                          var _valid0 = _errs84 === errors;
-                          valid0 = valid0 || _valid0;
-                          if (!valid0) {
-                            const _errs95 = errors;
-                            if (data && typeof data == "object" && !Array.isArray(data)) {
-                              if (data.kind === void 0) {
-                                const err104 = { instancePath, schemaPath: "#/anyOf/11/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                                if (vErrors === null) {
-                                  vErrors = [err104];
-                                } else {
-                                  vErrors.push(err104);
-                                }
-                                errors++;
-                              }
-                              if (data.actionId === void 0) {
-                                const err105 = { instancePath, schemaPath: "#/anyOf/11/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
-                                if (vErrors === null) {
-                                  vErrors = [err105];
-                                } else {
-                                  vErrors.push(err105);
-                                }
-                                errors++;
-                              }
-                              if (data.reason === void 0) {
-                                const err106 = { instancePath, schemaPath: "#/anyOf/11/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
-                                if (vErrors === null) {
-                                  vErrors = [err106];
-                                } else {
-                                  vErrors.push(err106);
-                                }
-                                errors++;
-                              }
-                              for (const key12 in data) {
-                                if (!(key12 === "kind" || key12 === "actionId" || key12 === "reason")) {
-                                  const err107 = { instancePath, schemaPath: "#/anyOf/11/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key12 }, message: "must NOT have additional properties" };
-                                  if (vErrors === null) {
-                                    vErrors = [err107];
-                                  } else {
-                                    vErrors.push(err107);
-                                  }
-                                  errors++;
-                                }
-                              }
-                              if (data.kind !== void 0) {
-                                let data29 = data.kind;
-                                if (typeof data29 !== "string") {
-                                  const err108 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/11/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                  if (vErrors === null) {
-                                    vErrors = [err108];
-                                  } else {
-                                    vErrors.push(err108);
-                                  }
-                                  errors++;
-                                }
-                                if ("reject_action" !== data29) {
-                                  const err109 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/11/properties/kind/const", keyword: "const", params: { allowedValue: "reject_action" }, message: "must be equal to constant" };
-                                  if (vErrors === null) {
-                                    vErrors = [err109];
-                                  } else {
-                                    vErrors.push(err109);
-                                  }
-                                  errors++;
-                                }
-                              }
-                              if (data.actionId !== void 0) {
-                                let data30 = data.actionId;
-                                if (typeof data30 === "string") {
-                                  if (!pattern0.test(data30)) {
-                                    const err110 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/11/properties/actionId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                    if (vErrors === null) {
-                                      vErrors = [err110];
-                                    } else {
-                                      vErrors.push(err110);
-                                    }
-                                    errors++;
-                                  }
-                                } else {
-                                  const err111 = { instancePath: instancePath + "/actionId", schemaPath: "#/anyOf/11/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                  if (vErrors === null) {
-                                    vErrors = [err111];
-                                  } else {
-                                    vErrors.push(err111);
-                                  }
-                                  errors++;
-                                }
-                              }
-                              if (data.reason !== void 0) {
-                                let data31 = data.reason;
-                                if (typeof data31 === "string") {
-                                  if (!pattern0.test(data31)) {
-                                    const err112 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/11/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                                    if (vErrors === null) {
-                                      vErrors = [err112];
-                                    } else {
-                                      vErrors.push(err112);
-                                    }
-                                    errors++;
-                                  }
-                                } else {
-                                  const err113 = { instancePath: instancePath + "/reason", schemaPath: "#/anyOf/11/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                  if (vErrors === null) {
-                                    vErrors = [err113];
-                                  } else {
-                                    vErrors.push(err113);
-                                  }
-                                  errors++;
-                                }
-                              }
-                            } else {
-                              const err114 = { instancePath, schemaPath: "#/anyOf/11/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                              if (vErrors === null) {
-                                vErrors = [err114];
-                              } else {
-                                vErrors.push(err114);
-                              }
-                              errors++;
-                            }
-                            var _valid0 = _errs95 === errors;
-                            valid0 = valid0 || _valid0;
-                          }
-                        }
-                      }
-                    }
                   }
                 }
               }
@@ -1267,11 +1012,11 @@ var require_BrowserSessionInputCommand_validator = __commonJS({
         }
       }
       if (!valid0) {
-        const err115 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err92 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err115];
+          vErrors = [err92];
         } else {
-          vErrors.push(err115);
+          vErrors.push(err92);
         }
         errors++;
       } else {

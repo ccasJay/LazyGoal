@@ -69,24 +69,11 @@ test("draft validation rejects derived state and mismatched payload type", () =>
             runId: "run-1",
             phase: "executing",
             eventType: "run_created",
-            payload: { type: "run_created", mode: "plan", todoId: "todo-1" },
+            payload: { type: "run_created", todoId: "todo-1" },
         } as unknown as TrajectoryEventDraft),
         (error: unknown) => error instanceof TrajectoryProtocolError
             && error.message.includes("run_created contains unknown fields"),
     );
-    for (const mode of [undefined, "invalid"] as const) {
-        assert.throws(
-            () => assertValidTrajectoryEventDraft({
-                goalId: "goal-1",
-                runId: "run-1",
-                phase: "executing",
-                eventType: "run_created",
-                payload: { type: "run_created", ...(mode === undefined ? {} : { mode }) },
-            } as unknown as TrajectoryEventDraft),
-            (error: unknown) => error instanceof TrajectoryProtocolError
-                && error.message.includes("run_created.mode must be normal or plan"),
-        );
-    }
 });
 
 test("model repair feedback events validate identity, origin, attempt, and bounded issue fields", () => {

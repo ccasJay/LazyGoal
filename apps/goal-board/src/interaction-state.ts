@@ -328,14 +328,6 @@ export function decisionSummary(command: BrowserGoalInteractionCommand): string 
       return "Overall reply sent";
     case "skip_question":
       return "Questionnaire skipped";
-    case "approve_task":
-      return "Task approved";
-    case "approve_plan_route_revision":
-      return "Plan route revision approved";
-    case "reject_plan_route_revision":
-      return "Current Plan route kept";
-    case "feedback_task":
-      return "Task feedback sent";
     case "approve_action":
       return command.scope === "goal" ? "Action approved for this Goal"
         : command.scope === "workspace" ? "Action approved for this project"

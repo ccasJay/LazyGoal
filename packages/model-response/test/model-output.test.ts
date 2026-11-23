@@ -26,12 +26,6 @@ const executingNoToolBundle = createBoundModelOutputContractBundle({
     kind: "executing",
 }, modelOutputBindings);
 
-const unapprovedBundle = createBoundModelOutputContractBundle({
-    kind: "executing",
-    taskPresent: false,
-    planMode: true,
-}, modelOutputBindings);
-
 const checkpointBundle = createBoundModelOutputContractBundle({
     kind: "checkpoint",
 }, modelOutputBindings);
@@ -75,7 +69,7 @@ test("extractJsonPayload 接受裸 JSON 与完整 fenced code block，严格拒�
 });
 
 test("parseModelOutput 成功解析各类请求的合法结果并还原 optional 字段", () => {
-    // 1. 未批准任务 - ask_user
+    // 1. ask_user
     const askUserRaw = JSON.stringify({
         result: {
             kind: "ask_user",
@@ -93,7 +87,7 @@ test("parseModelOutput 成功解析各类请求的合法结果并还原 optional
             memoryPatch: null,
         },
     });
-    const askUserResult = parseModelOutput(askUserRaw, unapprovedBundle);
+    const askUserResult = parseModelOutput(askUserRaw, executingNoToolBundle);
     assert.deepEqual(askUserResult, {
         kind: "ask_user",
         questions: [
@@ -106,31 +100,7 @@ test("parseModelOutput 成功解析各类请求的合法结果并还原 optional
         ],
     });
 
-    // 2. 未批准任务 - task_proposal (完整 fenced code block)
-    const proposalRaw = `\`\`\`json\n${JSON.stringify({
-        result: {
-            kind: "task_proposal",
-            planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-            task: {
-                objective: "完成模块实现",
-                completionCriteria: [{ text: "所有测试通过", acceptance: null }],
-            },
-            approvalRequest: "是否批准？",
-            memoryPatch: null,
-        },
-    })}\n\`\`\``;
-    const proposalResult = parseModelOutput(proposalRaw, unapprovedBundle);
-    assert.deepEqual(proposalResult, {
-        kind: "task_proposal",
-        planRoute: { stages: [{ target: "Complete the proposed task", acceptanceCriteria: ["The task outcome is verified"] }] },
-        task: {
-            objective: "完成模块实现",
-            completionCriteria: [{ text: "所有测试通过" }],
-        },
-        approvalRequest: "是否批准？",
-    });
-
-    // 3. executing - tool_call (含工具 input optional 占位消除与业务 null 保留)
+    // 2. executing - tool_call (含工具 input optional 占位消除与业务 null 保留)
     const executingRaw = JSON.stringify({
         result: {
             kind: "tool_call",
@@ -184,7 +154,7 @@ test("parseModelOutput 成功解析各类请求的合法结果并还原 optional
         },
     });
 
-    // 4. checkpoint - context_checkpoint
+    // 3. checkpoint - context_checkpoint
     const checkpointRaw = JSON.stringify({
         result: {
             kind: "context_checkpoint",
@@ -204,7 +174,7 @@ test("parseModelOutput 拒绝旧无 envelope 格式，绝不隐式降级回退�
         JSON.stringify({
             kind: "complete",
             summary: "任务完成",
-            completionEvidence: [],
+            evidenceSequences: [],
         }),
     ];
 

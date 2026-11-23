@@ -136,7 +136,6 @@ function createStubRoutes(error: "execution_unavailable" | "create_failed") {
     return createBrowserGoalRoutes({
         list: async () => ({ goals: [], unreadableCount: 0 }),
         read: async () => undefined,
-        enterPlanMode: async () => ({ ok: false as const, error: "plan_mode_failed" as const }),
         models: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         setModelPreference: async () => ({ ok: false as const, error: "model_catalog_unavailable" as const }),
         selectModel: async () => ({ ok: false as const, error: "model_selection_failed" as const }),

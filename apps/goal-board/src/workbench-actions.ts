@@ -214,7 +214,7 @@ export function hasUnknownStopIntent(
  *
  * @remarks
  * `intentId` 是原提交身份；核验、重试与放弃都必须沿用它，不得生成新身份。
- * `retryLabel` 区分普通动作的“同身份重试”与 Plan Mode 预约的“重新确认预约”。
+ * `retryLabel` 区分不同动作的重试文案。
  *
  * @example
  * ```ts
@@ -228,8 +228,8 @@ export function hasUnknownStopIntent(
 export interface UnverifiedWorkbenchAction {
   /** 原控制意图身份。 */
   readonly intentId: string;
-  /** 对应的动作身份；Plan Mode 预约不属于工作台动作。 */
-  readonly actionId: WorkbenchActionId | "plan_mode";
+  /** 对应的动作身份。 */
+  readonly actionId: WorkbenchActionId;
   /** 展示名称。 */
   readonly label: string;
   /** 行内说明；已区分结果不明与尚未确认。 */
@@ -242,7 +242,7 @@ export interface UnverifiedWorkbenchAction {
  * 把未结算的控制意图投影为结果不明的动作。
  *
  * @remarks
- * 只投影结果不明且属于工作台动作的会话输入，以及仍在等待确认的 Plan Mode 预约；
+ * 只投影结果不明且属于工作台动作的会话输入；
  * 应答、队列控制与其他命令由各自所有者展示。仅返回指定 Goal 的结果，顺序沿用
  * 意图提交顺序。
  *
@@ -261,20 +261,6 @@ export function selectUnverifiedWorkbenchActions(
   const unresolved: UnverifiedWorkbenchAction[] = [];
   for (const entry of intents) {
     const { intent } = entry;
-    if (intent.kind === "plan_mode") {
-      if (intent.goalId !== goalId) continue;
-      if (entry.phase !== "unknown" && entry.phase !== "accepted") continue;
-      unresolved.push({
-        intentId: intent.intentId,
-        actionId: "plan_mode",
-        label: "Plan Mode",
-        message: entry.phase === "accepted"
-          ? "Plan Mode reservation is not confirmed yet. Verify it before sending this Goal's task."
-          : "Plan Mode reservation result is unknown. Verify it before sending this Goal's task.",
-        retryLabel: "Re-confirm reservation",
-      });
-      continue;
-    }
     if (entry.phase !== "unknown" || intent.kind !== "session_input" || intent.goalId !== goalId) continue;
     const mapped = unverifiedActionOf(intent.input.kind);
     if (mapped !== undefined) {
