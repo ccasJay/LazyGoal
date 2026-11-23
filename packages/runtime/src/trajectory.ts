@@ -692,7 +692,8 @@ export interface TrajectoryStore extends TrajectorySink {
     /**
      * @param query - Goal/Run 必选键和可选的闭区间序列范围。
      * @param committedThroughSequence - 最新有效 Goal Snapshot 记录的提交边界。
-     * @returns 按 Snapshot 边界分开的已提交事件与未提交 tail。
+     * @returns 按 Snapshot 边界分开的有效已提交事件与未提交/被取代 tail；同一 Run
+     *   只保留最后一种终态类型。
      * @throws 边界非法、事件文件损坏或底层读取失败时拒绝。
      */
     readWithBoundary(
@@ -777,7 +778,8 @@ export interface TrajectoryReadQuery {
  * 以 Goal Snapshot 提交边界分类后的 Trajectory 读取结果。
  *
  * @remarks
- * `committed` 只包含序号不大于 Snapshot 边界的事件；其余事件保留在
+ * `committed` 包含序号不大于 Snapshot 边界且未被更晚终态类型取代的事件。同一 Run
+ * 只保留最后一种终态类型；更早的不同类型终态事实与序号大于边界的事件保留在
  * `uncommittedTail` 中供审计。两组结果都不代表可 replay 的 Runtime State。
  *
  * @example
@@ -2005,7 +2007,33 @@ export function projectTrajectoryEvent(
 }
 
 /**
+ * 判断事件类型是否决定 Run 的终态。
+ *
+ * @remarks
+ * 终态事实包括完成、失败、取消和执行错误。提交视图只承认同一 Run 的最后一种
+ * 终态类型；更早的不同类型终态事实仍保留在轨迹中，但不再作为有效终态暴露。
+ *
+ * @param eventType - Trajectory 事件类型。
+ * @returns 属于 Run 终态事实时返回 `true`。
+ * @example
+ * ```ts
+ * isRunTerminalFactType("run_cancelled"); // true
+ * ```
+ */
+export function isRunTerminalFactType(eventType: TrajectoryEvent["eventType"]): boolean {
+    return eventType === "run_completed"
+        || eventType === "run_failed"
+        || eventType === "run_cancelled"
+        || eventType === "execution_error";
+}
+
+/**
  * 按最新有效 Goal Snapshot 的提交边界分类事件。
+ *
+ * @remarks
+ * `committed` 只包含序号不大于 Snapshot 边界的事件；同一 Run 只保留最后一种终态
+ * 类型（完成、失败、取消或执行错误）。更早的不同类型终态事实与序号大于边界的事件
+ * 都进入 `uncommittedTail` 供审计，不参与恢复、Activity 或模型可见投影。
  *
  * @param events - 按同一 Goal/Run 读取的 Domain Events。
  * @param committedThroughSequence - Snapshot 声明的最大已提交序号。
@@ -2025,18 +2053,41 @@ export function classifyTrajectoryTail(
         );
     }
 
-    const committed: TrajectoryEvent[] = [];
-    const uncommittedTail: TrajectoryEvent[] = [];
+    const committedCandidates: TrajectoryEvent[] = [];
+    const newerEvents: TrajectoryEvent[] = [];
 
     for (const event of events) {
         const immutableEvent = freezeTrajectoryEvent(event);
-
         if (immutableEvent.sequence <= committedThroughSequence) {
-            committed.push(immutableEvent);
+            committedCandidates.push(immutableEvent);
         } else {
-            uncommittedTail.push(immutableEvent);
+            newerEvents.push(immutableEvent);
         }
     }
+
+    let latestTerminal: TrajectoryEvent | undefined;
+    for (const event of committedCandidates) {
+        if (isRunTerminalFactType(event.eventType)
+            && (latestTerminal === undefined || event.sequence > latestTerminal.sequence)) {
+            latestTerminal = event;
+        }
+    }
+
+    const committed: TrajectoryEvent[] = [];
+    const superseded: TrajectoryEvent[] = [];
+    const terminalType = latestTerminal?.eventType;
+    for (const event of committedCandidates) {
+        if (terminalType !== undefined
+            && isRunTerminalFactType(event.eventType)
+            && event.eventType !== terminalType) {
+            superseded.push(event);
+        } else {
+            committed.push(event);
+        }
+    }
+
+    const uncommittedTail = [...superseded, ...newerEvents]
+        .sort((left, right) => left.sequence - right.sequence);
 
     return Object.freeze({
         committed: Object.freeze(committed),

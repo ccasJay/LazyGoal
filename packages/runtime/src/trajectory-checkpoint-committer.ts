@@ -19,6 +19,7 @@ import {
 } from "../../execution-control/src/index";
 import {
     allocateDiagnosticTraceRecord,
+    isRunTerminalFactType,
     TrajectoryAppendError,
     TrajectoryCommitMarkerError,
     type DiagnosticTraceSink,
@@ -284,13 +285,6 @@ export interface TrajectoryCheckpointCommitterPort {
 function trajectoryKey(goal: Pick<Goal, "id" | "state">): string {
     return `${goal.id}\u0000${goal.state.run.id}`;
 }
-
-/** 决定 Run 终态的既有事实；本次提交未认领时不得被边界追认。 */
-const TERMINAL_RUN_FACT_TYPES: ReadonlySet<TrajectoryEventDraft["eventType"]> = new Set([
-    "run_completed",
-    "run_failed",
-    "run_cancelled",
-]);
 
 /**
  * 取指定事实类型在候选事件中的最新序列。
@@ -605,7 +599,7 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             ? persisted.state.run
             : undefined;
         const inspectsUncommittedTail = request.claimUncommittedFact !== undefined
-            || factDrafts.some((draft) => TERMINAL_RUN_FACT_TYPES.has(draft.eventType))
+            || factDrafts.some((draft) => isRunTerminalFactType(draft.eventType))
             || persistedRun?.pendingSpecSubmission !== undefined;
         const uncommittedTail: readonly Readonly<TrajectoryEvent>[] = inspectsUncommittedTail
             ? (await this.trajectoryStore!.readWithBoundary(
@@ -641,6 +635,8 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             const event = await this.append(draft, request.control);
             if (event !== undefined) events.push(event);
         }
+        const appendedTerminal = events.some((event) =>
+            !claimedEventIds.has(event.eventId) && isRunTerminalFactType(event.eventType));
 
         let modelContextFrameEvent: Extract<
             TrajectoryEvent,
@@ -732,10 +728,11 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
         const conflictingTerminal = inspectsUncommittedTail
             ? uncommittedTail.find((event) =>
                 !claimedEventIds.has(event.eventId)
-                && TERMINAL_RUN_FACT_TYPES.has(event.eventType))
+                && isRunTerminalFactType(event.eventType))
             : undefined;
-        if (conflictingTerminal !== undefined) {
-            // 未认领的既有终态事实不能被本次边界追认；否则失败尝试的终态会在后续取消或失败提交中生效。
+        if (conflictingTerminal !== undefined && !appendedTerminal) {
+            // 未认领的既有终态事实不能被本次边界追认；本次追加了新的终态事实时，
+            // 新终态取代旧终态，边界照常推进，由提交视图只保留最后一条终态事实。
             committedThroughSequence = priorBoundary;
         }
         const revision: MemoryRevision | undefined = memoryPatchEvent === undefined

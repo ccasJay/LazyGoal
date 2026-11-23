@@ -19,6 +19,7 @@ import {
     type StepExecutor,
 } from "../src/index";
 import { InMemoryGoalStore, JsonFileGoalStore, JsonFileRunSpecStore, JsonFileTrajectoryStore } from "../../storage/src/index";
+import { readBrowserGoalActivity } from "../../browser/src/index";
 import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
 import { WriteFileTool } from "../../tools/src/index";
 import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
@@ -493,12 +494,14 @@ test("file-backed recovery commits exactly one terminal event", async (t) => {
     assert.equal(committed.filter(event => event.eventType === "run_completed").length, 1);
 });
 
-test("cancellation after a failed terminal write leaves the stale terminal fact uncommitted", async () => {
+test("cancellation after a failed terminal write stays visible and supersedes the stale terminal fact", async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-spec-cancel-boundary-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
     const initial = startedGoal({ goalId: "goal-spec-cancel-after-terminal-failure", purpose: "spec" });
-    const store = new InMemoryTerminalFaultStore();
+    const store = new FileTerminalFaultStore(directory);
     await store.save(initial);
-    const trajectory = new InMemoryTrajectoryStore();
-    const files = new FakeSpecStore();
+    const trajectory = new JsonFileTrajectoryStore(directory);
+    const files = new JsonFileRunSpecStore(directory);
     const ref = { goalId: initial.id, runId: "run-1" };
     const runner = new Runner({
         store,
@@ -509,15 +512,34 @@ test("cancellation after a failed terminal write leaves the stale terminal fact 
     });
 
     await assert.rejects(runner.run(ref), /injected failure before terminal save/);
-    assert.equal(files.files.get(ref.runId), CONTENT);
+    assert.equal(await files.read({ ...ref, digest: digestOf(CONTENT) }), CONTENT);
     assert.equal((await runner.interrupt(ref, "cancel-after-failed-terminal")).ok, true);
 
-    const saved = (await store.restore(initial.id))!;
+    const saved = (await new JsonFileGoalStore(directory).restore(initial.id))!;
     assert.equal(saved.state.run.status, "cancelled");
     assert.equal(saved.state.run.specArtifact, undefined);
     assert.equal(saved.state.run.pendingSpecSubmission, undefined);
-    assert.equal(files.files.get(ref.runId), CONTENT);
-    const boundary = await trajectory.readWithBoundary(ref, saved.state.run.committedThroughSequence);
+    assert.equal(await files.read({ ...ref, digest: digestOf(CONTENT) }), CONTENT);
+
+    const boundary = await new JsonFileTrajectoryStore(directory)
+        .readWithBoundary(ref, saved.state.run.committedThroughSequence);
+    const cancellationTypes = ["run_interrupt_requested", "run_cancelled"];
+    assert.deepEqual(
+        boundary.committed
+            .filter(event => cancellationTypes.includes(event.eventType))
+            .map(event => event.eventType),
+        cancellationTypes,
+    );
     assert.equal(boundary.committed.filter(event => event.eventType === "run_completed").length, 0);
     assert.equal(boundary.uncommittedTail.filter(event => event.eventType === "run_completed").length, 1);
+
+    const activity = await readBrowserGoalActivity(
+        ref.goalId,
+        {},
+        new JsonFileGoalStore(directory),
+        (query) => new JsonFileTrajectoryStore(directory)
+            .readWithBoundary(query, saved.state.run.committedThroughSequence),
+    );
+    assert.equal(activity.ok, true);
+    assert.equal(JSON.stringify(activity).includes('"run_cancelled"'), true);
 });
