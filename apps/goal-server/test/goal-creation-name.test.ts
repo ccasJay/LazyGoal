@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { LLMAdapter, LLMContentBlock } from "../../../packages/llm-core/src/index";
-import { createGoal, type GoalModelSelection, type RunMode } from "../../../packages/runtime/src/domain";
+import { createGoal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
@@ -92,7 +92,6 @@ async function createHarness(summaryAdapter: LLMAdapter): Promise<CreationHarnes
                 memoryProtocol: { kind: "structured", version: 1 },
                 modelContextProtocol: { kind: "trajectory-layered", version: 1 },
                 contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
-                mode: request.mode as RunMode,
             });
         },
         async pump() { /* Worker dispatch is outside this test's boundary. */ },
