@@ -2910,11 +2910,21 @@ class RunExecutor {
             readonly stepIndex?: number;
         },
         expectedStageKey?: string,
+        options?: {
+            readonly verifyLatest?: (latest: Goal | undefined) => void;
+            readonly claimUncommittedFact?: (
+                draft: TrajectoryEventDraft,
+                event: Readonly<TrajectoryEvent>,
+            ) => boolean;
+        },
     ): Promise<Goal> {
         const terminalSessionState = goal.state.run.status === "failed" || goal.state.run.status === "cancelled";
         return withGoalMutationGate(this.store, goal.id, async () => {
             const result = await this.checkpointCommitter.commit(goal, {
                 facts,
+                ...(options?.claimUncommittedFact === undefined
+                    ? {}
+                    : { claimUncommittedFact: options.claimUncommittedFact }),
                 ...(acceptedPatch === undefined ? {} : { acceptedPatch }),
                 ...(terminalSessionState ? { sessionState: "caller" as const } : {}),
                 prepare: (latest) => {
@@ -2933,6 +2943,7 @@ class RunExecutor {
                         && (latestForRun.state.run.steerInputs ?? []).some(input => input.status === "pending")) {
                         throw new PendingSteerAcceptedError();
                     }
+                    options?.verifyLatest?.(latest);
                     if (!terminalSessionState || latest === undefined) return goal;
                     const latestSessionGoal = withLatestSessionState(goal, latest);
                     if (latestForRun === undefined) return latestSessionGoal;
@@ -3061,8 +3072,8 @@ class RunExecutor {
      * 记录、发布并结算一次草案提交。
      *
      * @remarks
-     * 正文与摘要先随 Snapshot 提交，再以不覆盖方式写入当前 Run；写入成功后在同一
-     * 终态提交中写入 Run 完成、产物引用与上下文收尾。写入冲突保留原文件并明确失败。
+     * 正文与摘要先随 Snapshot 提交，再交给共用结算流程以不覆盖方式写入当前 Run；
+     * 写入成功后在同一终态提交中写入 Run 完成、产物引用与上下文收尾。
      */
     private async settleSpecSubmission(
         goal: Goal,
@@ -3077,14 +3088,7 @@ class RunExecutor {
         if (store === undefined) {
             return {
                 kind: "failed",
-                result: await this.stopWithExecutionError(
-                    this.withoutPendingSpecSubmission(goal),
-                    new RunnerExecutionError(
-                        "SPEC_WRITING_UNAVAILABLE",
-                        "Spec draft persistence is not available in this Runtime composition",
-                    ),
-                    control,
-                ),
+                result: await this.specWritingUnavailable(goal, control),
             };
         }
         const submissionId = executionUnitId;
@@ -3108,19 +3112,57 @@ class RunExecutor {
             undefined,
             control,
         );
+        return this.settlePendingSpecSubmission(store, recorded, pending, control);
+    }
+
+    /**
+     * 重启后恢复一份已记录但未结算的草案提交。
+     *
+     * @remarks
+     * 只按 Snapshot 中记录的身份和正文摘要认领文件；内容一致时复用原结果并提交终态，
+     * 冲突时保留原文件并明确失败。首次提交与恢复共用同一结算流程。
+     */
+    private async resumePendingSpecSubmission(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<RunnerResult> {
+        const pending = goal.state.run.pendingSpecSubmission;
+        if (pending === undefined) {
+            return { ok: true, state: goal.state.run };
+        }
+        const store = this.runSpecStore;
+        if (store === undefined) {
+            return this.specWritingUnavailable(goal, control);
+        }
+        const settled = await this.settlePendingSpecSubmission(store, goal, pending, control);
+        return settled.kind === "failed"
+            ? settled.result
+            : { ok: true, state: settled.goal.state.run };
+    }
+
+    /** 发布或认领当前 Run 的草案，并在摘要一致时提交终态。 */
+    private async settlePendingSpecSubmission(
+        store: RunSpecStore,
+        goal: Goal,
+        pending: PendingSpecSubmission,
+        control?: ExecutionControl,
+    ): Promise<
+        | { readonly kind: "completed"; readonly goal: Goal }
+        | { readonly kind: "failed"; readonly result: RunnerResult }
+    > {
         let published;
         try {
             published = await store.publish({
-                goalId: recorded.id,
-                runId: recorded.state.run.id,
-                feature: decision.feature,
-                content: decision.content,
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                feature: pending.feature,
+                content: pending.content,
             });
         } catch (error) {
             return {
                 kind: "failed",
                 result: await this.stopWithExecutionError(
-                    this.withoutPendingSpecSubmission(recorded),
+                    this.withoutPendingSpecSubmission(goal),
                     new RunnerExecutionError(
                         error instanceof SpecDraftConflictError ? "SPEC_ARTIFACT_CONFLICT" : "TOOL_EXECUTION_ERROR",
                         error instanceof Error ? error.message : String(error),
@@ -3133,10 +3175,10 @@ class RunExecutor {
             return {
                 kind: "failed",
                 result: await this.stopWithExecutionError(
-                    this.withoutPendingSpecSubmission(recorded),
+                    this.withoutPendingSpecSubmission(goal),
                     new RunnerExecutionError(
                         "SPEC_ARTIFACT_CONFLICT",
-                        "The published spec draft digest does not match the submitted content",
+                        "The spec draft on disk does not match the recorded submission digest",
                     ),
                     control,
                 ),
@@ -3144,123 +3186,114 @@ class RunExecutor {
         }
         return {
             kind: "completed",
-            goal: await this.commitCompletedSpecDraft(recorded, decision, submissionId, published, control),
+            goal: await this.commitCompletedSpecDraft(goal, pending, published, control),
         };
     }
 
-    /**
-     * 重启后恢复一份已记录但未结算的草案提交。
-     *
-     * @remarks
-     * 只按 Snapshot 中记录的身份和正文摘要认领文件；内容一致时复用原结果并提交终态，
-     * 冲突时保留原文件并明确失败。
-     */
-    private async resumePendingSpecSubmission(
-        goal: Goal,
-        control?: ExecutionControl,
-    ): Promise<RunnerResult> {
-        const pending = goal.state.run.pendingSpecSubmission;
-        if (pending === undefined) {
-            return { ok: true, state: goal.state.run };
-        }
-        const store = this.runSpecStore;
-        if (store === undefined) {
-            return this.stopWithExecutionError(
-                this.withoutPendingSpecSubmission(goal),
-                new RunnerExecutionError(
-                    "SPEC_WRITING_UNAVAILABLE",
-                    "Spec draft persistence is not available in this Runtime composition",
-                ),
-                control,
-            );
-        }
-        let published;
-        try {
-            published = await store.publish({
-                goalId: goal.id,
-                runId: goal.state.run.id,
-                feature: pending.feature,
-                content: pending.content,
-            });
-        } catch (error) {
-            return this.stopWithExecutionError(
-                this.withoutPendingSpecSubmission(goal),
-                new RunnerExecutionError(
-                    error instanceof SpecDraftConflictError ? "SPEC_ARTIFACT_CONFLICT" : "TOOL_EXECUTION_ERROR",
-                    error instanceof Error ? error.message : String(error),
-                ),
-                control,
-            );
-        }
-        if (published.digest !== pending.digest) {
-            return this.stopWithExecutionError(
-                this.withoutPendingSpecSubmission(goal),
-                new RunnerExecutionError(
-                    "SPEC_ARTIFACT_CONFLICT",
-                    "The saved spec draft digest does not match the recorded submission",
-                ),
-                control,
-            );
-        }
-        const decision = {
-            kind: "submit_spec" as const,
-            feature: pending.feature,
-            content: pending.content,
-        };
-        const completed = await this.commitCompletedSpecDraft(
-            goal,
-            decision,
-            pending.submissionId,
-            published,
-            control,
-        );
-        return { ok: true, state: completed.state.run };
-    }
-
-    /** 在终态提交中写入产物引用并清理待发布记录。 */
+    /** 以共用终态提交写入产物引用并清理待发布记录。 */
     private async commitCompletedSpecDraft(
         goal: Goal,
-        decision: Extract<AgentDecision, { readonly kind: "submit_spec" }>,
-        submissionId: string,
+        pending: PendingSpecSubmission,
         published: { readonly digest: string; readonly bytes: number },
         control?: ExecutionControl,
     ): Promise<Goal> {
         const { pendingSpecSubmission: _pending, ...run } = goal.state.run;
         const artifact: RunSpecArtifact = {
-            submissionId,
-            feature: decision.feature,
+            submissionId: pending.submissionId,
+            feature: pending.feature,
             digest: published.digest,
             bytes: published.bytes,
         };
+        const summary = `Spec draft saved: ${pending.feature}.`;
         const terminalRun = this.applyTransition(run, {
             kind: "decision",
             decision: {
                 kind: "complete",
-                summary: `Spec draft saved: ${decision.feature}.`,
+                summary,
                 evidenceSequences: [],
             },
         });
         const completedGoal = this.appendDecisionMessage(
             this.withRun(goal, { ...terminalRun, specArtifact: artifact }),
-            decision,
-            submissionId,
+            { kind: "submit_spec", feature: pending.feature, content: pending.content },
+            pending.submissionId,
         );
         const facts: TrajectoryEventDraft[] = [{
             goalId: goal.id,
             runId: goal.state.run.id,
             phase: "executing",
+            executionUnitId: pending.submissionId,
             eventType: "run_completed",
-            payload: { type: "run_completed", summary: `Spec draft saved: ${decision.feature}.` },
+            payload: { type: "run_completed", summary },
         }];
         const closed = this.contextEpochClosedFact(completedGoal, "run_completed");
-        if (closed !== undefined) facts.push(closed);
+        if (closed !== undefined) {
+            facts.push({ ...closed, executionUnitId: pending.submissionId });
+        }
+        const claimUncommittedFact = (
+            draft: TrajectoryEventDraft,
+            event: Readonly<TrajectoryEvent>,
+        ): boolean => draft.executionUnitId !== undefined
+            && event.executionUnitId === draft.executionUnitId
+            && event.eventType === draft.eventType;
         try {
-            return await this.commitDecision(completedGoal, facts, undefined, control);
+            return await this.commitDecision(completedGoal, facts, undefined, control, undefined, undefined, {
+                claimUncommittedFact,
+                verifyLatest: (latest) => this.verifySpecTerminalCommit(latest, goal, pending.submissionId),
+            });
         } catch (error) {
-            const verdict = await this.readCommittedSpecSubmission(completedGoal, submissionId);
+            const verdict = await this.readCommittedSpecSubmission(completedGoal, pending.submissionId);
             if (verdict.status === "committed") return verdict.goal;
             throw error;
         }
+    }
+
+    /** 在终态提交的快照写入门禁内核对同一 Run、待提交身份与取消状态。 */
+    private verifySpecTerminalCommit(
+        latest: Goal | undefined,
+        goal: Goal,
+        submissionId: string,
+    ): void {
+        const latestRun = latest?.state.run;
+        if (latestRun === undefined || latestRun.id !== goal.state.run.id) {
+            throw new RunnerExecutionError(
+                "SPEC_ARTIFACT_CONFLICT",
+                "The current Run changed before the spec draft could be committed",
+                undefined,
+                goal,
+            );
+        }
+        if (latestRun.interruption !== undefined) {
+            throw new RunInterruptAcceptedError("Run Interrupt was accepted before the spec draft could be committed");
+        }
+        if (latestRun.status !== "running") {
+            throw new RunnerExecutionError(
+                "SPEC_ARTIFACT_CONFLICT",
+                `The Run is ${latestRun.status} and cannot commit a spec draft`,
+                undefined,
+                goal,
+            );
+        }
+        if (latestRun.pendingSpecSubmission?.submissionId !== submissionId) {
+            throw new RunnerExecutionError(
+                "SPEC_ARTIFACT_CONFLICT",
+                "The recorded spec draft submission is no longer pending",
+                undefined,
+                goal,
+            );
+        }
+    }
+
+    /** 将缺少草案持久化依赖的 Spec Run 结算为明确的执行失败。 */
+    private specWritingUnavailable(goal: Goal, control?: ExecutionControl): Promise<RunnerResult> {
+        return this.stopWithExecutionError(
+            this.withoutPendingSpecSubmission(goal),
+            new RunnerExecutionError(
+                "SPEC_WRITING_UNAVAILABLE",
+                "Spec draft persistence is not available in this Runtime composition",
+            ),
+            control,
+        );
     }
 
     /** 按 Run 身份与提交身份回读草案终态。 */

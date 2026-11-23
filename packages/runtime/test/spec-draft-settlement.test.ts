@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -15,7 +18,7 @@ import {
     type SpecDraftValidation,
     type StepExecutor,
 } from "../src/index";
-import { InMemoryGoalStore } from "../../storage/src/index";
+import { InMemoryGoalStore, JsonFileGoalStore, JsonFileRunSpecStore, JsonFileTrajectoryStore } from "../../storage/src/index";
 import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
 import { WriteFileTool } from "../../tools/src/index";
 import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
@@ -132,6 +135,30 @@ class FakeSpecStore implements RunSpecStore {
         const content = this.files.get(input.runId);
         if (content === undefined || digestOf(content) !== input.digest) throw new Error("draft unreadable");
         return content;
+    }
+}
+
+class InMemoryTerminalFaultStore extends InMemoryGoalStore {
+    failNextTerminalWrite = true;
+
+    override async save(goal: Goal): Promise<void> {
+        if (this.failNextTerminalWrite && goal.state.run.specArtifact !== undefined) {
+            this.failNextTerminalWrite = false;
+            throw new Error("injected failure before terminal save");
+        }
+        await super.save(goal);
+    }
+}
+
+class FileTerminalFaultStore extends JsonFileGoalStore {
+    failNextTerminalWrite = true;
+
+    override async save(goal: Goal): Promise<void> {
+        if (this.failNextTerminalWrite && goal.state.run.specArtifact !== undefined) {
+            this.failNextTerminalWrite = false;
+            throw new Error("injected failure before terminal save");
+        }
+        await super.save(goal);
     }
 }
 
@@ -315,4 +342,182 @@ test("a non-read-only business tool is rejected before execution in a Spec Run",
     if (!result.ok) return;
     assert.equal(result.state.status, "completed");
     assert.deepEqual(files.published, ["run-1"]);
+});
+
+test("cancellation accepted after a draft file is published keeps the draft hidden", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-cancel-after-publish", purpose: "spec" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const files = new FakeSpecStore();
+    const ref = { goalId: initial.id, runId: "run-1" };
+    let accepted: boolean | undefined;
+    const runner: Runner = new Runner({
+        store,
+        trajectoryStore: trajectory,
+        executor: executorFor([submitDecision()]),
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: {
+            async publish(input) {
+                const result = await files.publish(input);
+                accepted = (await runner.interrupt(ref, "after-publish")).ok;
+                return result;
+            },
+            read: input => files.read(input),
+        },
+    });
+
+    await runner.run(ref);
+
+    assert.equal(accepted, true);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "cancelled");
+    assert.equal(saved.state.run.specArtifact, undefined);
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(files.files.get(ref.runId), CONTENT);
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 0);
+});
+
+test("an interruption after the terminal commit leaves the draft visible", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-terminal-first", purpose: "spec" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const ref = { goalId: initial.id, runId: "run-1" };
+    const runner = new Runner({
+        store,
+        trajectoryStore: trajectory,
+        executor: executorFor([submitDecision()]),
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: new FakeSpecStore(),
+    });
+
+    await runner.run(ref);
+
+    assert.deepEqual(await runner.interrupt(ref, "after-commit"), { ok: false, error: "RUN_NOT_RUNNING" });
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "completed");
+    assert.equal(saved.state.run.specArtifact?.digest, digestOf(CONTENT));
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1);
+});
+
+test("a failed terminal snapshot write resumes without duplicate terminal facts", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-terminal-retry", purpose: "spec" });
+    const store = new InMemoryTerminalFaultStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const files = new FakeSpecStore();
+    const ref = { goalId: initial.id, runId: "run-1" };
+
+    await assert.rejects(
+        new Runner({
+            store,
+            trajectoryStore: trajectory,
+            executor: executorFor([submitDecision()]),
+            specDraftChecker: checkerFor([{ ok: true }]),
+            runSpecStore: files,
+        }).run(ref),
+        /injected failure before terminal save/,
+    );
+
+    assert.equal(files.files.get(ref.runId), CONTENT);
+    const failed = (await store.restore(initial.id))!;
+    assert.equal(failed.state.run.pendingSpecSubmission?.digest, digestOf(CONTENT));
+    assert.equal(
+        (await trajectory.readWithBoundary(ref, failed.state.run.committedThroughSequence))
+            .committed.filter(event => event.eventType === "run_completed").length,
+        0,
+    );
+
+    const resumedExecutor = executorFor([submitDecision()]);
+    const resumed = await new Runner({
+        store,
+        trajectoryStore: trajectory,
+        executor: resumedExecutor,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run(ref);
+
+    assert.equal(resumed.ok, true);
+    if (!resumed.ok) return;
+    assert.equal(resumed.state.status, "completed");
+    assert.equal(resumedExecutor.calls(), 0);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.specArtifact?.digest, digestOf(CONTENT));
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(
+        (await trajectory.readWithBoundary(ref, saved.state.run.committedThroughSequence))
+            .committed.filter(event => event.eventType === "run_completed").length,
+        1,
+    );
+});
+
+test("file-backed recovery commits exactly one terminal event", async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-spec-settlement-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const initial = startedGoal({ goalId: "goal-spec-terminal-file-retry", purpose: "spec" });
+    const store = new FileTerminalFaultStore(directory);
+    await store.save(initial);
+    const files = new JsonFileRunSpecStore(directory);
+    const ref = { goalId: initial.id, runId: "run-1" };
+
+    await assert.rejects(
+        new Runner({
+            store,
+            trajectoryStore: new JsonFileTrajectoryStore(directory),
+            executor: executorFor([submitDecision()]),
+            specDraftChecker: checkerFor([{ ok: true }]),
+            runSpecStore: files,
+        }).run(ref),
+        /injected failure before terminal save/,
+    );
+
+    assert.equal(await files.read({ ...ref, digest: digestOf(CONTENT) }), CONTENT);
+    assert.equal((await store.restore(initial.id))?.state.run.pendingSpecSubmission?.digest, digestOf(CONTENT));
+
+    const resumedExecutor = executorFor([submitDecision()]);
+    await new Runner({
+        store,
+        trajectoryStore: new JsonFileTrajectoryStore(directory),
+        executor: resumedExecutor,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run(ref);
+
+    assert.equal(resumedExecutor.calls(), 0);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "completed");
+    assert.equal(saved.state.run.specArtifact?.digest, digestOf(CONTENT));
+    const reopened = new JsonFileTrajectoryStore(directory);
+    const { committed } = await reopened.readWithBoundary(ref, saved.state.run.committedThroughSequence);
+    assert.equal(committed.filter(event => event.eventType === "run_completed").length, 1);
+});
+
+test("cancellation after a failed terminal write leaves the stale terminal fact uncommitted", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-cancel-after-terminal-failure", purpose: "spec" });
+    const store = new InMemoryTerminalFaultStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const files = new FakeSpecStore();
+    const ref = { goalId: initial.id, runId: "run-1" };
+    const runner = new Runner({
+        store,
+        trajectoryStore: trajectory,
+        executor: executorFor([submitDecision()]),
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    });
+
+    await assert.rejects(runner.run(ref), /injected failure before terminal save/);
+    assert.equal(files.files.get(ref.runId), CONTENT);
+    assert.equal((await runner.interrupt(ref, "cancel-after-failed-terminal")).ok, true);
+
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "cancelled");
+    assert.equal(saved.state.run.specArtifact, undefined);
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(files.files.get(ref.runId), CONTENT);
+    const boundary = await trajectory.readWithBoundary(ref, saved.state.run.committedThroughSequence);
+    assert.equal(boundary.committed.filter(event => event.eventType === "run_completed").length, 0);
+    assert.equal(boundary.uncommittedTail.filter(event => event.eventType === "run_completed").length, 1);
 });
