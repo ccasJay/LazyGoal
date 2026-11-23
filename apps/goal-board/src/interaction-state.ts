@@ -153,6 +153,29 @@ export type QuestionDraftEvent =
   | { readonly kind: "reply_text"; readonly value: string };
 
 /**
+ * 判断问卷事件是否只修改本地草稿。
+ *
+ * @remarks
+ * 只按判别字段归类，不读取草稿或题目内容；提交、跳过、核验与停止不属于草稿事件。
+ *
+ * @param event - 交互区域收到的问卷事件。
+ * @returns 草稿事件返回 `true`，调用方可安全交给 {@link applyQuestionDraftEvent}。
+ * @example
+ * ```ts
+ * if (isQuestionDraftEvent(event)) setDraft((state) => applyQuestionDraftEvent(state, questions, event));
+ * ```
+ */
+export function isQuestionDraftEvent(
+  event: { readonly kind: string },
+): event is QuestionDraftEvent {
+  return event.kind === "move_question"
+    || event.kind === "toggle_option"
+    || event.kind === "other_text"
+    || event.kind === "mode"
+    || event.kind === "reply_text";
+}
+
+/**
  * 应用一次本地草稿事件。
  *
  * @remarks

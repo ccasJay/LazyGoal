@@ -27,11 +27,13 @@ import {
   createQuestionDraft,
   decisionSummary,
   isInvalidatingInteractionCode,
+  isQuestionDraftEvent,
   needsVerification,
   questionDraftFor,
   resolveDecisionInputId,
   selectInteractionSubmission,
   type InteractionSubmissionState,
+  type QuestionDraftEvent,
   type QuestionDraftState,
 } from "./interaction-state";
 import { errorMessage, toSessionInteractionResponse, type BrowserGoalInteractionCommand } from "./types";
@@ -1056,6 +1058,20 @@ function formatToolInput(input: unknown): string {
   }
 }
 
+/** 读取已就绪的问答详情；加载中、失败或种类不匹配时返回 `undefined`。 */
+function readyQuestionDetail(
+  detail: InteractionDetailState,
+): Extract<BrowserInteractionDetail, { kind: "question" }> | undefined {
+  return detail.kind === "ready" && detail.detail.kind === "question"
+    ? detail.detail
+    : undefined;
+}
+
+/** 从详情状态读取当前问卷题目；未就绪或种类不匹配时返回空列表。 */
+function questionsOf(detail: InteractionDetailState): readonly BrowserAskUserQuestion[] {
+  return readyQuestionDetail(detail)?.questions ?? [];
+}
+
 /**
  * 问答交互区域容器。
  *
@@ -1082,6 +1098,7 @@ export function QuestionInteractionRegion({
   const { submission, submitCommand, verifyFrozen } = useInteractionSubmission({ view, control, onRefreshSession, onDecisionAccepted });
   const [draft, setDraft] = useState<QuestionDraftState>(createQuestionDraft);
   const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const requestId = view.requestId ?? "";
 
   const identity = `${view.runId}:${view.interactionId}`;
   useEffect(() => {
@@ -1089,57 +1106,84 @@ export function QuestionInteractionRegion({
     setSkipConfirmOpen(false);
   }, [identity]);
 
+  const handlers = {
+    submit_answers: () => {
+      void submitCommand({
+        kind: "answer_ask_user",
+        runId: view.runId,
+        requestId,
+        answers: buildAnswers(draft, questionsOf(detail)),
+      });
+    },
+    submit_reply: () => {
+      const content = draft.replyText.trim();
+      if (content.length === 0) return;
+      void submitCommand({ kind: "reply_to_question", runId: view.runId, requestId, content });
+    },
+    request_skip: () => setSkipConfirmOpen(true),
+    cancel_skip: () => setSkipConfirmOpen(false),
+    confirm_skip: () => {
+      setSkipConfirmOpen(false);
+      void submitCommand({ kind: "skip_question", runId: view.runId, requestId: view.requestId ?? "" });
+    },
+    verify: () => { void verifyFrozen(); },
+    retry: () => {
+      if (submission.frozen !== null) void submitCommand(submission.frozen.command);
+    },
+    stop: () => { void onInterrupt(); },
+  } satisfies Record<Exclude<QuestionViewEvent["kind"], QuestionDraftEvent["kind"]>, () => void>;
+
   function handleEvent(event: QuestionViewEvent): void {
-    if (detail.kind !== "ready" || detail.detail.kind !== "question") {
+    const ready = readyQuestionDetail(detail);
+    if (ready === undefined) {
       if (event.kind === "stop") void onInterrupt();
       return;
     }
-    const questions = detail.detail.questions;
-    switch (event.kind) {
-      case "move_question":
-      case "toggle_option":
-      case "other_text":
-      case "mode":
-      case "reply_text":
-        setDraft((state) => applyQuestionDraftEvent(state, questions, event));
-        if (event.kind === "mode") setSkipConfirmOpen(false);
-        return;
-      case "submit_answers":
-        void submitCommand({
-          kind: "answer_ask_user",
-          runId: view.runId,
-          requestId: view.requestId ?? "",
-          answers: buildAnswers(draft, questions),
-        });
-        return;
-      case "submit_reply": {
-        const content = draft.replyText.trim();
-        if (content.length === 0) return;
-        void submitCommand({ kind: "reply_to_question", runId: view.runId, requestId: view.requestId ?? "", content });
-        return;
-      }
-      case "request_skip":
-        setSkipConfirmOpen(true);
-        return;
-      case "cancel_skip":
-        setSkipConfirmOpen(false);
-        return;
-      case "confirm_skip":
-        setSkipConfirmOpen(false);
-        void submitCommand({ kind: "skip_question", runId: view.runId, requestId: view.requestId ?? "" });
-        return;
-      case "verify":
-        void verifyFrozen();
-        return;
-      case "retry":
-        if (submission.frozen !== null) void submitCommand(submission.frozen.command);
-        return;
-      case "stop":
-        void onInterrupt();
-        return;
+    if (isQuestionDraftEvent(event)) {
+      setDraft((state) => applyQuestionDraftEvent(state, ready.questions, event));
+      if (event.kind === "mode") setSkipConfirmOpen(false);
+      return;
     }
+    handlers[event.kind]();
   }
 
+  return (
+    <QuestionRegionContent
+      detail={detail}
+      reload={reload}
+      view={view}
+      draft={draft}
+      submission={submission}
+      chrome={chrome}
+      skipConfirmOpen={skipConfirmOpen}
+      onEvent={handleEvent}
+      onInterrupt={onInterrupt}
+    />
+  );
+}
+
+/** 详情就绪、失败与种类不匹配的渲染分支；事件处理留在区域容器中。 */
+function QuestionRegionContent({
+  detail,
+  reload,
+  view,
+  draft,
+  submission,
+  chrome,
+  skipConfirmOpen,
+  onEvent,
+  onInterrupt,
+}: {
+  detail: InteractionDetailState;
+  reload: () => void;
+  view: BrowserInteractionView;
+  draft: QuestionDraftState;
+  submission: InteractionSubmissionState;
+  chrome: InteractionRegionChrome;
+  skipConfirmOpen: boolean;
+  onEvent: (event: QuestionViewEvent) => void;
+  onInterrupt: () => Promise<void>;
+}) {
   if (detail.kind === "loading") {
     return <InteractionLoading />;
   }
@@ -1157,7 +1201,6 @@ export function QuestionInteractionRegion({
   if (detail.detail.kind !== "question") {
     return <InteractionMismatch />;
   }
-
   return (
     <QuestionInteractionView
       interactionId={view.interactionId}
@@ -1166,7 +1209,7 @@ export function QuestionInteractionRegion({
       submission={submission}
       chrome={chrome}
       skipConfirmOpen={skipConfirmOpen}
-      onEvent={handleEvent}
+      onEvent={onEvent}
     />
   );
 }

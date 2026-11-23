@@ -173,10 +173,7 @@ export function askUserAnswerSelectionCount(answer: AskUserAnswer): number {
  * validateAskUserAnswer(question, { questionId: question.id, optionIds: [question.options[0].id] });
  * ```
  */
-export function validateAskUserAnswer(
-    question: AskUserQuestion,
-    answer: AskUserAnswer,
-): void {
+function assertValidSelectedOptions(question: AskUserQuestion, answer: AskUserAnswer): void {
     const validOptionIds = new Set(question.options.map((option) => option.id));
     const selectedOptions = new Set<string>();
     for (const optionId of answer.optionIds) {
@@ -188,6 +185,13 @@ export function validateAskUserAnswer(
         }
         selectedOptions.add(optionId);
     }
+}
+
+export function validateAskUserAnswer(
+    question: AskUserQuestion,
+    answer: AskUserAnswer,
+): void {
+    assertValidSelectedOptions(question, answer);
 
     const hasOtherText = answer.otherText !== undefined && answer.otherText.trim().length > 0;
     if (answer.otherText !== undefined && !hasOtherText) {

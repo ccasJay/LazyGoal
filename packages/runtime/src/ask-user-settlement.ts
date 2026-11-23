@@ -8,6 +8,33 @@ import type { GoalUserAction } from "./trigger";
 import type { TrajectoryEvent, TrajectoryEventDraft, TrajectoryEventPayload } from "./trajectory";
 
 /**
+ * 判断用户操作是否属于问答决定。
+ *
+ * @remarks
+ * 只有逐题回答、整体回复与跳过可以结算问答等待；其它操作必须按 Action 或
+ * blocked 规则处理，不得伪造问答决定。
+ *
+ * @param action - 当前恢复请求携带的用户操作。
+ * @returns 三种问答决定之一时返回 `true`。
+ * @example
+ * ```ts
+ * isAskUserDecisionAction({ kind: "skip_question", requestId: "ask-1" }); // true
+ * ```
+ */
+export function isAskUserDecisionAction(
+    action: GoalUserAction,
+): action is AskUserDecisionSubset {
+    return action.kind === "answer_ask_user"
+        || action.kind === "reply_to_question"
+        || action.kind === "skip_question";
+}
+
+type AskUserDecisionSubset =
+    Extract<GoalUserAction, { readonly kind: "answer_ask_user" }>
+    | Extract<GoalUserAction, { readonly kind: "reply_to_question" }>
+    | Extract<GoalUserAction, { readonly kind: "skip_question" }>;
+
+/**
  * 结算一次 `ask_user` 等待的三种用户决定。
  *
  * @remarks

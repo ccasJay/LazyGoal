@@ -25,6 +25,7 @@ import type {
 import {
     askUserSettlementFacts,
     claimsAskUserFact,
+    isAskUserDecisionAction,
     planAskUserDecision,
     type AskUserDecision,
 } from "./ask-user-settlement";
@@ -1727,22 +1728,12 @@ export class GoalCoordinator {
 
         this.validateGoalProtocol(goal);
 
-        if (goal.state.run.status !== "waiting") {
-            return this.goalNotWaiting(request.ref);
-        }
-
-        // 已受理但尚未处理的停止先于本次决定：旧等待的回答与批准都必须失效。
-        if (goal.state.run.interruption?.status === "requested") {
-            return this.invalidGoalInput(
-                `Run "${request.ref.runId}" was interrupted by "${goal.state.run.interruption.requestId}"; the previous wait can no longer be answered`,
-            );
-        }
+        const refusal = this.refuseUnavailableResume(goal, request.ref);
+        if (refusal !== undefined) return refusal;
 
         const pendingInteraction = goal.state.run.pendingInteraction;
         if (pendingInteraction !== undefined) {
-            if (request.action.kind !== "answer_ask_user"
-                && request.action.kind !== "reply_to_question"
-                && request.action.kind !== "skip_question") {
+            if (!isAskUserDecisionAction(request.action)) {
                 return this.invalidGoalInput(
                     "ask_user interaction requires an answer_ask_user, reply_to_question or skip_question action",
                 );
@@ -1762,6 +1753,29 @@ export class GoalCoordinator {
         }
 
         return this.settleBlockedMessage(goal, request.action, control);
+    }
+
+    /**
+     * 拒绝当前无法结算的恢复请求。
+     *
+     * @remarks
+     * 只有 waiting Run 可以接受用户决定；已受理但尚未处理的停止先于本次决定，
+     * 旧等待的回答与批准都必须失效。返回 `undefined` 表示等待仍然有效。
+     */
+    private refuseUnavailableResume(
+        goal: Goal,
+        ref: RunRef,
+    ): GoalProgressFailure | undefined {
+        if (goal.state.run.status !== "waiting") {
+            return this.goalNotWaiting(ref);
+        }
+        const interruption = goal.state.run.interruption;
+        if (interruption?.status === "requested") {
+            return this.invalidGoalInput(
+                `Run "${ref.runId}" was interrupted by "${interruption.requestId}"; the previous wait can no longer be answered`,
+            );
+        }
+        return undefined;
     }
 
     /**
