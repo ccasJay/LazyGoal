@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
+    askUserSettlementFacts,
+    ASK_USER_SKIP_MESSAGE,
+    claimsAskUserFact,
+    isAskUserDecisionAction,
+    planAskUserDecision,
     createGoal,
     GoalCoordinator,
     rebuildWorkingMemory,
@@ -358,4 +363,200 @@ test("cancellation after a failed settlement hides the abandoned answer", async 
     assert.equal(committedTypes.includes("run_cancelled"), true);
     assert.equal(committedTypes.includes("ask_user_answered"), false);
     assert.equal(saved.state.messages.some((message) => message.content === ANSWER_CONTENT), false);
+});
+
+const twoQuestionPending = {
+    kind: "ask_user" as const,
+    requestId: "ask-1",
+    questions: [
+        {
+            id: "q-1",
+            header: "选择数据库",
+            question: "Which database should be used?",
+            options: [
+                { id: "o-1", label: "PostgreSQL" },
+                { id: "o-2", label: "MySQL" },
+            ],
+            multiSelect: false as const,
+        },
+        {
+            id: "q-2",
+            header: "附加说明",
+            question: "Anything else?",
+            options: [
+                { id: "o-3", label: "Yes" },
+                { id: "o-4", label: "No" },
+            ],
+            multiSelect: true as const,
+        },
+    ],
+};
+
+test("planAskUserDecision 拒绝过期请求与非法答案并保持载荷一致", () => {
+    const blankRequest = planAskUserDecision(twoQuestionPending, {
+        kind: "skip_question",
+        requestId: "   ",
+    });
+    assert.deepEqual(blankRequest, { ok: false, message: "requestId must not be empty" });
+
+    const stale = planAskUserDecision(twoQuestionPending, {
+        kind: "skip_question",
+        requestId: "ask-0",
+    });
+    assert.equal(stale.ok, false);
+    assert.match(stale.ok ? "" : stale.message, /ask-0.*ask-1/);
+
+    const blankReply = planAskUserDecision(twoQuestionPending, {
+        kind: "reply_to_question",
+        requestId: "ask-1",
+        content: "   ",
+    });
+    assert.deepEqual(blankReply, { ok: false, message: "Question reply must not be empty" });
+
+    const blankOther = planAskUserDecision(twoQuestionPending, {
+        kind: "answer_ask_user",
+        requestId: "ask-1",
+        answers: [{ questionId: "q-1", optionIds: [], otherText: "  " }],
+    });
+    assert.equal(blankOther.ok, false);
+
+    const unknownOption = planAskUserDecision(twoQuestionPending, {
+        kind: "answer_ask_user",
+        requestId: "ask-1",
+        answers: [{ questionId: "q-1", optionIds: ["o-9"] }],
+    });
+    assert.equal(unknownOption.ok, false);
+    assert.match(unknownOption.ok ? "" : unknownOption.message, /not valid/);
+
+    const singleConflict = planAskUserDecision(twoQuestionPending, {
+        kind: "answer_ask_user",
+        requestId: "ask-1",
+        answers: [{ questionId: "q-1", optionIds: ["o-1", "o-2"] }],
+    });
+    assert.equal(singleConflict.ok, false);
+    assert.match(singleConflict.ok ? "" : singleConflict.message, /exactly one selection/);
+
+    const partial = planAskUserDecision(twoQuestionPending, {
+        kind: "answer_ask_user",
+        requestId: "ask-1",
+        answers: [
+            { questionId: "q-1", optionIds: ["o-1"] },
+            { questionId: "q-2", optionIds: [], otherText: "A" },
+        ],
+    });
+    assert.equal(partial.ok, true);
+    if (!partial.ok) return;
+    assert.equal(partial.content, [
+        "### 选择数据库",
+        "Which database should be used?",
+        "Answer: PostgreSQL",
+        "",
+        "### 附加说明",
+        "Anything else?",
+        "Answer: Other: A",
+    ].join("\n"));
+    assert.deepEqual(partial.fact, {
+        eventType: "ask_user_answered",
+        payload: {
+            type: "ask_user_answered",
+            requestId: "ask-1",
+            answers: [
+                { questionId: "q-1", optionIds: ["o-1"] },
+                { questionId: "q-2", optionIds: [], otherText: "A" },
+            ],
+        },
+    });
+
+    const unanswered = planAskUserDecision(twoQuestionPending, {
+        kind: "answer_ask_user",
+        requestId: "ask-1",
+        answers: [{ questionId: "q-1", optionIds: [] }],
+    });
+    assert.equal(unanswered.ok, true);
+    if (!unanswered.ok) return;
+    assert.match(unanswered.content, /Answer: Not answered/);
+    assert.deepEqual(
+        unanswered.fact.eventType === "ask_user_answered" ? unanswered.fact.payload.answers : [],
+        [],
+    );
+
+    const reply = planAskUserDecision(twoQuestionPending, {
+        kind: "reply_to_question",
+        requestId: "ask-1",
+        content: "用 SQLite",
+    });
+    assert.deepEqual(reply, {
+        ok: true,
+        content: "用 SQLite",
+        fact: {
+            eventType: "ask_user_replied",
+            payload: { type: "ask_user_replied", requestId: "ask-1", content: "用 SQLite" },
+        },
+    });
+
+    const skip = planAskUserDecision(twoQuestionPending, { kind: "skip_question", requestId: "ask-1" });
+    assert.deepEqual(skip, {
+        ok: true,
+        content: ASK_USER_SKIP_MESSAGE,
+        fact: {
+            eventType: "ask_user_skipped",
+            payload: { type: "ask_user_skipped", requestId: "ask-1" },
+        },
+    });
+});
+
+test("claimsAskUserFact 只认领同种事实的同一载荷", () => {
+    const facts = askUserSettlementFacts(
+        "goal-ask-claim",
+        "run-1",
+        "executing",
+        {
+            eventType: "ask_user_answered",
+            payload: {
+                type: "ask_user_answered",
+                requestId: "ask-1",
+                answers: [{ questionId: "q-1", optionIds: ["o-1"] }],
+            },
+        },
+    );
+    const resumed = facts[0]!;
+    const answered = facts[1]!;
+    assert.deepEqual(facts.map((fact) => fact.eventType), ["run_resumed", "ask_user_answered"]);
+    const resumedEvent = {
+        ...resumed,
+        eventId: "e-1",
+        eventSchemaVersion: 1 as const,
+        sequence: 1,
+        occurredAt: new Date(0).toISOString(),
+    };
+    const answeredEvent = {
+        ...answered,
+        eventId: "e-2",
+        eventSchemaVersion: 1 as const,
+        sequence: 2,
+        occurredAt: new Date(0).toISOString(),
+    };
+
+    assert.equal(claimsAskUserFact(resumed, resumedEvent), true);
+    assert.equal(claimsAskUserFact(answered, answeredEvent), true);
+    assert.equal(claimsAskUserFact(resumed, answeredEvent), false);
+    assert.equal(claimsAskUserFact(answered, resumedEvent), false);
+
+    const otherPayload = {
+        goalId: "goal-ask-claim",
+        runId: "run-1",
+        phase: "executing" as const,
+        eventType: "ask_user_answered" as const,
+        payload: { type: "ask_user_answered" as const, requestId: "ask-2", answers: [] },
+    };
+    assert.equal(claimsAskUserFact(otherPayload, answeredEvent), false);
+});
+
+test("isAskUserDecisionAction 只接受三种问答决定", () => {
+    assert.equal(isAskUserDecisionAction({ kind: "answer_ask_user", requestId: "ask-1", answers: [] }), true);
+    assert.equal(isAskUserDecisionAction({ kind: "reply_to_question", requestId: "ask-1", content: "继续" }), true);
+    assert.equal(isAskUserDecisionAction({ kind: "skip_question", requestId: "ask-1" }), true);
+    assert.equal(isAskUserDecisionAction({ kind: "message", content: "继续" }), false);
+    assert.equal(isAskUserDecisionAction({ kind: "approve_action", actionId: "action-1" }), false);
+    assert.equal(isAskUserDecisionAction({ kind: "approve", requestId: "ask-1" }), false);
 });
