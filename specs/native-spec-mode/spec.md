@@ -83,6 +83,6 @@ flowchart LR
 - 状态：已实现，等待用户验证合并
 - 验证：`npx tsc --noEmit`、`npm run contracts:generate -- --check`、`npm run check:docs`、`npm run check:dependencies` 通过；storage/browser 444、model/prompt 246、runtime 668（1 项既有失败）、goal-server 140、goal-board 323/325（2 项既有失败）通过
 - 结果：真实模型 Web 验收完成两次 Spec Run，两份草案按 Run 列出并在刷新后逐份打开；固定上游检查器覆盖有效草案、缺章节、非 proposed、空风险与无 frontmatter；取消后未提交文件不进入列表
-- 补充：终态提交按提交身份认领已追加但未提交的 `run_completed` 与 `context_epoch_closed`，失败后重启不重复写入；未认领的既有终态事实不随取消或失败提交进入有效边界。首次提交与恢复共用草案结算流程；草案读取补齐非法身份与缺失产物边界；普通 Run 的 `run_mode` 投影不携带写作目的
-- 补充验证：runtime 673/674（1 项既有 pendingStop 失败）、storage/browser 445、prompt/model 202、goal-server 140、goal-board 323/325（2 项既有失败）通过；`npx tsc --noEmit`、`npm run contracts:generate -- --check`、`npm run check:docs`、`npm run check:dependencies`、`git diff --check` 通过；Mutator（browser-run-spec、run-spec-store）14/14，Dryer 无新增重复
+- 补充：终态提交按提交身份认领已追加但未提交的 `run_completed` 与 `context_epoch_closed`，失败后重启不重复写入。本次追加新终态时边界照常推进，读取视图只保留该 Run 最后一种终态类型；更早的不同类型终态事实留作审计，Activity 仍能读取取消事件。首次提交与恢复共用草案结算流程；草案读取补齐非法身份与缺失产物边界；普通 Run 的 `run_mode` 投影不携带写作目的；模型执行基线更新为 Spec Mode 模板来源差异，全部请求场景未变
+- 补充验证：全量回归 3118/3121，失败为既有问答组件 2 项与既有 pendingStop 1 项；runtime 673/674（同一 pendingStop）、storage/browser 446、model-context 102、model-execution 基线 2、prompt/model-view/prompt-renderer/model-request 100、goal-server 140、goal-board 323/325（2 项既有失败）通过；`npx tsc --noEmit`、`npm run contracts:generate -- --check`、`npm run check:docs`、`npm run check:dependencies`、`git diff --check` 通过；Mutator（browser-run-spec、run-spec-store）14/14，Dryer 无新增重复
 - 未决：上游仓库在固定提交没有许可证文件，再分发前需确认授权；旧 `specs/spec-mode` 提案仍保留
