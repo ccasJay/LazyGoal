@@ -11,6 +11,7 @@ import type {
     RequestThink,
     RunStageCompleteAgentDecision,
     RunStageUpdateAgentDecision,
+    SubmitSpecAgentDecision,
     SystemAskUserInput,
     SystemCompleteRunInput,
     SystemCompleteRunStageInput,
@@ -19,6 +20,7 @@ import type {
     SystemContextLookupInput,
     SystemFailGoalInput,
     SystemFindToolsInput,
+    SystemSubmitSpecInput,
     SystemRequestThinkInput,
     SystemReviseRunStageInput,
     SystemStartRunStageInput,
@@ -76,6 +78,8 @@ export interface ExecutingDecisionBindings {
     readonly toolCall: ContractBinding<ToolCallDecisionEnvelope>;
     /** 普通 Run 完成决策。 */
     readonly normalComplete: ContractBinding<NormalCompleteAgentDecision>;
+    /** Spec Mode 草案提交决策。 */
+    readonly submitSpec: ContractBinding<SubmitSpecAgentDecision>;
     /** 等待决策。 */
     readonly wait: ContractBinding<WaitAgentDecision>;
     /** 失败决策。 */
@@ -114,6 +118,8 @@ export interface SystemToolBindingSet {
     readonly completionReview: ContractBinding<SystemCompletionReviewInput>;
     /** 普通 Run 完成任务输入。 */
     readonly completeRun: ContractBinding<SystemCompleteRunInput>;
+    /** Spec Mode 草案提交输入。 */
+    readonly submitSpec: ContractBinding<SystemSubmitSpecInput>;
     /** 等待输入。 */
     readonly waitForInput: ContractBinding<SystemWaitForInputInput>;
     /** 失败输入。 */

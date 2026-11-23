@@ -216,5 +216,19 @@ export type CompactCommandEffect = { readonly kind: "compact_context" };
  */
 export type SupervisorCommandEffect = { readonly kind: "promote_supervisor" };
 
+/**
+ * `/spec` 产生的控制副作用。
+ *
+ * @remarks
+ * UI 收到该 effect 后以需求正文提交一条 `spec` 会话输入；命令本身不创建 Run，
+ * 也不判断当前 Goal 是否可开启新一轮。
+ *
+ * @example
+ * ```ts
+ * const effect: SpecCommandEffect = { kind: "start_spec", requirement: "支持多份草案" };
+ * ```
+ */
+export type SpecCommandEffect = { readonly kind: "start_spec"; readonly requirement: string };
+
 /** Slash 命令产生的 UI/Runtime 控制副作用。 */
-export type SlashCommandEffect = ModelCommandEffect | CompactCommandEffect | SupervisorCommandEffect;
+export type SlashCommandEffect = ModelCommandEffect | CompactCommandEffect | SupervisorCommandEffect | SpecCommandEffect;

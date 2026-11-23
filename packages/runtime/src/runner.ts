@@ -33,6 +33,8 @@ import type {
     PendingInteractionAskUser,
     PendingThink,
     PendingModelRepair,
+    PendingSpecSubmission,
+    RunSpecArtifact,
     AssistantMessagePurpose,
     GoalMessageSource,
 } from "./domain";
@@ -98,6 +100,13 @@ import {
     type SandboxAccessRequest,
     type SandboxExecutionPlan,
 } from "../../sandbox/src/index";
+import {
+    SpecDraftConflictError,
+    SpecDraftUnavailableError,
+    type RunSpecStore,
+    type SpecDraftChecker,
+    type SpecDraftValidation,
+} from "./spec-writing";
 import {
     DEFAULT_PERMISSION_PROFILE,
     evaluatePermissionBoundary,
@@ -792,6 +801,13 @@ function prepareToolAction(
         );
     }
 
+    if (goal.state.run.purpose === "spec" && !registration.definition.isReadOnly) {
+        throw new RunnerExecutionError(
+            "TOOL_NOT_AUTHORIZED",
+            `Tool "${action.toolId}" is not read-only and cannot run in a Spec Writing Run`,
+        );
+    }
+
     let prepared: PreparedToolResult;
 
     try {
@@ -1155,6 +1171,10 @@ export interface RunnerDependencies {
      * @remarks
      * 每个待判定 Action 都在决策期重新读取档位；读取失败向上抛出，不回退默认档位。
      */
+    /** 可选的固定上游草案校验器；省略时 Spec Run 无法提交草案。 */
+    readonly specDraftChecker?: SpecDraftChecker;
+    /** 可选的 Run 草案发布与读取边界；省略时 Spec Run 无法提交草案。 */
+    readonly runSpecStore?: RunSpecStore;
     readonly permissionProfileStore?: ProjectPermissionProfileStore;
 }
 
@@ -1204,6 +1224,8 @@ class RunExecutor {
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
     private readonly sandboxPlanResolver: SandboxPlanResolver | undefined;
     private readonly permissionProfileStore: ProjectPermissionProfileStore | undefined;
+    private readonly specDraftChecker: SpecDraftChecker | undefined;
+    private readonly runSpecStore: RunSpecStore | undefined;
     private readonly activeRunControllers = new Map<string, AbortController>();
     /** 当前 Run 的瞬时导航投影；Goal 字段已定义时优先使用 Goal 上的增量结果。 */
     private navigationProjection:
@@ -1229,6 +1251,8 @@ class RunExecutor {
         this.toolPolicy = dependencies.toolPolicy ?? ALLOW_ALL_TOOL_POLICY;
         this.sandboxGrantLookup = dependencies.sandboxGrantLookup;
         this.permissionProfileStore = dependencies.permissionProfileStore;
+        this.specDraftChecker = dependencies.specDraftChecker;
+        this.runSpecStore = dependencies.runSpecStore;
         this.workspaceId = dependencies.workspaceId;
         this.workspaceRoot = dependencies.workspaceRoot;
         this.sandboxPlanResolver = dependencies.sandboxPlanResolver;
@@ -1423,6 +1447,13 @@ class RunExecutor {
         }
 
         this.validateGoalProtocol(goal);
+
+        if (
+            goal.state.run.status === "running"
+            && goal.state.run.pendingSpecSubmission !== undefined
+        ) {
+            return this.resumePendingSpecSubmission(goal, effectiveControl);
+        }
 
         if (
             goal.state.run.status === "running"
@@ -2495,6 +2526,65 @@ class RunExecutor {
         }
     }
 
+    /**
+     * 校验当前 Run 的写作目的允许的决策集合。
+     *
+     * @remarks
+     * Spec Run 只接受只读调查、问答、失败、上下文查询与草案提交；普通 Run 不接受
+     * 草案提交。违规输出按现有 Decide 纠错预算反馈，不执行任何副作用。
+     */
+    private assertRunPurposeDecision(
+        goal: Goal,
+        decision: AgentDecision,
+        executionUnitId: string,
+    ): void {
+        const specRun = goal.state.run.purpose === "spec";
+        const allowedSpecDecisions = new Set<AgentDecision["kind"]>([
+            "tool_call",
+            "tool_discovery",
+            "context_lookup",
+            "ask_user",
+            "fail",
+            "submit_spec",
+            "context_checkpoint",
+        ]);
+        if (specRun && !allowedSpecDecisions.has(decision.kind)) {
+            throw new ModelStageFeedbackError(createRuntimeFeedback({
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                executionUnitId,
+                stepOrdinal: goal.state.run.stepCount + 1,
+                stage: "decide",
+                origin: "decision_semantics",
+                code: "SPEC_DECISION_UNAVAILABLE",
+                attempt: 1,
+                issues: [{
+                    code: "SPEC_DECISION_UNAVAILABLE",
+                    path: ["result", "kind"],
+                    message: `A Spec Writing Run cannot use "${decision.kind}". Use read-only business tools, ask_user, or system_submit_spec.`,
+                }],
+                constraints: ["Do not request completion, plan updates, run stages, waits, or other writes. Submit the draft with system_submit_spec."],
+            }), "Spec Writing Run decision is not allowed");
+        }
+        if (!specRun && decision.kind === "submit_spec") {
+            throw new ModelStageFeedbackError(createRuntimeFeedback({
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                executionUnitId,
+                stepOrdinal: goal.state.run.stepCount + 1,
+                stage: "decide",
+                origin: "decision_semantics",
+                code: "SPEC_RUN_REQUIRED",
+                attempt: 1,
+                issues: [{
+                    code: "SPEC_RUN_REQUIRED",
+                    path: ["result", "kind"],
+                    message: "system_submit_spec is only available in a Spec Writing Run.",
+                }],
+            }), "Spec draft submission requires a Spec Writing Run");
+        }
+    }
+
     private validateDecisionForStage(
         goal: Goal,
         candidate: unknown,
@@ -2511,6 +2601,7 @@ class RunExecutor {
             }
             throw error;
         }
+        this.assertRunPurposeDecision(goal, decision, executionUnitId);
 
         let acceptedContextNotes: readonly RuntimeContextNote[] | undefined;
         if ("contextNotes" in decision && Array.isArray(decision.contextNotes) && decision.contextNotes.length > 0) {
@@ -2672,7 +2763,7 @@ class RunExecutor {
         }
 
         const isSystemTool = decision.action.toolId.startsWith("system_");
-        if (!isSystemTool) {
+        if (!isSystemTool && goal.state.run.purpose !== "spec") {
             if (goal.state.run.currentStage === undefined || goal.state.run.currentStage.status !== "executing") {
                 throw new ModelStageFeedbackError(createRuntimeFeedback({
                     goalId: goal.id,
@@ -2910,6 +3001,296 @@ class RunExecutor {
                 },
             };
         });
+    }
+
+    /**
+     * 在提交草案前按固定上游规则校验正文。
+     *
+     * @remarks
+     * 正文问题作为 Decide 阶段反馈返回，由模型修正后重试；校验依赖缺失以明确的
+     * 执行失败结束，不写入文件或终态。
+     */
+    private async validateSpecDraftForStage(
+        goal: Goal,
+        decision: Extract<AgentDecision, { readonly kind: "submit_spec" }>,
+        executionUnitId: string,
+    ): Promise<void> {
+        const checker = this.specDraftChecker;
+        if (checker === undefined) {
+            throw new RunnerExecutionError(
+                "SPEC_WRITING_UNAVAILABLE",
+                "Spec draft validation is not available in this Runtime composition",
+                undefined,
+                goal,
+            );
+        }
+        let result: SpecDraftValidation;
+        try {
+            result = await checker.validate({ feature: decision.feature, content: decision.content });
+        } catch (error) {
+            if (error instanceof SpecDraftUnavailableError) {
+                throw new RunnerExecutionError(
+                    "SPEC_WRITING_UNAVAILABLE",
+                    error.message,
+                    undefined,
+                    goal,
+                );
+            }
+            throw error;
+        }
+        if (result.ok) return;
+        throw new ModelStageFeedbackError(createRuntimeFeedback({
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            executionUnitId,
+            stepOrdinal: goal.state.run.stepCount + 1,
+            stage: "decide",
+            origin: "decision_semantics",
+            code: "SPEC_DRAFT_INVALID",
+            attempt: 1,
+            issues: result.issues.map((issue) => ({
+                code: issue.code,
+                path: ["result", "content"],
+                message: issue.message,
+            })),
+            constraints: ["Correct the listed issues in the complete draft, then call system_submit_spec again."],
+        }), "Spec draft violates the fixed upstream plan contract");
+    }
+
+    /**
+     * 记录、发布并结算一次草案提交。
+     *
+     * @remarks
+     * 正文与摘要先随 Snapshot 提交，再以不覆盖方式写入当前 Run；写入成功后在同一
+     * 终态提交中写入 Run 完成、产物引用与上下文收尾。写入冲突保留原文件并明确失败。
+     */
+    private async settleSpecSubmission(
+        goal: Goal,
+        decision: Extract<AgentDecision, { readonly kind: "submit_spec" }>,
+        executionUnitId: string,
+        control?: ExecutionControl,
+    ): Promise<
+        | { readonly kind: "completed"; readonly goal: Goal }
+        | { readonly kind: "failed"; readonly result: RunnerResult }
+    > {
+        const store = this.runSpecStore;
+        if (store === undefined) {
+            return {
+                kind: "failed",
+                result: await this.stopWithExecutionError(
+                    this.withoutPendingSpecSubmission(goal),
+                    new RunnerExecutionError(
+                        "SPEC_WRITING_UNAVAILABLE",
+                        "Spec draft persistence is not available in this Runtime composition",
+                    ),
+                    control,
+                ),
+            };
+        }
+        const submissionId = executionUnitId;
+        const digest = `sha256:${createHash("sha256").update(decision.content, "utf8").digest("hex")}`;
+        const pending: PendingSpecSubmission = {
+            submissionId,
+            feature: decision.feature,
+            content: decision.content,
+            digest,
+        };
+        const recorded = await this.commitDecision(
+            this.withRun(goal, { ...goal.state.run, pendingSpecSubmission: pending }),
+            [{
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                phase: "executing",
+                executionUnitId,
+                eventType: "decision_received",
+                payload: { type: "decision_received", decision },
+            }],
+            undefined,
+            control,
+        );
+        let published;
+        try {
+            published = await store.publish({
+                goalId: recorded.id,
+                runId: recorded.state.run.id,
+                feature: decision.feature,
+                content: decision.content,
+            });
+        } catch (error) {
+            return {
+                kind: "failed",
+                result: await this.stopWithExecutionError(
+                    this.withoutPendingSpecSubmission(recorded),
+                    new RunnerExecutionError(
+                        error instanceof SpecDraftConflictError ? "SPEC_ARTIFACT_CONFLICT" : "TOOL_EXECUTION_ERROR",
+                        error instanceof Error ? error.message : String(error),
+                    ),
+                    control,
+                ),
+            };
+        }
+        if (published.digest !== pending.digest) {
+            return {
+                kind: "failed",
+                result: await this.stopWithExecutionError(
+                    this.withoutPendingSpecSubmission(recorded),
+                    new RunnerExecutionError(
+                        "SPEC_ARTIFACT_CONFLICT",
+                        "The published spec draft digest does not match the submitted content",
+                    ),
+                    control,
+                ),
+            };
+        }
+        return {
+            kind: "completed",
+            goal: await this.commitCompletedSpecDraft(recorded, decision, submissionId, published, control),
+        };
+    }
+
+    /**
+     * 重启后恢复一份已记录但未结算的草案提交。
+     *
+     * @remarks
+     * 只按 Snapshot 中记录的身份和正文摘要认领文件；内容一致时复用原结果并提交终态，
+     * 冲突时保留原文件并明确失败。
+     */
+    private async resumePendingSpecSubmission(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<RunnerResult> {
+        const pending = goal.state.run.pendingSpecSubmission;
+        if (pending === undefined) {
+            return { ok: true, state: goal.state.run };
+        }
+        const store = this.runSpecStore;
+        if (store === undefined) {
+            return this.stopWithExecutionError(
+                this.withoutPendingSpecSubmission(goal),
+                new RunnerExecutionError(
+                    "SPEC_WRITING_UNAVAILABLE",
+                    "Spec draft persistence is not available in this Runtime composition",
+                ),
+                control,
+            );
+        }
+        let published;
+        try {
+            published = await store.publish({
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                feature: pending.feature,
+                content: pending.content,
+            });
+        } catch (error) {
+            return this.stopWithExecutionError(
+                this.withoutPendingSpecSubmission(goal),
+                new RunnerExecutionError(
+                    error instanceof SpecDraftConflictError ? "SPEC_ARTIFACT_CONFLICT" : "TOOL_EXECUTION_ERROR",
+                    error instanceof Error ? error.message : String(error),
+                ),
+                control,
+            );
+        }
+        if (published.digest !== pending.digest) {
+            return this.stopWithExecutionError(
+                this.withoutPendingSpecSubmission(goal),
+                new RunnerExecutionError(
+                    "SPEC_ARTIFACT_CONFLICT",
+                    "The saved spec draft digest does not match the recorded submission",
+                ),
+                control,
+            );
+        }
+        const decision = {
+            kind: "submit_spec" as const,
+            feature: pending.feature,
+            content: pending.content,
+        };
+        const completed = await this.commitCompletedSpecDraft(
+            goal,
+            decision,
+            pending.submissionId,
+            published,
+            control,
+        );
+        return { ok: true, state: completed.state.run };
+    }
+
+    /** 在终态提交中写入产物引用并清理待发布记录。 */
+    private async commitCompletedSpecDraft(
+        goal: Goal,
+        decision: Extract<AgentDecision, { readonly kind: "submit_spec" }>,
+        submissionId: string,
+        published: { readonly digest: string; readonly bytes: number },
+        control?: ExecutionControl,
+    ): Promise<Goal> {
+        const { pendingSpecSubmission: _pending, ...run } = goal.state.run;
+        const artifact: RunSpecArtifact = {
+            submissionId,
+            feature: decision.feature,
+            digest: published.digest,
+            bytes: published.bytes,
+        };
+        const terminalRun = this.applyTransition(run, {
+            kind: "decision",
+            decision: {
+                kind: "complete",
+                summary: `Spec draft saved: ${decision.feature}.`,
+                evidenceSequences: [],
+            },
+        });
+        const completedGoal = this.appendDecisionMessage(
+            this.withRun(goal, { ...terminalRun, specArtifact: artifact }),
+            decision,
+            submissionId,
+        );
+        const facts: TrajectoryEventDraft[] = [{
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            phase: "executing",
+            eventType: "run_completed",
+            payload: { type: "run_completed", summary: `Spec draft saved: ${decision.feature}.` },
+        }];
+        const closed = this.contextEpochClosedFact(completedGoal, "run_completed");
+        if (closed !== undefined) facts.push(closed);
+        try {
+            return await this.commitDecision(completedGoal, facts, undefined, control);
+        } catch (error) {
+            const verdict = await this.readCommittedSpecSubmission(completedGoal, submissionId);
+            if (verdict.status === "committed") return verdict.goal;
+            throw error;
+        }
+    }
+
+    /** 按 Run 身份与提交身份回读草案终态。 */
+    private async readCommittedSpecSubmission(
+        goal: Goal,
+        submissionId: string,
+    ): Promise<
+        | { readonly status: "committed"; readonly goal: Goal }
+        | { readonly status: "not-committed" }
+        | { readonly status: "unknown" }
+    > {
+        let restored: Goal | undefined;
+        try {
+            restored = await this.store.restore(goal.id);
+        } catch {
+            return { status: "unknown" };
+        }
+        if (restored === undefined) return { status: "unknown" };
+        if (restored.state.run.id !== goal.state.run.id) return { status: "unknown" };
+        const artifact = restored.state.run.specArtifact;
+        if (restored.state.run.status === "completed" && artifact?.submissionId === submissionId) {
+            return { status: "committed", goal: restored };
+        }
+        return { status: "not-committed" };
+    }
+
+    /** 从 Run 状态中移除未结算草案指针。 */
+    private withoutPendingSpecSubmission(goal: Goal): Goal {
+        const { pendingSpecSubmission: _pending, ...run } = goal.state.run;
+        return this.withRun(goal, run);
     }
 
     private async commitToolProgressPreservingSteers(
@@ -4134,7 +4515,9 @@ class RunExecutor {
                 this.toolRegistry,
             );
             throwIfAborted(control);
-            return definitions;
+            return goal.state.run.purpose === "spec"
+                ? definitions.filter((definition) => definition.isReadOnly)
+                : definitions;
         } catch (error) {
             if (isExecutionAbortedError(error)) {
                 throw error;
@@ -4939,6 +5322,13 @@ class RunExecutor {
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
+                                    if (normalizedDecision.decision.kind === "submit_spec") {
+                                        await this.validateSpecDraftForStage(
+                                            activeGoal,
+                                            normalizedDecision.decision,
+                                            executionUnitId,
+                                        );
+                                    }
                                     return {
                                         stageResult: {
                                             ...result,
@@ -5964,6 +6354,20 @@ class RunExecutor {
                         undefined,
                         expectedStageKey,
                     );
+                    contextLookupResult = undefined;
+                    contextLookupChainCount = 0;
+                    continue;
+                }
+
+                if (normalized.decision.kind === "submit_spec") {
+                    const settled = await this.settleSpecSubmission(
+                        goal,
+                        normalized.decision,
+                        executionUnitId,
+                        control,
+                    );
+                    if (settled.kind === "failed") return settled.result;
+                    goal = settled.goal;
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
                     continue;
@@ -7030,6 +7434,12 @@ class RunExecutor {
             return this.appendAssistantContent(goal, decision.summary, {
                 purpose: "answer",
                 source: { kind: "completion_candidate", candidateId },
+            });
+        }
+        if (decision.kind === "submit_spec") {
+            return this.appendAssistantContent(goal, `Spec draft saved: ${decision.feature}.`, {
+                purpose: "answer",
+                source: { kind: "runtime_notice", noticeId: `submit_spec:${candidateId}` },
             });
         }
         const content = decision.kind === "wait" ? decision.reason : decision.error;

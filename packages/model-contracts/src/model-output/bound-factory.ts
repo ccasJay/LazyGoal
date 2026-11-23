@@ -44,6 +44,7 @@ import {
     SystemRequestThinkSpec,
     SystemReviseRunStageSpec,
     SystemStartRunStageSpec,
+    SystemSubmitSpecSpec,
     SystemUpdateGoalPlanSpec,
     SystemWaitForInputSpec,
     type AnySystemToolSpec,
@@ -73,6 +74,8 @@ export type BoundModelOutputRequest =
         readonly allowThink?: boolean;
         /** 是否允许 Decide 使用工具发现控制分支。 */
         readonly allowToolDiscovery?: boolean;
+        /** 当前 Run 的写作目的；Spec Run 使用受限决策与工具集合。 */
+        readonly runPurpose?: "spec";
       }
     | { readonly kind: "checkpoint" }
     | { readonly kind: "completion_review" };
@@ -291,6 +294,19 @@ function selectExecutingNonToolBranches(
     request: Extract<BoundModelOutputRequest, { kind: "executing" }>,
     bindings: ExecutingDecisionBindings,
 ): readonly ExecutingBranch[] {
+    if (request.runPurpose === "spec") {
+        const specBranches: ExecutingBranch[] = [
+            branchOf("fail", bindings.fail),
+            branchOf("context_lookup", bindings.contextLookup),
+            ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
+            branchOf("ask_user", bindings.askUser),
+            branchOf("submit_spec", bindings.submitSpec),
+        ];
+        if (request.allowThink === true) {
+            specBranches.push(branchOf("request_think", bindings.requestThink));
+        }
+        return specBranches;
+    }
     const branches: ExecutingBranch[] = [
         branchOf("complete", bindings.normalComplete),
         branchOf("wait", bindings.wait),
@@ -848,6 +864,42 @@ export function createBoundExecutingToolDeclarations(
         createBoundSystemToolDeclaration(SystemFindToolsSpec, bindings.systemTools.findTools),
         createBoundSystemToolDeclaration(SystemAskUserSpec, bindings.systemTools.askUser),
         ...createBoundRunStageToolDeclarations(stageContext, bindings.systemTools),
+    ];
+}
+
+/**
+ * 构造 Spec Writing Run 的系统与业务工具声明集合。
+ *
+ * @remarks
+ * 业务工具由调用方预先限制为只读集合；系统侧只提供失败、历史查询、工具发现、
+ * 问答、草案提交与可选 Think，不提供完成、Plan 或阶段工具。
+ *
+ * @param authorizedTools - 当前 Spec Run 的只读业务工具绑定。
+ * @param bindings - 模型输出与 system tool 生成绑定集合。
+ * @param allowThink - 是否向 Decide 暴露 `request_think`。
+ * @returns Spec Writing Run 使用的工具声明列表。
+ * @throws 工具身份为空或重复时抛出 `ModelOutputContractDefinitionError`。
+ * @example
+ * ```ts
+ * const tools = createBoundSpecWritingToolDeclarations([], modelOutputBindings, true);
+ * ```
+ */
+export function createBoundSpecWritingToolDeclarations(
+    authorizedTools: readonly AuthorizedToolBinding[],
+    bindings: ModelOutputBindingSet,
+    allowThink = false,
+): readonly SystemToolDeclaration<DecideOutput>[] {
+    const tools = validateAndSortAuthorizedToolBindings(authorizedTools);
+    return [
+        ...tools.map((tool) => createBoundBusinessToolDeclaration(tool)),
+        createBoundSystemToolDeclaration(SystemFailGoalSpec, bindings.systemTools.failGoal),
+        createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),
+        createBoundSystemToolDeclaration(SystemFindToolsSpec, bindings.systemTools.findTools),
+        createBoundSystemToolDeclaration(SystemAskUserSpec, bindings.systemTools.askUser),
+        createBoundSystemToolDeclaration(SystemSubmitSpecSpec, bindings.systemTools.submitSpec),
+        ...(allowThink
+            ? [createBoundSystemToolDeclaration(SystemRequestThinkSpec, bindings.systemTools.requestThink)]
+            : []),
     ];
 }
 

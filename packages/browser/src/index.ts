@@ -71,3 +71,4 @@ export {
 export { createBrowserTrajectoryRoutes, type BrowserTrajectoryRun, type BrowserTrajectoryEntry, type BrowserTrajectoryPage, type BrowserTrajectoryDetail, type BrowserTrajectoryTimeline, type BrowserExecutionUnitPage } from "./browser-trajectory";
 
 export { createBrowserModelInputRoutes, type BrowserModelInputSummary, type BrowserModelInputDetail } from "./browser-model-input";
+export { createBrowserRunSpecRoutes } from "./browser-run-spec";

@@ -376,6 +376,7 @@ function encodeCompletedRun(record: CompletedRunRecord): GoalSnapshotCompletedRu
         committedThroughSequence: record.committedThroughSequence,
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
+        ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
     };
 }
 
@@ -462,6 +463,9 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
             run: {
                 id: run.id,
                 status: run.status,
+                ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
+                ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
+                ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,
@@ -876,6 +880,7 @@ function decodeCompletedRun(record: GoalSnapshotCompletedRunV1): CompletedRunRec
         committedThroughSequence: record.committedThroughSequence,
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
+        ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
     };
 }
 
@@ -966,6 +971,9 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             run: {
                 id: run.id,
                 status: run.status,
+                ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
+                ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
+                ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,

@@ -73,6 +73,10 @@ export function useRunCommands({
         setCommandError("Open a Goal before compacting its working window.");
         return false;
       }
+      if (dispatched.kind === "spec") {
+        setCommandError("Open a Goal before starting a Spec Run.");
+        return false;
+      }
       if (dispatched.kind === "supervisor") {
         setCommandError("Promote a Goal from its session, not from a new Goal draft.");
         return false;
@@ -284,6 +288,39 @@ export function useRunCommands({
   }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
   /**
+   * 向已结算终态的手动 Goal 提交一条 Spec Writing 需求。
+   *
+   * @remarks 提交只在宿主投影允许续接时发起；服务端再次校验当前 Run 已结算与校验器
+   * 可用性。结果不明时保留原身份供按 `inputId` 核验，不生成第二个 Run。
+   */
+  const submitSpec = useCallback(async (requirement: string): Promise<boolean> => {
+    if (!session || commandBusy) return false;
+    if (!session.continuation?.available) {
+      setCommandError("Finish the current Run before starting a Spec Run.");
+      return false;
+    }
+    const text = requirement.trim();
+    if (text.length === 0) return false;
+    setCommandError(null);
+    const receipt = await submitInput(session.goalId, {
+      kind: "spec",
+      inputId: crypto.randomUUID(),
+      content: text,
+    });
+    if (receipt.status === "rejected") {
+      setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
+      if (receipt.refresh === true) await onRefreshSession();
+      return false;
+    }
+    if (receipt.status === "unknown") {
+      setCommandError("The Spec Run result is unknown. Verify it with the same identity before retrying.");
+      return false;
+    }
+    await onRefreshSession();
+    return true;
+  }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
+
+  /**
    * 请求整理当前 Goal 的工作窗口。
    *
    * @remarks 命令不写入对话，也不创建业务 Run；无法切换窗口时展示稳定原因。
@@ -316,6 +353,7 @@ export function useRunCommands({
     setCommandError,
     stoppingRunId,
     submitDraftMessage,
+    submitSpec,
     compactSession,
     interruptCurrentRun,
     submitResume,

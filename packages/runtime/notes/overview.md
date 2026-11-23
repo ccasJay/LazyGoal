@@ -195,3 +195,13 @@ Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或
 失败预算分两类、各自含首次最多三次、互不占用：`attemptsStarted` 覆盖契约、Tool 选择、Tool 输入与证据类失败；`continuationsStarted` 覆盖零调用正文与无可用结果。`latestFailureClass` 决定下一次调用计入哪个预算，有效 `request_think` 结束当前链时两者一并归零。零调用正文在提交为 Goal 消息后按不推进类预算继续；预算用尽时保留每次原因与该次正文并明确失败。
 
 work Trigger payload 中的 material 只承载原始文本，不配置 GoalDefinition 的 Profile、Prompt Bundle 版本、Memory/Model Context/检索协议或执行策略。Worker Runtime 使用自身配置构造 Goal；Supervisor 再将来源 Trigger ID 与冻结的工作区、工具暴露范围写入 Goal 定义。资源边界不随 Goal 冻结，而由 workspace 级权限档位在执行期决定，越界进入裁决。
+
+
+## Spec Writing Run
+
+`RunState.purpose === "spec"` 是只存在于 Spec Run 的写作目的，随 Snapshot 持久化并跨重启保留。
+
+- Spec Run 只向模型暴露 Profile 已授权且声明 `isReadOnly` 的业务工具；系统工具限定为失败、历史查询、工具发现、问答、草案提交以及必要的上下文检查点与 Think。普通 Run 不能提交草案。
+- 模型通过 `system_submit_spec` 提交完整正文。Runtime 先以固定上游 plan 检查器校验；正文问题作为 Decide 反馈返回，依赖不可用或持久化冲突以明确执行错误结束。
+- 正文与摘要先写入 `pendingSpecSubmission`，再以不覆盖方式发布到当前 Run 的 `spec.md`；成功后在同一次终态提交写入完成状态、产物引用与 Runtime 最终答复，失败不产生已提交引用。
+- 重启后按记录身份和摘要重放发布，不再次调用模型；取消与终态提交竞争时沿用 Goal 提交门禁，未提交文件不会进入可查看列表。

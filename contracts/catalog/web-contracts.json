@@ -379,6 +379,7 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserGoalSession",
         "declaredTypes": [
+          "BrowserRunSpecDraft",
           "BrowserGoalSession",
           "BrowserRunStatus",
           "BrowserGoalExecution",
@@ -467,6 +468,7 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserGoalSessionState",
         "declaredTypes": [
+          "BrowserRunSpecDraft",
           "BrowserGoalSessionState",
           "BrowserRunStatus",
           "BrowserSessionRunTerminalDetail",
@@ -545,6 +547,7 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserGoalSessionEnvelope",
         "declaredTypes": [
+          "BrowserRunSpecDraft",
           "BrowserGoalSessionEnvelope",
           "BrowserGoalSession",
           "BrowserRunStatus",
@@ -638,6 +641,7 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserGoalSessionStateEnvelope",
         "declaredTypes": [
+          "BrowserRunSpecDraft",
           "BrowserGoalSessionStateEnvelope",
           "BrowserGoalSessionState",
           "BrowserRunStatus",
@@ -2905,6 +2909,65 @@
       "role": "boundary-root"
     },
     {
+      "key": "web-contracts/src/wire#BrowserRunSpecContent",
+      "declaration": "BrowserRunSpecContent",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 2176
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.spec_drafts.content"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserRunSpecContent",
+        "declaredTypes": [
+          "BrowserRunSpecContent"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "run-spec-content-schema.ts",
+          "validator": "run-spec-content-validator.mjs",
+          "validatorTypes": "run-spec-content-validator.d.mts",
+          "manifest": "run-spec-content-manifest.json",
+          "binding": "run-spec-content-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserRunSpecContent",
+          "dataTypeModule": "../wire",
+          "exportName": "browserRunSpecContentBinding",
+          "names": {
+            "schema": "browserRunSpecContentSchema",
+            "metadata": "browserRunSpecContentMetadata",
+            "validator": "browserRunSpecContentValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "web-contracts/src/wire#HealthzResponse",
       "declaration": "HealthzResponse",
       "source": {
@@ -3550,6 +3613,7 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserGoalEvent",
         "declaredTypes": [
+          "BrowserRunSpecDraft",
           "BrowserGoalEvent",
           "BrowserSessionState",
           "BrowserRunStatus",

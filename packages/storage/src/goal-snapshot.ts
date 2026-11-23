@@ -482,7 +482,9 @@ export type GoalSnapshotStopReasonV1 =
             | "MODEL_REQUEST_FAILED"
             | "CONTEXT_WINDOW_EXCEEDED"
             | "CONTEXT_WINDOW_RECOVERY_FAILED"
-            | "TOOL_EXECUTION_ERROR";
+            | "TOOL_EXECUTION_ERROR"
+            | "SPEC_WRITING_UNAVAILABLE"
+            | "SPEC_ARTIFACT_CONFLICT";
         readonly message: string;
     };
 
@@ -550,6 +552,12 @@ export interface GoalSnapshotRunStateV1 {
         | "completed"
         | "failed"
         | "cancelled";
+    /** 仅 Spec Run 存在的写作目的。 */
+    readonly purpose?: "spec" | undefined;
+    /** 已记录但尚未确认落盘的草案提交。 */
+    readonly pendingSpecSubmission?: GoalSnapshotPendingSpecSubmissionV1 | undefined;
+    /** 已提交的草案产物引用；仅在完成的 Spec Run 上存在。 */
+    readonly specArtifact?: GoalSnapshotSpecArtifactV1 | undefined;
     readonly stepCount: number;
     /** 当前 Run 已向模型暴露完整 Schema 的工具 ID。 */
     readonly exposedToolIds: readonly string[];
@@ -570,6 +578,41 @@ export interface GoalSnapshotRunStateV1 {
     readonly interruption?: GoalSnapshotRunInterruptionV1 | undefined;
     readonly stopReason?: GoalSnapshotStopReasonV1 | undefined;
     readonly contextEpoch: GoalSnapshotContextEpochV1;
+}
+
+/**
+ * Snapshot 中一条已记录待发布的草案提交。
+ *
+ * @example
+ * ```ts
+ * const pending: GoalSnapshotPendingSpecSubmissionV1 = {
+ *   submissionId: "spec-1", feature: "native-spec-mode",
+ *   content: "---\nfeature: native-spec-mode\n---", digest: "sha256:00",
+ * };
+ * ```
+ */
+export interface GoalSnapshotPendingSpecSubmissionV1 {
+    readonly submissionId: string;
+    readonly feature: string;
+    readonly content: string;
+    readonly digest: string;
+}
+
+/**
+ * Snapshot 中一份已提交草案的产物引用。
+ *
+ * @example
+ * ```ts
+ * const artifact: GoalSnapshotSpecArtifactV1 = {
+ *   submissionId: "spec-1", feature: "native-spec-mode", digest: "sha256:00", bytes: 120,
+ * };
+ * ```
+ */
+export interface GoalSnapshotSpecArtifactV1 {
+    readonly submissionId: string;
+    readonly feature: string;
+    readonly digest: string;
+    readonly bytes: number;
 }
 
 /**
@@ -652,6 +695,8 @@ export interface GoalSnapshotCompletedRunV1 {
     readonly messageRange: { readonly start: number; readonly end: number };
     /** 浏览器续写的持久化幂等收据。 */
     readonly continuation?: { readonly messageId: string; readonly content: string; readonly nextRunId: string };
+    /** 该 Run 已提交的 Spec Mode 草案引用。 */
+    readonly specArtifact?: GoalSnapshotSpecArtifactV1 | undefined;
 }
 
 /**
@@ -801,7 +846,7 @@ export interface GoalSnapshotStateV1 {
  */
 export interface GoalSnapshotSessionInputV1 {
     readonly inputId: string;
-    readonly kind: "message" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact";
+    readonly kind: "message" | "spec" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact";
     readonly digest: string;
     readonly sequence: number;
     readonly status: "pending" | "applied" | "cleared";
@@ -1002,6 +1047,14 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "interruption", "interruptedActions", "*", "actionId"], { minLength: 1 }),
     stringRule(["state", "run", "interruption", "interruptedActions", "*", "toolId"], { minLength: 1 }),
     stringRule(["state", "run", "stopReason", "message"], { minLength: 1 }),
+    stringRule(["state", "run", "pendingSpecSubmission", "submissionId"], { minLength: 1, maxLength: 256 }),
+    stringRule(["state", "run", "pendingSpecSubmission", "feature"], { minLength: 1, maxLength: 100 }),
+    stringRule(["state", "run", "pendingSpecSubmission", "content"], { minLength: 1, maxLength: 64000 }),
+    stringRule(["state", "run", "pendingSpecSubmission", "digest"], { pattern: SHA256_DIGEST }),
+    stringRule(["state", "run", "specArtifact", "submissionId"], { minLength: 1, maxLength: 256 }),
+    stringRule(["state", "run", "specArtifact", "feature"], { minLength: 1, maxLength: 100 }),
+    stringRule(["state", "run", "specArtifact", "digest"], { pattern: SHA256_DIGEST }),
+    integerRule(["state", "run", "specArtifact", "bytes"], { min: 0 }),
     stringRule(["state", "run", "currentStage", "stageId"], { minLength: 1 }),
     integerRule(["state", "run", "currentStage", "revision"], { min: 1 }),
     stringRule(["state", "run", "currentStage", "target"], { minLength: 1 }),
@@ -1041,6 +1094,10 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "completedRuns", "*", "continuation", "messageId"], { minLength: 1 }),
     stringRule(["state", "completedRuns", "*", "continuation", "content"], { minLength: 1 }),
     stringRule(["state", "completedRuns", "*", "continuation", "nextRunId"], { minLength: 1 }),
+    stringRule(["state", "completedRuns", "*", "specArtifact", "submissionId"], { minLength: 1, maxLength: 256 }),
+    stringRule(["state", "completedRuns", "*", "specArtifact", "feature"], { minLength: 1, maxLength: 100 }),
+    stringRule(["state", "completedRuns", "*", "specArtifact", "digest"], { pattern: SHA256_DIGEST }),
+    integerRule(["state", "completedRuns", "*", "specArtifact", "bytes"], { min: 0 }),
     stringRule(["state", "inputLedger", "*", "inputId"], { minLength: 1 }),
     stringRule(["state", "inputLedger", "*", "digest"], { pattern: SHA256_DIGEST }),
     integerRule(["state", "inputLedger", "*", "sequence"], { min: 1 }),
@@ -1283,7 +1340,29 @@ function validateSnapshotInvariants(
         if (history.messageRange.end < history.messageRange.start || history.messageRange.start < previousRunEnd) {
             addInvariantIssue(context, "completedRuns message ranges must be ordered and non-overlapping", ["state", "completedRuns", index, "messageRange"]);
         }
+        if (history.specArtifact !== undefined && history.status !== "completed") {
+            addInvariantIssue(context, "a spec artifact requires a completed archived Run", ["state", "completedRuns", index, "specArtifact"]);
+        }
         previousRunEnd = Math.max(previousRunEnd, history.messageRange.end);
+    }
+    if (run.pendingSpecSubmission !== undefined) {
+        if (run.purpose !== "spec") {
+            addInvariantIssue(context, "a pending spec submission requires a Spec Run", ["state", "run", "pendingSpecSubmission"]);
+        }
+        if (run.status !== "created" && run.status !== "running") {
+            addInvariantIssue(context, "a pending spec submission requires a live Run", ["state", "run", "pendingSpecSubmission"]);
+        }
+        if (run.specArtifact !== undefined) {
+            addInvariantIssue(context, "a pending spec submission and artifact are mutually exclusive", ["state", "run", "pendingSpecSubmission"]);
+        }
+    }
+    if (run.specArtifact !== undefined) {
+        if (run.purpose !== "spec" || run.status !== "completed") {
+            addInvariantIssue(context, "a spec artifact requires a completed Spec Run", ["state", "run", "specArtifact"]);
+        }
+    }
+    if (run.purpose === "spec" && run.status === "completed" && run.specArtifact === undefined) {
+        addInvariantIssue(context, "a completed Spec Run requires its spec artifact", ["state", "run", "specArtifact"]);
     }
     const messageRunBoundaries = new Map<string, number>([
         ...goal.state.completedRuns.map((history) => [history.runId, history.committedThroughSequence] as const),
@@ -1370,14 +1449,14 @@ function validateSnapshotInvariants(
         queuedInputIds.add(item.inputId);
         const record = (goal.state.inputLedger ?? []).find((candidate) => candidate.inputId === item.inputId);
         if (record === undefined
-            || record.kind !== "message"
+            || (record.kind !== "message" && record.kind !== "spec")
             || record.status !== "pending"
             || record.sequence !== item.sequence) {
             addInvariantIssue(context, "queued message must match a pending message input record", ["state", "messageQueue", "items", index]);
         }
     }
     for (const [index, record] of (goal.state.inputLedger ?? []).entries()) {
-        if (record.kind === "message" && record.status === "pending" && !queuedInputIds.has(record.inputId)) {
+        if ((record.kind === "message" || record.kind === "spec") && record.status === "pending" && !queuedInputIds.has(record.inputId)) {
             addInvariantIssue(context, "pending message input requires a queued item", ["state", "inputLedger", index]);
         }
     }

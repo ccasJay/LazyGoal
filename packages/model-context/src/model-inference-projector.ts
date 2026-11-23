@@ -15,6 +15,7 @@ import type {
     ModelWorkingMemory,
     ModelPendingAction,
     ModelProfileView,
+    ModelSpecWritingSection,
     ModelStepRecord,
     ModelToolDefinition,
     ModelWorkingContext,
@@ -58,6 +59,7 @@ export class ModelInferenceProjector {
      * @param contextLookupResult - 上一轮已提交的历史 Lookup 结果。
      * @param stage - 当前推理职责；省略时投影 Decide 阶段。
      * @param omitToolInputSchema - 原生路径下是否省略授权 Section 中的 Tool inputSchema 以消除重复 Schema。
+     * @param specWritingSection - 仅 Spec Run 提供的固定上游写作片段；普通 Run 省略。
      * @returns 与当前状态对应的全新 ModelInferenceView。
      * @throws Goal 当前状态不允许调用模型时抛出 Error。
      */
@@ -69,6 +71,7 @@ export class ModelInferenceProjector {
         contextLookupResult?: ContextLookupResult,
         stage: PromptStage = "decide",
         omitToolInputSchema = false,
+        specWritingSection?: ModelSpecWritingSection,
     ): ModelInferenceView {
         const memoryProtocol = goal.definition.memoryProtocol;
         const modelContextProtocol = goal.definition.modelContextProtocol;
@@ -107,6 +110,9 @@ export class ModelInferenceProjector {
             memoryProtocol: projectMemoryProtocol(memoryProtocol),
             modelContextProtocol: projectModelContextProtocol(modelContextProtocol),
             contextRetrievalProtocol: projectContextRetrievalProtocol(contextRetrievalProtocol),
+            ...(specWritingSection === undefined || goal.state.run.purpose !== "spec"
+                ? {}
+                : { specWriting: specWritingSection }),
         });
         const conversationMessages = projectConversation(goal);
         const historicalStages = goal.state.historicalStages;
@@ -232,6 +238,7 @@ export class ModelInferenceProjector {
             execution: {
                 stepCount: goal.state.run.stepCount,
                 ...(maxSteps > 0 ? { maxSteps } : {}),
+                ...(goal.state.run.purpose === "spec" ? { runPurpose: "spec" as const } : {}),
                 ...(goal.state.run.lastStep === undefined
                     ? {}
                     : { previousStep: projectStepRecord(goal.state.run.lastStep) }),

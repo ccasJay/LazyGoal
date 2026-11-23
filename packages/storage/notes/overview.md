@@ -118,3 +118,8 @@ Runtime 执行协议按 Goal 冻结的唯一 `structured@1 + trajectory-layered@
 ## 批次进度与两级修复计数
 
 Run 快照新增 `pendingActionBatch`（`batchId` + 按模型返回顺序排列的剩余业务 Action），与 `pendingAction` 共同构成批次恢复点；编码与解码两侧都覆盖该字段。`pendingModelRepair` 新增 `continuationsStarted`（不推进类计数，上限 3）与 `latestFailureClass`（`non_advancing` / `protocol`），与既有 `attemptsStarted` 一起决定下一次调用计入哪个预算。
+
+
+## Run 草案
+
+`runSpecPath` 固定 `<goal>/runs/<runId>/spec.md`。`JsonFileRunSpecStore` 复用共享的不覆盖文本写入原语：目标已存在时只接受内容一致的认领，否则保留原文件并报告冲突。读取必须核对 Snapshot 记录中的摘要。

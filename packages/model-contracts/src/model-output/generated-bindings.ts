@@ -20,6 +20,8 @@ import { systemFindToolsInputBinding } from "../generated/system-find-tools-inpu
 import { systemRequestThinkInputBinding } from "../generated/system-request-think-input/binding";
 import { systemReviseRunStageInputBinding } from "../generated/system-revise-run-stage-input/binding";
 import { systemStartRunStageInputBinding } from "../generated/system-start-run-stage-input/binding";
+import { systemSubmitSpecInputBinding } from "../generated/system-submit-spec-input/binding";
+import { submitSpecAgentDecisionBinding } from "../generated/submit-spec-agent-decision/binding";
 import { systemUpdateGoalPlanInputBinding } from "../generated/system-update-goal-plan-input/binding";
 import { systemWaitForInputInputBinding } from "../generated/system-wait-for-input-input/binding";
 import { toolCallDecisionEnvelopeBinding } from "../generated/tool-call-decision-envelope/binding";
@@ -44,6 +46,7 @@ export const modelOutputBindings: ModelOutputBindingSet = {
     executing: {
         toolCall: toolCallDecisionEnvelopeBinding,
         normalComplete: normalCompleteAgentDecisionBinding,
+        submitSpec: submitSpecAgentDecisionBinding,
         wait: waitAgentDecisionBinding,
         fail: failAgentDecisionBinding,
         contextLookup: contextLookupRequestBinding,
@@ -62,6 +65,7 @@ export const modelOutputBindings: ModelOutputBindingSet = {
     systemTools: {
         completionReview: systemCompletionReviewInputBinding,
         completeRun: systemCompleteRunInputBinding,
+        submitSpec: systemSubmitSpecInputBinding,
         waitForInput: systemWaitForInputInputBinding,
         failGoal: systemFailGoalInputBinding,
         contextLookup: systemContextLookupInputBinding,

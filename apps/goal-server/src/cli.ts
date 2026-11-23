@@ -7,6 +7,7 @@ import {
     BrowserGoalCommandService,
     createBrowserGoalRoutes,
     createBrowserModelInputRoutes,
+    createBrowserRunSpecRoutes,
     createBrowserSessionAccess,
     createBrowserStaticRoutes,
     createBrowserTrajectoryRoutes,
@@ -193,8 +194,8 @@ export async function runServerSession(
             notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
             readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
             readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
-            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort }) =>
-                root.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort),
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose }) =>
+                root.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose),
         });
         root.resources.register({ close: async () => {
             try { await workerScheduler.detachAll(); }
@@ -459,6 +460,7 @@ export async function runServerSession(
             control: { signal: root.abortController.signal },
         });
         const browserSessionPort = createTriggerBrowserSessionPort({
+            assertSpecWritingAvailable: () => root.checkSpecWritingAvailable(),
             externalId: access.externalId,
             root,
             owner: triggerOwner,
@@ -828,6 +830,7 @@ export async function runServerSession(
         }));
         root.httpService.mount("/", createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore));
         root.httpService.mount("/", createBrowserModelInputRoutes(root.workspaceGoalStore, root.readWorkspaceModelInputs, root.workspaceTrajectoryStore));
+        root.httpService.mount("/", createBrowserRunSpecRoutes(root.workspaceGoalStore, root.readWorkspaceRunSpec));
         root.httpService.mount("/", createBrowserStaticRoutes(staticDirectory));
         const address = await root.httpService.start(0);
         access.bindOrigin(address.origin);

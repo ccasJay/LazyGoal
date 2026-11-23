@@ -143,6 +143,7 @@ export function GoalSession({
     stoppingRunId,
     onSubmitDraftMessage,
     onSubmitContinuation,
+    onSubmitSpec,
     compactSession,
     onInterrupt,
     onSubmitResume,
@@ -212,6 +213,10 @@ export function GoalSession({
     if (dispatched.kind === "compact") {
       setContinuationText("");
       return compactSession();
+    }
+    if (dispatched.kind === "spec") {
+      setContinuationText("");
+      return onSubmitSpec(dispatched.requirement);
     }
     if (dispatched.kind === "supervisor") {
       if (session === null) return false;

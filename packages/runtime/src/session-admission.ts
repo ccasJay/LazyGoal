@@ -212,6 +212,34 @@ export class SessionInputAdmission {
         };
 
         switch (input.kind) {
+            case "spec": {
+                if (!isRunEnded(goal.state.run.status)) {
+                    return {
+                        planned: false,
+                        result: rejection(
+                            "SPEC_UNAVAILABLE",
+                            `Goal "${goal.id}" must finish its current Run before starting a Spec Run`,
+                        ),
+                    };
+                }
+                const quota = this.checkTextQuota(goal, input.content.length);
+                if (quota !== undefined) return { planned: false, result: quota };
+                const queue = goal.state.messageQueue;
+                const startsFreshRun = (queue?.items.length ?? 0) === 0;
+                const nextGoal: Goal = {
+                    ...goal,
+                    state: {
+                        ...goal.state,
+                        inputLedger: [...(goal.state.inputLedger ?? []), baseRecord],
+                        messageQueue: appendQueuedMessage(startsFreshRun ? withoutQueuePause(queue) : queue, {
+                            inputId: input.inputId,
+                            content: input.content,
+                            sequence,
+                        }),
+                    },
+                };
+                return { planned: true, goal: nextGoal, record: baseRecord };
+            }
             case "message": {
                 const quota = this.checkTextQuota(goal, input.content.length);
                 if (quota !== undefined) return { planned: false, result: quota };

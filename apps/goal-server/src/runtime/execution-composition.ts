@@ -91,6 +91,10 @@ export interface ExecutionComponentDependencies {
     readonly runIdGenerator?: () => string;
     /** 阈值压缩调度；省略时不调度压缩。 */
     readonly contextCompaction?: RunnerDependencies["contextCompaction"];
+    /** 固定上游 Spec 草案校验器。 */
+    readonly specDraftChecker?: RunnerDependencies["specDraftChecker"];
+    /** Run 草案发布与读取边界。 */
+    readonly runSpecStore?: RunnerDependencies["runSpecStore"];
 }
 
 /**
@@ -228,8 +232,8 @@ export function createExecutionComponents(
                 coordinator.scheduleAuthorizedAction(ref, authorizedActionId, control),
             continue: (ref, content, control, continuation, queueBinding) =>
                 coordinator.continue(ref, content, control, continuation, queueBinding),
-            commitContinuation: (ref, content, inputId, control, reasoningEffort) =>
-                coordinator.commitContinuation(ref, content, inputId, control, reasoningEffort),
+            commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose) =>
+                coordinator.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose),
             steer: (ref, messageId, content, ledger) => coordinator.steer(ref, messageId, content, ledger),
             interrupt: (ref, requestId, ledger) => coordinator.interrupt(ref, requestId, ledger),
             listGrants: (ref) => coordinator.listGrants(ref),
@@ -278,6 +282,12 @@ function collectRunnerDependencies(
         ...(dependencies.contextCompaction === undefined
             ? {}
             : { contextCompaction: dependencies.contextCompaction }),
+        ...(dependencies.specDraftChecker === undefined
+            ? {}
+            : { specDraftChecker: dependencies.specDraftChecker }),
+        ...(dependencies.runSpecStore === undefined
+            ? {}
+            : { runSpecStore: dependencies.runSpecStore }),
     };
 }
 

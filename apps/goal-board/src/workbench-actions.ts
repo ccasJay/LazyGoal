@@ -276,10 +276,11 @@ export function selectUnverifiedWorkbenchActions(
 }
 
 function unverifiedActionOf(
-  kind: "message" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact",
+  kind: "message" | "spec" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact",
 ): { readonly actionId: WorkbenchActionId; readonly label: string } | undefined {
   switch (kind) {
     case "message": return { actionId: "send_message", label: "Message" };
+    case "spec": return { actionId: "send_message", label: "Spec request" };
     case "steer": return { actionId: "steer", label: "Steer" };
     case "interrupt": return { actionId: "stop", label: "Pause Run" };
     case "resume": return { actionId: "resume", label: "Resume Run" };

@@ -1494,7 +1494,7 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             throw new TrajectoryProtocolError("session_input_admitted contains unknown fields");
         }
         assertNonEmptyString(payload.inputId, "session_input_admitted.inputId");
-        if (!["message", "steer", "interrupt", "respond", "resume", "queue_control"].includes(payload.kind as string)) {
+        if (!["message", "spec", "steer", "interrupt", "respond", "resume", "queue_control"].includes(payload.kind as string)) {
             throw new TrajectoryProtocolError("session_input_admitted.kind is invalid");
         }
         if (!Number.isSafeInteger(payload.sequence) || (payload.sequence as number) < 1) {

@@ -273,6 +273,58 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 requiredTriggerSequence(triggers, input.inputId), admittedAtRevision, input.runId, current?.state.run.id) };
         }
 
+        if (input.kind === "spec") {
+            const goal = await goals.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
+            if (!continuationState(goal).available) return { ok: false, error: "SPEC_UNAVAILABLE" };
+            if (dependencies.assertSpecWritingAvailable === undefined) {
+                return { ok: false, error: "SPEC_CHECKER_UNAVAILABLE" };
+            }
+            try {
+                await dependencies.assertSpecWritingAvailable();
+            } catch {
+                return { ok: false, error: "SPEC_CHECKER_UNAVAILABLE" };
+            }
+            const runId = goal.state.run.id;
+            const replyTo = latestTerminalResponse(goalId, runId);
+            if (replyTo === undefined) return { ok: false, error: "SPEC_UNAVAILABLE" };
+            const trigger: Trigger = {
+                id: input.inputId,
+                name: "Start spec writing",
+                type: "instruction",
+                source: browserActor,
+                target: "supervisor",
+                goalId,
+                replyTo,
+                payload: {
+                    action: "continue",
+                    runId,
+                    content: input.content,
+                    purpose: "spec",
+                },
+                sentAt: triggerSentAt(triggers, input.inputId),
+            };
+            let result;
+            try {
+                result = await scheduler.handleContinueTrigger(trigger, { ...browserPrincipal, goalIds: [goalId] });
+            } catch (error) {
+                if (isTriggerIdentityConflict(error)) return { ok: false, error: "INPUT_CONFLICT" };
+                return { ok: false, error: isShuttingDown() ? "session_unavailable" : "SPEC_UNAVAILABLE" };
+            }
+            if (result.kind === "rejected") {
+                return { ok: false, error: result.code === "INVALID_GOAL_INPUT" ? "INVALID_INPUT" : "SPEC_UNAVAILABLE" };
+            }
+            const saved = triggers.read(input.inputId);
+            if (saved === undefined) return { ok: false, error: "input_admission_failed" };
+            return {
+                ok: true,
+                existing: false,
+                receipt: toReceipt(saved, triggers, goalId, "spec",
+                    requiredTriggerSequence(triggers, input.inputId), 0, runId, result.runId),
+            };
+        }
+
         if (input.kind === "message") {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
@@ -320,8 +372,22 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     }
 
     function existingMessageReceipt(goalId: string, input: BrowserSessionInputCommand): BrowserSessionInputResult | undefined {
-        if (input.kind !== "message") return undefined;
+        if (input.kind !== "message" && input.kind !== "spec") return undefined;
         const stored = triggers.read(input.inputId);
+        if (input.kind === "spec") {
+            if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
+                || !("goalId" in stored) || stored.goalId !== goalId
+                || stored.payload.purpose !== "spec" || stored.payload.content !== input.content) {
+                return undefined;
+            }
+            const appliedRunId = triggers.continuationForTrigger(stored.id)?.appliedRunId;
+            return {
+                ok: true,
+                existing: true,
+                receipt: toReceipt(stored, triggers, goalId, "spec", requiredTriggerSequence(triggers, stored.id), 0,
+                    stored.payload.runId, appliedRunId),
+            };
+        }
         if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
             || !("goalId" in stored) || stored.goalId !== goalId
             || stored.payload.runId !== input.runId || stored.payload.content !== input.content
@@ -546,6 +612,8 @@ interface TriggerBrowserSessionPortDependencies {
     readonly triggers: TriggerStore;
     readonly scheduler: WorkerScheduler;
     readonly goals: JsonFileGoalStore;
+    /** 启动 Spec Run 前检查固定上游校验依赖；省略时拒绝 spec 输入。 */
+    readonly assertSpecWritingAvailable?: (() => Promise<void>) | undefined;
     readonly resolveModelSelection: (command: BrowserCreateSessionCommand) => Promise<
         | { readonly ok: true; readonly selection: GoalModelSelection }
         | { readonly ok: false; readonly error: "model_not_selectable" | "model_catalog_unavailable" }

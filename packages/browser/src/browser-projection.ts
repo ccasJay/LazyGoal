@@ -25,6 +25,7 @@ import type {
     BrowserGoalPlan,
     BrowserGoalSession,
     BrowserGoalSessionState,
+    BrowserRunSpecDraft,
     BrowserActivityActionContext,
     BrowserActivityEventType,
     BrowserActivityFactItem,
@@ -254,6 +255,7 @@ export async function readBrowserGoalSession(
     const goalPlan = goal.state.goalPlan === undefined
         ? undefined
         : projectGoalPlan(goal.state.goalPlan);
+    const specDrafts = projectSpecDrafts(goal);
 
     return {
         goalId: goal.id,
@@ -283,6 +285,7 @@ export async function readBrowserGoalSession(
             },
         }),
         runs: projectedRuns,
+        ...(specDrafts.length === 0 ? {} : { specDrafts }),
         ...(goalPlan === undefined ? {} : { goalPlan }),
         ...(interaction === undefined ? {} : { interaction }),
         ...(pendingAction === undefined ? {} : { pendingAction }),
@@ -303,6 +306,26 @@ export async function readBrowserGoalSession(
  * const state = await readBrowserGoalSessionState(goalId, root.workspaceGoalStore);
  * ```
  */
+function projectSpecDrafts(goal: Goal): readonly BrowserRunSpecDraft[] {
+    const drafts: BrowserRunSpecDraft[] = [];
+    for (const record of goal.state.completedRuns ?? []) {
+        if (record.specArtifact === undefined) continue;
+        drafts.push({
+            runId: record.runId,
+            feature: record.specArtifact.feature,
+            bytes: record.specArtifact.bytes,
+        });
+    }
+    if (goal.state.run.specArtifact !== undefined) {
+        drafts.push({
+            runId: goal.state.run.id,
+            feature: goal.state.run.specArtifact.feature,
+            bytes: goal.state.run.specArtifact.bytes,
+        });
+    }
+    return drafts;
+}
+
 export async function readBrowserGoalSessionState(
     goalId: string,
     store: Pick<GoalStore, "restore">,
@@ -332,6 +355,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
     const pendingMessages = (queue?.items ?? [])
         .map((item) => ({ inputId: item.inputId, content: boundedText(item.content, MAX_MESSAGE_LENGTH) }));
     const goalPlan = goal.state.goalPlan === undefined ? undefined : projectGoalPlan(goal.state.goalPlan);
+    const specDrafts = projectSpecDrafts(goal);
 
     return {
         goalId: goal.id,
@@ -364,6 +388,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
         ...(goalPlan === undefined ? {} : { goalPlan }),
         ...(interaction === undefined ? {} : { interaction }),
         ...(pendingAction === undefined ? {} : { pendingAction }),
+        ...(specDrafts.length === 0 ? {} : { specDrafts }),
         history: {
             messages: { included: false, source: "activity" },
             steps: { included: false, source: "activity" },

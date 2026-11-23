@@ -241,6 +241,7 @@ export class WorkerScheduler {
             readonly inputId: string;
             readonly content: string;
             readonly reasoningEffort?: ContinuationTrigger["payload"]["reasoningEffort"];
+            readonly purpose?: ContinuationTrigger["payload"]["purpose"];
         }) => Promise<
             | { readonly ok: true; readonly goalId: string; readonly runId: string }
             | { readonly ok: false; readonly code: string; readonly message: string }
@@ -515,6 +516,7 @@ export class WorkerScheduler {
                 inputId: trigger.id,
                 content: trigger.payload.content,
                 reasoningEffort: trigger.payload.reasoningEffort,
+                purpose: trigger.payload.purpose,
             });
             if (!committed.ok) {
                 if (committed.code === "INVALID_GOAL_INPUT" || committed.code === "GOAL_NOT_COMPLETED" || committed.code === "RUN_NOT_FOUND") {

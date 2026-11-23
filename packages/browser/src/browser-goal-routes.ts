@@ -1213,7 +1213,7 @@ async function parseSessionInputCommand(
     reportWireDiagnostic(parsed.diagnostic);
     const command = parsed.data;
 
-    if (command.kind === "message") {
+    if (command.kind === "message" || command.kind === "spec") {
         return { ok: true, command };
     }
 
@@ -1447,6 +1447,7 @@ function sessionInputErrorStatus(error: BrowserSessionInputErrorCode): 400 | 404
     if (error === "TEXT_TOO_LARGE" || error === "QUEUE_TEXT_TOO_LARGE") return 413;
     if (error === "GOAL_NOT_FOUND") return 404;
     if (error === "input_admission_failed" || error === "session_unavailable") return 503;
+    if (error === "SPEC_CHECKER_UNAVAILABLE") return 503;
     return 409;
 }
 

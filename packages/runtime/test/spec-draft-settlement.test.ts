@@ -1,0 +1,318 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+
+import {
+    createGoal,
+    Runner,
+    transition,
+    type AgentDecision,
+    type AgentProfile,
+    type DecideStageResult,
+    type Goal,
+    type RunSpecStore,
+    type SpecDraftChecker,
+    type SpecDraftValidation,
+    type StepExecutor,
+} from "../src/index";
+import { InMemoryGoalStore } from "../../storage/src/index";
+import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
+import { WriteFileTool } from "../../tools/src/index";
+import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
+
+const FEATURE = "native-spec-mode";
+const CONTENT = "---\nfeature: native-spec-mode\nstatus: proposed\nrisk: high\n---\n\n# 原生 Spec Mode\n";
+
+function digestOf(content: string): string {
+    return `sha256:${createHash("sha256").update(content, "utf8").digest("hex")}`;
+}
+
+function profileWith(toolIds: readonly string[] = []): AgentProfile {
+    return { id: "spec-run-profile", systemPrompt: "Write a draft.", instructions: [], toolIds };
+}
+
+function startedGoal(options: {
+    readonly goalId: string;
+    readonly purpose?: "spec";
+    readonly tools?: readonly string[];
+    readonly pending?: boolean;
+    readonly interrupted?: boolean;
+}): Goal {
+    const created = createGoal({
+        ...currentProtocols,
+        promptBundleVersion: 1,
+        id: options.goalId,
+        intent: "整理一条需求",
+        profile: profileWith(options.tools),
+        runId: "run-1",
+    });
+    const started = transition(created.state.run, { kind: "start" });
+    if (!started.ok) throw new Error(started.error.message);
+    return {
+        ...created,
+        state: {
+            ...created.state,
+            run: {
+                ...started.state,
+                ...(options.purpose === undefined ? {} : { purpose: options.purpose }),
+                ...(options.tools === undefined ? {} : { exposedToolIds: [...options.tools] }),
+                ...(options.pending === true
+                    ? {
+                        pendingSpecSubmission: {
+                            submissionId: "unit-1",
+                            feature: FEATURE,
+                            content: CONTENT,
+                            digest: digestOf(CONTENT),
+                        },
+                    }
+                    : {}),
+                ...(options.interrupted === true
+                    ? { interruption: { requestId: "interrupt-1", status: "requested" as const } }
+                    : {}),
+            },
+        },
+    };
+}
+
+function submitDecision(content = CONTENT): AgentDecision {
+    return { kind: "submit_spec", feature: FEATURE, content };
+}
+
+function executorFor(decisions: readonly AgentDecision[]): StepExecutor & { readonly calls: () => number } {
+    let calls = 0;
+    return {
+        calls: () => calls,
+        async reviewCompletion() {
+            throw new Error("unexpected completion review");
+        },
+        async decide(): Promise<DecideStageResult> {
+            const decision = decisions[Math.min(calls, decisions.length - 1)]!;
+            calls += 1;
+            return { kind: "decision", decision };
+        },
+        async think() {
+            throw new Error("unexpected Think call");
+        },
+    };
+}
+
+function checkerFor(results: readonly SpecDraftValidation[]): SpecDraftChecker & { readonly calls: () => number } {
+    let calls = 0;
+    return {
+        calls: () => calls,
+        async assertAvailable() {},
+        async validate() {
+            const result = results[Math.min(calls, results.length - 1)]!;
+            calls += 1;
+            return result;
+        },
+    };
+}
+
+class FakeSpecStore implements RunSpecStore {
+    readonly files = new Map<string, string>();
+    readonly published: string[] = [];
+
+    async publish(input: {
+        readonly goalId: string;
+        readonly runId: string;
+        readonly feature: string;
+        readonly content: string;
+    }): Promise<{ readonly digest: string; readonly bytes: number }> {
+        const existing = this.files.get(input.runId);
+        if (existing !== undefined && existing !== input.content) {
+            throw new Error("conflicting draft");
+        }
+        this.published.push(input.runId);
+        this.files.set(input.runId, input.content);
+        return { digest: digestOf(input.content), bytes: Buffer.byteLength(input.content, "utf8") };
+    }
+
+    async read(input: { readonly runId: string; readonly digest: string }): Promise<string> {
+        const content = this.files.get(input.runId);
+        if (content === undefined || digestOf(content) !== input.digest) throw new Error("draft unreadable");
+        return content;
+    }
+}
+
+test("a valid draft is published and the Spec Run completes with its artifact reference", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-valid", purpose: "spec" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const files = new FakeSpecStore();
+    const executor = executorFor([submitDecision()]);
+    const result = await new Runner({
+        store,
+        trajectoryStore: trajectory,
+        executor,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    assert.equal(files.files.get("run-1"), CONTENT);
+    assert.deepEqual(files.published, ["run-1"]);
+    const saved = (await store.restore(initial.id))!;
+    const artifact = saved.state.run.specArtifact;
+    assert.ok(artifact);
+    assert.equal(artifact.submissionId.length > 0, true);
+    assert.equal(artifact.feature, FEATURE);
+    assert.equal(artifact.digest, digestOf(CONTENT));
+    assert.equal(artifact.bytes, Buffer.byteLength(CONTENT, "utf8"));
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    const notice = saved.state.messages.find((message) => message.role === "assistant");
+    assert.equal(notice?.role === "assistant" && notice.purpose, "answer");
+    assert.equal(notice?.content, `Spec draft saved: ${FEATURE}.`);
+    assert.equal(trajectory.events.some((event) => event.eventType === "run_completed"), true);
+    assert.equal(executor.calls(), 1);
+});
+
+test("an invalid draft is returned as bounded feedback before any file is written", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-invalid", purpose: "spec" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const files = new FakeSpecStore();
+    const executor = executorFor([submitDecision("---\nfeature: x\nstatus: delivered\n---\n"), submitDecision()]);
+    const checker = checkerFor([
+        { ok: false, issues: [{ code: "SPEC_STATUS_INVALID", message: "Frontmatter status must be proposed." }] },
+        { ok: true },
+    ]);
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor,
+        specDraftChecker: checker,
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    assert.equal(executor.calls(), 2);
+    assert.equal(checker.calls(), 2);
+    assert.deepEqual(files.published, ["run-1"]);
+    assert.equal(files.files.get("run-1"), CONTENT);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.specArtifact?.feature, FEATURE);
+});
+
+test("a normal Run cannot use the draft submission decision", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-normal" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const files = new FakeSpecStore();
+    const executor = executorFor([submitDecision()]);
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "failed");
+    assert.equal(files.published.length, 0);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.messages.some((message) => message.role === "assistant" && message.content === `Spec draft saved: ${FEATURE}.`), false);
+});
+
+test("a Spec Run without a checker fails without publishing", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-no-checker", purpose: "spec" });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const files = new FakeSpecStore();
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor: executorFor([submitDecision()]),
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "failed");
+    assert.equal(result.state.stopReason?.kind === "execution_error" && result.state.stopReason.code, "SPEC_WRITING_UNAVAILABLE");
+    assert.equal(files.published.length, 0);
+});
+
+test("a recorded pending submission resumes without another model call", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-recovery", purpose: "spec", pending: true });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const files = new FakeSpecStore();
+    files.files.set("run-1", CONTENT);
+    const executor = executorFor([submitDecision()]);
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    assert.equal(executor.calls(), 0);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.specArtifact?.digest, digestOf(CONTENT));
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+});
+
+test("cancellation wins over an unpublished recorded draft and keeps it out of the artifact reference", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-cancel", purpose: "spec", pending: true, interrupted: true });
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const files = new FakeSpecStore();
+    files.files.set("run-1", CONTENT);
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor: executorFor([submitDecision()]),
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run({ goalId: initial.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "cancelled");
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.specArtifact, undefined);
+    assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(saved.state.run.status, "cancelled");
+});
+
+test("a non-read-only business tool is rejected before execution in a Spec Run", async () => {
+    const initial = startedGoal({ goalId: "goal-spec-write-tool", purpose: "spec", tools: ["write_file"] });
+    const profile = { ...initial.definition.profile, toolIds: ["write_file"] };
+    const goal: Goal = { ...initial, definition: { ...initial.definition, profile } };
+    const store = new InMemoryGoalStore();
+    await store.save(goal);
+    const files = new FakeSpecStore();
+    const registry = new InMemoryToolRegistry([createToolRegistration(new WriteFileTool("/tmp/lazygoal-spec-write-test"))]);
+    const executor = executorFor([
+        {
+            kind: "tool_call",
+            action: { actionId: "action-1", toolId: "write_file", input: { path: "should-not-exist.txt", content: "x" } },
+        },
+        submitDecision(),
+    ]);
+    const result = await new Runner({
+        store,
+        trajectoryStore: new InMemoryTrajectoryStore(),
+        executor,
+        toolRegistry: registry,
+        specDraftChecker: checkerFor([{ ok: true }]),
+        runSpecStore: files,
+    }).run({ goalId: goal.id, runId: "run-1" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    assert.deepEqual(files.published, ["run-1"]);
+});

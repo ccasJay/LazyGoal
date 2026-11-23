@@ -227,6 +227,20 @@ export function runModelInputsPath(
  * @param goalsRoot - 工作区 Goal 存储根目录。
  * @param goalId - 已校验的 Goal 稳定标识。
  * @param runId - 已校验的 Run 稳定标识。
+ * @returns 该 Run 的 Spec Mode 草案文件路径。
+ */
+export function runSpecPath(
+    goalsRoot: string,
+    goalId: string,
+    runId: string,
+): string {
+    return join(runDirectory(goalsRoot, goalId, runId), "spec.md");
+}
+
+/**
+ * @param goalsRoot - 工作区 Goal 存储根目录。
+ * @param goalId - 已校验的 Goal 稳定标识。
+ * @param runId - 已校验的 Run 稳定标识。
  * @returns 该 Run 的模型调用指标文件路径。
  */
 export function runMetricsPath(

@@ -46,6 +46,8 @@ export function decodeBoundAgentDecision(
             return decodeWithBinding(bindings.checkpoint, value);
         case "complete":
             return decodeWithBinding(bindings.executing.normalComplete, value);
+        case "submit_spec":
+            return decodeWithBinding(bindings.executing.submitSpec, value);
         case "wait":
             return decodeWithBinding(bindings.executing.wait, value);
         case "fail":

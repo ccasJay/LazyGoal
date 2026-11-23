@@ -127,12 +127,14 @@ export {
     runDirectory,
     runMetricsPath,
     runModelInputsPath,
+    runSpecPath,
     runTracePath,
     runTrajectoryBasePath,
     runTrajectoryIndexPath,
     runTrajectorySegmentPath,
 } from "./goal-workspace-layout";
 export { JsonFileModelInputStore } from "./json-file-model-input-store";
+export { JsonFileRunSpecStore, RunSpecFileReadError } from "./run-spec-store";
 export type {
     ModelInputJsonValue,
     ModelInputManifest,

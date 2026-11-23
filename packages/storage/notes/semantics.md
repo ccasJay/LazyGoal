@@ -35,3 +35,4 @@
 | GoalTriggerContext 快照 | 随 Goal 保存创建它的 Trigger ID、冻结的工作区与工具暴露范围；资源边界由 workspace 级权限档位在执行期决定。 | [Runtime](../../runtime/README.md) | [Snapshot DTO](../src/goal-snapshot.ts)、[领域契约](../../runtime/src/domain.ts) |
 | Profile 目录列举 | 加载目录下全部 `.json` 普通文件并按 `id` 升序返回；任一条目非法即失败，不跳过。 | [持久化实现](../README.md) | [Profile Store](../src/json-file-agent-profile-store.ts) |
 | supervisor 快照字段 | 快照 `definition.supervisor` 保存提升时刻、触发身份与提升前 Profile；Run 终态不自动清除，删除 Goal 时随快照消失。 | [持久化实现](../README.md) | [Snapshot DTO](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts) |
+| Run 草案文件 | 每个 Run 的 `spec.md`；不覆盖发布，内容不一致时保留原文件；读取核对记录摘要。 | [持久化实现](../README.md) | [草案 Store](../src/run-spec-store.ts)、[布局](../src/goal-workspace-layout.ts) |

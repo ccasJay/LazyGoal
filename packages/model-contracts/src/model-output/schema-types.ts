@@ -979,6 +979,41 @@ export interface AskUserAgentDecision {
 }
 
 /**
+ * Spec Mode 草案提交决策。
+ *
+ * @remarks
+ * 该决策只在 Spec Run 中可用；成功提交同时结束当前 Run，不产生普通完成候选。
+ *
+ * @example
+ * ```ts
+ * const decision: SubmitSpecAgentDecision = {
+ *     kind: "submit_spec",
+ *     feature: "native-spec-mode",
+ *     content: "---\nfeature: native-spec-mode\n---",
+ * };
+ * ```
+ */
+export interface SubmitSpecAgentDecision {
+    /** 决策判别值。 */
+    readonly kind: "submit_spec";
+    /**
+     * 可用于上游 plan 校验目录名的 feature 名称。
+     *
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9._-]*$
+     */
+    readonly feature: string;
+    /**
+     * 完整 `spec.md` 正文，包含 frontmatter。
+     *
+     * @minLength 1
+     * @maxLength 64000
+     */
+    readonly content: string;
+}
+
+/**
  * 完整 Agent 决策。
  *
  * @remarks
@@ -998,6 +1033,7 @@ export type AgentDecision =
     | ContextLookupRequest
     | ToolDiscoveryDecision
     | AskUserAgentDecision
+    | SubmitSpecAgentDecision
     | GoalPlanUpdateAgentDecision
     | RunStageUpdateAgentDecision
     | RunStageCompleteAgentDecision;
@@ -1146,6 +1182,39 @@ export interface SystemCompleteRunInput {
     readonly evidenceSequences: readonly NonNegativeInteger[];
     /** 可选的 Working Memory Patch。 */
     readonly memoryPatch?: WorkingMemoryPatch;
+}
+
+/**
+ * Spec Mode 草案提交系统工具输入。
+ *
+ * @remarks
+ * 模型只提交 feature 名称与完整 `spec.md` 正文；Runtime 负责固定上游校验、保存位置、
+ * 终态与恢复。正文包含 frontmatter，长度上限与 wire 边界一致。
+ *
+ * @example
+ * ```ts
+ * const input: SystemSubmitSpecInput = {
+ *     feature: "native-spec-mode",
+ *     content: "---\nfeature: native-spec-mode\nstatus: proposed\n---\n",
+ * };
+ * ```
+ */
+export interface SystemSubmitSpecInput {
+    /**
+     * 可用于上游 plan 校验目录名的 feature 名称。
+     *
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9._-]*$
+     */
+    readonly feature: string;
+    /**
+     * 完整 `spec.md` 正文，包含 frontmatter。
+     *
+     * @minLength 1
+     * @maxLength 64000
+     */
+    readonly content: string;
 }
 
 /**

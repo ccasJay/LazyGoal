@@ -59,3 +59,6 @@ Provider 动作端点使用 [`BrowserProviderModelQuery`、`BrowserProviderModel
 `BrowserActivityRunContext.terminalDetail` 是可选的安全终态摘要：消息最多 500 字符、代码最多 80 字符，只允许这两个字段。来源缺失时省略；消费者不得借用其它 Run 的错误。它属于展示 DTO，不改变 Runtime 终态或持久化格式。
 
 Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `target`（最多 1,000 个 UTF-16 代码单元）；声明缺失时省略。阶段与 Action 上下文的 `completeWithinPage` 描述当前页来源完整性，与执行是否成功或完成独立。前端消费和分页合并见 [Goal Board](../../../apps/goal-board/notes/overview.md)。
+
+
+Spec 会话在完整会话与窄状态中携带可选的 `specDrafts` 摘要；`BrowserRunSpecContent` 是已提交草案正文的只读响应。两者都只描述已提交引用，不携带 Run 的待发布状态。

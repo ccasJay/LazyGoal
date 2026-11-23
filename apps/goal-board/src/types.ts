@@ -14,6 +14,7 @@ import {
   compactCommandDefinition,
   modelCommandDefinition,
   supergoalCommandDefinition,
+  specCommandDefinition,
   type ModelCommandEffect,
   type SlashCommandEffect,
 } from "../../../packages/slash-command/src/index";
@@ -196,6 +197,7 @@ export const slashCommands = createSlashCommandRegistry<SlashCommandEffect>();
 slashCommands.register(modelCommandDefinition);
 slashCommands.register(compactCommandDefinition);
 slashCommands.register(supergoalCommandDefinition);
+slashCommands.register(specCommandDefinition);
 
 export type ModelPickerTarget =
   | { readonly kind: "draft" }
@@ -330,6 +332,8 @@ export function errorMessage(error: unknown): string {
       case "invalid_model_selection": return "Choose a valid model from this list.";
       case "goal_not_found": return "This Goal is no longer available in the current workspace.";
       case "context_compaction_unavailable": return "The working window cannot be compacted right now. Wait for the current action to settle, then retry /compact.";
+      case "SPEC_UNAVAILABLE": return "Finish the current Run before starting a Spec Run.";
+      case "SPEC_CHECKER_UNAVAILABLE": return "Spec writing is unavailable because the local Python checker could not be started.";
       case "activity_read_failed": return "This Goal's saved Activity could not be read. Its local history may be from an incompatible version.";
       case "stale_run":
       case "stale_request":
@@ -362,6 +366,7 @@ export type BrowserInputDispatch =
   | { readonly kind: "text"; readonly content: string }
   | { readonly kind: "model" }
   | { readonly kind: "compact" }
+  | { readonly kind: "spec"; readonly requirement: string }
   | { readonly kind: "supervisor" }
   | { readonly kind: "error"; readonly message: string };
 
@@ -375,10 +380,9 @@ export async function dispatchBrowserInput(input: string): Promise<BrowserInputD
     case "rejected":
       return { kind: "error", message: result.message };
     case "executed":
-      return result.effect.kind === "compact_context"
-        ? { kind: "compact" }
-        : result.effect.kind === "promote_supervisor"
-          ? { kind: "supervisor" }
-          : { kind: "model" };
+      if (result.effect.kind === "compact_context") return { kind: "compact" };
+      if (result.effect.kind === "promote_supervisor") return { kind: "supervisor" };
+      if (result.effect.kind === "start_spec") return { kind: "spec", requirement: result.effect.requirement };
+      return { kind: "model" };
   }
 }

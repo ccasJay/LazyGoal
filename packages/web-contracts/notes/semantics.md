@@ -51,3 +51,5 @@
 | BrowserTrajectoryDetail 关联 | 主事件之外的 Action／Observation／模型调用关联序号及 payload 引用；可见性仍由水位决定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | supervisor 会话标记 | 会话与会话状态投影用 `supervisor` 布尔字段表示当前 Goal 是否持有 supervisor 身份。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserGoalSupervisorCommand | 提升与卸任共用 `runId`；提升走 `POST /api/goals/:goalId/supervisor`，卸任走 `DELETE`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserRunSpecDraft | 已提交草案的 Run、feature 与字节数摘要；嵌入会话与窄状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserRunSpecContent | 已提交草案的只读正文响应；服务端核对摘要与字节数。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[草案路由](../../browser/src/browser-run-spec.ts) |

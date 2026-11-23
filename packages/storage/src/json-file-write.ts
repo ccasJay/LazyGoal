@@ -256,6 +256,56 @@ export async function createJsonFileWithIntent(
     }
 }
 
+/** 一份纯文本不覆盖创建的结果。 */
+export type TextFileCreationOutcome = "created" | "identical" | "conflict";
+
+/**
+ * 以同目录临时文件和不覆盖硬链接发布一份纯文本。
+ *
+ * @remarks
+ * 目标已存在时只接受字节级完全一致的内容；内容不同返回 `conflict`，调用方保留
+ * 原文件并报告领域冲突。目录与文件使用私有权限，发布后同步目录。
+ *
+ * @param options - 目标路径、完整文本与可选文件系统替身。
+ * @returns 新建、内容一致的既有文件或内容冲突。
+ * @throws 文件系统操作失败时传播原始错误。
+ * @example
+ * ```ts
+ * const outcome = await createTextFileWithoutOverwrite({ targetPath: "/goals/g/runs/r/spec.md", content });
+ * ```
+ */
+export async function createTextFileWithoutOverwrite(options: {
+    readonly targetPath: string;
+    readonly content: string;
+    readonly operations?: Partial<CreationIntentOperations>;
+}): Promise<TextFileCreationOutcome> {
+    const operations = resolveCreationIntentOperations(options.operations);
+    const directory = dirname(options.targetPath);
+    const temporary = `${options.targetPath}.${randomUUID()}.tmp`;
+    await operations.mkdir(directory, { recursive: true, mode: 0o700 });
+    try {
+        const handle = await operations.open(temporary, "wx", 0o600);
+        try {
+            await handle.writeFile(options.content, "utf8");
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+
+        try {
+            await operations.link(temporary, options.targetPath);
+            await syncDirectory(operations, directory);
+            return "created";
+        } catch (error) {
+            if (readErrorCode(error) !== "EEXIST") throw error;
+            const existing = await operations.readFile(options.targetPath, "utf8");
+            return existing === options.content ? "identical" : "conflict";
+        }
+    } finally {
+        await operations.unlink(temporary).catch(() => undefined);
+    }
+}
+
 /**
  * 释放已完成路由的 Trigger JSON 创建意图。
  *

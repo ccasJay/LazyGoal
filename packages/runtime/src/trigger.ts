@@ -270,6 +270,8 @@ export type Trigger =
             readonly runId: string;
             readonly content: string;
             readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
+            /** 提供时下一 Run 以 Spec Writing 目的开始。 */
+            readonly purpose?: "spec" | undefined;
         };
         readonly sentAt: string;
         readonly goalId: string;

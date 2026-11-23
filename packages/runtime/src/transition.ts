@@ -54,13 +54,14 @@ function clearPendingThink(
 
 function clearAllPending(
     state: RunState,
-): Omit<RunState, "pendingAction" | "pendingInteraction" | "pendingThink" | "pendingModelRepair" | "pendingProgram"> {
+): Omit<RunState, "pendingAction" | "pendingInteraction" | "pendingThink" | "pendingModelRepair" | "pendingProgram" | "pendingSpecSubmission"> {
     const {
         pendingProgram: _pendingProgram,
         pendingAction: _pendingAction,
         pendingInteraction: _pendingInteraction,
         pendingThink: _pendingThink,
         pendingModelRepair: _pendingModelRepair,
+        pendingSpecSubmission: _pendingSpecSubmission,
         ...rest
     } = state;
     return rest;
@@ -566,7 +567,11 @@ export function transition(
                 }
 
                 const interrupted = clearPendingThink(clearPendingInteraction(currentState));
-                const { pendingProgram: _pendingProgram, ...failedState } = interrupted;
+                const {
+                    pendingProgram: _pendingProgram,
+                    pendingSpecSubmission: _pendingSpecSubmission,
+                    ...failedState
+                } = interrupted;
                 return {
                     ok: true,
                     state: {

@@ -29,3 +29,8 @@ Executing 的完成决策只有一种形状：`complete` 携带面向用户的 `
 ## 阶段控制声明
 
 阶段模型入口由 `createBoundRunStageToolDeclarations` 按请求快照生成：无执行中阶段时提供 `system_start_run_stage`，执行中提供 `system_revise_run_stage` 与 `system_complete_run_stage`。开始只接受目标与完成条件，身份和版本由 Runtime 分配；修订工具由闭包绑定请求中的当前阶段身份与修订，完成工具绑定当前阶段身份。三个工具都不接受 Memory Patch；解码闭包将参数转换为 Runtime 内部命令。阶段完成必须提交证据数组，既有证据规则继续决定其有效性。
+
+
+## Spec Mode 草案提交
+
+`system_submit_spec` 是只在 Spec Run 声明并接受的系统工具，输入为合法 feature 与完整 `spec.md` 正文。Spec Run 的输出组合以 `submit_spec` 替换普通完成、等待、Plan 与阶段分支；普通 Run 的组合不接受该决策。

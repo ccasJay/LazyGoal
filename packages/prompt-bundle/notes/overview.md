@@ -21,3 +21,8 @@ Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-
 ## Context Epoch 提炼
 
 `context-compaction@1` 是本包拥有的阈值提炼提示词模板，经 `renderContextCompactionPrompt` 按需读取并编译，不进入 Bundle Manifest：它不属于任何执行阶段的 system prompt，也不产生动态 section。模板只接收 Goal 意图、已批准目标、即将移出的历史与保留的近期交互；它要求模型保留已验证发现、未解决问题、仍生效的决策与理由，禁止发明事实或引用，并把输出限制为严格短于被替换历史。正文以变量值传入，模板语法不会被二次执行。
+
+
+## Spec 写作片段
+
+Spec Run 的 system message 追加固定上游提交的写作规则、决策探针与模板；普通 Run 不加载。`run_mode` 动态 section 同时投影 `runPurpose` 与受限系统工具列表。

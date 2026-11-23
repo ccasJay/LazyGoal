@@ -83,3 +83,5 @@
 | supervisor 身份 | `definition.supervisor` 记录提升时刻、触发身份与提升前 Profile；存在即表示该 Goal 持有 workspace 的 supervisor 身份，Run 终态不释放。 | [Goal Runtime](../README.md) | [领域契约](../src/domain.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
 | supervisor Profile 保留 | supervisor Profile 只能由提升写入快照；`launch` 拒绝用它新建 Goal。 | [Goal Runtime](../README.md) | [Launcher](../src/launcher.ts) |
 | supervisor 轨迹事实 | 提升与卸任各写一条 `supervisor_promoted` / `supervisor_released` 事实，与快照在同一次提交写入。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
+| Spec Writing Run | 带 `purpose: "spec"` 的可恢复写作 Run；只读业务工具、受限系统工具与草案提交。 | [Goal Runtime](../README.md) | [概览](overview.md#spec-writing-run) |
+| 草案产物引用 | `RunState.specArtifact` 记录提交身份、feature、摘要与字节数；只随完成终态提交并复制到归档记录。 | [Goal Runtime](../README.md) | [领域契约](../src/domain.ts)、[Runner](../src/runner.ts) |

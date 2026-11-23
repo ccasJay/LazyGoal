@@ -1,0 +1,23 @@
+{
+  "contractId": "model.system-tool.submit-spec",
+  "version": 1,
+  "schemaDialect": "http://json-schema.org/draft-07/schema#",
+  "source": {
+    "path": "packages/model-contracts/src/model-output/schema-types.ts#SystemSubmitSpecInput",
+    "sha256": "4512fdc546c49f5311439b6f3f6c71e115d4132a180b45bfdcd9a5006b1aa74a"
+  },
+  "generator": {
+    "name": "ts-json-schema-generator",
+    "version": "2.9.0",
+    "typescriptVersion": "5.9.3"
+  },
+  "validator": {
+    "name": "Ajv standalone",
+    "version": "8.20.0"
+  },
+  "bundler": {
+    "name": "esbuild",
+    "version": "0.28.1",
+    "format": "esm"
+  }
+}

@@ -74,13 +74,13 @@ flowchart LR
 
 ## 任务
 
-- [ ] //TODO 1. 从现有 Goal 发起并恢复一次写作 Run，将固定版本 LazySpec 接入其 system prompt → R1.1、R1.2；检查：入口和请求装配测试
-- [ ] //TODO 2. 用现有问答完成需求澄清，并在运行时限定 Spec Run 的工具能力 → R1.3、R1.4；检查：问答和授权边界测试
-- [ ] //TODO 3. 校验并持久化当前 Run 的草案，复用 Runtime 结算并从 Goal Board 查看同一 Goal 的各份已提交草案 → R2.1、R2.2、R2.3、R2.4、R2.5；检查：写入、重复提交与取消竞争测试
+- [x] //TODO 1. 从现有 Goal 发起并恢复一次写作 Run，将固定版本 LazySpec 接入其 system prompt → R1.1、R1.2；检查：入口和请求装配测试
+- [x] //TODO 2. 用现有问答完成需求澄清，并在运行时限定 Spec Run 的工具能力 → R1.3、R1.4；检查：问答和授权边界测试
+- [x] //TODO 3. 校验并持久化当前 Run 的草案，复用 Runtime 结算并从 Goal Board 查看同一 Goal 的各份已提交草案 → R2.1、R2.2、R2.3、R2.4、R2.5；检查：写入、重复提交与取消竞争测试
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：已实现，等待用户验证合并
+- 验证：`npx tsc --noEmit`、`npm run contracts:generate -- --check`、`npm run check:docs`、`npm run check:dependencies` 通过；storage/browser 444、model/prompt 246、runtime 668（1 项既有失败）、goal-server 140、goal-board 323/325（2 项既有失败）通过
+- 结果：真实模型 Web 验收完成两次 Spec Run，两份草案按 Run 列出并在刷新后逐份打开；固定上游检查器覆盖有效草案、缺章节、非 proposed、空风险与无 frontmatter；取消后未提交文件不进入列表
+- 未决：上游仓库在固定提交没有许可证文件，再分发前需确认授权；旧 `specs/spec-mode` 提案仍保留
