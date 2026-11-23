@@ -2087,26 +2087,6 @@ export function isRunTerminalFactType(eventType: TrajectoryEvent["eventType"]): 
 }
 
 /**
- * 判断一种事实是否属于问答决定。
- *
- * @remarks
- * 逐题回答、整体回复与跳过都是问答等待的一次尝试；未提交尝试在提交水位越过
- * 后仍必须被读取视图忽略。
- *
- * @param eventType - Trajectory 事实种类。
- * @returns 问答决定事实种类返回 `true`。
- * @example
- * ```ts
- * isAskUserDecisionFactType("ask_user_skipped"); // true
- * ```
- */
-export function isAskUserDecisionFactType(eventType: TrajectoryEvent["eventType"]): boolean {
-    return eventType === "ask_user_answered"
-        || eventType === "ask_user_replied"
-        || eventType === "ask_user_skipped";
-}
-
-/**
  * 按最新有效 Goal Snapshot 的提交边界分类事件。
  *
  * @remarks

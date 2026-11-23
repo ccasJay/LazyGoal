@@ -17,9 +17,9 @@ import {
     throwIfAborted,
     type ExecutionControl,
 } from "../../execution-control/src/index";
+import { isAskUserAttemptFact } from "./ask-user-settlement";
 import {
     allocateDiagnosticTraceRecord,
-    isAskUserDecisionFactType,
     isRunTerminalFactType,
     TrajectoryAppendError,
     TrajectoryCommitMarkerError,
@@ -607,8 +607,9 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             : undefined;
         const inspectsUncommittedTail = request.claimUncommittedFact !== undefined
             || factDrafts.some((draft) => isRunTerminalFactType(draft.eventType))
-            || factDrafts.some((draft) => isAskUserDecisionFactType(draft.eventType))
+            || factDrafts.some((draft) => isAskUserAttemptFact(draft))
             || factDrafts.some((draft) => draft.eventType === "run_interrupt_requested")
+            || persistedRun?.pendingInteraction !== undefined
             || persistedRun?.pendingSpecSubmission !== undefined;
         const uncommittedTail: readonly Readonly<TrajectoryEvent>[] = inspectsUncommittedTail
             ? (await this.trajectoryStore!.readWithBoundary(
@@ -757,7 +758,7 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
             for (const event of uncommittedTail) {
                 if (event.sequence > committedThroughSequence) continue;
                 if (claimedEventIds.has(event.eventId)) continue;
-                if (!isAskUserDecisionFactType(event.eventType)) continue;
+                if (!isAskUserAttemptFact(event)) continue;
                 excludedFactSequences.add(event.sequence);
             }
         }

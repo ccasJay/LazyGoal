@@ -25,8 +25,10 @@ import type {
 import {
     askUserSettlementFacts,
     claimsAskUserFact,
+    directAskUserAttemptId,
     isAskUserDecisionAction,
     planAskUserDecision,
+    sessionAskUserAttemptId,
     type AskUserDecision,
 } from "./ask-user-settlement";
 import type { ContextLookupPort } from "./context-retrieval";
@@ -1743,6 +1745,7 @@ export class GoalCoordinator {
                 goal,
                 pendingInteraction,
                 request.action,
+                receipt,
                 control,
             );
         }
@@ -2394,12 +2397,17 @@ export class GoalCoordinator {
         goal: Goal,
         pending: PendingInteractionAskUser,
         decision: AskUserDecision,
+        receipt: SessionInputRecord | undefined,
         control?: ExecutionControl,
     ): Promise<ResumeMutationResult> {
         const plan = planAskUserDecision(pending, decision);
         if (!plan.ok) {
             return this.invalidGoalInput(plan.message);
         }
+
+        const attemptId = receipt === undefined
+            ? directAskUserAttemptId(pending.requestId, decision)
+            : sessionAskUserAttemptId(pending.requestId, receipt.inputId, receipt.digest);
 
         const resolvedRun = transition(goal.state.run, {
             kind: "resolve_interaction",
@@ -2434,7 +2442,7 @@ export class GoalCoordinator {
         throwIfAborted(control);
         await this.commitGoalWithFacts(
             resumedGoalWithRun,
-            askUserSettlementFacts(goal.id, goal.state.run.id, "executing", plan.fact),
+            askUserSettlementFacts(goal.id, goal.state.run.id, "executing", plan.fact, attemptId),
             control,
             { claimUncommittedFact: claimsAskUserFact },
         );

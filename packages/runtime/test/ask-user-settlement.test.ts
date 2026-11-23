@@ -272,8 +272,10 @@ test("a changed decision after a failed write excludes the abandoned answer", as
         /injected failure before settlement save/,
     );
 
-    const abandonedSequence = (await new JsonFileTrajectoryStore(directory).readWithBoundary(ref, 0))
-        .uncommittedTail.find((event) => event.eventType === "ask_user_answered")!.sequence;
+    const abandoned = (await new JsonFileTrajectoryStore(directory).readWithBoundary(ref, 0))
+        .uncommittedTail.filter((event) => event.executionUnitId !== undefined)
+        .map((event) => event.sequence);
+    assert.deepEqual(abandoned, [1, 2]);
 
     const scheduler = new RecordingScheduler();
     await new GoalCoordinator({
@@ -285,7 +287,7 @@ test("a changed decision after a failed write excludes the abandoned answer", as
     assert.equal(scheduler.calls, 1);
     const saved = (await new JsonFileGoalStore(directory).restore(initial.id))!;
     assert.equal(saved.state.run.status, "running");
-    assert.deepEqual(saved.state.run.excludedFactSequences, [abandonedSequence]);
+    assert.deepEqual(saved.state.run.excludedFactSequences, abandoned);
     assert.deepEqual(saved.state.messages.at(-1)?.content, SKIP_CONTENT);
     assert.equal(saved.state.messages.some((message) => message.content === ANSWER_CONTENT), false);
 
@@ -301,7 +303,7 @@ test("a changed decision after a failed write excludes the abandoned answer", as
     assert.deepEqual(
         physical.filter((event) => event.eventType === "ask_user_answered")
             .map((event) => event.sequence),
-        [abandonedSequence],
+        [2],
     );
 
     const rebuilt = await rebuildWorkingMemory(saved, {
@@ -328,8 +330,10 @@ test("cancellation after a failed settlement hides the abandoned answer", async 
         /injected failure before settlement save/,
     );
 
-    const abandonedSequence = (await new JsonFileTrajectoryStore(directory).readWithBoundary(ref, 0))
-        .uncommittedTail.find((event) => event.eventType === "ask_user_answered")!.sequence;
+    const abandoned = (await new JsonFileTrajectoryStore(directory).readWithBoundary(ref, 0))
+        .uncommittedTail.filter((event) => event.executionUnitId !== undefined)
+        .map((event) => event.sequence);
+    assert.deepEqual(abandoned, [1, 2]);
 
     const executor: StepExecutor = {
         async think() {
@@ -353,7 +357,7 @@ test("cancellation after a failed settlement hides the abandoned answer", async 
 
     const saved = (await new JsonFileGoalStore(directory).restore(initial.id))!;
     assert.equal(saved.state.run.status, "cancelled");
-    assert.deepEqual(saved.state.run.excludedFactSequences, [abandonedSequence]);
+    assert.deepEqual(saved.state.run.excludedFactSequences, abandoned);
     const reopened = await new JsonFileTrajectoryStore(directory).readWithBoundary(
         { ...ref, excludedSequences: saved.state.run.excludedFactSequences },
         saved.state.run.committedThroughSequence,
@@ -518,6 +522,7 @@ test("claimsAskUserFact 只认领同种事实的同一载荷", () => {
                 answers: [{ questionId: "q-1", optionIds: ["o-1"] }],
             },
         },
+        "ask-user:test-attempt",
     );
     const resumed = facts[0]!;
     const answered = facts[1]!;
@@ -559,4 +564,92 @@ test("isAskUserDecisionAction 只接受三种问答决定", () => {
     assert.equal(isAskUserDecisionAction({ kind: "message", content: "继续" }), false);
     assert.equal(isAskUserDecisionAction({ kind: "approve_action", actionId: "action-1" }), false);
     assert.equal(isAskUserDecisionAction({ kind: "approve", requestId: "ask-1" }), false);
+});
+
+test("Stop after only the resume fact was appended hides the partial attempt", async () => {
+    const initial = waitingGoal("goal-ask-stop-partial");
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const trajectory = new InMemoryTrajectoryStore();
+    const failing = new FailingAppendTrajectory(trajectory, 2);
+    const scheduler = new RecordingScheduler();
+    const ref: RunRef = { goalId: initial.id, runId: "run-1" };
+
+    await assert.rejects(
+        new GoalCoordinator({ store, trajectoryStore: failing, scheduler }).resume({
+            ref,
+            action: answerDecision(),
+        }),
+        /injected append failure/,
+    );
+    assert.deepEqual(trajectory.events.map((event) => event.eventType), ["run_resumed"]);
+
+    const executor: StepExecutor = {
+        async think() { throw new Error("unexpected think"); },
+        async decide() { throw new Error("unexpected decide"); },
+        async reviewCompletion() { return { kind: "accept" }; },
+        async execute() { throw new Error("unexpected execute"); },
+    };
+    await new Runner({ store, trajectoryStore: failing, executor }).interrupt(ref, "stop-partial");
+
+    assert.equal(scheduler.calls, 0);
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "cancelled");
+    assert.deepEqual(saved.state.run.excludedFactSequences, [1]);
+    const reopened = await trajectory.readWithBoundary(
+        {
+            goalId: initial.id,
+            runId: "run-1",
+            excludedSequences: saved.state.run.excludedFactSequences,
+        },
+        saved.state.run.committedThroughSequence,
+    );
+    assert.deepEqual(
+        reopened.committed.filter((event) => event.eventType !== "state_committed"
+            && event.eventType !== "context_epoch_closed").map((event) => event.eventType),
+        ["run_interrupt_requested", "run_cancelled"],
+    );
+    assert.equal(reopened.uncommittedTail.every((event) =>
+        event.sequence > saved.state.run.committedThroughSequence), true);
+});
+
+test("Stop after a committed answer keeps the accepted pair visible", async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-ask-user-stop-after-commit-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const initial = waitingGoal("goal-ask-stop-after-commit");
+    const store = new JsonFileGoalStore(directory);
+    await store.save(initial);
+    const ref: RunRef = { goalId: initial.id, runId: "run-1" };
+
+    await new GoalCoordinator({
+        store,
+        trajectoryStore: new JsonFileTrajectoryStore(directory),
+        scheduler: new RecordingScheduler(),
+    }).resume({ ref, action: answerDecision() });
+
+    const executor: StepExecutor = {
+        async think() { throw new Error("unexpected think"); },
+        async decide() { throw new Error("unexpected decide"); },
+        async reviewCompletion() { return { kind: "accept" }; },
+        async execute() { throw new Error("unexpected execute"); },
+    };
+    await new Runner({
+        store,
+        trajectoryStore: new JsonFileTrajectoryStore(directory),
+        executor,
+    }).interrupt(ref, "stop-after-commit");
+
+    const saved = (await store.restore(initial.id))!;
+    assert.equal(saved.state.run.status, "cancelled");
+    assert.equal(saved.state.run.excludedFactSequences, undefined);
+    const reopened = await new JsonFileTrajectoryStore(directory).readWithBoundary(
+        ref,
+        saved.state.run.committedThroughSequence,
+    );
+    assert.deepEqual(
+        reopened.committed.filter((event) => event.eventType !== "state_committed"
+            && event.eventType !== "context_epoch_closed").map((event) => event.eventType),
+        ["run_resumed", "ask_user_answered", "run_interrupt_requested", "run_cancelled"],
+    );
+    assert.equal(saved.state.messages.some((message) => message.content === ANSWER_CONTENT), true);
 });

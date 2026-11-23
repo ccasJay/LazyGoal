@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { canonicalJson } from "../../contracts/src/index";
 import {
     isAskUserAnswerProvided,
@@ -6,6 +8,76 @@ import {
 import type { PendingInteractionAskUser } from "./domain";
 import type { GoalUserAction } from "./trigger";
 import type { TrajectoryEvent, TrajectoryEventDraft, TrajectoryEventPayload } from "./trajectory";
+
+/**
+ * 由已受理的会话输入派生问答尝试身份。
+ *
+ * @remarks
+ * 同一次输入重投复用相同的 `requestId`、`inputId` 与输入摘要，因此得到相同身份；
+ * 改答或新的输入身份产生新的尝试。
+ *
+ * @param requestId - 当前问答请求身份。
+ * @param inputId - 会话输入账本中的稳定身份。
+ * @param digest - 会话输入的规范化载荷摘要。
+ * @returns 以 `ask-user:` 为前缀的稳定身份。
+ * @example
+ * ```ts
+ * const attemptId = sessionAskUserAttemptId("ask-1", "input-1", "sha256:...");
+ * ```
+ */
+export function sessionAskUserAttemptId(
+    requestId: string,
+    inputId: string,
+    digest: string,
+): string {
+    return attemptIdOf(["session", requestId, inputId, digest]);
+}
+
+/**
+ * 由直接 Runtime 入口的请求与决定派生问答尝试身份。
+ *
+ * @remarks
+ * 没有输入账本时，同一请求身份与规范化决定得到相同身份；不同决定产生不同身份。
+ *
+ * @param requestId - 当前问答请求身份。
+ * @param decision - 已提交的问答决定。
+ * @returns 以 `ask-user:` 为前缀的稳定身份。
+ * @example
+ * ```ts
+ * const attemptId = directAskUserAttemptId("ask-1", { kind: "skip_question", requestId: "ask-1" });
+ * ```
+ */
+export function directAskUserAttemptId(
+    requestId: string,
+    decision: AskUserDecision,
+): string {
+    return attemptIdOf(["direct", requestId, decision]);
+}
+
+function attemptIdOf(components: readonly unknown[]): string {
+    const digest = createHash("sha256")
+        .update(canonicalJson(components))
+        .digest("hex");
+    return `${ASK_USER_ATTEMPT_PREFIX}${digest}`;
+}
+
+/**
+ * 判断一条事实是否属于某次问答尝试。
+ *
+ * @remarks
+ * 只有问答结算的 `run_resumed` 与 `ask_user_*` 携带该身份；普通恢复、Action
+ * 审批与 blocked 消息保持原有事件形态。
+ *
+ * @param event - 已追加的 Trajectory 事实。
+ * @returns 携带问答尝试身份时返回 `true`。
+ * @example
+ * ```ts
+ * isAskUserAttemptFact(event); // true
+ * ```
+ */
+export function isAskUserAttemptFact(event: { readonly executionUnitId?: string }): boolean {
+    return event.executionUnitId?.startsWith(ASK_USER_ATTEMPT_PREFIX) ?? false;
+}
 
 /**
  * 判断用户操作是否属于问答决定。
@@ -50,6 +122,9 @@ export type AskUserDecision =
     | Extract<GoalUserAction, { readonly kind: "answer_ask_user" }>
     | Extract<GoalUserAction, { readonly kind: "reply_to_question" }>
     | Extract<GoalUserAction, { readonly kind: "skip_question" }>;
+
+/** 问答尝试身份的前缀；只有问答结算事实携带该身份。 */
+const ASK_USER_ATTEMPT_PREFIX = "ask-user:";
 
 /** 用户跳过整份问卷时写入模型可见历史的明确控制语义。 */
 export const ASK_USER_SKIP_MESSAGE =
@@ -213,10 +288,11 @@ export function planAskUserDecision(
  * @param runId - 当前 Run 稳定标识。
  * @param phase - 事实所属工作流阶段。
  * @param fact - 已规划的决定事实。
- * @returns 可直接交给提交边界的只读事实草稿。
+ * @param attemptId - 本次问答尝试的稳定身份。
+ * @returns 可直接交给提交边界的只读事实草稿；两条事实携带同一身份。
  * @example
  * ```ts
- * const facts = askUserSettlementFacts("g-1", "r-1", "executing", plan.fact);
+ * const facts = askUserSettlementFacts("g-1", "r-1", "executing", plan.fact, attemptId);
  * ```
  */
 export function askUserSettlementFacts(
@@ -224,21 +300,44 @@ export function askUserSettlementFacts(
     runId: string,
     phase: TrajectoryEventDraft["phase"],
     fact: AskUserDecisionFact,
+    attemptId: string,
 ): readonly TrajectoryEventDraft[] {
     const resumed: TrajectoryEventDraft = {
         goalId,
         runId,
         phase,
+        executionUnitId: attemptId,
         eventType: "run_resumed",
         payload: { type: "run_resumed" },
     };
     switch (fact.eventType) {
         case "ask_user_answered":
-            return [resumed, { goalId, runId, phase, eventType: "ask_user_answered", payload: fact.payload }];
+            return [resumed, {
+                goalId,
+                runId,
+                phase,
+                executionUnitId: attemptId,
+                eventType: "ask_user_answered",
+                payload: fact.payload,
+            }];
         case "ask_user_replied":
-            return [resumed, { goalId, runId, phase, eventType: "ask_user_replied", payload: fact.payload }];
+            return [resumed, {
+                goalId,
+                runId,
+                phase,
+                executionUnitId: attemptId,
+                eventType: "ask_user_replied",
+                payload: fact.payload,
+            }];
         case "ask_user_skipped":
-            return [resumed, { goalId, runId, phase, eventType: "ask_user_skipped", payload: fact.payload }];
+            return [resumed, {
+                goalId,
+                runId,
+                phase,
+                executionUnitId: attemptId,
+                eventType: "ask_user_skipped",
+                payload: fact.payload,
+            }];
     }
 }
 
@@ -246,13 +345,13 @@ export function askUserSettlementFacts(
  * 判断未提交事实是否属于本次要提交的同一决定。
  *
  * @remarks
- * 同种事实且规范化载荷一致时认领已有事实，避免 Snapshot 写入失败后的重试重复追加。
- * 逐题答案与整体回复的载荷携带请求身份，因此不会跨问卷认领；`run_resumed` 载荷
- * 相同，同一 Run 内复用一次恢复事实即可。
+ * 同一问答尝试的两条事实携带相同身份；重试只认领身份与事实种类都一致的既有
+ * 事实，避免 Snapshot 写入失败后重复追加。不同尝试、不同事实种类或缺少身份的
+ * 事实不会被认领。
  *
  * @param draft - 本次要提交的事实草稿。
  * @param event - 未提交尾部中的既有事实。
- * @returns 事实种类与载荷都一致时返回 `true`。
+ * @returns 身份与事实种类都一致时返回 `true`。
  * @example
  * ```ts
  * const claim = claimsAskUserFact;
@@ -263,5 +362,6 @@ export function claimsAskUserFact(
     event: Readonly<TrajectoryEvent>,
 ): boolean {
     return event.eventType === draft.eventType
-        && canonicalJson(event.payload) === canonicalJson(draft.payload);
+        && draft.executionUnitId !== undefined
+        && event.executionUnitId === draft.executionUnitId;
 }
