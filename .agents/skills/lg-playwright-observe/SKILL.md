@@ -10,7 +10,7 @@ description: 在 LazyGoal 中用 Playwright 模拟用户操作并观察实际页
 ## 打开页面和操作
 
 - 优先使用当前会话可用的 Playwright MCP 工具。使用工具实际提供的导航、可访问性快照、操作和截图能力。MCP 未连接时，使用本机已有的 Playwright CLI，或用项目安装的 Playwright 执行临时脚本。需要连续采集而当前工具只能逐次操作时，使用其脚本执行能力或项目 Playwright，在同一次浏览器运行中完成采集和触发。
-- 按任务选用指定页面或隔离测试页面。要启动 Goal Board Fixture 时，从 [UI Harness 手册](../../../apps/goal-board/notes/ui-harness.md#3-常驻服务与外部连接-serve----attach) 查找当前入口。按需构建前端，用 `npm run ui -- serve --scenario <场景> --json` 启动，使用输出的 `launchUrl`。从 [场景注册表](../../../apps/goal-board/ui-harness/src/scenarios/index.ts) 选与任务初态匹配的场景。把带访问令牌的 URL 留在工具输入中，交付时使用视图名或去除令牌的地址。
+- 按任务选用指定页面或隔离测试页面。要启动 Goal Board Fixture 时，从 [UI Harness 手册](../../../apps/goal-board/notes/ui-harness.md#3-常驻服务与外部连接-serve---attach) 查找当前入口。按需构建前端，用 `npm run ui -- serve --scenario <场景> --json` 启动，使用输出的 `launchUrl`。从 [场景注册表](../../../apps/goal-board/ui-harness/src/scenarios/index.ts) 选与任务初态匹配的场景。把带访问令牌的 URL 留在工具输入中，交付时使用视图名或去除令牌的地址。
 - 打开页面后先读取快照。优先按可访问角色和名称、标签或稳定测试标识定位。使用快照引用时，在导航、弹层切换或重渲染后重新取快照。定位有歧义时，用所在区域或父控件缩小范围。
 - 使用 Playwright 的点击、输入、按键和滚动执行用户路径。页面脚本可读取 DOM、焦点和布局，也可登记观测回调。触发交互走页面控件，以便包含焦点、禁用态和事件处理。操作后等待对应的页面信号，例如控件出现、焦点变化或文本更新。操作结果不明时先检查页面，再决定能否安全重试。
 
