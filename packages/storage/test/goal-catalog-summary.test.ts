@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { createGoal, type Goal } from "../../runtime/src/index";
 import {
+    GoalSnapshotProtocolError,
     goalCatalogSummaryPath,
     goalDirectory,
     goalSnapshotPath,
@@ -56,7 +57,7 @@ test("saving a snapshot writes a derived catalog summary with the snapshot finge
         const summary = JSON.parse(await readFile(summaryPath(directory, goal.id), "utf8")) as Record<string, unknown>;
         const stats = await stat(snapshotPath(directory, goal.id));
 
-        assert.equal(summary.schemaVersion, 1);
+        assert.equal(summary.schemaVersion, 2);
         assert.equal(summary.goalId, goal.id);
         assert.equal(summary.runId, goal.state.run.id);
         assert.equal(summary.intent, goal.definition.intent);
@@ -204,6 +205,46 @@ test("a catalog summary write failure does not fail the completed snapshot save"
 
         assert.equal((await store.restore(goal.id))?.id, goal.id);
         await assert.rejects(readFile(summaryPath(directory, goal.id)), { code: "ENOENT" });
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+test("listHistory invalidates an older catalog summary and counts a legacy Plan snapshot as unreadable", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-catalog-summary-"));
+    try {
+        const store = new JsonFileGoalStore(directory);
+        const goal = goalWithId("goal-legacy-plan");
+        await store.save(goal);
+
+        const snapshotFile = snapshotPath(directory, goal.id);
+        const snapshot = JSON.parse(await readFile(snapshotFile, "utf8")) as {
+            state: { run: Record<string, unknown> };
+        };
+        snapshot.state.run.mode = "plan";
+        await writeFile(snapshotFile, `${JSON.stringify(snapshot)}\n`);
+
+        const stats = await stat(snapshotFile);
+        const summaryFile = summaryPath(directory, goal.id);
+        const summary = JSON.parse(await readFile(summaryFile, "utf8")) as Record<string, unknown>;
+        summary.schemaVersion = 1;
+        summary.snapshotMtimeMs = stats.mtimeMs;
+        summary.snapshotSize = stats.size;
+        await writeFile(summaryFile, JSON.stringify(summary));
+
+        const scan = await store.listHistory();
+
+        assert.deepEqual(scan.entries, []);
+        assert.equal(scan.unreadableCount, 1);
+        assert.equal(
+            (JSON.parse(await readFile(summaryFile, "utf8")) as { schemaVersion: number }).schemaVersion,
+            1,
+        );
+        await assert.rejects(
+            () => store.listResumable(),
+            (error: unknown) => error instanceof GoalSnapshotProtocolError
+                && error.cause instanceof Error
+                && error.cause.message.includes("Plan Mode state is no longer supported"),
+        );
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
