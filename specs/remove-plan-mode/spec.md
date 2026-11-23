@@ -75,6 +75,7 @@ flowchart LR
 ## 执行记录
 
 - 状态：passed
-- 验证：6c13504a · 2026-11-22T23:26:46+08:00
+- 验证：6c13504a · 2026-11-22T23:26:46+08:00；补充 13dbde3d · 2026-11-23T09:13:33+08:00
 - 结果：R1.1：删除 /plan 注册与补全、Goal Board 预约与 plan-mode 路由/控制意图；Goal Board 325 项测试与 vite build 通过，e2e 场景已移除 Plan 分支。R1.2：从 runtime、模型 TS 契约与生成绑定、Snapshot、Web 协议、浏览器投影与提示词中移除 task_proposal、路线修订、任务/路线审批与候选路线；contracts:generate -- --check、check:dependencies、check:docs 通过。R2.1：ask_user 的契约、表单、部分/空作答、回执结算与迟到隔离代码未改动，相关 Runtime/宿主/Goal Board 回归通过。R2.2：工具授权、未知结果恢复、阶段接受/拒绝、Todo 与完成证据校验回归通过。R3.1：旧 Plan 快照在解码边界以 'Plan Mode state is no longer supported' 拒绝且不改写文件，普通 Goal 仍可续接；goal-store 回归覆盖。
+- 补充结果：真实 Web（Mistral DeepSeek）与 Playwright 验收发现，旧版 `indexes/summary.json` 会绕过快照解码，使旧 Plan Goal 仍以 waiting 卡片出现在看板，点开返回通用 `goal_read_failed` 且无法删除。已提升派生摘要格式版本，使旧摘要按未命中处理；历史扫描跳过并计数不可读 Goal，看板显示“4 saved Goals could not be read”，Supervisor 查找改用历史扫描。真实 workspace 验证 `unreadableCount=4` 且看板仅保留当前契约 Goal；4 个旧 Plan 快照未被改写或删除。另移除 goal-creation-name 测试中残留的 RunMode/mode 引用。storage 定向测试 37/37、goal-server 136/136、tsc 与 check:docs 通过。
 - 未决：npm test 3086/3087：program-interruption『重开 JSON Snapshot 后 pendingStop 的获批 Action…』在基线 9b1fac64 已同样失败（action_approval vs action_recovery），非本次引入。
