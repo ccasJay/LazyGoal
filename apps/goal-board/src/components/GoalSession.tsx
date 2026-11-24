@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
-import type { BrowserGoalListItem, BrowserModelCatalog, BrowserPermissionExemptionSummary, BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalListItem, BrowserPermissionExemptionSummary } from "../../../../packages/web-contracts/src/index";
 import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
@@ -31,6 +31,7 @@ import {
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
+import { useSessionModel } from "../hooks/useSessionModel";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
@@ -142,43 +143,22 @@ export function GoalSession({
     onDiscardIntent,
   } = useRunControlContext();
 
-  const lastModelDisplay = useRef<{ goalId: string; label: string; catalog: BrowserModelCatalog }>(null);
-  const modelGoalId = session?.goalId;
-  useLayoutEffect(() => {
-    if (modelGoalId === undefined || (lastModelDisplay.current !== null && lastModelDisplay.current.goalId !== modelGoalId)) {
-      lastModelDisplay.current = null;
-    }
-    if (modelGoalId !== undefined && currentModelCatalog !== null) {
-      lastModelDisplay.current = { goalId: modelGoalId, label: currentModelName, catalog: currentModelCatalog };
-    }
-  }, [modelGoalId, currentModelCatalog, currentModelName]);
-  const retainedDisplay = session?.runStatus === "running" && currentModelCatalog === null
-    && lastModelDisplay.current?.goalId === modelGoalId ? lastModelDisplay.current : null;
-  const effortCatalog = draftSessionOpen ? draftModelCatalog : currentModelCatalog ?? retainedDisplay?.catalog;
-  const effortModelId = draftSessionOpen ? draftModelId : effortCatalog?.currentModelId;
-  const effortOptions = effortCatalog?.models.find((model) => model.id === effortModelId)?.reasoningEfforts ?? [];
-  const effortKey = JSON.stringify([
-    draftSessionOpen ? "draft" : session?.goalId,
-    draftSessionOpen ? undefined : session?.currentRunId,
-    effortCatalog?.provider,
-    effortCatalog?.name,
-    effortModelId,
-  ]);
-  const [effortPreference, setEffortPreference] = useState<{
-    key: string;
-    value: BrowserReasoningEffort | undefined;
-  }>();
-  const savedEffort = effortPreference?.key === effortKey ? effortPreference.value : undefined;
-  if (effortPreference !== undefined && effortPreference.key !== effortKey) {
-    setEffortPreference(undefined);
-  }
-  const reasoningEffort = effortOptions.find((option) => option === savedEffort);
+  const { retainedModelLabel, thinkingEffort } = useSessionModel({
+    session,
+    draftSessionOpen,
+    draftModelCatalog,
+    draftModelId,
+    currentModelCatalog,
+    currentModelName,
+    commandBusy,
+    stateStale,
+  });
   const thinkingEffortControl = (
     <ThinkingEffortControl
-      options={effortOptions}
-      value={reasoningEffort}
-      disabled={commandBusy || (!draftSessionOpen && (stateStale || session?.runStatus === "running"))}
-      onChange={(value) => setEffortPreference({ key: effortKey, value })}
+      options={thinkingEffort.options}
+      value={thinkingEffort.value}
+      disabled={thinkingEffort.disabled}
+      onChange={thinkingEffort.onChange}
     />
   );
 
@@ -221,7 +201,7 @@ export function GoalSession({
         return false;
       }
     }
-    return onSubmitContinuation(content, reasoningEffort);
+    return onSubmitContinuation(content, thinkingEffort.value);
   };
 
   const timeline = useRef<HTMLDivElement>(null);
@@ -439,7 +419,7 @@ export function GoalSession({
                   />
                 </>
               }
-              onSubmit={(content) => onSubmitDraftMessage(content, reasoningEffort)}
+              onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
               sendDisabled={draftModelId === null}
             />
           </div>
@@ -750,7 +730,7 @@ export function GoalSession({
                       )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
-                      <CurrentModelControl label={retainedDisplay?.label ?? currentModelName} enabled={false} />
+                      <CurrentModelControl label={retainedModelLabel} enabled={false} />
                       <div className="composer-recover-actions">
                         <RunRecoveryActions
                           recoveryRequired={recoveryRequired}

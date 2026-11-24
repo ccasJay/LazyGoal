@@ -3,9 +3,15 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { launchEnvironment, type ViewName } from "../view-registry";
-import type { FixtureScenario } from "../fixture-types";
+import type { FixtureScenario, FixtureServerInstance } from "../fixture-types";
 import { sessionCommandScenario } from "../scenarios/session-command-scenario";
 import { createSessionRecoveryScenario, SESSION_RECOVERY_GOAL_ID } from "../scenarios/session-recovery-scenario";
+import {
+  createSessionModelScenario,
+  SESSION_MODEL_ALPHA,
+  SESSION_MODEL_BETA,
+  sessionModelCatalog,
+} from "../scenarios/session-model-scenario";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -23,8 +29,8 @@ interface CoverageScenario {
   readonly scenario?: FixtureScenario;
   /** 覆盖默认视图目标 Goal 的标识。 */
   readonly goalId?: string;
-  /** 页面就绪后的交互步骤。 */
-  readonly run: (page: Page) => Promise<void>;
+  /** 页面就绪后的交互步骤；需要推进场景时可使用 Fixture 服务。 */
+  readonly run: (page: Page, server: FixtureServerInstance) => Promise<void>;
 }
 
 const goalBoardRoot = resolve(import.meta.dirname, "../../..");
@@ -96,6 +102,37 @@ async function stopRunningRun(page: Page): Promise<void> {
   await stop.click();
 }
 
+/** 同一 Goal 换 Run 时保留模型显示，切到另一个 Goal 时不沿用。 */
+async function retainModelDisplay(page: Page, server: FixtureServerInstance): Promise<void> {
+  await page.getByRole("button", { name: /^Current model: Test Model/ }).waitFor();
+  server.updateScenario({
+    ...createSessionModelScenario({
+      alphaRunId: "run-model-alpha-2",
+      alphaRevision: 6,
+      alphaExecution: "recoverable",
+    }),
+    models: { mode: "loading", delayMs: 60_000 },
+  });
+  server.pushEvent(SESSION_MODEL_ALPHA.goalId, {
+    type: "state_committed",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    commitRevision: 6,
+    changed: ["session"],
+  });
+  await page.getByRole("button", { name: "Resume Run", exact: true }).waitFor();
+  await page.getByRole("button", { name: /^Current model: Test Model/ }).waitFor();
+  await page.getByRole("navigation", { name: "Recent goals" })
+    .getByRole("button", { name: SESSION_MODEL_BETA.intent }).click();
+  await page.getByRole("button", { name: /^Current model: Current model unavailable/ }).waitFor();
+}
+
+/** 在续接输入框选择 High 推理档位。 */
+async function selectThinkingEffort(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "High" }).click();
+  await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+}
+
 const SCENARIOS: readonly CoverageScenario[] = [
   { name: "session-open", view: "session", run: openSession },
   { name: "model-switch", view: "settings", run: switchModel },
@@ -129,6 +166,20 @@ const SCENARIOS: readonly CoverageScenario[] = [
     scenario: createSessionRecoveryScenario("running"),
     run: openResumeConfirmation,
   },
+  {
+    name: "session-model-directory",
+    view: "session",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    scenario: createSessionModelScenario(),
+    run: retainModelDisplay,
+  },
+  {
+    name: "session-thinking-effort",
+    view: "session",
+    goalId: "goal-session-command",
+    scenario: { ...sessionCommandScenario, models: { data: sessionModelCatalog() } },
+    run: selectThinkingEffort,
+  },
 ];
 
 /**
@@ -146,7 +197,8 @@ async function collectScenario(scenario: CoverageScenario): Promise<void> {
     coverage: { dir: rawDir, name: scenario.name },
   });
   try {
-    await scenario.run(env.page);
+    if (env.server === undefined) throw new Error(`coverage_scenario_server_missing: ${scenario.name}`);
+    await scenario.run(env.page, env.server);
   } finally {
     await env.cleanup();
   }

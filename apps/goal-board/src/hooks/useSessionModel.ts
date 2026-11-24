@@ -1,0 +1,222 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  BrowserGoalSessionState,
+  BrowserModelCatalog,
+  BrowserReasoningEffort,
+} from "../../../../packages/web-contracts/src/index";
+
+/**
+ * 当前输入框使用的模型上下文。
+ *
+ * @remarks
+ * 生成偏好身份、读取推理档位和展示模型名称都只读这一份结果，避免页面与提交各自
+ * 推断目录或模型。
+ */
+export interface SessionModelContext {
+  /** 目录声明的供应商族。 */
+  readonly provider: string | undefined;
+  /** 目录声明的连接名；同一供应商可有多条连接。 */
+  readonly connectionName: string | undefined;
+  /** 当前选定的模型标识。 */
+  readonly modelId: string | undefined;
+  /** 该模型声明的推理档位。 */
+  readonly reasoningEfforts: readonly BrowserReasoningEffort[];
+}
+
+/** 运行中会话保留的模型显示。 */
+interface RetainedModelDisplay {
+  readonly goalId: string;
+  readonly label: string;
+  readonly catalog: BrowserModelCatalog;
+}
+
+/** 推理偏好的页面选择；`key` 是选择时的偏好身份。 */
+interface EffortPreference {
+  readonly key: string;
+  readonly value: BrowserReasoningEffort | undefined;
+}
+
+/** 推理控件的有效档位。 */
+export interface SessionThinkingEffort {
+  /** 当前模型声明的档位。 */
+  readonly options: readonly BrowserReasoningEffort[];
+  /** 参与渲染与提交的有效档位；`undefined` 表示 Default。 */
+  readonly value: BrowserReasoningEffort | undefined;
+  /** 是否禁用控件。 */
+  readonly disabled: boolean;
+  /** 记录一次用户选择。 */
+  readonly onChange: (value: BrowserReasoningEffort | undefined) => void;
+}
+
+function modelOptions(
+  catalog: BrowserModelCatalog | null,
+  modelId: string | null,
+): readonly BrowserReasoningEffort[] {
+  if (catalog === null) return [];
+  return catalog.models.find((model) => model.id === modelId)?.reasoningEfforts ?? [];
+}
+
+function sessionModelContext(catalog: BrowserModelCatalog | null, modelId: string | null): SessionModelContext {
+  return {
+    provider: catalog?.provider,
+    connectionName: catalog?.name,
+    modelId: modelId ?? undefined,
+    reasoningEfforts: modelOptions(catalog, modelId),
+  };
+}
+
+function selectSessionModel(
+  draftSessionOpen: boolean,
+  draftModelCatalog: BrowserModelCatalog | null,
+  draftModelId: string | null,
+  sessionCatalog: BrowserModelCatalog | null,
+): SessionModelContext {
+  return draftSessionOpen
+    ? sessionModelContext(draftModelCatalog, draftModelId)
+    : sessionModelContext(sessionCatalog, sessionCatalog?.currentModelId ?? null);
+}
+
+/**
+ * 推理偏好的稳定身份。
+ *
+ * @remarks
+ * 身份由草稿或 Goal／Run、供应商、连接名与模型 ID 组成。其中任何一项变化都会丢弃已选
+ * 档位并回到 Default；目录刷新只要身份不变就保留选择。
+ *
+ * @param draftSessionOpen - 当前输入框是否为新建 Goal 草稿。
+ * @param goalId - 当前 Goal；草稿时为 `undefined`。
+ * @param runId - 当前 Run；草稿时为 `undefined`。
+ * @param context - 当前模型上下文。
+ * @returns 可比较的身份字符串。
+ * @example
+ * ```ts
+ * const key = effortIdentity(false, "goal-1", "run-1", context);
+ * ```
+ */
+export function effortIdentity(
+  draftSessionOpen: boolean,
+  goalId: string | undefined,
+  runId: string | undefined,
+  context: SessionModelContext,
+): string {
+  return JSON.stringify([
+    draftSessionOpen ? "draft" : goalId,
+    draftSessionOpen ? undefined : runId,
+    context.provider,
+    context.connectionName,
+    context.modelId,
+  ]);
+}
+
+function nextModelDisplay(
+  previous: RetainedModelDisplay | null,
+  goalId: string | undefined,
+  catalog: BrowserModelCatalog | null,
+  label: string,
+): RetainedModelDisplay | null {
+  if (goalId === undefined) return null;
+  if (catalog === null) return previous?.goalId === goalId ? previous : null;
+  return { goalId, label, catalog };
+}
+
+function retainedModelDisplay(
+  previous: RetainedModelDisplay | null,
+  goalId: string | undefined,
+  running: boolean,
+  catalog: BrowserModelCatalog | null,
+): RetainedModelDisplay | null {
+  return running && catalog === null && previous?.goalId === goalId ? previous : null;
+}
+
+function effectiveCatalog(
+  current: BrowserModelCatalog | null,
+  retained: RetainedModelDisplay | null,
+): BrowserModelCatalog | null {
+  return current ?? retained?.catalog ?? null;
+}
+
+function resolveEffort(
+  options: readonly BrowserReasoningEffort[],
+  preference: EffortPreference | undefined,
+  identity: string,
+): BrowserReasoningEffort | undefined {
+  const saved = preference?.key === identity ? preference.value : undefined;
+  return options.find((option) => option === saved);
+}
+
+function thinkingEffortDisabled(
+  commandBusy: boolean,
+  draftSessionOpen: boolean,
+  stale: boolean,
+  running: boolean,
+): boolean {
+  return commandBusy || (!draftSessionOpen && (stale || running));
+}
+
+/**
+ * 当前输入框的模型标签与推理偏好。
+ *
+ * @remarks
+ * 模型显示只在同一个 Goal 仍在运行且目录暂缺时回退到最后可用的标签与目录；切到另一个
+ * Goal 时丢弃。推理偏好随草稿或 Goal／Run、供应商、连接名与模型 ID 变化而重置；同一身份
+ * 的目录刷新保留选择，模型不再声明原档位时回到 Default。`onChange` 记录的选择与渲染的
+ * `value` 是同一份结果，提交方直接使用该 `value`。
+ *
+ * @param options - 当前会话、草稿与会话目录、模型名称、在途命令与状态过期标记。
+ * @returns 运行中会话使用的模型标签，以及推理控件的档位、值、禁用态与选择入口。
+ * @example
+ * ```ts
+ * const { retainedModelLabel, thinkingEffort } = useSessionModel({ ... });
+ * ```
+ */
+export function useSessionModel({
+  session,
+  draftSessionOpen,
+  draftModelCatalog,
+  draftModelId,
+  currentModelCatalog,
+  currentModelName,
+  commandBusy,
+  stateStale,
+}: {
+  readonly session: BrowserGoalSessionState | null;
+  readonly draftSessionOpen: boolean;
+  readonly draftModelCatalog: BrowserModelCatalog | null;
+  readonly draftModelId: string | null;
+  readonly currentModelCatalog: BrowserModelCatalog | null;
+  readonly currentModelName: string;
+  readonly commandBusy: boolean;
+  readonly stateStale: boolean;
+}): {
+  readonly retainedModelLabel: string;
+  readonly thinkingEffort: SessionThinkingEffort;
+} {
+  const goalId = session?.goalId;
+  const runId = session?.currentRunId;
+  const running = session?.runStatus === "running";
+  const display = useRef<RetainedModelDisplay | null>(null);
+  useLayoutEffect(() => {
+    display.current = nextModelDisplay(display.current, goalId, currentModelCatalog, currentModelName);
+  }, [goalId, currentModelCatalog, currentModelName]);
+  const retained = retainedModelDisplay(display.current, goalId, running, currentModelCatalog);
+  const context = selectSessionModel(
+    draftSessionOpen,
+    draftModelCatalog,
+    draftModelId,
+    effectiveCatalog(currentModelCatalog, retained),
+  );
+  const identity = effortIdentity(draftSessionOpen, goalId, runId, context);
+  const [preference, setPreference] = useState<EffortPreference>();
+  useEffect(() => {
+    setPreference(undefined);
+  }, [identity]);
+  return {
+    retainedModelLabel: retained?.label ?? currentModelName,
+    thinkingEffort: {
+      options: context.reasoningEfforts,
+      value: resolveEffort(context.reasoningEfforts, preference, identity),
+      disabled: thinkingEffortDisabled(commandBusy, draftSessionOpen, stateStale, running),
+      onChange: (value) => setPreference({ key: identity, value }),
+    },
+  };
+}

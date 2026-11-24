@@ -8,6 +8,7 @@ import {
 import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessionWaitingRecordingScenario, sessionWaitingRuntimeScenario, sessionWaitingScenario } from "./session-scenarios";
 import { sessionCommandScenario } from "./session-command-scenario";
 import { createSessionRecoveryScenario } from "./session-recovery-scenario";
+import { createSessionModelScenario } from "./session-model-scenario";
 import { trajectoryScenario } from "./trajectory-scenarios";
 import { settingsPresetUnconfiguredScenario, settingsScenario } from "./settings-scenarios";
 
@@ -15,6 +16,7 @@ export * from "./board-scenarios";
 export * from "./session-scenarios";
 export * from "./session-command-scenario";
 export * from "./session-recovery-scenario";
+export * from "./session-model-scenario";
 export * from "./trajectory-scenarios";
 export * from "./settings-scenarios";
 
@@ -29,6 +31,7 @@ export const allScenarios: Record<string, FixtureScenario> = {
   "session-waiting-recording": sessionWaitingRecordingScenario,
   "session-recovery-created": createSessionRecoveryScenario("created"),
   "session-recovery-running": createSessionRecoveryScenario("running"),
+  "session-model": createSessionModelScenario(),
   "session-context-metrics": sessionContextMetricsScenario,
   "session-context-unavailable": sessionContextUnavailableScenario,
   "session-command": sessionCommandScenario,

@@ -94,7 +94,7 @@ LLM 可以先读取 `manifest.json` 的 `keyFrames`，用帧序号在 `frames` �
 # 刷新 Node 基线（c8 跑 apps/goal-board 的 node 测试）
 npm run coverage:node --prefix apps/goal-board
 
-# 构建带 source map 的独立产物，采集四个场景并重建最终报告
+# 构建带 source map 的独立产物，采集全部场景并重建最终报告
 npm run coverage:goal-board
 
 # 分步执行：覆盖率产物、场景采集、映射与合并
@@ -102,7 +102,7 @@ npm run build:coverage --prefix apps/goal-board
 npm run coverage:ui --prefix apps/goal-board
 ```
 
-采集在 `launchEnvironment()` 创建页面之后、首次导航之前启动，在 `cleanup()` 关闭页面之前停止。首轮场景为打开会话、切换模型、打开设置、浏览供应商模型、续接已结算 Goal、运行中提交暂停、恢复未启动 Run 与展开中断 Run 的副作用确认；每个场景单独写入 `target/ui-coverage/browser/raw/<scenario>.json`。
+采集在 `launchEnvironment()` 创建页面之后、首次导航之前启动，在 `cleanup()` 关闭页面之前停止。首轮场景为打开会话、切换模型、打开设置、浏览供应商模型、续接已结算 Goal、运行中提交暂停、恢复未启动 Run、展开中断 Run 的副作用确认、保留运行中模型显示与选择推理档位；每个场景单独写入 `target/ui-coverage/browser/raw/<scenario>.json`。
 
 `coverage:ui:report` 用 `v8-to-istanbul` 把每个记录连同对应 JS 与 source map 转成 Istanbul JSON，按场景名顺序合并后交给 `nyc report --reporter=lcovonly`；然后以 `target/ui-coverage/node/lcov.info` 为基线、叠加本轮浏览器数据，重建 `target/coverage/typescript/apps__goal-board/lcov.info`。报告不从自身上一次的输出开始，重复采集不会保留旧分支结果。
 

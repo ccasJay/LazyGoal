@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| Thinking effort | 当前模型声明支持时可在输入栏选择，作用于发送所创建的 Run。 | [Goal Board](../README.md) | [源码](../src/components/MessageComposer.tsx) |
+| Thinking effort | 当前模型声明支持时可在输入栏选择，作用于发送所创建的 Run；推理身份由草稿或 Goal／Run、供应商、连接名与模型 ID 组成，变化即回到 Default。 | [Goal Board](../README.md) | [推理偏好](../src/hooks/useSessionModel.ts) |
 | 运行中工具栏 | 权限与模型工具组沿用待发送态的位置；停止按钮占用发送位置。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx) |
 | shadcn UI | 官方 Radix 组件源码、Tailwind 样式与 LazyGoal 品牌语义变量；通用交互不重复自制。 | [Goal Board](../README.md) | [组件配置](../components.json)、[品牌主题](../src/ui.css) |
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |

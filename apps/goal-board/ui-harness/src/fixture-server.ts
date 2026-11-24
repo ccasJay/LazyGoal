@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers";
 import {
   browserActivityPageBinding,
   browserControlReceiptBinding,
@@ -121,8 +122,9 @@ async function handleEndpointMode<T>(
 ): Promise<void> {
   const mode = config?.mode ?? "success";
   if (mode === "loading") {
-    const delay = config?.delayMs ?? 60_000;
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    const wait = config?.delayMs ?? 60_000;
+    // 延迟帧不应在场景结束后继续占用进程：测试与采集都以页面关闭为终点。
+    await new Promise((resolve) => delay(resolve, wait).unref());
   }
   if (mode === "error") {
     res.writeHead(config?.errorStatus ?? 500, {
