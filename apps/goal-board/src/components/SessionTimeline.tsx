@@ -652,7 +652,11 @@ function stageDetails(
   return entries.filter((entry) => entry.kind !== "fact"
     || (entry.eventType !== "run_stage_declared"
       && entry.eventType !== "run_stage_accepted"
-      && (options.showExecutionFacts || entry.eventType !== "model_repair_feedback_recorded")));
+      && (options.showExecutionFacts
+        || (entry.eventType !== "model_repair_feedback_recorded"
+          && !(entry.eventType === "run_stage_rejected"
+            && entry.detail === undefined
+            && !options.progressByItem.has(entry.itemId))))));
 }
 
 function canLoadMore(options: TimelineRenderOptions): boolean {
@@ -785,6 +789,7 @@ function renderStageSection(
   );
   return (
     <StageSectionBody
+      key={section.key}
       section={section}
       prepared={prepared}
       chrome={chrome}
@@ -806,7 +811,6 @@ function StageSectionBody({
 }) {
   const { presentation, continued, incomplete, firstEntry } = prepared;
   const detailId = `stage-detail-${encodeURIComponent(section.key)}`;
-  const collapsedOptions = { ...options, onLoadEarlier: undefined, onLoadNewer: undefined };
   const heading = (
     <StageHeading
       presentation={presentation}
@@ -816,25 +820,35 @@ function StageSectionBody({
       incomplete={incomplete}
     />
   );
+  if (!chrome.hasDetails) {
+    return (
+      <div
+        className={cn("flex w-full min-w-0 flex-col timeline-stage", presentation.status)}
+        data-stage-id={section.stageId}
+        data-item-id={firstEntry?.itemId}
+        data-run-id={firstEntry?.runId}
+      >
+        {heading}
+      </div>
+    );
+  }
   return (
-    <TraceCollapsible key={section.key} open={chrome.expanded} onOpenChange={(open) => options.onToggleGroup(section.key, open)}
+    <TraceCollapsible open={chrome.expanded} onOpenChange={(open) => options.onToggleGroup(section.key, open)}
       className={cn("timeline-stage", presentation.status)} data-stage-id={section.stageId}
       data-item-id={firstEntry?.itemId} data-run-id={firstEntry?.runId}>
-      {chrome.hasDetails ? (
-        <TraceCollapsibleTrigger className="timeline-stage-heading" aria-expanded={chrome.expanded} aria-controls={detailId}>
-          {heading}
-        </TraceCollapsibleTrigger>
-      ) : heading}
+      <TraceCollapsibleTrigger className="timeline-stage-heading" aria-expanded={chrome.expanded} aria-controls={detailId}>
+        {heading}
+      </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
         <Trace className="timeline-stage-activities" id={detailId}>
           {chrome.showEarlier && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadEarlier}>Load earlier activity</Button>}
           {chrome.showNewer && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadNewer}>Load newer activity</Button>}
-          {renderEntryList(chrome.details, collapsedOptions)}
+          {chrome.detailNodes}
         </Trace>
       </TraceCollapsibleContent>
       {chrome.showAttention && (
         <Trace className="timeline-stage-activities">
-          {presentation.attention.map((entry) => renderEntry(entry, collapsedOptions, "attention"))}
+          {chrome.attentionNodes}
         </Trace>
       )}
     </TraceCollapsible>
@@ -843,11 +857,16 @@ function StageSectionBody({
 
 interface StageSectionChrome {
   readonly expanded: boolean;
-  readonly details: readonly SessionTimelineEntry[];
+  readonly detailNodes: readonly React.ReactNode[];
+  readonly attentionNodes: readonly React.ReactNode[];
   readonly showEarlier: boolean;
   readonly showNewer: boolean;
   readonly hasDetails: boolean;
   readonly showAttention: boolean;
+}
+
+function isRenderableNode(node: React.ReactNode): boolean {
+  return node !== null && node !== undefined && node !== false && node !== true;
 }
 
 function stageSectionChrome(
@@ -860,16 +879,31 @@ function stageSectionChrome(
   loadOffered: Set<string>,
 ): StageSectionChrome {
   const details = stageDetails(entries, options);
+  const collapsedOptions = { ...options, onLoadEarlier: undefined, onLoadNewer: undefined };
+  const detailNodes = renderEntryList(details, collapsedOptions).filter(isRenderableNode);
   const { showLoad } = stageLoadState(incomplete, options, identity, loadOffered);
   const showEarlier = showLoad && options.olderAvailable && options.onLoadEarlier !== undefined;
   const showNewer = showLoad && options.newerItemCount > 0 && options.onLoadNewer !== undefined;
+  const expanded = options.expandedGroups.get(section.key) ?? (presentation.animate || presentation.attention.length > 0);
+  const hasDetails = detailNodes.length > 0 || showEarlier || showNewer;
+  const attentionNodes = hasDetails && !expanded
+    ? presentation.attention
+        .filter((entry) => options.showExecutionFacts
+          || entry.kind !== "fact"
+          || entry.eventType !== "run_stage_rejected"
+          || entry.detail !== undefined
+          || options.progressByItem.has(entry.itemId))
+        .map((entry) => renderEntry(entry, collapsedOptions, "attention"))
+        .filter(isRenderableNode)
+    : [];
   return {
-    expanded: options.expandedGroups.get(section.key) ?? (presentation.animate || presentation.attention.length > 0),
-    details,
+    expanded,
+    detailNodes,
+    attentionNodes,
     showEarlier,
     showNewer,
-    hasDetails: details.length > 0 || showEarlier || showNewer,
-    showAttention: presentation.attention.length > 0,
+    hasDetails,
+    showAttention: attentionNodes.length > 0,
   };
 }
 

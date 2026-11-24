@@ -549,3 +549,56 @@ test("非当前 Run 默认展示其执行细节", () => {
   assert.match(html, /Historical tool started/);
   assert.match(html, /aria-expanded="true"/);
 });
+
+test("Stage revised 在隐藏执行事实且无可见子项时不渲染空折叠按钮", () => {
+  const context = {
+    runId: "run-1",
+    stageId: "stage-1",
+    revision: 1,
+    status: "rejected" as const,
+    target: "Verify the implementation",
+    firstSequence: 1,
+    completeWithinPage: true,
+  };
+  const hiddenRetry: SessionTimelineEntry = {
+    kind: "fact",
+    itemId: "fact:retry",
+    runId: "run-1",
+    eventType: "model_request_retry_recorded",
+    title: "Model request failed",
+    stageId: "stage-1",
+    position: position(2),
+  };
+
+  const hiddenOnlyHtml = render([stage("run_stage_declared", 1), hiddenRetry], {
+    showExecutionFacts: false,
+    stages: [context],
+  });
+  assert.match(hiddenOnlyHtml, /Verify the implementation/);
+  assert.match(hiddenOnlyHtml, /Stage revised/);
+  assert.doesNotMatch(hiddenOnlyHtml, /timeline-stage-heading/);
+  assert.doesNotMatch(hiddenOnlyHtml, /aria-expanded/);
+  assert.doesNotMatch(hiddenOnlyHtml, /timeline-stage-activities/);
+
+  const rejectedFactOnlyHtml = render([stage("run_stage_declared", 1), stage("run_stage_rejected", 2)], {
+    showExecutionFacts: false,
+    stages: [context],
+  });
+  assert.match(rejectedFactOnlyHtml, /Stage revised/);
+  assert.doesNotMatch(rejectedFactOnlyHtml, /timeline-stage-heading/);
+  assert.doesNotMatch(rejectedFactOnlyHtml, /aria-expanded/);
+  assert.doesNotMatch(rejectedFactOnlyHtml, /timeline-stage-activities/);
+
+  const collapsibleWithFactsHtml = render([stage("run_stage_declared", 1), hiddenRetry], {
+    showExecutionFacts: true,
+    stages: [context],
+  });
+  assert.match(collapsibleWithFactsHtml, /<button(?=[^>]*timeline-stage-heading)(?=[^>]*aria-expanded="false")/);
+
+  const expandedWithFactsHtml = render([stage("run_stage_declared", 1), hiddenRetry, stage("run_stage_rejected", 3)], {
+    showExecutionFacts: true,
+    stages: [context],
+  });
+  assert.match(expandedWithFactsHtml, /<button(?=[^>]*timeline-stage-heading)(?=[^>]*aria-expanded="true")/);
+  assert.match(expandedWithFactsHtml, /Model request failed/);
+});
