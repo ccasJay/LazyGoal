@@ -14,6 +14,7 @@ import { useGoals } from "./useGoals";
 import { useControlIntents } from "./useControlIntents";
 import { useGoalSession } from "./useGoalSession";
 import { useModelSelection } from "./useModelSelection";
+import { selectCurrentModelName } from "./useSessionModel";
 import { usePermissions } from "./usePermissions";
 import { usePermissionExemptions } from "./usePermissionExemptions";
 import { useRunCommands } from "./useRunCommands";
@@ -130,11 +131,10 @@ export function useGoalBoardApp() {
     onReadScopes: readControlScopes,
   });
 
-  const currentModelName = modelSelectionManager.currentModelCatalog === null
-    ? "Current model unavailable"
-    : modelSelectionManager.currentModelCatalog.models.find(
-        (m) => m.id === modelSelectionManager.currentModelCatalog?.currentModelId
-      )?.displayName ?? modelSelectionManager.currentModelCatalog.currentModelId;
+  const currentModelName = selectCurrentModelName(
+    modelSelectionManager.currentModelCatalog,
+    modelSelectionManager.currentModelError,
+  );
 
   const draftModelName = modelSelectionManager.draftModelId === null
     ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null ? "Loading model…" : "Choose model")

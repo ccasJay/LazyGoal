@@ -154,6 +154,33 @@ function thinkingEffortDisabled(
 }
 
 /**
+ * 推导当前会话的模型按钮展示文案。
+ *
+ * @remarks
+ * 存在可用目录（含加载或刷新失败时保留的上一份目录）时优先显示已选模型名称或标识；
+ * 目录尚未就绪且无错误时显示 `Loading model…`，避免首屏加载或切换 Goal 时误报不可用；
+ * 只有在目录或来源读取失败且没有可回退目录时显示 `Current model unavailable`。
+ *
+ * @param catalog - 当前已读到或保留的模型目录；尚未加载或失败时为 `null`。
+ * @param error - 当前目录或来源读取错误；正在加载或空闲时为 `null`。
+ * @returns 展示在模型选择器按钮上的标签文本。
+ * @example
+ * ```ts
+ * selectCurrentModelName(null, null); // "Loading model…"
+ * ```
+ */
+export function selectCurrentModelName(
+  catalog: BrowserModelCatalog | null,
+  error: string | null,
+): string {
+  if (catalog === null) {
+    return error === null ? "Loading model…" : "Current model unavailable";
+  }
+  const displayName = catalog.models.find((model) => model.id === catalog.currentModelId)?.displayName;
+  return displayName ?? (catalog.currentModelId.trim() !== "" ? catalog.currentModelId : "Current model unavailable");
+}
+
+/**
  * 当前输入框的模型标签与推理偏好。
  *
  * @remarks

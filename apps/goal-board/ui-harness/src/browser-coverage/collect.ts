@@ -135,7 +135,7 @@ async function retainModelDisplay(page: Page, server: FixtureServerInstance): Pr
   await page.getByRole("button", { name: /^Current model: Test Model/ }).waitFor();
   await page.getByRole("navigation", { name: "Recent goals" })
     .getByRole("button", { name: SESSION_MODEL_BETA.intent }).click();
-  await page.getByRole("button", { name: /^Current model: Current model unavailable/ }).waitFor();
+  await page.getByRole("button", { name: /^Current model: Loading model…/ }).waitFor();
 }
 
 /** 在续接输入框选择 High 推理档位。 */

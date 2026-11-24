@@ -118,6 +118,26 @@ test("a running Goal keeps its model display when the directory is not loaded", 
 
     await page.getByRole("navigation", { name: "Recent goals" })
       .getByRole("button", { name: SESSION_MODEL_BETA.intent }).click();
+    await page.getByRole("button", { name: /^Current model: Loading model…/ }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Thinking effort:/ }).count(), 0);
+    assert.equal(env.diagnostics.hasFailures(), false);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("model catalog fetch error shows Current model unavailable without thinking effort", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    scenario: {
+      ...createSessionModelScenario(),
+      models: { mode: "error", errorStatus: 503, errorCode: "model_catalog_unavailable" },
+    },
+    ignorePatterns: ["/models"],
+  });
+  try {
+    const { page } = env;
     await page.getByRole("button", { name: /^Current model: Current model unavailable/ }).waitFor();
     assert.equal(await page.getByRole("button", { name: /^Thinking effort:/ }).count(), 0);
     assert.equal(env.diagnostics.hasFailures(), false);
