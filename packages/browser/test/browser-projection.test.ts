@@ -580,6 +580,33 @@ test("会话步骤只有来源顺序连续时才允许后续活动组拼接", as
     const separated = [...createCall(1, "unit-1", "action-1"), allocateImmutableEvent(boundary, 4), ...createCall(5, "unit-2", "action-2")];
     const separatedSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({ committed: separated, uncommittedTail: [] }));
     assert.equal(separatedSession?.runs[0]?.steps[1]?.activityBoundaryBefore, true);
+
+    const transparentFrame: TrajectoryEventDraft = {
+        goalId: initial.id, runId: initial.state.run.id, phase: "executing",
+        eventType: "model_context_frame",
+        payload: { type: "model_context_frame", stage: "think", epochNumber: 0, conversationPosition: 1, sections: [] },
+    };
+    const bridgedByFrame = [...createCall(1, "unit-1", "action-1"), allocateImmutableEvent(transparentFrame, 4), ...createCall(5, "unit-2", "action-2")];
+    const bridgedByFrameSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({ committed: bridgedByFrame, uncommittedTail: [] }));
+    assert.equal(bridgedByFrameSession?.runs[0]?.steps[1]?.activityBoundaryBefore, undefined);
+
+    const transparentDecision: TrajectoryEventDraft = {
+        goalId: initial.id, runId: initial.state.run.id, phase: "executing",
+        eventType: "decision_received",
+        payload: { type: "decision_received", decision: { kind: "tool_call", action: { actionId: "bridge-action", toolId: "read_file", input: { path: "bridge.ts" } } } },
+    };
+    const bridgedByDecision = [...createCall(1, "unit-1", "action-1"), allocateImmutableEvent(transparentDecision, 4), ...createCall(5, "unit-2", "action-2")];
+    const bridgedByDecisionSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({ committed: bridgedByDecision, uncommittedTail: [] }));
+    assert.equal(bridgedByDecisionSession?.runs[0]?.steps[1]?.activityBoundaryBefore, undefined);
+
+    const nonTransparentEvent: TrajectoryEventDraft = {
+        goalId: initial.id, runId: initial.state.run.id, phase: "executing",
+        eventType: "run_started",
+        payload: { type: "run_started" },
+    };
+    const blockedByNonTransparent = [...createCall(1, "unit-1", "action-1"), allocateImmutableEvent(nonTransparentEvent, 4), ...createCall(5, "unit-2", "action-2")];
+    const blockedSession = await readBrowserGoalSession(initial.id, new TestGoalStore(initial), async () => ({ committed: blockedByNonTransparent, uncommittedTail: [] }));
+    assert.equal(blockedSession?.runs[0]?.steps[1]?.activityBoundaryBefore, true);
 });
 
 test("会话保留完整的常规长答复，并标记超出消息上限的正文", async () => {

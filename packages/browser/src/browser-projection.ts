@@ -1482,32 +1482,36 @@ function isActivityBoundaryEvent(event: TrajectoryEvent): boolean {
         || payload.type === "action_reexecution_declined";
 }
 
+const TRANSPARENT_ACTIVITY_BRIDGE_TYPES: ReadonlySet<TrajectoryEvent["payload"]["type"]> = new Set([
+    "action_staged",
+    "action_approved",
+    "action_revised",
+    "action_reexecution_authorized",
+    "action_recovered",
+    "tool_started",
+    "tool_attempt_started",
+    "tool_attempt_failed",
+    "tool_finished",
+    "observation_recorded",
+    "state_committed",
+    "model_context_frame",
+    "model_response_received",
+    "model_repair_attempt_started",
+    "model_repair_feedback_recorded",
+    "model_request_retry_recorded",
+    "think_requested",
+    "think_completed",
+    "context_lookup_requested",
+    "context_lookup_completed",
+    "context_lookup_not_found",
+    "context_lookup_failed",
+    "memory_patch_accepted",
+]);
+
 function isTransparentActivityBridge(event: TrajectoryEvent): boolean {
     const type = event.payload.type;
     if (type === "decision_received") return event.payload.decision.kind === "tool_call";
-    return type === "action_staged"
-        || type === "action_approved"
-        || type === "action_revised"
-        || type === "action_reexecution_authorized"
-        || type === "action_recovered"
-        || type === "tool_started"
-        || type === "tool_attempt_started"
-        || type === "tool_attempt_failed"
-        || type === "tool_finished"
-        || type === "observation_recorded"
-        || type === "state_committed"
-        || type === "model_context_frame"
-        || type === "model_response_received"
-        || type === "model_repair_attempt_started"
-        || type === "model_repair_feedback_recorded"
-        || type === "model_request_retry_recorded"
-        || type === "think_requested"
-        || type === "think_completed"
-        || type === "context_lookup_requested"
-        || type === "context_lookup_completed"
-        || type === "context_lookup_not_found"
-        || type === "context_lookup_failed"
-        || type === "memory_patch_accepted";
+    return TRANSPARENT_ACTIVITY_BRIDGE_TYPES.has(type);
 }
 
 interface MutableStageGroup {
