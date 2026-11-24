@@ -720,11 +720,13 @@ function StageHeading({
   return (
     <TraceLine className="timeline-stage-line" status={stageLineStatus(presentation)}>
       <TraceIcon>{stageStatusIcon(presentation)}</TraceIcon>
-      <TraceTitle title={title}>{title}</TraceTitle>
-      {continued && <TraceDescription>Stage activity continued</TraceDescription>}
-      {activityCount > 0 && <TraceDescription>{activityCount} {activityCount === 1 ? "activity" : "activities"}</TraceDescription>}
-      <TraceDescription>{stageStatusLabel(presentation.status)}</TraceDescription>
-      {incomplete && <TraceDescription>Details not fully loaded</TraceDescription>}
+      <span className="timeline-stage-copy">
+        <TraceTitle title={title}>{title}</TraceTitle>
+        {continued && <TraceDescription>Stage activity continued</TraceDescription>}
+        {activityCount > 0 && <TraceDescription>{activityCount} {activityCount === 1 ? "activity" : "activities"}</TraceDescription>}
+        <TraceDescription>{stageStatusLabel(presentation.status)}</TraceDescription>
+        {incomplete && <TraceDescription>Details not fully loaded</TraceDescription>}
+      </span>
     </TraceLine>
   );
 }
