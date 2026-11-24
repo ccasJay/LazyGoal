@@ -344,6 +344,12 @@ test("live reasoning interleaves before matching execution-unit tools in event s
   assert.ok(think1 > 0 && readA > think1, "Thinking 1 must precede Read a.ts");
   assert.ok(think2 > readA && readB > think2, "Thinking 2 must fall between Read a.ts and Read b.ts");
   assert.ok(think3 > readB, "Active uncommitted Thinking 3 must remain at the live tail after Read b.ts");
+  const stageActivitiesStart = html.indexOf("timeline-stage-activities");
+  const stageActivitiesEnd = html.indexOf("</div></div></div>", stageActivitiesStart);
+  assert.ok(
+    stageActivitiesStart > 0 && think3 > stageActivitiesStart && (stageActivitiesEnd < 0 || think3 < stageActivitiesEnd),
+    "Active Thinking 3 renders inside the executing stage activities container without jumping horizontally on settle",
+  );
 });
 
 test("streaming draft answer suppresses Processing model response and deduplicates trailing compact transition rows", () => {

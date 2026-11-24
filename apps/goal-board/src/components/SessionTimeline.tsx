@@ -306,30 +306,57 @@ export function SessionTimeline({
 
   const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
 
-  /** 按真实 executionUnitId 把已归属的实时思考块从尾部拆分出来，使其按事件流顺序穿插在同单元活动之前。 */
+  /** 按真实 executionUnitId 把已归属的实时思考块从尾部拆分出来；若存在活跃执行中的 Stage，未归属的进行中思考一并归位到该 Stage 末尾，避免落盘前后左右跳位。 */
   const partitionReasoningForEntries = (
     targetEntries: readonly SessionTimelineEntry[],
     candidateLive: readonly SessionTimelineEntry[],
+    runId?: string,
   ) => {
     const knownUnits = new Set<string>();
+    const presentStages = new Set<string>();
+    let hasTrailingAnswer = false;
     for (const entry of targetEntries) {
       for (const unit of entryUnitsOf(entry)) {
         if (unit !== undefined) knownUnits.add(unit);
       }
+      const stageId = entryStageOf(entry);
+      if (stageId !== undefined) presentStages.add(stageId);
+      if (entry.kind === "candidate-preview"
+        || (entry.kind === "message" && entry.role === "assistant" && entry.purpose === "answer" && entry.stageId === undefined)) {
+        hasTrailingAnswer = true;
+      }
     }
+    const executingStage = runStatus === "running" && newerItemCount === 0 && !hasTrailingAnswer
+      ? [...projection.stages].reverse().find((stage) =>
+        (runId === undefined || stage.runId === runId)
+        && stage.status === "executing"
+        && stage.target !== undefined
+        && presentStages.has(stage.stageId))
+      : undefined;
     const reasoningByUnit = new Map<string, Extract<SessionTimelineEntry, { kind: "live-preview" }>[]>();
+    const activeStageReasoning: Extract<SessionTimelineEntry, { kind: "live-preview" }>[] = [];
     const tailLive: SessionTimelineEntry[] = [];
     for (const entry of candidateLive) {
-      if (entry.kind === "live-preview" && entry.channel === "reasoning"
-        && entry.executionUnitId !== undefined && knownUnits.has(entry.executionUnitId)) {
-        const list = reasoningByUnit.get(entry.executionUnitId) ?? [];
-        list.push(entry);
-        reasoningByUnit.set(entry.executionUnitId, list);
+      if (entry.kind === "live-preview" && entry.channel === "reasoning") {
+        if (entry.executionUnitId !== undefined && knownUnits.has(entry.executionUnitId)) {
+          const list = reasoningByUnit.get(entry.executionUnitId) ?? [];
+          list.push(entry);
+          reasoningByUnit.set(entry.executionUnitId, list);
+        } else if (executingStage !== undefined) {
+          activeStageReasoning.push(entry);
+        } else {
+          tailLive.push(entry);
+        }
       } else {
         tailLive.push(entry);
       }
     }
-    return { reasoningByUnit, tailLive };
+    return {
+      reasoningByUnit,
+      activeStageId: executingStage?.stageId,
+      activeStageReasoning,
+      tailLive,
+    };
   };
 
   /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序；已有流式正文输出且连接正常时收敛重复的等待/生成状态行。 */
@@ -342,6 +369,7 @@ export function SessionTimeline({
     const streamingActive = streamConnected && (
       visible.some((entry) => entry.kind === "candidate-preview" && entry.status === "generating")
       || live.some((entry) => entry.kind === "live-preview" && entry.active)
+      || (renderOptions.activeStageReasoning?.some((entry) => entry.active) ?? false)
     );
     const visiblePending = [...pending.entries()]
       .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""));
@@ -406,11 +434,13 @@ export function SessionTimeline({
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
           : [];
-        const { reasoningByUnit, tailLive } = partitionReasoningForEntries(visible, runLive);
+        const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(visible, runLive, run.runId);
         const runOptions: TimelineRenderOptions = {
           ...options,
           reasoningByUnit,
           consumedReasoningUnits: new Set<string>(),
+          ...(activeStageId === undefined ? {} : { activeStageId }),
+          ...(activeStageReasoning.length === 0 ? {} : { activeStageReasoning }),
         };
         const content = <>
           {renderTimelineEntries(runVisible, runOptions)}
@@ -435,11 +465,13 @@ export function SessionTimeline({
         </div>;
       })}
       {!projection.items.some(item => item.kind === "run") && (() => {
-        const { reasoningByUnit, tailLive } = partitionReasoningForEntries(projection.items, liveEntries);
+        const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(projection.items, liveEntries);
         const flatOptions: TimelineRenderOptions = {
           ...options,
           reasoningByUnit,
           consumedReasoningUnits: new Set<string>(),
+          ...(activeStageId === undefined ? {} : { activeStageId }),
+          ...(activeStageReasoning.length === 0 ? {} : { activeStageReasoning }),
         };
         return <>
           {renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), flatOptions)}
@@ -528,6 +560,8 @@ type TimelineRenderOptions = {
     readonly newerItemCount: number;
     readonly reasoningByUnit?: ReadonlyMap<string, readonly Extract<SessionTimelineEntry, { kind: "live-preview" }>[]>;
     readonly consumedReasoningUnits?: Set<string>;
+    readonly activeStageId?: string;
+    readonly activeStageReasoning?: readonly Extract<SessionTimelineEntry, { kind: "live-preview" }>[];
 };
 
 
@@ -953,7 +987,15 @@ function stageSectionChrome(
 ): StageSectionChrome {
   const details = stageDetails(entries, options);
   const collapsedOptions = { ...options, onLoadEarlier: undefined, onLoadNewer: undefined };
-  const detailNodes = renderEntryList(details, collapsedOptions).filter(isRenderableNode);
+  const trailingReasoningNodes = section.stageId === options.activeStageId
+    && presentation.status === "running"
+    && options.activeStageReasoning !== undefined
+    ? options.activeStageReasoning.map((entry) => renderLiveReasoningBlock(entry, options))
+    : [];
+  const detailNodes = [
+    ...renderEntryList(details, collapsedOptions),
+    ...trailingReasoningNodes,
+  ].filter(isRenderableNode);
   const { showLoad } = stageLoadState(incomplete, options, identity, loadOffered);
   const showEarlier = showLoad && options.olderAvailable && options.onLoadEarlier !== undefined;
   const showNewer = showLoad && options.newerItemCount > 0 && options.onLoadNewer !== undefined;
