@@ -14,16 +14,18 @@ import type {
   BrowserModelInputSummary,
   BrowserTrajectoryDetail,
   BrowserTrajectoryEntry,
-  BrowserTrajectoryPage,
   BrowserTrajectoryRun,
   BrowserTrajectoryTimeline,
 } from "../../../packages/web-contracts/src/index";
-import { BrowserApiError, browserApi } from "./api";
+import { browserApi } from "./api";
 import "./trajectory.css";
 import { TrajectoryRecords } from "./trajectory-records";
 import { displayStepBySequence, trajectoryStepLabel } from "./trajectory-display-step";
 import { ModelInputInspector, type ModelInputSelection } from "./model-input-inspector";
-import { EMPTY_TRAJECTORY_PAGE_WINDOW, receiveTrajectoryPage, viewedThrough } from "./trajectory-page-window";
+import { viewedThrough } from "./trajectory-page-window";
+import { errorText } from "./trajectory-failure";
+import { useTrajectoryPages } from "./hooks/useTrajectoryPages";
+import type { TrajectoryPageArrival, TrajectoryPageRequest } from "./trajectory-page-request";
 import { resolveActiveDetailTab } from "./trajectory-tab-memory";
 import { isEventMatched } from "./trajectory-event-filter";
 import { useInspectorFocus } from "./use-inspector-focus";
@@ -32,7 +34,6 @@ import { primaryTimelineEntries, timelineTimesValid, type TrajectoryTimelineMode
 
 type Target = { runId: string; executionUnitId: string; nonce: number };
 type Inspection = { kind: "event"; sequence: number } | { kind: "input"; input: ModelInputSelection; nonce: number };
-type WindowQuery = { cursor?: string; direction?: "forward" | "backward"; executionUnitId?: string };
 const categoryLabels = ["All events", "lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"];
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 const detailSummary = (event: BrowserTrajectoryDetail["event"]) => event.eventType === "model_repair_attempt_started"
@@ -59,12 +60,9 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
   const [overview, setOverview] = useState<BrowserTrajectoryTimeline | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [page, setPage] = useState<BrowserTrajectoryPage | null>(null);
-  const [pageWindow, setPageWindow] = useState(EMPTY_TRAJECTORY_PAGE_WINDOW);
-  const loadedPages = pageWindow.pages;
-  const viewPageIndex = pageWindow.viewIndex;
   const [category, setCategory] = useState("All events");
-  const [windowQuery, setWindowQuery] = useState<WindowQuery>(target === null ? {} : { executionUnitId: target.executionUnitId });
+  const [executionUnitId, setExecutionUnitId] = useState(target?.executionUnitId);
+  const [request, setRequest] = useState<TrajectoryPageRequest>({ kind: "replace" });
   const [range, setRange] = useState<[number, number] | null>(null);
   const [timelineMode, setTimelineMode] = useState<TrajectoryTimelineMode>("sequence");
   const [timelineCompact, setTimelineCompact] = useState(false);
@@ -74,8 +72,6 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const [recordsRevealVersion, setRecordsRevealVersion] = useState(0);
   const [preferredDetailTab, setPreferredDetailTab] = useState<string | null>("Summary");
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [copyStatus, setCopyStatus] = useState("Copy JSON");
@@ -94,21 +90,18 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const follow = useRef(target === null);
   const inspectionRef = useRef<Inspection | null>(null);
   const savedScroll = useRef(0);
-  const pageRef = useRef<BrowserTrajectoryPage | null>(null);
-  const pageScopeRef = useRef<string | null>(null);
-  const pageNavigation = useRef<"replace" | "prepend" | "append">("replace");
   const focusTarget = useRef<number | null>(null);
   const pageFocusCandidates = useRef<number[] | null>(null);
   inspectionRef.current = inspection;
-  pageRef.current = page;
-  const pageScope = JSON.stringify({
-    goalId: session.goalId,
-    runId,
-    category,
-    range,
-    executionUnitId: windowQuery.executionUnitId ?? null,
-    refresh,
+  const pages = useTrajectoryPages({
+    scope: { goalId: session.goalId, runId, category, range, executionUnitId, refresh },
+    request,
+    onReset: clearPageFocus,
+    onArrive: applyPageArrival,
   });
+  const { page, pageWindow, loading, error } = pages;
+  const loadedPages = pageWindow.pages;
+  const viewPageIndex = pageWindow.viewIndex;
   useEffect(() => {
     const controller = new AbortController();
     setCatalogError(null);
@@ -127,58 +120,15 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   }, [session, runId, page?.committedThroughSequence, refresh]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const scopeChanged = pageScopeRef.current !== pageScope;
-    if (scopeChanged) {
-      pageScopeRef.current = pageScope;
-      pageNavigation.current = "replace";
-      pageRef.current = null;
-      setPage(null);
-      focusTarget.current = null;
-      pageFocusCandidates.current = null;
-      setPageWindow(EMPTY_TRAJECTORY_PAGE_WINDOW);
-    }
-    const navigation = scopeChanged ? "replace" : pageNavigation.current;
-    pageNavigation.current = "replace";
-    const params = new URLSearchParams({ runId });
-    if (category !== "All events") params.set("category", category);
-    if (range) { params.set("fromSequence", String(range[0])); params.set("toSequence", String(range[1])); }
-    if (windowQuery.executionUnitId) params.set("executionUnitId", windowQuery.executionUnitId);
-    if (windowQuery.cursor !== undefined) {
-      params.set("cursor", windowQuery.cursor);
-      params.set("direction", windowQuery.direction ?? "forward");
-      if (pageRef.current !== null) params.set("watermark", String(pageRef.current.committedThroughSequence));
-    }
-    setLoading(true); setError(null);
-    void browserApi.trajectory(session.goalId, params, controller.signal).then(next => {
-      if (controller.signal.aborted) return;
-      setPage(next);
-      setPageWindow(current => receiveTrajectoryPage(current, next, navigation));
-      if (navigation === "prepend") {
-        pageFocusCandidates.current = next.entries.map(entry => entry.sequence);
-      } else if (navigation === "append") {
-        pageFocusCandidates.current = next.entries.map(entry => entry.sequence);
-      }
-      if (next.locatedSequence !== null && inspectionRef.current === null) {
-        focusTarget.current = next.locatedSequence;
-        detailsPanel.current?.expand();
-        setInspection({ kind: "event", sequence: next.locatedSequence });
-      }
-    }).catch(reason => { if (!controller.signal.aborted) setError(errorText(reason)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [session, runId, category, range, windowQuery, refresh, pageScope]);
-
-  useEffect(() => {
     if (selected === null) { setDetail(null); return; }
     const controller = new AbortController();
     setDetailLoading(true); setDetailError(null); setDetail(null); setCopyStatus("Copy JSON");
-    void browserApi.trajectoryDetail(session.goalId, runId, selected, pageRef.current?.committedThroughSequence, controller.signal).then(next => {
+    void browserApi.trajectoryDetail(session.goalId, runId, selected, pages.committedThroughSequence(), controller.signal).then(next => {
       if (!controller.signal.aborted) setDetail(next);
     }).catch(reason => { if (!controller.signal.aborted) setDetailError(errorText(reason)); })
       .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
     return () => controller.abort();
-  }, [session, runId, selected, refresh]);
+  }, [session, runId, selected, refresh, pages.committedThroughSequence]);
 
   useEffect(() => {
     if (!ledger.current) return;
@@ -239,8 +189,8 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     if (loading || page?.run.runId !== runId || inspection?.kind !== "event" || entries.length === 0) return;
     if (!entries.some(entry => entry.sequence === inspection.sequence)) setInspection(null);
   }, [loading, pageWindow, page, runId, inspection, entries.length]);
-  const displaySteps = displayStepBySequence(entries, { infer: category === "All events" && range === null && windowQuery.executionUnitId === undefined, boundaries: unverifiedPageBoundarySequences });
-  const canPage = windowQuery.executionUnitId === undefined;
+  const displaySteps = displayStepBySequence(entries, { infer: category === "All events" && range === null && executionUnitId === undefined, boundaries: unverifiedPageBoundarySequences });
+  const canPage = executionUnitId === undefined;
   const earlierCursor = canPage ? loadedPages[0]?.previousCursor ?? null : null;
   const laterCursor = canPage ? loadedPages.at(-1)?.nextCursor ?? null : null;
   const canMoveEarlier = canPage && (viewPageIndex > 0 || earlierCursor !== null);
@@ -290,22 +240,35 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   function changeTimelineRange(next: TrajectoryTimelineRange | null) {
     follow.current = false;
     setInspection(null);
-    if (next === null) {
-      setRange(null);
-      setWindowQuery({});
-      return;
+    if (next === null) setRange(null);
+    else {
+      setRange([next.fromSequence, next.toSequence]);
+      savedScroll.current = 0;
     }
-    setRange([next.fromSequence, next.toSequence]);
-    savedScroll.current = 0;
-    setWindowQuery({});
+    clearPaging();
   }
   function switchRun(id: string) {
-    pageFocusCandidates.current = null;
-    setInputCalls([]); setRunId(id); setPage(null); pageRef.current = null; setPageWindow(EMPTY_TRAJECTORY_PAGE_WINDOW); setInspection(null); setDetail(null); setWindowQuery({}); setRange(null); setCategory("All events"); setAllCollapsed(false); setOverview(null);
+    setInputCalls([]); setRunId(id); setInspection(null); setDetail(null); setRange(null); setCategory("All events"); setAllCollapsed(false); setOverview(null);
     setTimelineMode("sequence"); setTimelineCompact(false); setTimelineZoom(1);
+    clearPaging();
     follow.current = true; savedScroll.current = 0;
   }
-  function resetWindow() { follow.current = false; savedScroll.current = 0; setWindowQuery({}); }
+  function clearPaging() {
+    setExecutionUnitId(undefined);
+    setRequest({ kind: "replace" });
+  }
+  function resetWindow() { follow.current = false; savedScroll.current = 0; clearPaging(); }
+  function clearPageFocus() {
+    focusTarget.current = null;
+    pageFocusCandidates.current = null;
+  }
+  function applyPageArrival({ page: next, navigation }: TrajectoryPageArrival) {
+    if (navigation !== "replace") pageFocusCandidates.current = next.entries.map(entry => entry.sequence);
+    if (next.locatedSequence === null || inspectionRef.current !== null) return;
+    focusTarget.current = next.locatedSequence;
+    detailsPanel.current?.expand();
+    setInspection({ kind: "event", sequence: next.locatedSequence });
+  }
   async function loadMoreRuns() {
     if (nextRunOffset === null) return;
     try {
@@ -317,32 +280,24 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     }
   }
   function loadEarlier() {
-    focusTarget.current = null;
-    pageFocusCandidates.current = null;
+    clearPageFocus();
+    follow.current = false;
     if (viewPageIndex > 0) {
-      pageFocusCandidates.current = loadedPages[viewPageIndex - 1]?.entries.map(entry => entry.sequence) ?? null;
-      setPageWindow(current => ({ ...current, viewIndex: Math.max(0, current.viewIndex - 1) }));
-      follow.current = false;
+      pageFocusCandidates.current = loadedPages[viewPageIndex - 1].entries.map(entry => entry.sequence);
+      pages.showPage(viewPageIndex - 1);
       return;
     }
-    if (earlierCursor === null) return;
-    follow.current = false;
-    pageNavigation.current = "prepend";
-    setWindowQuery({ cursor: earlierCursor, direction: "backward" });
+    if (earlierCursor !== null) setRequest({ kind: "prepend", cursor: earlierCursor });
   }
   function loadLater() {
-    focusTarget.current = null;
-    pageFocusCandidates.current = null;
+    clearPageFocus();
+    follow.current = false;
     if (viewPageIndex < loadedPages.length - 1) {
-      pageFocusCandidates.current = loadedPages[viewPageIndex + 1]?.entries.map(entry => entry.sequence) ?? null;
-      setPageWindow(current => ({ ...current, viewIndex: Math.min(current.pages.length - 1, current.viewIndex + 1) }));
-      follow.current = false;
+      pageFocusCandidates.current = loadedPages[viewPageIndex + 1].entries.map(entry => entry.sequence);
+      pages.showPage(viewPageIndex + 1);
       return;
     }
-    if (laterCursor === null) return;
-    follow.current = false;
-    pageNavigation.current = "append";
-    setWindowQuery({ cursor: laterCursor, direction: "forward" });
+    if (laterCursor !== null) setRequest({ kind: "append", cursor: laterCursor });
   }
   async function copy() {
     if (!detail) return;
@@ -409,7 +364,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
         <Button variant="ghost" size="icon" className="tr-page-arrow" aria-label="Later events" title="Later events" disabled={loading || !canMoveLater} onClick={loadLater}><ArrowRight size={14}/></Button>
       </div>
       {range && <Button variant="ghost" size="sm" onClick={() => { setRange(null); resetWindow(); setInspection(null); }}>Clear range</Button>}
-      <Button variant="ghost" size="sm" className="tr-latest" disabled={loading} onClick={() => { focusTarget.current = null; pageFocusCandidates.current = null; follow.current = true; setCategory("All events"); setRange(null); setInspection(null); setTimelineZoom(1); setTimelineCompact(false); setWindowQuery({ direction: "backward" }); }}><ArrowDown size={12}/>Latest</Button>
+      <Button variant="ghost" size="sm" className="tr-latest" disabled={loading} onClick={() => { clearPageFocus(); follow.current = true; setCategory("All events"); setRange(null); setInspection(null); setTimelineZoom(1); setTimelineCompact(false); clearPaging(); }}><ArrowDown size={12}/>Latest</Button>
     </footer></section></ResizablePanel>
     <ResizableHandle className="tr-inspector-resize" aria-label="Resize trajectory details" disabled={narrow || !hasInspector} withHandle />
     <ResizablePanel
@@ -447,17 +402,4 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     {inspection !== null && <div className="tr-scrim" aria-hidden="true" onClick={() => setInspection(null)}/>}
     </div><footer className="tr-source"><FileText size={12}/><span title={`${session.goalId}/${runId}.jsonl`}>{runId.slice(0,8)}…jsonl</span><span>Snapshot committed boundary #{page?.run.committedThroughSequence ?? "—"}</span></footer>
   </div>;
-}
-
-
-
-function errorText(reason: unknown): string {
-  if (reason instanceof BrowserApiError) {
-    if (reason.status === 401 || reason.status === 403) return "Access expired. Reopen the URL printed by lazygoal web.";
-    if (reason.code === "trajectory_detail_too_large") return "This event exceeds the 256 KiB detail limit. Complete Raw is unavailable.";
-    if (reason.code === "trajectory_payload_too_large") return "This payload exceeds the local payload limit.";
-    if (reason.code === "invalid_trajectory_cursor") return "This trajectory view has expired. Reload the Run.";
-    if (reason.status === 404) return "The requested Goal, Run, or event is unavailable.";
-  }
-  return "Could not read the committed trajectory. Retry the request.";
 }

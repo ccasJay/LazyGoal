@@ -18,6 +18,12 @@ import {
   sessionOlderActivityScenario,
   sessionPagedActivityScenario,
 } from "../scenarios/session-paged-activity-scenario";
+import {
+  installTrajectoryPaging,
+  pagedTrajectoryPage,
+  TRAJECTORY_PAGED_GOAL_ID,
+  trajectoryPagedScenario,
+} from "../scenarios/trajectory-pagination";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -214,6 +220,27 @@ async function inspectTrajectoryEvent(page: Page): Promise<void> {
   await page.locator(".tr-detail-title code").filter({ hasText: "evt-2" }).waitFor();
 }
 
+/** 从中间页向两个方向翻页，再用最新窗口和分类筛选重建视图。 */
+async function browseTrajectoryPages(page: Page): Promise<void> {
+  await page.locator("#trajectory-event-3").waitFor();
+  await installTrajectoryPaging(page);
+  await page.getByRole("button", { name: "Earlier events" }).click();
+  await page.locator("#trajectory-event-1").waitFor();
+  await page.getByRole("button", { name: "Later events" }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "trajectory-event-3");
+  await page.getByRole("button", { name: "Later events" }).click();
+  await page.locator("#trajectory-event-5").waitFor();
+  await page.getByRole("button", { name: "Earlier events" }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "trajectory-event-3");
+  await page.locator(".tr-latest").click();
+  await page.locator("#trajectory-event-5").waitFor();
+  const filteredRead = page.waitForRequest(request =>
+    request.url().includes("/trajectory?") && request.url().includes("category=decision"));
+  await page.locator("#trajectory-category-select").selectOption("decision");
+  await filteredRead;
+  await page.waitForFunction(() => document.querySelector(".tr-coverage")?.textContent?.includes("2 of 6 matches"));
+}
+
 const SCENARIOS: readonly CoverageScenario[] = [
   { name: "session-open", view: "session", run: openSession },
   { name: "model-switch", view: "settings", run: switchModel },
@@ -290,6 +317,19 @@ const SCENARIOS: readonly CoverageScenario[] = [
     run: collapseRun,
   },
   { name: "trajectory-event-inspection", view: "trajectory", run: inspectTrajectoryEvent },
+  {
+    name: "trajectory-paging",
+    view: "trajectory",
+    scenario: {
+      ...trajectoryPagedScenario,
+      id: "trajectory-middle-page",
+      description: "Goal opened on a middle trajectory page with a located event",
+      trajectories: {
+        [TRAJECTORY_PAGED_GOAL_ID]: { data: { ...pagedTrajectoryPage(3, 4), locatedSequence: 4 } },
+      },
+    },
+    run: browseTrajectoryPages,
+  },
 ];
 
 /**
