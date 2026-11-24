@@ -209,8 +209,6 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-thinking .timeline-activity-heading [data-slot="trace-title"] { color: var(--muted); }
 .timeline-thinking .timeline-activity-members > li { padding-block: var(--space-1); }
 .timeline-activity-member-think { font-size: var(--font-size-base); line-height: 1.65; }
-.timeline-activity-member-think ul { list-style-type: disc; }
-.timeline-activity-member-think ol { list-style-type: decimal; }
 .timeline-thinking .timeline-activity-trajectory { grid-column: 1 / -1; grid-row: auto; margin: 0; }
 .timeline-thinking .timeline-activity-member-think :not(pre) > code { background: var(--surface-raised); border-radius: var(--radius-small); }
 .timeline-activity-trajectory { display: grid; place-items: center; grid-column: 3; grid-row: 1; width: 28px; height: 28px; margin-right: -10px; padding: 0; }
@@ -280,7 +278,13 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .markdown-body h3 { font-size: var(--font-size-base); }
 .markdown-body h4 { font-size: var(--font-size-xs); }
 .markdown-body ul, .markdown-body ol { margin: 0 0 12px; padding-left: 23px; }
+.markdown-body ul:not(.contains-task-list) { list-style-type: disc; }
+.markdown-body ul ul:not(.contains-task-list) { list-style-type: circle; }
+.markdown-body ul ul ul:not(.contains-task-list) { list-style-type: square; }
+.markdown-body ul.contains-task-list { list-style-type: none; padding-left: 0; }
+.markdown-body ol { list-style-type: decimal; }
 .markdown-body li { margin: 3px 0; }
+.markdown-body li > ul, .markdown-body li > ol { margin: 3px 0 0; }
 .markdown-body li > p { margin: 0; }
 .markdown-body a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .markdown-body blockquote { margin: 0 0 12px; padding: 1px 0 1px 12px; border-left: var(--border-width) solid var(--control-border); color: var(--text-secondary); }
