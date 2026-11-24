@@ -21,6 +21,7 @@ import {
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import {
+    projectSessionInputReceipt,
     readBrowserControlSnapshot,
     LiveEventQueue,
     type BrowserGoalLiveFeed,
@@ -368,6 +369,32 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 requiredTriggerSequence(triggers, input.inputId), 0, input.runId, result.runId) };
         }
 
+        if (input.kind === "compact") {
+            if (isShuttingDown()) return { ok: false, error: "session_unavailable" };
+            const goal = await goals.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (executionState(goalId) === "active") return { ok: false, error: "BUSY" };
+            if (goal.state.modelSelection !== undefined) {
+                try {
+                    await root.alignModelBinding(goal.state.modelSelection);
+                } catch {
+                    return { ok: false, error: "CONTEXT_COMPACTION_UNAVAILABLE" };
+                }
+            }
+            try {
+                const result = await root.sessions.sendSessionInput(goalId, {
+                    kind: "compact",
+                    inputId: input.inputId,
+                    runId: input.runId,
+                });
+                return result.ok
+                    ? { ok: true, existing: result.existing, receipt: projectSessionInputReceipt(result.receipt) }
+                    : { ok: false, error: result.code };
+            } catch {
+                return { ok: false, error: isShuttingDown() ? "session_unavailable" : "input_admission_failed" };
+            }
+        }
+
         return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
     }
 
@@ -472,7 +499,15 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         submit,
         readInput: async (goalId: string, inputId: string): Promise<BrowserSessionInputQueryResult> => {
             const trigger = triggers.read(inputId);
-            if (trigger === undefined) return { ok: true, found: false };
+            if (trigger === undefined) {
+                const queried = await root.sessions.querySessionInput(goalId, inputId);
+                if (queried.ok) {
+                    return queried.found
+                        ? { ok: true, found: true, receipt: projectSessionInputReceipt(queried.receipt) }
+                        : { ok: true, found: false };
+                }
+                return { ok: false, error: queried.code === "GOAL_NOT_FOUND" ? "GOAL_NOT_FOUND" : "input_read_failed" };
+            }
             const ownedGoalId = triggerGoalId(trigger) ?? triggers.reservedGoal(inputId) ?? triggers.queuedGoalForTrigger(inputId);
             if (ownedGoalId !== goalId) return { ok: true, found: false };
             const goal = await goals.restore(goalId);
