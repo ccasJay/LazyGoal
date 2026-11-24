@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { resolveScrollOutcome } from "../src/hooks/useActivityScroll";
+
+test("collapsing timeline content while following does not pause follow", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 1600, scrollTop: 1000, clientHeight: 600 },
+    { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 },
+    undefined,
+    true,
+    false,
+  );
+  assert.equal(outcome, undefined);
+});
+
+test("shrinking the timeline viewport while following does not pause follow", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 1600, scrollTop: 1000, clientHeight: 460 },
+    { scrollHeight: 1600, scrollTop: 1000, clientHeight: 600 },
+    undefined,
+    true,
+    false,
+  );
+  assert.equal(outcome, undefined);
+});
+
+test("user scrolling upward on a stable layout pauses follow immediately", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 2400, scrollTop: 1750, clientHeight: 600 },
+    { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 },
+    undefined,
+    true,
+    false,
+  );
+  assert.deepEqual(outcome, { following: false, remember: true, loadEarlier: false });
+});
+
+test("scrolling near the top when paused requests earlier activity", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 2400, scrollTop: 40, clientHeight: 600 },
+    { scrollHeight: 2400, scrollTop: 200, clientHeight: 600 },
+    undefined,
+    false,
+    true,
+  );
+  assert.deepEqual(outcome, { following: false, remember: true, loadEarlier: true });
+});
+
+test("programmatic scroll landing is ignored", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 },
+    { scrollHeight: 2400, scrollTop: 1200, clientHeight: 600 },
+    1800,
+    true,
+    false,
+  );
+  assert.equal(outcome, undefined);
+});
+
+test("content shrink while browsing history keeps follow paused", () => {
+  const outcome = resolveScrollOutcome(
+    { scrollHeight: 1600, scrollTop: 400, clientHeight: 600 },
+    { scrollHeight: 2400, scrollTop: 500, clientHeight: 600 },
+    undefined,
+    false,
+    false,
+  );
+  assert.deepEqual(outcome, { following: false, remember: true, loadEarlier: false });
+});

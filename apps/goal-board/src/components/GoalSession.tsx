@@ -262,12 +262,21 @@ export function GoalSession({
     [activityPage, session, activityGroups, candidatePresentation],
   );
 
+  const timelineLayout = useMemo(
+    () => ({
+      projection: timelineProjection,
+      runStatus: session?.runStatus,
+      continuationAvailable,
+    }),
+    [timelineProjection, session?.runStatus, continuationAvailable],
+  );
+
   const timelineScroll = useActivityScroll({
     following: follow,
     setFollowing: setFollow,
     olderAvailable: activityPage?.range.olderAvailable === true,
     loadEarlier: () => void loadEarlierActivity(),
-    layout: timelineProjection,
+    layout: timelineLayout,
   });
 
   return (
