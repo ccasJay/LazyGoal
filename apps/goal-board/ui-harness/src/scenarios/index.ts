@@ -9,6 +9,7 @@ import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessi
 import { sessionCommandScenario } from "./session-command-scenario";
 import { createSessionRecoveryScenario } from "./session-recovery-scenario";
 import { createSessionModelScenario } from "./session-model-scenario";
+import { sessionOlderActivityScenario, sessionPagedActivityScenario } from "./session-paged-activity-scenario";
 import { trajectoryScenario } from "./trajectory-scenarios";
 import { settingsPresetUnconfiguredScenario, settingsScenario } from "./settings-scenarios";
 
@@ -17,6 +18,7 @@ export * from "./session-scenarios";
 export * from "./session-command-scenario";
 export * from "./session-recovery-scenario";
 export * from "./session-model-scenario";
+export * from "./session-paged-activity-scenario";
 export * from "./trajectory-scenarios";
 export * from "./settings-scenarios";
 
@@ -37,6 +39,8 @@ export const allScenarios: Record<string, FixtureScenario> = {
   "session-context-metrics": sessionContextMetricsScenario,
   "session-context-unavailable": sessionContextUnavailableScenario,
   "session-command": sessionCommandScenario,
+  "session-paged-activity": sessionPagedActivityScenario,
+  "session-older-activity": sessionOlderActivityScenario,
   "trajectory-default": trajectoryScenario,
   "settings-default": settingsScenario,
   "settings-preset-unconfigured": settingsPresetUnconfiguredScenario,

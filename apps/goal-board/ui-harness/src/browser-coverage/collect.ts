@@ -13,6 +13,11 @@ import {
   sessionModelCatalog,
 } from "../scenarios/session-model-scenario";
 import { sessionWaitingApprovalScenario, sessionWaitingInterruptionScenario } from "../scenarios/session-scenarios";
+import {
+  OLDER_ACTIVITY_ITEM_ID,
+  sessionOlderActivityScenario,
+  sessionPagedActivityScenario,
+} from "../scenarios/session-paged-activity-scenario";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -134,12 +139,64 @@ async function selectThinkingEffort(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
 }
 
-/** 在只有待审批 Action 的等待会话中暂停跟随，露出浮动提示。 */
+/** 在只有待审批 Action 的等待会话中暂停跟随、回到最新并点击正文。 */
 async function browsePendingApproval(page: Page): Promise<void> {
   await page.locator(".composer-extra-controls").waitFor();
   await page.locator(".timeline").hover();
   await page.mouse.wheel(0, -30);
-  await page.getByRole("button", { name: "Scroll to pending approval form" }).waitFor();
+  const guide = page.getByRole("button", { name: "Scroll to pending approval form" });
+  await guide.waitFor();
+  await guide.click();
+  await page.mouse.wheel(0, 30);
+  await page.locator(".message").first().click();
+}
+
+/** 让时间线内部高于视口，产生真实滚动位置。 */
+async function makeTimelineScrollable(page: Page): Promise<void> {
+  await page.locator(".timeline").evaluate(element => {
+    const spacer = document.createElement("div");
+    spacer.id = "coverage-spacer";
+    spacer.style.height = "1600px";
+    element.querySelector(".session-timeline-feed")!.append(spacer);
+  });
+  await page.waitForFunction(() => {
+    const element = document.querySelector<HTMLElement>(".timeline");
+    return element !== null && element.scrollHeight > element.clientHeight;
+  });
+}
+
+/** 跟随状态下增加内容高度，触发程序滚动到底部。 */
+async function growTimeline(page: Page): Promise<void> {
+  await page.locator("#coverage-spacer").evaluate(element => { element.style.height = "1800px"; });
+  await page.waitForFunction(() => {
+    const element = document.querySelector<HTMLElement>(".timeline");
+    return element !== null && element.scrollHeight - element.clientHeight - element.scrollTop < 2;
+  });
+}
+
+/** 滚动到顶部，触发更早记录的读取并等待插入完成。 */
+async function loadEarlierByScroll(page: Page, server: FixtureServerInstance): Promise<void> {
+  await makeTimelineScrollable(page);
+  await growTimeline(page);
+  await page.getByRole("button", { name: "Load earlier activity" }).waitFor();
+  server.updateScenario(sessionOlderActivityScenario);
+  const requested = page.waitForRequest(request =>
+    request.url().includes("/activity") && request.url().includes("before="));
+  await page.locator(".timeline").evaluate(element => { element.scrollTop = 0; });
+  await requested;
+  await page.locator(`[data-item-id="${OLDER_ACTIVITY_ITEM_ID}"]`).waitFor();
+}
+
+/** 折叠并重新展开 Run 标题。 */
+async function collapseRun(page: Page): Promise<void> {
+  const summary = page.locator("button.timeline-run-summary");
+  await summary.waitFor();
+  await summary.click();
+  await page.waitForFunction(() =>
+    document.querySelector("button.timeline-run-summary")?.getAttribute("aria-expanded") === "false");
+  await summary.click();
+  await page.waitForFunction(() =>
+    document.querySelector("button.timeline-run-summary")?.getAttribute("aria-expanded") === "true");
 }
 
 const SCENARIOS: readonly CoverageScenario[] = [
@@ -202,6 +259,20 @@ const SCENARIOS: readonly CoverageScenario[] = [
     goalId: "goal-session-waiting",
     scenario: sessionWaitingInterruptionScenario,
     run: openSession,
+  },
+  {
+    name: "session-earlier-scroll",
+    view: "session",
+    goalId: "goal-session-command",
+    scenario: sessionPagedActivityScenario,
+    run: loadEarlierByScroll,
+  },
+  {
+    name: "session-run-collapse",
+    view: "session",
+    goalId: "goal-session-command",
+    scenario: sessionCommandScenario,
+    run: collapseRun,
   },
 ];
 

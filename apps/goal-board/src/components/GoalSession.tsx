@@ -2,10 +2,10 @@ import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
 import { dispatchBrowserInput } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { captureAnchor, resolveAnchorScrollTop, FOLLOW_THRESHOLD_PX, type ActivityAnchor } from "../activity-page-window";
+import { useActivityScroll } from "../hooks/useActivityScroll";
 import type { ReactNode } from "react";
 import {
   AlertCircle,
@@ -42,12 +42,6 @@ import { selectWaitingArea } from "../session-waiting";
 import { SessionTimeline } from "./SessionTimeline";
 import { collectActivityProjections } from "../collect-activity-projections";
 import type { ActivityGroup } from "../activity-projector";
-
-function timelineOffsets(element: HTMLElement): ReadonlyMap<string, number> {
-  const top = element.getBoundingClientRect().top;
-  return new Map([...element.querySelectorAll<HTMLElement>("[data-item-id]")].map(item =>
-    [item.dataset.itemId!, item.getBoundingClientRect().top - top + element.scrollTop]));
-}
 
 export function GoalSession({
   activeGoal,
@@ -204,7 +198,6 @@ export function GoalSession({
     return onSubmitContinuation(content, thinkingEffort.value);
   };
 
-  const timeline = useRef<HTMLDivElement>(null);
   const stopFacts = selectStopFacts({
     intents: control.state.intents,
     session,
@@ -232,9 +225,6 @@ export function GoalSession({
     synced: streamSynced,
     stale: stateStale,
   });
-  const readingAnchor = useRef<ActivityAnchor | undefined>(undefined);
-  const programmaticTop = useRef<number | undefined>(undefined);
-  const previousScrollTop = useRef(0);
   const currentRun = activityPage?.runs.find((run) => run.current);
   const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
@@ -272,29 +262,13 @@ export function GoalSession({
     [activityPage, session, activityGroups, candidatePresentation],
   );
 
-
-  useLayoutEffect(() => {
-    const element = timeline.current;
-    if (element === null) return;
-    const settle = () => {
-      const move = (top: number) => {
-        if (Math.abs(element.scrollTop - top) < 1) return;
-        element.scrollTop = top;
-        programmaticTop.current = element.scrollTop;
-        previousScrollTop.current = element.scrollTop;
-      };
-      if (follow) move(element.scrollHeight);
-      else {
-        const top = resolveAnchorScrollTop(readingAnchor.current, timelineOffsets(element));
-        if (top !== undefined) move(top);
-      }
-    };
-    settle();
-    const observer = new ResizeObserver(settle);
-    const feed = element.querySelector(".session-timeline-feed");
-    if (feed) observer.observe(feed);
-    return () => observer.disconnect();
-  }, [follow, timelineProjection, sessionTab]);
+  const timelineScroll = useActivityScroll({
+    following: follow,
+    setFollowing: setFollow,
+    olderAvailable: activityPage?.range.olderAvailable === true,
+    loadEarlier: () => void loadEarlierActivity(),
+    layout: timelineProjection,
+  });
 
   return (
     <section className={`session${draftSessionOpen || sessionTab === "Activity" ? " session-activity" : ""}`}>
@@ -491,10 +465,7 @@ export function GoalSession({
                       aria-label="Scroll to pending approval form"
                       onClick={() => {
                         setFollow(true);
-                        timeline.current?.scrollTo({
-                          top: timeline.current.scrollHeight,
-                          behavior: "smooth",
-                        });
+                        timelineScroll.scrollToBottom();
                       }}
                     >
                       <AlertCircle size={14} aria-hidden="true" />
@@ -504,35 +475,8 @@ export function GoalSession({
                   )}
                   <div
                     className="timeline"
-                    ref={timeline}
-                    onWheel={(event) => {
-                      if (event.deltaY >= 0) return;
-                      readingAnchor.current = captureAnchor({ offsets: timelineOffsets(event.currentTarget), scrollTop: event.currentTarget.scrollTop });
-                      setFollow(false);
-                    }}
-                    onScroll={(event) => {
-                      const element = event.currentTarget;
-                      const movedUp = element.scrollTop < previousScrollTop.current - 1;
-                      previousScrollTop.current = element.scrollTop;
-                      if (programmaticTop.current !== undefined && Math.abs(element.scrollTop - programmaticTop.current) < 1) {
-                        programmaticTop.current = undefined;
-                        return;
-                      }
-                      programmaticTop.current = undefined;
-                      const following = !movedUp && element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_THRESHOLD_PX;
-                      setFollow(following);
-                      if (!following) {
-                        readingAnchor.current = captureAnchor({ offsets: timelineOffsets(element), scrollTop: element.scrollTop });
-                        if (element.scrollTop <= 80 && activityPage?.range.olderAvailable === true) void loadEarlierActivity();
-                      }
-                    }}
-                    onClickCapture={event => {
-                      if (event.target instanceof Element && event.target.closest("button[aria-expanded]")) {
-                        const element = event.currentTarget;
-                        readingAnchor.current = captureAnchor({ offsets: timelineOffsets(element), scrollTop: element.scrollTop });
-                        if (element.scrollHeight > element.clientHeight) setFollow(false);
-                      }
-                    }}
+                    ref={timelineScroll.ref}
+                    {...timelineScroll.handlers}
                   >
                     {activityPage === null ? (
                       activityError === null ? (
