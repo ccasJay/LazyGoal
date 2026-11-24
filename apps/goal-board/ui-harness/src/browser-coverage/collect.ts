@@ -29,7 +29,7 @@ interface CoverageScenario {
 
 const goalBoardRoot = resolve(import.meta.dirname, "../../..");
 const repoRoot = resolve(goalBoardRoot, "../..");
-const distDir = join(goalBoardRoot, "dist-coverage");
+const distDir = join(repoRoot, "target/ui-coverage/dist");
 const rawDir = join(repoRoot, "target/ui-coverage/browser/raw");
 
 /** 打开已有会话。 */

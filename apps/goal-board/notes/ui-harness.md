@@ -114,7 +114,7 @@ npm run coverage:ui --prefix apps/goal-board
 - 函数：按 `起始行:名称` 合并；Node 与浏览器对同一源码函数的身份一致。
 - 分支：两侧的分支编号不同，同一分支会得到不同标识，逐项合并只会抬高分母；因此基线已有分支记录的文件保留基线模型，只有基线尚无分支的文件采用本轮浏览器记录。
 
-`build:coverage` 关闭压缩。压缩后的单个 bundle 会把 V8 函数区间压到一行，区间起止常落在不同源文件，映射退化为整文件命中。产物写入 `dist-coverage/`，不参与正式构建。
+`build:coverage` 关闭压缩。压缩后的单个 bundle 会把 V8 函数区间压到一行，区间起止常落在不同源文件，映射退化为整文件命中。产物写入 `target/ui-coverage/dist/`，不参与正式构建；该位置在图谱 `:root "apps"` 之外，打包代码不会被当成源码计入 CRAP。
 
 `./uml --refresh-crap` 只读取已生成的报告重算 CRAP，不触发浏览器采集。`coverage:node` 会因既有的组件测试失败而返回非零退出码，但 c8 仍会写出基线。
 

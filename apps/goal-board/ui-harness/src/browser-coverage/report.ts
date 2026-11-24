@@ -22,7 +22,7 @@ interface RawCoverageEntry {
 
 const goalBoardRoot = resolve(import.meta.dirname, "../../..");
 const repoRoot = resolve(goalBoardRoot, "../..");
-const distDir = join(goalBoardRoot, "dist-coverage");
+const distDir = join(repoRoot, "target/ui-coverage/dist");
 // 采集中间物故意放在 target/coverage 之外：CRAP 会递归读取那里所有 lcov.info，
 // 中间报告一旦落在同一棵树就会覆盖同名文件的合并结果。
 const baselinePath = join(repoRoot, "target/ui-coverage/node/lcov.info");
@@ -53,7 +53,7 @@ function normalizeSourcePath(file: string): string | undefined {
   return toPosix(relative(repoRoot, absolute));
 }
 
-/** 把页面脚本 URL 解析为 `dist-coverage` 下的本地文件。 */
+/** 把页面脚本 URL 解析为 `target/ui-coverage/dist` 下的本地文件。 */
 function localScriptPath(rawUrl: string): string | undefined {
   let url: URL;
   try {
