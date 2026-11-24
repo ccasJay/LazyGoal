@@ -35,7 +35,7 @@ import type { LiveTextBlock } from "./live-timeline";
  */
 export type SessionTimelineEntry =
   | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
+  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
       readonly kind: "lookup";
@@ -255,6 +255,7 @@ function projectMessageEntry(
     ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
     ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
     content: item.content,
+    ...(item.truncated ? { truncated: true } : {}),
     position: item.position,
     ...findPreviewIssue(outputDisplay, goalId, item.runId, item.previewId),
   };
@@ -463,6 +464,7 @@ function projectPushMessageEntries(
       role: "assistant",
       purpose: "answer",
       content: message.content,
+      ...(message.truncated ? { truncated: true } : {}),
       position: {
         runId: message.runId,
         runOrder: run.runOrder,

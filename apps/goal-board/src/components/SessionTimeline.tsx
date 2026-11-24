@@ -63,6 +63,9 @@ const SessionMessage = memo(function SessionMessage({
         {entry.kind === "candidate-preview" && entry.truncated && (
           <small className="candidate-settlement-note">Preview truncated.</small>
         )}
+        {!isCandidate && entry.truncated === true && (
+          <small className="candidate-settlement-note">Message truncated for display.</small>
+        )}
         {!isCandidate && entry.previewIssue === "official-text-differs" && (
           <small className="candidate-settlement-note">The saved answer differs from its preview.</small>
         )}

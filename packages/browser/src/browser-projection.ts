@@ -605,7 +605,7 @@ function projectActivityMessage(
     run: ActivityRunSnapshot,
     stageId?: string,
 ): BrowserActivityMessageItem {
-    const summary = boundedActivityMessage(message.content, 4_000);
+    const summary = boundedActivityMessage(message.content, MAX_MESSAGE_LENGTH);
     return {
         type: "message",
         itemId: `message:${message.messageId}`,

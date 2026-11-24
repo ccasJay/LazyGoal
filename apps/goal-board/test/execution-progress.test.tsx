@@ -45,6 +45,39 @@ test("progress stays bounded and never marks a returned tool result as saved", (
   assert.equal(JSON.stringify(next).includes("PRIVATE_OUTPUT"), false);
 });
 
+test("committed message cards surface an explicit note only when display content is truncated", () => {
+  const basePosition = { runId: "run-1", runOrder: 0, sequence: 1, itemKind: "message" as const, order: 0 };
+  const render = (truncated: boolean) => renderToStaticMarkup(
+    <SessionTimeline
+      projection={{
+        runs: [{ runId: "run-1", status: "completed", current: true, runOrder: 0, committedThroughSequence: 1 }],
+        items: [{
+          kind: "message",
+          itemId: "message:m1",
+          presentationKey: "message:m1",
+          runId: "run-1",
+          role: "assistant",
+          purpose: "answer",
+          content: "Long answer body",
+          position: basePosition,
+          ...(truncated ? { truncated: true } : {}),
+        }],
+        stages: [],
+        actionGroups: [],
+      }}
+      currentRunId="run-1"
+      runStatus="completed"
+      olderAvailable={false}
+      showExecutionFacts={false}
+      liveActivity={null}
+      streamConnected
+    />,
+  );
+
+  assert.match(render(true), /Message truncated for display\./);
+  assert.doesNotMatch(render(false), /Message truncated for display\./);
+});
+
 test("the running view keeps a model wait status without inline diagnostics", () => {
   const entries = progress([], event({ kind: "model_started", stage: "completion_review",
     occurredAt: new Date(Date.now() - 42000).toISOString(), executionUnitId: "unit-1" }), Date.now());

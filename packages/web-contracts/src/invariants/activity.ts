@@ -30,7 +30,7 @@ function isOrderedGap(gap: BrowserActivityGap): boolean {
 }
 
 function isMessageItem(item: Extract<BrowserActivityItem, { type: "message" }>): boolean {
-    if (!hasUtf16LengthAtMost(item.content, 4_000)) return false;
+    if (!hasUtf16LengthAtMost(item.content, 64_000)) return false;
     if (item.contentLength < item.content.length) return false;
     if (item.previewId !== undefined
         && (!hasUtf16LengthAtMost(item.previewId, 200) || item.purpose !== "answer")) return false;
