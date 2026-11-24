@@ -305,3 +305,95 @@ test("同一终态只接受一个续接输入，并可按受理顺序重新排�
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test("recordWorkerRecovery 校验活动绑定与异常退出证据，支持幂等记录并拒绝身份冲突", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lazygoal-trigger-store-"));
+    const owner = new SupervisorOwnership(join(dir, "owner.db"));
+    try {
+        const store = new TriggerStore(join(dir, "triggers.db"));
+        const work = workTrigger("trigger-recover-work", "recover work");
+        store.receive(work);
+        store.reserveGoal(work.id, "goal-recover");
+        store.freezeGoal(work.id, createGoal({
+            ...currentProtocols, id: "goal-recover", runId: "run-recover", intent: "recover work", promptBundleVersion: 1,
+            profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
+        }));
+        store.acceptGoal(work.id);
+
+        const makeLifecycle = (id: string, outcome: "unexpected" | "normal" = "unexpected") => ({
+            id,
+            name: "Worker exited",
+            type: "lifecycle" as const,
+            sentAt: "2026-04-16T00:00:00.000Z",
+            source: { role: "supervisor" as const },
+            target: "supervisor" as const,
+            payload: { action: "exited" as const, outcome },
+        });
+
+        const unexpectedExit = makeLifecycle("lifecycle-unexpected-1", "unexpected");
+        const secondUnexpectedExit = makeLifecycle("lifecycle-unexpected-2", "unexpected");
+        const expectedExit = makeLifecycle("lifecycle-normal", "normal");
+        store.receive(unexpectedExit);
+        store.receive(secondUnexpectedExit);
+        store.receive(expectedExit);
+        store.markRouted(secondUnexpectedExit.id);
+        store.markRouted(expectedExit.id);
+
+        // 未被 Worker 认领时拒绝记录恢复。
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, {
+                goalId: "goal-recover", workerId: "worker-1", generation: "gen-1", lifecycleTriggerId: unexpectedExit.id,
+            }),
+            /active Goal binding/,
+        );
+
+        assert.equal(await store.claimNextGoal(owner, "worker-1", "gen-1"), "goal-recover");
+
+        // Worker / generation 失配拒绝。
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, {
+                goalId: "goal-recover", workerId: "worker-other", generation: "gen-1", lifecycleTriggerId: unexpectedExit.id,
+            }),
+            /active Goal binding/,
+        );
+
+        // 未 routed、非 unexpected 或缺失的生命周期证据拒绝。
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, {
+                goalId: "goal-recover", workerId: "worker-1", generation: "gen-1", lifecycleTriggerId: unexpectedExit.id,
+            }),
+            /routed Supervisor unexpected-exit/,
+        );
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, {
+                goalId: "goal-recover", workerId: "worker-1", generation: "gen-1", lifecycleTriggerId: expectedExit.id,
+            }),
+            /routed Supervisor unexpected-exit/,
+        );
+
+        store.markRouted(unexpectedExit.id);
+        const input = {
+            goalId: "goal-recover", workerId: "worker-1", generation: "gen-1", lifecycleTriggerId: unexpectedExit.id,
+        };
+        const created = await store.recordWorkerRecovery(owner, input);
+        assert.deepEqual(created, { ...input, status: "pending" });
+        assert.deepEqual(store.workerRecovery("goal-recover"), created);
+
+        // 相同输入幂等返回。
+        const repeated = await store.recordWorkerRecovery(owner, input);
+        assert.deepEqual(repeated, created);
+
+        // 同 Goal 不同生命周期证据冲突并回滚。
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, { ...input, lifecycleTriggerId: secondUnexpectedExit.id }),
+            /identity conflict/,
+        );
+        assert.deepEqual(store.workerRecovery("goal-recover"), created);
+
+        store.close();
+        await owner.close();
+    } finally {
+        await owner.close().catch(() => undefined);
+        await rm(dir, { recursive: true, force: true });
+    }
+});

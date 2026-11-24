@@ -791,17 +791,8 @@ export class TriggerStore {
         return owner.runExclusive(JSON.stringify(["worker-recovery", input.goalId]), async () => {
             this.database.exec("BEGIN IMMEDIATE");
             try {
-                const queue = this.queueRecord(input.goalId);
-                if (queue === undefined || queue.workerId !== input.workerId || queue.generation !== input.generation
-                    || (queue.status !== "claimed" && queue.status !== "waiting")) {
-                    throw new Error("Worker recovery does not match an active Goal binding");
-                }
-                const lifecycle = this.read(input.lifecycleTriggerId);
-                if (lifecycle?.type !== "lifecycle" || this.routeStatus(input.lifecycleTriggerId) !== "routed"
-                    || lifecycle.source.role !== "supervisor" || lifecycle.target !== "supervisor"
-                    || lifecycle.payload.action !== "exited" || lifecycle.payload.outcome !== "unexpected") {
-                    throw new Error("Worker recovery requires a routed Supervisor unexpected-exit observation");
-                }
+                this.assertActiveWorkerBinding(input);
+                this.assertUnexpectedExitLifecycle(input.lifecycleTriggerId);
                 const existing = this.workerRecovery(input.goalId);
                 if (existing !== undefined) {
                     if (existing.workerId !== input.workerId || existing.generation !== input.generation
@@ -819,6 +810,23 @@ export class TriggerStore {
                 throw error;
             }
         });
+    }
+
+    private assertActiveWorkerBinding(input: Pick<TriggerWorkerRecoveryRecord, "goalId" | "workerId" | "generation">): void {
+        const queue = this.queueRecord(input.goalId);
+        if (queue === undefined || queue.workerId !== input.workerId || queue.generation !== input.generation
+            || (queue.status !== "claimed" && queue.status !== "waiting")) {
+            throw new Error("Worker recovery does not match an active Goal binding");
+        }
+    }
+
+    private assertUnexpectedExitLifecycle(lifecycleTriggerId: string): void {
+        const lifecycle = this.read(lifecycleTriggerId);
+        if (lifecycle?.type !== "lifecycle" || this.routeStatus(lifecycleTriggerId) !== "routed"
+            || lifecycle.source.role !== "supervisor" || lifecycle.target !== "supervisor"
+            || lifecycle.payload.action !== "exited" || lifecycle.payload.outcome !== "unexpected") {
+            throw new Error("Worker recovery requires a routed Supervisor unexpected-exit observation");
+        }
     }
 
     /** @returns 指定 Goal 的 Worker 恢复记录；尚未观察到可信退出时返回 `undefined`。 */
