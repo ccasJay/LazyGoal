@@ -88,7 +88,37 @@ LLM 可以先读取 `manifest.json` 的 `keyFrames`，用帧序号在 `frames` �
 
 `flowOk` 和 `captureOk` 分别表示交互与录制成功，两项均通过时命令退出码为 0。采集错误列在 `captureErrors`，已保存的证据仍可读取。`--maxFrames` 至少为 2，包含初始和最终帧。中间采样因额度被跳过时，报告标记 `limitReached`。
 
-### 6. 视觉回归比较 (test:ui-visual)
+### 6. 浏览器覆盖率 (coverage)
+
+```bash
+# 刷新 Node 基线（c8 跑 apps/goal-board 的 node 测试）
+npm run coverage:node --prefix apps/goal-board
+
+# 构建带 source map 的独立产物，采集四个场景并重建最终报告
+npm run coverage:goal-board
+
+# 分步执行：覆盖率产物、场景采集、映射与合并
+npm run build:coverage --prefix apps/goal-board
+npm run coverage:ui --prefix apps/goal-board
+```
+
+采集在 `launchEnvironment()` 创建页面之后、首次导航之前启动，在 `cleanup()` 关闭页面之前停止。首轮场景为打开会话、切换模型、打开设置与浏览供应商模型；每个场景单独写入 `target/ui-coverage/browser/raw/<scenario>.json`。
+
+`coverage:ui:report` 用 `v8-to-istanbul` 把每个记录连同对应 JS 与 source map 转成 Istanbul JSON，按场景名顺序合并后交给 `nyc report --reporter=lcovonly`；然后以 `target/ui-coverage/node/lcov.info` 为基线、叠加本轮浏览器数据，重建 `target/coverage/typescript/apps__goal-board/lcov.info`。报告不从自身上一次的输出开始，重复采集不会保留旧分支结果。
+
+`target/ui-coverage/` 存放 Node 基线与浏览器中间物，不放任何 `lcov.info`：CRAP 会递归读取 `target/coverage` 下全部 `lcov.info`，中间报告留在那里会按文件覆盖合并结果。最终报告是该目录下唯一描述 Goal Board 源码的文件。
+
+合并规则：
+
+- 行：取基线与浏览器记录的最大命中次数。
+- 函数：按 `起始行:名称` 合并；Node 与浏览器对同一源码函数的身份一致。
+- 分支：两侧的分支编号不同，同一分支会得到不同标识，逐项合并只会抬高分母；因此基线已有分支记录的文件保留基线模型，只有基线尚无分支的文件采用本轮浏览器记录。
+
+`build:coverage` 关闭压缩。压缩后的单个 bundle 会把 V8 函数区间压到一行，区间起止常落在不同源文件，映射退化为整文件命中。产物写入 `dist-coverage/`，不参与正式构建。
+
+`./uml --refresh-crap` 只读取已生成的报告重算 CRAP，不触发浏览器采集。`coverage:node` 会因既有的组件测试失败而返回非零退出码，但 c8 仍会写出基线。
+
+### 7. 视觉回归比较 (test:ui-visual)
 
 ```bash
 # 先执行 harness 自身的隔离、截图、诊断与契约测试
