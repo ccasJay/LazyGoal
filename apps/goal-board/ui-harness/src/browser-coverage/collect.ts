@@ -199,6 +199,21 @@ async function collapseRun(page: Page): Promise<void> {
     document.querySelector("button.timeline-run-summary")?.getAttribute("aria-expanded") === "true");
 }
 
+/** 打开轨迹事件详情、切换到 decision 筛选并重新打开详情。 */
+async function inspectTrajectoryEvent(page: Page): Promise<void> {
+  const row = page.locator("#trajectory-event-2");
+  await row.waitFor();
+  await row.click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-2" }).waitFor();
+  const filteredRead = page.waitForRequest(request =>
+    request.url().includes("/trajectory?") && request.url().includes("category=decision"));
+  await page.locator("#trajectory-category-select").selectOption("decision");
+  await filteredRead;
+  await page.locator(".tr-inspector").waitFor({ state: "detached" });
+  await row.click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-2" }).waitFor();
+}
+
 const SCENARIOS: readonly CoverageScenario[] = [
   { name: "session-open", view: "session", run: openSession },
   { name: "model-switch", view: "settings", run: switchModel },
@@ -274,6 +289,7 @@ const SCENARIOS: readonly CoverageScenario[] = [
     scenario: sessionCommandScenario,
     run: collapseRun,
   },
+  { name: "trajectory-event-inspection", view: "trajectory", run: inspectTrajectoryEvent },
 ];
 
 /**
