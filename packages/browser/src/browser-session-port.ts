@@ -774,6 +774,7 @@ export function projectGenerationActivity(goalId: string, event: SessionGenerati
                     sourceCursor: source.cursor,
                     sourceKey: event.sourceKey,
                     startOffset: event.startOffset,
+                    ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
                 },
             };
         case "reply":

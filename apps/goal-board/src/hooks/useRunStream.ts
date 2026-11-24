@@ -361,6 +361,7 @@ export function useRunStream({
                   sourceKey: activity.sourceKey,
                   runId: event.runId,
                   channel: "reasoning",
+                  ...(activity.executionUnitId === undefined ? {} : { executionUnitId: activity.executionUnitId }),
                   text: activity.text,
                   startOffset: activity.startOffset,
                   cursor: activity.sourceCursor,

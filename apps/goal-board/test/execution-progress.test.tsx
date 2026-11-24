@@ -297,3 +297,51 @@ test("live native reasoning renders collapsed by default as Thinking and does no
   assert.doesNotMatch(html, /Live response/);
   assert.doesNotMatch(html, /Waiting for model response/);
 });
+
+test("live reasoning interleaves before matching execution-unit tools in event stream order", () => {
+  const html = renderToStaticMarkup(<SessionTimeline
+    projection={{
+      stages: [{ runId: "run-1", stageId: "stage-1", target: "Inspect files", status: "executing", firstSequence: 1, lastSequence: 4, completeWithinPage: true }],
+      actionGroups: [],
+      items: [
+        { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running",
+          position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact", order: 0 } },
+        { kind: "activity", itemId: "activity:g1", runId: "run-1",
+          position: { runId: "run-1", runOrder: 0, sequence: 2, itemKind: "fact", order: 0 },
+          group: {
+            id: "g1", runId: "run-1", stageId: "stage-1", category: "explore", summary: "Read 2 files",
+            status: "completed", counts: { completed: 2, failed: 0, rejected: 0, waiting: 0 },
+            members: [
+              { id: "m1", runId: "run-1", actionId: "a1", executionUnitId: "unit-1", toolId: "read_file", category: "explore",
+                label: "Read a.ts", status: "completed", attempts: [] },
+              { id: "m2", runId: "run-1", actionId: "a2", executionUnitId: "unit-2", toolId: "read_file", category: "explore",
+                label: "Read b.ts", status: "completed", attempts: [] },
+            ],
+          } },
+      ],
+    }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    livePreviews={[
+      { sourceKey: "model_reasoning:c1:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-1",
+        content: "Plan reading a.ts", truncated: false, active: false, order: 1 },
+      { sourceKey: "model_reasoning:c2:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-2",
+        content: "Plan reading b.ts", truncated: false, active: false, order: 2 },
+      { sourceKey: "model_reasoning:c3:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-3",
+        content: "Drafting final summary", truncated: false, active: true, order: 3 },
+    ]}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  const think1 = html.indexOf("live:model_reasoning:c1:0");
+  const readA = html.indexOf("Read a.ts");
+  const think2 = html.indexOf("live:model_reasoning:c2:0");
+  const readB = html.indexOf("Read b.ts");
+  const think3 = html.indexOf("live:model_reasoning:c3:0");
+  assert.ok(think1 > 0 && readA > think1, "Thinking 1 must precede Read a.ts");
+  assert.ok(think2 > readA && readB > think2, "Thinking 2 must fall between Read a.ts and Read b.ts");
+  assert.ok(think3 > readB, "Active uncommitted Thinking 3 must remain at the live tail after Read b.ts");
+});

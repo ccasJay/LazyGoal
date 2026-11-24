@@ -151,6 +151,8 @@ export type SessionGenerationEvent =
         readonly startOffset: number;
         readonly text: string;
         readonly truncated: boolean;
+        /** 该推理所属的真实执行单元，用于与同单元工具/活动按事件流顺序对齐；缺失时不推断。 */
+        readonly executionUnitId?: string;
     }
     | {
         readonly kind: "reply"; readonly source: SessionEventSource }
@@ -505,14 +507,24 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
             if (delta === undefined) return undefined;
             return {
                 type: "generation_event",
-                event: {
-                    kind: delta.kind,
-                    source,
-                    sourceKey: delta.sourceKey,
-                    startOffset: delta.startOffset,
-                    text: delta.text,
-                    truncated: delta.truncated,
-                },
+                event: delta.kind === "reasoning_delta"
+                    ? {
+                        kind: "reasoning_delta",
+                        source,
+                        sourceKey: delta.sourceKey,
+                        startOffset: delta.startOffset,
+                        text: delta.text,
+                        truncated: delta.truncated,
+                        ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
+                    }
+                    : {
+                        kind: "text_delta",
+                        source,
+                        sourceKey: delta.sourceKey,
+                        startOffset: delta.startOffset,
+                        text: delta.text,
+                        truncated: delta.truncated,
+                    },
             };
         }
         case "model_block_completed": {
@@ -520,14 +532,24 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
             if (whole === undefined) return undefined;
             return {
                 type: "generation_event",
-                event: {
-                    kind: whole.kind,
-                    source,
-                    sourceKey: whole.sourceKey,
-                    startOffset: whole.startOffset,
-                    text: whole.text,
-                    truncated: whole.truncated,
-                },
+                event: whole.kind === "reasoning_delta"
+                    ? {
+                        kind: "reasoning_delta",
+                        source,
+                        sourceKey: whole.sourceKey,
+                        startOffset: whole.startOffset,
+                        text: whole.text,
+                        truncated: whole.truncated,
+                        ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
+                    }
+                    : {
+                        kind: "text_delta",
+                        source,
+                        sourceKey: whole.sourceKey,
+                        startOffset: whole.startOffset,
+                        text: whole.text,
+                        truncated: whole.truncated,
+                    },
             };
         }
         case "model_block_invalidated": {

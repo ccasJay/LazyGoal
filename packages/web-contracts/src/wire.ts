@@ -1985,6 +1985,11 @@ export type BrowserGoalActivityEvent =
          * @maximum 9007199254740991
          * @minimum 0 */
         readonly startOffset: number;
+        /**
+         * 该推理所属的真实执行单元；用于按事件流顺序与同单元活动对齐。
+         * @pattern \S
+         */
+        readonly executionUnitId?: string;
     }
     | {
         /**

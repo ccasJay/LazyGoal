@@ -306,11 +306,38 @@ export function SessionTimeline({
 
   const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
 
+  /** 按真实 executionUnitId 把已归属的实时思考块从尾部拆分出来，使其按事件流顺序穿插在同单元活动之前。 */
+  const partitionReasoningForEntries = (
+    targetEntries: readonly SessionTimelineEntry[],
+    candidateLive: readonly SessionTimelineEntry[],
+  ) => {
+    const knownUnits = new Set<string>();
+    for (const entry of targetEntries) {
+      for (const unit of entryUnitsOf(entry)) {
+        if (unit !== undefined) knownUnits.add(unit);
+      }
+    }
+    const reasoningByUnit = new Map<string, Extract<SessionTimelineEntry, { kind: "live-preview" }>[]>();
+    const tailLive: SessionTimelineEntry[] = [];
+    for (const entry of candidateLive) {
+      if (entry.kind === "live-preview" && entry.channel === "reasoning"
+        && entry.executionUnitId !== undefined && knownUnits.has(entry.executionUnitId)) {
+        const list = reasoningByUnit.get(entry.executionUnitId) ?? [];
+        list.push(entry);
+        reasoningByUnit.set(entry.executionUnitId, list);
+      } else {
+        tailLive.push(entry);
+      }
+    }
+    return { reasoningByUnit, tailLive };
+  };
+
   /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序；已有流式正文输出且连接正常时收敛重复的等待/生成状态行。 */
   const renderLiveTail = (
     visible: readonly SessionTimelineEntry[],
     pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
     live: readonly SessionTimelineEntry[] = [],
+    renderOptions: TimelineRenderOptions = options,
   ) => {
     const streamingActive = streamConnected && (
       visible.some((entry) => entry.kind === "candidate-preview" && entry.status === "generating")
@@ -320,7 +347,7 @@ export function SessionTimeline({
       ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
-        .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], options) })),
+        .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], renderOptions) })),
       ...[...pending.entries()]
         .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""))
         .map(([unitId, entries]) => ({
@@ -364,12 +391,22 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const runResult = runResultLabel(run, currentRunId);
+        const runLive = expanded && run.runId === currentRunId
+          ? liveEntries.filter((entry) => entry.runId === run.runId)
+          : [];
+        const { reasoningByUnit, tailLive } = partitionReasoningForEntries(visible, runLive);
+        const runOptions: TimelineRenderOptions = {
+          ...options,
+          reasoningByUnit,
+          consumedReasoningUnits: new Set<string>(),
+        };
         const content = <>
-          {renderTimelineEntries(runVisible, options)}
+          {renderTimelineEntries(runVisible, runOptions)}
           {expanded && run.runId === currentRunId && renderLiveTail(
             visible,
             pendingSteps,
-            liveEntries.filter((entry) => entry.runId === run.runId),
+            tailLive,
+            runOptions,
           )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
@@ -385,7 +422,18 @@ export function SessionTimeline({
           </Collapsible>
         </div>;
       })}
-      {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps, liveEntries)}</>}
+      {!projection.items.some(item => item.kind === "run") && (() => {
+        const { reasoningByUnit, tailLive } = partitionReasoningForEntries(projection.items, liveEntries);
+        const flatOptions: TimelineRenderOptions = {
+          ...options,
+          reasoningByUnit,
+          consumedReasoningUnits: new Set<string>(),
+        };
+        return <>
+          {renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), flatOptions)}
+          {renderLiveTail(projection.items, pendingSteps, tailLive, flatOptions)}
+        </>;
+      })()}
       {savedContentCount === 0 && (
         <div className="timeline-date"><span />No saved activity in this window<span /></div>
       )}
@@ -466,6 +514,8 @@ type TimelineRenderOptions = {
     readonly onLoadNewer: SessionTimelineProps["onLoadNewer"];
     readonly olderAvailable: boolean;
     readonly newerItemCount: number;
+    readonly reasoningByUnit?: ReadonlyMap<string, readonly Extract<SessionTimelineEntry, { kind: "live-preview" }>[]>;
+    readonly consumedReasoningUnits?: Set<string>;
 };
 
 
@@ -1014,6 +1064,58 @@ function groupRenderedNodes(rendered: readonly React.ReactNode[]): React.ReactNo
   return grouped;
 }
 
+function renderLiveReasoningBlock(
+  item: Extract<SessionTimelineEntry, { kind: "live-preview" }>,
+  options: TimelineRenderOptions,
+): React.ReactNode {
+  const expanded = options.expandedGroups.get(item.itemId) ?? false;
+  const status = item.active ? "running" : "completed";
+  const statusLabel = item.active ? (options.streamConnected ? "In progress" : "Reconnecting") : "Summary ready";
+  const icon = item.active
+    ? (options.streamConnected ? <LoaderCircle className="activity-spinner" /> : <Clock3 />)
+    : <Lightbulb />;
+  const detailId = `reasoning-detail-${item.itemId.replace(/[^A-Za-z0-9_-]/gu, "-")}`;
+  return (
+    <TraceCollapsible
+      key={item.itemId}
+      open={expanded}
+      onOpenChange={(open) => options.onToggleGroup(item.itemId, open)}
+      className={cn("timeline-activity", "timeline-thinking", status)}
+      data-category="think"
+      data-item-id={item.itemId}
+      data-run-id={item.runId}
+    >
+      <TraceCollapsibleTrigger className="timeline-activity-heading" aria-expanded={expanded} aria-controls={detailId}>
+        <TraceLine status={item.active ? "running" : undefined}>
+          <TraceIcon className="timeline-activity-marker">{icon}</TraceIcon>
+          <TraceTitle>Thinking</TraceTitle>
+        </TraceLine>
+        <span className={cn("timeline-activity-status", status)}>{statusLabel}</span>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent id={detailId}>
+        <div className="message-body markdown-body timeline-activity-member-think">
+          <AssistantMarkdown content={item.content} />
+          {item.active && <span className="cursor" />}
+        </div>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
+}
+
+function takeUnitReasoning(
+  executionUnitId: string | undefined,
+  options: TimelineRenderOptions,
+): React.ReactNode | null {
+  if (executionUnitId === undefined || options.reasoningByUnit === undefined || options.consumedReasoningUnits === undefined) {
+    return null;
+  }
+  if (options.consumedReasoningUnits.has(executionUnitId)) return null;
+  const entries = options.reasoningByUnit.get(executionUnitId);
+  if (entries === undefined || entries.length === 0) return null;
+  options.consumedReasoningUnits.add(executionUnitId);
+  return <>{entries.map((entry) => renderLiveReasoningBlock(entry, options))}</>;
+}
+
 function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions, stageMembers?: "all" | "attention") {
   if (item.kind === "run") return null;
 
@@ -1026,7 +1128,12 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     const attention = item.group.members.some(member => needsAttentionStatus(member.status));
     const expanded = options.expandedGroups.get(item.group.id)
       ?? (item.group.category === "think" || (item.group.status !== "partial-failure" && attention));
-    return (
+    const effectiveStageMembers = item.group.category === "think" ? undefined : stageMembers;
+    const showsMemberRows = effectiveStageMembers !== undefined || item.group.members.length > 1;
+    const preceding = showsMemberRows
+      ? null
+      : takeUnitReasoning(item.group.members[0]?.executionUnitId, options);
+    const row = (
       <ActivityGroupRow
         key={item.itemId}
         itemId={item.itemId}
@@ -1036,10 +1143,11 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
           && context.actionId === member.actionId && !context.completeWithinPage))}
         expanded={expanded}
         onToggle={() => options.onToggleGroup(item.group.id, !expanded)}
-        stageMembers={item.group.category === "think" ? undefined : stageMembers}
+        stageMembers={effectiveStageMembers}
         expandedMembers={options.expandedGroups}
         onToggleMember={options.onToggleGroup}
         onOpenTrajectory={options.onOpenTrajectory}
+        renderPrecedingReasoning={showsMemberRows ? (unitId) => takeUnitReasoning(unitId, options) : undefined}
         progress={item.group.category !== "think" || options.showExecutionFacts ? options.progressByItem.get(item.itemId) : undefined}
         progressActive={options.progressByItem.get(item.itemId)?.at(-1)?.id === options.latestProgressId}
         streamConnected={options.streamConnected}
@@ -1047,6 +1155,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
         onLoadNewer={options.newerItemCount > 0 ? options.onLoadNewer : undefined}
       />
     );
+    return preceding === null ? row : <React.Fragment key={item.itemId}>{preceding}{row}</React.Fragment>;
   }
 
   if (item.kind === "interaction") {
@@ -1132,38 +1241,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
   }
 
   if (item.channel === "reasoning") {
-    const expanded = options.expandedGroups.get(item.itemId) ?? false;
-    const status = item.active ? "running" : "completed";
-    const statusLabel = item.active ? (options.streamConnected ? "In progress" : "Reconnecting") : "Summary ready";
-    const icon = item.active
-      ? (options.streamConnected ? <LoaderCircle className="activity-spinner" /> : <Clock3 />)
-      : <Lightbulb />;
-    const detailId = `reasoning-detail-${item.itemId.replace(/[^A-Za-z0-9_-]/gu, "-")}`;
-    return (
-      <TraceCollapsible
-        key={item.itemId}
-        open={expanded}
-        onOpenChange={(open) => options.onToggleGroup(item.itemId, open)}
-        className={cn("timeline-activity", "timeline-thinking", status)}
-        data-category="think"
-        data-item-id={item.itemId}
-        data-run-id={item.runId}
-      >
-        <TraceCollapsibleTrigger className="timeline-activity-heading" aria-expanded={expanded} aria-controls={detailId}>
-          <TraceLine status={item.active ? "running" : undefined}>
-            <TraceIcon className="timeline-activity-marker">{icon}</TraceIcon>
-            <TraceTitle>Thinking</TraceTitle>
-          </TraceLine>
-          <span className={cn("timeline-activity-status", status)}>{statusLabel}</span>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent id={detailId}>
-          <div className="message-body markdown-body timeline-activity-member-think">
-            <AssistantMarkdown content={item.content} />
-            {item.active && <span className="cursor" />}
-          </div>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    );
+    return renderLiveReasoningBlock(item, options);
   }
 
   return (
@@ -1208,6 +1286,7 @@ export function ActivityGroupRow({
   expandedMembers,
   onToggleMember,
   onOpenTrajectory,
+  renderPrecedingReasoning,
   progress,
   progressActive = false,
   streamConnected = false,
@@ -1235,6 +1314,8 @@ export function ActivityGroupRow({
   /** 用户展开或收起某次调用时触发。 */
   readonly onToggleMember?: (key: string, expanded: boolean) => void;
   readonly onOpenTrajectory: SessionTimelineProps["onOpenTrajectory"];
+  /** 在同执行单元成员之前渲染已归属的实时思考块。 */
+  readonly renderPrecedingReasoning?: (executionUnitId: string | undefined) => React.ReactNode | null;
 }) {
   const detailId = `activity-detail-${group.id.replace(/[^A-Za-z0-9_-]/gu, "-")}`;
   const showMemberRows = stageMembers !== undefined || group.members.length > 1;
@@ -1317,29 +1398,35 @@ export function ActivityGroupRow({
         const memberKey = `member:${member.id}`;
         const memberExpanded = expandedMembers?.get(memberKey) ?? (stageMembers !== undefined && needsAttentionStatus(member.status));
         const commandPreview = member.label === "Run shell commands" ? member.inputSummary?.split("\n", 1)[0] : undefined;
+        const precedingReasoning = showMemberRows ? renderPrecedingReasoning?.(member.executionUnitId) : null;
         return (
-          <li key={member.id} className={showMemberRows ? cn("timeline-activity-member", member.status) : undefined} data-member-id={member.id} data-action-id={member.actionId ?? ""}>
-            {showMemberRows ? (
-              <TraceCollapsible open={expandedMembers === undefined ? undefined : memberExpanded}
-                onOpenChange={open => onToggleMember?.(memberKey, open)}>
-                <TraceCollapsibleTrigger className="timeline-activity-member-heading hover:bg-accent hover:shadow-sm">
-                  <TraceLine className="timeline-activity-member-line">
-                    <TraceIcon>{activityIconForStatus(member.status, member)}</TraceIcon>
-                    {commandPreview
-                      ? <code className="timeline-activity-member-preview">{commandPreview}</code>
-                      : <TraceTitle>{member.label}</TraceTitle>}
-                  </TraceLine>
-                  <TraceDescription className={cn("timeline-activity-status", member.status)}>
-                    {activityStatusLabel(member.status)}
-                  </TraceDescription>
-                </TraceCollapsibleTrigger>
-                {!memberExpanded && stageMembers !== undefined && needsAttentionStatus(member.status) && member.summary !== undefined && (
-                  <p className="timeline-activity-alert">{member.summary}</p>
-                )}
-                <TraceCollapsibleContent className="timeline-activity-member-detail">{details}</TraceCollapsibleContent>
-              </TraceCollapsible>
-            ) : details}
-          </li>
+          <React.Fragment key={member.id}>
+            {precedingReasoning !== null && precedingReasoning !== undefined && (
+              <li className="timeline-activity-member timeline-thinking-member">{precedingReasoning}</li>
+            )}
+            <li className={showMemberRows ? cn("timeline-activity-member", member.status) : undefined} data-member-id={member.id} data-action-id={member.actionId ?? ""}>
+              {showMemberRows ? (
+                <TraceCollapsible open={expandedMembers === undefined ? undefined : memberExpanded}
+                  onOpenChange={open => onToggleMember?.(memberKey, open)}>
+                  <TraceCollapsibleTrigger className="timeline-activity-member-heading hover:bg-accent hover:shadow-sm">
+                    <TraceLine className="timeline-activity-member-line">
+                      <TraceIcon>{activityIconForStatus(member.status, member)}</TraceIcon>
+                      {commandPreview
+                        ? <code className="timeline-activity-member-preview">{commandPreview}</code>
+                        : <TraceTitle>{member.label}</TraceTitle>}
+                    </TraceLine>
+                    <TraceDescription className={cn("timeline-activity-status", member.status)}>
+                      {activityStatusLabel(member.status)}
+                    </TraceDescription>
+                  </TraceCollapsibleTrigger>
+                  {!memberExpanded && stageMembers !== undefined && needsAttentionStatus(member.status) && member.summary !== undefined && (
+                    <p className="timeline-activity-alert">{member.summary}</p>
+                  )}
+                  <TraceCollapsibleContent className="timeline-activity-member-detail">{details}</TraceCollapsibleContent>
+                </TraceCollapsible>
+              ) : details}
+            </li>
+          </React.Fragment>
         );
       })}
     </ul>
