@@ -95,3 +95,16 @@ test("Markdown 正文列表恢复符号与编号样式而不影响非正文列�
     assert.match(style, new RegExp(`${nonProseList.replace(".", "\\.")}\\s*\\{[^}]*list-style:\\s*none`));
   }
 });
+
+test("宽 Markdown 表格保留横向滚动并避免表头单字折行与代码标识符词中截断", async () => {
+  const style = await readFile(join(import.meta.dirname, "..", "src", "style.css"), "utf8");
+  const tableRule = style.match(/\.markdown-table-scroll\s+table\s*\{([^}]*)\}/);
+  assert.ok(tableRule, ".markdown-table-scroll table rule required");
+  assert.match(tableRule![1]!, /max-width:\s*none/);
+  const thRule = style.match(/\.markdown-table-scroll\s+th\s*\{([^}]*)\}/);
+  assert.ok(thRule, ".markdown-table-scroll th rule required");
+  assert.match(thRule![1]!, /white-space:\s*nowrap/);
+  const codeRule = style.match(/\.markdown-table-scroll\s+td\s+code\s*\{([^}]*)\}/);
+  assert.ok(codeRule, ".markdown-table-scroll td code rule required");
+  assert.match(codeRule![1]!, /white-space:\s*nowrap/);
+});

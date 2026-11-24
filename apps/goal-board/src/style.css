@@ -321,9 +321,11 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-activity-members { min-width: 0; }
 .timeline-activity-members > li { min-width: 0; overflow-wrap: anywhere; }
 .markdown-table-scroll { max-width: 100%; overflow-x: auto; margin: 0 0 14px; }
-.markdown-table-scroll table { min-width: 100%; border-collapse: collapse; white-space: normal; }
+.markdown-table-scroll table { width: max-content; min-width: 100%; max-width: none; border-collapse: collapse; white-space: normal; }
 .markdown-table-scroll th, .markdown-table-scroll td { padding: 7px 10px; border: var(--border-width) solid var(--line); text-align: left; vertical-align: top; }
-.markdown-table-scroll th { background: var(--surface); color: var(--accent-ink); font-weight: 600; }
+.markdown-table-scroll th { background: var(--surface); color: var(--accent-ink); font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
+.markdown-table-scroll td { max-width: 36ch; overflow-wrap: break-word; }
+.markdown-table-scroll td code { white-space: nowrap; overflow-wrap: normal; }
 .markdown-table-scroll tr:nth-child(even) td { background: var(--surface); }
 .transient-message .message-body { color: var(--accent-ink); }
 .transient-message .message-meta small { color: var(--muted); }
