@@ -7,6 +7,8 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import type { FixtureServerInstance } from "../src/fixture-types";
 import {
+  sessionWaitingApprovalScenario,
+  sessionWaitingInterruptionScenario,
   sessionWaitingRecordingScenario,
   sessionWaitingRuntimeScenario,
   sessionWaitingScenario,
@@ -148,6 +150,48 @@ test("an approved action under recording keeps its own note", { timeout: 30_000 
     assert.equal(await page.getByRole("button", { name: "Resume Run", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Stop Run", exact: true }).count(), 0);
     assert.equal(await page.getByRole("textbox", { name: "Continue this Goal" }).count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a pending action without an interaction view keeps the bottom controls and its browsing hint", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: WAITING_GOAL_ID,
+    scenario: sessionWaitingApprovalScenario,
+  });
+  try {
+    const { page } = env;
+    const controls = page.locator(".composer-extra-controls");
+    await controls.waitFor();
+    assert.equal(await controls.locator("button.current-model-control").count(), 1);
+    assert.equal(await page.getByText("This Goal is waiting for runtime processing.", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("The approved action is being recorded.", { exact: true }).count(), 0);
+    const guide = page.getByRole("button", { name: "Scroll to pending approval form" });
+    assert.equal(await guide.count(), 0, "the hint stays hidden while the page follows the latest activity");
+
+    await page.locator(".timeline").hover();
+    await page.mouse.wheel(0, -30);
+    await guide.waitFor();
+    assert.equal(await guide.getByText("Awaiting your response", { exact: true }).count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("an accepted stop still running in the runtime shows stopping in the waiting panel", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: WAITING_GOAL_ID,
+    scenario: sessionWaitingInterruptionScenario,
+  });
+  try {
+    const { page } = env;
+    const stop = page.locator(".interaction-stop");
+    await stop.waitFor();
+    assert.equal(await stop.isDisabled(), true);
+    assert.equal((await stop.innerText()).trim(), "Stopping…");
   } finally {
     await env.cleanup();
   }

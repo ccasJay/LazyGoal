@@ -6,9 +6,11 @@ import type { ControlIntentState } from "../src/control/types";
 import {
   hasBlockingStopIntent,
   hasUnknownStopIntent,
+  selectStopFacts,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
   workbenchReasonText,
+  type StopFactsContext,
   type WorkbenchActionContext,
 } from "../src/workbench-actions";
 
@@ -136,6 +138,47 @@ test("未结算暂停命令按 Goal 和 Run 精确阻止重复提交", () => {
   assert.equal(hasUnknownStopIntent(intents, "goal-2", "run-1"), true);
   assert.equal(hasBlockingStopIntent(intents, "goal-3", "run-1"), false);
   assert.equal(hasBlockingStopIntent(intents, "goal-1", "run-2"), false);
+});
+
+test("暂停事实区分本地在途、结果明确与结果不明", () => {
+  const stopContext = (overrides: Partial<StopFactsContext> = {}): StopFactsContext => ({
+    intents: [],
+    session: session(),
+    localPauseRunId: null,
+    ...overrides,
+  });
+  const accepted: readonly ControlIntentState[] = [
+    { intent: { kind: "session_input", intentId: "i-stop", goalId: "goal-1",
+      input: { kind: "interrupt", inputId: "i-stop", runId: "run-1" } }, phase: "accepted" },
+  ];
+  const unknown: readonly ControlIntentState[] = [
+    { intent: { kind: "session_input", intentId: "i-stop", goalId: "goal-1",
+      input: { kind: "interrupt", inputId: "i-stop", runId: "run-1" } }, phase: "unknown" },
+  ];
+
+  assert.deepEqual(selectStopFacts(stopContext({ session: null, localPauseRunId: null })), {
+    localRequested: false, outcomeUnknown: false, stopping: false, runtimeStopping: false,
+  });
+  assert.equal(selectStopFacts(stopContext({ session: null, localPauseRunId: "run-1" })).localRequested, false,
+    "a pending pause for a deselected Goal is not a local stop request");
+  assert.deepEqual(selectStopFacts(stopContext({ localPauseRunId: "run-1" })), {
+    localRequested: true, outcomeUnknown: false, stopping: true, runtimeStopping: false,
+  });
+  assert.equal(selectStopFacts(stopContext({ localPauseRunId: "run-0" })).localRequested, false);
+  assert.deepEqual(selectStopFacts(stopContext({ intents: accepted })), {
+    localRequested: false, outcomeUnknown: false, stopping: true, runtimeStopping: false,
+  });
+  assert.deepEqual(selectStopFacts(stopContext({ intents: unknown })), {
+    localRequested: false, outcomeUnknown: true, stopping: false, runtimeStopping: false,
+  });
+  assert.deepEqual(selectStopFacts(stopContext({
+    session: session({ interruption: { requestId: "interrupt-1", status: "requested", outcomeUnknown: false } }),
+  })), {
+    localRequested: false, outcomeUnknown: false, stopping: false, runtimeStopping: true,
+  });
+  assert.equal(selectStopFacts(stopContext({
+    session: session({ interruption: { requestId: "interrupt-1", status: "finished", outcomeUnknown: false } }),
+  })).runtimeStopping, false);
 });
 
 test("可用性随上下文变化重新派生且不保留上一次结论", () => {

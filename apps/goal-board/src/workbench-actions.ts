@@ -210,6 +210,94 @@ export function hasUnknownStopIntent(
 }
 
 /**
+ * 派生当前 Run 暂停状态所需的会话与控制事实。
+ *
+ * @remarks
+ * `session` 为 `null` 表示没有当前会话，Goal 与 Run 身份只在同一会话内存在；
+ * `localPauseRunId` 是页面已提交且尚未结算的暂停命令目标 Run。派生只读取这些值。
+ *
+ * @example
+ * ```ts
+ * const facts: StopFactsContext = {
+ *   intents: control.state.intents, session, localPauseRunId: stoppingRunId,
+ * };
+ * ```
+ */
+export interface StopFactsContext {
+  /** 页面当前保留的控制意图。 */
+  readonly intents: readonly ControlIntentState[];
+  /** 当前选中的 Goal 会话；未选择 Goal 时为 `null`。 */
+  readonly session: BrowserGoalSessionState | null;
+  /** 页面已提交、尚未结算的暂停命令目标 Run。 */
+  readonly localPauseRunId: string | null;
+}
+
+/**
+ * 当前 Run 的暂停状态。
+ *
+ * @remarks
+ * `stopping` 只表达页面侧正在停止：本地暂停命令在途，或存在结果明确的阻塞意图。
+ * 结果不明的暂停只由 `outcomeUnknown` 表达，避免把待核验当成正在停止。
+ * `runtimeStopping` 独立表达 Runtime 尚未结束的停止请求。
+ *
+ * @example
+ * ```ts
+ * const facts: StopFacts = { localRequested: false, outcomeUnknown: true, stopping: false, runtimeStopping: false };
+ * ```
+ */
+export interface StopFacts {
+  /** 页面已提交本地暂停命令且尚未结算。 */
+  readonly localRequested: boolean;
+  /** 当前 Run 的暂停结果不明，需要先核验。 */
+  readonly outcomeUnknown: boolean;
+  /** 页面是否把当前 Run 视为正在停止。 */
+  readonly stopping: boolean;
+  /** Runtime 是否还有未完成的停止请求。 */
+  readonly runtimeStopping: boolean;
+}
+
+/**
+ * 派生当前 Run 的暂停状态。
+ *
+ * @remarks
+ * 工作台动作与等待交互区共用同一份 `stopping`；结果不明时它保持 `false`，由
+ * `outcomeUnknown` 单独阻止新的暂停命令。Runtime 的停止只来自会话状态，不依赖本地意图。
+ *
+ * @param context - 当前会话、控制意图与暂停命令事实。
+ * @returns 本次渲染的暂停状态。
+ * @example
+ * ```ts
+ * const stop = selectStopFacts(context);
+ * if (stop.stopping) showStopProgress();
+ * ```
+ */
+export function selectStopFacts(context: StopFactsContext): StopFacts {
+  const intents = currentRunStopIntents(context.intents, context.session);
+  const localRequested = context.localPauseRunId !== null && context.localPauseRunId === context.session?.currentRunId;
+  return {
+    localRequested,
+    outcomeUnknown: intents.outcomeUnknown,
+    stopping: localRequested || (intents.blocking && !intents.outcomeUnknown),
+    runtimeStopping: runtimeStopping(context.session?.interruption),
+  };
+}
+
+function currentRunStopIntents(
+  intents: readonly ControlIntentState[],
+  session: BrowserGoalSessionState | null,
+): { readonly blocking: boolean; readonly outcomeUnknown: boolean } {
+  if (session === null) return { blocking: false, outcomeUnknown: false };
+  return {
+    blocking: hasBlockingStopIntent(intents, session.goalId, session.currentRunId),
+    outcomeUnknown: hasUnknownStopIntent(intents, session.goalId, session.currentRunId),
+  };
+}
+
+function runtimeStopping(interruption: BrowserGoalSessionState["interruption"]): boolean {
+  return interruption !== undefined && interruption.status !== "finished";
+}
+
+/**
  * 一条结果不明、需要按原身份核验的动作提交。
  *
  * @remarks

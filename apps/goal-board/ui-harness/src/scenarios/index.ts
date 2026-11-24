@@ -5,7 +5,7 @@ import {
   boardLoadingScenario,
   boardPopulatedScenario,
 } from "./board-scenarios";
-import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessionWaitingRecordingScenario, sessionWaitingRuntimeScenario, sessionWaitingScenario } from "./session-scenarios";
+import { sessionContextMetricsScenario, sessionContextUnavailableScenario, sessionWaitingApprovalScenario, sessionWaitingInterruptionScenario, sessionWaitingRecordingScenario, sessionWaitingRuntimeScenario, sessionWaitingScenario } from "./session-scenarios";
 import { sessionCommandScenario } from "./session-command-scenario";
 import { createSessionRecoveryScenario } from "./session-recovery-scenario";
 import { createSessionModelScenario } from "./session-model-scenario";
@@ -29,6 +29,8 @@ export const allScenarios: Record<string, FixtureScenario> = {
   "session-waiting": sessionWaitingScenario,
   "session-waiting-runtime": sessionWaitingRuntimeScenario,
   "session-waiting-recording": sessionWaitingRecordingScenario,
+  "session-waiting-approval": sessionWaitingApprovalScenario,
+  "session-waiting-interruption": sessionWaitingInterruptionScenario,
   "session-recovery-created": createSessionRecoveryScenario("created"),
   "session-recovery-running": createSessionRecoveryScenario("running"),
   "session-model": createSessionModelScenario(),

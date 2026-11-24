@@ -23,8 +23,7 @@ import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import { Trajectory } from "../trajectory";
 import {
-  hasBlockingStopIntent,
-  hasUnknownStopIntent,
+  selectStopFacts,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
 } from "../workbench-actions";
@@ -39,6 +38,7 @@ import { ContinuationComposer } from "./ContinuationComposer";
 import { RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
 import { SessionBoundary } from "./error-boundary";
 import { projectSessionTimeline } from "../session-timeline";
+import { selectWaitingArea } from "../session-waiting";
 import { SessionTimeline } from "./SessionTimeline";
 import { collectActivityProjections } from "../collect-activity-projections";
 import type { ActivityGroup } from "../activity-projector";
@@ -205,12 +205,13 @@ export function GoalSession({
   };
 
   const timeline = useRef<HTMLDivElement>(null);
-  const blockingStopIntent = session !== null && hasBlockingStopIntent(
-    control.state.intents, session.goalId, session.currentRunId,
-  );
-  const stopOutcomeUnknown = session !== null && hasUnknownStopIntent(
-    control.state.intents, session.goalId, session.currentRunId,
-  );
+  const stopFacts = selectStopFacts({
+    intents: control.state.intents,
+    session,
+    localPauseRunId: stoppingRunId,
+  });
+  const waitingArea = selectWaitingArea(session);
+  const waitingGuide = waitingArea.guide;
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
   const workbench = selectWorkbenchActions({
@@ -220,9 +221,8 @@ export function GoalSession({
     stale: stateStale,
     sessionUnreadable: sessionError !== null,
     canSendText: continuationAvailable,
-    stopping: session !== null && (stoppingRunId === session.currentRunId
-      || (blockingStopIntent && !stopOutcomeUnknown)),
-    stopOutcomeUnknown,
+    stopping: stopFacts.stopping,
+    stopOutcomeUnknown: stopFacts.outcomeUnknown,
   });
   const unverifiedActions = session === null
     ? []
@@ -236,8 +236,6 @@ export function GoalSession({
   const programmaticTop = useRef<number | undefined>(undefined);
   const previousScrollTop = useRef(0);
   const currentRun = activityPage?.runs.find((run) => run.current);
-  const waitingInteraction = session?.runStatus === "waiting"
-    && (session.interaction !== undefined || session.pendingAction !== undefined);
   const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
@@ -259,13 +257,6 @@ export function GoalSession({
   useEffect(() => {
     if (sessionGoalId !== undefined && (sessionTab === "Plan" || sessionTab === "Trajectory" || goalInfoOpen)) void loadFullSession();
   }, [sessionGoalId, sessionTab, goalInfoOpen, loadFullSession]);
-
-  const isWaitingApprovalOrInput =
-    session !== null &&
-    session.runStatus === "waiting" &&
-    (session.interaction !== undefined ||
-      session.pendingAction?.status === "awaiting_approval" ||
-      session.pendingAction?.status === "outcome_unknown");
 
   const activityGroups = useMemo(
     () => session === null || activityPage === null
@@ -406,7 +397,7 @@ export function GoalSession({
               draftValue={draftText}
               onDraftChange={onDraftTextChange}
               autoFocus
-              busy={commandBusy || (!draftSessionOpen && sessionError !== null)}
+              busy={commandBusy}
               placeholder="Message LazyGoal…"
               footerControls={
                 <>
@@ -493,7 +484,7 @@ export function GoalSession({
             <>
               <SessionBoundary label="Activity view" onReload={() => void refreshSelectedSession()}>
                 <div className="timeline-region">
-                  {isWaitingApprovalOrInput && !follow && (
+                  {waitingGuide !== undefined && !follow && (
                     <Button variant="ghost" size="sm"
                       type="button"
                       className="floating-approval-guide"
@@ -507,11 +498,7 @@ export function GoalSession({
                       }}
                     >
                       <AlertCircle size={14} aria-hidden="true" />
-                      <span>
-                        {session.interaction?.kind === "action_approval" || session.interaction?.kind === "action_recovery"
-                          ? "Awaiting action approval"
-                          : "Awaiting your response"}
-                      </span>
+                      <span>{waitingGuide}</span>
                       <ArrowDown size={14} aria-hidden="true" />
                     </Button>
                   )}
@@ -624,7 +611,7 @@ export function GoalSession({
 
           {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
             <div className="composer-area">
-              {!waitingInteraction && !continuationAvailable && session.runStatus !== "running" && (
+              {!waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
                 <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
               )}
               {sessionTab === "Activity" && decisionSummaries.length > 0 && (
@@ -671,15 +658,13 @@ export function GoalSession({
                   ))}
                 </div>
               )}
-              {(waitingInteraction || activityPlan !== undefined) && (
+              {(waitingArea.interaction || activityPlan !== undefined) && (
                 <div className="activity-dock">
-                  {waitingInteraction && <WaitingInteraction
+                  {waitingArea.interaction && <WaitingInteraction
                     session={session}
-                    busy={commandBusy || !connection.allowsNewDecisions || (!draftSessionOpen && sessionError !== null)}
-                    stopping={stoppingRunId === session.currentRunId ||
-                      (session.interruption !== undefined && session.interruption.status !== "finished") ||
-                      (blockingStopIntent && !stopOutcomeUnknown)}
-                    stopOutcomeUnknown={stopOutcomeUnknown}
+                    busy={commandBusy || !connection.allowsNewDecisions || sessionError !== null}
+                    stopping={stopFacts.stopping || stopFacts.runtimeStopping}
+                    stopOutcomeUnknown={stopFacts.outcomeUnknown}
                     control={control}
                     onInterrupt={onInterrupt}
                     onRefreshSession={refreshSelectedSession}
@@ -701,7 +686,7 @@ export function GoalSession({
                   )}
                 </div>
               )}
-              {waitingInteraction && (
+              {waitingArea.interaction && (
                 <div className="composer-extra-controls">
                   {renderPermissionControl(true)}
                   <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
@@ -712,7 +697,7 @@ export function GoalSession({
                   />
                 </div>
               )}
-              {session.runStatus === "waiting" && session.interaction === undefined && session.pendingAction === undefined && (
+              {waitingArea.processing && (
                 <div className="composer-note">This Goal is waiting for runtime processing.</div>
               )}
               {session.runStatus === "running" && (
@@ -737,7 +722,7 @@ export function GoalSession({
                           resume={workbench.resume}
                           stop={workbench.stop}
                           busy={commandBusy}
-                          stopping={stoppingRunId === session.currentRunId}
+                          stopping={stopFacts.localRequested}
                           onInterrupt={() => void onInterrupt()}
                           onResume={onSubmitResume}
                         />
@@ -757,10 +742,9 @@ export function GoalSession({
               ) : (
                 <div className="composer-note">The Runtime is starting this Goal.</div>
               ))}
-              {session.runStatus === "waiting" && session.interaction === undefined
-                && session.pendingAction?.status === "approved" && (
-                  <div className="composer-note">The approved action is being recorded.</div>
-                )}
+              {waitingArea.recording && (
+                <div className="composer-note">The approved action is being recorded.</div>
+              )}
               {continuationAvailable && (
                 <ContinuationComposer
                   session={session}

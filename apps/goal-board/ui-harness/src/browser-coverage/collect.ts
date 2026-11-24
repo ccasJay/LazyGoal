@@ -12,6 +12,7 @@ import {
   SESSION_MODEL_BETA,
   sessionModelCatalog,
 } from "../scenarios/session-model-scenario";
+import { sessionWaitingApprovalScenario, sessionWaitingInterruptionScenario } from "../scenarios/session-scenarios";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -133,6 +134,14 @@ async function selectThinkingEffort(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
 }
 
+/** 在只有待审批 Action 的等待会话中暂停跟随，露出浮动提示。 */
+async function browsePendingApproval(page: Page): Promise<void> {
+  await page.locator(".composer-extra-controls").waitFor();
+  await page.locator(".timeline").hover();
+  await page.mouse.wheel(0, -30);
+  await page.getByRole("button", { name: "Scroll to pending approval form" }).waitFor();
+}
+
 const SCENARIOS: readonly CoverageScenario[] = [
   { name: "session-open", view: "session", run: openSession },
   { name: "model-switch", view: "settings", run: switchModel },
@@ -179,6 +188,20 @@ const SCENARIOS: readonly CoverageScenario[] = [
     goalId: "goal-session-command",
     scenario: { ...sessionCommandScenario, models: { data: sessionModelCatalog() } },
     run: selectThinkingEffort,
+  },
+  {
+    name: "session-waiting-approval",
+    view: "session",
+    goalId: "goal-session-waiting",
+    scenario: sessionWaitingApprovalScenario,
+    run: browsePendingApproval,
+  },
+  {
+    name: "session-waiting-interruption",
+    view: "session",
+    goalId: "goal-session-waiting",
+    scenario: sessionWaitingInterruptionScenario,
+    run: openSession,
   },
 ];
 

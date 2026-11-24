@@ -339,6 +339,37 @@ export const sessionWaitingRecordingScenario: FixtureScenario = waitingVariantSc
   },
 );
 
+/** 只有待审批 Action、尚无交互视图的 Session 场景。 */
+export const sessionWaitingApprovalScenario: FixtureScenario = waitingVariantScenario(
+  "session-waiting-approval",
+  "Session waiting for approval of a pending action without an interaction view",
+  {
+    actionId: "action-approval-1",
+    toolId: "write_file",
+    status: "awaiting_approval",
+    inputPreview: "workspace/config.json",
+    inputPreviewTruncated: false,
+  },
+);
+
+/** Runtime 已受理停止请求、页面尚无本地暂停命令的 Session 场景。 */
+export const sessionWaitingInterruptionScenario: FixtureScenario = {
+  ...sessionWaitingScenario,
+  id: "session-waiting-interruption",
+  description: "Waiting session whose accepted stop request has not finished in the runtime",
+  goalSessionStateEnvelopes: {
+    [WAITING_GOAL_ID]: {
+      data: {
+        ...waitingStateEnvelope,
+        goal: {
+          ...waitingStateEnvelope.goal,
+          interruption: { requestId: "interrupt-waiting-1", status: "requested", outcomeUnknown: false },
+        },
+      },
+    },
+  },
+};
+
 /** 带 Context 占用结算的 Session 指标场景，用于验证主行比例与可访问详情。 */
 export const sessionContextMetricsScenario: FixtureScenario = {
   ...sessionWaitingScenario,
