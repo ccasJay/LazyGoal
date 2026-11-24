@@ -148,6 +148,8 @@ const technicalEventTypes = new Set([
 ]);
 
 const failureEventTypes = new Set(["action_rejected", "tool_attempt_failed", "context_lookup_failed", "run_stage_rejected"]);
+const compactStepKinds = new Set(["model_started", "model_completed", "step_started"]);
+const streamingRedundantStepKinds = new Set(["model_started", "assistant_text_delta"]);
 
 /**
  * Run 折叠的默认展开规则。
@@ -283,14 +285,15 @@ export function SessionTimeline({
   const historicalStageProgress = newerItemCount > 0;
   const renderStepGroup = (unitId: string, entries: readonly ExecutionProgressEntry[]) => {
     const latest = entries.at(-1)!;
+    const compact = compactStepKinds.has(latest.kind);
     const waitingForModel = latest.kind === "model_started";
-    const label = waitingForModel && !streamConnected ? "Reconnecting" : latest.label;
+    const label = compact && !streamConnected ? "Reconnecting" : latest.label;
     const icon = !streamConnected || waitingForModel ? <Clock3 />
       : latest.kind === "tool_finished" ? <Save />
         : latest.kind === "tool_attempt_failed" ? <CircleAlert />
           : <LoaderCircle className="activity-spinner" />;
     const line = <TraceLine status="running"><TraceIcon>{icon}</TraceIcon><TraceTitle>{label}</TraceTitle></TraceLine>;
-    if (latest.kind === "model_started") return <div key={unitId} className="timeline-fact timeline-step-summary" data-run-id={currentRunId} role="status">{line}</div>;
+    if (compact) return <div key={unitId} className="timeline-fact timeline-step-summary" data-run-id={currentRunId} role="status">{line}</div>;
     return <TraceCollapsible key={unitId} defaultOpen className="timeline-fact" data-run-id={currentRunId} data-execution-unit-id={unitId}>
       <TraceCollapsibleTrigger className="timeline-step-trigger">{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent><StepProgressDetails entries={entries} active={latest.id === progress.at(-1)?.id} currentInHeading streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} /></TraceCollapsibleContent>
@@ -303,22 +306,28 @@ export function SessionTimeline({
 
   const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
 
-  /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序。 */
+  /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序；已有流式正文输出且连接正常时收敛重复的等待/生成状态行。 */
   const renderLiveTail = (
     visible: readonly SessionTimelineEntry[],
     pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
     live: readonly SessionTimelineEntry[] = [],
   ) => {
+    const streamingActive = streamConnected && (
+      visible.some((entry) => entry.kind === "candidate-preview" && entry.status === "generating")
+      || live.some((entry) => entry.kind === "live-preview" && entry.active)
+    );
     const nodes = [
       ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
         .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], options) })),
-      ...[...pending.entries()].map(([unitId, entries]) => ({
-        order: entries[0]?.order ?? 0,
-        key: `steps:${unitId}`,
-        node: renderStepGroup(unitId, entries),
-      })),
+      ...[...pending.entries()]
+        .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""))
+        .map(([unitId, entries]) => ({
+          order: entries[0]?.order ?? 0,
+          key: `steps:${unitId}`,
+          node: renderStepGroup(unitId, entries),
+        })),
     ].sort((left, right) => left.order - right.order);
     return nodes.map((item) => <React.Fragment key={item.key}>{item.node}</React.Fragment>);
   };
@@ -412,6 +421,15 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
   // 当前阶段标签已作为折叠标题展示时，日志不再重复该行。
   const earlier = active && currentInHeading ? entries.slice(0, -1) : entries;
   return <div className="timeline-step-progress">
+    {earlier.length > 0 && <ol>{earlier.map(entry => <li key={entry.id}>
+      <span>{entry.label}</span>
+      <time dateTime={new Date(entry.lastObservedAt).toISOString()}>{new Date(entry.lastObservedAt).toLocaleTimeString("en-GB")}</time>
+      {entry.executionUnitId !== undefined && onOpenTrajectory !== undefined && <Button variant="ghost" size="sm"
+        className="timeline-step-inspect" aria-label={`Inspect ${entry.label}`}
+        onClick={() => onOpenTrajectory({ runId: entry.runId, executionUnitId: entry.executionUnitId! })}>
+        <ArrowUpRight size={13} aria-hidden="true" />
+      </Button>}
+    </li>)}</ol>}
     {active && <p>{streamConnected ? current.detail : "Reconnecting. Showing the last observed operation."}</p>}
     {active && <div className="timeline-step-meta">
       <small>{streamConnected ? "Connected" : "Disconnected"}, Last event {new Date(current.lastObservedAt).toLocaleTimeString("en-GB")}</small>
@@ -425,15 +443,6 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
       </Button>}
     </div>}
     {silent && <p className="timeline-step-warning" role="status">No response update for 60 seconds. The Run is still waiting for the model; you can pause it below.</p>}
-    {earlier.length > 0 && <ol>{earlier.map(entry => <li key={entry.id}>
-      <span>{entry.label}</span>
-      <time dateTime={new Date(entry.lastObservedAt).toISOString()}>{new Date(entry.lastObservedAt).toLocaleTimeString("en-GB")}</time>
-      {entry.executionUnitId !== undefined && onOpenTrajectory !== undefined && <Button variant="ghost" size="sm"
-        className="timeline-step-inspect" aria-label={`Inspect ${entry.label}`}
-        onClick={() => onOpenTrajectory({ runId: entry.runId, executionUnitId: entry.executionUnitId! })}>
-        <ArrowUpRight size={13} aria-hidden="true" />
-      </Button>}
-    </li>)}</ol>}
   </div>;
 }
 

@@ -190,3 +190,69 @@ test("another Run never supplies execution identity", () => {
     sourceEventId: "e6", sourceCursor: 6, sourceKey: "model_text:call-1:0", startOffset: 0 }, "run-1"), 6);
   assert.equal(afterTool.at(-1)?.executionUnitId, undefined, "tool progress does not supply a text unit");
 });
+
+test("step progress lists earlier events before the active status in chronological order", () => {
+  const earlierAt = Date.parse("2026-10-22T08:58:40.000Z");
+  const latestAt = Date.parse("2026-10-22T08:58:43.000Z");
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), earlierAt);
+  entries = progress(entries, event({ kind: "assistant_text_delta", text: "hi", truncated: false,
+    sourceEventId: "e1", sourceCursor: 1 }), latestAt);
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  const earlierIndex = html.indexOf("Waiting for model response");
+  const activeDetailIndex = html.indexOf("Response text is arriving.");
+  assert.ok(earlierIndex >= 0 && activeDetailIndex >= 0, "both earlier entry and active detail must render");
+  assert.ok(earlierIndex < activeDetailIndex, "earlier progress entry must render before the active current detail");
+});
+
+test("active streaming answer suppresses duplicate model waiting and generating progress rows while connected", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  const projection = {
+    stages: [],
+    actionGroups: [],
+    items: [
+      { kind: "run" as const, itemId: "run:run-1", runId: "run-1", status: "running" as const,
+        position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact" as const, order: 0 } },
+      { kind: "candidate-preview" as const, itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
+        runId: "run-1", content: "Streaming answer", status: "generating" as const,
+        missingPrefix: false, truncated: false },
+    ],
+  };
+  const connectedWaitHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.match(connectedWaitHtml, /Draft answer, generating/);
+  assert.doesNotMatch(connectedWaitHtml, /Waiting for model response/);
+
+  const disconnectedHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected={false} brandMark="/logo.svg" />);
+  assert.match(disconnectedHtml, /Reconnecting/);
+
+  entries = progress(entries, event({ kind: "assistant_text_delta", text: "Streaming answer", truncated: false,
+    sourceEventId: "e2", sourceCursor: 2 }), 2000);
+  const connectedDeltaHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.doesNotMatch(connectedDeltaHtml, /Generating a response/);
+});
+
+test("transient model completion and step transitions render as compact status lines", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  entries = progress(entries, event({ kind: "model_completed" }), 2000);
+  const completedHtml = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.match(completedHtml, /Processing model response/);
+  assert.match(completedHtml, /timeline-step-summary/);
+  assert.doesNotMatch(completedHtml, /timeline-step-progress/);
+
+  const stepEntries = progress([], event({ kind: "step_started", executionUnitId: "unit-2" }), 3000);
+  const stepHtml = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={stepEntries} streamConnected brandMark="/logo.svg" />);
+  assert.match(stepHtml, /Starting the next execution step/);
+  assert.match(stepHtml, /timeline-step-summary/);
+  assert.doesNotMatch(stepHtml, /timeline-step-progress/);
+});
