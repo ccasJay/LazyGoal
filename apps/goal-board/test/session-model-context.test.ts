@@ -1,40 +1,100 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrowserModelCatalog } from "../../../packages/web-contracts/src/index";
-import { effortIdentity, selectCurrentModelName, type SessionModelContext } from "../src/hooks/useSessionModel";
+import {
+  effortIdentity,
+  reconcileEffortPreference,
+  selectCurrentModelName,
+  type SessionModelContext,
+} from "../src/hooks/useSessionModel";
 
 const context: SessionModelContext = {
   provider: "default",
   connectionName: "primary",
   modelId: "model-1",
-  reasoningEfforts: ["high"],
+  reasoningEfforts: ["low", "medium", "high"],
 };
 
-test("推理偏好身份区分草稿、Goal、Run、模型与连接", () => {
+test("推理偏好身份在同一 Goal 跨 Run 时保持不变，切 Goal、模型、连接或草稿时区分", () => {
   assert.equal(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(false, "goal-1", "run-1", { ...context }),
+    effortIdentity(false, "goal-1", context),
+    effortIdentity(false, "goal-1", { ...context }),
   );
   assert.notEqual(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(false, "goal-2", "run-1", context),
+    effortIdentity(false, "goal-1", context),
+    effortIdentity(false, "goal-2", context),
   );
   assert.notEqual(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(false, "goal-1", "run-2", context),
+    effortIdentity(false, "goal-1", context),
+    effortIdentity(false, "goal-1", { ...context, modelId: "model-2" }),
   );
   assert.notEqual(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(false, "goal-1", "run-1", { ...context, modelId: "model-2" }),
+    effortIdentity(false, "goal-1", context),
+    effortIdentity(false, "goal-1", { ...context, connectionName: "secondary" }),
   );
   assert.notEqual(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(false, "goal-1", "run-1", { ...context, connectionName: "secondary" }),
+    effortIdentity(false, "goal-1", context),
+    effortIdentity(true, "goal-1", context),
   );
-  assert.notEqual(
-    effortIdentity(false, "goal-1", "run-1", context),
-    effortIdentity(true, "goal-1", "run-1", context),
-  );
+});
+
+test("重新发送消息、目录短暂重载或草稿创建 Goal 时保留已选思考强度，切 Goal 或模型时重置", () => {
+  const goal1Key = effortIdentity(false, "goal-1", context);
+  const saved = { key: goal1Key, modelKey: effortIdentity(false, undefined, context), value: "high" as const };
+
+  // 同一 Goal 内目录短暂缺失（刷新过渡）时保留原选择
+  const loadingContext: SessionModelContext = {
+    provider: undefined,
+    connectionName: undefined,
+    modelId: undefined,
+    reasoningEfforts: [],
+  };
+  const duringRefresh = reconcileEffortPreference(saved, {
+    wasDraft: false,
+    draftSessionOpen: false,
+    goalId: "goal-1",
+    context: loadingContext,
+  });
+  assert.deepEqual(duringRefresh, saved);
+
+  // 目录恢复后仍匹配同一 Goal 身份
+  const afterRefresh = reconcileEffortPreference(duringRefresh, {
+    wasDraft: false,
+    draftSessionOpen: false,
+    goalId: "goal-1",
+    context,
+  });
+  assert.deepEqual(afterRefresh, saved);
+
+  // 草稿选定后发送首条消息进入新创建的 Goal（模型不变），继承已选思考强度
+  const draftKey = effortIdentity(true, undefined, context);
+  const draftSaved = { key: draftKey, modelKey: effortIdentity(false, undefined, context), value: "high" as const };
+  const afterCreate = reconcileEffortPreference(draftSaved, {
+    wasDraft: true,
+    draftSessionOpen: false,
+    goalId: "goal-created",
+    context,
+  });
+  assert.equal(afterCreate?.key, effortIdentity(false, "goal-created", context));
+  assert.equal(afterCreate?.value, "high");
+
+  // 切换到另一个 Goal 时重置
+  const switchedGoal = reconcileEffortPreference(saved, {
+    wasDraft: false,
+    draftSessionOpen: false,
+    goalId: "goal-2",
+    context,
+  });
+  assert.equal(switchedGoal, undefined);
+
+  // 切换到另一个模型时重置
+  const switchedModel = reconcileEffortPreference(saved, {
+    wasDraft: false,
+    draftSessionOpen: false,
+    goalId: "goal-1",
+    context: { ...context, modelId: "model-2" },
+  });
+  assert.equal(switchedModel, undefined);
 });
 
 test("当前模型文案区分加载中、不可用与已加载目录", () => {
