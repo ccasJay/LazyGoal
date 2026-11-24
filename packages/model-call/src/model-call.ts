@@ -311,8 +311,8 @@ async function consumeModelStream(
     const tracker = createContentBlockStreamTracker();
     observation.tracker = tracker;
     let firstTextDeltaAt: number | undefined;
-    /** 每个公开正文块已发布的未截断正文长度；用于给出块内起始位置。 */
-    const textBlockLengths = new Map<number, number>();
+    /** 每个公开文本／推理块已发布的未截断长度；用于给出块内起始位置。 */
+    const publicBlockLengths = new Map<number, number>();
     /** 已开启的公开正文块；与未完成索引相交时发布来源作废。 */
     const startedTextBlocks = new Set<number>();
     observation.startedTextBlocks = startedTextBlocks;
@@ -335,13 +335,15 @@ async function consumeModelStream(
                 && event.delta.length > 0 && firstTextDeltaAt === undefined) {
                 firstTextDeltaAt = performance.now();
             }
-            const textStartOffset = event.kind === "content_block_delta" && event.deltaKind === "text"
-                ? textBlockLengths.get(event.index) ?? 0
+            const isPublicDelta = event.kind === "content_block_delta"
+                && (event.deltaKind === "text" || event.deltaKind === "reasoning");
+            const blockStartOffset = isPublicDelta
+                ? publicBlockLengths.get(event.index) ?? 0
                 : undefined;
-            publishModelStreamEvent(dependencies, context, callId, event, stage, textStartOffset);
-            if (textStartOffset !== undefined && event.kind === "content_block_delta") {
-                textBlockLengths.set(event.index, textStartOffset + event.delta.length);
-                startedTextBlocks.add(event.index);
+            publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset);
+            if (blockStartOffset !== undefined && event.kind === "content_block_delta") {
+                publicBlockLengths.set(event.index, blockStartOffset + event.delta.length);
+                if (event.deltaKind === "text") startedTextBlocks.add(event.index);
             }
             if (event.kind !== "completed" || firstTextDeltaAt === undefined) continue;
             const measuredDurationMs = performance.now() - firstTextDeltaAt;
@@ -557,7 +559,7 @@ function blockVisibility(
     blockType: LLMContentBlock["type"],
     format?: "plain" | "json",
 ): "public" | "diagnostic" | "restricted" {
-    if (blockType === "reasoning") return "restricted";
+    if (blockType === "reasoning") return "public";
     if (blockType === "tool_call") return "diagnostic";
     return format === "json" ? "diagnostic" : "public";
 }

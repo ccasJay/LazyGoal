@@ -335,9 +335,9 @@ test("LLMStepExecutor 归一化 Provider 流并按可见性发布模型事件", 
     assert.equal(result.kind, "complete");
     assert.equal(adapter.generateCalls, 0);
     assert.ok(events.includes("model_started:public"));
-    assert.ok(events.includes("model_block_started:restricted"));
-    assert.ok(events.includes("model_block_delta:restricted"));
-    assert.ok(events.includes("model_block_completed:restricted"));
+    assert.ok(events.includes("model_block_started:public"));
+    assert.ok(events.includes("model_block_delta:public"));
+    assert.ok(events.includes("model_block_completed:public"));
     assert.ok(events.includes("model_block_started:diagnostic"));
     assert.ok(events.includes("model_block_delta:diagnostic"));
     assert.ok(events.includes("model_completed:public"));

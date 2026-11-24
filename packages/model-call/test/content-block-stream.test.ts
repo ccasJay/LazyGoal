@@ -134,12 +134,14 @@ test("交错块、晚到工具身份与整块 reasoning 在同一流中同源，
     assert.deepEqual(result.response, response);
     assert.equal(adapter.generateCalls, 0);
     assert.equal((publicEvents.find(event => event.kind === "model_started")?.payload as { stage?: string }).stage, "decide");
-    // 公开订阅只看到普通正文与安全生命周期。
+    // 公开订阅看到普通正文、公开 reasoning 与安全生命周期；结构化 JSON 与工具参数仍为诊断。
     assert.deepEqual(publicEvents.map(event => event.kind), [
         "model_started",
         "model_block_started",
         "model_block_delta",
         "model_block_delta",
+        "model_block_started",
+        "model_block_completed",
         "model_block_completed",
         "model_completed",
     ]);
@@ -148,18 +150,18 @@ test("交错块、晚到工具身份与整块 reasoning 在同一流中同源，
     assert.equal(publicText, "第一段第二段");
     assert.deepEqual(publicEvents.filter(event => event.kind === "model_block_delta").map(event => event.visibility), ["public", "public"]);
     assert.equal(publicEvents.some(event => event.visibility !== "public"), false);
-    // 受限订阅按块身份看到 reasoning 与工具参数；调用与块身份一致。
+    const publicReasoningCompleted = publicEvents.find(event => event.kind === "model_block_completed"
+        && (event.payload as { readonly blockType?: string }).blockType === "reasoning");
+    assert.deepEqual(publicReasoningCompleted?.payload, {
+        modelCallId: result.callId, blockIndex: 2, blockType: "reasoning", delivery: "whole", text: "受限推理",
+    });
+    // 受限订阅按块身份看到全部块（含工具参数）；调用与块身份一致。
     const identities = restrictedEvents
         .filter(event => event.kind.startsWith("model_block_"))
         .map(event => event.payload as { readonly modelCallId: string; readonly blockIndex: number });
     assert.ok(identities.length > 0);
     assert.ok(identities.every(identity => identity.modelCallId === result.callId));
     assert.deepEqual([...new Set(identities.map(identity => identity.blockIndex))], [0, 1, 2]);
-    const reasoningCompleted = restrictedEvents.find(event => event.kind === "model_block_completed"
-        && (event.payload as { readonly blockType?: string }).blockType === "reasoning");
-    assert.deepEqual(reasoningCompleted?.payload, {
-        modelCallId: result.callId, blockIndex: 2, blockType: "reasoning", delivery: "whole", text: "受限推理",
-    });
     // 输入记录、指标与观察共用同一 callId。
     assert.equal(inputs[0]!.callId, result.callId);
     assert.ok(metrics.every(record => record.callId === result.callId));
@@ -495,11 +497,11 @@ test("公开、诊断与显式 reasoning 订阅互不越界，块边界与完成
     const first = await callModel({ adapter, executionStream: publisher }, { context: context(), request: REQUEST, stage: "decide" });
     const second = await callModel({ adapter, executionStream: publisher }, { context: context(), request: REQUEST, stage: "decide" });
 
-    // 默认订阅只得到既有允许的普通正文与安全生命周期，且同一块相邻增量合并。
+    // 默认订阅得到普通正文、公开 reasoning 与安全生命周期；不泄露结构化 JSON、工具参数与供应商 metadata。
     const publicKinds = publicView.events.map(event => event.kind);
     assert.deepEqual(publicKinds, [
         "model_started", "model_block_started", "model_block_delta", "model_block_delta", "model_block_completed", "model_completed",
-        "model_started", "model_completed",
+        "model_started", "model_block_started", "model_block_completed", "model_completed",
     ]);
     // 回调订阅立即交付，不合并；同块相邻增量的合并由缓冲订阅用例覆盖。
     assert.deepEqual(
@@ -508,7 +510,8 @@ test("公开、诊断与显式 reasoning 订阅互不越界，块边界与完成
         PLAIN_MARKER,
     );
     assert.equal(publicView.events.filter(event => event.kind === "model_block_delta").length > 0, true);
-    for (const marker of [JSON_MARKER, ARGUMENT_MARKER, REASONING_MARKER, METADATA_MARKER]) {
+    assert.ok(JSON.stringify(publicView.events).includes(REASONING_MARKER));
+    for (const marker of [JSON_MARKER, ARGUMENT_MARKER, METADATA_MARKER]) {
         assert.equal(JSON.stringify(publicView.events).includes(marker), false, marker);
     }
     // 公共完成事件只带安全摘要与调用身份，不携带整个响应。
@@ -518,18 +521,19 @@ test("公开、诊断与显式 reasoning 订阅互不越界，块边界与完成
         { modelCallId: second.callId, hasToolCalls: true },
     ]);
 
-    // 诊断订阅得到结构化 JSON 与工具参数，但仍看不到 reasoning 与供应商 metadata。
+    // 诊断订阅额外得到结构化 JSON 与工具参数，但仍看不到供应商 metadata。
     assert.ok(JSON.stringify(diagnosticView.events).includes(JSON_MARKER));
     assert.ok(JSON.stringify(diagnosticView.events).includes(ARGUMENT_MARKER));
-    assert.equal(JSON.stringify(diagnosticView.events).includes(REASONING_MARKER), false);
+    assert.ok(JSON.stringify(diagnosticView.events).includes(REASONING_MARKER));
     assert.equal(JSON.stringify(diagnosticView.events).includes(METADATA_MARKER), false);
     const diagnosticVisibilities = [...new Set(diagnosticView.events.filter(event => event.visibility !== "public").map(event => event.visibility))];
     assert.deepEqual(diagnosticVisibilities, ["diagnostic"]);
 
-    // 只有显式开启的受限订阅才能获得公开 reasoning 摘要。
+    // 受限订阅同样包含公开 reasoning，但不包含供应商 metadata。
     assert.ok(JSON.stringify(reasoningView.events).includes(REASONING_MARKER));
     assert.equal(JSON.stringify(reasoningView.events).includes(METADATA_MARKER), false);
-    assert.equal(reasoningView.events.some(event => event.visibility === "restricted" && event.kind === "model_block_completed"), true);
+    assert.equal(reasoningView.events.some(event => event.visibility === "public" && event.kind === "model_block_completed"
+        && (event.payload as { readonly blockType?: string }).blockType === "reasoning"), true);
 
     // 每条增量只能归入自己的调用与块：合并键以调用身份与块索引结尾。
     for (const event of diagnosticView.events.filter(item => item.kind === "model_block_delta")) {
@@ -648,4 +652,45 @@ test("大段分片只保留一份所需输出，不按分片写持久化记录",
     assert.deepEqual(metrics, ["call_started", "call_finished"]);
     assert.equal(traces.length, 2);
     assert.equal(result.response.blocks.length, 1);
+});
+
+test("流式原生 reasoning 增量以 public 可见性发布并按块累计 startOffset", async () => {
+    const response: LLMResponse = {
+        blocks: [
+            { index: 0, type: "reasoning", text: "先查配置再核对差异" },
+            { index: 1, type: "text", format: "plain", text: "已完成" },
+        ],
+        finishReason: "stop",
+    };
+    const adapter = streamingAdapter([
+        { kind: "started" },
+        { kind: "content_block_started", index: 0, blockType: "reasoning", delivery: "incremental" },
+        { kind: "content_block_delta", index: 0, deltaKind: "reasoning", delta: "先查配置" },
+        { kind: "content_block_delta", index: 0, deltaKind: "reasoning", delta: "再核对差异" },
+        { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "reasoning", text: "先查配置再核对差异" } },
+        { kind: "content_block_started", index: 1, blockType: "text", delivery: "incremental", format: "plain" },
+        { kind: "content_block_delta", index: 1, deltaKind: "text", delta: "已完成" },
+        { kind: "content_block_completed", delivery: "incremental", block: { index: 1, type: "text", format: "plain", text: "已完成" } },
+        { kind: "completed", response },
+    ]);
+    const publisher = new InMemoryExecutionStreamPublisher();
+    const deltas: Array<{ readonly visibility: string; readonly deltaKind: string; readonly delta: string; readonly startOffset?: number }> = [];
+    publisher.subscribe({ goalId: "goal-stream", runId: "run-stream" }).onEvent((event) => {
+        if (event.kind !== "model_block_delta") return;
+        const payload = event.payload as { readonly deltaKind: string; readonly delta: string; readonly startOffset?: number };
+        deltas.push({
+            visibility: event.visibility,
+            deltaKind: payload.deltaKind,
+            delta: payload.delta,
+            ...(payload.startOffset === undefined ? {} : { startOffset: payload.startOffset }),
+        });
+    });
+
+    await callModel({ adapter, executionStream: publisher }, { context: context(), request: REQUEST, stage: "decide" });
+
+    assert.deepEqual(deltas, [
+        { visibility: "public", deltaKind: "reasoning", delta: "先查配置", startOffset: 0 },
+        { visibility: "public", deltaKind: "reasoning", delta: "再核对差异", startOffset: 4 },
+        { visibility: "public", deltaKind: "text", delta: "已完成", startOffset: 0 },
+    ]);
 });
