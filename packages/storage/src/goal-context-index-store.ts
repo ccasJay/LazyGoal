@@ -70,69 +70,40 @@ export interface GoalContextIndexStore {
     delete(goalId: string): Promise<void>;
 }
 
-function validateGoalContextIndexSnapshot(snapshot: GoalContextIndexSnapshotFile): readonly string[] {
-    const issues: string[] = [];
-    for (const [field, value] of [
-        ["goalId", snapshot.goalId],
-        ["buildId", snapshot.buildId],
-        ["sourceDigest", snapshot.sourceDigest],
-    ] as const) {
-        if (value.length === 0) issues.push(`${field} must be a non-empty string`);
+function isIntAtLeast(value: number, min: number): boolean {
+    return Number.isInteger(value) && value >= min;
+}
+
+function isValidStageEntry(stage: GoalContextIndexSnapshotFile["stages"][number]): boolean {
+    return [stage.goalId, stage.runId, stage.stageId, stage.target].every((value) => value.length > 0)
+        && isIntAtLeast(stage.revision, 1)
+        && stage.acceptanceCriteria.every((criterion) => criterion.length > 0)
+        && isIntAtLeast(stage.source.firstSequence, 0)
+        && isIntAtLeast(stage.source.lastSequence, 0)
+        && stage.source.eventIds.every((eventId) => eventId.length > 0);
+}
+
+function isValidNoteEntry(note: GoalContextIndexSnapshotFile["notes"][number]): boolean {
+    if (![note.goalId, note.runId, note.noteId, note.content].every((value) => value.length > 0)
+        || !isIntAtLeast(note.revision, 1)) {
+        return false;
     }
-    if (!Number.isInteger(snapshot.createdAt) || snapshot.createdAt < 0) {
-        issues.push("createdAt must be a non-negative integer");
+    if (note.source.kind === "user_message") {
+        return note.source.messageId.length > 0 && note.source.verbatimSnippet.length > 0;
     }
-    for (const [index, boundary] of snapshot.sourceBoundaries.entries()) {
-        if (boundary.runId.length === 0) issues.push(`sourceBoundaries[${index}].runId must be a non-empty string`);
-        if (!Number.isInteger(boundary.committedThroughSequence) || boundary.committedThroughSequence < 0) {
-            issues.push(`sourceBoundaries[${index}].committedThroughSequence must be a non-negative integer`);
-        }
+    if (note.source.kind === "user_decision") {
+        return note.source.messageId === undefined || note.source.messageId.length > 0;
     }
-    for (const [index, stage] of snapshot.stages.entries()) {
-        const label = `stages[${index}]`;
-        for (const [field, value] of [
-            ["goalId", stage.goalId],
-            ["runId", stage.runId],
-            ["stageId", stage.stageId],
-            ["target", stage.target],
-        ] as const) {
-            if (value.length === 0) issues.push(`${label}.${field} must be a non-empty string`);
-        }
-        if (!Number.isInteger(stage.revision) || stage.revision < 1) issues.push(`${label}.revision must be a positive integer`);
-        for (const [itemIndex, criterion] of stage.acceptanceCriteria.entries()) {
-            if (criterion.length === 0) issues.push(`${label}.acceptanceCriteria[${itemIndex}] must be a non-empty string`);
-        }
-        if (!Number.isInteger(stage.source.firstSequence) || stage.source.firstSequence < 0
-            || !Number.isInteger(stage.source.lastSequence) || stage.source.lastSequence < 0) {
-            issues.push(`${label}.source sequences must be non-negative integers`);
-        }
-        for (const [itemIndex, eventId] of stage.source.eventIds.entries()) {
-            if (eventId.length === 0) issues.push(`${label}.source.eventIds[${itemIndex}] must be a non-empty string`);
-        }
-    }
-    for (const [index, note] of snapshot.notes.entries()) {
-        const label = `notes[${index}]`;
-        for (const [field, value] of [
-            ["goalId", note.goalId],
-            ["runId", note.runId],
-            ["noteId", note.noteId],
-            ["content", note.content],
-        ] as const) {
-            if (value.length === 0) issues.push(`${label}.${field} must be a non-empty string`);
-        }
-        if (!Number.isInteger(note.revision) || note.revision < 1) issues.push(`${label}.revision must be a positive integer`);
-        if (note.source.kind === "user_message") {
-            if (note.source.messageId.length === 0) issues.push(`${label}.source.messageId must be a non-empty string`);
-            if (note.source.verbatimSnippet.length === 0) issues.push(`${label}.source.verbatimSnippet must be a non-empty string`);
-        } else if (note.source.kind === "user_decision") {
-            if (note.source.messageId !== undefined && note.source.messageId.length === 0) {
-                issues.push(`${label}.source.messageId must be a non-empty string`);
-            }
-        } else if (note.source.actionId !== undefined && note.source.actionId.length === 0) {
-            issues.push(`${label}.source.actionId must be a non-empty string`);
-        }
-    }
-    return issues;
+    return note.source.actionId === undefined || note.source.actionId.length > 0;
+}
+
+function isValidGoalContextIndexSnapshot(snapshot: GoalContextIndexSnapshotFile): boolean {
+    return [snapshot.goalId, snapshot.buildId, snapshot.sourceDigest].every((value) => value.length > 0)
+        && isIntAtLeast(snapshot.createdAt, 0)
+        && snapshot.sourceBoundaries.every((boundary) =>
+            boundary.runId.length > 0 && isIntAtLeast(boundary.committedThroughSequence, 0))
+        && snapshot.stages.every(isValidStageEntry)
+        && snapshot.notes.every(isValidNoteEntry);
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -166,7 +137,7 @@ export class JsonFileGoalContextIndexStore implements GoalContextIndexStore {
     /** @inheritdoc */
     async save(snapshot: GoalContextIndexSnapshot): Promise<void> {
         const validated = goalContextIndexFileBinding.read(snapshot, "reject");
-        if (!validated.ok || validateGoalContextIndexSnapshot(validated.data).length > 0) {
+        if (!validated.ok || !isValidGoalContextIndexSnapshot(validated.data)) {
             throw new Error("Goal context index snapshot violates its current schema");
         }
         await atomicWriteJson({
@@ -199,7 +170,7 @@ export class JsonFileGoalContextIndexStore implements GoalContextIndexStore {
         }
 
         const read = goalContextIndexFileBinding.read(decoded, "reject");
-        if (!read.ok || read.data.goalId !== goalId || validateGoalContextIndexSnapshot(read.data).length > 0) {
+        if (!read.ok || read.data.goalId !== goalId || !isValidGoalContextIndexSnapshot(read.data)) {
             return undefined;
         }
         const parsed = read.data;

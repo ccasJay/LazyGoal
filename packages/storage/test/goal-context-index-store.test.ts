@@ -166,3 +166,75 @@ test("JsonFileGoalContextIndexStore 以 0700 目录与 0600 文件保存索引",
         await rm(parent, { recursive: true, force: true });
     }
 });
+
+test("JsonFileGoalContextIndexStore 保存并恢复三类 note 来源，并拒绝值域非法快照", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "goal-index-store-"));
+    try {
+        const store = new JsonFileGoalContextIndexStore(tempDir);
+        const goalId = "goal-validation-1";
+        const base = createDummySnapshot(goalId);
+        const validWithAllSources: GoalContextIndexSnapshot = {
+            ...base,
+            notes: [
+                {
+                    goalId,
+                    runId: "run-1",
+                    noteId: "note-msg",
+                    revision: 1,
+                    category: "user_emphasis",
+                    content: "必须保留历史记录",
+                    source: { kind: "user_message", messageId: "msg-1", verbatimSnippet: "必须保留历史记录" },
+                },
+                {
+                    goalId,
+                    runId: "run-1",
+                    noteId: "note-decision",
+                    revision: 1,
+                    category: "decision",
+                    content: "用户确认方案",
+                    source: { kind: "user_decision", messageId: "msg-2", summary: "同意方案" },
+                },
+                {
+                    goalId,
+                    runId: "run-1",
+                    noteId: "note-agent",
+                    revision: 1,
+                    category: "decision",
+                    content: "采用原子写",
+                    source: { kind: "agent_decision", actionId: "act-1", summary: "原子写结论" },
+                },
+            ],
+        };
+
+        await store.save(validWithAllSources);
+        const restored = await store.restore(goalId);
+        assert.equal(restored?.notes.length, 3);
+
+        const invalidSnapshots: GoalContextIndexSnapshot[] = [
+            { ...base, buildId: "" },
+            { ...base, createdAt: -1 },
+            { ...base, sourceBoundaries: [{ runId: "", committedThroughSequence: 1 }] },
+            { ...base, sourceBoundaries: [{ runId: "run-1", committedThroughSequence: -1 }] },
+            { ...base, stages: [{ ...base.stages[0]!, target: "" }] },
+            { ...base, stages: [{ ...base.stages[0]!, revision: 0 }] },
+            { ...base, stages: [{ ...base.stages[0]!, acceptanceCriteria: [""] }] },
+            { ...base, stages: [{ ...base.stages[0]!, source: { firstSequence: -1, lastSequence: 2, eventIds: ["evt-1"] } }] },
+            { ...base, stages: [{ ...base.stages[0]!, source: { firstSequence: 1, lastSequence: 2, eventIds: [""] } }] },
+            { ...base, notes: [{ ...base.notes[0]!, content: "" }] },
+            { ...base, notes: [{ ...base.notes[0]!, revision: 0 }] },
+            { ...base, notes: [{ ...validWithAllSources.notes[0]!, source: { kind: "user_message", messageId: "", verbatimSnippet: "ok" } }] },
+            { ...base, notes: [{ ...validWithAllSources.notes[0]!, source: { kind: "user_message", messageId: "msg-1", verbatimSnippet: "" } }] },
+            { ...base, notes: [{ ...validWithAllSources.notes[1]!, source: { kind: "user_decision", messageId: "" } }] },
+            { ...base, notes: [{ ...validWithAllSources.notes[2]!, source: { kind: "agent_decision", actionId: "" } }] },
+        ];
+
+        for (const invalid of invalidSnapshots) {
+            await assert.rejects(() => store.save(invalid), /violates its current schema/);
+        }
+
+        await writeFile(goalContextIndexPath(tempDir, goalId), JSON.stringify(invalidSnapshots[1]), "utf8");
+        assert.equal(await store.restore(goalId), undefined);
+    } finally {
+        await rm(tempDir, { recursive: true, force: true });
+    }
+});
