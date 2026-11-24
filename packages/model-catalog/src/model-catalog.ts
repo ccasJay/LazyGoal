@@ -5,8 +5,12 @@ import {
     type CatalogSource,
     type LLMConfig,
     type LlmModelDescriptor,
+    type ModelAvailabilitySource,
     type ModelDiscoveryConnection,
+    type ModelMetadata,
+    type ModelMetadataSource,
     type ProtocolId,
+    type ProviderId,
     type ProviderModel,
 } from "../../llm-core/src/index";
 
@@ -106,17 +110,51 @@ export function determineSelectability(input: {
     if (input.supportsTools === false) {
         return { selectable: false, unavailableReason: "Model does not support tool calls." };
     }
-    if (input.requireTokenCapacity && (input.contextWindowTokens === undefined || input.contextWindowTokens <= 0)) {
-        return { selectable: false, unavailableReason: "Token budgeting requires context window capacity metadata." };
-    }
-    if (input.requireTokenCapacity && (input.maxOutputTokens === undefined || input.maxOutputTokens <= 0)) {
-        return { selectable: false, unavailableReason: "Token budgeting requires max output token metadata." };
-    }
-    if (input.contextWindowTokens !== undefined && input.maxOutputTokens !== undefined
-        && input.maxOutputTokens >= input.contextWindowTokens) {
-        return { selectable: false, unavailableReason: "Max output tokens must be strictly less than context window." };
+    const capacityRejection = determineCapacityRejection(input);
+    if (capacityRejection !== undefined) {
+        return { selectable: false, unavailableReason: capacityRejection };
     }
     return { selectable: true };
+}
+
+/**
+ * 判定 Token 预算要求与容量元数据之间的冲突。
+ *
+ * @param input - 容量事实与是否要求 Token 容量。
+ * @returns 不可选原因；容量满足要求时返回 `undefined`。
+ *
+ * @remarks
+ * 预算开关同时决定上下文窗口与输出容量两项必填检查；容量关系不合法时不依赖预算开关。
+ */
+function determineCapacityRejection(input: {
+    readonly contextWindowTokens?: number | undefined;
+    readonly maxOutputTokens?: number | undefined;
+    readonly requireTokenCapacity: boolean;
+}): string | undefined {
+    const contextMissing = input.contextWindowTokens === undefined || input.contextWindowTokens <= 0;
+    const outputMissing = input.maxOutputTokens === undefined || input.maxOutputTokens <= 0;
+    if (input.requireTokenCapacity) {
+        if (contextMissing) {
+            return "Token budgeting requires context window capacity metadata.";
+        }
+        if (outputMissing) {
+            return "Token budgeting requires max output token metadata.";
+        }
+    }
+    if (hasInvalidCapacityRelation(input)) {
+        return "Max output tokens must be strictly less than context window.";
+    }
+    return undefined;
+}
+
+/** 两项容量都已声明且输出容量未严格小于上下文窗口时，容量关系不合法。 */
+function hasInvalidCapacityRelation(input: {
+    readonly contextWindowTokens?: number | undefined;
+    readonly maxOutputTokens?: number | undefined;
+}): boolean {
+    return input.contextWindowTokens !== undefined
+        && input.maxOutputTokens !== undefined
+        && input.maxOutputTokens >= input.contextWindowTokens;
 }
 
 /**
@@ -140,19 +178,155 @@ export function sortModelDescriptors(
     currentModelId: string,
 ): readonly LlmModelDescriptor[] {
     return models.slice().sort((a, b) => {
-        const aIsCurrent = a.id === currentModelId;
-        const bIsCurrent = b.id === currentModelId;
-        if (aIsCurrent && !bIsCurrent) return -1;
-        if (!aIsCurrent && bIsCurrent) return 1;
+        const currentOrder = Number(b.id === currentModelId) - Number(a.id === currentModelId);
+        if (currentOrder !== 0) return currentOrder;
 
-        if (a.selectable && !b.selectable) return -1;
-        if (!a.selectable && b.selectable) return 1;
+        const selectableOrder = Number(b.selectable) - Number(a.selectable);
+        if (selectableOrder !== 0) return selectableOrder;
 
-        const nameComparison = a.displayName.localeCompare(b.displayName);
-        if (nameComparison !== 0) return nameComparison;
+        const nameOrder = a.displayName.localeCompare(b.displayName);
+        if (nameOrder !== 0) return nameOrder;
 
         return a.id.localeCompare(b.id);
     });
+}
+
+/** 描述符构造所需的单模型事实；未声明的可选字段保持 `undefined`。 */
+interface DescriptorFacts extends ModelMetadata {
+    /** 供应商内唯一的模型标识。 */
+    readonly id: string;
+}
+
+/** 描述符构造所需的模型外部事实与来源标签。 */
+interface DescriptorTarget {
+    /** 归属的供应商标识。 */
+    readonly provider: ProviderId;
+    /** 执行该模型所需的线格式协议。 */
+    readonly protocol: ProtocolId;
+    /** 组合根判定的协议实现可用性。 */
+    readonly protocolImplemented: boolean;
+    /** 可用性验证来源。 */
+    readonly availabilitySource: ModelAvailabilitySource;
+    /** 元数据来源。 */
+    readonly metadataSource: ModelMetadataSource;
+    /** 是否要求 Token 容量元数据。 */
+    readonly requireTokenCapacity: boolean;
+}
+
+/**
+ * 组装单模型描述符。
+ *
+ * @param facts - 已归一化的模型事实；字段缺省表示 Provider 未声明。
+ * @param target - 供应商、协议与来源标签。
+ * @returns 可选性已判定、可选字段按声明情况省略的描述符。
+ *
+ * @remarks
+ * 在线、静态与配置回退三条路径共用本函数，可选性判定与字段省略规则只在此处维护。
+ */
+function buildDescriptor(facts: DescriptorFacts, target: DescriptorTarget): LlmModelDescriptor {
+    const { selectable, unavailableReason } = determineSelectability({
+        id: facts.id,
+        protocolImplemented: target.protocolImplemented,
+        isTextGeneration: facts.isTextGeneration,
+        supportsTools: facts.supportsTools,
+        contextWindowTokens: facts.contextWindowTokens,
+        maxOutputTokens: facts.maxOutputTokens,
+        requireTokenCapacity: target.requireTokenCapacity,
+    });
+    return {
+        provider: target.provider,
+        id: facts.id,
+        displayName: facts.displayName ?? facts.id,
+        protocol: target.protocol,
+        ...(facts.contextWindowTokens === undefined ? {} : { contextWindowTokens: facts.contextWindowTokens }),
+        ...(facts.maxOutputTokens === undefined ? {} : { maxOutputTokens: facts.maxOutputTokens }),
+        ...(facts.reasoning === undefined ? {} : { reasoning: facts.reasoning }),
+        ...(facts.vision === undefined ? {} : { vision: facts.vision }),
+        ...(facts.supportsRequiredToolChoice === undefined
+            ? {}
+            : { supportsRequiredToolChoice: facts.supportsRequiredToolChoice }),
+        availabilitySource: target.availabilitySource,
+        metadataSource: target.metadataSource,
+        selectable,
+        ...(unavailableReason === undefined ? {} : { unavailableReason }),
+    };
+}
+
+/**
+ * 用静态声明补全在线事实的缺失字段。
+ *
+ * @param live - 在线发现的模型事实。
+ * @param staticFacts - 同一模型的静态声明；没有任何静态声明时省略。
+ * @returns 逐字段在线优先、静态兜底的事实。
+ *
+ * @remarks
+ * 在线显式 `false` 表示 Provider 明确不支持，不会被静态 `true` 覆盖。
+ */
+function mergeLiveFacts(live: ProviderModel, staticFacts: ModelMetadata | undefined = {}): DescriptorFacts {
+    return {
+        id: live.id,
+        displayName: live.displayName ?? staticFacts.displayName,
+        contextWindowTokens: live.contextWindowTokens ?? staticFacts.contextWindowTokens,
+        maxOutputTokens: live.maxOutputTokens ?? staticFacts.maxOutputTokens,
+        reasoning: live.reasoning ?? staticFacts.reasoning,
+        vision: live.vision ?? staticFacts.vision,
+        supportsTools: live.supportsTools ?? staticFacts.supportsTools,
+        supportsRequiredToolChoice: live.supportsRequiredToolChoice ?? staticFacts.supportsRequiredToolChoice,
+        isTextGeneration: live.isTextGeneration ?? staticFacts.isTextGeneration,
+    };
+}
+
+/** 统计在线事实中已声明的字段数，用于 `metadataSource` 分类。 */
+function countLiveFields(raw: ProviderModel): number {
+    const declared: readonly unknown[] = [
+        raw.displayName,
+        raw.contextWindowTokens,
+        raw.maxOutputTokens,
+        raw.reasoning,
+        raw.vision,
+        raw.supportsTools,
+        raw.supportsRequiredToolChoice,
+    ];
+    return declared.filter(fact => fact !== undefined).length;
+}
+
+/**
+ * 按在线事实的完整度标注元数据来源。
+ *
+ * @param raw - 原始在线事实。
+ * @param hasStaticRecord - 同一模型是否存在静态声明。
+ * @returns `live`（五项以上事实或名称与两项容量齐全）、`catalog`（零项且有静态记录）
+ * 或 `mixed`（其余情况）；零项且无静态记录仍记为 `live`。
+ */
+function liveMetadataSource(raw: ProviderModel, hasStaticRecord: boolean): ModelMetadataSource {
+    const liveFieldCount = countLiveFields(raw);
+    const hasCompleteCapacity = raw.displayName !== undefined
+        && raw.contextWindowTokens !== undefined
+        && raw.maxOutputTokens !== undefined;
+    if (liveFieldCount >= 5 || hasCompleteCapacity) {
+        return "live";
+    }
+    if (liveFieldCount === 0) {
+        return hasStaticRecord ? "catalog" : "live";
+    }
+    return "mixed";
+}
+
+/**
+ * 把输出容量裁剪到上下文窗口以内。
+ *
+ * @param maxOutputTokens - 已声明的输出容量。
+ * @param contextWindowTokens - 已声明的上下文窗口容量。
+ * @returns 严格小于上下文窗口的输出容量；任一侧未声明时原样返回 `maxOutputTokens`。
+ */
+function clampMaxOutputTokens(
+    maxOutputTokens: number | undefined,
+    contextWindowTokens: number | undefined,
+): number | undefined {
+    if (maxOutputTokens === undefined || contextWindowTokens === undefined) {
+        return maxOutputTokens;
+    }
+    return Math.min(maxOutputTokens, Math.max(0, contextWindowTokens - 1));
 }
 
 /**
@@ -180,59 +354,67 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             readonly requireTokenCapacity?: boolean | undefined;
         },
     ): Promise<readonly LlmModelDescriptor[]> {
-        if (options?.signal?.aborted) {
-            throw new ModelCatalogError("cancelled", "Model catalog request was cancelled.");
-        }
-        const source = this.sources.get(config.provider);
-        if (source === undefined) {
-            throw new ModelCatalogError("unsupported", `No model catalog source is registered for provider "${config.provider}".`);
-        }
+        const source = this.resolveSource(config.provider, options?.signal);
         const requireTokenCapacity = options?.requireTokenCapacity ?? false;
-
-        if (source.discover !== undefined) {
-            try {
-                const rawList = await source.discover(this.discoveryConnection(config), options);
-                return this.processLiveModels(rawList, config, source, requireTokenCapacity);
-            } catch (error) {
-                if (error instanceof ModelCatalogError) {
-                    if (this.shouldDegrade(error)) {
-                        return this.fallback(config, source, requireTokenCapacity);
-                    }
-                    throw error;
-                }
-                throw error;
-            }
+        const fallback = (): readonly LlmModelDescriptor[] =>
+            this.fallback(config, source, requireTokenCapacity);
+        const discover = source.discover;
+        if (discover === undefined) {
+            return fallback();
         }
-        return this.fallback(config, source, requireTokenCapacity);
+        return this.recoverable(
+            async () => this.processLiveModels(
+                await discover(this.discoveryConnection(config), options),
+                config,
+                source,
+                requireTokenCapacity,
+            ),
+            fallback,
+        );
     }
 
     async discover(
         connection: ModelDiscoveryConnection,
         options?: CatalogDiscoverOptions,
     ): Promise<readonly ProviderModel[]> {
-        if (options?.signal?.aborted) {
-            throw new ModelCatalogError("cancelled", "Model catalog request was cancelled.");
-        }
-        const source = this.sources.get(connection.provider);
-        if (source === undefined) {
-            throw new ModelCatalogError("unsupported", `No model catalog source is registered for provider "${connection.provider}".`);
-        }
-        if (source.discover === undefined) {
+        const source = this.resolveSource(connection.provider, options?.signal);
+        const discover = source.discover;
+        if (discover === undefined) {
             return source.staticModels;
         }
-        try {
-            return await source.discover(connection, options);
-        } catch (error) {
-            if (error instanceof ModelCatalogError && this.shouldDegrade(error)) {
-                return source.staticModels;
-            }
-            throw error;
-        }
+        return this.recoverable(
+            () => discover(connection, options),
+            () => source.staticModels,
+        );
     }
 
     /** 只有临时性失败允许回退静态声明；凭据、权限与协议错误必须暴露。 */
     private shouldDegrade(error: ModelCatalogError): boolean {
         return error.kind === "timeout" || error.kind === "unavailable" || error.kind === "unsupported";
+    }
+
+    /** 先检查取消，再按供应商标识查找目录来源；两种失败都以 `ModelCatalogError` 表达。 */
+    private resolveSource(provider: ProviderId, signal: AbortSignal | undefined): CatalogSource {
+        if (signal?.aborted) {
+            throw new ModelCatalogError("cancelled", "Model catalog request was cancelled.");
+        }
+        const source = this.sources.get(provider);
+        if (source === undefined) {
+            throw new ModelCatalogError("unsupported", `No model catalog source is registered for provider "${provider}".`);
+        }
+        return source;
+    }
+
+    /** 执行在线发现；只有可降级的目录错误转换成回退结果，其它异常原样抛出。 */
+    private async recoverable<T>(discover: () => Promise<T>, fallback: () => T): Promise<T> {
+        try {
+            return await discover();
+        } catch (error) {
+            if (error instanceof ModelCatalogError && this.shouldDegrade(error)) {
+                return fallback();
+            }
+            throw error;
+        }
     }
 
     /** 把当前配置收窄为发现所需的连接事实，不携带已选模型与容量。 */
@@ -256,57 +438,21 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             if (seenIds.has(raw.id)) continue;
             seenIds.add(raw.id);
             const staticModel = source.staticModels.find(model => model.id === raw.id);
-            const displayName = raw.displayName ?? staticModel?.displayName ?? raw.id;
-            const contextWindowTokens = raw.contextWindowTokens ?? staticModel?.contextWindowTokens;
-            const rawMaxOutputTokens = raw.maxOutputTokens ?? staticModel?.maxOutputTokens;
-            const maxOutputTokens = contextWindowTokens !== undefined && rawMaxOutputTokens !== undefined
-                ? Math.min(rawMaxOutputTokens, Math.max(0, contextWindowTokens - 1))
-                : rawMaxOutputTokens;
-            const reasoning = raw.reasoning ?? staticModel?.reasoning ?? false;
-            const vision = raw.vision ?? staticModel?.vision ?? false;
-            const supportsRequiredToolChoice = raw.supportsRequiredToolChoice ?? staticModel?.supportsRequiredToolChoice;
-            const isTextGeneration = raw.isTextGeneration ?? staticModel?.isTextGeneration;
-            const supportsTools = raw.supportsTools ?? staticModel?.supportsTools;
-
-            let metadataSource: LlmModelDescriptor["metadataSource"];
-            const liveFieldCount = (raw.displayName === undefined ? 0 : 1)
-                + (raw.contextWindowTokens === undefined ? 0 : 1)
-                + (raw.maxOutputTokens === undefined ? 0 : 1)
-                + (raw.reasoning === undefined ? 0 : 1)
-                + (raw.vision === undefined ? 0 : 1)
-                + (raw.supportsTools === undefined ? 0 : 1)
-                + (raw.supportsRequiredToolChoice === undefined ? 0 : 1);
-            const hasCompleteCapacity = raw.displayName !== undefined
-                && raw.contextWindowTokens !== undefined && raw.maxOutputTokens !== undefined;
-            metadataSource = liveFieldCount >= 5 || hasCompleteCapacity
-                ? "live"
-                : liveFieldCount === 0 ? (staticModel === undefined ? "live" : "catalog") : "mixed";
-
-            const { selectable, unavailableReason } = determineSelectability({
-                id: raw.id,
-                protocolImplemented: this.options.isProtocolImplemented(source.protocol),
-                ...(isTextGeneration === undefined ? {} : { isTextGeneration }),
-                ...(supportsTools === undefined ? {} : { supportsTools }),
-                ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-                ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-                requireTokenCapacity: requireTokenCapacity || source.requireLiveCapacity === true,
-            });
-
-            results.push({
-                provider: config.provider,
-                id: raw.id,
-                displayName,
-                protocol: source.protocol,
-                ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-                ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-                reasoning,
-                vision,
-                ...(supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice }),
-                availabilitySource: "live",
-                metadataSource,
-                selectable,
-                ...(unavailableReason === undefined ? {} : { unavailableReason }),
-            });
+            const facts = mergeLiveFacts(raw, staticModel);
+            results.push(buildDescriptor(
+                {
+                    ...facts,
+                    maxOutputTokens: clampMaxOutputTokens(facts.maxOutputTokens, facts.contextWindowTokens),
+                },
+                {
+                    provider: config.provider,
+                    protocol: source.protocol,
+                    protocolImplemented: this.options.isProtocolImplemented(source.protocol),
+                    availabilitySource: "live",
+                    metadataSource: liveMetadataSource(raw, staticModel !== undefined),
+                    requireTokenCapacity: requireTokenCapacity || source.requireLiveCapacity === true,
+                },
+            ));
         }
         if (source.includeStaticModelsWhenLive === true) {
             for (const staticModel of source.staticModels) {
@@ -339,27 +485,22 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
         source: CatalogSource,
         requireTokenCapacity: boolean,
     ): LlmModelDescriptor {
-        const contextWindowTokens = "contextWindowTokens" in config ? readPositive(config.contextWindowTokens) : undefined;
-        const maxOutputTokens = readPositive(config.maxOutputTokens);
-        const { selectable, unavailableReason } = determineSelectability({
-            id: config.model,
-            protocolImplemented: this.options.isProtocolImplemented(source.protocol),
-            ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-            requireTokenCapacity,
-        });
-        return {
-            provider: config.provider,
-            id: config.model,
-            displayName: config.model,
-            protocol: source.protocol,
-            ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-            availabilitySource: "configured",
-            metadataSource: "configured",
-            selectable,
-            ...(unavailableReason === undefined ? {} : { unavailableReason }),
-        };
+        return buildDescriptor(
+            {
+                id: config.model,
+                displayName: config.model,
+                contextWindowTokens: readPositive(config.contextWindowTokens),
+                maxOutputTokens: readPositive(config.maxOutputTokens),
+            },
+            {
+                provider: config.provider,
+                protocol: source.protocol,
+                protocolImplemented: this.options.isProtocolImplemented(source.protocol),
+                availabilitySource: "configured",
+                metadataSource: "configured",
+                requireTokenCapacity,
+            },
+        );
     }
 
     private staticDescriptor(
@@ -371,34 +512,29 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
     ): LlmModelDescriptor {
         const contextWindowTokens = readPositive(model.contextWindowTokens);
         const maxOutputTokens = contextWindowTokens !== undefined && model.maxOutputTokens !== undefined
-            ? Math.min(model.maxOutputTokens, Math.max(0, contextWindowTokens - 1))
+            ? clampMaxOutputTokens(model.maxOutputTokens, contextWindowTokens)
             : readPositive(model.maxOutputTokens);
-        const { selectable, unavailableReason } = determineSelectability({
-            id: model.id,
-            protocolImplemented: this.options.isProtocolImplemented(source.protocol),
-            ...(model.isTextGeneration === undefined ? {} : { isTextGeneration: model.isTextGeneration }),
-            ...(model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools }),
-            ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-            requireTokenCapacity,
-        });
-        return {
-            provider: config.provider,
-            id: model.id,
-            displayName: model.displayName ?? model.id,
-            protocol: source.protocol,
-            ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-            reasoning: model.reasoning ?? false,
-            vision: model.vision ?? false,
-            ...(model.supportsRequiredToolChoice === undefined
-                ? {}
-                : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
-            availabilitySource,
-            metadataSource: availabilitySource,
-            selectable,
-            ...(unavailableReason === undefined ? {} : { unavailableReason }),
-        };
+        return buildDescriptor(
+            {
+                id: model.id,
+                displayName: model.displayName,
+                contextWindowTokens,
+                maxOutputTokens,
+                reasoning: model.reasoning ?? false,
+                vision: model.vision ?? false,
+                supportsRequiredToolChoice: model.supportsRequiredToolChoice,
+                isTextGeneration: model.isTextGeneration,
+                supportsTools: model.supportsTools,
+            },
+            {
+                provider: config.provider,
+                protocol: source.protocol,
+                protocolImplemented: this.options.isProtocolImplemented(source.protocol),
+                availabilitySource,
+                metadataSource: availabilitySource,
+                requireTokenCapacity,
+            },
+        );
     }
 }
 
