@@ -853,40 +853,48 @@ function readCandidateInvalidation(event: ExecutionStreamEvent): SessionGenerati
     };
 }
 
-function readMessageCommitted(event: ExecutionStreamEvent): SessionMessageCommittedEvent | undefined {    const payload = event.payload;
-    if (!isRecord(payload)) return undefined;
-    if (typeof payload.messageId !== "string") return undefined;
-    if (!isRecord(payload.position)
-        || !Number.isSafeInteger(payload.position.afterSequence)
-        || Number(payload.position.afterSequence) < 0
-        || !Number.isSafeInteger(payload.position.order)
-        || Number(payload.position.order) < 0) return undefined;
-    const role = payload.role === "assistant" ? "assistant" : payload.role === "user" ? "user" : undefined;
-    if (role === undefined) return undefined;
-    const purpose = payload.purpose === "process" || payload.purpose === "answer" || payload.purpose === "notice"
-        ? payload.purpose
-        : undefined;
-    const commitRevision = readCommitRevision(payload) ?? 0;
+const COMMITTED_MESSAGE_ROLES: ReadonlySet<unknown> = new Set(["assistant", "user"]);
+const COMMITTED_MESSAGE_PURPOSES: ReadonlySet<unknown> = new Set(["process", "answer", "notice"]);
+
+function readMessagePosition(value: unknown): { readonly afterSequence: number; readonly order: number } | undefined {
+    if (!isRecord(value)) return undefined;
+    const afterSequence = value.afterSequence;
+    const order = value.order;
+    if (typeof afterSequence !== "number" || !Number.isSafeInteger(afterSequence) || afterSequence < 0) return undefined;
+    if (typeof order !== "number" || !Number.isSafeInteger(order) || order < 0) return undefined;
+    return { afterSequence, order };
+}
+
+function readCommittedContent(
+    payload: Record<string, unknown>,
+): Pick<SessionMessageCommittedEvent, "content" | "contentLength" | "truncated"> {
+    if (typeof payload.content !== "string") return {};
+    const contentLength = typeof payload.contentLength === "number" && Number.isSafeInteger(payload.contentLength)
+        ? payload.contentLength
+        : payload.content.length;
+    return {
+        content: payload.content,
+        contentLength,
+        truncated: payload.truncated === true,
+    };
+}
+
+function readMessageCommitted(event: ExecutionStreamEvent): SessionMessageCommittedEvent | undefined {
+    const payload = event.payload;
+    if (!isRecord(payload) || typeof payload.messageId !== "string") return undefined;
+    const position = readMessagePosition(payload.position);
+    if (position === undefined || !COMMITTED_MESSAGE_ROLES.has(payload.role)) return undefined;
     return {
         source: toSource(event),
         messageId: payload.messageId,
-        role,
-        ...(purpose === undefined ? {} : { purpose }),
-        runId: typeof payload.runId === "string" ? payload.runId : event.runId,
-        position: {
-            afterSequence: Number(payload.position.afterSequence),
-            order: Number(payload.position.order),
-        },
-        commitRevision,
-        ...(typeof payload.previewId === "string" ? { previewId: payload.previewId } : {}),
-        ...(typeof payload.content === "string"
-            ? {
-                content: payload.content,
-                contentLength: typeof payload.contentLength === "number" && Number.isSafeInteger(payload.contentLength)
-                    ? payload.contentLength
-                    : payload.content.length,
-                truncated: payload.truncated === true,
-            }
+        role: payload.role as SessionMessageCommittedEvent["role"],
+        ...(COMMITTED_MESSAGE_PURPOSES.has(payload.purpose)
+            ? { purpose: payload.purpose as SessionMessageCommittedEvent["purpose"] }
             : {}),
+        runId: typeof payload.runId === "string" ? payload.runId : event.runId,
+        position,
+        commitRevision: readCommitRevision(payload) ?? 0,
+        ...(typeof payload.previewId === "string" ? { previewId: payload.previewId } : {}),
+        ...readCommittedContent(payload),
     };
 }

@@ -403,3 +403,97 @@ test("结构化正文与缺少块身份的增量不进入公开正文投影", ()
     }, source));
     assert.equal(anonymous, undefined, "不猜造来源键");
 });
+
+test("classifySessionStreamEvent 解析合法 message_committed 事件并忽略畸形载荷", () => {
+    const source = { goalId: "goal-msg", runId: "run-msg", eventId: "event-msg-1", cursor: 1 };
+
+    const fullAssistant = classifySessionStreamEvent(streamEvent({
+        kind: "message_committed",
+        delivery: "control",
+        payload: {
+            messageId: "msg-1",
+            role: "assistant",
+            purpose: "answer",
+            runId: "run-override",
+            position: { afterSequence: 3, order: 1 },
+            commitRevision: 5,
+            previewId: "preview-1",
+            content: "完整答复",
+            contentLength: 100,
+            truncated: true,
+        },
+    }, source));
+    assert.equal(fullAssistant?.type, "message_committed");
+    if (fullAssistant?.type === "message_committed") {
+        assert.deepEqual({ ...fullAssistant.event, source: undefined }, {
+            source: undefined,
+            messageId: "msg-1",
+            role: "assistant",
+            purpose: "answer",
+            runId: "run-override",
+            position: { afterSequence: 3, order: 1 },
+            commitRevision: 5,
+            previewId: "preview-1",
+            content: "完整答复",
+            contentLength: 100,
+            truncated: true,
+        });
+        assert.equal(fullAssistant.event.source.goalId, "goal-msg");
+        assert.equal(fullAssistant.event.source.runId, "run-msg");
+    }
+
+    const minimalUser = classifySessionStreamEvent(streamEvent({
+        kind: "message_committed",
+        delivery: "control",
+        payload: {
+            messageId: "msg-2",
+            role: "user",
+            purpose: "unknown",
+            position: { afterSequence: 0, order: 0 },
+            content: "hello",
+        },
+    }, source));
+    assert.equal(minimalUser?.type, "message_committed");
+    if (minimalUser?.type === "message_committed") {
+        assert.deepEqual({ ...minimalUser.event, source: undefined }, {
+            source: undefined,
+            messageId: "msg-2",
+            role: "user",
+            runId: "run-msg",
+            position: { afterSequence: 0, order: 0 },
+            commitRevision: 0,
+            content: "hello",
+            contentLength: 5,
+            truncated: false,
+        });
+    }
+
+    const withoutContent = classifySessionStreamEvent(streamEvent({
+        kind: "message_committed",
+        delivery: "control",
+        payload: {
+            messageId: "msg-3",
+            role: "assistant",
+            position: { afterSequence: 1, order: 0 },
+        },
+    }, source));
+    assert.equal(withoutContent?.type, "message_committed");
+    if (withoutContent?.type === "message_committed") {
+        assert.equal("content" in withoutContent.event, false);
+    }
+
+    for (const badPayload of [
+        null,
+        { role: "user", position: { afterSequence: 0, order: 0 } },
+        { messageId: "m", role: "user", position: null },
+        { messageId: "m", role: "user", position: { afterSequence: -1, order: 0 } },
+        { messageId: "m", role: "user", position: { afterSequence: 0, order: -1 } },
+        { messageId: "m", role: "system", position: { afterSequence: 0, order: 0 } },
+    ]) {
+        assert.equal(classifySessionStreamEvent(streamEvent({
+            kind: "message_committed",
+            delivery: "control",
+            payload: badPayload,
+        }, source)), undefined);
+    }
+});
