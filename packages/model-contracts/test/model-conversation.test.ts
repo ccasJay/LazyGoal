@@ -71,3 +71,44 @@ test("Gemini continuation rejects OpenAI-only thought metadata", () => {
         },
     }), false);
 });
+
+test("Anthropic continuation accepts all four block shapes and rejects malformed blocks", () => {
+    const identity = {
+        provider: "anthropic" as const,
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "claude-sonnet-4-5",
+        protocol: "anthropic-messages" as const,
+    };
+    const validMessage = {
+        role: "assistant" as const,
+        content: "Checking",
+        toolCalls: [{ callId: "toolu_1", toolId: "read_file", argumentsJson: '{"path":"a.ts"}' }],
+        continuation: {
+            identity,
+            blocks: [
+                { type: "thinking", thinking: "step 1", signature: "sig-1" },
+                { type: "redacted_thinking", data: "opaque-blob" },
+                { type: "text", text: "Checking" },
+                { type: "tool_use", id: "toolu_1", name: "read_file", input: { path: "a.ts" } },
+            ],
+        },
+    };
+    assert.equal(isModelAssistantMessage(validMessage), true);
+
+    for (const badBlock of [
+        null,
+        { type: "" },
+        { type: "unknown" },
+        { type: "text", text: "" },
+        { type: "text", text: "ok", extra: true },
+        { type: "thinking", thinking: "step 1", signature: "" },
+        { type: "redacted_thinking", data: "" },
+        { type: "tool_use", id: "toolu_1", name: "read_file", input: "not-object" },
+    ]) {
+        assert.equal(isModelAssistantMessage({
+            role: "assistant",
+            content: "",
+            continuation: { identity, blocks: [badBlock] },
+        }), false);
+    }
+});

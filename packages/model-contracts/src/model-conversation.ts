@@ -358,24 +358,24 @@ function isModelContinuation(value: unknown, blockMessage: boolean): value is Mo
     return true;
 }
 
+const ANTHROPIC_STRING_BLOCK_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+    ["text", ["text"]],
+    ["thinking", ["thinking", "signature"]],
+    ["redacted_thinking", ["data"]],
+]);
+
 /** 校验 Anthropic 原生续接块的四种受支持形状。 */
 function isAnthropicContinuationBlock(value: unknown): boolean {
     if (!isRecord(value) || !nonempty(value.type)) return false;
-    switch (value.type) {
-        case "text":
-            return keys(value, ["type", "text"]) && typeof value.text === "string" && value.text.length > 0;
-        case "thinking":
-            return keys(value, ["type", "thinking", "signature"])
-                && typeof value.thinking === "string" && value.thinking.length > 0
-                && typeof value.signature === "string" && value.signature.length > 0;
-        case "redacted_thinking":
-            return keys(value, ["type", "data"]) && typeof value.data === "string" && value.data.length > 0;
-        case "tool_use":
-            return keys(value, ["type", "id", "name", "input"]) && nonempty(value.id) && nonempty(value.name)
-                && isRecord(value.input);
-        default:
-            return false;
+    const stringFields = ANTHROPIC_STRING_BLOCK_FIELDS.get(value.type);
+    if (stringFields !== undefined) {
+        return keys(value, ["type", ...stringFields])
+            && stringFields.every((field) => typeof value[field] === "string" && value[field].length > 0);
     }
+    return value.type === "tool_use"
+        && keys(value, ["type", "id", "name", "input"])
+        && [value.id, value.name].every(nonempty)
+        && isRecord(value.input);
 }
 
 function continuationCallsMatch(
