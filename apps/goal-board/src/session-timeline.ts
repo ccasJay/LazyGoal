@@ -54,7 +54,7 @@ export type SessionTimelineEntry =
   | { readonly kind: "interaction"; readonly itemId: string; readonly runId: string; readonly interactionId: string; readonly interactionKind: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "fact"; readonly itemId: string; readonly runId: string; readonly title: string; readonly detail?: string; readonly eventType: string; readonly executionUnitId?: string; readonly stageId?: string; readonly stageRevision?: number; readonly stageTarget?: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "terminal"; readonly itemId: string; readonly runId: string; readonly status: "completed" | "failed" | "cancelled"; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean }
+  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning" }
   | { readonly kind: "candidate-preview"; readonly itemId: string; readonly presentationKey: string; readonly candidateId: string; readonly runId: string; readonly content: string; readonly status: "generating" | "ready" | "pending-verification"; readonly missingPrefix: boolean; readonly truncated: boolean };
 
 /**
@@ -509,6 +509,7 @@ export function livePreviewEntries(
       content: block.content,
       liveOrder: block.order,
       active: block.active,
+      ...(block.channel === undefined ? {} : { channel: block.channel }),
     }));
 }
 

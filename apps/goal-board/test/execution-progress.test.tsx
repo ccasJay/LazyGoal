@@ -6,6 +6,7 @@ import type { BrowserGoalActivityEvent, BrowserGoalEvent } from "../../../packag
 import { recordExecutionProgress } from "../src/execution-progress";
 import { projectActivityGroups } from "../src/activity-projector";
 import { SessionTimeline } from "../src/components/SessionTimeline";
+import { applyTextDelta, createLivePreviewState, latestSource } from "../src/streaming-render";
 
 (globalThis as any).React = React;
 const event = (activity: BrowserGoalActivityEvent, runId = "run-1"): BrowserGoalEvent => ({ type: "activity", goalId: "goal-1", runId, activity });
@@ -255,4 +256,44 @@ test("transient model completion and step transitions render as compact status l
   assert.match(stepHtml, /Starting the next execution step/);
   assert.match(stepHtml, /timeline-step-summary/);
   assert.doesNotMatch(stepHtml, /timeline-step-progress/);
+});
+
+test("live native reasoning renders collapsed by default as Thinking and does not pollute latest text", () => {
+  const { state } = applyTextDelta(createLivePreviewState(), {
+    sourceKey: "model_reasoning:call-1:0",
+    runId: "run-1",
+    text: "Checking file structure first",
+    startOffset: 0,
+    cursor: 1,
+    truncated: false,
+    channel: "reasoning",
+  });
+  assert.equal(latestSource(state, "run-1"), undefined, "reasoning source must not appear as latest assistant text");
+
+  const entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  const html = renderToStaticMarkup(<SessionTimeline
+    projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    livePreviews={[{
+      sourceKey: "model_reasoning:call-1:0",
+      runId: "run-1",
+      content: "Checking file structure first",
+      truncated: false,
+      active: true,
+      order: 1,
+      channel: "reasoning",
+    }]}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  assert.match(html, /timeline-thinking/);
+  assert.match(html, /Thinking/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /Live response/);
+  assert.doesNotMatch(html, /Waiting for model response/);
 });

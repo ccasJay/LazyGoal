@@ -1131,6 +1131,41 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     );
   }
 
+  if (item.channel === "reasoning") {
+    const expanded = options.expandedGroups.get(item.itemId) ?? false;
+    const status = item.active ? "running" : "completed";
+    const statusLabel = item.active ? (options.streamConnected ? "In progress" : "Reconnecting") : "Summary ready";
+    const icon = item.active
+      ? (options.streamConnected ? <LoaderCircle className="activity-spinner" /> : <Clock3 />)
+      : <Lightbulb />;
+    const detailId = `reasoning-detail-${item.itemId.replace(/[^A-Za-z0-9_-]/gu, "-")}`;
+    return (
+      <TraceCollapsible
+        key={item.itemId}
+        open={expanded}
+        onOpenChange={(open) => options.onToggleGroup(item.itemId, open)}
+        className={cn("timeline-activity", "timeline-thinking", status)}
+        data-category="think"
+        data-item-id={item.itemId}
+        data-run-id={item.runId}
+      >
+        <TraceCollapsibleTrigger className="timeline-activity-heading" aria-expanded={expanded} aria-controls={detailId}>
+          <TraceLine status={item.active ? "running" : undefined}>
+            <TraceIcon className="timeline-activity-marker">{icon}</TraceIcon>
+            <TraceTitle>Thinking</TraceTitle>
+          </TraceLine>
+          <span className={cn("timeline-activity-status", status)}>{statusLabel}</span>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent id={detailId}>
+          <div className="message-body markdown-body timeline-activity-member-think">
+            <AssistantMarkdown content={item.content} />
+            {item.active && <span className="cursor" />}
+          </div>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    );
+  }
+
   return (
     <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId} aria-label="Uncommitted assistant activity">
       <div className="message-content">

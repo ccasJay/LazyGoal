@@ -8,13 +8,15 @@
  * 的正式消息不经过本状态。
  */
 
-/** 单个来源的临时正文。 */
+/** 单个来源的临时正文或公开思考流。 */
 export interface LivePreviewSource {
-  /** Runtime 正文来源键；同一块的所有增量累积到同一条正文。 */
+  /** Runtime 正文或推理来源键；同一块的所有增量累积到同一条内容。 */
   readonly sourceKey: string;
   /** 所属 Run 身份。 */
   readonly runId: string;
-  /** 已累积的公开正文；超过上限时保留前缀。 */
+  /** 来源通道；省略时按普通公开正文 `"text"` 处理，`"reasoning"` 不进入正式正文投影。 */
+  readonly channel?: "text" | "reasoning";
+  /** 已累积的公开正文或思考文本；超过上限时保留前缀。 */
   readonly content: string;
   /**
    * 已接纳的未截断正文总长度（UTF-16 code unit）。
@@ -40,13 +42,15 @@ export interface LivePreviewState {
   readonly sources: readonly LivePreviewSource[];
 }
 
-/** 一段到达的公开正文增量。 */
+/** 一段到达的公开正文或公开思考增量。 */
 export interface TextDeltaInput {
-  /** Runtime 正文来源键。 */
+  /** Runtime 正文或推理来源键。 */
   readonly sourceKey: string;
   /** 所属 Run 身份。 */
   readonly runId: string;
-  /** 本次增量的公开正文。 */
+  /** 来源通道；省略时按普通公开正文 `"text"` 处理。 */
+  readonly channel?: "text" | "reasoning";
+  /** 本次增量的公开文本。 */
   readonly text: string;
   /** 本次正文在未截断块正文中的起始位置（UTF-16 code unit）。 */
   readonly startOffset: number;
@@ -161,6 +165,7 @@ function openFromDelta(
   const opened: LivePreviewSource = {
     sourceKey: delta.sourceKey,
     runId: delta.runId,
+    ...(delta.channel === undefined ? {} : { channel: delta.channel }),
     content: truncated ? delta.text.slice(0, MAX_LIVE_PREVIEW_LENGTH) : delta.text,
     acceptedLength: delta.text.length,
     cursor: delta.cursor,
@@ -286,5 +291,5 @@ export function readSource(state: LivePreviewState, sourceKey: string): LivePrev
  * ```
  */
 export function latestSource(state: LivePreviewState, runId: string): LivePreviewSource | undefined {
-  return [...state.sources].reverse().find((item) => item.runId === runId);
+  return [...state.sources].reverse().find((item) => item.runId === runId && (item.channel ?? "text") === "text");
 }
