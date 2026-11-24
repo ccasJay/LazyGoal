@@ -192,6 +192,14 @@ export async function runServerSession(
             dataDirectory: root.dataDirectory,
             env: process.env,
             notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
+            notifyModelCallMetric: (event) => {
+                if (event.phase === "started") {
+                    root.sessionMetricsService.notifyModelCallStarted(event.goalId, event.runId, event.callId);
+                } else {
+                    root.sessionMetricsService.notifyModelCallFinished(event.goalId, event.runId, event.callId);
+                }
+            },
+            clearModelCallMetrics: (goalId) => root.sessionMetricsService.clearExternalActiveCalls(goalId),
             readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
             readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
             commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose }) =>

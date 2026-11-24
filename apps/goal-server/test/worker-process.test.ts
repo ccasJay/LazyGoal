@@ -251,3 +251,48 @@ test("A late interaction result cannot settle a newer Worker request", { timeout
     assert.equal(await probe, child.pid);
     await worker.close();
 });
+
+test("SupervisorWorkerProcess forwards authenticated metrics-call events only for the assigned Goal", { timeout: 5000 }, async () => {
+    const child = new FakeWorkerChild();
+    const events: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }[] = [];
+    const goal = { id: goalId, state: { run: { id: runId } } } as unknown as Goal;
+    const options = {
+        workerId: "worker-metrics",
+        generation: "generation-metrics",
+        cwd: "/tmp",
+        workspaceIdentityRoot: "/tmp",
+        dataDirectory: "/tmp",
+        registration: {},
+        owner: {},
+        triggers: { workerClaim: () => goalId },
+        goals: { restore: async () => goal },
+        onMetricsCall: (event: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }) => {
+            events.push(event);
+        },
+    } as unknown as SupervisorWorkerProcessOptions;
+    const worker = Reflect.construct(SupervisorWorkerProcess, [options, child as unknown as ChildProcess, false]) as SupervisorWorkerProcess;
+
+    // 握手完成前的事件不得触发回调
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "pre-ready" });
+    child.emit("message", {
+        kind: "ready",
+        workerId: "worker-metrics",
+        generation: "generation-metrics",
+        pid: child.pid,
+        assignedGoalId: goalId,
+    });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId: "other-goal", runId, callId: "wrong-goal" });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "call-1" });
+    child.emit("message", { kind: "metrics-call", phase: "finished", goalId, runId, callId: "call-1" });
+    assert.deepEqual(events, [
+        { phase: "started", goalId, runId, callId: "call-1" },
+        { phase: "finished", goalId, runId, callId: "call-1" },
+    ]);
+
+    const cancellation = worker.cancel(goalId, runId, "cancel-metrics");
+    const command = await child.waitForCommand("cancel");
+    child.emit("message", { kind: "cancel-result", requestId: command.requestId, goalId, result: { kind: "terminal", status: "cancelled" } });
+    await cancellation;
+    worker.confirmTerminal(goalId);
+    await worker.close();
+});

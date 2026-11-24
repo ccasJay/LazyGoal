@@ -43,6 +43,7 @@ type ChildMessage =
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: GoalSnapshotV1 }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
+    | { readonly kind: "metrics-call"; readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }
     | DurableChildMessage
     | { readonly kind: "replay-complete"; readonly requestId: string }
     | { readonly kind: "closed" }
@@ -86,7 +87,15 @@ let journal = loadJournal();
 function ensureRuntime(): Promise<Awaited<ReturnType<typeof createRuntimeComposition>>> {
     if (runtime !== undefined) return Promise.resolve(runtime);
     if (runtimePromise === undefined) {
-        const pendingRuntime = createRuntimeComposition({ cwd: process.cwd(), workspaceIdentityRoot, dataDirectory, goalStore });
+        const pendingRuntime = createRuntimeComposition({
+            cwd: process.cwd(),
+            workspaceIdentityRoot,
+            dataDirectory,
+            goalStore,
+            onModelCallMetric: (event) => {
+                send({ kind: "metrics-call", ...event });
+            },
+        });
         runtimePromise = pendingRuntime;
         void pendingRuntime.then((created) => { runtime = created; }, () => {
             if (runtimePromise === pendingRuntime) runtimePromise = undefined;

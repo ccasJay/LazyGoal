@@ -35,14 +35,44 @@ export type SessionMetricsWatchEvent =
     | { readonly kind: "snapshot"; readonly snapshot: SessionMetricsSnapshot }
     | { readonly kind: "error"; readonly error: unknown };
 
+interface SettledContextUsageRecord {
+    readonly modelId: string;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly estimated: boolean;
+}
+
+type RunContextUsageOutcome =
+    | ({ readonly kind: "settled" } & SettledContextUsageRecord)
+    | { readonly kind: "unavailable" }
+    | { readonly kind: "none" };
+
+/**
+ * 阈值压缩读取的当前 Run 严格已结算工作窗口占用。
+ *
+ * @example
+ * ```ts
+ * const occupancy = await service.readSettledContextOccupancy("goal-1");
+ * ```
+ */
+export interface SettledContextOccupancy {
+    /** 当前 Run 最近一次已结算成功调用的输入与输出 token 总和。 */
+    readonly occupiedTokens: number;
+    /** 当前工作窗口容量基数（Token）。 */
+    readonly capacityTokens: number;
+    /** 自动阈值压缩百分比。 */
+    readonly thresholdPercent: number;
+    /** 容量基数来源：模型标称窗口或用户配置。 */
+    readonly source: "model" | "configured";
+    /** 占用是否来自本地估算而不是供应商上报。 */
+    readonly estimated: boolean;
+}
+
 interface RunProjection {
+    readonly runId: string;
     readonly metrics: RunSessionMetrics;
-    readonly latestContextUsage: {
-        readonly modelId: string;
-        readonly inputTokens: number;
-        readonly outputTokens: number;
-        readonly estimated: boolean;
-    } | null;
+    readonly strictContextUsage: SettledContextUsageRecord | null;
+    readonly settledContextUsage: RunContextUsageOutcome;
     readonly cachedInputTokens: number;
     readonly cacheInputTokens: number;
     readonly throughputOutputTokens: number;
@@ -84,6 +114,7 @@ export type SessionMetricsContextCapacityResolver = (goal: Goal) => {
  */
 export class SessionMetricsService implements ModelCallMetricsRecorder {
     private readonly activeCalls = new Set<string>();
+    private readonly externalActiveCalls = new Map<string, Set<string>>();
     private readonly processGaps = new Map<string, Map<string, ModelCallMetricsGap>>();
     private readonly revisions = new Map<string, number>();
     private readonly waiters = new Map<string, Set<() => void>>();
@@ -172,6 +203,124 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
     }
 
     /**
+     * 注册外部 Worker 进程刚发起的活跃模型调用并唤醒订阅者。
+     *
+     * @remarks
+     * 用于主进程与独立 Worker 进程之间的只读指标同步，避免进行中的调用在
+     * 主进程读盘时被误判为缺失用量。
+     *
+     * @param goalId - 所属 Goal 标识。
+     * @param runId - 所属 Run 标识。
+     * @param callId - 模型调用标识。
+     * @example
+     * ```ts
+     * service.notifyModelCallStarted("goal-1", "run-1", "call-1");
+     * ```
+     */
+    notifyModelCallStarted(goalId: string, runId: string, callId: string): void {
+        let active = this.externalActiveCalls.get(goalId);
+        if (active === undefined) {
+            active = new Set<string>();
+            this.externalActiveCalls.set(goalId, active);
+        }
+        active.add(callKey(goalId, runId, callId));
+        this.signalChange(goalId);
+    }
+
+    /**
+     * 移除外部 Worker 进程已结束的模型调用活跃标记并唤醒订阅者重新读盘。
+     *
+     * @param goalId - 所属 Goal 标识。
+     * @param runId - 所属 Run 标识。
+     * @param callId - 模型调用标识。
+     * @example
+     * ```ts
+     * service.notifyModelCallFinished("goal-1", "run-1", "call-1");
+     * ```
+     */
+    notifyModelCallFinished(goalId: string, runId: string, callId: string): void {
+        const active = this.externalActiveCalls.get(goalId);
+        if (active !== undefined && active.delete(callKey(goalId, runId, callId)) && active.size === 0) {
+            this.externalActiveCalls.delete(goalId);
+        }
+        this.signalChange(goalId);
+    }
+
+    /**
+     * 清理指定 Goal 在外部 Worker 中残留的所有活跃调用标记并唤醒订阅者。
+     *
+     * @remarks
+     * 当 Worker 退出或 Run 终态释放时调用，确保异常崩溃遗留的未结束调用恢复计入
+     * `missingCalls`。不存在外部活跃调用时不触发额外刷新。
+     *
+     * @param goalId - 所属 Goal 标识。
+     * @example
+     * ```ts
+     * service.clearExternalActiveCalls("goal-1");
+     * ```
+     */
+    clearExternalActiveCalls(goalId: string): void {
+        if (this.externalActiveCalls.delete(goalId)) {
+            this.signalChange(goalId);
+        }
+    }
+
+    /**
+     * 读取当前 Run 用于自动阈值压缩判定的严格已结算上下文占用。
+     *
+     * @remarks
+     * 仅检验当前 `goal.state.run.id` 的最后一条模型调用记录：当该调用已成功结算、
+     * 属于当前模型选型且容量可解析时返回精确 token 占用；调用进行中、失败/取消、
+     * 用量不可用、模型不匹配或当前 Run 尚无调用时一律返回 `null`，绝不回退到更早步骤
+     * 或历史 Run。
+     *
+     * @param goalId - Session 的稳定标识。
+     * @returns 严格已结算的占用与容量信息；不满足严格条件时返回 `null`。
+     * @example
+     * ```ts
+     * const occupancy = await service.readSettledContextOccupancy("goal-1");
+     * ```
+     */
+    async readSettledContextOccupancy(goalId: string): Promise<SettledContextOccupancy | null> {
+        const goal = await this.goals.restore(goalId);
+        if (goal === undefined) return null;
+        const capacity = this.resolveCapacity?.(goal);
+        if (capacity === undefined) return null;
+        const runId = goal.state.run.id;
+        const records = await this.metrics.read({ goalId: goal.id, runId });
+        const coverage = await this.coverageStore.readCoverage(goal.id);
+        const externalActive = this.externalActiveCalls.get(goal.id);
+        const activeForGoal = this.mergedActiveCalls(externalActive);
+        const runGaps = [
+            ...(coverage?.gaps ?? []),
+            ...(this.processGaps.get(goal.id)?.values() ?? []),
+        ].filter((gap) => gap.runId === runId);
+        const projection = projectRunMetrics(
+            goal.id,
+            runId,
+            goal.state.run.stepCount,
+            records,
+            runGaps,
+            activeForGoal,
+            coverage?.historyCovered ?? false,
+        );
+        const strictUsage = projection.strictContextUsage;
+        if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection.modelId) {
+            return null;
+        }
+        return Object.freeze({
+            occupiedTokens: sumSafe(
+                [strictUsage.inputTokens, strictUsage.outputTokens],
+                "latest context usage",
+            ),
+            capacityTokens: capacity.capacityTokens,
+            thresholdPercent: capacity.thresholdPercent,
+            source: capacity.source,
+            estimated: strictUsage.estimated,
+        });
+    }
+
+    /**
      * 读取一个 Goal 的会话汇总与逐 Run 指标。
      *
      * @param goalId - Session 的稳定标识。
@@ -193,6 +342,8 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
         ];
         const allGaps = new Map(gaps.map((gap) => [callKey(gap.goalId, gap.runId, gap.callId), gap]));
 
+        const externalActive = this.externalActiveCalls.get(goal.id);
+        const activeForGoal = this.mergedActiveCalls(externalActive);
         const runs = this.runsFor(goal);
         const projections = await Promise.all(runs.map(async ({ runId, stepCount }) => {
             const records = await this.metrics.read({ goalId: goal.id, runId });
@@ -203,7 +354,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
                 stepCount,
                 records,
                 runGaps,
-                this.activeCalls,
+                activeForGoal,
                 coverage?.historyCovered ?? false,
             );
         }));
@@ -236,21 +387,24 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
         const tokensPerSecond = !throughputAggregateValid || throughputCandidates === 0
             ? null
             : safeRatio(throughputOutputTokens, requestDurationMs / 1000);
-        const latestContextUsage = projections.at(-1)?.latestContextUsage;
-        const usageOnCurrentModel = latestContextUsage !== null && latestContextUsage !== undefined
-            && latestContextUsage.modelId === goal.state.modelSelection.modelId;
         const capacity = this.resolveCapacity?.(goal);
-        const contextUsage = capacity === undefined || !usageOnCurrentModel
-            || latestContextUsage === null || latestContextUsage === undefined
+        const displayUsage = capacity === undefined
+            ? null
+            : selectDisplayContextUsage(
+                projections,
+                goal.state.modelSelection.modelId,
+                goal.state.run.contextEpoch.compactionSourceRunId,
+            );
+        const contextUsage = capacity === undefined || displayUsage === null
             ? null
             : Object.freeze({
                 usedPercent: Math.min(1, sumSafe(
-                    [latestContextUsage.inputTokens, latestContextUsage.outputTokens],
+                    [displayUsage.inputTokens, displayUsage.outputTokens],
                     "latest context usage",
                 ) / capacity.capacityTokens),
                 capacityTokens: capacity.capacityTokens,
                 source: capacity.source,
-                estimated: latestContextUsage.estimated,
+                estimated: displayUsage.estimated,
             });
         const contextCapacity: SessionMetricsContextCapacity | null = capacity === undefined
             ? null
@@ -375,6 +529,14 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
         const gap = { goalId: fact.goalId, runId: fact.runId, callId: fact.callId };
         gapsForGoal.set(callKey(gap.goalId, gap.runId, gap.callId), gap);
         this.processGaps.set(fact.goalId, gapsForGoal);
+    }
+
+    private mergedActiveCalls(externalActive: ReadonlySet<string> | undefined): ReadonlySet<string> {
+        if (externalActive === undefined || externalActive.size === 0) return this.activeCalls;
+        if (this.activeCalls.size === 0) return externalActive;
+        const combined = new Set(this.activeCalls);
+        for (const key of externalActive) combined.add(key);
+        return combined;
     }
 
     private runsFor(goal: Goal): readonly { readonly runId: string; readonly stepCount: number }[] {
@@ -505,21 +667,23 @@ function projectRunMetrics(
     const tokensPerSecond = !throughputAggregateValid || throughputMeasuredCalls === 0
         ? null
         : safeRatio(summedThroughputOutputs, summedRequestDurations / 1000);
-    const latestCall = [...calls.values()].at(-1);
-    const latestFinished = latestCall?.finished?.record;
-    const latestUsage = latestFinished?.outcome === "completed" ? latestFinished.usage : undefined;
-    const latestContextUsage = latestCall?.started?.record.modelId !== undefined
-        && latestUsage !== undefined
-        && (latestUsage.source === "provider_reported" || latestUsage.source === "estimated")
-        ? {
-            modelId: latestCall.started.record.modelId,
-            inputTokens: latestUsage.inputTokens,
-            outputTokens: latestUsage.source === "provider_reported" ? latestUsage.outputTokens : 0,
-            estimated: latestUsage.source === "estimated",
-        }
-        : null;
+    const callValues = [...calls.values()];
+    const latestCall = callValues.at(-1);
+    const strictContextUsage = extractSettledUsage(latestCall);
+    let settledContextUsage: RunContextUsageOutcome = { kind: "none" };
+    for (let index = callValues.length - 1; index >= 0; index -= 1) {
+        const call = callValues[index];
+        const finished = call?.finished?.record;
+        if (finished === undefined || finished.outcome !== "completed") continue;
+        const settled = extractSettledUsage(call);
+        settledContextUsage = settled === null
+            ? { kind: "unavailable" }
+            : { kind: "settled", ...settled };
+        break;
+    }
 
     return Object.freeze({
+        runId,
         metrics: Object.freeze({
             runId,
             stepCount,
@@ -535,12 +699,55 @@ function projectRunMetrics(
             throughputExcludedCalls: throughputCallCount - throughputMeasuredCalls,
             tokensPerSecond,
         }),
-        latestContextUsage,
+        strictContextUsage,
+        settledContextUsage,
         cacheInputTokens: cacheAggregateValid ? summedCacheInputs : 0,
         cachedInputTokens: cacheAggregateValid ? summedCachedInputs : 0,
         throughputOutputTokens: throughputAggregateValid ? summedThroughputOutputs : 0,
         requestDurationMs: throughputAggregateValid ? summedRequestDurations : 0,
     });
+}
+
+function extractSettledUsage(
+    call: {
+        readonly started?: { readonly record: ModelCallStartedMetricRecord };
+        readonly finished?: { readonly record: ModelCallFinishedMetricRecord };
+    } | undefined,
+): SettledContextUsageRecord | null {
+    const finished = call?.finished?.record;
+    const usage = finished?.outcome === "completed" ? finished.usage : undefined;
+    const modelId = call?.started?.record.modelId;
+    if (modelId === undefined || usage === undefined
+        || (usage.source !== "provider_reported" && usage.source !== "estimated")) {
+        return null;
+    }
+    return {
+        modelId,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.source === "provider_reported" ? usage.outputTokens : 0,
+        estimated: usage.source === "estimated",
+    };
+}
+
+function selectDisplayContextUsage(
+    projections: readonly RunProjection[],
+    currentModelId: string,
+    compactionSourceRunId: string | undefined,
+): SettledContextUsageRecord | null {
+    for (let index = projections.length - 1; index >= 0; index -= 1) {
+        const projection = projections[index]!;
+        if (index < projections.length - 1 && compactionSourceRunId === projection.runId) {
+            return null;
+        }
+        const outcome = projection.settledContextUsage;
+        if (outcome.kind === "settled") {
+            return outcome.modelId === currentModelId ? outcome : null;
+        }
+        if (outcome.kind === "unavailable") {
+            return null;
+        }
+    }
+    return null;
 }
 
 function coverageOf(

@@ -16,6 +16,14 @@ import { WorkerExecutionUnavailableError, WorkerGoalCreationRejectedError, type 
 /** Worker 实时观察信封。负载由浏览器端口解码，不进入离线 outbox。 */
 export type WorkerLiveActivity = { readonly goalId: string; readonly payload: unknown };
 
+/** Worker 模型调用指标周期通知，用于 Supervisor 实时刷新展示用量并避免将进行中调用误判为缺失。 */
+export type WorkerMetricsCallEvent = {
+    readonly phase: "started" | "finished";
+    readonly goalId: string;
+    readonly runId: string;
+    readonly callId: string;
+};
+
 type WorkerMessage =
     | { readonly kind: "ready"; readonly workerId: string; readonly generation: string; readonly pid: number; readonly proof?: string; readonly assignedGoalId?: string; readonly operationActive?: boolean }
     | { readonly kind: "probe-result"; readonly requestId: string; readonly pid: number; readonly workerId: string; readonly generation: string }
@@ -29,6 +37,7 @@ type WorkerMessage =
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "replay-complete"; readonly requestId: string }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
+    | ({ readonly kind: "metrics-call" } & WorkerMetricsCallEvent)
     | { readonly kind: "closed" }
     | { readonly kind: "detached"; readonly requestId: string };
 
@@ -126,6 +135,8 @@ export interface SupervisorWorkerProcessOptions {
     readonly onSnapshotSaved?: (goal: Goal) => Promise<void>;
     /** 接收通过 Worker 握手与 Goal 绑定核对的公开实时活动。 */
     readonly onLiveActivity?: (event: WorkerLiveActivity) => void;
+    /** 接收 Worker 在当前 Goal 上发起或结束模型调用时的实时指标通知。 */
+    readonly onMetricsCall?: (event: WorkerMetricsCallEvent) => void;
 }
 
 /**
@@ -189,6 +200,17 @@ export class SupervisorWorkerProcess {
                 if (message === undefined) return;
                 if (message.kind === "live-activity") {
                     if (authenticated && message.event.goalId === this.goalId) options.onLiveActivity?.(message.event);
+                    return;
+                }
+                if (message.kind === "metrics-call") {
+                    if (authenticated && message.goalId === this.goalId) {
+                        options.onMetricsCall?.({
+                            phase: message.phase,
+                            goalId: message.goalId,
+                            runId: message.runId,
+                            callId: message.callId,
+                        });
+                    }
                     return;
                 }
                 if (message.kind === "store-read" || message.kind === "store-save") {
@@ -729,6 +751,19 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
     if (value.kind === "live-activity" && isRecord(value.event)
         && typeof value.event.goalId === "string" && "payload" in value.event) {
         return { kind: "live-activity", event: { goalId: value.event.goalId, payload: value.event.payload } };
+    }
+    if (value.kind === "metrics-call"
+        && (value.phase === "started" || value.phase === "finished")
+        && typeof value.goalId === "string" && value.goalId.trim().length > 0
+        && typeof value.runId === "string" && value.runId.trim().length > 0
+        && typeof value.callId === "string" && value.callId.trim().length > 0) {
+        return {
+            kind: "metrics-call",
+            phase: value.phase,
+            goalId: value.goalId,
+            runId: value.runId,
+            callId: value.callId,
+        };
     }
     if (value.kind === "closed") return value as unknown as WorkerMessage;
     if (value.kind === "detached") return value as unknown as WorkerMessage;

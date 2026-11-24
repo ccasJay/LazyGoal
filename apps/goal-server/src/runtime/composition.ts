@@ -32,6 +32,7 @@ import {
     type GoalModelSelection,
     type GoalModelSelectionCoordinator,
     type GoalProtocolValidator,
+    type ModelCallMetricsRecorder,
     type TrajectoryReadQuery,
     type TrajectoryReadResult,
     type TrajectoryQueryPort,
@@ -351,6 +352,13 @@ export interface RuntimeCompositionOptions {
     readonly modelCatalog?: LlmModelCatalog;
     readonly modelBinding?: MutableModelBinding;
     readonly goalModelSelectionCoordinator?: GoalModelSelectionCoordinator;
+    /** 模型调用指标开始或结束时的实时同步通知（如独立 Worker 转发给 Supervisor）。 */
+    readonly onModelCallMetric?: (event: {
+        readonly phase: "started" | "finished";
+        readonly goalId: string;
+        readonly runId: string;
+        readonly callId: string;
+    }) => void;
     readonly adapterFactory?: (
         selection: GoalModelSelection,
         stage: "think" | "decide",
@@ -1299,20 +1307,12 @@ async function assembleRuntimeComposition(
     const runIdGenerator = options.runIdGenerator ?? randomUUID;
     const contextCompaction: NonNullable<RunnerDependencies["contextCompaction"]> = {
         readOccupancy: async (goal) => {
-            const snapshot = await sessionMetricsService.read(goal.id);
-            const usage = snapshot?.contextUsage;
-            if (usage === undefined || usage === null) return null;
-            const capacity = tryResolveEpochCapacity({
-                modelContextWindowTokens: goal.state.modelSelection.contextWindowTokens
-                    ?? modelCapabilities?.contextWindowTokens,
-                configuredLimitTokens: contextConfig?.epochLimitTokens,
-                thresholdPercent: contextConfig?.compactThresholdPercent,
-            });
-            if (capacity === undefined) return null;
+            const occupancy = await sessionMetricsService.readSettledContextOccupancy(goal.id);
+            if (occupancy === null) return null;
             return {
-                occupiedTokens: Math.round(usage.usedPercent * usage.capacityTokens),
-                capacityTokens: usage.capacityTokens,
-                thresholdPercent: capacity.thresholdPercent,
+                occupiedTokens: occupancy.occupiedTokens,
+                capacityTokens: occupancy.capacityTokens,
+                thresholdPercent: occupancy.thresholdPercent,
             };
         },
         compact: async (input) => {
@@ -1327,6 +1327,46 @@ async function assembleRuntimeComposition(
             return text.length === 0 ? undefined : text;
         },
     };
+    const notifyModelCallMetric = options.onModelCallMetric;
+    const metricsRecorder: ModelCallMetricsRecorder = notifyModelCallMetric === undefined
+        ? sessionMetricsService
+        : {
+            record: async (fact) => {
+                const event = {
+                    phase: fact.recordType === "call_started" ? "started" as const : "finished" as const,
+                    goalId: fact.goalId,
+                    runId: fact.runId,
+                    callId: fact.callId,
+                };
+                if (fact.recordType === "call_started") {
+                    try {
+                        notifyModelCallMetric(event);
+                    } catch {
+                        // 回调失败不阻断执行与本地指标落盘。
+                    }
+                    try {
+                        await sessionMetricsService.record(fact);
+                    } catch (error) {
+                        try {
+                            notifyModelCallMetric({ ...event, phase: "finished" });
+                        } catch {
+                            // 隔离回调故障，保留原始落盘错误。
+                        }
+                        throw error;
+                    }
+                    return;
+                }
+                try {
+                    await sessionMetricsService.record(fact);
+                } finally {
+                    try {
+                        notifyModelCallMetric(event);
+                    } catch {
+                        // 回调失败不改变已完成调用的事实记录。
+                    }
+                }
+            },
+        };
     const executionComponents = createExecutionComponents({
         store: checkpointStore,
         executor: await createAgentExecutor({
@@ -1335,7 +1375,7 @@ async function assembleRuntimeComposition(
             contextCompactor,
             traceSink,
             modelInputStore,
-            metricsRecorder: sessionMetricsService,
+            metricsRecorder,
             trajectoryContextAssembler,
             ...(modelCapabilities === undefined ? {} : { modelCapabilities }),
             assertEpochCapacity: (goal) => {

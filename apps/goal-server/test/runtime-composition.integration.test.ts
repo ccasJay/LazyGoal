@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { LLMAdapter } from "../../../packages/llm-core/src/index";
-import { toolCallResponse } from "../../../packages/llm-core/test/response-fixtures";
+import { textResponse, toolCallResponse } from "../../../packages/llm-core/test/response-fixtures";
 import type { LLMRequest, LLMResponse } from "../../../packages/llm-core/src/index";
 import type {
     PermissionProfile,
@@ -700,3 +700,107 @@ async function waitForCondition(predicate: () => boolean | Promise<boolean>, tim
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
 }
+
+test("createRuntimeComposition notifies model call phases and keeps threshold occupancy strict", async () => {
+    const fixture = await setupFixture();
+    let releaseCall!: () => void;
+    const callStarted = new Promise<void>((resolve) => {
+        releaseCall = resolve;
+    });
+    let resolveModelResponse!: () => void;
+    const holdModel = new Promise<void>((resolve) => {
+        resolveModelResponse = resolve;
+    });
+    const phases: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }[] = [];
+    let holdNextCall = false;
+
+    const adapter: LLMAdapter = {
+        provider: "openai",
+        modelId: "model-runtime-composition",
+        async generate() {
+            if (holdNextCall) {
+                holdNextCall = false;
+                releaseCall();
+                await holdModel;
+                return {
+                    ...toolCallResponse({
+                        callId: "fixture-wait-2",
+                        toolId: "system_wait_for_input",
+                        argumentsJson: JSON.stringify({ reason: "等待第二次输入" }),
+                    }),
+                    providerMetadata: {
+                        provider: "openai",
+                        usage: { inputTokens: 160, outputTokens: 20 },
+                    },
+                };
+            }
+            return {
+                ...toolCallResponse({
+                    callId: "fixture-wait-1",
+                    toolId: "system_wait_for_input",
+                    argumentsJson: JSON.stringify({ reason: "等待第一次输入" }),
+                }),
+                providerMetadata: {
+                    provider: "openai",
+                    usage: { inputTokens: 120, outputTokens: 30 },
+                },
+            };
+        },
+    };
+
+    const runtime = await createRuntimeComposition({
+        cwd: fixture.workspace,
+        env: { LAZYGOAL_HOME: fixture.home } as NodeJS.ProcessEnv,
+        dataDirectory: fixture.dataDirectory,
+        adapter,
+        profile,
+        toolRegistry: new InMemoryToolRegistry([]),
+        contextConfig: { epochLimitTokens: 1000, compactThresholdPercent: 80 },
+        onModelCallMetric: (event) => {
+            phases.push(event);
+        },
+    });
+    try {
+        const opened = await runtime.sessions.create({
+            goalId: "goal-metrics-strict",
+            inputId: "input-1",
+            content: "First turn",
+            profileId: profile.id,
+        });
+        assert.equal(opened.ok, true);
+        if (!opened.ok) return;
+        await runtime.sessions.waitForIdle();
+        const startedBefore = phases.filter((item) => item.phase === "started").length;
+        const finishedBefore = phases.filter((item) => item.phase === "finished").length;
+        assert.equal(startedBefore >= 1, true);
+        assert.equal(finishedBefore, startedBefore);
+
+        const firstSaved = await runtime.workspaceGoalStore.restore("goal-metrics-strict");
+        assert.equal(firstSaved?.state.run.status, "waiting");
+        const settledOccupancy = await runtime.sessionMetricsService.readSettledContextOccupancy("goal-metrics-strict");
+        assert.equal(settledOccupancy?.occupiedTokens, 150);
+
+        holdNextCall = true;
+        const resumedPromise = runtime.commands.resume({
+            ref: { goalId: "goal-metrics-strict", runId: firstSaved!.state.run.id },
+            action: { kind: "message", content: "Second turn" },
+        });
+        await callStarted;
+        await waitForCondition(() => phases.filter((item) => item.phase === "started").length === startedBefore + 1);
+
+        const duringCallSnapshot = await runtime.sessionMetricsService.read("goal-metrics-strict");
+        assert.equal(duringCallSnapshot?.contextUsage?.usedPercent, 0.15);
+        const duringCallOccupancy = await runtime.sessionMetricsService.readSettledContextOccupancy("goal-metrics-strict");
+        assert.equal(duringCallOccupancy, null);
+
+        resolveModelResponse();
+        const second = await resumedPromise;
+        assert.equal(second.ok, true);
+        assert.equal(phases.filter((item) => item.phase === "finished").length, finishedBefore + 1);
+        const afterCallOccupancy = await runtime.sessionMetricsService.readSettledContextOccupancy("goal-metrics-strict");
+        assert.equal(afterCallOccupancy?.occupiedTokens, 180);
+    } finally {
+        await runtime.lifecycle.close();
+        await fixture.cleanup();
+    }
+});

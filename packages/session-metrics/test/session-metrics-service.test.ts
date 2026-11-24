@@ -284,7 +284,55 @@ test("SessionMetricsService reports context capacity independently from settled 
         start(goal.id, "run-current", "pending", "current-model"),
     ]]]), goal, resolveCapacity).read(goal.id);
     assert.deepEqual(pending?.contextCapacity, { capacityTokens: 200, source: "model" });
-    assert.equal(pending?.contextUsage, null);
+    assert.equal(pending?.contextUsage?.usedPercent, 0.6);
+    assert.equal(pending?.contextUsage?.estimated, false);
+
+    const failed = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "failed-call", "current-model"),
+        {
+            recordType: "call_finished",
+            goalId: goal.id,
+            runId: "run-current",
+            callId: "failed-call",
+            occurredAt: "2026-09-25T00:00:01.000Z",
+            outcome: "failed",
+            usage: { source: "unavailable" },
+        },
+    ]]]), goal, resolveCapacity).read(goal.id);
+    assert.equal(failed?.contextUsage?.usedPercent, 0.6);
+
+    const crossRunFallback = await serviceFor(new Map([
+        ["run-history", [
+            start(goal.id, "run-history", "hist", "current-model"),
+            finish(goal.id, "run-history", "hist", { source: "provider_reported", inputTokens: 80, outputTokens: 20 }),
+        ]],
+        ["run-current", [
+            start(goal.id, "run-current", "pending", "current-model"),
+        ]],
+    ]), goal, resolveCapacity).read(goal.id);
+    assert.equal(crossRunFallback?.contextUsage?.usedPercent, 0.5);
+
+    const compactedGoal = {
+        ...goal,
+        state: {
+            ...goal.state,
+            run: {
+                ...goal.state.run,
+                contextEpoch: { ...goal.state.run.contextEpoch, compactionSourceRunId: "run-history" },
+            },
+        },
+    };
+    const compactedNoFallback = await serviceFor(new Map([
+        ["run-history", [
+            start(goal.id, "run-history", "hist", "current-model"),
+            finish(goal.id, "run-history", "hist", { source: "provider_reported", inputTokens: 80, outputTokens: 20 }),
+        ]],
+        ["run-current", [
+            start(goal.id, "run-current", "pending", "current-model"),
+        ]],
+    ]), compactedGoal, resolveCapacity).read(goal.id);
+    assert.equal(compactedNoFallback?.contextUsage, null);
 
     const unavailable = await serviceFor(new Map([["run-current", [
         ...current,
@@ -297,6 +345,177 @@ test("SessionMetricsService reports context capacity independently from settled 
     const noCapacity = await serviceFor(new Map([["run-current", current]]), goal).read(goal.id);
     assert.equal(noCapacity?.contextCapacity, null);
     assert.equal(noCapacity?.contextUsage, null);
+});
+
+test("SessionMetricsService readSettledContextOccupancy enforces strict current-Run settlement semantics", async () => {
+    const base = goalWithRuns();
+    const goal = {
+        ...base,
+        state: {
+            ...base.state,
+            modelSelection: { ...base.state.modelSelection, modelId: "current-model", contextWindowTokens: 200 },
+        },
+    };
+    const resolveCapacity: SessionMetricsContextCapacityResolver = (current) => {
+        const window = current.state.modelSelection.contextWindowTokens;
+        return window === undefined
+            ? undefined
+            : { capacityTokens: window, thresholdPercent: 80, source: "model" };
+    };
+    const current = [
+        start(goal.id, "run-current", "first", "current-model"),
+        finish(goal.id, "run-current", "first", { source: "provider_reported", inputTokens: 100, outputTokens: 20 }),
+    ];
+
+    const confirmed = await serviceFor(new Map([["run-current", current]]), goal, resolveCapacity)
+        .readSettledContextOccupancy(goal.id);
+    assert.deepEqual(confirmed, {
+        occupiedTokens: 120,
+        capacityTokens: 200,
+        thresholdPercent: 80,
+        source: "model",
+        estimated: false,
+    });
+
+    const estimated = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "est", "current-model"),
+        finish(goal.id, "run-current", "est", { source: "estimated", inputTokens: 60 }),
+    ]]]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.deepEqual(estimated, {
+        occupiedTokens: 60,
+        capacityTokens: 200,
+        thresholdPercent: 80,
+        source: "model",
+        estimated: true,
+    });
+
+    const configured = await serviceFor(new Map([["run-current", current]]), goal, () =>
+        ({ capacityTokens: 400, thresholdPercent: 70, source: "configured" }))
+        .readSettledContextOccupancy(goal.id);
+    assert.deepEqual(configured, {
+        occupiedTokens: 120,
+        capacityTokens: 400,
+        thresholdPercent: 70,
+        source: "configured",
+        estimated: false,
+    });
+
+    const pending = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "pending", "current-model"),
+    ]]]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.equal(pending, null);
+
+    const failed = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "failed", "current-model"),
+        {
+            recordType: "call_finished",
+            goalId: goal.id,
+            runId: "run-current",
+            callId: "failed",
+            occurredAt: "2026-09-25T00:00:01.000Z",
+            outcome: "failed",
+            usage: { source: "unavailable" },
+        },
+    ]]]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.equal(failed, null);
+
+    const unavailable = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "unavail", "current-model"),
+        finish(goal.id, "run-current", "unavail", { source: "unavailable" }),
+    ]]]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.equal(unavailable, null);
+
+    const switched = await serviceFor(new Map([["run-current", [
+        ...current,
+        start(goal.id, "run-current", "other", "other-model"),
+        finish(goal.id, "run-current", "other", { source: "provider_reported", inputTokens: 50, outputTokens: 10 }),
+    ]]]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.equal(switched, null);
+
+    const historyOnly = await serviceFor(new Map([
+        ["run-history", [
+            start(goal.id, "run-history", "hist", "current-model"),
+            finish(goal.id, "run-history", "hist", { source: "provider_reported", inputTokens: 80, outputTokens: 20 }),
+        ]],
+    ]), goal, resolveCapacity).readSettledContextOccupancy(goal.id);
+    assert.equal(historyOnly, null);
+
+    const noCapacity = await serviceFor(new Map([["run-current", current]]), goal)
+        .readSettledContextOccupancy(goal.id);
+    assert.equal(noCapacity, null);
+});
+
+test("SessionMetricsService tracks external active Worker calls and wakes watch subscribers on completion", async () => {
+    const base = goalWithRuns();
+    const goal = {
+        ...base,
+        state: {
+            ...base.state,
+            modelSelection: { ...base.state.modelSelection, modelId: "current-model", contextWindowTokens: 200 },
+        },
+    };
+    const records: ModelCallMetricRecord[] = [];
+    const metrics: MetricsStore = {
+        async append(record) { records.push(record); },
+        async read({ runId }) { return records.filter((record) => record.runId === runId); },
+    };
+    const coverage: ModelCallMetricsCoverage = { goalId: goal.id, historyCovered: true, gaps: [] };
+    const coverageStore: ModelCallMetricsCoverageStore = {
+        async initializeGoal() {},
+        async recordGap() {},
+        async readCoverage() { return coverage; },
+    };
+    const service = new SessionMetricsService(
+        { async restore(goalId) { return goalId === goal.id ? goal : undefined; } },
+        metrics,
+        coverageStore,
+        () => ({ capacityTokens: 200, thresholdPercent: 80, source: "model" }),
+    );
+
+    const abort = new AbortController();
+    const iterator = service.watch(goal.id, abort.signal)[Symbol.asyncIterator]();
+    const initial = await iterator.next();
+    assert.equal(initial.value?.kind, "snapshot");
+
+    records.push(start(goal.id, "run-current", "worker-call-1", "current-model"));
+    service.notifyModelCallStarted(goal.id, "run-current", "worker-call-1");
+    const startedUpdate = await iterator.next();
+    assert.equal(startedUpdate.value?.kind, "snapshot");
+    if (startedUpdate.value?.kind !== "snapshot") assert.fail("expected started snapshot");
+    assert.equal(startedUpdate.value.snapshot.missingCalls, 0);
+    assert.equal(startedUpdate.value.snapshot.coverage, "complete");
+
+    records.push(finish(goal.id, "run-current", "worker-call-1", {
+        source: "provider_reported",
+        inputTokens: 90,
+        outputTokens: 10,
+    }, undefined, 1000));
+    service.notifyModelCallFinished(goal.id, "run-current", "worker-call-1");
+    const finishedUpdate = await iterator.next();
+    assert.equal(finishedUpdate.value?.kind, "snapshot");
+    if (finishedUpdate.value?.kind !== "snapshot") assert.fail("expected finished snapshot");
+    assert.equal(finishedUpdate.value.snapshot.inputTokens, 90);
+    assert.equal(finishedUpdate.value.snapshot.contextUsage?.usedPercent, 0.5);
+
+    records.push(start(goal.id, "run-current", "worker-call-crashed", "current-model"));
+    service.notifyModelCallStarted(goal.id, "run-current", "worker-call-crashed");
+    const activeCrashedUpdate = await iterator.next();
+    assert.equal(activeCrashedUpdate.value?.kind, "snapshot");
+    if (activeCrashedUpdate.value?.kind !== "snapshot") assert.fail("expected active crash snapshot");
+    assert.equal(activeCrashedUpdate.value.snapshot.missingCalls, 0);
+
+    service.clearExternalActiveCalls(goal.id);
+    const clearedUpdate = await iterator.next();
+    assert.equal(clearedUpdate.value?.kind, "snapshot");
+    if (clearedUpdate.value?.kind !== "snapshot") assert.fail("expected cleared snapshot");
+    assert.equal(clearedUpdate.value.snapshot.missingCalls, 1);
+
+    abort.abort();
+    await iterator.return?.(undefined);
 });
 
 test("SessionMetricsService returns unavailable efficiency values when no call qualifies", async () => {
