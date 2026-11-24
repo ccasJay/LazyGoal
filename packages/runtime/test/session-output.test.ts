@@ -405,7 +405,7 @@ test("结构化正文与缺少块身份的增量不进入公开正文投影", ()
 });
 
 test("原生 reasoning 增量与整块完成事件进入公开生成流并使用独立来源键", () => {
-    const source = { goalId: "g1", runId: "r1", cursor: 20 };
+    const source = { goalId: "g1", runId: "r1", eventId: "event-20", cursor: 20 };
     const delta = classifySessionStreamEvent(streamEvent({
         kind: "model_block_delta",
         delivery: "delta",

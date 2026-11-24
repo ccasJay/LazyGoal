@@ -149,6 +149,7 @@ export function isActivityPage(page: BrowserActivityPage): boolean {
 export function isActivityEvent(event: BrowserGoalActivityEvent): boolean {
     switch (event.kind) {
         case "assistant_text_delta":
+        case "assistant_reasoning_delta":
             return hasUtf16LengthAtMost(event.text, 2_000)
                 && hasUtf16LengthAtMost(event.sourceEventId, 200)
                 && hasUtf16LengthAtMost(event.sourceKey, 400)

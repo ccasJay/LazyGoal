@@ -1964,6 +1964,29 @@ export type BrowserGoalActivityEvent =
         readonly startOffset: number;
     }
     | {
+        /** 公开原生思考流增量；只用于运行期展示，不转为正式消息。 */
+        readonly kind: "assistant_reasoning_delta";
+        readonly text: string;
+        readonly truncated: boolean;
+        /** @pattern \S */
+        readonly sourceEventId: string;
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 1 */
+        readonly sourceCursor: number;
+        /**
+         * Runtime 推理来源键；同一公开推理块的所有增量共享同一个键。
+         * @pattern \S
+         */
+        readonly sourceKey: string;
+        /**
+         * 本次思考在未截断推理块中的起始位置（UTF-16 code unit）。
+         * @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
+        readonly startOffset: number;
+    }
+    | {
         /**
          * Runtime 已确认该正文来源不会提交。
          *

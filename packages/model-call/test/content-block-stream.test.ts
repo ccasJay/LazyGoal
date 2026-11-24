@@ -660,7 +660,6 @@ test("流式原生 reasoning 增量以 public 可见性发布并按块累计 sta
             { index: 0, type: "reasoning", text: "先查配置再核对差异" },
             { index: 1, type: "text", format: "plain", text: "已完成" },
         ],
-        finishReason: "stop",
     };
     const adapter = streamingAdapter([
         { kind: "started" },
