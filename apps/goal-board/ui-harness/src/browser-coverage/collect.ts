@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { launchEnvironment, type ViewName } from "../view-registry";
 import type { FixtureScenario, FixtureServerInstance } from "../fixture-types";
+import type { BrowserTrajectoryDetail, BrowserTrajectoryEventPayloadWire } from "../../../../../packages/web-contracts/src/index";
+import { trajectoryScenario } from "../scenarios/trajectory-scenarios";
 import { sessionCommandScenario } from "../scenarios/session-command-scenario";
 import { createSessionRecoveryScenario, SESSION_RECOVERY_GOAL_ID } from "../scenarios/session-recovery-scenario";
 import {
@@ -205,8 +207,40 @@ async function collapseRun(page: Page): Promise<void> {
     document.querySelector("button.timeline-run-summary")?.getAttribute("aria-expanded") === "true");
 }
 
-/** 打开轨迹事件详情、切换到 decision 筛选并重新打开详情。 */
+/** 打开事件详情、浏览可用页签与相邻事件，并触发一次详情读取失败。 */
 async function inspectTrajectoryEvent(page: Page): Promise<void> {
+  const row = page.locator("#trajectory-event-2");
+  await row.waitFor();
+  await row.click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-2" }).waitFor();
+  const tabs = page.getByRole("tablist", { name: "Event detail tabs" });
+  await tabs.getByRole("tab", { name: "Input" }).click();
+  await page.getByText("Coverage input for event 2").waitFor();
+  await tabs.getByRole("tab", { name: "Result" }).click();
+  await page.getByText("Committed observation").waitFor();
+  await tabs.getByRole("tab", { name: "Timing" }).click();
+  await page.getByText("Recorded timing").waitFor();
+  await tabs.getByRole("tab", { name: "Raw" }).click();
+  await page.locator(".tr-detail-body pre").waitFor();
+  await tabs.getByRole("tab", { name: "Input" }).click();
+  await page.getByRole("button", { name: "Next trajectory event" }).click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-3" }).waitFor();
+  await page.locator(".tr-detail-title h3").getByText("Output retry").waitFor();
+  await tabs.getByRole("tab", { name: "Summary", selected: true }).waitFor();
+  await page.getByRole("button", { name: "Next trajectory event" }).click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-4" }).waitFor();
+  await page.getByText("Coverage input for event 4").waitFor();
+  await page.getByRole("button", { name: "Previous trajectory event" }).click();
+  await page.locator(".tr-detail-title code").filter({ hasText: "evt-3" }).waitFor();
+
+  await page.route(url => url.pathname.endsWith("/trajectory/events/1"), route =>
+    route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+  await page.locator("#trajectory-event-1").click();
+  await page.locator(".tr-detail-body [role=alert]").waitFor();
+}
+
+/** 切换到 decision 筛选并重新打开详情。 */
+async function inspectTrajectoryFilter(page: Page): Promise<void> {
   const row = page.locator("#trajectory-event-2");
   await row.waitFor();
   await row.click();
@@ -219,6 +253,43 @@ async function inspectTrajectoryEvent(page: Page): Promise<void> {
   await row.click();
   await page.locator(".tr-detail-title code").filter({ hasText: "evt-2" }).waitFor();
 }
+
+function trajectoryDetailCoverage(sequence: number): BrowserTrajectoryDetail {
+  const completed = sequence === 4;
+  const payload: BrowserTrajectoryEventPayloadWire = completed
+    ? { type: "run_completed" }
+    : { type: "model_repair_attempt_started", attempt: sequence === 2 ? 1 : 2 };
+  return {
+    event: {
+      goalId: "goal-trajectory-audit",
+      runId: "run-audit-1",
+      eventId: `evt-${sequence}`,
+      sequence,
+      occurredAt: `2026-01-01T10:00:0${sequence}.000Z`,
+      phase: "execution",
+      eventType: completed ? "run_completed" : "model_repair_attempt_started",
+      payload,
+    },
+    ...(sequence !== 3 ? { input: { prompt: `Coverage input for event ${sequence}` } } : {}),
+    ...(sequence === 2 ? { result: { accepted: true } } : {}),
+    toolDurationMs: null,
+    observationConfirmed: sequence === 2,
+    committedThroughSequence: 4,
+    correlation: {},
+    related: {},
+    payloadBytes: 64,
+  };
+}
+
+const trajectoryDetailCoverageScenario: FixtureScenario = {
+  ...trajectoryScenario,
+  id: "trajectory-detail-coverage",
+  trajectoryDetails: {
+    ["goal-trajectory-audit:2"]: { data: trajectoryDetailCoverage(2) },
+    ["goal-trajectory-audit:3"]: { data: trajectoryDetailCoverage(3) },
+    ["goal-trajectory-audit:4"]: { data: trajectoryDetailCoverage(4) },
+  },
+};
 
 /** 从中间页向两个方向翻页，再用最新窗口和分类筛选重建视图。 */
 async function browseTrajectoryPages(page: Page): Promise<void> {
@@ -316,7 +387,8 @@ const SCENARIOS: readonly CoverageScenario[] = [
     scenario: sessionCommandScenario,
     run: collapseRun,
   },
-  { name: "trajectory-event-inspection", view: "trajectory", run: inspectTrajectoryEvent },
+  { name: "trajectory-event-inspection", view: "trajectory", scenario: trajectoryDetailCoverageScenario, run: inspectTrajectoryEvent },
+  { name: "trajectory-filter-inspection", view: "trajectory", run: inspectTrajectoryFilter },
   {
     name: "trajectory-paging",
     view: "trajectory",

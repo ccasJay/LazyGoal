@@ -1,18 +1,14 @@
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Alert } from "./components/ui/alert";
-import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable";
-import { EventSummary } from "./trajectory-event-summary";
 import { requestResult } from "./trajectory-presentation";
-import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, Copy, FileText, ListTree, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, FileText, ListTree, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import type {
   BrowserGoalSession,
   BrowserModelInputSummary,
-  BrowserTrajectoryDetail,
   BrowserTrajectoryEntry,
   BrowserTrajectoryRun,
   BrowserTrajectoryTimeline,
@@ -20,34 +16,23 @@ import type {
 import { browserApi } from "./api";
 import "./trajectory.css";
 import { TrajectoryRecords } from "./trajectory-records";
-import { displayStepBySequence, trajectoryStepLabel } from "./trajectory-display-step";
+import { displayStepBySequence } from "./trajectory-display-step";
 import { ModelInputInspector, type ModelInputSelection } from "./model-input-inspector";
 import { viewedThrough } from "./trajectory-page-window";
 import { errorText } from "./trajectory-failure";
 import { useTrajectoryPages } from "./hooks/useTrajectoryPages";
 import type { TrajectoryPageArrival, TrajectoryPageRequest } from "./trajectory-page-request";
-import { resolveActiveDetailTab } from "./trajectory-tab-memory";
 import { isEventMatched } from "./trajectory-event-filter";
 import { useInspectorFocus } from "./use-inspector-focus";
 import { TrajectoryTimeline } from "./trajectory-timeline";
+import { TrajectoryEventInspector } from "./trajectory-event-inspector";
+import { useTrajectoryEventDetail } from "./hooks/useTrajectoryEventDetail";
 import { primaryTimelineEntries, timelineTimesValid, type TrajectoryTimelineMode, type TrajectoryTimelineRange } from "./trajectory-timeline-model";
 
 type Target = { runId: string; executionUnitId: string; nonce: number };
 type Inspection = { kind: "event"; sequence: number } | { kind: "input"; input: ModelInputSelection; nonce: number };
 const categoryLabels = ["All events", "lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"];
 const json = (value: unknown) => JSON.stringify(value, null, 2);
-const detailSummary = (event: BrowserTrajectoryDetail["event"]) => event.eventType === "model_repair_attempt_started"
-  ? (event.payload as Readonly<Record<string, unknown>>).attempt === 1 ? "Initial model request; no output has been rejected." : "Retry after rejected model output."
-  : event.eventType.replaceAll("_", " ");
-const detailTitle = (event: BrowserTrajectoryDetail["event"]) => event.eventType === "model_repair_attempt_started"
-  ? (event.payload as Readonly<Record<string, unknown>>).attempt === 1 ? "Model request" : "Output retry"
-  : event.eventType === "model_repair_feedback_recorded" ? "Output rejected"
-  : event.eventType === "think_requested" ? "Think requested"
-  : event.eventType === "think_completed" ? "Think completed"
-  : event.eventType === "execution_error" ? "Execution stopped" : event.eventType;
-const inspectionTitle = (entry: BrowserTrajectoryEntry | undefined, detail: BrowserTrajectoryDetail | null) =>
-  entry?.eventType === "tool_started" ? entry.title.replace(/^tool_started: /, "") : detail ? detailTitle(detail.event) : entry?.title ?? "Event details";
-
 export function Trajectory({ session, target }: { session: BrowserGoalSession; target: Target | null }) {
   const [inputCalls, setInputCalls] = useState<BrowserModelInputSummary[]>([]);
   const [showSteps, setShowSteps] = useState(true);
@@ -68,11 +53,8 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const [timelineCompact, setTimelineCompact] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [allCollapsed, setAllCollapsed] = useState(false);
-  const [detail, setDetail] = useState<BrowserTrajectoryDetail | null>(null);
   const [recordsRevealVersion, setRecordsRevealVersion] = useState(0);
   const [preferredDetailTab, setPreferredDetailTab] = useState<string | null>("Summary");
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [copyStatus, setCopyStatus] = useState("Copy JSON");
   const [viewWidth, setViewWidth] = useState(0);
@@ -102,6 +84,20 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const { page, pageWindow, loading, error } = pages;
   const loadedPages = pageWindow.pages;
   const viewPageIndex = pageWindow.viewIndex;
+  const detailSelection = useMemo(() => selected === null ? null : ({
+    goalId: session.goalId,
+    runId,
+    sequence: selected,
+    session,
+    refresh,
+  }), [session, runId, selected, refresh]);
+  const detailState = useTrajectoryEventDetail({
+    selection: detailSelection,
+    committedThroughSequence: pages.committedThroughSequence,
+  });
+  useEffect(() => {
+    setCopyStatus("Copy JSON");
+  }, [session, runId, selected, refresh]);
   useEffect(() => {
     const controller = new AbortController();
     setCatalogError(null);
@@ -118,17 +114,6 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
       .catch(() => { if (!controller.signal.aborted) setOverview(null); });
     return () => controller.abort();
   }, [session, runId, page?.committedThroughSequence, refresh]);
-
-  useEffect(() => {
-    if (selected === null) { setDetail(null); return; }
-    const controller = new AbortController();
-    setDetailLoading(true); setDetailError(null); setDetail(null); setCopyStatus("Copy JSON");
-    void browserApi.trajectoryDetail(session.goalId, runId, selected, pages.committedThroughSequence(), controller.signal).then(next => {
-      if (!controller.signal.aborted) setDetail(next);
-    }).catch(reason => { if (!controller.signal.aborted) setDetailError(errorText(reason)); })
-      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
-    return () => controller.abort();
-  }, [session, runId, selected, refresh, pages.committedThroughSequence]);
 
   useEffect(() => {
     if (!ledger.current) return;
@@ -196,7 +181,8 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const canMoveEarlier = canPage && (viewPageIndex > 0 || earlierCursor !== null);
   const canMoveLater = canPage && (viewPageIndex < loadedPages.length - 1 || laterCursor !== null);
   const currentPosition = viewedThrough(pageWindow);
-  const selectedEntry = entries.find(entry => entry.sequence === selected);
+  const selectedIndex = selected === null ? -1 : entries.findIndex(entry => entry.sequence === selected);
+  const selectedEntry = selectedIndex < 0 ? undefined : entries[selectedIndex];
   const inspectedCall = inputCalls.find(call => call.callId === selectedInput?.callId);
   const inspectedResult = inspectedCall ? requestResult(inspectedCall, inputCalls, entries, category === "All events") : undefined;
   const selectedModelCallId = selectedEntry?.modelCallId ?? inputCalls.find(call => requestResult(call, inputCalls, entries, category === "All events").entry?.sequence === selectedEntry?.sequence)?.callId;
@@ -248,7 +234,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     clearPaging();
   }
   function switchRun(id: string) {
-    setInputCalls([]); setRunId(id); setInspection(null); setDetail(null); setRange(null); setCategory("All events"); setAllCollapsed(false); setOverview(null);
+    setInputCalls([]); setRunId(id); setInspection(null); setRange(null); setCategory("All events"); setAllCollapsed(false); setOverview(null);
     setTimelineMode("sequence"); setTimelineCompact(false); setTimelineZoom(1);
     clearPaging();
     follow.current = true; savedScroll.current = 0;
@@ -300,18 +286,10 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     if (laterCursor !== null) setRequest({ kind: "append", cursor: laterCursor });
   }
   async function copy() {
-    if (!detail) return;
-    try { await navigator.clipboard.writeText(json(detail.event)); setCopyStatus("Copied"); }
+    if (detailState.status !== "loaded") return;
+    try { await navigator.clipboard.writeText(json(detailState.detail.event)); setCopyStatus("Copied"); }
     catch { setCopyStatus("Copy failed"); }
   }
-  const detailTabs = ["Summary", ...(detail?.input !== undefined ? ["Input"] : []), ...(detail?.result !== undefined || detail?.toolFinished !== undefined ? ["Result"] : []), "Timing", "Raw"];
-  const activeTab = resolveActiveDetailTab(detailTabs, preferredDetailTab);
-  const eventStatus = detail?.event.eventType === "execution_error" || detail?.event.eventType === "run_failed" || detail?.event.eventType === "model_repair_feedback_recorded" ? "Failed"
-    : detail?.observationConfirmed ? "Observation committed"
-    : selectedEntry?.eventType === "tool_started" ? "Started"
-    : selectedEntry?.eventType === "model_repair_attempt_started" ? "Attempt"
-    : selectedEntry?.eventType === "run_completed" ? "Completed"
-    : "Recorded";
   const firstEntry = entries[0];
   const lastEntry = entries.at(-1);
   const coverage = loading
@@ -390,11 +368,27 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     {inspection?.kind === "input" ? <ModelInputInspector key={inspection.input.callId} goalId={session.goalId} runId={runId} selection={inspection.input} selectionVersion={inspection.nonce} result={inspectedResult} onViewResult={selectTimeline} narrow={narrow} onClose={() => setInspection(null)}/> : allCollapsed && entries.length > 0 ? (
       <section className="tr-inspector tr-inspector-empty" aria-label="Trajectory event details"><div className="tr-empty-guidance"><p>All steps are collapsed. Expand a step to see its events.</p></div></section>
     ) : selected !== null ? (
-      <section ref={inspectorFocus} tabIndex={narrow ? -1 : undefined} role={narrow ? "dialog" : undefined} aria-modal={narrow ? true : undefined} className="tr-inspector" aria-label="Trajectory event details"><header><span>Event #{selected}</span><div className="tr-detail-nav"><Button variant="ghost" size="icon" aria-label="Previous trajectory event" disabled={!selectedEntry || entries.indexOf(selectedEntry) <= 0} onClick={() => navigateAdjacent(entries[entries.indexOf(selectedEntry!)-1]!)}><ArrowLeft size={14}/></Button><Button variant="ghost" size="icon" aria-label="Next trajectory event" disabled={!selectedEntry || entries.indexOf(selectedEntry) >= entries.length-1} onClick={() => navigateAdjacent(entries[entries.indexOf(selectedEntry!)+1]!)}><ArrowRight size={14}/></Button><Button variant="ghost" size="icon" aria-label="Close trajectory details" onClick={() => setInspection(null)}><X size={15}/></Button></div></header><div className="tr-detail-title"><h3>{inspectionTitle(selectedEntry, detail)}</h3><p>{selectedEntry?.preview ?? "Recorded trajectory event"}</p><code>{detail?.event.eventId}</code></div><div className="tr-detail-context">{selectedEntry && category !== "All events" && !isEventMatched(selectedEntry, category) && <div className="tr-outside-badge-wrap"><Badge variant="outline" className="tr-outside-badge">Event outside active filter</Badge></div>}<div><span>Step</span><strong>{trajectoryStepLabel(selectedEntry, displaySteps)}</strong></div><div><span>Kind</span><strong>{selectedEntry?.category ?? "Event"}</strong></div><div><span>Status</span><strong>{eventStatus}</strong></div></div><Tabs className="tr-detail-tabs-region" value={activeTab} onValueChange={value => setPreferredDetailTab(value as typeof activeTab)}><TabsList className="tr-detail-tabs" aria-label="Event detail tabs">{detailTabs.map(tab => <TabsTrigger key={tab} value={tab} onClick={() => setPreferredDetailTab(tab)} className={activeTab === tab ? "active" : ""}>{tab}</TabsTrigger>)}</TabsList><TabsContent value={activeTab} forceMount className="tr-detail-panel">
-      <div className="tr-detail-body">{detailLoading ? <p role="status">Loading recorded details…</p> : detailError ? <p role="alert">{detailError}</p> : detail && (activeTab === "Raw" ? <pre>{json(detail.event)}</pre> : activeTab === "Input" ? <><h4>Recorded input</h4><pre>{json(detail.input)}</pre></> : activeTab === "Result" ? <><h4>{detail.observationConfirmed ? "Committed observation" : "Tool finished, Observation not confirmed"}</h4><pre>{json(detail.result)}</pre></> : activeTab === "Timing" ? <><h4>Recorded timing</h4><dl><div><dt>Event time</dt><dd>{detail.event.occurredAt}</dd></div><div><dt>Tool started</dt><dd>{detail.toolStartedAt ?? "Unavailable"}</dd></div><div><dt>Tool finished</dt><dd>{detail.toolFinishedAt ?? "Unavailable"}</dd></div><div><dt>Tool duration</dt><dd>{detail.toolDurationMs === null ? "Unavailable" : `${detail.toolDurationMs} ms`}</dd></div><div><dt>Model duration</dt><dd>Unavailable</dd></div></dl></> : <>{!["model_repair_feedback_recorded", "model_repair_attempt_started", "execution_error"].includes(detail.event.eventType) && <p>{detailSummary(detail.event)}</p>}{(selectedModelCallId !== undefined || ["decision_received", "think_completed", "model_context_frame"].includes(detail.event.eventType)) && <Button variant="ghost" size="sm" className="mi-open" onClick={() => inspectInput({ callId: selectedModelCallId ?? null, tab: "Messages" })}>View model prompt</Button>}<EventSummary event={detail.event}/>{(detail.input !== undefined || detail.result !== undefined) && <p>{detail.observationConfirmed ? "Observation committed" : "Observation not confirmed"}</p>}{selectedEntry?.parentActionId !== undefined && selectedEntry.callIndex !== undefined && <div className="relationship"><h4>Execution relationship</h4><p>This tool call ran inside <strong>execute_program</strong> (call {selectedEntry.callIndex + 1}). Parent action: <code>{selectedEntry.parentActionId}</code></p></div>}<dl><div><dt>Sequence</dt><dd>{detail.event.sequence}</dd></div><div><dt>Phase</dt><dd>{detail.event.phase}</dd></div><div><dt>Action</dt><dd>{selectedEntry?.actionId ?? detail.event.actionId ?? "Unavailable"}</dd></div></dl></>)}</div>
-      </TabsContent></Tabs>
-      <footer><Button variant="ghost" size="sm" disabled={!detail || detailLoading} onClick={() => void copy()}><Copy size={12}/>{copyStatus}</Button><span>{selectedEntry ? `#${entries.indexOf(selectedEntry) + 1} of ${entries.length} loaded` : "Event outside loaded window"}</span></footer>
-    </section>) : null}
+      <TrajectoryEventInspector
+        narrow={narrow}
+        focusRef={inspectorFocus}
+        sequence={selected}
+        selectedEntry={selectedEntry}
+        selectedIndex={selectedIndex}
+        entryCount={entries.length}
+        displaySteps={displaySteps}
+        outsideFilter={selectedEntry !== undefined && category !== "All events" && !isEventMatched(selectedEntry, category)}
+        detailState={detailState}
+        selectedModelCallId={selectedModelCallId}
+        preferredTab={preferredDetailTab}
+        copyStatus={copyStatus}
+        onTabChange={value => setPreferredDetailTab(value)}
+        onPrevious={() => navigateAdjacent(entries[selectedIndex - 1]!)}
+        onNext={() => navigateAdjacent(entries[selectedIndex + 1]!)}
+        onInspectInput={inspectInput}
+        onClose={() => setInspection(null)}
+        onCopy={() => void copy()}
+      />
+    ) : null}
     </div>
     </>}
     </ResizablePanel>
