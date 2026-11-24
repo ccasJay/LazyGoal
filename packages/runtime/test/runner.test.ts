@@ -874,6 +874,37 @@ test("records stable causes and stops after three transient model request failur
     ]);
 });
 
+test("transient retry exhaustion preserves redacted failure detail in stop reason and retry trajectory events", async () => {
+    const initial = createInitialGoal("retry-detail-run", "retry-detail-goal", profile);
+    const store = new InMemoryGoalStore();
+    await store.save(initial);
+    const executor: StepExecutor = createStepExecutor(async () => {
+        throw new TransientModelRequestFailure("connection", {
+            detail: "ECONNREFUSED: connect failed with Bearer sk-top-secret-key",
+        });
+    }, async () => ({ kind: "accept" }));
+    const trajectory = trajectoryStoreFor(store);
+    const runner = new Runner({ store, executor, trajectoryStore: trajectory });
+
+    const result = await runner.runUntilBlocked(createRef(initial));
+    assert.equal(requireSuccessfulState(result).status, "failed");
+    const persisted = await store.restore(initial.id);
+    assert.equal(persisted?.state.run.stopReason?.kind, "execution_error");
+    const stopMessage = persisted?.state.run.stopReason?.kind === "execution_error" ? persisted.state.run.stopReason.message : "";
+    assert.match(stopMessage, /1:connection, 2:connection, 3:connection/);
+    assert.match(stopMessage, /ECONNREFUSED/);
+    assert.doesNotMatch(stopMessage, /sk-top-secret-key/);
+
+    const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
+    const retries = events.filter((event) => event.eventType === "model_request_retry_recorded");
+    assert.equal(retries.length, 3);
+    for (const event of retries) {
+        assert.equal(event.eventType, "model_request_retry_recorded");
+        assert.match(event.payload.detail ?? "", /ECONNREFUSED/);
+        assert.doesNotMatch(event.payload.detail ?? "", /sk-top-secret-key/);
+    }
+});
+
 test("provider request failures stop without protocol correction or transient retry", async () => {
     const initial = createInitialGoal("provider-failed-run", "provider-failed-goal", profile);
     const store = new InMemoryGoalStore();

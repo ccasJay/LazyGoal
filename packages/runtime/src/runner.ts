@@ -141,6 +141,7 @@ import {
 } from "../../execution-control/src/index";
 import {
     ModelRequestRetriesExhaustedError,
+    sanitizeModelFailureDetail,
     type ModelRequestAttemptFailure,
 } from "./model-request-failure";
 import {
@@ -1312,10 +1313,12 @@ class RunExecutor {
                     throw error;
                 }
                 if (!(error instanceof TransientModelRequestFailure)) throw error;
+                const detail = sanitizeModelFailureDetail(error.detail);
                 failures.push({
                     attempt,
                     reason: error.reason,
                     ...(error.status === undefined ? {} : { status: error.status }),
+                    ...(detail === undefined ? {} : { detail }),
                 });
                 await onTransientFailure?.(attempt, error);
                 if (attempt === 3) throw new ModelRequestRetriesExhaustedError(failures);
@@ -1334,6 +1337,7 @@ class RunExecutor {
         error: TransientModelRequestFailure,
         control?: ExecutionControl,
     ): Promise<Goal> {
+        const detail = sanitizeModelFailureDetail(error.detail);
         const draft: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -1347,6 +1351,7 @@ class RunExecutor {
                 attempt,
                 reason: error.reason,
                 ...(error.status === undefined ? {} : { status: error.status }),
+                ...(detail === undefined ? {} : { detail }),
             },
         };
         const event = await this.checkpointCommitter.append(draft, control);

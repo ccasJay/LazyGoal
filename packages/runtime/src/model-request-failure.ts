@@ -1,17 +1,54 @@
 import type { TransientModelFailureReason } from "../../execution-control/src/index";
 
+const MAX_MODEL_FAILURE_DETAIL_LENGTH = 160;
+
+/**
+ * 将模型请求失败细节脱敏并裁剪到安全有界长度。
+ *
+ * @remarks
+ * 用于兜底过滤凭据令牌、URL 查询参数中的密钥以及超长文本，确保写入 Trajectory
+ * 与 Run 终态的失败原因不包含敏感信息。
+ *
+ * @param detail - 原始失败细节。
+ * @returns 脱敏且长度不超过 160 字符的摘要；空文本时返回 `undefined`。
+ *
+ * @example
+ * ```ts
+ * const safe = sanitizeModelFailureDetail("ECONNREFUSED: connect failed");
+ * ```
+ */
+export function sanitizeModelFailureDetail(detail: string | undefined): string | undefined {
+    if (detail === undefined) return undefined;
+    const redacted = detail
+        .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+        .replace(/([?&](?:api[_-]?key|access[_-]?token|token|key|secret|password)=)[^&\s]+/gi, "$1[REDACTED]")
+        .replace(/\b((?:api[_-]?key|access[_-]?token|token|secret|password)\s*[:=]\s*)\S+/gi, "$1[REDACTED]")
+        .replace(/\bsk-[A-Za-z0-9_-]{6,}\b/g, "[REDACTED]")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (redacted.length === 0) return undefined;
+    if (redacted.length <= MAX_MODEL_FAILURE_DETAIL_LENGTH) return redacted;
+    return `${redacted.slice(0, MAX_MODEL_FAILURE_DETAIL_LENGTH - 1).trimEnd()}…`;
+}
+
 /**
  * 单次模型请求的稳定失败摘要。
  *
  * @example
  * ```ts
- * const attempt: ModelRequestAttemptFailure = { attempt: 1, reason: "service_unavailable", status: 503 };
+ * const attempt: ModelRequestAttemptFailure = {
+ *     attempt: 1,
+ *     reason: "service_unavailable",
+ *     status: 503,
+ *     detail: "Upstream gateway unavailable",
+ * };
  * ```
  */
 export interface ModelRequestAttemptFailure {
     readonly attempt: number;
     readonly reason: TransientModelFailureReason;
     readonly status?: number;
+    readonly detail?: string;
 }
 
 /**
@@ -20,17 +57,24 @@ export interface ModelRequestAttemptFailure {
  * @example
  * ```ts
  * const failure = new ModelRequestRetriesExhaustedError([
- *     { attempt: 1, reason: "service_unavailable", status: 503 },
+ *     { attempt: 1, reason: "service_unavailable", status: 503, detail: "Bad Gateway" },
  * ]);
  * ```
  */
 export class ModelRequestRetriesExhaustedError extends Error {
     /** @param attempts - 已发生的每次模型请求失败摘要，顺序与实际调用一致。 */
     constructor(readonly attempts: readonly ModelRequestAttemptFailure[]) {
+        const summary = attempts
+            .map((item) => `${item.attempt}:${item.reason}${item.status === undefined ? "" : `(${item.status})`}`)
+            .join(", ");
+        const lastDetail = [...attempts]
+            .reverse()
+            .map((item) => sanitizeModelFailureDetail(item.detail))
+            .find((item): item is string => item !== undefined);
         super(
-            `Model request failed after ${attempts.length} attempts: ${attempts
-                .map((item) => `${item.attempt}:${item.reason}${item.status === undefined ? "" : `(${item.status})`}`)
-                .join(", ")}`,
+            `Model request failed after ${attempts.length} attempts: ${summary}${
+                lastDetail === undefined ? "" : ` — ${lastDetail}`
+            }`,
         );
         this.name = "ModelRequestRetriesExhaustedError";
     }

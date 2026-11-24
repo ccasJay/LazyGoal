@@ -44,16 +44,26 @@ export function classifyTransientModelFailure(error: unknown): TransientModelReq
     const embeddedStatus = status ?? readEmbeddedStatus(message);
     if (embeddedStatus === 429) {
         const retryAfter = retryAfterMs(value);
+        const detail = extractTransientFailureDetail(error, providerCode);
         return new TransientModelRequestFailure("rate_limited", {
             status: embeddedStatus,
             ...(retryAfter === undefined ? {} : { retryAfterMs: retryAfter }),
+            ...(detail === undefined ? {} : { detail }),
         });
     }
     if (embeddedStatus !== undefined && embeddedStatus >= 500 && embeddedStatus <= 599) {
-        return new TransientModelRequestFailure("service_unavailable", { status: embeddedStatus });
+        const detail = extractTransientFailureDetail(error, providerCode);
+        return new TransientModelRequestFailure("service_unavailable", {
+            status: embeddedStatus,
+            ...(detail === undefined ? {} : { detail }),
+        });
     }
     if (embeddedStatus === 408) {
-        return new TransientModelRequestFailure("timeout", { status: embeddedStatus });
+        const detail = extractTransientFailureDetail(error, providerCode);
+        return new TransientModelRequestFailure("timeout", {
+            status: embeddedStatus,
+            ...(detail === undefined ? {} : { detail }),
+        });
     }
 
     for (let current: unknown = error, depth = 0; depth < 4; depth += 1) {
@@ -61,17 +71,71 @@ export function classifyTransientModelFailure(error: unknown): TransientModelReq
         if (item === undefined) break;
         const code = readString(item.code);
         if (code !== undefined && CONNECTION_CODES.has(code)) {
-            return new TransientModelRequestFailure(code.includes("TIMEOUT") || code === "ETIMEDOUT" ? "timeout" : "connection");
+            const detail = extractTransientFailureDetail(error, code);
+            return new TransientModelRequestFailure(
+                code.includes("TIMEOUT") || code === "ETIMEDOUT" ? "timeout" : "connection",
+                detail === undefined ? {} : { detail },
+            );
         }
-        if (item.name === "TimeoutError") return new TransientModelRequestFailure("timeout");
+        if (item.name === "TimeoutError") {
+            const detail = extractTransientFailureDetail(error, "TimeoutError");
+            return new TransientModelRequestFailure("timeout", detail === undefined ? {} : { detail });
+        }
         current = item.cause;
     }
 
     if (message.includes("model provider request failed") || message.includes("socket hang up")
         || message.includes("fetch failed") || message.includes("econnreset") || message.includes("etimedout")) {
-        return new TransientModelRequestFailure("connection");
+        const detail = extractTransientFailureDetail(error, providerCode);
+        return new TransientModelRequestFailure("connection", detail === undefined ? {} : { detail });
     }
     return undefined;
+}
+
+const MAX_FAILURE_DETAIL_LENGTH = 160;
+
+function extractTransientFailureDetail(error: unknown, code?: string): string | undefined {
+    const messages: string[] = [];
+    for (let current: unknown = error, depth = 0; depth < 4; depth += 1) {
+        const item = asRecord(current);
+        if (item === undefined) break;
+        const candidate = readString(item.message)
+            ?? readString(item.errorMessage)
+            ?? readString(asRecord(item.error)?.message);
+        const sanitized = candidate === undefined ? undefined : sanitizeFailureText(candidate);
+        if (sanitized !== undefined && !messages.includes(sanitized)) {
+            messages.push(sanitized);
+        }
+        current = item.cause;
+    }
+
+    // 优先采用更具体的底层传输原因，避免只展示泛化的 "fetch failed"。
+    const specificMessage = messages.find((entry) => entry.toLowerCase() !== "fetch failed") ?? messages[0];
+    const cleanCode = code === undefined ? undefined : sanitizeFailureText(code);
+    if (cleanCode !== undefined && specificMessage !== undefined) {
+        const combined = specificMessage.toLowerCase().includes(cleanCode.toLowerCase())
+            ? specificMessage
+            : `${cleanCode}: ${specificMessage}`;
+        return truncateFailureDetail(combined);
+    }
+    return truncateFailureDetail(cleanCode ?? specificMessage);
+}
+
+function sanitizeFailureText(raw: string): string | undefined {
+    const redacted = raw
+        .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+        .replace(/([?&](?:api[_-]?key|access[_-]?token|token|key|secret|password)=)[^&\s]+/gi, "$1[REDACTED]")
+        .replace(/\b((?:api[_-]?key|access[_-]?token|token|secret|password)\s*[:=]\s*)\S+/gi, "$1[REDACTED]")
+        .replace(/\bsk-[A-Za-z0-9_-]{6,}\b/g, "[REDACTED]")
+        .replace(/\s+/g, " ")
+        .trim();
+    return redacted.length === 0 ? undefined : redacted;
+}
+
+function truncateFailureDetail(text: string | undefined): string | undefined {
+    if (text === undefined || text.length === 0) return undefined;
+    if (text.length <= MAX_FAILURE_DETAIL_LENGTH) return text;
+    return `${text.slice(0, MAX_FAILURE_DETAIL_LENGTH - 1).trimEnd()}…`;
 }
 
 function readEmbeddedStatus(message: string): number | undefined {

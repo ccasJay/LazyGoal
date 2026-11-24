@@ -229,6 +229,7 @@ export type TrajectoryEventPayload =
         readonly attempt: number;
         readonly reason: "rate_limited" | "service_unavailable" | "connection" | "timeout";
         readonly status?: number;
+        readonly detail?: string;
     }
     | {
         readonly type: "model_response_received";
@@ -1372,7 +1373,7 @@ function assertPayload(payload: unknown, eventType: unknown): void {
         assertRuntimeFeedback(payload.feedback, payload.stage, payload.attempt);
     }
     if (eventType === "model_request_retry_recorded") {
-        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "reason", "status"].includes(key))) {
+        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "reason", "status", "detail"].includes(key))) {
             throw new TrajectoryProtocolError("model_request_retry_recorded contains unknown fields");
         }
         if ((payload.stage !== "decide" && payload.stage !== "think")
@@ -1380,7 +1381,9 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             throw new TrajectoryProtocolError("model_request_retry_recorded stage or reason is invalid");
         }
         assertPositiveInteger(payload.attempt, "model_request_retry_recorded.attempt");
-        if (payload.attempt > 3 || (payload.status !== undefined && (typeof payload.status !== "number" || !Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599))) {
+        if (payload.attempt > 3
+            || (payload.status !== undefined && (typeof payload.status !== "number" || !Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599))
+            || (payload.detail !== undefined && (typeof payload.detail !== "string" || payload.detail.trim().length === 0 || payload.detail.length > 200))) {
             throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
         }
     }

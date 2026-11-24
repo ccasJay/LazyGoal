@@ -994,7 +994,7 @@ function activityEventDetail(event: TrajectoryEvent): string | undefined {
             return `${subject} did not satisfy the current contract. ${attempt}`;
         }
         case "model_request_retry_recorded":
-            return `${payload.reason.replaceAll("_", " ")}, attempt ${payload.attempt} of 3${payload.status === undefined ? "" : `, HTTP ${payload.status}`}`;
+            return `${payload.reason.replaceAll("_", " ")}, attempt ${payload.attempt} of 3${payload.status === undefined ? "" : `, HTTP ${payload.status}`}${payload.detail === undefined ? "" : `: ${payload.detail}`}`;
         case "context_lookup_requested": return "Searching committed execution history.";
         case "context_lookup_completed": return "Matching history was found.";
         case "context_lookup_not_found": return "No matching history was found. The agent must gather evidence another way.";
