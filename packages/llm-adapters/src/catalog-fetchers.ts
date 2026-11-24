@@ -369,83 +369,11 @@ export class DefaultProviderModelFetcher {
         const headers: Record<string, string> = {
             Authorization: `Bearer ${config.apiKey}`,
         };
-        const json = await executeRequest(url, headers);
-        const record = json !== null && typeof json === "object"
-            ? json as { data?: unknown }
-            : undefined;
+        const record = asRecord(await executeRequest(url, headers));
         if (!Array.isArray(record?.data)) {
             throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed models response.');
         }
-
-        return record.data.map((item): ProviderModel => {
-            if (item === null || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string") {
-                throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed model item.');
-            }
-            const typed = item as {
-                readonly id: string;
-                readonly name?: unknown;
-                readonly type?: unknown;
-                readonly modalities?: { readonly input?: unknown; readonly output?: unknown };
-                readonly capabilities?: {
-                    readonly reasoning?: { readonly supported?: unknown };
-                    readonly tools?: { readonly supported?: unknown };
-                    readonly structured_output?: unknown;
-                };
-                readonly limit?: { readonly context?: unknown; readonly output?: unknown };
-                readonly api?: {
-                    readonly "chat-completions"?: {
-                        readonly capabilities?: {
-                            readonly tools?: { readonly choice?: unknown };
-                        };
-                    };
-                };
-            };
-            const id = typed.id.trim();
-            if (!id) {
-                throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed model item.');
-            }
-            const positiveSafeInteger = (value: unknown): number | undefined =>
-                typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-            const displayName = typeof typed.name === "string" && typed.name.trim()
-                ? typed.name.trim()
-                : undefined;
-            const contextWindowTokens = positiveSafeInteger(typed.limit?.context);
-            const maxOutputTokens = positiveSafeInteger(typed.limit?.output);
-            const inputModalities = Array.isArray(typed.modalities?.input)
-                ? typed.modalities.input.filter((value): value is string => typeof value === "string")
-                : [];
-            const hasInputModalities = Array.isArray(typed.modalities?.input);
-            const outputModalities = Array.isArray(typed.modalities?.output)
-                ? typed.modalities.output.filter((value): value is string => typeof value === "string")
-                : [];
-            const toolChoices = typed.api?.["chat-completions"]?.capabilities?.tools?.choice;
-            const supportsRequiredToolChoice = Array.isArray(toolChoices)
-                ? toolChoices.includes("required")
-                : undefined;
-
-            return {
-                id,
-                ...(displayName === undefined ? {} : { displayName }),
-                ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-                ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-                ...(typeof typed.capabilities?.reasoning?.supported === "boolean"
-                    ? { reasoning: typed.capabilities.reasoning.supported }
-                    : {}),
-                ...(hasInputModalities
-                    ? { vision: inputModalities.some((modality) => /^image(?:\/|$)/i.test(modality)) }
-                    : {}),
-                ...(typeof typed.capabilities?.tools?.supported === "boolean"
-                    ? { supportsTools: typed.capabilities.tools.supported }
-                    : {}),
-                ...(supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice }),
-                isTextGeneration: typed.type === "chat"
-                    && inputModalities.includes("text")
-                    && outputModalities.includes("text"),
-                ...(typeof typed.capabilities?.structured_output === "boolean"
-                    ? { supportsStrictOutput: typed.capabilities.structured_output }
-                    : {}),
-            };
-        });
+        return record.data.map(parseOpenCodeGoModelItem);
     }
 
     private async fetchOpenAiCompatible(
@@ -556,4 +484,86 @@ function readPositiveSafeInteger(value: unknown): number | undefined {
 /** 读取布尔标记；非布尔值视为缺失。 */
 function readBoolean(value: unknown): boolean | undefined {
     return typeof value === "boolean" ? value : undefined;
+}
+
+interface OpenCodeGoModelItem {
+    readonly id?: unknown;
+    readonly name?: unknown;
+    readonly type?: unknown;
+    readonly modalities?: { readonly input?: unknown; readonly output?: unknown };
+    readonly capabilities?: {
+        readonly reasoning?: { readonly supported?: unknown };
+        readonly tools?: { readonly supported?: unknown };
+        readonly structured_output?: unknown;
+    };
+    readonly limit?: { readonly context?: unknown; readonly output?: unknown };
+    readonly api?: {
+        readonly "chat-completions"?: {
+            readonly capabilities?: {
+                readonly tools?: { readonly choice?: unknown };
+            };
+        };
+    };
+}
+
+function readOpenCodeGoModalities(
+    typed: OpenCodeGoModelItem,
+): Pick<ProviderModel, "isTextGeneration" | "vision"> {
+    const modalities = typed.modalities ?? {};
+    const input = Array.isArray(modalities.input)
+        ? modalities.input.filter((value): value is string => typeof value === "string")
+        : undefined;
+    const output = Array.isArray(modalities.output)
+        ? modalities.output.filter((value): value is string => typeof value === "string")
+        : [];
+    const isTextGeneration = typed.type === "chat"
+        && input !== undefined
+        && input.includes("text")
+        && output.includes("text");
+    if (input === undefined) {
+        return { isTextGeneration };
+    }
+    return {
+        vision: input.some((modality) => /^image(?:\/|$)/i.test(modality)),
+        isTextGeneration,
+    };
+}
+
+function readOpenCodeGoCapabilities(typed: OpenCodeGoModelItem): {
+    readonly reasoning?: boolean;
+    readonly supportsTools?: boolean;
+    readonly supportsRequiredToolChoice?: boolean;
+    readonly supportsStrictOutput?: boolean;
+} {
+    const capabilities = typed.capabilities ?? {};
+    const toolChoices = typed.api?.["chat-completions"]?.capabilities?.tools?.choice;
+    const entries: readonly (readonly [string, boolean | undefined])[] = [
+        ["reasoning", readBoolean(capabilities.reasoning?.supported)],
+        ["supportsTools", readBoolean(capabilities.tools?.supported)],
+        ["supportsRequiredToolChoice", Array.isArray(toolChoices) ? toolChoices.includes("required") : undefined],
+        ["supportsStrictOutput", readBoolean(capabilities.structured_output)],
+    ];
+    return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+}
+
+function parseOpenCodeGoModelItem(item: unknown): ProviderModel {
+    if (item === null || typeof item !== "object") {
+        throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed model item.');
+    }
+    const typed = item as OpenCodeGoModelItem;
+    const id = readNonEmptyString(typed.id);
+    if (id === undefined) {
+        throw new ModelCatalogError("protocol", 'Provider "opencode-go" returned malformed model item.');
+    }
+    const displayName = readNonEmptyString(typed.name);
+    const contextWindowTokens = readPositiveSafeInteger(typed.limit?.context);
+    const maxOutputTokens = readPositiveSafeInteger(typed.limit?.output);
+    return {
+        id,
+        ...(displayName === undefined ? {} : { displayName }),
+        ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+        ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+        ...readOpenCodeGoModalities(typed),
+        ...readOpenCodeGoCapabilities(typed),
+    };
 }

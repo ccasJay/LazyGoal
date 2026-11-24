@@ -742,3 +742,62 @@ test("ProviderModelFetcher: opencode-go 畸形响应映射为脱敏 protocol 错
             && !String(error.message).includes(CANARY_API_KEY),
     );
 });
+
+test("ProviderModelFetcher: opencode-go 正确处理缺省字段、纯文本模态与非法容量值", async () => {
+    const fakeFetch: typeof fetch = async () => new Response(
+        JSON.stringify({
+            data: [
+                {
+                    id: "  embed-1  ",
+                    name: "   ",
+                    type: "embedding",
+                    limit: { context: 0, output: 1.5 },
+                },
+                {
+                    id: "text-only",
+                    type: "chat",
+                    modalities: { input: ["text", 123], output: ["text"] },
+                    limit: { context: -10, output: 4096 },
+                    api: { "chat-completions": { capabilities: { tools: { choice: ["auto", "required"] } } } },
+                },
+            ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels(
+        { provider: "opencode-go", model: "text-only", apiKey: CANARY_API_KEY },
+        { fetch: fakeFetch },
+    );
+
+    assert.deepEqual(models, [
+        {
+            id: "embed-1",
+            isTextGeneration: false,
+        },
+        {
+            id: "text-only",
+            maxOutputTokens: 4096,
+            vision: false,
+            supportsRequiredToolChoice: true,
+            isTextGeneration: true,
+        },
+    ]);
+});
+
+test("ProviderModelFetcher: opencode-go 畸形模型条目映射为脱敏 protocol 错误", async () => {
+    const fetcher = new DefaultProviderModelFetcher();
+    for (const badItem of [null, {}, { id: "   " }]) {
+        const fakeFetch: typeof fetch = async () => new Response(JSON.stringify({ data: [badItem] }), { status: 200 });
+        await assert.rejects(
+            fetcher.fetchModels(
+                { provider: "opencode-go", model: "kimi-k3", apiKey: CANARY_API_KEY },
+                { fetch: fakeFetch },
+            ),
+            (error: unknown) => error instanceof ModelCatalogError
+                && error.kind === "protocol"
+                && !String(error.message).includes(CANARY_API_KEY),
+        );
+    }
+});
