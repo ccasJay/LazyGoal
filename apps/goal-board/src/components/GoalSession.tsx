@@ -642,14 +642,14 @@ export function GoalSession({
                 </div>
               )}
               {waitingArea.processing && (
-                <div className="composer-note">This Goal is waiting for runtime processing.</div>
+                <div className="composer-note">This Goal is waiting to continue.</div>
               )}
               {session.runStatus === "running" && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">
                     {recoveryRequired
-                      ? "The previous Worker stopped while this Run was active. Its last action may have had external effects."
-                      : "This Goal is running in a Worker."}
+                      ? "This Run stopped unexpectedly while active. Its last action may have had external effects."
+                      : "Goal is running."}
                   </div>
                   <div className="composer-tools">
                     <div className="composer-controls">{renderPermissionControl(true)}</div>
@@ -684,7 +684,7 @@ export function GoalSession({
                   onResume={onSubmitResume}
                 />
               ) : (
-                <div className="composer-note">The Runtime is starting this Goal.</div>
+                <div className="composer-note">Starting this Goal…</div>
               ))}
               {waitingArea.recording && (
                 <div className="composer-note">The approved action is being recorded.</div>

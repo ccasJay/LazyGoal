@@ -192,7 +192,7 @@ export function runVisibleEntries(entries: readonly SessionTimelineEntry[], expa
  *
  * @remarks
  * 消息、事实和临时正文保留各自的稳定来源身份；状态为终态的 Run 才显示终态行，阶段事实
- * 不改变 Run 状态。后续 Run 以用户消息开头时，直接从该输入行开始显示并隐藏重复的输入应用事实；其他 Run 保留可折叠标题。
+ * 不改变 Run 状态。所有 Run 都保留一致的可折叠标题与状态；后续 Run 以用户消息开头时隐藏重复的输入应用事实。
  * Run 默认全部展开，折叠后只保留 Run 标题行；折叠状态按 Run 身份记录，
  * 追加内容与结算不覆盖用户选择。工具活动以真实
  * 动作组呈现，普通工具默认折叠，失败与等待组默认展开。同一 Action 的授权、执行、重试
@@ -348,32 +348,32 @@ export function SessionTimeline({
         const expanded = isRunExpanded(expandedRuns, run.runId);
         const entries = projection.items.filter(item => item.runId === run.runId && item.kind !== "run");
         const firstMessage = entries.find((entry): entry is Extract<SessionTimelineEntry, { kind: "message" }> => entry.kind === "message");
-        const continuationRun = run.position.runOrder > 0 && firstMessage?.role === "user";
-        const contentExpanded = continuationRun || expanded;
-        const visible = contentExpanded ? entries : runVisibleEntries(entries, expanded);
+        const hasLeadingUserMessage = run.position.runOrder > 0 && firstMessage?.role === "user";
+        const visible = runVisibleEntries(entries, expanded);
         const stableVisible = visible.filter(entry => liveOrderOf(entry) === undefined);
-        const runVisible = continuationRun
+        const runVisible = hasLeadingUserMessage
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
+        const runResult = runResultLabel(run, currentRunId);
         const content = <>
           {renderTimelineEntries(runVisible, options)}
-          {contentExpanded && run.runId === currentRunId && renderLiveTail(
+          {expanded && run.runId === currentRunId && renderLiveTail(
             visible,
             pendingSteps,
             liveEntries.filter((entry) => entry.runId === run.runId),
           )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
-          {continuationRun ? content : <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
+          <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
               <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
               <strong>Run {run.position.runOrder + 1}</strong>
               <span className={`timeline-run-status ${run.status}`}><RunStatusIcon status={run.status} />{formatRunStatus(run.status)}</span>
-              <span className="timeline-run-result">{run.detail?.message ?? (run.status === "failed" ? "Failure reason unavailable" : run.status === "completed" ? "Run finished; answer accuracy is not indicated" : run.runId === currentRunId ? "Current run" : "Execution history")}</span>
+              {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
               {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
             </Button></CollapsibleTrigger>
             <CollapsibleContent forceMount>{content}</CollapsibleContent>
-          </Collapsible>}
+          </Collapsible>
         </div>;
       })}
       {!projection.items.some(item => item.kind === "run") && <>{renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), options)}{renderLiveTail(projection.items, pendingSteps, liveEntries)}</>}
@@ -1383,4 +1383,14 @@ function formatRunStatus(status: string): string {
   if (status === "created") return "Starting";
   if (status === "cancelled") return "Stopped";
   return sharedStatusLabels[status] ?? "Pending";
+}
+
+function runResultLabel(
+  run: Extract<SessionTimelineEntry, { kind: "run" }>,
+  currentRunId: string,
+): string | undefined {
+  if (run.detail?.message !== undefined) return run.detail.message;
+  if (run.status === "failed") return "Failure reason unavailable";
+  if (run.status === "completed" || run.status === "cancelled") return undefined;
+  return run.runId === currentRunId ? "Current run" : undefined;
 }

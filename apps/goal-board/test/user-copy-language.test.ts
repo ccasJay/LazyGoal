@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+(globalThis as any).React = React;
+
+if (typeof globalThis.window === "undefined") {
+  (globalThis as any).window = {
+    location: { hash: "", host: "localhost", protocol: "http:" },
+    setTimeout,
+    clearTimeout,
+  };
+}
 
 const srcRoot = join(import.meta.dirname, "..", "src");
 
@@ -38,4 +50,25 @@ test("user-facing copy in goal-board src contains no CJK text", async () => {
     if (/[\u4e00-\u9fff]/.test(content)) offenders.push(file);
   }
   assert.deepEqual(offenders, []);
+});
+
+test("session status and recovery copy avoids internal Worker and Runtime jargon", async () => {
+  const { RunRecoveryRow } = await import("../src/components/RunRecoveryControls");
+  const recoveryRowHtml = renderToStaticMarkup(React.createElement(RunRecoveryRow, {
+    resume: { available: true },
+    busy: false,
+    modelLabel: "GPT-4o",
+    onResume: () => {},
+  }));
+  assert.doesNotMatch(recoveryRowHtml, /\b(Worker|Runtime)\b/i);
+  assert.match(recoveryRowHtml, /This Goal has not started yet\./);
+
+  const [goalSessionSource, recoveryControlsSource] = await Promise.all([
+    readFile(join(srcRoot, "components", "GoalSession.tsx"), "utf8"),
+    readFile(join(srcRoot, "components", "RunRecoveryControls.tsx"), "utf8"),
+  ]);
+  for (const source of [stripComments(goalSessionSource), stripComments(recoveryControlsSource)]) {
+    assert.doesNotMatch(source, /"[^"]*\b(Worker|Runtime)\b[^"]*"/);
+    assert.doesNotMatch(source, />\s*[^<{]*\b(Worker|Runtime)\b[^<{]*</);
+  }
 });

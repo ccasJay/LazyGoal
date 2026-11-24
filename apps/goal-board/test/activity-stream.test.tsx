@@ -311,9 +311,37 @@ test("saved answers offer navigation to a later loaded answer without claiming i
   assert.doesNotMatch(render([answer("run-1", 0)]), /View later answer/);
 });
 
-test("completed runs distinguish execution status from answer accuracy", () => {
+test("completed runs show concise status without redundant accuracy disclaimer", () => {
   const html = render([{ kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: position(0) }]);
-  assert.match(html, /Run finished; answer accuracy is not indicated/);
+  assert.match(html, /Run 1/);
+  assert.match(html, /Completed/);
+  assert.doesNotMatch(html, /answer accuracy is not indicated/);
+  assert.doesNotMatch(html, /Execution history/);
+
+  const failedWithoutMessage = render([{ kind: "run", itemId: "run:run-2", runId: "run-2", status: "failed", position: position(0) }]);
+  assert.match(failedWithoutMessage, /Failure reason unavailable/);
+});
+
+test("multi-run continuation renders symmetric collapsible run headers and hides duplicate input applied fact", () => {
+  const pos = (runId: string, runOrder: number, sequence: number, itemKind: "fact" | "message" = "fact") => ({
+    runId, runOrder, sequence, itemKind, order: 0,
+  });
+  const html = render([
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: pos("run-1", 0, 0) },
+    { kind: "message", itemId: "msg:u1", presentationKey: "msg:u1", runId: "run-1", role: "user", content: "First question", position: pos("run-1", 0, 1, "message") },
+    { kind: "message", itemId: "msg:a1", presentationKey: "msg:a1", runId: "run-1", role: "assistant", purpose: "answer", content: "First answer", position: pos("run-1", 0, 2, "message") },
+    { kind: "run", itemId: "run:run-2", runId: "run-2", status: "completed", position: pos("run-2", 1, 0) },
+    { kind: "fact", itemId: "fact:input-2", runId: "run-2", eventType: "session_input_applied", title: "Queued input applied", position: pos("run-2", 1, 1) },
+    { kind: "message", itemId: "msg:u2", presentationKey: "msg:u2", runId: "run-2", role: "user", content: "Follow-up question", position: pos("run-2", 1, 2, "message") },
+    { kind: "message", itemId: "msg:a2", presentationKey: "msg:a2", runId: "run-2", role: "assistant", purpose: "answer", content: "Follow-up answer", position: pos("run-2", 1, 3, "message") },
+  ]);
+
+  assert.equal((html.match(/timeline-run-summary/g) ?? []).length, 2);
+  assert.match(html, /Run 1/);
+  assert.match(html, /Run 2/);
+  assert.doesNotMatch(html, /Queued input applied/);
+  assert.match(html, /Follow-up question/);
+  assert.match(html, /Follow-up answer/);
 });
 
 test("a manually collapsed failure keeps its diagnostic summary visible", () => {

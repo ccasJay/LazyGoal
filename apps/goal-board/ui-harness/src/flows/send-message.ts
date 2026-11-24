@@ -9,7 +9,7 @@ const MESSAGE = "Rotate the OAuth client secret before the next deploy.";
  *
  * @remarks
  * 受理时场景先提交用户消息和 `running` 状态；Run 完成后，`state_committed` 触发活动与
- * 消息重读。继续执行的 Run 内联呈现，因此流程断言持久化助手正文，而非 Run 摘要。
+ * 消息重读。各 Run 保持对称标题栏，流程断言持久化助手正文。
  */
 export const sendMessageFlow: UiFlow = {
   id: "send-message",

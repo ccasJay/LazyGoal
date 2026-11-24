@@ -33,7 +33,7 @@ test("observe flow records frames with evolving page facts", { timeout: 30_000 }
   assert.ok(report.frames.some((frame) => frame.facts.progressTitles.some((title) => title.includes("Waiting for model response"))));
   assert.ok(report.frames.some((frame) => frame.facts.progressTitles.some((title) => title.includes("shell"))));
   assert.equal(report.frames.at(-1)?.facts.currentRunStatus, "Completed");
-  assert.deepEqual(report.frames.at(-1)?.facts.runStatuses, ["Completed"]);
+  assert.deepEqual(report.frames.at(-1)?.facts.runStatuses, ["Completed", "Completed"]);
   assert.equal(report.frames.at(-1)?.facts.liveResponses.length, 0);
   assert.ok(report.frames.every((frame) => frame.path.startsWith(outDir)));
 

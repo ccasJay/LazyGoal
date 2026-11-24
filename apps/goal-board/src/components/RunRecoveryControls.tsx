@@ -63,7 +63,7 @@ export function ResumeRunButton({
           <AlertDialogHeader>
             <AlertDialogTitle>Resume this Run?</AlertDialogTitle>
             <AlertDialogDescription>
-              The previous Worker stopped while the Run was active. The saved checkpoint may not show whether its last action took effect. Continuing could repeat an external action.
+              This Run stopped unexpectedly while active. The saved checkpoint may not show whether its last action took effect. Continuing could repeat an external action.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -145,7 +145,7 @@ export function RunRecoveryRow({
         <CurrentModelControl label={modelLabel} enabled={false} />
       </div>
       <div className="composer-recover-actions">
-        <span className="composer-note">This Goal has not started in the current Worker.</span>
+        <span className="composer-note">This Goal has not started yet.</span>
         <ResumeRunButton action={resume} busy={busy} confirmUnknownEffects={false}
           availableTitle="Resume Run" onResume={onResume} />
       </div>

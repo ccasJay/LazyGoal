@@ -169,7 +169,7 @@ export function useRunCommands({
         return;
       }
       if (verification === "not_applied") {
-        setCommandError("The Runtime has no receipt for this input. Retry with the same identity or edit it.");
+        setCommandError("The local service has no receipt for this input. Retry with the same identity or edit it.");
         return;
       }
       setCommandError("Could not read the input receipt. Try the verification again.");
