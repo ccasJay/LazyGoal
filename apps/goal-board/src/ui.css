@@ -121,3 +121,10 @@
   * { @apply border-border; }
   body { @apply bg-background text-foreground; }
 }
+
+[data-slot="native-select"] {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
