@@ -405,7 +405,9 @@ export class GoalSessionStream implements SessionOutputStream {
     private coalesceTextDelta(event: SessionOutputEvent): boolean {
         const last = this.queue.at(-1);
         if (last === undefined || last.type !== "generation_event" || event.type !== "generation_event") return false;
-        if (last.event.kind !== "text_delta" || event.event.kind !== "text_delta") return false;
+        if (last.event.kind !== event.event.kind) return false;
+        if (last.event.kind !== "text_delta" && last.event.kind !== "reasoning_delta") return false;
+        if (event.event.kind !== "text_delta" && event.event.kind !== "reasoning_delta") return false;
         if (last.event.truncated || event.event.truncated) return false;
         if (last.event.source.goalId !== event.event.source.goalId) return false;
         if (last.event.source.runId !== event.event.source.runId) return false;
@@ -452,10 +454,12 @@ export class GoalSessionStream implements SessionOutputStream {
     }
 }
 
-/** 只表达实时正文的临时输出；缺失不会伪造已提交事实。 */
+/** 只表达实时正文或公开思考流的临时输出；缺失不会伪造已提交事实。 */
 function isTransientOutput(event: SessionOutputEvent): event is Extract<SessionOutputEvent, { type: "generation_event" }> {
     if (event.type !== "generation_event") return false;
-    return event.event.kind === "text_delta" || event.event.kind === "candidate_preview";
+    return event.event.kind === "text_delta"
+        || event.event.kind === "reasoning_delta"
+        || event.event.kind === "candidate_preview";
 }
 
 function isGapNotice(event: SessionOutputEvent): boolean {

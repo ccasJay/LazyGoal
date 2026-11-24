@@ -91,7 +91,7 @@ export type SessionActivityBoundaryReason =
  * 公开生成内容事件。
  *
  * @remarks
- * 只包含公开正文与生成阶段事实；reasoning、结构化协议 JSON 与工具参数不进入
+ * 包含公开正文、原生公开推理流与生成阶段事实；结构化协议 JSON 与工具参数不进入
  * 该联合。
  *
  * @example
@@ -132,6 +132,22 @@ export type SessionGenerationEvent =
          * 位置基于未截断正文计数：公开投影截断不影响后续增量的位置，消费者据此
          * 判断同一块内是否连续。
          */
+        readonly startOffset: number;
+        readonly text: string;
+        readonly truncated: boolean;
+    }
+    | {
+        readonly kind: "reasoning_delta";
+        readonly source: SessionEventSource;
+        /**
+         * 产生该思考内容的公开推理来源键。
+         *
+         * @remarks
+         * 使用与正式正文隔离的命名空间（如 `model_reasoning:<callId>:<blockIndex>`），
+         * 只承载运行期公开思考流，不转为正式消息。
+         */
+        readonly sourceKey: string;
+        /** 本次思考增量在未截断推理块中的起始位置（UTF-16 code unit）。 */
         readonly startOffset: number;
         readonly text: string;
         readonly truncated: boolean;
@@ -485,12 +501,12 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
         case "step_started":
             return { type: "generation_event", event: { kind: "step_started", source } };
         case "model_block_delta": {
-            const delta = readTextDelta(event, event.payload);
+            const delta = readPublicBlockDelta(event, event.payload);
             if (delta === undefined) return undefined;
             return {
                 type: "generation_event",
                 event: {
-                    kind: "text_delta",
+                    kind: delta.kind,
                     source,
                     sourceKey: delta.sourceKey,
                     startOffset: delta.startOffset,
@@ -500,12 +516,12 @@ function classifySemanticEvent(event: ExecutionStreamEvent): SessionOutputEvent 
             };
         }
         case "model_block_completed": {
-            const whole = readWholeText(event, event.payload);
+            const whole = readWholePublicBlock(event, event.payload);
             if (whole === undefined) return undefined;
             return {
                 type: "generation_event",
                 event: {
-                    kind: "text_delta",
+                    kind: whole.kind,
                     source,
                     sourceKey: whole.sourceKey,
                     startOffset: whole.startOffset,
@@ -719,36 +735,46 @@ function readInputOutcome(payload: unknown): SessionInputOutcome | undefined {
     return payload as unknown as SessionInputOutcome;
 }
 
-function readTextDelta(event: ExecutionStreamEvent, payload: unknown): {
+function readPublicBlockDelta(event: ExecutionStreamEvent, payload: unknown): {
+    readonly kind: "text_delta" | "reasoning_delta";
     readonly text: string;
     readonly truncated: boolean;
     readonly sourceKey: string;
     readonly startOffset: number;
 } | undefined {
     if (!isRecord(payload)) return undefined;
-    if (payload.deltaKind !== "text" || typeof payload.delta !== "string") return undefined;
-    const identity = readBlockIdentity(event, payload);
+    if ((payload.deltaKind !== "text" && payload.deltaKind !== "reasoning") || typeof payload.delta !== "string") {
+        return undefined;
+    }
+    const channel = payload.deltaKind;
+    const identity = readBlockIdentity(event, payload, channel);
     if (identity === undefined) return undefined;
     return {
+        kind: channel === "reasoning" ? "reasoning_delta" : "text_delta",
         ...identity,
         text: payload.delta.slice(0, MAX_LIVE_TEXT_LENGTH),
         truncated: payload.delta.length > MAX_LIVE_TEXT_LENGTH,
     };
 }
 
-function readWholeText(event: ExecutionStreamEvent, payload: unknown): {
+function readWholePublicBlock(event: ExecutionStreamEvent, payload: unknown): {
+    readonly kind: "text_delta" | "reasoning_delta";
     readonly text: string;
     readonly truncated: boolean;
     readonly sourceKey: string;
     readonly startOffset: number;
 } | undefined {
     if (!isRecord(payload)) return undefined;
-    if (payload.blockType !== "text" || payload.delivery !== "whole") return undefined;
-    if (payload.format === "json") return undefined;
+    if ((payload.blockType !== "text" && payload.blockType !== "reasoning") || payload.delivery !== "whole") {
+        return undefined;
+    }
+    if (payload.blockType === "text" && payload.format === "json") return undefined;
     if (typeof payload.text !== "string" || payload.text.length === 0) return undefined;
-    const identity = readBlockIdentity(event, payload);
+    const channel = payload.blockType;
+    const identity = readBlockIdentity(event, payload, channel);
     if (identity === undefined) return undefined;
     return {
+        kind: channel === "reasoning" ? "reasoning_delta" : "text_delta",
         ...identity,
         text: payload.text.slice(0, MAX_LIVE_TEXT_LENGTH),
         truncated: payload.text.length > MAX_LIVE_TEXT_LENGTH,
@@ -766,21 +792,24 @@ function readTextInvalidation(event: ExecutionStreamEvent, payload: unknown):
     if (!isRecord(payload)) return undefined;
     const reason = payload.reason;
     if (reason !== "cancelled" && reason !== "failed" && reason !== "discarded") return undefined;
-    const identity = readBlockIdentity(event, payload);
+    const identity = readBlockIdentity(event, payload, "text");
     if (identity === undefined) return undefined;
     return { sourceKey: identity.sourceKey, reason };
 }
 
 /**
- * 从块事件中读取正文来源键与块内起始位置。
+ * 从块事件中读取公开正文或公开推理的来源键与块内起始位置。
  *
  * @remarks
- * 有模型调用身份时用 `model_text` 来源，否则用事件所属执行单元作为
- * `stage_output` 来源，与提交正式消息时使用的来源一致。两者都不存在时不猜造
- * 来源：这类事件不进入公开正文投影。整块交付没有增量，位置固定为 `0`。
+ * 正文块有模型调用身份时用 `model_text` 来源，否则用 `stage_output` 来源，与提交正式消息一致；
+ * 推理块使用独立的 `model_reasoning` / `stage_reasoning` 前缀，避免与正式正文来源冲突。
+ * 两者都不存在时不猜造来源：这类事件不进入公开流投影。整块交付没有增量，位置固定为 `0`。
  */
-function readBlockIdentity(event: ExecutionStreamEvent, payload: Record<string, unknown>):
-    { readonly sourceKey: string; readonly startOffset: number } | undefined {
+function readBlockIdentity(
+    event: ExecutionStreamEvent,
+    payload: Record<string, unknown>,
+    channel: "text" | "reasoning" = "text",
+): { readonly sourceKey: string; readonly startOffset: number } | undefined {
     const blockIndex = payload.blockIndex;
     if (!Number.isSafeInteger(blockIndex) || Number(blockIndex) < 0) return undefined;
     const startOffset = payload.startOffset ?? 0;
@@ -788,13 +817,17 @@ function readBlockIdentity(event: ExecutionStreamEvent, payload: Record<string, 
     const modelCallId = payload.modelCallId;
     if (typeof modelCallId === "string" && modelCallId.length > 0) {
         return {
-            sourceKey: goalMessageSourceKey(createModelTextSource(modelCallId, Number(blockIndex))),
+            sourceKey: channel === "reasoning"
+                ? `model_reasoning:${modelCallId}:${Number(blockIndex)}`
+                : goalMessageSourceKey(createModelTextSource(modelCallId, Number(blockIndex))),
             startOffset: Number(startOffset),
         };
     }
     if (event.executionUnitId !== undefined && event.executionUnitId.length > 0) {
         return {
-            sourceKey: goalMessageSourceKey(createStageOutputSource(event.executionUnitId, Number(blockIndex))),
+            sourceKey: channel === "reasoning"
+                ? `stage_reasoning:${event.executionUnitId}:${Number(blockIndex)}`
+                : goalMessageSourceKey(createStageOutputSource(event.executionUnitId, Number(blockIndex))),
             startOffset: Number(startOffset),
         };
     }
