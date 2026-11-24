@@ -149,7 +149,7 @@ const technicalEventTypes = new Set([
 
 const failureEventTypes = new Set(["action_rejected", "tool_attempt_failed", "context_lookup_failed", "run_stage_rejected"]);
 const compactStepKinds = new Set(["model_started", "model_completed", "step_started"]);
-const streamingRedundantStepKinds = new Set(["model_started", "assistant_text_delta"]);
+const streamingRedundantStepKinds = new Set(["model_started", "model_completed", "step_started", "assistant_text_delta"]);
 
 /**
  * Run 折叠的默认展开规则。
@@ -343,13 +343,25 @@ export function SessionTimeline({
       visible.some((entry) => entry.kind === "candidate-preview" && entry.status === "generating")
       || live.some((entry) => entry.kind === "live-preview" && entry.active)
     );
+    const visiblePending = [...pending.entries()]
+      .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""));
+    let latestCompactUnitId: string | undefined;
+    let latestCompactOrder = -1;
+    for (const [unitId, entries] of visiblePending) {
+      const latest = entries.at(-1);
+      if (latest === undefined || !compactStepKinds.has(latest.kind)) continue;
+      if (latest.order >= latestCompactOrder) {
+        latestCompactOrder = latest.order;
+        latestCompactUnitId = unitId;
+      }
+    }
     const nodes = [
       ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
         .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], renderOptions) })),
-      ...[...pending.entries()]
-        .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""))
+      ...visiblePending
+        .filter(([unitId, entries]) => !compactStepKinds.has(entries.at(-1)?.kind ?? "") || unitId === latestCompactUnitId)
         .map(([unitId, entries]) => ({
           order: entries[0]?.order ?? 0,
           key: `steps:${unitId}`,

@@ -345,3 +345,47 @@ test("live reasoning interleaves before matching execution-unit tools in event s
   assert.ok(think2 > readA && readB > think2, "Thinking 2 must fall between Read a.ts and Read b.ts");
   assert.ok(think3 > readB, "Active uncommitted Thinking 3 must remain at the live tail after Read b.ts");
 });
+
+test("streaming draft answer suppresses Processing model response and deduplicates trailing compact transition rows", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  entries = progress(entries, event({ kind: "model_completed" }), 1500);
+  entries = progress(entries, event({ kind: "model_started", stage: "decide", executionUnitId: "unit-2" }), 2000);
+  entries = progress(entries, event({ kind: "model_completed" }), 2500);
+
+  const duplicateHtml = renderToStaticMarkup(<SessionTimeline
+    projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  const matches = duplicateHtml.match(/Processing model response/g) ?? [];
+  assert.equal(matches.length, 1, "multiple pending compact transitions collapse to the latest single status row");
+
+  const streamingHtml = renderToStaticMarkup(<SessionTimeline
+    projection={{
+      stages: [],
+      actionGroups: [],
+      items: [
+        { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running",
+          position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact", order: 0 } },
+        { kind: "candidate-preview", itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
+          runId: "run-1", content: "Streaming table", status: "generating",
+          missingPrefix: false, truncated: false },
+      ],
+    }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  assert.doesNotMatch(streamingHtml, /Processing model response/);
+});
