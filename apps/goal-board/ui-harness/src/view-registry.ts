@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { SessionTab } from "../../src/types";
@@ -115,6 +116,23 @@ export interface LaunchOptions {
   readonly fixedTime?: string;
   /** 允许忽略的错误消息白名单。 */
   readonly ignorePatterns?: readonly (string | RegExp)[];
+  /** 记录 Chromium JS 覆盖率；省略时不采集。 */
+  readonly coverage?: CoverageRecordOptions;
+}
+
+/**
+ * Chromium JS 覆盖率记录参数。
+ *
+ * @remarks
+ * 采集从页面创建后、首次导航前开始，在 `cleanup()` 关闭页面之前停止。
+ * 记录是 Playwright 原始的 V8 coverage 数组，每个场景一个文件；source map
+ * 映射与 LCOV 生成由覆盖率报告步骤完成。只有 Chromium 支持该采集。
+ */
+export interface CoverageRecordOptions {
+  /** 记录输出目录；不存在时由 `cleanup()` 创建。 */
+  readonly dir: string;
+  /** 场景名称，作为记录文件名（不含 `.json`）。 */
+  readonly name: string;
 }
 
 /** 环境运行上下文。 */
@@ -142,6 +160,19 @@ const DISABLE_ANIMATIONS_CSS = `
 
 /** 截图与诊断使用的固定时钟时间，避免相对时长随运行时刻漂移。 */
 export const DEFAULT_FIXED_TIME = "2026-01-01T12:00:00.000Z";
+
+/**
+ * 停止页面 JS 覆盖率采集并写入场景记录。
+ *
+ * @param page - 仍在打开的页面；关闭后无法再停止采集。
+ * @param target - 记录目录与场景名称。
+ * @throws Playwright 停止采集失败或目录、文件写入失败时抛出。
+ */
+async function recordCoverage(page: Page, target: CoverageRecordOptions): Promise<void> {
+  const entries = await page.coverage.stopJSCoverage();
+  await mkdir(target.dir, { recursive: true });
+  await writeFile(join(target.dir, `${target.name}.json`), JSON.stringify(entries));
+}
 
 /**
  * 启动隔离且确定性的 UI 验收环境。
@@ -199,10 +230,19 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
 
   let activeBrowser: Browser | undefined;
   let activeContext: BrowserContext | undefined;
+  let coverageSession: { readonly page: Page; readonly target: CoverageRecordOptions } | undefined;
   const cleanup = async () => {
-    await activeContext?.close().catch(() => {});
-    await activeBrowser?.close().catch(() => {});
-    await server?.close().catch(() => {});
+    const coverage = coverageSession;
+    coverageSession = undefined;
+    try {
+      if (coverage !== undefined) {
+        await recordCoverage(coverage.page, coverage.target);
+      }
+    } finally {
+      await activeContext?.close().catch(() => {});
+      await activeBrowser?.close().catch(() => {});
+      await server?.close().catch(() => {});
+    }
   };
 
   try {
@@ -249,6 +289,10 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
     }
 
     const page = await context.newPage();
+    if (options.coverage !== undefined) {
+      await page.coverage.startJSCoverage({ resetOnNavigation: false });
+      coverageSession = { page, target: options.coverage };
+    }
     const diagnostics = createDiagnosticsCollector(page, {
       view: viewDef.name,
       ignorePatterns: options.ignorePatterns,

@@ -28,6 +28,7 @@
     "build:web": "npm run --prefix apps/goal-board build",
     "dev:web": "npm run --prefix apps/goal-board dev",
     "check:ui-harness": "npm run --prefix apps/goal-board check:ui-harness",
+    "coverage:goal-board": "npm --prefix apps/goal-board run build:coverage && npm --prefix apps/goal-board run coverage:ui",
     "ui": "npm run --prefix apps/goal-board ui --",
     "test:ui-harness": "tsx --test apps/goal-board/ui-harness/test/*.test.ts",
     "test:ui-visual": "npm run --prefix apps/goal-board test:ui-visual",
