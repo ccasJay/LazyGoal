@@ -415,7 +415,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .current-model-control:disabled { opacity: .75; cursor: default; }
 .composer-extra-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) 0 0; }
 .composer-extra-controls .composer-controls { display: none; }
-.command-candidates { display: grid; gap: 3px; margin-bottom: 8px; padding: 5px; border: var(--border-width) solid var(--line); border-radius: 0; background: var(--surface); }
+.command-candidates { position: absolute; left: 24px; right: 24px; bottom: calc(100% + 6px); z-index: 10; display: grid; width: min(calc(100% - 48px), var(--conversation-width)); height: auto; min-height: 0; margin: 0 auto; gap: 3px; padding: 5px; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); background: var(--panel); box-shadow: var(--shadow-overlay); }
 .command-candidate { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: var(--radius-small); text-align: left; }
 .command-candidate.active, .command-candidate:hover:not(:disabled) { background: var(--accent-soft); }
 .command-candidate-name { min-width: 62px; color: var(--accent-ink); font-size: var(--font-size-xs); font-weight: 650; }
