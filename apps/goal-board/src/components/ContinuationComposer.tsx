@@ -1,0 +1,84 @@
+import type { ReactNode } from "react";
+import type { BrowserGoalSessionState } from "../../../../packages/web-contracts/src/index";
+import type { MetricsState } from "../types";
+import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
+import { ContextWindowIndicator } from "./ContextWindowIndicator";
+import { CurrentModelControl, MessageComposer, SupervisorIndicator } from "./MessageComposer";
+
+/**
+ * 已结算手动 Goal 的续接输入框。
+ *
+ * @remarks
+ * 是否显示由服务端的续接资格决定，发送可用性只来自工作台动作。连接重建、状态过期或命令在途
+ * 时保留草稿并阻止提交；`busy` 只表示在途命令，负责忙碌文案。
+ *
+ * @example
+ * ```tsx
+ * <ContinuationComposer session={session} action={workbench.send_message} busy={commandBusy}
+ *   draft={text} onDraftChange={setText} onSubmit={submit} permissionControls={controls} />
+ * ```
+ */
+export function ContinuationComposer({
+  session,
+  action,
+  busy,
+  allowNewDecisions,
+  sessionUnreadable,
+  canSwitchModel,
+  modelLabel,
+  metrics,
+  thinkingEffort,
+  draft,
+  onDraftChange,
+  onSubmit,
+  permissionControls,
+  supervisor,
+  onOpenModelPicker,
+  onReleaseSupervisor,
+}: {
+  readonly session: BrowserGoalSessionState;
+  readonly action: WorkbenchAction;
+  readonly busy: boolean;
+  readonly allowNewDecisions: boolean;
+  readonly sessionUnreadable: boolean;
+  readonly canSwitchModel: boolean;
+  readonly modelLabel: string;
+  readonly metrics?: MetricsState;
+  readonly thinkingEffort: ReactNode;
+  readonly draft: string;
+  readonly onDraftChange: React.Dispatch<React.SetStateAction<string>>;
+  readonly onSubmit: (content: string) => Promise<boolean>;
+  readonly permissionControls: ReactNode;
+  readonly supervisor: boolean;
+  readonly onOpenModelPicker: () => void;
+  readonly onReleaseSupervisor: () => void;
+}) {
+  return (
+    <MessageComposer
+      key={`continuation-${session.currentRunId}`}
+      busy={busy}
+      submitBlocked={!action.available}
+      submitBlockedReason={action.available ? undefined : workbenchReasonText(action.reason)}
+      placeholder="Continue this Goal with another message…"
+      textareaLabel="Continue this Goal"
+      showHint={false}
+      draftValue={draft}
+      onDraftChange={onDraftChange}
+      submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
+      footerControls={permissionControls}
+      sendControls={
+        <>
+          {supervisor && <SupervisorIndicator busy={busy} onRelease={onReleaseSupervisor} />}
+          <ContextWindowIndicator state={metrics} />
+          {thinkingEffort}
+          <CurrentModelControl
+            label={modelLabel}
+            enabled={canSwitchModel && !busy && allowNewDecisions && !sessionUnreadable}
+            onClick={onOpenModelPicker}
+          />
+        </>
+      }
+      onSubmit={onSubmit}
+    />
+  );
+}

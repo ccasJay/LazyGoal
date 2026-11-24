@@ -2,9 +2,12 @@ import type {
   BrowserActivityPage,
   BrowserGoalEvent,
   BrowserGoalList,
+  BrowserGoalSession,
   BrowserGoalSessionEnvelope,
+  BrowserGoalSessionState,
   BrowserGoalSessionStateEnvelope,
   BrowserInteractionDetailResult,
+  BrowserPendingAction,
   BrowserSessionState,
   SessionMetricsSnapshot,
 } from "../../../../../packages/web-contracts/src/index";
@@ -250,6 +253,91 @@ export const sessionWaitingScenario: FixtureScenario = {
     data: createDefaultModelCatalog(),
   },
 };
+
+function waitingIdleGoalState(pendingAction?: BrowserPendingAction): BrowserGoalSessionState {
+  return {
+    goalId: WAITING_GOAL_ID,
+    intent: waitingStateEnvelope.goal.intent,
+    currentRunId: WAITING_RUN_ID,
+    runStatus: "waiting",
+    currentRunStepCount: 1,
+    ...(pendingAction === undefined ? {} : { pendingAction }),
+    history: waitingStateEnvelope.goal.history,
+  };
+}
+
+function waitingIdleGoal(pendingAction?: BrowserPendingAction): BrowserGoalSession {
+  return {
+    goalId: WAITING_GOAL_ID,
+    intent: waitingSessionEnvelope.goal.intent,
+    currentRunId: WAITING_RUN_ID,
+    runStatus: "waiting",
+    messages: waitingSessionEnvelope.goal.messages,
+    runs: waitingSessionEnvelope.goal.runs,
+    ...(pendingAction === undefined ? {} : { pendingAction }),
+    historyTruncated: false,
+  };
+}
+
+function waitingIdleSessionState(): BrowserSessionState {
+  return {
+    goalId: WAITING_GOAL_ID,
+    runId: WAITING_RUN_ID,
+    runStatus: "waiting",
+    commitRevision: 1,
+    queueRevision: 1,
+    queuePaused: false,
+    pendingMessageCount: 0,
+    pendingSteerCount: 0,
+    messages: waitingSessionState.messages,
+    needsRecovery: false,
+    executionOwner: true,
+  };
+}
+
+function waitingVariantScenario(
+  id: string,
+  description: string,
+  pendingAction?: BrowserPendingAction,
+): FixtureScenario {
+  const session = waitingIdleSessionState();
+  return {
+    ...sessionWaitingScenario,
+    id,
+    description,
+    goalSessionEnvelopes: {
+      [WAITING_GOAL_ID]: { data: { goal: waitingIdleGoal(pendingAction), session } },
+    },
+    goalSessionStateEnvelopes: {
+      [WAITING_GOAL_ID]: { data: { goal: waitingIdleGoalState(pendingAction), session } },
+    },
+    activities: {
+      [WAITING_GOAL_ID]: { data: waitingActivityPage },
+    },
+    events: {
+      [WAITING_GOAL_ID]: { initialEvents: [{ type: "state_sync", goalId: WAITING_GOAL_ID, state: session }] },
+    },
+  };
+}
+
+/** 等待 Runtime 处理、且没有待处理交互或 Action 的 Session 场景。 */
+export const sessionWaitingRuntimeScenario: FixtureScenario = waitingVariantScenario(
+  "session-waiting-runtime",
+  "Session waiting for runtime processing without a pending interaction",
+);
+
+/** 已批准 Action 正在记录、尚无交互视图的 Session 场景。 */
+export const sessionWaitingRecordingScenario: FixtureScenario = waitingVariantScenario(
+  "session-waiting-recording",
+  "Session recording an approved action before the Run continues",
+  {
+    actionId: "action-recording-1",
+    toolId: "write_file",
+    status: "approved",
+    inputPreview: "workspace/config.json",
+    inputPreviewTruncated: false,
+  },
+);
 
 /** 带 Context 占用结算的 Session 指标场景，用于验证主行比例与可访问详情。 */
 export const sessionContextMetricsScenario: FixtureScenario = {

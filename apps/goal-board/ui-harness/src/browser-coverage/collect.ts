@@ -3,6 +3,9 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { launchEnvironment, type ViewName } from "../view-registry";
+import type { FixtureScenario } from "../fixture-types";
+import { sessionCommandScenario } from "../scenarios/session-command-scenario";
+import { createSessionRecoveryScenario, SESSION_RECOVERY_GOAL_ID } from "../scenarios/session-recovery-scenario";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -16,6 +19,10 @@ interface CoverageScenario {
   readonly name: string;
   /** 目标视图。 */
   readonly view: ViewName;
+  /** 覆盖默认视图场景的 Fixture 场景。 */
+  readonly scenario?: FixtureScenario;
+  /** 覆盖默认视图目标 Goal 的标识。 */
+  readonly goalId?: string;
   /** 页面就绪后的交互步骤。 */
   readonly run: (page: Page) => Promise<void>;
 }
@@ -59,11 +66,69 @@ async function browseProviderModels(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
 }
 
+/** 打开已创建但未启动的可恢复 Run，并直接提交恢复。 */
+async function resumeCreatedRun(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Resume Run", exact: true }).click();
+  await page.locator(".composer-recover-row").waitFor();
+}
+
+/** 打开中断的恢复点并展开副作用确认。 */
+async function openResumeConfirmation(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Resume Run", exact: true }).click();
+  await page.getByRole("alertdialog").waitFor();
+}
+
+/** 在已结算 Goal 的续接输入框键入草稿。 */
+async function typeContinuation(page: Page): Promise<void> {
+  const textbox = page.getByRole("textbox", { name: "Continue this Goal" });
+  await textbox.waitFor();
+  await textbox.fill("Cover the continuation composer");
+}
+
+/** 从续接输入启动一个新 Run，并在运行中提交暂停。 */
+async function stopRunningRun(page: Page): Promise<void> {
+  const textbox = page.getByRole("textbox", { name: "Continue this Goal" });
+  await textbox.waitFor();
+  await textbox.fill("Start a Run and then pause it");
+  await page.locator(".composer button.send").click();
+  const stop = page.locator(".composer-recover-actions button.send");
+  await stop.waitFor();
+  await stop.click();
+}
+
 const SCENARIOS: readonly CoverageScenario[] = [
   { name: "session-open", view: "session", run: openSession },
   { name: "model-switch", view: "settings", run: switchModel },
   { name: "settings-open", view: "settings", run: openSettings },
   { name: "provider-browse", view: "settings", run: browseProviderModels },
+  {
+    name: "session-continuation",
+    view: "session",
+    goalId: "goal-session-command",
+    scenario: sessionCommandScenario,
+    run: typeContinuation,
+  },
+  {
+    name: "session-run-stop",
+    view: "session",
+    goalId: "goal-session-command",
+    scenario: sessionCommandScenario,
+    run: stopRunningRun,
+  },
+  {
+    name: "session-recovery-created",
+    view: "session",
+    goalId: SESSION_RECOVERY_GOAL_ID,
+    scenario: createSessionRecoveryScenario("created"),
+    run: resumeCreatedRun,
+  },
+  {
+    name: "session-recovery-interrupted",
+    view: "session",
+    goalId: SESSION_RECOVERY_GOAL_ID,
+    scenario: createSessionRecoveryScenario("running"),
+    run: openResumeConfirmation,
+  },
 ];
 
 /**
@@ -76,6 +141,8 @@ async function collectScenario(scenario: CoverageScenario): Promise<void> {
   const env = await launchEnvironment({
     view: scenario.view,
     distDir,
+    ...(scenario.goalId === undefined ? {} : { goalId: scenario.goalId }),
+    ...(scenario.scenario === undefined ? {} : { scenario: scenario.scenario }),
     coverage: { dir: rawDir, name: scenario.name },
   });
   try {

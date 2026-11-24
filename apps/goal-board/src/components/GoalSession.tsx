@@ -1,16 +1,6 @@
 import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
 import { dispatchBrowserInput } from "../types";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./ui/alert-dialog";
 import { Input } from "./ui/input";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
@@ -24,7 +14,6 @@ import {
   ChevronRight,
   CircleHelp,
   ListChecks,
-  Square,
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -38,7 +27,6 @@ import {
   hasUnknownStopIntent,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
-  workbenchReasonText,
 } from "../workbench-actions";
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
@@ -46,6 +34,8 @@ import { useRunControlContext } from "../context/RunControlContext";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
+import { ContinuationComposer } from "./ContinuationComposer";
+import { RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
 import { SessionBoundary } from "./error-boundary";
 import { projectSessionTimeline } from "../session-timeline";
 import { SessionTimeline } from "./SessionTimeline";
@@ -241,13 +231,15 @@ export function GoalSession({
   const stopOutcomeUnknown = session !== null && hasUnknownStopIntent(
     control.state.intents, session.goalId, session.currentRunId,
   );
+  const continuationAvailable = session?.continuation?.available === true;
+  const recoveryRequired = session?.execution?.state === "recoverable";
   const workbench = selectWorkbenchActions({
     session,
     busy: commandBusy,
     connected: streamConnected,
     stale: stateStale,
     sessionUnreadable: sessionError !== null,
-    canSendText: session?.continuation?.available === true,
+    canSendText: continuationAvailable,
     stopping: session !== null && (stoppingRunId === session.currentRunId
       || (blockingStopIntent && !stopOutcomeUnknown)),
     stopOutcomeUnknown,
@@ -270,7 +262,6 @@ export function GoalSession({
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
-  const [confirmUnknownEffects, setConfirmUnknownEffects] = useState(false);
   const [continuationText, setContinuationText] = useState("");
 
   const projectionGoalKey = session?.goalId ?? null;
@@ -281,7 +272,6 @@ export function GoalSession({
   // 切换 Goal 时清空页面级决定摘要：新会话不复用旧请求的决定记录。
   useEffect(() => {
     setDecisionSummaries([]);
-    setConfirmUnknownEffects(false);
     setContinuationText("");
   }, [projectionGoalKey]);
 
@@ -654,7 +644,7 @@ export function GoalSession({
 
           {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
             <div className="composer-area">
-              {!waitingInteraction && session.continuation?.available !== true && session.runStatus !== "running" && (
+              {!waitingInteraction && !continuationAvailable && session.runStatus !== "running" && (
                 <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
               )}
               {sessionTab === "Activity" && decisionSummaries.length > 0 && (
@@ -748,7 +738,7 @@ export function GoalSession({
               {session.runStatus === "running" && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">
-                    {session.execution?.state === "recoverable"
+                    {recoveryRequired
                       ? "The previous Worker stopped while this Run was active. Its last action may have had external effects."
                       : "This Goal is running in a Worker."}
                   </div>
@@ -762,43 +752,28 @@ export function GoalSession({
                       {thinkingEffortControl}
                       <CurrentModelControl label={retainedDisplay?.label ?? currentModelName} enabled={false} />
                       <div className="composer-recover-actions">
-                        {session.execution?.state === "recoverable" ? (
-                          <Button variant="ghost" size="sm" type="button" className="primary"
-                            disabled={!workbench.resume.available || commandBusy}
-                            title={workbench.resume.available ? "Review and resume this Run" : workbenchReasonText(workbench.resume.reason)}
-                            onClick={() => setConfirmUnknownEffects(true)}>
-                            {commandBusy ? "Resuming…" : "Resume Run"}
-                          </Button>
-                        ) : (
-                          <Button variant="ghost" size="sm" type="button" className="send is-running"
-                            disabled={!workbench.stop.available || commandBusy}
-                            title={workbench.stop.available ? "Stop Run" : workbenchReasonText(workbench.stop.reason)}
-                            onClick={() => void onInterrupt()}>
-                            <Square data-icon fill="currentColor" aria-hidden="true" />
-                            <span className="sr-only">{stoppingRunId === session.currentRunId ? "Stopping…" : "Stop Run"}</span>
-                          </Button>
-                        )}
+                        <RunRecoveryActions
+                          recoveryRequired={recoveryRequired}
+                          resume={workbench.resume}
+                          stop={workbench.stop}
+                          busy={commandBusy}
+                          stopping={stoppingRunId === session.currentRunId}
+                          onInterrupt={() => void onInterrupt()}
+                          onResume={onSubmitResume}
+                        />
                       </div>
                     </div>
                   </div>
                 </div>
               )}
-              {session.runStatus === "created" && (session.execution?.state === "recoverable" ? (
-                <div className="composer-recover-row">
-                  <div className="composer-extra-controls">
-                    <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                    <CurrentModelControl label={currentModelName} enabled={false} />
-                  </div>
-                  <div className="composer-recover-actions">
-                    <span className="composer-note">This Goal has not started in the current Worker.</span>
-                    <Button variant="ghost" size="sm" type="button" className="primary"
-                      disabled={!workbench.resume.available || commandBusy}
-                      title={workbench.resume.available ? "Resume Run" : workbenchReasonText(workbench.resume.reason)}
-                      onClick={() => void onSubmitResume(false)}>
-                      {commandBusy ? "Resuming…" : "Resume Run"}
-                    </Button>
-                  </div>
-                </div>
+              {session.runStatus === "created" && (recoveryRequired ? (
+                <RunRecoveryRow
+                  resume={workbench.resume}
+                  busy={commandBusy}
+                  metrics={metricsByGoal[session.goalId]}
+                  modelLabel={currentModelName}
+                  onResume={onSubmitResume}
+                />
               ) : (
                 <div className="composer-note">The Runtime is starting this Goal.</div>
               ))}
@@ -806,51 +781,27 @@ export function GoalSession({
                 && session.pendingAction?.status === "approved" && (
                   <div className="composer-note">The approved action is being recorded.</div>
                 )}
-              {session.continuation?.available === true && (
-                <MessageComposer
-                  key={`continuation-${session.currentRunId}`}
-                  busy={commandBusy || !workbench.send_message.available}
-                  placeholder="Continue this Goal with another message…"
-                  textareaLabel="Continue this Goal"
-                  showHint={false}
-                  draftValue={continuationText}
+              {continuationAvailable && (
+                <ContinuationComposer
+                  session={session}
+                  action={workbench.send_message}
+                  busy={commandBusy}
+                  allowNewDecisions={connection.allowsNewDecisions}
+                  sessionUnreadable={sessionError !== null}
+                  canSwitchModel={canSwitchCurrentModel}
+                  modelLabel={currentModelName}
+                  metrics={metricsByGoal[session.goalId]}
+                  thinkingEffort={thinkingEffortControl}
+                  draft={continuationText}
                   onDraftChange={setContinuationText}
-                  submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
-                  footerControls={renderPermissionControl(true)}
-                  sendControls={
-                    <>
-                      {session.supervisor === true && (
-                        <SupervisorIndicator busy={commandBusy} onRelease={() => void releaseSupervisor()} />
-                      )}
-                      <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
-                      {thinkingEffortControl}
-                      <CurrentModelControl
-                        label={currentModelName}
-                        enabled={canSwitchCurrentModel && !commandBusy && sessionError === null && connection.allowsNewDecisions}
-                        onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
-                      />
-                    </>
-                  }
                   onSubmit={submitSessionMessage}
+                  permissionControls={renderPermissionControl(true)}
+                  supervisor={session.supervisor === true}
+                  onOpenModelPicker={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
+                  onReleaseSupervisor={() => void releaseSupervisor()}
                 />
               )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />
-              <AlertDialog open={confirmUnknownEffects} onOpenChange={setConfirmUnknownEffects}>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Resume this Run?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      The previous Worker stopped while the Run was active. The saved checkpoint may not show whether its last action took effect. Continuing could repeat an external action.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction disabled={commandBusy} onClick={() => void onSubmitResume(true)}>
-                      Resume and accept the risk
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
             </div>
           )}
         </>
