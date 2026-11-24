@@ -35,10 +35,12 @@ export function usePermissions({
   session,
   control,
   onRefreshSession,
+  accessToken,
 }: {
   session: BrowserGoalSessionState | null;
   control: ControlIntents;
   onRefreshSession: () => Promise<void>;
+  accessToken?: string;
 }) {
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const [permissionProfileError, setPermissionProfileError] = useState<string | null>(null);
@@ -75,9 +77,11 @@ export function usePermissions({
     }
   }, [control.mergeResources]);
 
+  const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
+    if (!hasToken) return;
     void reloadPermissionProfile();
-  }, [reloadPermissionProfile]);
+  }, [hasToken, accessToken, reloadPermissionProfile]);
 
   const reloadExemptions = useCallback(async (): Promise<void> => {
     if (goalId === null || runId === null) return;

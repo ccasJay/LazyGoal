@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type {
   BrowserControlScope,
@@ -6,6 +6,7 @@ import type {
   BrowserModelCatalog,
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
+import { readAccessToken, subscribeAccessToken } from "../api";
 import { GoalBoard } from "../components/GoalBoard";
 import { PermissionControl } from "../components/PermissionControl";
 import type { GoalSessionContextValue } from "../context/GoalSessionContext";
@@ -24,6 +25,8 @@ import type { GoalView } from "../control/types";
 import type { SessionTab } from "../types";
 
 export function useGoalBoardApp() {
+  const accessToken = useSyncExternalStore(subscribeAccessToken, readAccessToken, () => "");
+  const previousTokenRef = useRef(accessToken);
   const [goalsError, setGoalsError] = useState<string | null>(null);
   const [goalInfoOpen, setGoalInfoOpen] = useState(false);
   const [trajectoryTarget, setTrajectoryTarget] = useState<{ runId: string; executionUnitId: string; nonce: number } | null>(null);
@@ -44,12 +47,14 @@ export function useGoalBoardApp() {
     selectedGoalId: sessionManager.selectedGoalId,
     onError: setGoalsError,
     control,
+    accessToken,
   });
 
   const permissionsManager = usePermissions({
     session: sessionManager.session,
     control,
     onRefreshSession: sessionManager.refreshSelectedSession,
+    accessToken,
   });
 
   const activeGoal = goalsManager.goals.find((goal) => goal.goalId === sessionManager.selectedGoalId);
@@ -61,9 +66,10 @@ export function useGoalBoardApp() {
     });
   };
 
+  const workspaceRefreshKey = `${accessToken}:${sessionManager.selectedGoalId ?? ""}:${sessionManager.session?.runStatus ?? ""}`;
   const { workspaceContext, workspaceContextError } = useWorkspaceContext({
-    enabled: true,
-    sessionKey: sessionManager.session,
+    enabled: accessToken.length > 0,
+    sessionKey: workspaceRefreshKey,
   });
 
   const {
@@ -130,6 +136,14 @@ export function useGoalBoardApp() {
     onSessionConfirmed: sessionManager.confirmSession,
     onReadScopes: readControlScopes,
   });
+
+  useEffect(() => {
+    const previousToken = previousTokenRef.current;
+    previousTokenRef.current = accessToken;
+    if (accessToken.length === 0 || accessToken === previousToken) return;
+    if (sessionManager.selectedGoalId !== null) void sessionManager.refreshSelectedSession();
+    modelSelectionManager.refreshDirectory();
+  }, [accessToken, sessionManager.selectedGoalId, sessionManager.refreshSelectedSession, modelSelectionManager.refreshDirectory]);
 
   const currentModelName = selectCurrentModelName(
     modelSelectionManager.currentModelCatalog,
