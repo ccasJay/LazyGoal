@@ -282,6 +282,8 @@ test("SupervisorWorkerProcess forwards authenticated metrics-call events only fo
         assignedGoalId: goalId,
     });
     child.emit("message", { kind: "metrics-call", phase: "started", goalId: "other-goal", runId, callId: "wrong-goal" });
+    child.emit("message", { kind: "metrics-call", phase: "unknown", goalId, runId, callId: "bad-phase" });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "   " });
     child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "call-1" });
     child.emit("message", { kind: "metrics-call", phase: "finished", goalId, runId, callId: "call-1" });
     assert.deepEqual(events, [

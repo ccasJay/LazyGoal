@@ -166,8 +166,24 @@ test("FIFO 派发让不同 Goal 并行，等待绑定保留，终态后复用匹
     const factory = async (intent: string, reserved: string | undefined) => createWaitingGoal(reserved ?? `goal-${intent}`, intent, workspace);
     const event = (suffix: string) => workTrigger(`trigger-${suffix}`, `goal-${suffix}`);
     const acceptedIds: string[] = [];
+    const clearedMetricsGoals: string[] = [];
     let cleanupGoalId: string | undefined;
-    const scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+    const scheduler = new WorkerScheduler({
+        owner,
+        triggers,
+        goals,
+        cwd: workspace,
+        dataDirectory,
+        env,
+        readPermissionProfile,
+        commitContinuation: unusedContinuation,
+        clearModelCallMetrics: (goalId) => {
+            clearedMetricsGoals.push(goalId);
+            if (goalId === cleanupGoalId) {
+                throw new Error("metrics cleanup fault should not block worker exit recovery");
+            }
+        },
+    });
     try {
         for (const suffix of ["a", "b"]) {
             const result = await admitTrigger(owner, triggers, goals, never, event(suffix), principal, factory);
@@ -241,6 +257,8 @@ test("FIFO 派发让不同 Goal 并行，等待绑定保留，终态后复用匹
         assert.equal(triggers.routeStatus(unconfirmedTrigger.id), "unrouted");
         assert.equal(scheduler.assignments().find((item) => item.workerId === lostAssignment.workerId)?.goalId, fourthGoalId);
         await waitFor(() => triggers.workerRecovery(fourthGoalId)?.status === "pending");
+        assert.ok(clearedMetricsGoals.includes(acceptedIds[0]!));
+        assert.ok(clearedMetricsGoals.includes(fourthGoalId));
         const recovery = triggers.workerRecovery(fourthGoalId);
         assert.ok(recovery !== undefined);
         const exitEvidence = triggers.read(recovery.lifecycleTriggerId);
@@ -691,8 +709,25 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
     let owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
     let triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
     const goals = new JsonFileGoalStore(join(dataDirectory, "goals"));
-    let scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env,
-        readPermissionProfile, commitContinuation: unusedContinuation });
+    const metricPhases: string[] = [];
+    let metricNotifyThrew = false;
+    let scheduler = new WorkerScheduler({
+        owner,
+        triggers,
+        goals,
+        cwd: workspace,
+        dataDirectory,
+        env,
+        readPermissionProfile,
+        commitContinuation: unusedContinuation,
+        notifyModelCallMetric: (event) => {
+            metricPhases.push(event.phase);
+            if (!metricNotifyThrew) {
+                metricNotifyThrew = true;
+                throw new Error("metrics observer fault should be isolated");
+            }
+        },
+    });
     let workerPid: number | undefined;
     let oldStoresClosed = false;
     let restartedStores: { readonly owner: SupervisorOwnership; readonly triggers: TriggerStore; readonly scheduler: WorkerScheduler } | undefined;
@@ -747,6 +782,8 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
         }
         assert.equal(await readFile(join(workspace, "offline-finished.txt"), "utf8"), "finished");
         assert.equal(bashCallCount, 1);
+        assert.ok(metricPhases.includes("started"));
+        assert.ok(metricPhases.includes("finished"));
 
         owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
         triggers = new TriggerStore(join(dataDirectory, "triggers.db"));

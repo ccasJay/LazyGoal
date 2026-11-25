@@ -713,6 +713,7 @@ test("createRuntimeComposition notifies model call phases and keeps threshold oc
     });
     const phases: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }[] = [];
     let holdNextCall = false;
+    let threwOnce = false;
 
     const adapter: LLMAdapter = {
         provider: "openai",
@@ -758,6 +759,10 @@ test("createRuntimeComposition notifies model call phases and keeps threshold oc
         contextConfig: { epochLimitTokens: 1000, compactThresholdPercent: 80 },
         onModelCallMetric: (event) => {
             phases.push(event);
+            if (!threwOnce) {
+                threwOnce = true;
+                throw new Error("observer fault should be isolated");
+            }
         },
     });
     try {

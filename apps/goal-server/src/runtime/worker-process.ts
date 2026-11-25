@@ -203,14 +203,7 @@ export class SupervisorWorkerProcess {
                     return;
                 }
                 if (message.kind === "metrics-call") {
-                    if (authenticated && message.goalId === this.goalId) {
-                        options.onMetricsCall?.({
-                            phase: message.phase,
-                            goalId: message.goalId,
-                            runId: message.runId,
-                            callId: message.callId,
-                        });
-                    }
+                    this.dispatchMetricsCall(authenticated, message);
                     return;
                 }
                 if (message.kind === "store-read" || message.kind === "store-save") {
@@ -700,6 +693,19 @@ export class SupervisorWorkerProcess {
         }
     }
 
+    private dispatchMetricsCall(
+        authenticated: boolean,
+        message: Extract<WorkerMessage, { readonly kind: "metrics-call" }>,
+    ): void {
+        if (!authenticated || message.goalId !== this.goalId) return;
+        this.options.onMetricsCall?.({
+            phase: message.phase,
+            goalId: message.goalId,
+            runId: message.runId,
+            callId: message.callId,
+        });
+    }
+
     private isConnected(): boolean {
         return this.child?.connected ?? (this.socket !== undefined && !this.socket.destroyed);
     }
@@ -752,22 +758,30 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && typeof value.event.goalId === "string" && "payload" in value.event) {
         return { kind: "live-activity", event: { goalId: value.event.goalId, payload: value.event.payload } };
     }
-    if (value.kind === "metrics-call"
-        && (value.phase === "started" || value.phase === "finished")
-        && typeof value.goalId === "string" && value.goalId.trim().length > 0
-        && typeof value.runId === "string" && value.runId.trim().length > 0
-        && typeof value.callId === "string" && value.callId.trim().length > 0) {
-        return {
-            kind: "metrics-call",
-            phase: value.phase,
-            goalId: value.goalId,
-            runId: value.runId,
-            callId: value.callId,
-        };
-    }
+    if (value.kind === "metrics-call") return parseMetricsCallMessage(value);
     if (value.kind === "closed") return value as unknown as WorkerMessage;
     if (value.kind === "detached") return value as unknown as WorkerMessage;
     return undefined;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === "string" && value.trim().length > 0;
+}
+
+function parseMetricsCallMessage(
+    value: Record<string, unknown>,
+): Extract<WorkerMessage, { readonly kind: "metrics-call" }> | undefined {
+    if (value.phase !== "started" && value.phase !== "finished") return undefined;
+    if (!isNonEmptyString(value.goalId) || !isNonEmptyString(value.runId) || !isNonEmptyString(value.callId)) {
+        return undefined;
+    }
+    return {
+        kind: "metrics-call",
+        phase: value.phase,
+        goalId: value.goalId,
+        runId: value.runId,
+        callId: value.callId,
+    };
 }
 
 function controlChannelError(error: unknown, kind: WorkerExecutionFailureKind = "control-channel"): WorkerExecutionUnavailableError {

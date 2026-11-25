@@ -865,16 +865,33 @@ export class WorkerScheduler {
         }
     }
 
+    private safeNotifyModelCallMetric(event: {
+        readonly phase: "started" | "finished";
+        readonly goalId: string;
+        readonly runId: string;
+        readonly callId: string;
+    }): void {
+        if (this.options.notifyModelCallMetric === undefined) return;
+        try {
+            this.options.notifyModelCallMetric(event);
+        } catch {
+            // 指标通知失败不影响 Worker 正常执行。
+        }
+    }
+
+    private safeClearModelCallMetrics(goalId: string | undefined): void {
+        if (goalId === undefined || this.options.clearModelCallMetrics === undefined) return;
+        try {
+            this.options.clearModelCallMetrics(goalId);
+        } catch {
+            // 指标清理失败不影响退出恢复或终态结算。
+        }
+    }
+
     private observeWorkerExit(slot: WorkerSlot): void {
         slot.process.onExit((exit) => {
             const goalId = slot.process.assignedGoalId;
-            if (goalId !== undefined) {
-                try {
-                    this.options.clearModelCallMetrics?.(goalId);
-                } catch {
-                    // 指标清理失败不影响 Worker 退出恢复调度。
-                }
-            }
+            this.safeClearModelCallMetrics(goalId);
             let task!: Promise<void>;
             task = this.recordWorkerLifecycle(slot.workerId, slot.generation, {
                 type: "worker_exited", pid: exit.pid, code: exit.code, signal: exit.signal, normal: exit.normal,
@@ -988,11 +1005,7 @@ export class WorkerScheduler {
                 for (const listener of this.liveActivityListeners.get(event.goalId) ?? []) listener(event);
             },
             onMetricsCall: (event: { readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }) => {
-                try {
-                    this.options.notifyModelCallMetric?.(event);
-                } catch {
-                    // 指标通知失败不影响 Worker 正常执行。
-                }
+                this.safeNotifyModelCallMetric(event);
             },
             onSnapshotSaved: (goal: Goal) => {
                 try {
@@ -1211,11 +1224,7 @@ export class WorkerScheduler {
             const triggerId = this.persistRunResponse(slot.workerId, slot.generation, goal, payload);
             await this.options.triggers.markWorkerGoalStatus(this.options.owner, slot.workerId, slot.generation, goalId, "terminal");
             this.options.triggers.markRouted(triggerId);
-            try {
-                this.options.clearModelCallMetrics?.(goalId);
-            } catch {
-                // 指标清理失败不改变终态结算结果。
-            }
+            this.safeClearModelCallMetrics(goalId);
             slot.process.confirmTerminal(goalId);
             void this.pump();
         }

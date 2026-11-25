@@ -287,6 +287,54 @@ export function readModelCapabilities(
     });
 }
 
+function safeNotifyModelCallMetric(
+    notify: NonNullable<RuntimeCompositionOptions["onModelCallMetric"]>,
+    event: {
+        readonly phase: "started" | "finished";
+        readonly goalId: string;
+        readonly runId: string;
+        readonly callId: string;
+    },
+): void {
+    try {
+        notify(event);
+    } catch {
+        // 回调失败不阻断执行与本地指标落盘。
+    }
+}
+
+function wrapModelCallMetricsRecorder(
+    recorder: ModelCallMetricsRecorder,
+    notify: RuntimeCompositionOptions["onModelCallMetric"],
+): ModelCallMetricsRecorder {
+    if (notify === undefined) return recorder;
+    return {
+        record: async (fact) => {
+            const event = {
+                phase: fact.recordType === "call_started" ? "started" as const : "finished" as const,
+                goalId: fact.goalId,
+                runId: fact.runId,
+                callId: fact.callId,
+            };
+            if (fact.recordType !== "call_started") {
+                try {
+                    await recorder.record(fact);
+                } finally {
+                    safeNotifyModelCallMetric(notify, event);
+                }
+                return;
+            }
+            safeNotifyModelCallMetric(notify, event);
+            try {
+                await recorder.record(fact);
+            } catch (error) {
+                safeNotifyModelCallMetric(notify, { ...event, phase: "finished" });
+                throw error;
+            }
+        },
+    };
+}
+
 /** 为服务端明确配置的登记 OpenCode Go 模型补齐 Adapter 执行契约。 */
 function configuredModelAdapterConfig(config: LLMConfig): LLMConfig {
     if (config.provider !== "opencode-go") return config;
@@ -1327,46 +1375,7 @@ async function assembleRuntimeComposition(
             return text.length === 0 ? undefined : text;
         },
     };
-    const notifyModelCallMetric = options.onModelCallMetric;
-    const metricsRecorder: ModelCallMetricsRecorder = notifyModelCallMetric === undefined
-        ? sessionMetricsService
-        : {
-            record: async (fact) => {
-                const event = {
-                    phase: fact.recordType === "call_started" ? "started" as const : "finished" as const,
-                    goalId: fact.goalId,
-                    runId: fact.runId,
-                    callId: fact.callId,
-                };
-                if (fact.recordType === "call_started") {
-                    try {
-                        notifyModelCallMetric(event);
-                    } catch {
-                        // 回调失败不阻断执行与本地指标落盘。
-                    }
-                    try {
-                        await sessionMetricsService.record(fact);
-                    } catch (error) {
-                        try {
-                            notifyModelCallMetric({ ...event, phase: "finished" });
-                        } catch {
-                            // 隔离回调故障，保留原始落盘错误。
-                        }
-                        throw error;
-                    }
-                    return;
-                }
-                try {
-                    await sessionMetricsService.record(fact);
-                } finally {
-                    try {
-                        notifyModelCallMetric(event);
-                    } catch {
-                        // 回调失败不改变已完成调用的事实记录。
-                    }
-                }
-            },
-        };
+    const metricsRecorder = wrapModelCallMetricsRecorder(sessionMetricsService, options.onModelCallMetric);
     const executionComponents = createExecutionComponents({
         store: checkpointStore,
         executor: await createAgentExecutor({

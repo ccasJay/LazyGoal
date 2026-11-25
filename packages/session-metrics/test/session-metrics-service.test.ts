@@ -447,6 +447,10 @@ test("SessionMetricsService readSettledContextOccupancy enforces strict current-
     const noCapacity = await serviceFor(new Map([["run-current", current]]), goal)
         .readSettledContextOccupancy(goal.id);
     assert.equal(noCapacity, null);
+
+    const missingGoal = await serviceFor(new Map([["run-current", current]]), goal, resolveCapacity)
+        .readSettledContextOccupancy("missing-goal");
+    assert.equal(missingGoal, null);
 });
 
 test("SessionMetricsService tracks external active Worker calls and wakes watch subscribers on completion", async () => {

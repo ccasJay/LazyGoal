@@ -283,28 +283,16 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
      */
     async readSettledContextOccupancy(goalId: string): Promise<SettledContextOccupancy | null> {
         const goal = await this.goals.restore(goalId);
-        if (goal === undefined) return null;
-        const capacity = this.resolveCapacity?.(goal);
+        if (goal === undefined || this.resolveCapacity === undefined) return null;
+        const capacity = this.resolveCapacity(goal);
         if (capacity === undefined) return null;
         const runId = goal.state.run.id;
-        const records = await this.metrics.read({ goalId: goal.id, runId });
-        const coverage = await this.coverageStore.readCoverage(goal.id);
-        const externalActive = this.externalActiveCalls.get(goal.id);
-        const activeForGoal = this.mergedActiveCalls(externalActive);
-        const runGaps = [
-            ...(coverage?.gaps ?? []),
-            ...(this.processGaps.get(goal.id)?.values() ?? []),
-        ].filter((gap) => gap.runId === runId);
-        const projection = projectRunMetrics(
-            goal.id,
-            runId,
-            goal.state.run.stepCount,
-            records,
-            runGaps,
-            activeForGoal,
-            coverage?.historyCovered ?? false,
-        );
-        const strictUsage = projection.strictContextUsage;
+        const [records, runGaps] = await Promise.all([
+            this.metrics.read({ goalId: goal.id, runId }),
+            this.readRunGaps(goal.id, runId),
+        ]);
+        const calls = collectRunCalls(goal.id, runId, records, runGaps);
+        const strictUsage = extractSettledUsage([...calls.values()].at(-1));
         if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection.modelId) {
             return null;
         }
@@ -318,6 +306,14 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             source: capacity.source,
             estimated: strictUsage.estimated,
         });
+    }
+
+    private async readRunGaps(goalId: string, runId: string): Promise<readonly ModelCallMetricsGap[]> {
+        const coverage = await this.coverageStore.readCoverage(goalId);
+        const storedGaps = coverage === undefined ? [] : coverage.gaps;
+        const localGaps = this.processGaps.get(goalId);
+        const combined = localGaps === undefined ? storedGaps : [...storedGaps, ...localGaps.values()];
+        return combined.filter((gap) => gap.runId === runId);
     }
 
     /**
@@ -576,6 +572,54 @@ export class SessionMetricsProjectionError extends Error {
     }
 }
 
+interface IndexedRunCall {
+    started?: { readonly serialized: string; readonly record: ModelCallStartedMetricRecord };
+    finished?: { readonly serialized: string; readonly record: ModelCallFinishedMetricRecord };
+}
+
+function recordRunCallFact(
+    calls: Map<string, IndexedRunCall>,
+    goalId: string,
+    runId: string,
+    record: ModelCallMetricRecord,
+): void {
+    if (record.goalId !== goalId || record.runId !== runId) {
+        throw new SessionMetricsProjectionError(
+            `Metric fact identity mismatch for Goal ${goalId} Run ${runId}`,
+        );
+    }
+    const call = calls.get(record.callId) ?? {};
+    const serialized = JSON.stringify(record);
+    if (record.recordType === "call_started") {
+        if (call.started !== undefined && call.started.serialized !== serialized) {
+            throw new SessionMetricsProjectionError(`Conflicting start facts for call ${record.callId}`);
+        }
+        call.started = { serialized, record };
+    } else {
+        if (call.finished !== undefined && call.finished.serialized !== serialized) {
+            throw new SessionMetricsProjectionError(`Conflicting finish facts for call ${record.callId}`);
+        }
+        call.finished = { serialized, record };
+    }
+    calls.set(record.callId, call);
+}
+
+function collectRunCalls(
+    goalId: string,
+    runId: string,
+    records: readonly ModelCallMetricRecord[],
+    gaps: readonly ModelCallMetricsGap[],
+): Map<string, IndexedRunCall> {
+    const calls = new Map<string, IndexedRunCall>();
+    for (const record of records) {
+        recordRunCallFact(calls, goalId, runId, record);
+    }
+    for (const gap of gaps) {
+        calls.set(gap.callId, calls.get(gap.callId) ?? {});
+    }
+    return calls;
+}
+
 function projectRunMetrics(
     goalId: string,
     runId: string,
@@ -585,35 +629,7 @@ function projectRunMetrics(
     activeCallIds: ReadonlySet<string>,
     historyCovered: boolean,
 ): RunProjection {
-    const calls = new Map<string, {
-        started?: { readonly serialized: string; readonly record: ModelCallStartedMetricRecord };
-        finished?: { readonly serialized: string; readonly record: ModelCallFinishedMetricRecord };
-    }>();
-
-    for (const record of records) {
-        if (record.goalId !== goalId || record.runId !== runId) {
-            throw new SessionMetricsProjectionError(
-                `Metric fact identity mismatch for Goal ${goalId} Run ${runId}`,
-            );
-        }
-        const call = calls.get(record.callId) ?? {};
-        const serialized = JSON.stringify(record);
-        if (record.recordType === "call_started") {
-            if (call.started !== undefined && call.started.serialized !== serialized) {
-                throw new SessionMetricsProjectionError(`Conflicting start facts for call ${record.callId}`);
-            }
-            call.started = { serialized, record };
-        } else {
-            if (call.finished !== undefined && call.finished.serialized !== serialized) {
-                throw new SessionMetricsProjectionError(`Conflicting finish facts for call ${record.callId}`);
-            }
-            call.finished = { serialized, record };
-        }
-        calls.set(record.callId, call);
-    }
-    for (const gap of gaps) {
-        calls.set(gap.callId, calls.get(gap.callId) ?? {});
-    }
+    const calls = collectRunCalls(goalId, runId, records, gaps);
 
     let reportedCalls = 0;
     let missingCalls = 0;
@@ -708,25 +724,25 @@ function projectRunMetrics(
     });
 }
 
-function extractSettledUsage(
-    call: {
-        readonly started?: { readonly record: ModelCallStartedMetricRecord };
-        readonly finished?: { readonly record: ModelCallFinishedMetricRecord };
-    } | undefined,
+function extractSettledUsage(call: IndexedRunCall | undefined): SettledContextUsageRecord | null {
+    if (call === undefined || call.started === undefined || call.finished === undefined) return null;
+    const modelId = call.started.record.modelId;
+    const finished = call.finished.record;
+    if (modelId === undefined || finished.outcome !== "completed") return null;
+    return toSettledContextUsage(modelId, finished.usage);
+}
+
+function toSettledContextUsage(
+    modelId: string,
+    usage: ModelCallFinishedMetricRecord["usage"],
 ): SettledContextUsageRecord | null {
-    const finished = call?.finished?.record;
-    const usage = finished?.outcome === "completed" ? finished.usage : undefined;
-    const modelId = call?.started?.record.modelId;
-    if (modelId === undefined || usage === undefined
-        || (usage.source !== "provider_reported" && usage.source !== "estimated")) {
-        return null;
+    if (usage.source === "provider_reported") {
+        return { modelId, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, estimated: false };
     }
-    return {
-        modelId,
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.source === "provider_reported" ? usage.outputTokens : 0,
-        estimated: usage.source === "estimated",
-    };
+    if (usage.source === "estimated") {
+        return { modelId, inputTokens: usage.inputTokens, outputTokens: 0, estimated: true };
+    }
+    return null;
 }
 
 function selectDisplayContextUsage(
