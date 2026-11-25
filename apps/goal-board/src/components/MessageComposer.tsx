@@ -24,8 +24,8 @@ export type ComposerMode = "default" | "spec";
  * 解析当前草稿下的斜杠命令菜单状态。
  *
  * @remarks
- * 在 Spec 模式或用户主动关闭菜单时不展开候选列表；提供 `allowedCommands` 时仅保留当前上下文可用的命令；
- * 当用户输入了 `/` 前缀却无匹配命令（包含当前上下文无可用命令）时返回 `empty: true` 供界面渲染轻量空态。
+ * 在 Spec 模式、用户主动关闭菜单或当前上下文不允许任何命令（`allowedCommands` 为空数组）时不展开候选列表；
+ * 提供非空 `allowedCommands` 时仅保留当前上下文可用的命令；用户输入 `/` 前缀却无匹配命令时返回 `empty: true`。
  *
  * @param draftValue - 输入框当前原始草稿文本。
  * @param commandMenuClosed - 用户是否已通过 Escape 暂时关闭菜单。
@@ -43,7 +43,7 @@ export function resolveSlashMenuState(
   composerMode: ComposerMode = "default",
   allowedCommands?: readonly string[],
 ): { readonly open: boolean; readonly candidates: readonly SlashCommandSummary[]; readonly empty: boolean } {
-  if (composerMode === "spec" || commandMenuClosed) {
+  if (composerMode === "spec" || commandMenuClosed || (allowedCommands !== undefined && allowedCommands.length === 0)) {
     return { open: false, candidates: [], empty: false };
   }
   const inspection = slashCommands.inspect(draftValue);

@@ -6,7 +6,7 @@ import { metricNumber, type MetricsState } from "../types";
 
 const contextPercent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
 
-/** 在模型控件旁显示工作窗口；采用纯悬浮或键盘聚焦显隐，并定位于下方避免遮挡输入正文。 */
+/** 在模型控件旁显示工作窗口；采用纯悬浮或键盘聚焦显隐，向上定位避免遮挡底部指标行。 */
 export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
   const usage = state?.kind === "ready" ? state.value.contextUsage ?? null : null;
   const capacity = state?.kind === "ready" ? state.value.contextCapacity : null;
@@ -33,7 +33,7 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
             variant="ghost"
             size="icon"
             className="context-window-trigger"
-            aria-label="Context window"
+            aria-label={`Context window: ${label}`}
             data-context-state={loading ? "loading" : usage === null ? capacity === null ? "unavailable" : "capacity-only" : usage.estimated ? "estimated" : "reported"}
           >
             {usage === null
@@ -48,7 +48,7 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
               )}
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="bottom" align="end" sideOffset={6} collisionPadding={12} className="context-window-tooltip">
+        <TooltipContent side="top" align="end" sideOffset={6} collisionPadding={12} className="context-window-tooltip">
           <span className="context-window-summary">
             <span className="context-window-label">Context window</span>
             <span>{label}</span>

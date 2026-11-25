@@ -68,6 +68,13 @@ test("the Goal composer filters slash candidates by context and shows empty stat
 
   const html = await renderComposer({ draftValue: "/xyz", allowedCommands: ["model"] });
   assert.match(html, /No matching commands/);
+
+  const disabledContextMenu = resolveSlashMenuState("/", false, "default", []);
+  assert.equal(disabledContextMenu.open, false);
+  assert.equal(disabledContextMenu.empty, false);
+  const runningHtml = await renderComposer({ draftValue: "/", allowedCommands: [] });
+  assert.doesNotMatch(runningHtml, /No matching commands/);
+  assert.doesNotMatch(runningHtml, /command-candidates/);
 });
 
 test("the Goal composer renders Spec mode chip and tailored labels without slash menu", async () => {
@@ -94,6 +101,6 @@ test("ContextWindowIndicator uses uncontrolled hover tooltip without click-locke
       } as never,
     },
   }));
-  assert.match(html, /aria-label="Context window"/);
+  assert.match(html, /aria-label="Context window: 25% full"/);
   assert.doesNotMatch(html, /aria-expanded=/);
 });
