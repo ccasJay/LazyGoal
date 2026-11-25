@@ -197,11 +197,13 @@ export function resolveRetainedDisplay(
     readonly running: boolean;
     readonly wasDraft: boolean;
     readonly catalog: BrowserModelCatalog | null;
+    /** 目标目录是否仍在正常加载中（无错误）；加载期间保留同 Goal 上一帧模型展示。 */
+    readonly loading?: boolean;
   },
 ): RetainedModelDisplay | null {
   if (options.goalId === undefined || options.catalog !== null) return null;
-  if (options.running && previous?.goalId === options.goalId) return previous;
-  if (options.wasDraft && draftDisplay !== null) {
+  if ((options.running || options.loading === true) && previous?.goalId === options.goalId) return previous;
+  if (options.wasDraft && draftDisplay !== null && (options.running || options.loading !== false)) {
     return { goalId: options.goalId, label: draftDisplay.label, catalog: draftDisplay.catalog };
   }
   return null;
@@ -328,6 +330,7 @@ export function useSessionModel({
       catalog: draftModelCatalog,
     };
   }
+  const catalogLoading = currentModelCatalog === null && currentModelName === "Loading model…";
   const retained = draftSessionOpen
     ? null
     : resolveRetainedDisplay(display.current, draftDisplayRef.current, {
@@ -335,6 +338,7 @@ export function useSessionModel({
       running,
       wasDraft: wasDraftRef.current,
       catalog: currentModelCatalog,
+      loading: catalogLoading,
     });
   useLayoutEffect(() => {
     display.current = nextModelDisplay(display.current, draftDisplayRef.current, {
@@ -376,10 +380,14 @@ export function useSessionModel({
     });
     if (draftSessionOpen) {
       wasDraftRef.current = true;
-    } else if (context.modelId !== undefined) {
+    } else if (
+      currentModelCatalog !== null
+      || (!catalogLoading && !running)
+      || (goalId !== undefined && display.current !== null && display.current.goalId !== goalId)
+    ) {
       wasDraftRef.current = false;
     }
-  }, [draftSessionOpen, goalId, context.provider, context.connectionName, context.modelId]);
+  }, [draftSessionOpen, goalId, running, catalogLoading, currentModelCatalog, context.provider, context.connectionName, context.modelId]);
   return {
     retainedModelLabel: retained?.label ?? currentModelName,
     thinkingEffort: {

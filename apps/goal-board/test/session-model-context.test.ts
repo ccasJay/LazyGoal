@@ -161,4 +161,24 @@ test("新建 Goal 运行初期和同 Goal 切 Run 刷新期间保留模型标签
     catalog: null,
   });
   assert.equal(otherGoal, null);
+
+  // 新建 Goal 刚切换过来尚未进入 running、目录仍在加载时继续保留同 Goal 模型，避免 Loading model… 闪烁
+  const loadingTransition = resolveRetainedDisplay(inherited, null, {
+    goalId: "goal-new",
+    running: false,
+    wasDraft: false,
+    catalog: null,
+    loading: true,
+  });
+  assert.deepEqual(loadingTransition, inherited);
+
+  // 非运行态目录读取失败（非 loading）时不掩盖错误
+  const failedNonRunning = resolveRetainedDisplay(inherited, null, {
+    goalId: "goal-new",
+    running: false,
+    wasDraft: false,
+    catalog: null,
+    loading: false,
+  });
+  assert.equal(failedNonRunning, null);
 });
