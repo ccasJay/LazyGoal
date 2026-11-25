@@ -330,8 +330,20 @@ export function errorMessage(error: unknown): string {
       case "model_selection_failed": return "The local service could not save this model selection.";
       case "model_restore_failed": return "The saved model binding could not be restored. This Run was not advanced.";
       case "invalid_model_selection": return "Choose a valid model from this list.";
-      case "goal_not_found": return "This Goal is no longer available in the current workspace.";
-      case "context_compaction_unavailable": return "The working window cannot be compacted right now. Wait for the current action to settle, then retry /compact.";
+      case "goal_not_found":
+      case "GOAL_NOT_FOUND": return "This Goal is no longer available in the current workspace.";
+      case "context_compaction_unavailable":
+      case "CONTEXT_COMPACTION_UNAVAILABLE": return "The working window cannot be compacted right now. Wait for the current action to settle, then retry /compact.";
+      case "BUSY": return "This Goal is busy. Wait for the current Run to settle, then try again.";
+      case "RUN_NOT_RUNNING": return "This Run is no longer active, so the steer message was not sent.";
+      case "RUN_NOT_FOUND": return "This session moved to a newer Run. Reload and try again.";
+      case "STEER_CONFLICT": return "This steer message conflicts with an earlier submission. Edit your message and try again.";
+      case "CONTINUATION_UNAVAILABLE": return "This Goal cannot accept a follow-up message right now.";
+      case "RUN_CONTROL_UNAVAILABLE": return "Run control is temporarily unavailable. Try again in a moment.";
+      case "TEXT_TOO_LARGE":
+      case "QUEUE_TEXT_TOO_LARGE": return "This message is too long. Shorten it and try again.";
+      case "INVALID_INPUT": return "Enter a non-empty message before sending.";
+      case "INPUT_CONFLICT": return "A request with this identity was already submitted. Reload the board before retrying.";
       case "SPEC_UNAVAILABLE": return "Finish the current Run before starting a Spec Run.";
       case "SPEC_CHECKER_UNAVAILABLE": return "Spec writing is unavailable because the local Python checker could not be started.";
       case "activity_read_failed": return "This Goal's saved Activity could not be read. Its local history may be from an incompatible version.";

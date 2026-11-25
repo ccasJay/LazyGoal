@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   BrowserControlReceipt,
   BrowserReasoningEffort,
@@ -45,16 +45,28 @@ export function useRunCommands({
   control: ControlIntents;
 }) {
   const [commandError, setCommandErrorState] = useState<string | null>(null);
+  const [compactNotice, setCompactNotice] = useState<string | null>(null);
   const [draftGoalBusy, setDraftGoalBusy] = useState(false);
   const submittedDraft = useRef<{ goalId: string; modelId: string }>(undefined);
   const setCommandError = useCallback((error: string | null) => {
     setCommandErrorState(error);
     setDraftGoalBusy(false);
   }, []);
+  const dismissCompactNotice = useCallback(() => setCompactNotice(null), []);
+  const sessionGoalId = session?.goalId ?? null;
+  useEffect(() => {
+    setCompactNotice(null);
+  }, [sessionGoalId]);
+  useEffect(() => {
+    if (compactNotice === null) return;
+    const timer = window.setTimeout(() => setCompactNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [compactNotice]);
   const commandBusy = control.state.intents.some((entry) => entry.phase === "pending"
     && (entry.intent.kind === "create_session" || entry.intent.kind === "session_input"
       || entry.intent.kind === "model_selection"));
   const pendingSessionInput = pendingIntentOfKind(control.state, "session_input");
+  const compacting = pendingSessionInput?.input.kind === "compact";
   const stoppingRunId = pendingSessionInput?.input.kind === "interrupt" ? pendingSessionInput.input.runId : null;
 
   const submitDraftMessage = useCallback(
@@ -321,13 +333,53 @@ export function useRunCommands({
   }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
   /**
+   * 向当前运行中的 Run 提交一条 Steer 指导消息。
+   *
+   * @remarks
+   * 仅在活跃运行态受理；支持 `//` 转义发送以 `/` 开头的纯文本，其他斜杠命令在运行期明确提示不可用。
+   */
+  const submitSteer = useCallback(async (content: string): Promise<boolean> => {
+    if (!session || commandBusy || session.runStatus !== "running") return false;
+    let text = content.trim();
+    if (text.length === 0) return false;
+    if (text.startsWith("/")) {
+      const dispatched = await dispatchBrowserInput(content);
+      if (dispatched.kind !== "text") {
+        setCommandError("Slash commands are unavailable while a Run is active. Send a plain steer message or prefix it with //.");
+        return false;
+      }
+      text = dispatched.content.trim();
+      if (text.length === 0) return false;
+    }
+    setCommandError(null);
+    const receipt = await submitInput(session.goalId, {
+      kind: "steer",
+      inputId: crypto.randomUUID(),
+      runId: session.currentRunId,
+      content: text,
+    });
+    if (receipt.status === "rejected") {
+      setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
+      if (receipt.refresh === true) await onRefreshSession();
+      return false;
+    }
+    if (receipt.status === "unknown") {
+      setCommandError("The steer result is unknown. Verify it before retrying.");
+      return false;
+    }
+    await onRefreshSession();
+    return true;
+  }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
+
+  /**
    * 请求整理当前 Goal 的工作窗口。
    *
-   * @remarks 命令不写入对话，也不创建业务 Run；无法切换窗口时展示稳定原因。
+   * @remarks 命令不写入对话，也不创建业务 Run；压缩中展示状态条，完成后自动提示并在数秒后淡出。
    */
   const compactSession = useCallback(async (): Promise<boolean> => {
     if (!session || commandBusy) return false;
     setCommandError(null);
+    setCompactNotice(null);
     const receipt = await submitInput(session.goalId, {
       kind: "compact",
       inputId: crypto.randomUUID(),
@@ -343,17 +395,22 @@ export function useRunCommands({
       return false;
     }
     await onRefreshSession();
+    setCompactNotice("Context compacted");
     return true;
   }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
   return {
     commandBusy,
+    compacting,
+    compactNotice,
+    dismissCompactNotice,
     commandError,
     draftGoalBusy,
     setCommandError,
     stoppingRunId,
     submitDraftMessage,
     submitSpec,
+    submitSteer,
     compactSession,
     interruptCurrentRun,
     submitResume,

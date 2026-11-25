@@ -271,6 +271,9 @@ export function useGoalBoardApp() {
   const runControlContextValue: RunControlContextValue = {
     control,
     commandBusy: commandsManager.commandBusy,
+    compacting: commandsManager.compacting,
+    compactNotice: commandsManager.compactNotice,
+    dismissCompactNotice: commandsManager.dismissCompactNotice,
     commandError: commandsManager.commandError,
     draftGoalBusy: commandsManager.draftGoalBusy,
     setCommandError: commandsManager.setCommandError,
@@ -280,6 +283,7 @@ export function useGoalBoardApp() {
     onSubmitResume: commandsManager.submitResume,
     onSubmitContinuation: commandsManager.onSubmitContinuation,
     onSubmitSpec: commandsManager.submitSpec,
+    onSubmitSteer: commandsManager.submitSteer,
     compactSession: commandsManager.compactSession,
     onVerifyIntent: commandsManager.verifyIntent,
     onRetryIntent: commandsManager.retryIntent,

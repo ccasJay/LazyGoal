@@ -64,3 +64,27 @@ test("未知失败码仍显示码文本", async () => {
         genericMessage("unexpected_code"),
     );
 });
+
+test("会话输入大写 wire 错误码全部映射到友好英文提示", async () => {
+    const [{ BrowserApiError }, { errorMessage }] = await Promise.all([
+        import("../src/api"),
+        import("../src/types"),
+    ]);
+    const sessionCodes = [
+        "CONTEXT_COMPACTION_UNAVAILABLE",
+        "RUN_NOT_RUNNING",
+        "STEER_CONFLICT",
+        "BUSY",
+        "TEXT_TOO_LARGE",
+        "INVALID_INPUT",
+        "GOAL_NOT_FOUND",
+        "RUN_NOT_FOUND",
+        "CONTINUATION_UNAVAILABLE",
+        "RUN_CONTROL_UNAVAILABLE",
+    ] as const;
+    for (const code of sessionCodes) {
+        const message = errorMessage(new BrowserApiError(code, 409, false));
+        assert.notEqual(message, genericMessage(code), `${code} should not fall back to generic error copy`);
+        assert.doesNotMatch(message, new RegExp(code), `${code} should not leak raw code text`);
+    }
+});

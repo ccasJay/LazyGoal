@@ -82,3 +82,18 @@ test("the Goal composer renders Spec mode chip and tailored labels without slash
   assert.match(html, /aria-label="Start Spec Run"/);
   assert.doesNotMatch(html, /command-candidates/);
 });
+
+test("ContextWindowIndicator uses uncontrolled hover tooltip without click-locked aria-expanded", async () => {
+  const { ContextWindowIndicator } = await import("../src/components/ContextWindowIndicator");
+  const html = renderToStaticMarkup(React.createElement(ContextWindowIndicator, {
+    state: {
+      kind: "ready",
+      value: {
+        contextUsage: { usedPercent: 0.25, capacityTokens: 128000, estimated: false },
+        contextCapacity: { capacityTokens: 128000, source: "model" },
+      } as never,
+    },
+  }));
+  assert.match(html, /aria-label="Context window"/);
+  assert.doesNotMatch(html, /aria-expanded=/);
+});

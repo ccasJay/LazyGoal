@@ -20,6 +20,12 @@ export interface RunControlContextValue {
   /** 统一控制状态与命令入口；所有变更命令都经由这一个 reducer。 */
   readonly control: ControlIntents;
   readonly commandBusy: boolean;
+  /** 当前是否正在执行 `/compact` 上下文压缩。 */
+  readonly compacting: boolean;
+  /** 最近一次 `/compact` 成功后的短暂状态提示；无提示时为 `null`。 */
+  readonly compactNotice: string | null;
+  /** 手动关闭 `/compact` 完成提示。 */
+  readonly dismissCompactNotice: () => void;
   readonly commandError: string | null;
   /** 新 Goal 的创建被正在执行的其他 Goal 阻塞。 */
   readonly draftGoalBusy: boolean;
@@ -33,6 +39,8 @@ export interface RunControlContextValue {
   readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
   /** 向已结算终态的手动 Goal 提交一条 Spec Writing 需求；返回是否已持久受理。 */
   readonly onSubmitSpec: (requirement: string) => Promise<boolean>;
+  /** 向运行中的 Run 提交一条 Steer 指导消息；返回是否已持久受理。 */
+  readonly onSubmitSteer: (content: string) => Promise<boolean>;
   /** 请求整理当前 Goal 的工作窗口；不写入对话、不创建业务 Run。 */
   readonly compactSession: () => Promise<boolean>;
   /** 按原身份核验收据；不改写为新的提交。 */

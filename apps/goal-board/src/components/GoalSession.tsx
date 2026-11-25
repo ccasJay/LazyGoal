@@ -2,7 +2,7 @@ import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
 import { dispatchBrowserInput } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useActivityScroll } from "../hooks/useActivityScroll";
@@ -26,6 +26,7 @@ import {
   selectStopFacts,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
+  workbenchReasonText,
 } from "../workbench-actions";
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
@@ -122,6 +123,9 @@ export function GoalSession({
   const {
     control,
     commandBusy,
+    compacting,
+    compactNotice,
+    dismissCompactNotice,
     commandError,
     draftGoalBusy,
     setCommandError,
@@ -129,6 +133,7 @@ export function GoalSession({
     onSubmitDraftMessage,
     onSubmitContinuation,
     onSubmitSpec,
+    onSubmitSteer,
     compactSession,
     onInterrupt,
     onSubmitResume,
@@ -251,7 +256,10 @@ export function GoalSession({
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [continuationText, setContinuationText] = useState("");
+  const [steerText, setSteerText] = useState("");
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
+  const continuationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const prevRunStatusRef = useRef(session?.runStatus);
   const continuationAllowedCommands = useMemo(() => [
     "spec",
     "compact",
@@ -268,12 +276,21 @@ export function GoalSession({
   useEffect(() => {
     setDecisionSummaries([]);
     setContinuationText("");
+    setSteerText("");
     setComposerMode("default");
   }, [projectionGoalKey]);
 
   useEffect(() => {
     if (!continuationAvailable) setComposerMode("default");
   }, [continuationAvailable]);
+
+  useEffect(() => {
+    const previous = prevRunStatusRef.current;
+    prevRunStatusRef.current = session?.runStatus;
+    if (previous === "running" && continuationAvailable && !goalInfoOpen) {
+      continuationTextareaRef.current?.focus();
+    }
+  }, [session?.runStatus, continuationAvailable, goalInfoOpen]);
 
   const sessionGoalId = session?.goalId;
   useEffect(() => {
@@ -597,6 +614,21 @@ export function GoalSession({
 
           {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
             <div className="composer-area">
+              {compacting && (
+                <div className="command-notice compact-status" role="status">
+                  <span className="loading-mark small" aria-hidden="true" />
+                  <span>Compacting context…</span>
+                </div>
+              )}
+              {!compacting && compactNotice !== null && (
+                <div className="command-notice compact-status" role="status">
+                  <Check size={13} aria-hidden="true" />
+                  <span>{compactNotice}</span>
+                  <Button variant="ghost" size="sm" aria-label="Dismiss notice" onClick={dismissCompactNotice}>
+                    <X size={13} />
+                  </Button>
+                </div>
+              )}
               {!waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
                 <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
               )}
@@ -686,12 +718,10 @@ export function GoalSession({
               {waitingArea.processing && (
                 <div className="composer-note">This Goal is waiting to continue.</div>
               )}
-              {session.runStatus === "running" && (
+              {session.runStatus === "running" && recoveryRequired && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">
-                    {recoveryRequired
-                      ? "This Run stopped unexpectedly while active. Its last action may have had external effects."
-                      : "Goal is running."}
+                    This Run stopped unexpectedly while active. Its last action may have had external effects.
                   </div>
                   <div className="composer-tools">
                     <div className="composer-controls">{renderPermissionControl(true)}</div>
@@ -704,7 +734,7 @@ export function GoalSession({
                       <CurrentModelControl label={retainedModelLabel} enabled={false} />
                       <div className="composer-recover-actions">
                         <RunRecoveryActions
-                          recoveryRequired={recoveryRequired}
+                          recoveryRequired
                           resume={workbench.resume}
                           stop={workbench.stop}
                           busy={commandBusy}
@@ -716,6 +746,51 @@ export function GoalSession({
                     </div>
                   </div>
                 </div>
+              )}
+              {session.runStatus === "running" && !recoveryRequired && (
+                <>
+                  {(session.pendingSteers?.length ?? 0) > 0 && (
+                    <div className="command-notice pending-steers-bar" role="status" aria-label="Pending steer messages">
+                      <span>
+                        Queued steer ({session.pendingSteers!.length}): {session.pendingSteers![session.pendingSteers!.length - 1]!.content}
+                      </span>
+                    </div>
+                  )}
+                  <MessageComposer
+                    key={`steer-${session.goalId}`}
+                    busy={commandBusy}
+                    submitBlocked={!workbench.steer.available}
+                    submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
+                    placeholder="Send a steer message while this Run is active…"
+                    textareaLabel="Steer this Run"
+                    showHint={false}
+                    draftValue={steerText}
+                    onDraftChange={setSteerText}
+                    allowedCommands={[]}
+                    submitLabels={{ idle: "Send steer", busy: "Sending steer", empty: "Type a steer message" }}
+                    footerControls={renderPermissionControl(true)}
+                    sendControls={
+                      <>
+                        {session.supervisor === true && (
+                          <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                        )}
+                        <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                        {thinkingEffortControl}
+                        <CurrentModelControl label={retainedModelLabel} enabled={false} />
+                        <RunRecoveryActions
+                          recoveryRequired={false}
+                          resume={workbench.resume}
+                          stop={workbench.stop}
+                          busy={commandBusy}
+                          stopping={stopFacts.localRequested}
+                          onInterrupt={() => void onInterrupt()}
+                          onResume={onSubmitResume}
+                        />
+                      </>
+                    }
+                    onSubmit={onSubmitSteer}
+                  />
+                </>
               )}
               {session.runStatus === "created" && (recoveryRequired ? (
                 <RunRecoveryRow
@@ -752,6 +827,7 @@ export function GoalSession({
                   allowedCommands={continuationAllowedCommands}
                   composerMode={composerMode}
                   onComposerModeChange={setComposerMode}
+                  textareaRef={continuationTextareaRef}
                 />
               )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />

@@ -23,9 +23,15 @@ export interface SessionModelContext {
   readonly reasoningEfforts: readonly BrowserReasoningEffort[];
 }
 
-/** 运行中会话保留的模型显示。 */
-interface RetainedModelDisplay {
+/** 运行中或刷新过渡期间保留的模型显示。 */
+export interface RetainedModelDisplay {
   readonly goalId: string;
+  readonly label: string;
+  readonly catalog: BrowserModelCatalog;
+}
+
+/** 草稿页最近一次已就绪的模型显示快照，用于新建 Goal 初期无缝承接。 */
+export interface DraftModelDisplay {
   readonly label: string;
   readonly catalog: BrowserModelCatalog;
 }
@@ -166,24 +172,53 @@ export function reconcileEffortPreference(
   return undefined;
 }
 
-function nextModelDisplay(
+/**
+ * 在目标会话目录尚未就绪时推导可安全保留的模型显示与目录。
+ *
+ * @remarks
+ * 同一 Goal 切换 Run 重新加载目录时保留上一帧模型显示，避免短暂退回 `Loading model…`
+ * 或丢失推理强度控件；从新建草稿刚提交进入新 Goal 且目录尚在加载时，继承草稿选定模型。
+ * 切换到不同 Goal 且非草稿创建时不复用旧 Goal 的模型信息。
+ *
+ * @param previous - 上一次为某 Goal 记录的模型显示。
+ * @param draftDisplay - 草稿页最近一次已就绪的模型显示。
+ * @param options - 当前 Goal ID、是否刚离开草稿态与当前已加载目录。
+ * @returns 可保留的模型显示；目录已就绪或不可继承时返回 `null`。
+ * @example
+ * ```ts
+ * const retained = resolveRetainedDisplay(previous, draftDisplay, { goalId: "goal-1", wasDraft: true, catalog: null });
+ * ```
+ */
+export function resolveRetainedDisplay(
   previous: RetainedModelDisplay | null,
-  goalId: string | undefined,
-  catalog: BrowserModelCatalog | null,
-  label: string,
+  draftDisplay: DraftModelDisplay | null,
+  options: {
+    readonly goalId: string | undefined;
+    readonly wasDraft: boolean;
+    readonly catalog: BrowserModelCatalog | null;
+  },
 ): RetainedModelDisplay | null {
-  if (goalId === undefined) return null;
-  if (catalog === null) return previous?.goalId === goalId ? previous : null;
-  return { goalId, label, catalog };
+  if (options.goalId === undefined || options.catalog !== null) return null;
+  if (previous?.goalId === options.goalId) return previous;
+  if (options.wasDraft && draftDisplay !== null) {
+    return { goalId: options.goalId, label: draftDisplay.label, catalog: draftDisplay.catalog };
+  }
+  return null;
 }
 
-function retainedModelDisplay(
+function nextModelDisplay(
   previous: RetainedModelDisplay | null,
-  goalId: string | undefined,
-  running: boolean,
-  catalog: BrowserModelCatalog | null,
+  draftDisplay: DraftModelDisplay | null,
+  options: {
+    readonly goalId: string | undefined;
+    readonly wasDraft: boolean;
+    readonly catalog: BrowserModelCatalog | null;
+    readonly label: string;
+  },
 ): RetainedModelDisplay | null {
-  return running && catalog === null && previous?.goalId === goalId ? previous : null;
+  if (options.goalId === undefined) return null;
+  if (options.catalog !== null) return { goalId: options.goalId, label: options.label, catalog: options.catalog };
+  return resolveRetainedDisplay(previous, draftDisplay, options);
 }
 
 function effectiveCatalog(
@@ -279,11 +314,29 @@ export function useSessionModel({
   const goalId = session?.goalId;
   const running = session?.runStatus === "running";
   const display = useRef<RetainedModelDisplay | null>(null);
+  const draftDisplayRef = useRef<DraftModelDisplay | null>(null);
   const wasDraftRef = useRef(draftSessionOpen);
+  if (draftSessionOpen && draftModelCatalog !== null) {
+    draftDisplayRef.current = {
+      label: selectCurrentModelName(draftModelCatalog, null),
+      catalog: draftModelCatalog,
+    };
+  }
+  const retained = draftSessionOpen
+    ? null
+    : resolveRetainedDisplay(display.current, draftDisplayRef.current, {
+      goalId,
+      wasDraft: wasDraftRef.current,
+      catalog: currentModelCatalog,
+    });
   useLayoutEffect(() => {
-    display.current = nextModelDisplay(display.current, goalId, currentModelCatalog, currentModelName);
+    display.current = nextModelDisplay(display.current, draftDisplayRef.current, {
+      goalId,
+      wasDraft: wasDraftRef.current,
+      catalog: currentModelCatalog,
+      label: currentModelName,
+    });
   }, [goalId, currentModelCatalog, currentModelName]);
-  const retained = retainedModelDisplay(display.current, goalId, running, currentModelCatalog);
   const context = selectSessionModel(
     draftSessionOpen,
     draftModelCatalog,

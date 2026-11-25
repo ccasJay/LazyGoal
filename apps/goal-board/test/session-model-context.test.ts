@@ -4,6 +4,7 @@ import type { BrowserModelCatalog } from "../../../packages/web-contracts/src/in
 import {
   effortIdentity,
   reconcileEffortPreference,
+  resolveRetainedDisplay,
   selectCurrentModelName,
   type SessionModelContext,
 } from "../src/hooks/useSessionModel";
@@ -116,4 +117,45 @@ test("当前模型文案区分加载中、不可用与已加载目录", () => {
   assert.equal(selectCurrentModelName(catalog, null), "GPT-4o");
   assert.equal(selectCurrentModelName(catalog, "Refresh failed"), "GPT-4o");
   assert.equal(selectCurrentModelName({ ...catalog, currentModelId: "custom-id", models: [] }, null), "custom-id");
+});
+
+test("新建 Goal 运行初期和同 Goal 切 Run 刷新期间保留模型标签与目录", () => {
+  const draftCatalog: BrowserModelCatalog = {
+    provider: "openai-compatible",
+    name: "default",
+    currentModelId: "deepseek-v4-1-flash-1017",
+    models: [{
+      id: "deepseek-v4-1-flash-1017",
+      displayName: "deepseek-v4-1-flash-1017",
+      availabilitySource: "live",
+      metadataSource: "live",
+      selectable: true,
+      reasoningEfforts: ["low", "medium", "high"],
+    }],
+  };
+  const draftDisplay = { label: "deepseek-v4-1-flash-1017", catalog: draftCatalog };
+
+  // 从草稿刚创建进入新 Goal 且目录尚在加载时，继承草稿模型显示
+  const inherited = resolveRetainedDisplay(null, draftDisplay, {
+    goalId: "goal-new",
+    wasDraft: true,
+    catalog: null,
+  });
+  assert.deepEqual(inherited, { goalId: "goal-new", ...draftDisplay });
+
+  // 同一 Goal 发起新 Run 目录暂缺时继续保留原显示
+  const kept = resolveRetainedDisplay(inherited, null, {
+    goalId: "goal-new",
+    wasDraft: false,
+    catalog: null,
+  });
+  assert.deepEqual(kept, inherited);
+
+  // 切换到其他 Goal 且非草稿创建时不复用旧 Goal 模型
+  const otherGoal = resolveRetainedDisplay(inherited, draftDisplay, {
+    goalId: "goal-other",
+    wasDraft: false,
+    catalog: null,
+  });
+  assert.equal(otherGoal, null);
 });
