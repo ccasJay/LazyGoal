@@ -278,7 +278,7 @@ export function WorkspaceShell() {
             <span className="statusbar-sep" aria-hidden="true" />
             <span>LazyGoal</span>
             <span className="statusbar-spacer" />
-            <span className="statusbar-count">{goals.length} goal{goals.length === 1 ? "" : "s"}</span>
+            <span className="statusbar-count">{`${goals.length} ${goals.length === 1 ? "goal" : "goals"}`}</span>
             <Button variant="ghost" size="sm" className="icon statusbar-button" aria-label="Goal information" title={app.isCurrentGoalSelected ? "Goal information" : "Select a goal to inspect it"} disabled={!app.isCurrentGoalSelected} onClick={() => app.setGoalInfoOpen(true)}>
               <PanelRight size={14} aria-hidden="true" />
             </Button>

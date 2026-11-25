@@ -422,3 +422,22 @@ test("grouped Bash calls combine distinct operations while retaining commands an
     actionId: `m${index}`, sequence: index + 1, toolId: "bash", inputSummary: command })))[0]!;
   assert.equal(mixed.summary, "Check Git workspace, Run shell commands");
 });
+
+test("find_files calls categorize as explore and surface target scope in labels", () => {
+  const single = project([toolFact({
+    actionId: "f1",
+    sequence: 1,
+    toolId: "find_files",
+    inputSummary: "apps/goal-board/src (*.tsx)",
+  })])[0]!;
+  assert.equal(single.category, "explore");
+  assert.equal(single.summary, "Find files in apps/goal-board/src (*.tsx)");
+  assert.equal(single.members[0]?.label, "Find files in apps/goal-board/src (*.tsx)");
+
+  const grouped = project([
+    toolFact({ actionId: "f2", sequence: 2, toolId: "find_files", inputSummary: "apps/goal-board/src" }),
+    toolFact({ actionId: "f3", sequence: 3, toolId: "find_files" }),
+  ])[0]!;
+  assert.equal(grouped.summary, "Find files");
+  assert.equal(grouped.members[1]?.label, "Find files");
+});

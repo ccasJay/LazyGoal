@@ -1271,10 +1271,10 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
         <div className="message-meta">
           <strong>LazyGoal</strong>
           <small>{item.active ? "Streaming" : "Draft"}</small>
+          {item.active && <span className="cursor" aria-hidden="true" />}
         </div>
         <div className="message-body markdown-body">
           <AssistantMarkdown content={item.content} />
-          {item.active && <span className="cursor" />}
         </div>
       </div>
     </article>
@@ -1494,7 +1494,7 @@ function activityIconForStatus(status: ActivityGroupStatus, member?: ActivityGro
   if (member?.toolId === "bash" || member?.toolId === "execute_program") return <Terminal />;
   if (member?.toolId === "web_fetch") return <Globe />;
   if (member?.toolId === "write_file" || member?.toolId === "edit_file") return <Pencil />;
-  if (member?.toolId === "read_file" || member?.toolId === "list_directory" || member?.toolId === "web_search") return <Search />;
+  if (member?.toolId === "read_file" || member?.toolId === "list_directory" || member?.toolId === "find_files" || member?.toolId === "web_search") return <Search />;
   return <FileText />;
 }
 

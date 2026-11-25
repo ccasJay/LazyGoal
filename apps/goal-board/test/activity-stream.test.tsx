@@ -665,7 +665,7 @@ test("uncommitted live previews use calm LazyGoal speaker and Streaming/Draft la
     />,
   );
   assert.match(html, /<strong>LazyGoal<\/strong><small>Draft<\/small>/);
-  assert.match(html, /<strong>LazyGoal<\/strong><small>Streaming<\/small>/);
+  assert.match(html, /<strong>LazyGoal<\/strong><small>Streaming<\/small><span class="cursor" aria-hidden="true"><\/span>/);
   assert.doesNotMatch(html, /Live response|Earlier response|Not saved yet/);
 });
 
