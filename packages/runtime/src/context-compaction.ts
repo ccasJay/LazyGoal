@@ -138,15 +138,52 @@ function truncateTranscriptText(text: string): string {
 
 function summarizeObservation(observation: Observation): string {
     if (observation.kind === "success") {
-        const raw = observation.summary ?? (typeof observation.output === "string"
-            ? observation.output
-            : JSON.stringify(observation.output) ?? "");
+        const raw = observation.summary.trim().length > 0
+            ? observation.summary
+            : (typeof observation.output === "string"
+                ? observation.output
+                : JSON.stringify(observation.output) ?? "");
         return truncateTranscriptText(raw);
     }
     if (observation.kind === "failure") {
         return truncateTranscriptText(`failure: ${observation.message}`);
     }
     return truncateTranscriptText(`rejected: ${observation.reason}`);
+}
+
+function measureObservationPayloadCharacters(observation: Observation): number {
+    if (observation.kind === "success") {
+        const serialized = typeof observation.output === "string"
+            ? observation.output
+            : JSON.stringify(observation.output) ?? "";
+        return serialized.length + (observation.summary?.length ?? 0);
+    }
+    if (observation.kind === "failure") return observation.message.length;
+    return observation.reason.length;
+}
+
+/**
+ * 统计当前 Epoch 内将被切断的已提交工具观测真实字符体积。
+ *
+ * @remarks
+ * 用于判断压缩正文是否确实缩减了工作窗口体积，避免因提炼输入只传精简摘要而低估实际移出量。
+ *
+ * @param events - 当前 Epoch 可见范围内的已提交轨迹事件。
+ * @returns 已提交工具观测的字符总量。
+ * @example
+ * ```ts
+ * const evictedToolChars = measureToolObservationCompactionCharacters(events);
+ * ```
+ */
+export function measureToolObservationCompactionCharacters(
+    events: readonly TrajectoryEvent[],
+): number {
+    let total = 0;
+    for (const event of events) {
+        if (event.eventType !== "observation_recorded") continue;
+        total += measureObservationPayloadCharacters(event.payload.observation);
+    }
+    return total;
 }
 
 /**

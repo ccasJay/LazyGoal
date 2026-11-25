@@ -219,6 +219,7 @@ import {
 } from "./context-epoch";
 import {
     evaluateCompactionBody,
+    measureToolObservationCompactionCharacters,
     renderCompactionTranscript,
     renderToolObservationCompactionTranscript,
     selectCompactionWindow,
@@ -2068,7 +2069,7 @@ class RunExecutor {
                 intent: goal.definition.intent,
                 evictedTranscript: candidates.evictedTranscript,
                 recentTranscript: candidates.recentTranscript,
-                evictedCharacters: candidates.evictedTranscript.length,
+                evictedCharacters: candidates.evictedCharacters,
             });
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
@@ -2076,7 +2077,7 @@ class RunExecutor {
             return { kind: "skipped", reason: "failed" };
         }
         throwIfAborted(control);
-        const result = evaluateCompactionBody(body, candidates.evictedTranscript.length);
+        const result = evaluateCompactionBody(body, candidates.evictedCharacters);
         if (result.kind !== "compacted") return { kind: "skipped", reason: result.reason };
 
         const source = await this.readCompactionSource(goal, epoch.openedAtSequence, control);
@@ -2204,23 +2205,32 @@ class RunExecutor {
         readonly evictedTranscript: string;
         readonly recentTranscript: string;
         readonly retainedStartIndex: number;
+        readonly evictedCharacters: number;
     } | undefined> {
         const epoch = goal.state.run.contextEpoch;
         const window = selectCompactionWindow(goal.state.messages, epoch.conversationStartIndex);
         if (window !== undefined) {
+            const evictedTranscript = renderCompactionTranscript(window.evicted);
             return {
-                evictedTranscript: renderCompactionTranscript(window.evicted),
+                evictedTranscript,
                 recentTranscript: renderCompactionTranscript(window.retained),
                 retainedStartIndex: window.retainedStartIndex,
+                evictedCharacters: evictedTranscript.length,
             };
         }
         const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
         const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
-        return selectToolTrajectoryCompactionWindow(
+        const fallback = selectToolTrajectoryCompactionWindow(
             goal.state.messages,
             epoch.conversationStartIndex,
             toolTranscript,
         );
+        if (fallback === undefined) return undefined;
+        const observationChars = measureToolObservationCompactionCharacters(epochEvents);
+        return {
+            ...fallback,
+            evictedCharacters: Math.max(fallback.evictedTranscript.length, observationChars),
+        };
     }
 
     private async readCurrentEpochCommittedEvents(

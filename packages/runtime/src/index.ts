@@ -204,6 +204,7 @@ export {
 } from "./context-epoch";
 export {
     evaluateCompactionBody,
+    measureToolObservationCompactionCharacters,
     renderCompactionTranscript,
     renderToolObservationCompactionTranscript,
     selectCompactionWindow,

@@ -155,8 +155,8 @@ test("少轮次对话但存在已提交工具观测时仍可执行阈值压缩�
                 actionId: "act-read-1",
                 observation: {
                     kind: "success",
-                    output: "A".repeat(400),
-                    summary: "读取了完整的登录模块日志并定位到超时错误栈：" + "X".repeat(120),
+                    output: "A".repeat(4000),
+                    summary: "Read lines 1-128 of file.ts (EOF).",
                 },
             },
         });
@@ -181,7 +181,8 @@ test("少轮次对话但存在已提交工具观测时仍可执行阈值压缩�
                 readOccupancy: async () => ({ occupiedTokens: 90_000, capacityTokens: 100_000, thresholdPercent: 80 }),
                 compact: async (input) => {
                     calls.push(input);
-                    return "已定位超时根因。";
+                    // 摘要比 64 字符的 summary 长，但远短于实际被切断的 4000 字符工具输出
+                    return "- Verified findings: read lines 1-128 of file.ts (EOF) and isolated the timeout stack trace.";
                 },
             },
         });

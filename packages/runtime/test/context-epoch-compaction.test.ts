@@ -3,11 +3,14 @@ import { test } from "node:test";
 
 import {
     advanceContextEpoch,
+    allocateImmutableEvent,
     assertValidTrajectoryEventDraft,
     createGoal,
     createInitialContextEpoch,
     inheritContextEpochForNextRun,
     inheritExposedToolIds,
+    measureToolObservationCompactionCharacters,
+    renderToolObservationCompactionTranscript,
     TrajectoryProtocolError,
     type TrajectoryEventDraft,
 } from "../src/index";
@@ -174,6 +177,32 @@ test("inheritExposedToolIds 保序去重并按新授权集合过滤", () => {
         inheritExposedToolIds(["read_file", "edit_file", "read_file", "bash"], ["bash", "read_file"]),
         ["read_file", "bash"],
     );
+});
+
+test("工具观测提炼与体积计量覆盖 success/failure/rejected 与对象输出", () => {
+    const mkObs = (seq: number, observation: Extract<TrajectoryEventDraft, { eventType: "observation_recorded" }>["payload"]["observation"]) =>
+        allocateImmutableEvent({
+            goalId: "goal-compaction",
+            runId: "run-compaction",
+            phase: "executing",
+            executionUnitId: `unit-${seq}`,
+            eventType: "observation_recorded",
+            payload: { type: "observation_recorded", actionId: `act-${seq}`, observation },
+        }, seq);
+    const events = [
+        mkObs(1, { kind: "success", output: { lines: 128 }, summary: "read file" }),
+        mkObs(2, { kind: "success", output: "raw-text-output", summary: "" }),
+        mkObs(3, { kind: "failure", code: "ERR", message: "boom", retryable: false }),
+        mkObs(4, { kind: "rejected", reason: "denied" }),
+    ];
+    const transcript = renderToolObservationCompactionTranscript(events);
+    assert.match(transcript, /tool_observation\(#1\): read file/);
+    assert.match(transcript, /tool_observation\(#2\): raw-text-output/);
+    assert.match(transcript, /tool_observation\(#3\): failure: boom/);
+    assert.match(transcript, /tool_observation\(#4\): rejected: denied/);
+
+    const chars = measureToolObservationCompactionCharacters(events);
+    assert.equal(chars, JSON.stringify({ lines: 128 }).length + "read file".length + "raw-text-output".length + "boom".length + "denied".length);
 });
 
 test("context_epoch_advanced 接受带压缩正文的阈值切换", () => {
