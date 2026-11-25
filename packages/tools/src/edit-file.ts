@@ -29,23 +29,23 @@ export const EDIT_FILE_TOOL_ID = "edit_file";
 const EDIT_FILE_DOMAIN_FAILURES: DomainFailureMessages = {
     ENOENT: {
         code: "FILE_NOT_FOUND",
-        render: (path) => `文件不存在: ${path}`,
+        render: (path) => `File not found: ${path}`,
     },
     EACCES: {
         code: "FILE_ACCESS_DENIED",
-        render: (path) => `文件不可读写: ${path}`,
+        render: (path) => `File is not readable or writable: ${path}`,
     },
     EPERM: {
         code: "FILE_ACCESS_DENIED",
-        render: (path) => `文件不可读写: ${path}`,
+        render: (path) => `File is not readable or writable: ${path}`,
     },
     EISDIR: {
         code: "TARGET_IS_DIRECTORY",
-        render: (path) => `目标不是文件: ${path}`,
+        render: (path) => `Target is not a file: ${path}`,
     },
     ENOTDIR: {
         code: "INVALID_FILE_PATH",
-        render: (path) => `文件路径无效: ${path}`,
+        render: (path) => `Invalid file path: ${path}`,
     },
 };
 
@@ -144,7 +144,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
             return {
                 kind: "failure",
                 code: "REPEATED_STRING_NOT_FOUND",
-                message: `oldString 在文件中之前已确认不存在: ${requestedPath}。请勿重复发送相同的 oldString；请重新读取目标行号范围确认最新内容，或直接使用 write_file 重写文件。`,
+                message: `oldString was already confirmed absent in file: ${requestedPath}. Do not repeat the same oldString; re-read the target line range to verify current content, or use write_file to rewrite the file.`,
                 retryable: false,
             };
         }
@@ -229,7 +229,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
                         replacements: 1,
                         alreadyApplied: false,
                     },
-                    summary: `已通过空白/换行符自适应容错编辑 ${requestedPath}`,
+                    summary: `Edited ${requestedPath} using whitespace-tolerant matching`,
                 };
             }
 
@@ -237,7 +237,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
                 return {
                     kind: "failure",
                     code: "STRING_NOT_UNIQUE",
-                    message: `oldString 在文件中出现 ${fuzzyResult.occurrences} 次，需提供更长的上下文: ${requestedPath}`,
+                    message: `oldString matched ${fuzzyResult.occurrences} times in ${requestedPath}; provide more surrounding context`,
                     retryable: false,
                 };
             }
@@ -254,7 +254,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
                         replacements: 0,
                         alreadyApplied: true,
                     },
-                    summary: `编辑已应用（重放确认）: ${requestedPath}`,
+                    summary: `Edit already applied (verified on replay): ${requestedPath}`,
                 };
             }
 
@@ -264,7 +264,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
             return {
                 kind: "failure",
                 code: "STRING_NOT_FOUND",
-                message: `oldString 在文件中不存在: ${requestedPath}${hint}`,
+                message: `oldString not found in file: ${requestedPath}${hint}`,
                 retryable: false,
             };
         }
@@ -273,7 +273,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
             return {
                 kind: "failure",
                 code: "STRING_NOT_UNIQUE",
-                message: `oldString 在文件中出现 ${occurrences} 次，需提供更长的上下文: ${requestedPath}`,
+                message: `oldString matched ${occurrences} times in ${requestedPath}; provide more surrounding context`,
                 retryable: false,
             };
         }
@@ -318,7 +318,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
                 replacements: 1,
                 alreadyApplied: false,
             },
-            summary: `已编辑 ${requestedPath}`,
+            summary: `Edited ${requestedPath}`,
         };
     }
 
@@ -329,25 +329,25 @@ export class EditFileTool implements BoundTool<EditFileInput> {
 
         switch (violation) {
             case "empty":
-                return invalidInput("edit_file.path 不能为空");
+                return invalidInput("edit_file.path must not be empty");
             case "nul":
-                return invalidInput("edit_file.path 不能包含 NUL 字符");
+                return invalidInput("edit_file.path must not contain NUL characters");
             case "absolute":
-                return invalidInput("edit_file.path 必须是工作区内的相对路径");
+                return invalidInput("edit_file.path must be a workspace-relative path");
             case "parent":
-                return invalidInput("edit_file.path 不能包含 .. 路径段");
+                return invalidInput("edit_file.path must not contain '..' segments");
             case "rejected-segment":
-                return invalidInput("edit_file.path 不能编辑 .lazygoal 持久化目录");
+                return invalidInput("edit_file.path must not edit the .lazygoal persistence directory");
             default:
                 break;
         }
 
         if (parsed.oldString === "") {
-            return invalidInput("edit_file.oldString 不能为空");
+            return invalidInput("edit_file.oldString must not be empty");
         }
 
         if (parsed.oldString === parsed.newString) {
-            return invalidInput("edit_file.oldString 与 newString 不能相同");
+            return invalidInput("edit_file.oldString and newString must not be identical");
         }
 
         return { ok: true };
@@ -523,7 +523,7 @@ function findNearestLineHint(content: string, oldString: string): string {
             const snippet = line.trim().slice(0, 80);
             const contextEnd = Math.min(contentLines.length, i + 6);
             const contextLines = contentLines.slice(i, contextEnd).join("\n");
-            return `. 提示: 在第 ${lineNo} 行发现可能相关的代码: "${snippet}"。目标行附近的真实上下文代码为:\n\`\`\`\n${contextLines}\n\`\`\`\n请复制上述真实代码作为 oldString，或直接使用 write_file 重写文件。`;
+            return `. Hint: possible matching code found at line ${lineNo}: "${snippet}". Actual context around that line:\n\`\`\`\n${contextLines}\n\`\`\`\nCopy the exact context as oldString, or use write_file to rewrite the file.`;
         }
     }
     return "";

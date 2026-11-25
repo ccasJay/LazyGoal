@@ -31,23 +31,23 @@ export const WRITE_FILE_TOOL_ID = "write_file";
 const WRITE_FILE_DOMAIN_FAILURES: DomainFailureMessages = {
     ENOENT: {
         code: "FILE_NOT_FOUND",
-        render: (path) => `父目录不存在: ${path}`,
+        render: (path) => `Parent directory not found: ${path}`,
     },
     EACCES: {
         code: "FILE_ACCESS_DENIED",
-        render: (path) => `文件不可写入: ${path}`,
+        render: (path) => `File is not writable: ${path}`,
     },
     EPERM: {
         code: "FILE_ACCESS_DENIED",
-        render: (path) => `文件不可写入: ${path}`,
+        render: (path) => `File is not writable: ${path}`,
     },
     EISDIR: {
         code: "TARGET_IS_DIRECTORY",
-        render: (path) => `目标不是文件: ${path}`,
+        render: (path) => `Target is not a file: ${path}`,
     },
     ENOTDIR: {
         code: "INVALID_FILE_PATH",
-        render: (path) => `文件路径无效: ${path}`,
+        render: (path) => `Invalid file path: ${path}`,
     },
 };
 
@@ -263,7 +263,7 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
                     path: requestedPath,
                     bytes: Buffer.byteLength(content, "utf8"),
                 },
-                summary: `已写入 ${requestedPath}`,
+                summary: `Wrote ${requestedPath}`,
             };
         } catch (error) {
             if (isExecutionAbortedError(error)) {
@@ -295,15 +295,15 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
 
         switch (violation) {
             case "empty":
-                return invalidInput("write_file.path 不能为空");
+                return invalidInput("write_file.path must not be empty");
             case "nul":
-                return invalidInput("write_file.path 不能包含 NUL 字符");
+                return invalidInput("write_file.path must not contain NUL characters");
             case "absolute":
-                return invalidInput("write_file.path 必须是工作区内的相对路径");
+                return invalidInput("write_file.path must be a workspace-relative path");
             case "parent":
-                return invalidInput("write_file.path 不能包含 .. 路径段");
+                return invalidInput("write_file.path must not contain '..' segments");
             case "rejected-segment":
-                return invalidInput("write_file.path 不能写入 .lazygoal 持久化目录");
+                return invalidInput("write_file.path must not write to the .lazygoal persistence directory");
             default:
                 return { ok: true };
         }

@@ -88,7 +88,7 @@ test("BashTool 执行成功命令并声明 manual replay", async () => {
                 stdout: "hello\n",
                 stderr: "",
             },
-            summary: "命令执行成功",
+            summary: "Command succeeded",
         });
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
@@ -136,7 +136,7 @@ test("BashTool 将 rg 退出码 1 解释为空匹配而不是基础设施失败"
         assert.deepEqual(result, {
             kind: "success",
             output: { exitCode: 1, stdout: "", stderr: "" },
-            summary: "搜索无匹配（rg 退出码 1）",
+            summary: "No matches found (rg exit code 1)",
         });
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
@@ -162,7 +162,7 @@ test("BashTool 过滤 macOS xcrun 缓存的固定 stderr 噪声", async () => {
                 stdout: "",
                 stderr: "real stderr\n",
             },
-            summary: "命令执行成功",
+            summary: "Command succeeded",
         });
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
@@ -235,7 +235,7 @@ test("BashTool 将非零退出码作为领域 failure Observation", async () => 
         assert.deepEqual(result, {
             kind: "failure",
             code: "COMMAND_FAILED",
-            message: "命令退出码 3",
+            message: "Command exited with code 3",
             retryable: true,
         });
     } finally {
@@ -255,7 +255,7 @@ test("BashTool 在失败 message 中携带截断后的输出", async () => {
         assert.equal(result.kind, "failure");
         if (result.kind === "failure") {
             assert.equal(result.code, "COMMAND_FAILED");
-            assert.match(result.message, /命令退出码 1/);
+            assert.match(result.message, /Command exited with code 1/);
             assert.match(result.message, /out/);
             assert.match(result.message, /err/);
             assert.equal(result.retryable, true);

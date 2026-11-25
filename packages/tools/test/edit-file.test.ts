@@ -55,7 +55,7 @@ test("EditFileTool 执行唯一匹配替换并声明 safe replay", async () => {
         assert.deepEqual(result, {
             kind: "success",
             output: { path: "src/a.ts", replacements: 1, alreadyApplied: false },
-            summary: "已编辑 src/a.ts",
+            summary: "Edited src/a.ts",
         });
         assert.equal(
             await readFile(target, "utf8"),
@@ -85,7 +85,7 @@ test("EditFileTool 重放已应用的编辑时幂等成功", async () => {
         assert.deepEqual(result, {
             kind: "success",
             output: { path: "note.md", replacements: 0, alreadyApplied: true },
-            summary: "编辑已应用（重放确认）: note.md",
+            summary: "Edit already applied (verified on replay): note.md",
         });
         assert.equal(await readFile(target, "utf8"), "新内容\n");
     } finally {
@@ -111,7 +111,7 @@ test("EditFileTool oldString 不存在且未应用时返回领域 failure", asyn
         assert.deepEqual(result, {
             kind: "failure",
             code: "STRING_NOT_FOUND",
-            message: "oldString 在文件中不存在: note.md",
+            message: "oldString not found in file: note.md",
             retryable: false,
         });
         assert.equal(await readFile(target, "utf8"), "保持不变\n");
@@ -134,7 +134,7 @@ test("EditFileTool oldString 多次出现时拒绝歧义替换", async () => {
         assert.deepEqual(result, {
             kind: "failure",
             code: "STRING_NOT_UNIQUE",
-            message: "oldString 在文件中出现 3 次，需提供更长的上下文: dup.txt",
+            message: "oldString matched 3 times in dup.txt; provide more surrounding context",
             retryable: false,
         });
         assert.equal(await readFile(target, "utf8"), "dup\ndup\ndup\n");
@@ -212,7 +212,7 @@ test("EditFileTool 将缺失目标与目录目标作为领域 failure Observatio
             {
                 kind: "failure",
                 code: "FILE_NOT_FOUND",
-                message: "文件不存在: missing.txt",
+                message: "File not found: missing.txt",
                 retryable: false,
             },
         );
@@ -225,7 +225,7 @@ test("EditFileTool 将缺失目标与目录目标作为领域 failure Observatio
             {
                 kind: "failure",
                 code: "TARGET_IS_DIRECTORY",
-                message: "目标不是文件: adir",
+                message: "Target is not a file: adir",
                 retryable: false,
             },
         );
@@ -314,7 +314,7 @@ test("EditFileTool 支持空白/换行符自适应容错匹配与绝对路径归
         });
 
         assert.equal(res.kind, "success");
-        assert.match(res.summary ?? "", /自适应容错编辑/);
+        assert.match(res.summary ?? "", /whitespace-tolerant matching/);
         const updated = await readFile(testFile, "utf8");
         assert.ok(updated.includes("msg = 'lazygoal'"));
 
@@ -410,7 +410,7 @@ test("EditFileTool 未改动代码前重复使用相同的缺失 oldString 触�
         });
         assert.equal(res1.kind, "failure");
         assert.equal((res1 as any).code, "STRING_NOT_FOUND");
-        assert.ok((res1 as any).message.includes("oldString 在文件中不存在"));
+        assert.ok((res1 as any).message.includes("oldString not found in file"));
 
         // 未写文件前重复尝试相同 oldString -> REPEATED_STRING_NOT_FOUND 熔断
         const res2 = await tool.execute({
@@ -423,7 +423,7 @@ test("EditFileTool 未改动代码前重复使用相同的缺失 oldString 触�
         });
         assert.equal(res2.kind, "failure");
         assert.equal((res2 as any).code, "REPEATED_STRING_NOT_FOUND");
-        assert.ok((res2 as any).message.includes("之前已确认不存在"));
+        assert.ok((res2 as any).message.includes("already confirmed absent"));
 
         // 若成功执行了其他编辑（工作区发生变更），熔断重置
         const resSuccess = await tool.execute({
@@ -470,9 +470,9 @@ test("EditFileTool 未命中时若存在相似代码行附带近邻行号提示"
         });
         assert.equal(res.kind, "failure");
         assert.equal((res as any).code, "STRING_NOT_FOUND");
-        assert.ok((res as any).message.includes("第 3 行"));
+        assert.ok((res as any).message.includes("line 3"));
         assert.ok((res as any).message.includes("compute_answer"));
-        assert.ok((res as any).message.includes("真实上下文代码"));
+        assert.ok((res as any).message.includes("Actual context around that line"));
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
     }

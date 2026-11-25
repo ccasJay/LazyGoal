@@ -45,7 +45,7 @@ test("WriteFileTool 写入新文件并声明 safe replay", async () => {
         assert.deepEqual(result, {
             kind: "success",
             output: { path: "nested/notes.md", bytes: 14 },
-            summary: "已写入 nested/notes.md",
+            summary: "Wrote nested/notes.md",
         });
         assert.equal(
             await readFile(join(workspaceRoot, "nested", "notes.md"), "utf8"),
@@ -72,7 +72,7 @@ test("WriteFileTool 覆盖已有文件且允许空 content", async () => {
         assert.deepEqual(overwritten, {
             kind: "success",
             output: { path: "existing.txt", bytes: 9 },
-            summary: "已写入 existing.txt",
+            summary: "Wrote existing.txt",
         });
         assert.equal(await readFile(target, "utf8"), "新内容");
 
@@ -84,7 +84,7 @@ test("WriteFileTool 覆盖已有文件且允许空 content", async () => {
         assert.deepEqual(emptied, {
             kind: "success",
             output: { path: "empty.txt", bytes: 0 },
-            summary: "已写入 empty.txt",
+            summary: "Wrote empty.txt",
         });
         assert.equal(await readFile(join(workspaceRoot, "empty.txt"), "utf8"), "");
     } finally {
@@ -151,7 +151,7 @@ test("WriteFileTool 将缺失父目录作为领域 failure Observation", async (
         assert.deepEqual(result, {
             kind: "failure",
             code: "FILE_NOT_FOUND",
-            message: "父目录不存在: missing/note.txt",
+            message: "Parent directory not found: missing/note.txt",
             retryable: false,
         });
     } finally {
@@ -172,7 +172,7 @@ test("WriteFileTool 将目录目标作为领域 failure Observation", async () =
         assert.deepEqual(result, {
             kind: "failure",
             code: "TARGET_IS_DIRECTORY",
-            message: "目标不是文件: adir",
+            message: "Target is not a file: adir",
             retryable: false,
         });
     } finally {

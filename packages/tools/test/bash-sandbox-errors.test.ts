@@ -28,7 +28,7 @@ describe("BashTool 沙箱错误分类与诊断安全测试", () => {
             if (fileRes.kind === "failure") {
                 assert.equal(fileRes.code, "SANDBOX_APPROVAL_REQUIRED");
                 assert.equal(fileRes.retryable, false);
-                assert.match(fileRes.message, /Permission 核准/);
+                assert.match(fileRes.message, /permission approval/i);
                 // 确保诊断中没有泄露系统敏感文件内容
                 assert.doesNotMatch(fileRes.message, /system\.log/);
             }

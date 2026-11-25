@@ -384,7 +384,7 @@ test("ReadFileTool 支持倒置行号自愈、路径归一化与损坏游标平�
         });
         assert.equal(repeatedMissResult.kind, "failure");
         assert.equal(repeatedMissResult.code, "REPEATED_FILE_NOT_FOUND");
-        assert.ok(repeatedMissResult.message.includes("严禁重复读取"));
+        assert.ok(repeatedMissResult.message.includes("already confirmed missing"));
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
     }
@@ -407,7 +407,7 @@ test("ReadFileTool 检测并提示冗余/重复目录前缀的真实存在路径
         assert.equal(redundantResult.kind, "failure");
         assert.equal(redundantResult.code, "FILE_NOT_FOUND");
         assert.ok(redundantResult.message.includes("pkg/core/target.py"));
-        assert.ok(redundantResult.message.includes("冗余目录前缀") || redundantResult.message.includes("重复根目录前缀"));
+        assert.ok(redundantResult.message.includes("redundant directory prefix") || redundantResult.message.includes("duplicated root directory prefix"));
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
     }
@@ -430,7 +430,7 @@ test("ReadFileTool 检测并提示同名 Python 模块包目录的 __init__.py",
         assert.equal(res.kind, "failure");
         assert.equal(res.code, "FILE_NOT_FOUND");
         assert.ok(res.message.includes("astropy/coordinates/quantity_helper/__init__.py"));
-        assert.ok(res.message.includes("同名 Python 模块包"));
+        assert.ok(res.message.includes("matching Python package"));
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
     }

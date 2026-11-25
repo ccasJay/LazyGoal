@@ -607,11 +607,11 @@ export class BashTool implements BoundTool<BashInput> {
 
     private checkSemantics(parsed: BashInput): ToolValidationResult {
         if (parsed.command.trim() === "") {
-            return invalidInput("bash.command 不能为空", ["command"]);
+            return invalidInput("bash.command must not be empty", ["command"]);
         }
 
         if (parsed.command.includes("\0")) {
-            return invalidInput("bash.command 不能包含 NUL 字符", ["command"]);
+            return invalidInput("bash.command must not contain NUL characters", ["command"]);
         }
 
         if (parsed.sandboxAccess !== undefined) {
@@ -620,28 +620,28 @@ export class BashTool implements BoundTool<BashInput> {
             if (files !== undefined) {
                 for (const [index, file] of files.entries()) {
                     if (file.path.trim() === "") {
-                        return invalidInput("sandboxAccess.files.path 不能为空", ["sandboxAccess", "files", index, "path"]);
+                        return invalidInput("sandboxAccess.files.path must not be empty", ["sandboxAccess", "files", index, "path"]);
                     }
                     if (file.path.includes("\0")) {
-                        return invalidInput("sandboxAccess.files.path 不能包含 NUL 字符", ["sandboxAccess", "files", index, "path"]);
+                        return invalidInput("sandboxAccess.files.path must not contain NUL characters", ["sandboxAccess", "files", index, "path"]);
                     }
                     if (file.purpose.trim() === "") {
-                        return invalidInput("sandboxAccess.files.purpose 不能为空", ["sandboxAccess", "files", index, "purpose"]);
+                        return invalidInput("sandboxAccess.files.purpose must not be empty", ["sandboxAccess", "files", index, "purpose"]);
                     }
                 }
             }
 
             if (network !== undefined) {
                 if (network.targets.length === 0) {
-                    return invalidInput("sandboxAccess.network.targets 不能为空列表", ["sandboxAccess", "network", "targets"]);
+                    return invalidInput("sandboxAccess.network.targets must not be an empty list", ["sandboxAccess", "network", "targets"]);
                 }
                 for (const [index, target] of network.targets.entries()) {
                     if (target.trim() === "") {
-                        return invalidInput("sandboxAccess.network.targets 包含空目标", ["sandboxAccess", "network", "targets", index]);
+                        return invalidInput("sandboxAccess.network.targets must not contain empty targets", ["sandboxAccess", "network", "targets", index]);
                     }
                 }
                 if (network.purpose.trim() === "") {
-                    return invalidInput("sandboxAccess.network.purpose 不能为空", ["sandboxAccess", "network", "purpose"]);
+                    return invalidInput("sandboxAccess.network.purpose must not be empty", ["sandboxAccess", "network", "purpose"]);
                 }
             }
         }
@@ -716,7 +716,7 @@ export class BashTool implements BoundTool<BashInput> {
             return {
                 kind: "failure",
                 code: "REPEATED_COMMAND_BLOCKED",
-                message: `该命令前次执行失败，且之后工作区内未发生任何代码修改（edit_file/write_file）。严禁下一步继续调用 bash！请立即发起 edit_file 或 write_file 修改代码，修改后再运行针对性的单测节点。前次错误摘要: ${priorFailure.lastErrorSummary}`,
+                message: `This command previously failed and no workspace files were modified since then (edit_file/write_file). Do not re-run the same bash command; edit the code first, then run targeted tests. Previous error summary: ${priorFailure.lastErrorSummary}`,
                 retryable: false,
             };
         }
@@ -746,7 +746,7 @@ export class BashTool implements BoundTool<BashInput> {
             return {
                 kind: "failure",
                 code: "SANDBOX_APPROVAL_REQUIRED",
-                message: "命令申请了额外的沙箱文件或网络能力，须经 Permission 核准后方可执行",
+                message: "This command requests extra sandbox file or network access and requires permission approval before execution.",
                 retryable: false,
             };
         }
@@ -759,7 +759,7 @@ export class BashTool implements BoundTool<BashInput> {
                 return {
                     kind: "failure",
                     code: "SANDBOX_UNAVAILABLE",
-                    message: "macOS Seatbelt 沙箱不可用，拒绝无沙箱执行",
+                    message: "macOS Seatbelt sandbox is unavailable; refusing unsandboxed execution.",
                     retryable: false,
                 };
             }
@@ -818,7 +818,7 @@ export class BashTool implements BoundTool<BashInput> {
             return {
                 kind: "failure",
                 code: "SANDBOX_FAILURE",
-                message: `命令启动故障: ${(error as Error).message}`,
+                message: `Failed to start command: ${(error as Error).message}`,
                 retryable: false,
             };
         } finally {
@@ -842,7 +842,7 @@ export class BashTool implements BoundTool<BashInput> {
             return {
                 kind: "failure",
                 code: "COMMAND_TIMEOUT",
-                message: `命令超过 ${timeoutMs}ms 被终止${suffix}`,
+                message: `Command timed out after ${timeoutMs}ms${suffix}`,
                 retryable: true,
             };
         }
@@ -856,7 +856,7 @@ export class BashTool implements BoundTool<BashInput> {
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
                 },
-                summary: "命令执行成功",
+                summary: "Command succeeded",
             };
         }
 
@@ -869,7 +869,7 @@ export class BashTool implements BoundTool<BashInput> {
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
                 },
-                summary: "搜索无匹配（rg 退出码 1）",
+                summary: "No matches found (rg exit code 1)",
             };
         }
 
@@ -882,7 +882,7 @@ export class BashTool implements BoundTool<BashInput> {
             return {
                 kind: "failure",
                 code: "COMMAND_FAILED",
-                message: `命令退出码 ${outcome.exitCode}${suffix}`,
+                message: `Command exited with code ${outcome.exitCode}${suffix}`,
                 retryable: true,
             };
         }
@@ -890,7 +890,7 @@ export class BashTool implements BoundTool<BashInput> {
         return {
             kind: "failure",
             code: "COMMAND_FAILED",
-            message: `命令被信号 ${outcome.signal ?? "unknown"} 终止${suffix}`,
+            message: `Command terminated by signal ${outcome.signal ?? "unknown"}${suffix}`,
             retryable: true,
         };
     }
