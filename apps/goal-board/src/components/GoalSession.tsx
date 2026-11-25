@@ -31,7 +31,7 @@ import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
 import { useSessionModel } from "../hooks/useSessionModel";
-import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl } from "./MessageComposer";
+import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
@@ -167,11 +167,31 @@ export function GoalSession({
     }
   };
 
-  /** 在会话输入框内先识别 Slash 命令，再决定是否作为普通消息提交。 */
+  /** 在会话输入框内先识别输入模式与 Slash 命令，再决定是否作为普通消息提交。 */
   const submitSessionMessage = async (content: string): Promise<boolean> => {
+    if (composerMode === "spec") {
+      const ok = await onSubmitSpec(content);
+      if (ok) setComposerMode("default");
+      return ok;
+    }
+    if (content.trim() === "/spec") {
+      setComposerMode("spec");
+      setContinuationText("");
+      setCommandError(null);
+      return false;
+    }
     const dispatched = await dispatchBrowserInput(content);
     if (dispatched.kind === "error") {
       setCommandError(dispatched.message);
+      return false;
+    }
+    if (dispatched.kind === "model") {
+      if (session !== null && canSwitchCurrentModel) {
+        setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId });
+        setCommandError(null);
+        return true;
+      }
+      setCommandError("Model cannot be changed while this Run is active.");
       return false;
     }
     if (dispatched.kind === "compact") {
@@ -231,6 +251,13 @@ export function GoalSession({
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [continuationText, setContinuationText] = useState("");
+  const [composerMode, setComposerMode] = useState<ComposerMode>("default");
+  const continuationAllowedCommands = useMemo(() => [
+    "spec",
+    "compact",
+    ...(canSwitchCurrentModel ? ["model"] : []),
+    ...(session?.supervisor === true ? [] : ["supergoal"]),
+  ], [canSwitchCurrentModel, session?.supervisor]);
 
   const projectionGoalKey = session?.goalId ?? null;
   useEffect(() => {
@@ -241,7 +268,12 @@ export function GoalSession({
   useEffect(() => {
     setDecisionSummaries([]);
     setContinuationText("");
+    setComposerMode("default");
   }, [projectionGoalKey]);
+
+  useEffect(() => {
+    if (!continuationAvailable) setComposerMode("default");
+  }, [continuationAvailable]);
 
   const sessionGoalId = session?.goalId;
   useEffect(() => {
@@ -382,6 +414,7 @@ export function GoalSession({
               autoFocus
               busy={commandBusy}
               placeholder="Message LazyGoal…"
+              allowedCommands={["model"]}
               footerControls={
                 <>
                   {renderPermissionControl(false)}
@@ -716,6 +749,9 @@ export function GoalSession({
                   supervisor={session.supervisor === true}
                   onOpenModelPicker={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
                   onReleaseSupervisor={() => void releaseSupervisor()}
+                  allowedCommands={continuationAllowedCommands}
+                  composerMode={composerMode}
+                  onComposerModeChange={setComposerMode}
                 />
               )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />

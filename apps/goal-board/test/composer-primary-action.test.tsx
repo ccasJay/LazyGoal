@@ -52,3 +52,33 @@ test("the Goal composer respects sendDisabled", async () => {
   const button = startButton(await renderComposer({ draftValue: "Prepare a release plan", sendDisabled: true }));
   assert.equal(isDisabled(button), true);
 });
+
+test("the Goal composer filters slash candidates by context and shows empty state for unknown commands", async () => {
+  const { resolveSlashMenuState } = await import("../src/components/MessageComposer");
+
+  const draftMenu = resolveSlashMenuState("/", false, "default", ["model"]);
+  assert.equal(draftMenu.open, true);
+  assert.deepEqual(draftMenu.candidates.map((item) => item.name), ["model"]);
+  assert.equal(draftMenu.empty, false);
+
+  const emptyMenu = resolveSlashMenuState("/xyz", false, "default", ["model", "spec", "compact"]);
+  assert.equal(emptyMenu.open, true);
+  assert.equal(emptyMenu.candidates.length, 0);
+  assert.equal(emptyMenu.empty, true);
+
+  const html = await renderComposer({ draftValue: "/xyz", allowedCommands: ["model"] });
+  assert.match(html, /No matching commands/);
+});
+
+test("the Goal composer renders Spec mode chip and tailored labels without slash menu", async () => {
+  const html = await renderComposer({
+    draftValue: "/something",
+    composerMode: "spec",
+    onComposerModeChange: () => undefined,
+  });
+  assert.match(html, /aria-label="Spec Writing mode"/);
+  assert.match(html, /aria-label="Exit Spec mode"/);
+  assert.match(html, /Describe the requirement for this Spec/);
+  assert.match(html, /aria-label="Start Spec Run"/);
+  assert.doesNotMatch(html, /command-candidates/);
+});

@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { BrowserGoalSessionState } from "../../../../packages/web-contracts/src/index";
 import type { MetricsState } from "../types";
 import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
-import { CurrentModelControl, MessageComposer, SupervisorIndicator } from "./MessageComposer";
+import { CurrentModelControl, MessageComposer, SupervisorIndicator, type ComposerMode } from "./MessageComposer";
 
 /**
  * 已结算手动 Goal 的续接输入框。
@@ -35,6 +35,10 @@ export function ContinuationComposer({
   supervisor,
   onOpenModelPicker,
   onReleaseSupervisor,
+  allowedCommands,
+  composerMode = "default",
+  onComposerModeChange,
+  textareaRef,
 }: {
   readonly session: BrowserGoalSessionState;
   readonly action: WorkbenchAction;
@@ -52,6 +56,10 @@ export function ContinuationComposer({
   readonly supervisor: boolean;
   readonly onOpenModelPicker: () => void;
   readonly onReleaseSupervisor: () => void;
+  readonly allowedCommands?: readonly string[];
+  readonly composerMode?: ComposerMode;
+  readonly onComposerModeChange?: (mode: ComposerMode) => void;
+  readonly textareaRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   return (
     <MessageComposer
@@ -64,6 +72,10 @@ export function ContinuationComposer({
       showHint={false}
       draftValue={draft}
       onDraftChange={onDraftChange}
+      allowedCommands={allowedCommands}
+      composerMode={composerMode}
+      onComposerModeChange={onComposerModeChange}
+      textareaRef={textareaRef}
       submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
       footerControls={permissionControls}
       sendControls={

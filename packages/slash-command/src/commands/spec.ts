@@ -20,8 +20,8 @@ import type { SlashCommandDefinition, SlashCommandInvocation, SpecCommandEffect 
  */
 export const specCommandDefinition: SlashCommandDefinition<SpecCommandEffect> = {
     name: "spec",
-    description: "Start a Spec Writing Run with a requirement",
-    usage: "/spec <requirement>",
+    description: "Switch composer to Spec Writing mode",
+    usage: "/spec",
     execute(invocation: SlashCommandInvocation): SpecCommandEffect {
         const requirement = invocation.args.trim();
         if (requirement.length === 0) {
