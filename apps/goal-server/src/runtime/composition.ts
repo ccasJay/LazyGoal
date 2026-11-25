@@ -1366,7 +1366,10 @@ async function assembleRuntimeComposition(
         compact: async (input) => {
             const prompt = await renderContextCompactionPrompt(input);
             const response = await modelBinding.current().decideAdapter.generate({
-                messages: [{ role: "system", content: prompt }],
+                messages: [
+                    { role: "system", content: prompt },
+                    { role: "user", content: "Produce the compacted summary now following the instructions above." },
+                ],
                 ...(modelCapabilities === undefined
                     ? {}
                     : { maxOutputTokens: modelCapabilities.maxOutputTokens }),

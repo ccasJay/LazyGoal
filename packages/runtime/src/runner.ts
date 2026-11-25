@@ -2079,9 +2079,9 @@ class RunExecutor {
         const result = evaluateCompactionBody(body, candidates.evictedTranscript.length);
         if (result.kind !== "compacted") return { kind: "skipped", reason: result.reason };
 
-        const openedAtSequence = goal.state.run.committedThroughSequence + 1;
         const source = await this.readCompactionSource(goal, epoch.openedAtSequence, control);
         if (source === undefined) return { kind: "skipped", reason: "source_unavailable" };
+        const openedAtSequence = source.nextSequence;
         const nextEpoch = advanceContextEpoch(
             epoch,
             goal.state.messages,
@@ -2299,7 +2299,12 @@ class RunExecutor {
         goal: Goal,
         firstSequence: number,
         control?: ExecutionControl,
-    ): Promise<{ readonly firstSequence: number; readonly lastSequence: number; readonly eventIds: readonly string[] } | undefined> {
+    ): Promise<{
+        readonly firstSequence: number;
+        readonly lastSequence: number;
+        readonly eventIds: readonly string[];
+        readonly nextSequence: number;
+    } | undefined> {
         const store = this.trajectoryStore;
         if (store === undefined) return undefined;
         const lastSequence = goal.state.run.committedThroughSequence;
@@ -2318,11 +2323,14 @@ class RunExecutor {
             event.sequence >= firstSequence && event.sequence <= lastSequence);
         if (inRange.length === 0) return undefined;
         throwIfAborted(control);
+        const tailMaxSequence = committed.uncommittedTail.at(-1)?.sequence ?? 0;
+        const nextSequence = Math.max(lastSequence, tailMaxSequence) + 1;
         return Object.freeze({
             firstSequence: inRange[0]!.sequence,
             lastSequence: inRange[inRange.length - 1]!.sequence,
             eventIds: Object.freeze([inRange[0]!.eventId, inRange[inRange.length - 1]!.eventId]
                 .filter((id, index, ids) => ids.indexOf(id) === index)),
+            nextSequence,
         });
     }
 

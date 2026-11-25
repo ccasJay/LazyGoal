@@ -106,6 +106,16 @@ test("命令整理忽略阈值，并在同一 Epoch 上重复触发时给出反�
             advanced?.eventType === "context_epoch_advanced" ? advanced.payload.reason : undefined,
             "command_compaction",
         );
+        assert.equal(
+            afterFirst!.state.run.contextEpoch.openedAtSequence,
+            advanced!.sequence,
+            "openedAtSequence 应严格对齐 context_epoch_advanced 的真实落盘序号",
+        );
+        assert.equal(
+            afterFirst!.state.run.contextEpoch.originOpenedAtSequence,
+            advanced!.sequence,
+            "originOpenedAtSequence 应严格对齐 context_epoch_advanced 的真实落盘序号",
+        );
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
