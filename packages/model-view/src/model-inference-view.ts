@@ -803,6 +803,10 @@ export interface ModelContextEpochView {
     readonly epochNumber: number;
     readonly conversationStartIndex: number;
     readonly openedAtSequence: number;
+    /** 开启本 Epoch 的来源 Run；与 {@link originOpenedAtSequence} 成对出现。 */
+    readonly originRunId?: string;
+    /** 在来源 Run 局部序列空间中开启本 Epoch 的序号。 */
+    readonly originOpenedAtSequence?: number;
     /** 开启本 Epoch 的压缩来源 Run；省略表示本 Epoch 不是由 Compact 开启。 */
     readonly compactionSourceRunId?: string;
     readonly control: ModelContextControl;

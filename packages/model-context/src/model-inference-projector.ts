@@ -271,32 +271,42 @@ export class ModelInferenceProjector {
     }
 }
 
+function isNonNegativeInteger(value: unknown): value is number {
+    return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function hasValidEpochOrigin(state: ModelContextEpochState): boolean {
+    const hasRun = state.originRunId !== undefined;
+    const hasSeq = state.originOpenedAtSequence !== undefined;
+    if (hasRun !== hasSeq) return false;
+    if (!hasRun) return true;
+    return state.originRunId!.length > 0 && isNonNegativeInteger(state.originOpenedAtSequence);
+}
+
 function projectContextEpoch(
     epoch: ModelContextEpochState,
 ): import("../../model-view/src/index").ModelContextEpochView {
-    const state = epoch;
-    if (
-        state.version !== 1
-        || !Number.isSafeInteger(state.number)
-        || state.number < 0
-        || !Number.isSafeInteger(state.conversationStartIndex)
-        || state.conversationStartIndex < 0
-        || !Number.isSafeInteger(state.openedAtSequence)
-        || state.openedAtSequence < 0
-    ) {
+    const isValidCore = epoch.version === 1
+        && isNonNegativeInteger(epoch.number)
+        && isNonNegativeInteger(epoch.conversationStartIndex)
+        && isNonNegativeInteger(epoch.openedAtSequence);
+    if (!isValidCore || !hasValidEpochOrigin(epoch)) {
         throw new Error("Invalid Model Context Epoch state");
     }
+    const origin = epoch.originRunId === undefined
+        ? {}
+        : { originRunId: epoch.originRunId, originOpenedAtSequence: epoch.originOpenedAtSequence! };
+    const compaction = epoch.compactionSourceRunId === undefined
+        ? {}
+        : { compactionSourceRunId: epoch.compactionSourceRunId };
     return deepFreeze({
         protocolVersion: 1 as const,
-        epochNumber: state.number,
-        conversationStartIndex: state.conversationStartIndex,
-        openedAtSequence: state.openedAtSequence,
-        ...(state.compactionSourceRunId === undefined
-            ? {}
-            : { compactionSourceRunId: state.compactionSourceRunId }),
-        control: {
-            status: "active" as const,
-        },
+        epochNumber: epoch.number,
+        conversationStartIndex: epoch.conversationStartIndex,
+        openedAtSequence: epoch.openedAtSequence,
+        ...origin,
+        ...compaction,
+        control: { status: "active" as const },
     });
 }
 

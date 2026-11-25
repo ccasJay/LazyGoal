@@ -2095,6 +2095,7 @@ class RunExecutor {
         );
         const nextGoal = this.withRun(goal, {
             ...goal.state.run,
+            exposedToolIds: [],
             contextEpoch: nextEpoch,
         });
         const reason = trigger === "threshold"
@@ -5761,6 +5762,7 @@ class RunExecutor {
                         messages,
                         newStart,
                         goal.state.run.committedThroughSequence + 1,
+                        { originRunId: goal.state.run.id },
                     );
                     const closedEpoch = toEpochRange(
                         currentEpoch,
@@ -5774,6 +5776,7 @@ class RunExecutor {
                     } = goal.state.run;
                     const nextGoal = this.withRun(goal, {
                         ...runWithoutPendingThink,
+                        exposedToolIds: [],
                         contextEpoch: nextEpoch,
                     });
                     goal = await this.commitDecision(nextGoal, [{

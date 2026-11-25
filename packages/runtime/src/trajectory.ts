@@ -1775,6 +1775,17 @@ function assertEpochState(value: Record<string, unknown>): void {
     if (value.compactionSourceRunId !== undefined) {
         assertNonEmptyString(value.compactionSourceRunId, "Epoch compactionSourceRunId");
     }
+    const hasOriginRun = value.originRunId !== undefined;
+    const hasOriginSeq = value.originOpenedAtSequence !== undefined;
+    if (hasOriginRun !== hasOriginSeq) {
+        throw new TrajectoryProtocolError("Epoch originRunId and originOpenedAtSequence must be paired");
+    }
+    if (hasOriginRun) {
+        assertNonEmptyString(value.originRunId, "Epoch originRunId");
+        if (!Number.isSafeInteger(value.originOpenedAtSequence) || (value.originOpenedAtSequence as number) < 0) {
+            throw new TrajectoryProtocolError("Epoch originOpenedAtSequence is invalid");
+        }
+    }
 }
 
 function assertEpochCompaction(value: unknown): void {

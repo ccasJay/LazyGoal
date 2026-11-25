@@ -44,7 +44,7 @@ function goalWithHistory(): Goal {
         state: {
             ...base.state,
             messages,
-            run: { ...base.state.run, stepCount: 0 },
+            run: { ...base.state.run, stepCount: 0, exposedToolIds: ["read_file"] },
         },
     };
 }
@@ -109,7 +109,10 @@ test("结算后严格超过阈值时执行一轮提炼并提交新 Epoch", async
     const goal = outcome.goal!;
     assert.equal(goal.state.run.contextEpoch.number, 1);
     assert.equal(goal.state.run.contextEpoch.compactionSourceRunId, RUN_ID);
+    assert.equal(goal.state.run.contextEpoch.originRunId, RUN_ID);
+    assert.equal(goal.state.run.contextEpoch.originOpenedAtSequence, goal.state.run.contextEpoch.openedAtSequence);
     assert.equal(goal.state.run.contextEpoch.conversationStartIndex, 4);
+    assert.deepEqual(goal.state.run.exposedToolIds, []);
 });
 
 test("占用未严格超过阈值时不执行提炼", async () => {

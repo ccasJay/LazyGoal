@@ -85,6 +85,8 @@ import {
 } from "./trajectory";
 import {
     advanceContextEpoch,
+    inheritContextEpochForNextRun,
+    inheritExposedToolIds,
     selectLatestConversationStart,
     toEpochRange,
 } from "./context-epoch";
@@ -921,7 +923,18 @@ export class GoalCoordinator {
                         ? undefined
                         : goal.state.inputLedger?.find((record) => record.inputId === queueState.inputId)?.kind;
                     const runPurpose = purpose ?? (queuedInputKind === "spec" ? "spec" : undefined);
-                    const nextRun = createRun(runId, runPurpose === undefined ? undefined : { purpose: runPurpose });
+                    const nextRunBase = createRun(runId, runPurpose === undefined ? undefined : { purpose: runPurpose });
+                    const nextRun: RunState = {
+                        ...nextRunBase,
+                        exposedToolIds: inheritExposedToolIds(
+                            goal.state.run.exposedToolIds,
+                            this.resolveContinuationAuthorizedToolIds(goal, runPurpose),
+                        ),
+                        contextEpoch: inheritContextEpochForNextRun(
+                            goal.state.run.contextEpoch,
+                            goal.state.run.id,
+                        ),
+                    };
                     const appended = appendGoalMessage(
                         {
                             ...goal,
@@ -2449,6 +2462,20 @@ export class GoalCoordinator {
         return { [resumeSchedule]: true };
     }
 
+    private resolveContinuationAuthorizedToolIds(
+        goal: Goal,
+        runPurpose: "spec" | undefined,
+    ): readonly string[] {
+        const triggerAllowed = goal.definition.triggerContext === undefined
+            ? undefined
+            : new Set(goal.definition.triggerContext.authorization.toolIds);
+        return goal.definition.profile.toolIds.filter((toolId) => {
+            if (triggerAllowed !== undefined && !triggerAllowed.has(toolId)) return false;
+            if (runPurpose !== "spec") return true;
+            return this.toolRegistry.get(toolId)?.definition.isReadOnly === true;
+        });
+    }
+
     private advanceGoalContextEpoch(
         goal: Goal,
         reason: "conversation_pruned" | "input_threshold",
@@ -2463,11 +2490,14 @@ export class GoalCoordinator {
             current.conversationStartIndex,
         );
         const boundary = goal.state.run.committedThroughSequence;
-        const opened = advanceContextEpoch(current, messages, start, boundary + 2);
+        const opened = advanceContextEpoch(current, messages, start, boundary + 2, {
+            originRunId: goal.state.run.id,
+        });
         const closed = toEpochRange(current, messages.length, boundary);
         return {
             goal: this.withRun(goal, {
                 ...goal.state.run,
+                exposedToolIds: [],
                 contextEpoch: opened,
             }),
             fact: {

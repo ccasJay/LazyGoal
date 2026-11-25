@@ -6,6 +6,8 @@ import {
     assertValidTrajectoryEventDraft,
     createGoal,
     createInitialContextEpoch,
+    inheritContextEpochForNextRun,
+    inheritExposedToolIds,
     TrajectoryProtocolError,
     type TrajectoryEventDraft,
 } from "../src/index";
@@ -70,14 +72,107 @@ test("advanceContextEpoch 携带压缩指针，未提供时省略该字段", () 
         number: 1,
         conversationStartIndex: 2,
         openedAtSequence: 5,
+        originRunId: "run-compaction",
+        originOpenedAtSequence: 5,
         compactionSourceRunId: "run-compaction",
+    });
+
+    const withOrigin = advanceContextEpoch(current, messages, 2, 5, {
+        originRunId: "run-checkpoint",
+    });
+    assert.deepEqual({ ...withOrigin }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 5,
+        originRunId: "run-checkpoint",
+        originOpenedAtSequence: 5,
     });
 
     const withoutPointer = advanceContextEpoch(current, messages, 2, 5);
     assert.equal("compactionSourceRunId" in withoutPointer, false);
+    assert.equal("originRunId" in withoutPointer, false);
     assert.throws(
         () => advanceContextEpoch(current, messages, 2, 5, { sourceRunId: "" }),
         /compaction source run must be non-empty/,
+    );
+    assert.throws(
+        () => advanceContextEpoch(current, messages, 2, 5, { originRunId: "" }),
+        /origin run must be non-empty/,
+    );
+});
+
+test("inheritContextEpochForNextRun 保留 Epoch 原点与压缩指针并归零新 Run 局部起点", () => {
+    assert.deepEqual(
+        { ...inheritContextEpochForNextRun(createInitialContextEpoch(), "run-1") },
+        {
+            version: 1,
+            number: 0,
+            conversationStartIndex: 0,
+            openedAtSequence: 0,
+        },
+    );
+
+    const messages = [testUserMessage("first"), testAssistantMessage("ok"), testUserMessage("second")];
+    const compacted = advanceContextEpoch(createInitialContextEpoch(), messages, 2, 7, {
+        sourceRunId: "run-1",
+    });
+    const run2Epoch = inheritContextEpochForNextRun(compacted, "run-1");
+    assert.deepEqual({ ...run2Epoch }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-1",
+        originOpenedAtSequence: 7,
+        compactionSourceRunId: "run-1",
+    });
+
+    const run3Epoch = inheritContextEpochForNextRun(run2Epoch, "run-2");
+    assert.deepEqual({ ...run3Epoch }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-1",
+        originOpenedAtSequence: 7,
+        compactionSourceRunId: "run-1",
+    });
+
+    const withoutExplicitOrigin = inheritContextEpochForNextRun(
+        { version: 1, number: 1, conversationStartIndex: 2, openedAtSequence: 4 },
+        "run-legacy",
+    );
+    assert.deepEqual({ ...withoutExplicitOrigin }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-legacy",
+        originOpenedAtSequence: 4,
+    });
+
+    assert.throws(() => inheritContextEpochForNextRun(compacted, ""), /previous run id must be non-empty/);
+    assert.throws(
+        () => inheritContextEpochForNextRun(
+            { version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 0, originRunId: "run-1" },
+            "run-1",
+        ),
+        /must be paired/,
+    );
+    assert.throws(
+        () => inheritContextEpochForNextRun(
+            { version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 0, originRunId: "", originOpenedAtSequence: 0 },
+            "run-1",
+        ),
+        /origin coordinates are invalid/,
+    );
+});
+
+test("inheritExposedToolIds 保序去重并按新授权集合过滤", () => {
+    assert.deepEqual(
+        inheritExposedToolIds(["read_file", "edit_file", "read_file", "bash"], ["bash", "read_file"]),
+        ["read_file", "bash"],
     );
 });
 
@@ -136,6 +231,8 @@ test("压缩指针随 Goal 快照往返，正文不进入快照", () => {
                     number: 1,
                     conversationStartIndex: 0,
                     openedAtSequence: 0,
+                    originRunId: "run-compaction",
+                    originOpenedAtSequence: 7,
                     compactionSourceRunId: "run-compaction",
                 },
             },
@@ -148,8 +245,28 @@ test("压缩指针随 Goal 快照往返，正文不进入快照", () => {
         number: 1,
         conversationStartIndex: 0,
         openedAtSequence: 0,
+        originRunId: "run-compaction",
+        originOpenedAtSequence: 7,
         compactionSourceRunId: "run-compaction",
     });
     assert.equal(JSON.stringify(encoded).includes("已验证"), false);
     assert.deepEqual(goalSnapshotCodec.decode(encoded).state.run.contextEpoch, value.state.run.contextEpoch);
+
+    const unpaired = {
+        ...encoded,
+        state: {
+            ...encoded.state,
+            run: {
+                ...encoded.state.run,
+                contextEpoch: {
+                    version: 1 as const,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 0,
+                    originRunId: "run-compaction",
+                },
+            },
+        },
+    };
+    assert.throws(() => goalSnapshotCodec.decode(unpaired), /originRunId.*originOpenedAtSequence|originOpenedAtSequence/);
 });

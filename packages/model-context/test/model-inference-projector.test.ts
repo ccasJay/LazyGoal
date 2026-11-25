@@ -657,3 +657,47 @@ test("Projector 将 Goal 的历史阶段和 notes 透传至 goalContextNavigatio
     assert.ok(nav.notes !== undefined && nav.notes.length > 0, "notes 应成功接入导航");
     assert.equal(nav.notes[0]?.noteId, "note-hist-1");
 });
+
+test("projectContextEpoch 投影 originRunId 与 originOpenedAtSequence，并拒绝未配对的原点", () => {
+    const base = createUnapprovedGoal();
+    const withOrigin: Goal = {
+        ...base,
+        state: {
+            ...base.state,
+            run: {
+                ...base.state.run,
+                contextEpoch: {
+                    version: 1,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 0,
+                    originRunId: "run-0",
+                    originOpenedAtSequence: 6,
+                    compactionSourceRunId: "run-0",
+                },
+            },
+        },
+    };
+    const projected = projector.project(withOrigin, [], createEmptyWorkingMemory());
+    assert.equal(projected.contextEpoch.originRunId, "run-0");
+    assert.equal(projected.contextEpoch.originOpenedAtSequence, 6);
+    assert.equal(projected.contextEpoch.compactionSourceRunId, "run-0");
+
+    const invalidOrigin: Goal = {
+        ...base,
+        state: {
+            ...base.state,
+            run: {
+                ...base.state.run,
+                contextEpoch: {
+                    version: 1,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 0,
+                    originRunId: "run-0",
+                },
+            },
+        },
+    };
+    assert.throws(() => projector.project(invalidOrigin, [], createEmptyWorkingMemory()), /Invalid Model Context Epoch state/);
+});

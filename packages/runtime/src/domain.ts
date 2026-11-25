@@ -1084,6 +1084,10 @@ export interface ModelContextEpochState {
     readonly number: number;
     readonly conversationStartIndex: number;
     readonly openedAtSequence: number;
+    /** 开启本 Epoch 的来源 Run ID；与 {@link originOpenedAtSequence} 成对出现。 */
+    readonly originRunId?: string | undefined;
+    /** 在 {@link originRunId} 局部序列空间中开启本 Epoch 的序号；与 {@link originRunId} 成对出现。 */
+    readonly originOpenedAtSequence?: number | undefined;
     /** 压缩正文的来源 Run；省略时表示本 Epoch 不是由 Compact 开启。 */
     readonly compactionSourceRunId?: string | undefined;
 }

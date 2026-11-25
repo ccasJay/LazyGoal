@@ -495,6 +495,14 @@ export interface GoalSnapshotContextEpochV1 {
     readonly conversationStartIndex: number;
     readonly openedAtSequence: number;
     /**
+     * 开启本 Epoch 的来源 Run。
+     *
+     * @minLength 1
+     */
+    readonly originRunId?: string;
+    /** 在来源 Run 局部序列空间中开启本 Epoch 的序号。 */
+    readonly originOpenedAtSequence?: number;
+    /**
      * 压缩正文的来源 Run。
      *
      * @minLength 1
@@ -1081,6 +1089,8 @@ const snapshotRules: readonly SnapshotRule[] = [
     integerRule(["state", "run", "contextEpoch", "number"], { min: 0 }),
     integerRule(["state", "run", "contextEpoch", "conversationStartIndex"], { min: 0 }),
     integerRule(["state", "run", "contextEpoch", "openedAtSequence"], { min: 0 }),
+    stringRule(["state", "run", "contextEpoch", "originRunId"], { minLength: 1 }),
+    integerRule(["state", "run", "contextEpoch", "originOpenedAtSequence"], { min: 0 }),
     integerRule(["state", "commitRevision"], { min: 0 }),
     stringRule(["state", "modelSelection", "provider"], { minLength: 1 }),
     stringRule(["state", "modelSelection", "name"], { minLength: 1 }),
@@ -1513,6 +1523,14 @@ function validateSnapshotInvariants(
             context,
             "contextEpoch openedAtSequence exceeds committedThroughSequence",
             ["state", "run", "contextEpoch", "openedAtSequence"],
+        );
+    }
+
+    if ((run.contextEpoch.originRunId !== undefined) !== (run.contextEpoch.originOpenedAtSequence !== undefined)) {
+        addInvariantIssue(
+            context,
+            "contextEpoch originRunId and originOpenedAtSequence must be paired",
+            ["state", "run", "contextEpoch", "originOpenedAtSequence"],
         );
     }
 

@@ -196,8 +196,11 @@ export {
     createInitialContextEpoch,
     toEpochRange,
     advanceContextEpoch,
+    inheritContextEpochForNextRun,
+    inheritExposedToolIds,
     selectEpochConversationStart,
     selectLatestConversationStart,
+    type AdvanceContextEpochSource,
 } from "./context-epoch";
 export {
     evaluateCompactionBody,
