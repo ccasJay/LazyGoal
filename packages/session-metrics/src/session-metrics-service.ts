@@ -292,7 +292,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             this.readRunGaps(goal.id, runId),
         ]);
         const calls = collectRunCalls(goal.id, runId, records, runGaps);
-        const strictUsage = extractSettledUsage([...calls.values()].at(-1));
+        const strictUsage = extractSettledUsage([...calls.values()].filter(isWorkingWindowCall).at(-1));
         if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection.modelId) {
             return null;
         }
@@ -683,20 +683,9 @@ function projectRunMetrics(
     const tokensPerSecond = !throughputAggregateValid || throughputMeasuredCalls === 0
         ? null
         : safeRatio(summedThroughputOutputs, summedRequestDurations / 1000);
-    const callValues = [...calls.values()];
-    const latestCall = callValues.at(-1);
-    const strictContextUsage = extractSettledUsage(latestCall);
-    let settledContextUsage: RunContextUsageOutcome = { kind: "none" };
-    for (let index = callValues.length - 1; index >= 0; index -= 1) {
-        const call = callValues[index];
-        const finished = call?.finished?.record;
-        if (finished === undefined || finished.outcome !== "completed") continue;
-        const settled = extractSettledUsage(call);
-        settledContextUsage = settled === null
-            ? { kind: "unavailable" }
-            : { kind: "settled", ...settled };
-        break;
-    }
+    const windowCalls = [...calls.values()].filter(isWorkingWindowCall);
+    const strictContextUsage = extractSettledUsage(windowCalls.at(-1));
+    const settledContextUsage = resolveRunSettledContextUsage(windowCalls);
 
     return Object.freeze({
         runId,
@@ -722,6 +711,22 @@ function projectRunMetrics(
         throughputOutputTokens: throughputAggregateValid ? summedThroughputOutputs : 0,
         requestDurationMs: throughputAggregateValid ? summedRequestDurations : 0,
     });
+}
+
+function isWorkingWindowCall(call: IndexedRunCall | undefined): boolean {
+    if (call === undefined || call.started === undefined) return true;
+    return call.started.record.stage !== "completion_review";
+}
+
+function resolveRunSettledContextUsage(calls: readonly IndexedRunCall[]): RunContextUsageOutcome {
+    for (let index = calls.length - 1; index >= 0; index -= 1) {
+        const call = calls[index];
+        if (call === undefined || call.finished === undefined) continue;
+        if (call.finished.record.outcome !== "completed") continue;
+        const settled = extractSettledUsage(call);
+        return settled === null ? { kind: "unavailable" } : { kind: "settled", ...settled };
+    }
+    return { kind: "none" };
 }
 
 function extractSettledUsage(call: IndexedRunCall | undefined): SettledContextUsageRecord | null {

@@ -52,13 +52,20 @@ function goalWithRuns(goalId = "goal-projection") {
     };
 }
 
-function start(goalId: string, runId: string, callId: string, modelId?: string): ModelCallMetricRecord {
+function start(
+    goalId: string,
+    runId: string,
+    callId: string,
+    modelId?: string,
+    stage?: "think" | "decide" | "completion_review",
+): ModelCallMetricRecord {
     return {
         recordType: "call_started",
         goalId,
         runId,
         callId,
         ...(modelId === undefined ? {} : { modelId }),
+        ...(stage === undefined ? {} : { stage }),
         occurredAt: "2026-09-25T00:00:00.000Z",
     };
 }
@@ -451,6 +458,19 @@ test("SessionMetricsService readSettledContextOccupancy enforces strict current-
     const missingGoal = await serviceFor(new Map([["run-current", current]]), goal, resolveCapacity)
         .readSettledContextOccupancy("missing-goal");
     assert.equal(missingGoal, null);
+
+    const withReviewRecords = [
+        ...current,
+        start(goal.id, "run-current", "review-1", "current-model", "completion_review"),
+        finish(goal.id, "run-current", "review-1", { source: "provider_reported", inputTokens: 15, outputTokens: 5 }),
+    ];
+    const reviewService = serviceFor(new Map([["run-current", withReviewRecords]]), goal, resolveCapacity);
+    const reviewSnapshot = await reviewService.read(goal.id);
+    assert.equal(reviewSnapshot?.inputTokens, 115);
+    assert.equal(reviewSnapshot?.outputTokens, 25);
+    assert.equal(reviewSnapshot?.contextUsage?.usedPercent, 0.6);
+    const reviewOccupancy = await reviewService.readSettledContextOccupancy(goal.id);
+    assert.equal(reviewOccupancy?.occupiedTokens, 120);
 });
 
 test("SessionMetricsService tracks external active Worker calls and wakes watch subscribers on completion", async () => {

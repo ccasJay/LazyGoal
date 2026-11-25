@@ -234,6 +234,7 @@ export type {
     ModelCallFinishedMetricRecord,
     ModelCallMetricReadQuery,
     ModelCallMetricRecord,
+    ModelCallMetricStage,
     ModelCallStartedMetricRecord,
     ModelCallMetricsRecorder,
     ModelCallMetricsCoverage,

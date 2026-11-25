@@ -29,7 +29,13 @@ import type {
     DiagnosticTraceSink,
     ModelCallMetricsRecorder,
 } from "../../runtime/src/index";
-import { createDefaultModelContextBudgetPolicy, CharacterModelInputEstimator, type ModelCapabilities } from "../../context-budget/src/index";
+import {
+    createDefaultModelContextBudgetPolicy,
+    CharacterModelInputEstimator,
+    DEFAULT_LLM_CONVERSATION_CHAR_BUDGET,
+    DropOldestContextCompactor,
+    type ModelCapabilities,
+} from "../../context-budget/src/index";
 import {
     callModel,
     type ModelCallInput,
@@ -100,6 +106,21 @@ export interface LLMStepExecutorDependencies {
      * 调用副作用。
      */
     readonly assertEpochCapacity?: (goal: Goal) => void;
+}
+
+function resolveStageCompactor(
+    compactor: ContextCompactor<ModelConversationMessage>,
+    binding: ModelExecutionBinding,
+): ContextCompactor<ModelConversationMessage> {
+    if (binding.modelCapabilities !== undefined || binding.selection.contextWindowTokens === undefined) {
+        return compactor;
+    }
+    if (!(compactor instanceof DropOldestContextCompactor)
+        || compactor.characterBudget !== DEFAULT_LLM_CONVERSATION_CHAR_BUDGET) {
+        return compactor;
+    }
+    const available = Math.max(1, binding.modelContextPolicy.modelInputBudget - binding.modelContextPolicy.responseReserve);
+    return new DropOldestContextCompactor(available);
 }
 
 /**
@@ -324,7 +345,7 @@ export class LLMStepExecutor implements StepExecutor {
             goal,
             input.authorizedTools,
             this.renderer,
-            this.contextCompactor,
+            resolveStageCompactor(this.contextCompactor, binding),
             control?.signal,
             input.workingMemory,
             binding.trajectoryContextAssembler,
@@ -374,7 +395,7 @@ export class LLMStepExecutor implements StepExecutor {
             goal,
             tools,
             this.renderer,
-            this.contextCompactor,
+            resolveStageCompactor(this.contextCompactor, binding),
             control?.signal,
             input.workingMemory,
             binding.trajectoryContextAssembler,

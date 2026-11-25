@@ -212,6 +212,7 @@ export async function callModel(
         recordType: "call_started",
         ...metricIdentity,
         modelId: context.modelId,
+        stage,
         occurredAt: new Date().toISOString(),
     });
     let response: LLMResponse;
