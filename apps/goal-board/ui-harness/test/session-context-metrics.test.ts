@@ -29,9 +29,12 @@ test("the context ring beside the model reveals usage on hover and keyboard acti
     await tooltip.waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "hidden" });
-    await metric.press("Enter");
+    await metric.blur();
+    await page.mouse.move(20, 20, { steps: 6 });
+    await metric.hover();
     await tooltip.waitFor({ state: "visible" });
-    assert.equal(await metric.getAttribute("aria-expanded"), "true");
+    await page.mouse.move(20, 20, { steps: 6 });
+    await tooltip.waitFor({ state: "hidden" });
   } finally {
     await env.cleanup();
   }
@@ -79,7 +82,7 @@ test("the context indicator explains unavailable usage without a fabricated perc
 
     assert.equal(await metric.getAttribute("data-context-state"), "capacity-only");
     assert.equal(await metric.locator(".context-ring").count(), 0);
-    await metric.click();
+    await metric.hover();
     const tooltip = page.locator(".context-window-tooltip");
     await tooltip.waitFor({ state: "visible" });
     const detail = (await tooltip.innerText()) ?? "";

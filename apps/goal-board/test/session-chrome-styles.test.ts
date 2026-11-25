@@ -35,3 +35,12 @@ test("slash command candidates float above the composer with auto height instead
   assert.match(candidates![1]!, /height:\s*auto/);
   assert.match(candidates![1]!, /min-height:\s*0/);
 });
+
+test("composer shell focus, disabled send cursor, error tint, and permission popover height preserve legibility", async () => {
+  const style = await readStyleCss();
+  assert.match(style, /\.composer:has\(textarea:focus\)\s*\{[^}]*border-bottom-color:\s*var\(--focus-ring\)/);
+  assert.match(style, /\.composer \.send:disabled\s*\{[^}]*cursor:\s*default/);
+  assert.match(style, /\.command-error\s*\{[^}]*background:\s*var\(--danger-soft\)/);
+  assert.match(style, /\.permission-popover\s*\{[^}]*max-height:\s*min\(540px,\s*78vh\)/);
+  assert.match(style, /\.composer-mode-chip\s*\{[^}]*font-size:\s*var\(--font-size-xs\)/);
+});

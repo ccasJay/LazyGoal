@@ -759,6 +759,7 @@ export function GoalSession({
                   <MessageComposer
                     key={`steer-${session.goalId}`}
                     busy={commandBusy}
+                    hideSendButton={steerText.trim().length === 0}
                     submitBlocked={!workbench.steer.available}
                     submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
                     placeholder="Send a steer message while this Run is active…"

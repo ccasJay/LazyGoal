@@ -13,12 +13,14 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
   const loading = state === undefined;
   const label = loading ? "Loading usage…" : usage === null ? "Usage unavailable" : `${contextPercent.format(usage.usedPercent)} full`;
   const tokens = usage === null ? null
-    : `${usage.usedPercent === 1 ? "≥" : ""}${metricNumber(Math.round(usage.usedPercent * usage.capacityTokens))} / ${metricNumber(usage.capacityTokens)} tokens`;
+    : `${usage.usedPercent === 1 ? "≥" : ""}${metricNumber(Math.round(usage.usedPercent * usage.capacityTokens))} / ${metricNumber(usage.capacityTokens)} tokens used`;
   const windowSize = capacity === null ? null : `${metricNumber(capacity.capacityTokens)} token window`;
-  const detail = tokens ?? windowSize
-    ?? (usage === null && !loading && state?.kind !== "error" ? "Window capacity is unknown" : null);
+  const detail = tokens ?? windowSize;
+  const unavailableNote = usage === null && !loading && state?.kind !== "error"
+    ? (capacity === null ? "Window capacity is unknown" : "No settled usage for this model")
+    : null;
   const notes = [
-    usage?.estimated ? "Estimated" : null,
+    usage?.estimated ? "Estimated from the request" : null,
     capacity?.source === "configured" ? "Configured limit" : null,
   ].filter(Boolean).join(", ");
 
@@ -51,12 +53,9 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
             <span className="context-window-label">Context window</span>
             <span>{label}</span>
           </span>
-          {detail && (
-            <span className="context-window-detail">
-              <strong>{detail}</strong>
-              {notes && <span className="context-window-label">{notes}</span>}
-            </span>
-          )}
+          {detail && <strong>{detail}</strong>}
+          {unavailableNote && <span>{unavailableNote}</span>}
+          {notes && <span className="context-window-label">{notes}</span>}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

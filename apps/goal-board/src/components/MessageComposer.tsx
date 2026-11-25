@@ -191,6 +191,7 @@ export function ThinkingEffortControl({
 export function MessageComposer({
   busy,
   sendDisabled = false,
+  hideSendButton = false,
   submitBlocked = false,
   submitBlockedReason,
   placeholder,
@@ -211,6 +212,8 @@ export function MessageComposer({
 }: {
   busy: boolean;
   sendDisabled?: boolean;
+  /** 为 `true` 时隐藏提交按钮，供运行态空输入时由 Stop 按钮原地承接主动作槽位，避免工具栏横向位移。 */
+  hideSendButton?: boolean;
   /** 阻止按钮、Enter 与直接提交入口，但保留草稿编辑；用于等待核验的既有意图。 */
   submitBlocked?: boolean;
   /** `submitBlocked` 期间展示在按钮上的原因。 */
@@ -399,15 +402,17 @@ export function MessageComposer({
             <div className="composer-controls">{footerControls}</div>
             <div className="composer-actions">
               {sendControls}
-              <Button variant="ghost" size="sm"
-                type="submit"
-                className="send"
-                aria-label={submitLabel}
-                title={submitBlocked ? submitBlockedReason ?? submitLabel : submitLabel}
-                disabled={busy || submitBlocked || sendDisabled || !hasDraft}
-              >
-                {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
-              </Button>
+              {!hideSendButton && (
+                <Button variant="ghost" size="sm"
+                  type="submit"
+                  className="send"
+                  aria-label={submitLabel}
+                  title={submitBlocked ? submitBlockedReason ?? submitLabel : submitLabel}
+                  disabled={busy || submitBlocked || sendDisabled || !hasDraft}
+                >
+                  {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
+                </Button>
+              )}
             </div>
           </InputGroupAddon>
         </InputGroup>

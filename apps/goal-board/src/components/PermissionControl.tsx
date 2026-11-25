@@ -92,7 +92,7 @@ export function PermissionControl({
           <ChevronDown size={12} aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="permission-popover" aria-label="Project permissions">
+      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} onEscapeKeyDown={() => onClose()} className="permission-popover" aria-label="Project permissions">
         <PermissionPanel
           profile={profile}
           profileError={profileError}

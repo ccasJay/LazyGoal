@@ -138,14 +138,16 @@ test("新建 Goal 运行初期和同 Goal 切 Run 刷新期间保留模型标签
   // 从草稿刚创建进入新 Goal 且目录尚在加载时，继承草稿模型显示
   const inherited = resolveRetainedDisplay(null, draftDisplay, {
     goalId: "goal-new",
+    running: true,
     wasDraft: true,
     catalog: null,
   });
   assert.deepEqual(inherited, { goalId: "goal-new", ...draftDisplay });
 
-  // 同一 Goal 发起新 Run 目录暂缺时继续保留原显示
+  // 同一 Goal 运行中切 Run 目录暂缺时继续保留原显示
   const kept = resolveRetainedDisplay(inherited, null, {
     goalId: "goal-new",
+    running: true,
     wasDraft: false,
     catalog: null,
   });
@@ -154,6 +156,7 @@ test("新建 Goal 运行初期和同 Goal 切 Run 刷新期间保留模型标签
   // 切换到其他 Goal 且非草稿创建时不复用旧 Goal 模型
   const otherGoal = resolveRetainedDisplay(inherited, draftDisplay, {
     goalId: "goal-other",
+    running: true,
     wasDraft: false,
     catalog: null,
   });

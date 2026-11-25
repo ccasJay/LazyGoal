@@ -194,12 +194,13 @@ export function resolveRetainedDisplay(
   draftDisplay: DraftModelDisplay | null,
   options: {
     readonly goalId: string | undefined;
+    readonly running: boolean;
     readonly wasDraft: boolean;
     readonly catalog: BrowserModelCatalog | null;
   },
 ): RetainedModelDisplay | null {
   if (options.goalId === undefined || options.catalog !== null) return null;
-  if (previous?.goalId === options.goalId) return previous;
+  if (options.running && previous?.goalId === options.goalId) return previous;
   if (options.wasDraft && draftDisplay !== null) {
     return { goalId: options.goalId, label: draftDisplay.label, catalog: draftDisplay.catalog };
   }
@@ -211,6 +212,7 @@ function nextModelDisplay(
   draftDisplay: DraftModelDisplay | null,
   options: {
     readonly goalId: string | undefined;
+    readonly running: boolean;
     readonly wasDraft: boolean;
     readonly catalog: BrowserModelCatalog | null;
     readonly label: string;
@@ -218,7 +220,11 @@ function nextModelDisplay(
 ): RetainedModelDisplay | null {
   if (options.goalId === undefined) return null;
   if (options.catalog !== null) return { goalId: options.goalId, label: options.label, catalog: options.catalog };
-  return resolveRetainedDisplay(previous, draftDisplay, options);
+  if (previous?.goalId === options.goalId) return previous;
+  if (options.wasDraft && draftDisplay !== null) {
+    return { goalId: options.goalId, label: draftDisplay.label, catalog: draftDisplay.catalog };
+  }
+  return null;
 }
 
 function effectiveCatalog(
@@ -326,17 +332,19 @@ export function useSessionModel({
     ? null
     : resolveRetainedDisplay(display.current, draftDisplayRef.current, {
       goalId,
+      running,
       wasDraft: wasDraftRef.current,
       catalog: currentModelCatalog,
     });
   useLayoutEffect(() => {
     display.current = nextModelDisplay(display.current, draftDisplayRef.current, {
       goalId,
+      running,
       wasDraft: wasDraftRef.current,
       catalog: currentModelCatalog,
       label: currentModelName,
     });
-  }, [goalId, currentModelCatalog, currentModelName]);
+  }, [goalId, running, currentModelCatalog, currentModelName]);
   const context = selectSessionModel(
     draftSessionOpen,
     draftModelCatalog,
