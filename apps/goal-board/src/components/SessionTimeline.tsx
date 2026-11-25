@@ -767,22 +767,6 @@ function stageDetails(
             && !options.progressByItem.has(entry.itemId))))));
 }
 
-function canLoadMore(options: TimelineRenderOptions): boolean {
-  return options.olderAvailable && options.onLoadEarlier !== undefined
-    || options.newerItemCount > 0 && options.onLoadNewer !== undefined;
-}
-
-function stageLoadState(
-  incomplete: boolean,
-  options: TimelineRenderOptions,
-  identity: string,
-  loadOffered: Set<string>,
-): { readonly showLoad: boolean } {
-  const showLoad = incomplete && !loadOffered.has(identity);
-  if (showLoad && canLoadMore(options)) loadOffered.add(identity);
-  return { showLoad };
-}
-
 function stageActivityCount(entries: readonly SessionTimelineEntry[]): number {
   let count = 0;
   for (const entry of entries) {
@@ -830,10 +814,10 @@ function StageHeading({
       <TraceIcon>{stageStatusIcon(presentation)}</TraceIcon>
       <span className="timeline-stage-copy">
         <TraceTitle title={title}>{title}</TraceTitle>
-        {continued && <TraceDescription>Stage activity continued</TraceDescription>}
+        {continued && <TraceDescription>Continued</TraceDescription>}
         {activityCount > 0 && <TraceDescription>{activityCount} {activityCount === 1 ? "activity" : "activities"}</TraceDescription>}
         <TraceDescription>{stageStatusLabel(presentation.status)}</TraceDescription>
-        {incomplete && <TraceDescription>Details not fully loaded</TraceDescription>}
+        {!continued && incomplete && <TraceDescription>Earlier steps not loaded</TraceDescription>}
       </span>
     </TraceLine>
   );
@@ -884,7 +868,6 @@ function renderStageSection(
   facts: StageFacts,
   options: TimelineRenderOptions,
   seenSections: Set<string>,
-  loadOffered: Set<string>,
 ): React.ReactNode | undefined {
   const prepared = prepareStageSection(section, facts, options, seenSections);
   if (prepared === undefined) return undefined;
@@ -892,10 +875,7 @@ function renderStageSection(
     section,
     prepared.presentation,
     section.entries,
-    prepared.incomplete,
     options,
-    prepared.identity,
-    loadOffered,
   );
   return (
     <StageSectionBody
@@ -951,8 +931,6 @@ function StageSectionBody({
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
         <Trace className="timeline-stage-activities" id={detailId}>
-          {chrome.showEarlier && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadEarlier}>Load earlier activity</Button>}
-          {chrome.showNewer && <Button variant="ghost" size="sm" type="button" onClick={options.onLoadNewer}>Load newer activity</Button>}
           {chrome.detailNodes}
         </Trace>
       </TraceCollapsibleContent>
@@ -969,8 +947,6 @@ interface StageSectionChrome {
   readonly expanded: boolean;
   readonly detailNodes: readonly React.ReactNode[];
   readonly attentionNodes: readonly React.ReactNode[];
-  readonly showEarlier: boolean;
-  readonly showNewer: boolean;
   readonly hasDetails: boolean;
   readonly showAttention: boolean;
 }
@@ -983,10 +959,7 @@ function stageSectionChrome(
   section: StageSection,
   presentation: StagePresentation,
   entries: readonly SessionTimelineEntry[],
-  incomplete: boolean,
   options: TimelineRenderOptions,
-  identity: string,
-  loadOffered: Set<string>,
 ): StageSectionChrome {
   const details = stageDetails(entries, options);
   const collapsedOptions = { ...options, onLoadEarlier: undefined, onLoadNewer: undefined };
@@ -999,11 +972,8 @@ function stageSectionChrome(
     ...renderEntryList(details, collapsedOptions),
     ...trailingReasoningNodes,
   ].filter(isRenderableNode);
-  const { showLoad } = stageLoadState(incomplete, options, identity, loadOffered);
-  const showEarlier = showLoad && options.olderAvailable && options.onLoadEarlier !== undefined;
-  const showNewer = showLoad && options.newerItemCount > 0 && options.onLoadNewer !== undefined;
   const expanded = options.expandedGroups.get(section.key) ?? (presentation.animate || presentation.attention.length > 0);
-  const hasDetails = detailNodes.length > 0 || showEarlier || showNewer;
+  const hasDetails = detailNodes.length > 0;
   const attentionNodes = hasDetails && !expanded
     ? presentation.attention
         .filter((entry) => options.showExecutionFacts
@@ -1018,8 +988,6 @@ function stageSectionChrome(
     expanded,
     detailNodes,
     attentionNodes,
-    showEarlier,
-    showNewer,
     hasDetails,
     showAttention: attentionNodes.length > 0,
   };
@@ -1030,7 +998,6 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
   const state: SectionRenderingState = {
     rendered: [],
     seenSections: new Set<string>(),
-    loadOffered: new Set<string>(),
   };
   for (let index = 0; index < items.length; index++) {
     index = advanceSection(items, index, options, facts, state);
@@ -1042,13 +1009,12 @@ function renderTimelineEntries(items: readonly SessionTimelineEntry[], options: 
 interface SectionRenderingState {
   readonly rendered: React.ReactNode[];
   readonly seenSections: Set<string>;
-  readonly loadOffered: Set<string>;
   section?: StageSection;
 }
 
 function flushSection(state: SectionRenderingState, facts: StageFacts, options: TimelineRenderOptions): void {
   if (state.section === undefined) return;
-  const node = renderStageSection(state.section, facts, options, state.seenSections, state.loadOffered);
+  const node = renderStageSection(state.section, facts, options, state.seenSections);
   if (node !== undefined) state.rendered.push(node);
   state.section = undefined;
 }
@@ -1208,8 +1174,6 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
         progress={item.group.category !== "think" || options.showExecutionFacts ? options.progressByItem.get(item.itemId) : undefined}
         progressActive={options.progressByItem.get(item.itemId)?.at(-1)?.id === options.latestProgressId}
         streamConnected={options.streamConnected}
-        onLoadEarlier={options.olderAvailable ? options.onLoadEarlier : undefined}
-        onLoadNewer={options.newerItemCount > 0 ? options.onLoadNewer : undefined}
       />
     );
     return preceding === null ? row : <React.Fragment key={item.itemId}>{preceding}{row}</React.Fragment>;
@@ -1305,8 +1269,8 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId} aria-label="Uncommitted assistant activity">
       <div className="message-content">
         <div className="message-meta">
-          <strong>{item.active ? "Live response" : "Earlier response"}</strong>
-          <small>Not saved yet</small>
+          <strong>LazyGoal</strong>
+          <small>{item.active ? "Streaming" : "Draft"}</small>
         </div>
         <div className="message-body markdown-body">
           <AssistantMarkdown content={item.content} />
@@ -1348,14 +1312,9 @@ export function ActivityGroupRow({
   progressActive = false,
   streamConnected = false,
   incomplete = false,
-  onLoadEarlier,
-  onLoadNewer,
 }: {
   /** 已加载成员只覆盖 Action 的部分来源；折叠时仍提示详情不完整。 */
   readonly incomplete?: boolean;
-  /** 只读加载更早或更新的活动页，不能保证一次加载补全该 Action。 */
-  readonly onLoadEarlier?: () => void;
-  readonly onLoadNewer?: () => void;
   readonly progress?: readonly ExecutionProgressEntry[];
   readonly progressActive?: boolean;
   readonly streamConnected?: boolean;
@@ -1384,10 +1343,8 @@ export function ActivityGroupRow({
   const statusLabel = thinking
     ? group.status === "completed" ? "Summary ready" : streamConnected === false ? "Reconnecting" : "In progress"
     : activityStatusLabel(group.status);
-  const incompleteNotice = incomplete && <div className="timeline-activity-outcome"><span>Details not fully loaded</span>
-    {onLoadEarlier !== undefined && <Button variant="ghost" size="sm" type="button" onClick={onLoadEarlier}>Load earlier activity</Button>}
-    {onLoadNewer !== undefined && <Button variant="ghost" size="sm" type="button" onClick={onLoadNewer}>Load newer activity</Button>}
-  </div>;
+  const incompleteNotice = incomplete && stageMembers === undefined
+    && <div className="timeline-activity-outcome"><span>Earlier steps not loaded</span></div>;
   const members = (
     <ul className={cn("timeline-activity-members", showMemberRows && "timeline-activity-members-grouped")}
       data-item-id={stageMembers === undefined ? undefined : itemId}
@@ -1402,7 +1359,7 @@ export function ActivityGroupRow({
               streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />
           )}
           {!thinking && <div className="timeline-activity-member-copy">
-            {member.toolId === "bash" && member.inputSummary !== undefined && (
+            {member.inputSummary !== undefined && (member.toolId === "bash" || member.inputSummary !== member.label) && (
               <code className="timeline-activity-member-command">{member.inputSummary}</code>
             )}
             {member.toolId !== undefined && (member.toolId !== member.label || group.members.length === 1) && <code className="timeline-activity-member-tool">{member.toolId}</code>}
@@ -1488,7 +1445,7 @@ export function ActivityGroupRow({
       })}
     </ul>
   );
-  if (stageMembers !== undefined) return <>{incompleteNotice}{members}</>;
+  if (stageMembers !== undefined) return members;
   return (
     <TraceCollapsible open={expanded} onOpenChange={onToggle} className={cn("timeline-activity", thinking && "timeline-thinking", group.status)}
       data-category={group.category} data-item-id={itemId} data-run-id={runId} data-group-id={group.id}>
@@ -1501,7 +1458,7 @@ export function ActivityGroupRow({
           {!thinking && <TraceDescription className="timeline-activity-counts">{group.status === "partial-failure" ? `${group.counts.completed} succeeded / ${group.counts.failed} failed` : `${group.members.length} ${group.members.length === 1 ? "call" : "calls"}`}</TraceDescription>}
         </TraceLine>
         <span className={cn("timeline-activity-status", group.status)}>{statusLabel}</span>
-        {group.live === true && <span className="sr-only">Not saved yet</span>}
+        {group.live === true && <span className="sr-only">Live</span>}
       </TraceCollapsibleTrigger>
       {incompleteNotice}
       {!expanded && group.members.some(member => needsAttentionStatus(member.status)) && (
@@ -1513,7 +1470,7 @@ export function ActivityGroupRow({
           {group.counts.failed > 0 && <span className="text-destructive">{group.counts.failed} failed</span>}
           {group.counts.rejected > 0 && <span>{group.counts.rejected} rejected</span>}
           {group.counts.waiting > 0 && <span>{group.counts.waiting} awaiting approval</span>}
-          {group.live === true && <span>Not saved yet</span>}
+          {group.live === true && <span>Live</span>}
         </p>}
         {!showMemberRows && progress !== undefined && <StepProgressDetails entries={progress} active={progressActive} streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />}
         {!showMemberRows && group.members.some(member => member.lifecycle !== undefined && member.lifecycle.length > 0) && (

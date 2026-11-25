@@ -272,9 +272,10 @@ test("corrections use an unambiguous execution unit without crossing stage or me
   const split = render([stage("run_stage_declared", 1), owned, message, correction, { ...owned, itemId: "activity:second" }], { running: true });
   assert.equal((split.match(/data-stage-id="stage-1"/g) ?? []).length, 2);
   assert.ok(split.indexOf("A progress message") < split.indexOf('data-item-id="repair"'));
-  assert.match(split, /Stage activity continued/);
+  assert.match(split, />Continued</);
+  assert.doesNotMatch(split, /Stage activity continued/);
   const secondSection = split.indexOf('data-stage-id="stage-1"', split.indexOf('data-stage-id="stage-1"') + 1);
-  const continuedAt = split.indexOf("Stage activity continued", secondSection);
+  const continuedAt = split.indexOf(">Continued<", secondSection);
   assert.ok(secondSection >= 0 && continuedAt > secondSection);
   assert.ok(split.slice(secondSection, continuedAt).includes("Verify the implementation"),
     "continued stage sections must repeat the stage title");
@@ -288,15 +289,27 @@ test("corrections use an unambiguous execution unit without crossing stage or me
   assert.equal((revised.match(/data-stage-id="stage-1"/g) ?? []).length, 3);
 });
 
-test("an incomplete stage offers one stage-level load action instead of one per activity", () => {
+test("an incomplete stage avoids inline load buttons and shows a single concise heading note only on the first segment", () => {
   const entry = activity("recorded", "stage-1");
   const context = { runId: "run-1", stageId: "stage-1", revision: 1, status: "executing" as const,
     target: "Verify the implementation", firstSequence: 1, completeWithinPage: false };
   const action = { runId: "run-1", actionId: "action-1", firstSequence: 1, lastSequence: 3, completeWithinPage: false };
-  const html = render([stage("run_stage_declared", 1), entry], { running: true, olderAvailable: true, stages: [context], actionGroups: [action] });
+  const message: SessionTimelineEntry = {
+    kind: "message", itemId: "message", presentationKey: "message", runId: "run-1",
+    role: "assistant", purpose: "process", content: "Checking next file", position: position(4),
+  };
+  const secondEntry = { ...entry, itemId: "activity:second", position: position(5) };
+  const html = render([stage("run_stage_declared", 1), entry, message, secondEntry], {
+    running: true,
+    olderAvailable: true,
+    stages: [context],
+    actionGroups: [action],
+  });
   const stageMarkup = elementMarkupWithClass(html, "timeline-stage-activities");
-  assert.equal((stageMarkup.match(/>Load earlier activity<\/button>/g) ?? []).length, 1, "one load action is scoped to the incomplete stage");
-  assert.match(html, /Details not fully loaded/);
+  assert.doesNotMatch(stageMarkup, /Load earlier activity/);
+  assert.doesNotMatch(stageMarkup, /Details not fully loaded|Earlier steps not loaded/);
+  assert.equal((html.match(/Earlier steps not loaded/g) ?? []).length, 1);
+  assert.match(html, />Continued</);
 });
 
 test("saved answers offer navigation to a later loaded answer without claiming it is a correction", () => {
@@ -499,21 +512,24 @@ test("server contexts recover a historical stage without its declaration and exp
   const html = render([accepted], { stages: [context] });
   assert.match(html, /Verify historical evidence/);
   assert.match(html, /timeline-stage completed/);
-  assert.match(html, /Details not fully loaded/);
+  assert.match(html, /Earlier steps not loaded/);
   assert.doesNotMatch(html, /Stage accepted/);
   const complete = render([accepted], { stages: [{ ...context, completeWithinPage: true }] });
-  assert.doesNotMatch(complete, /Details not fully loaded/);
+  assert.doesNotMatch(complete, /Earlier steps not loaded/);
   const otherRun = render([accepted], { stages: [{ ...context, runId: "different-run" }] });
   assert.doesNotMatch(otherRun, /Verify historical evidence/);
   assert.match(otherRun, /Stage accepted/);
 });
 
-test("an incomplete Action keeps the loading note visible while collapsed", () => {
+test("an incomplete Action keeps the loading note visible while collapsed without inline load buttons", () => {
   const entry = activity("completed");
   const context = { runId: "run-1", actionId: "action-1", firstSequence: 1, lastSequence: 3, completeWithinPage: false };
-  assert.match(render([entry], { actionGroups: [context] }), /Details not fully loaded/);
-  assert.doesNotMatch(render([entry], { actionGroups: [{ ...context, runId: "other-run" }] }), /Details not fully loaded/);
-  assert.doesNotMatch(render([entry], { actionGroups: [{ ...context, completeWithinPage: true }] }), /Details not fully loaded/);
+  const html = render([entry], { actionGroups: [context], olderAvailable: true });
+  assert.match(html, /Earlier steps not loaded/);
+  const groupMarkup = elementMarkupWithClass(html, "timeline-activity");
+  assert.doesNotMatch(groupMarkup, /Load earlier activity/);
+  assert.doesNotMatch(render([entry], { actionGroups: [{ ...context, runId: "other-run" }] }), /Earlier steps not loaded/);
+  assert.doesNotMatch(render([entry], { actionGroups: [{ ...context, completeWithinPage: true }] }), /Earlier steps not loaded/);
 });
 
 test("ordinary tool details stay collapsed while running, pending save and completed", () => {
@@ -629,4 +645,88 @@ test("Stage revised 在隐藏执行事实且无可见子项时不渲染空折叠
   });
   assert.match(expandedWithFactsHtml, /<button(?=[^>]*timeline-stage-heading)(?=[^>]*aria-expanded="true")/);
   assert.match(expandedWithFactsHtml, /Model request failed/);
+});
+
+test("uncommitted live previews use calm LazyGoal speaker and Streaming/Draft labels without Not saved yet", () => {
+  const html = renderToStaticMarkup(
+    <SessionTimeline
+      projection={{ items: [], stages: [], actionGroups: [] }}
+      currentRunId="run-1"
+      runStatus="running"
+      olderAvailable={false}
+      showExecutionFacts={false}
+      liveActivity={null}
+      livePreviews={[
+        { sourceKey: "m1", runId: "run-1", content: "First draft note", truncated: false, active: false, order: 1, channel: "text" },
+        { sourceKey: "m2", runId: "run-1", content: "Streaming final note", truncated: false, active: true, order: 2, channel: "text" },
+      ]}
+      streamConnected
+      brandMark="/logo.svg"
+    />,
+  );
+  assert.match(html, /<strong>LazyGoal<\/strong><small>Draft<\/small>/);
+  assert.match(html, /<strong>LazyGoal<\/strong><small>Streaming<\/small>/);
+  assert.doesNotMatch(html, /Live response|Earlier response|Not saved yet/);
+});
+
+test("stage tool execution rows stay expandable and show input summary for non-bash tools when expanded", () => {
+  const group = projectActivityGroups({
+    goalId: "goal-1",
+    runId: "run-1",
+    liveEvents: [],
+    current: true,
+    runStatus: "completed",
+    items: [
+      {
+        type: "fact",
+        itemId: "fact:read-1",
+        eventId: "read-1",
+        runId: "run-1",
+        stageId: "stage-1",
+        actionId: "action-read-1",
+        position: position(2),
+        eventType: "tool_started",
+        title: "Tool started",
+        tool: {
+          toolId: "read_file",
+          status: "completed",
+          inputSummary: "apps/goal-board/src/components/SessionTimeline.tsx:1-80",
+          summary: "Read 80 lines",
+          lifecycle: [{ kind: "execution", title: "Tool started" }, { kind: "result", title: "Result saved" }],
+        },
+      },
+    ],
+  })[0]!;
+  const collapsedRow = renderToStaticMarkup(
+    <ActivityGroupRow
+      itemId="activity:read-1"
+      runId="run-1"
+      group={group}
+      expanded={false}
+      onToggle={() => {}}
+      stageMembers="all"
+      expandedMembers={new Map()}
+      onToggleMember={() => {}}
+      onOpenTrajectory={undefined}
+    />,
+  );
+  assert.match(collapsedRow, /<button(?=[^>]*timeline-activity-member-heading)(?=[^>]*aria-expanded="false")/);
+  const memberKey = `member:${group.members[0]!.id}`;
+  const expandedRow = renderToStaticMarkup(
+    <ActivityGroupRow
+      itemId="activity:read-1"
+      runId="run-1"
+      group={group}
+      expanded={false}
+      onToggle={() => {}}
+      stageMembers="all"
+      expandedMembers={new Map([[memberKey, true]])}
+      onToggleMember={() => {}}
+      onOpenTrajectory={undefined}
+    />,
+  );
+  assert.match(expandedRow, /<button(?=[^>]*timeline-activity-member-heading)(?=[^>]*aria-expanded="true")/);
+  assert.match(expandedRow, /timeline-activity-member-command[^>]*>apps\/goal-board\/src\/components\/SessionTimeline\.tsx:1-80/);
+  assert.match(expandedRow, /Read 80 lines/);
+  assert.match(expandedRow, /Result saved/);
 });

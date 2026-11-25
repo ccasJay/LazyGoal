@@ -219,6 +219,7 @@ export function useGoalSession({
         setActivityWindow((current) => prependActivityPage(current, page));
         items += page.items.length;
         pages += 1;
+        if (page.beforeCursor === cursor) break;
         cursor = page.beforeCursor;
       }
     } catch {
