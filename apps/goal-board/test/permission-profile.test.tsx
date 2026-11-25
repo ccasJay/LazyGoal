@@ -248,3 +248,30 @@ test("权限入口不再出现 Tool 级授权字段", async () => {
     assert.equal(html.includes(retired), false, `permission entry must not render ${retired}`);
   }
 });
+
+test("PermissionControl 在 disabled 时禁用触发器并折叠展开态", async () => {
+  const React = await import("react");
+  const { PermissionControl } = await import("../src/components/PermissionControl");
+
+  const html = await render(
+    React.createElement(PermissionControl, {
+      open: true,
+      disabled: true,
+      onToggle: () => {},
+      onClose: () => {},
+      profile: askProfile,
+      profileError: null,
+      profileBusy: false,
+      onChoosePreset: () => {},
+      exemptions: [],
+      exemptionsLoading: false,
+      exemptionsError: null,
+      hasGoal: false,
+      revokingExemptionId: null,
+      onRevokeExemption: () => {},
+    }),
+  );
+
+  assert.match(html, /class="[^"]*permission-trigger[^"]*"[^>]*disabled=""/);
+  assert.match(html, /aria-expanded="false"/);
+});

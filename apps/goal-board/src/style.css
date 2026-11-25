@@ -375,6 +375,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .session-activity .composer-hint { padding-top: 6px; }
 .permission-control { position: relative; z-index: 3; margin: 0; }
 .permission-trigger { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); color: var(--text-secondary); font-size: var(--font-size-xs); }
+.permission-trigger:disabled { opacity: .6; cursor: default; }
 .permission-trigger.wide-open { border-color: var(--warning-border); color: var(--warning); }
 .permission-popover { --permission-inset: 8px; --permission-option-radius: 4px; width: min(340px, calc(100vw - 36px)); max-height: min(540px, 78vh); overflow: auto; padding: var(--permission-inset) var(--permission-inset) 12px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: 0 4px 12px var(--shadow-strong); color: var(--text); }
 .permission-exemptions-content > p { color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; }

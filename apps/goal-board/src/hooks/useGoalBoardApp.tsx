@@ -161,6 +161,7 @@ export function useGoalBoardApp() {
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl
       open={permissionsManager.permissionMenuOpen}
+      disabled={commandsManager.commandBusy}
       onToggle={() => permissionsManager.setPermissionMenuOpen((v) => !v)}
       onClose={() => permissionsManager.setPermissionMenuOpen(false)}
       profile={permissionsManager.permissionProfile?.profile ?? null}
