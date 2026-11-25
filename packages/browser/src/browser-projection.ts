@@ -121,6 +121,7 @@ export function projectBrowserGoalList(
         return {
             goalId: entry.goalId,
             runId: entry.runId,
+            ...(entry.title === undefined ? {} : { title: boundedText(entry.title, MAX_TEXT_LENGTH) }),
             intent: boundedText(entry.intent, MAX_TEXT_LENGTH),
             workflowPhase: entry.workflowPhase,
             runStatus: entry.runStatus,
@@ -259,6 +260,7 @@ export async function readBrowserGoalSession(
 
     return {
         goalId: goal.id,
+        ...(goal.definition.title === undefined ? {} : { title: boundedText(goal.definition.title, MAX_TEXT_LENGTH) }),
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
@@ -359,6 +361,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
 
     return {
         goalId: goal.id,
+        ...(goal.definition.title === undefined ? {} : { title: boundedText(goal.definition.title, MAX_TEXT_LENGTH) }),
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,

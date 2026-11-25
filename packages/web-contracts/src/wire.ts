@@ -439,6 +439,7 @@ export interface BrowserGoalListItem {
     readonly goalId: string;
     /** @pattern \S */
     readonly runId: string;
+    readonly title?: string;
     readonly intent: string;
     readonly workflowPhase: string;
     readonly runStatus: BrowserRunStatus;
@@ -492,6 +493,7 @@ export interface BrowserInterruption {
 export interface BrowserGoalSession {
     /** @pattern \S */
     readonly goalId: string;
+    readonly title?: string;
     readonly intent: string;
     /** @pattern \S */
     readonly currentRunId: string;
@@ -540,6 +542,7 @@ export interface BrowserGoalContinuation {
 export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly goalId: string;
+    readonly title?: string;
     readonly intent: string;
     /** @pattern \S */
     readonly currentRunId: string;

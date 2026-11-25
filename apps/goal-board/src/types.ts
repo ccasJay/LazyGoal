@@ -315,6 +315,24 @@ export function formatUpdatedAt(value: string): string {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
 }
 
+/**
+ * 返回 Goal 用于侧栏、卡片与面包屑的展示标题。
+ *
+ * @remarks
+ * 优先使用服务端摘要并持久化的 `title`；历史数据或空标题时自动回退到原始 `intent`。
+ *
+ * @param goal - 含可选摘要标题与原始意图的 Goal 投影对象。
+ * @returns 用于界面主标题展示的非空字符串。
+ * @example
+ * ```ts
+ * goalDisplayTitle({ title: "Review IPC commits", intent: "Please review ..." }); // "Review IPC commits"
+ * ```
+ */
+export function goalDisplayTitle(goal: { readonly title?: string; readonly intent: string }): string {
+  const title = goal.title?.trim();
+  return title && title.length > 0 ? title : goal.intent;
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof BrowserApiError) {
     switch (error.code) {

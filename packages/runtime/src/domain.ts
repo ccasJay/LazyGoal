@@ -551,6 +551,8 @@ export interface GoalTriggerContext {
 export interface GoalDefinition {
     /** Trigger 创建的 Goal 所冻结的来源关联与 Tool 暴露范围。 */
     readonly triggerContext?: GoalTriggerContext;
+    /** 用于导航与列表展示的简短摘要标题；省略时由展示层回退到原始意图。 */
+    readonly title?: string;
     readonly intent: string;
     /** 恢复时必须继续使用的当前 Prompt Bundle 版本。 */
     readonly promptBundleVersion: 1;

@@ -75,6 +75,8 @@ export interface GoalCatalogEntry {
     readonly goalId: string;
     /** 当前快照中 Run 的稳定标识。 */
     readonly runId: string;
+    /** Goal 的简短摘要标题；未记录时由展示层回退到 `intent`。 */
+    readonly title?: string;
     /** Goal 创建时冻结的原始意图。 */
     readonly intent: string;
     /** 当前统一执行工作流阶段。 */

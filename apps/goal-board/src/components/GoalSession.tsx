@@ -1,6 +1,6 @@
 import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
-import { dispatchBrowserInput } from "../types";
+import { dispatchBrowserInput, goalDisplayTitle } from "../types";
 import { Input } from "./ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
@@ -388,7 +388,7 @@ export function GoalSession({
                     <Button variant="ghost" size="sm" type="button" key={goal.goalId} onClick={() => {
                       setCommandError(null);
                       onSelectGoal(goal.goalId);
-                    }}>{goal.intent}</Button>)}
+                    }}>{goalDisplayTitle(goal)}</Button>)}
                   {!goals.some(goal => goal.runStatus === "running" && !goal.archived) && <p>No running Goals found in the current list.</p>}
                   <Button variant="ghost" size="sm" type="button" onClick={() => { setCommandError(null); onViewGoals(); }}>View all Goals</Button>
                 </PopoverContent>

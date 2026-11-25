@@ -62,6 +62,7 @@ interface GoalCatalogSummary {
     readonly schemaVersion: number;
     readonly goalId: string;
     readonly runId: string;
+    readonly title?: string;
     readonly intent: string;
     readonly workflowPhase: GoalCatalogEntry["workflowPhase"];
     readonly runStatus: GoalCatalogEntry["runStatus"];
@@ -87,6 +88,7 @@ function parseCatalogSummary(value: unknown): GoalCatalogSummary | undefined {
     if (record.schemaVersion !== CATALOG_SUMMARY_SCHEMA_VERSION) return undefined;
     if (typeof record.goalId !== "string" || record.goalId.length === 0) return undefined;
     if (typeof record.runId !== "string" || record.runId.length === 0) return undefined;
+    if (record.title !== undefined && typeof record.title !== "string") return undefined;
     if (typeof record.intent !== "string") return undefined;
     if (record.workflowPhase !== "executing") return undefined;
     if (typeof record.runStatus !== "string" || !RUN_STATUSES.has(record.runStatus)) return undefined;
@@ -101,6 +103,7 @@ function parseCatalogSummary(value: unknown): GoalCatalogSummary | undefined {
         schemaVersion: CATALOG_SUMMARY_SCHEMA_VERSION,
         goalId: record.goalId,
         runId: record.runId,
+        ...(record.title === undefined ? {} : { title: record.title }),
         intent: record.intent,
         workflowPhase: "executing",
         runStatus: record.runStatus as GoalCatalogEntry["runStatus"],
@@ -490,6 +493,7 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
         return {
             goalId: summary.goalId,
             runId: summary.runId,
+            ...(summary.title === undefined ? {} : { title: summary.title }),
             intent: summary.intent,
             workflowPhase: summary.workflowPhase,
             runStatus: summary.runStatus,
@@ -528,6 +532,7 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
         const entry = {
             goalId: goal.id,
             runId: goal.state.run.id,
+            ...(goal.definition.title === undefined ? {} : { title: goal.definition.title }),
             intent: goal.definition.intent,
             workflowPhase: goal.state.workflow.phase,
             runStatus: goal.state.run.status,
@@ -585,6 +590,7 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
                 schemaVersion: CATALOG_SUMMARY_SCHEMA_VERSION,
                 goalId: goal.id,
                 runId: goal.state.run.id,
+                ...(goal.definition.title === undefined ? {} : { title: goal.definition.title }),
                 intent: goal.definition.intent,
                 workflowPhase: goal.state.workflow.phase,
                 runStatus: goal.state.run.status,

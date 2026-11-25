@@ -8,7 +8,7 @@ import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
 import { RunControlProvider } from "../context/RunControlContext";
 import { useGoalBoardApp } from "../hooks/useGoalBoardApp";
-import { statusClass, statusFromRun } from "../types";
+import { goalDisplayTitle, statusClass, statusFromRun } from "../types";
 import {
   decodeWorkspacePreferences,
   encodeWorkspacePreferences,
@@ -179,7 +179,7 @@ export function WorkspaceShell() {
               </Button>
               {recentOpen && <nav className="workspace-recent" id="sidebar-recent-goals" aria-label="Recent goals">
                 {recent.map(goal => <Button variant="ghost" size="sm" key={goal.goalId} aria-current={!settingsOpen && app.selectedGoalId === goal.goalId ? "page" : undefined} title={goal.intent} onClick={() => selectGoal(goal.goalId)}>
-                  <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} /><span className="recent-title">{goal.intent}</span>
+                  <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
                 </Button>)}
                 {recent.length === 0 && <p className="sidebar-empty">No recent goals yet.</p>}
               </nav>}
@@ -228,7 +228,7 @@ export function WorkspaceShell() {
                     <Button variant="ghost" size="sm" ref={sidebarToggle} className="icon workspace-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
                       {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
                     </Button>
-                    {app.sessionVisible ? <Breadcrumb className="breadcrumb"><BreadcrumbList><BreadcrumbItem><Button variant="ghost" size="sm" onClick={app.closeSession}>Goals</Button></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate">{app.activeGoal?.intent ?? "New goal"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb> : <h1>Goals</h1>}
+                    {app.sessionVisible ? <Breadcrumb className="breadcrumb"><BreadcrumbList><BreadcrumbItem><Button variant="ghost" size="sm" onClick={app.closeSession}>Goals</Button></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb> : <h1>Goals</h1>}
                     {app.sessionVisible && <SessionViewTabs />}
                   </div>
                   <div className="header-actions">

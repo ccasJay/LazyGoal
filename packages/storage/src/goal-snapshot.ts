@@ -57,6 +57,7 @@ export interface GoalSnapshotDefinitionV1 {
             readonly toolIds: readonly string[];
         };
     };
+    readonly title?: string;
     readonly intent: string;
     readonly promptBundleVersion: 1;
     readonly memoryProtocol: { readonly kind: "structured"; readonly version: 1 };

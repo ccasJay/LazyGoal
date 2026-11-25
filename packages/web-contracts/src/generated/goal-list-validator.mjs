@@ -12,7 +12,9 @@ var require_BrowserGoalList_validator = __commonJS({
   "BrowserGoalList-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
+    var schema13 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "title": { "type": "string" }, "intent": { "type": "string" }, "workflowPhase": { "type": "string" }, "runStatus": { "$ref": "#/definitions/BrowserRunStatus" }, "execution": { "$ref": "#/definitions/BrowserGoalExecution" }, "updatedAt": { "type": "string" }, "archived": { "type": "boolean" } }, "required": ["goalId", "runId", "intent", "workflowPhase", "runStatus", "updatedAt", "archived"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A Goal \u5217\u8868\u9879\u7684\u5B89\u5168\u4F20\u8F93\u5BF9\u8C61\u3002" };
     var schema14 = { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"], "description": "Run \u751F\u547D\u5468\u671F\u72B6\u6001\u3002" };
+    var func2 = Object.prototype.hasOwnProperty;
     var pattern0 = new RegExp("\\S", "u");
     var schema16 = { "type": "string", "enum": ["active", "recoverable", "inactive"], "description": "Run \u8FDB\u7A0B\u6D3B\u52A8\u72B6\u6001\u3002" };
     function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -161,7 +163,7 @@ var require_BrowserGoalList_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "goalId" || key0 === "runId" || key0 === "intent" || key0 === "workflowPhase" || key0 === "runStatus" || key0 === "execution" || key0 === "updatedAt" || key0 === "archived")) {
+          if (!func2.call(schema13.properties, key0)) {
             const err7 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err7];
@@ -215,9 +217,9 @@ var require_BrowserGoalList_validator = __commonJS({
             errors++;
           }
         }
-        if (data.intent !== void 0) {
-          if (typeof data.intent !== "string") {
-            const err12 = { instancePath: instancePath + "/intent", schemaPath: "#/properties/intent/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.title !== void 0) {
+          if (typeof data.title !== "string") {
+            const err12 = { instancePath: instancePath + "/title", schemaPath: "#/properties/title/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err12];
             } else {
@@ -226,9 +228,9 @@ var require_BrowserGoalList_validator = __commonJS({
             errors++;
           }
         }
-        if (data.workflowPhase !== void 0) {
-          if (typeof data.workflowPhase !== "string") {
-            const err13 = { instancePath: instancePath + "/workflowPhase", schemaPath: "#/properties/workflowPhase/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.intent !== void 0) {
+          if (typeof data.intent !== "string") {
+            const err13 = { instancePath: instancePath + "/intent", schemaPath: "#/properties/intent/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err13];
             } else {
@@ -237,10 +239,9 @@ var require_BrowserGoalList_validator = __commonJS({
             errors++;
           }
         }
-        if (data.runStatus !== void 0) {
-          let data4 = data.runStatus;
-          if (typeof data4 !== "string") {
-            const err14 = { instancePath: instancePath + "/runStatus", schemaPath: "#/definitions/BrowserRunStatus/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.workflowPhase !== void 0) {
+          if (typeof data.workflowPhase !== "string") {
+            const err14 = { instancePath: instancePath + "/workflowPhase", schemaPath: "#/properties/workflowPhase/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err14];
             } else {
@@ -248,12 +249,24 @@ var require_BrowserGoalList_validator = __commonJS({
             }
             errors++;
           }
-          if (!(data4 === "created" || data4 === "running" || data4 === "waiting" || data4 === "completed" || data4 === "failed" || data4 === "cancelled")) {
-            const err15 = { instancePath: instancePath + "/runStatus", schemaPath: "#/definitions/BrowserRunStatus/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+        }
+        if (data.runStatus !== void 0) {
+          let data5 = data.runStatus;
+          if (typeof data5 !== "string") {
+            const err15 = { instancePath: instancePath + "/runStatus", schemaPath: "#/definitions/BrowserRunStatus/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err15];
             } else {
               vErrors.push(err15);
+            }
+            errors++;
+          }
+          if (!(data5 === "created" || data5 === "running" || data5 === "waiting" || data5 === "completed" || data5 === "failed" || data5 === "cancelled")) {
+            const err16 = { instancePath: instancePath + "/runStatus", schemaPath: "#/definitions/BrowserRunStatus/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+            if (vErrors === null) {
+              vErrors = [err16];
+            } else {
+              vErrors.push(err16);
             }
             errors++;
           }
@@ -266,18 +279,7 @@ var require_BrowserGoalList_validator = __commonJS({
         }
         if (data.updatedAt !== void 0) {
           if (typeof data.updatedAt !== "string") {
-            const err16 = { instancePath: instancePath + "/updatedAt", schemaPath: "#/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err16];
-            } else {
-              vErrors.push(err16);
-            }
-            errors++;
-          }
-        }
-        if (data.archived !== void 0) {
-          if (typeof data.archived !== "boolean") {
-            const err17 = { instancePath: instancePath + "/archived", schemaPath: "#/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            const err17 = { instancePath: instancePath + "/updatedAt", schemaPath: "#/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err17];
             } else {
@@ -286,12 +288,23 @@ var require_BrowserGoalList_validator = __commonJS({
             errors++;
           }
         }
+        if (data.archived !== void 0) {
+          if (typeof data.archived !== "boolean") {
+            const err18 = { instancePath: instancePath + "/archived", schemaPath: "#/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err18];
+            } else {
+              vErrors.push(err18);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err18 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err19 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err18];
+          vErrors = [err19];
         } else {
-          vErrors.push(err18);
+          vErrors.push(err19);
         }
         errors++;
       }
