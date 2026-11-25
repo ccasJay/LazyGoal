@@ -276,7 +276,7 @@ export function useGoalSession({
       if (page === undefined || !current()) return;
       activityLoadVersion.current += 1;
       latestActivityPage.current = page;
-      setActivityWindow((current) => applyActivityPage({ ...current, following: true, unread: 0 }, page));
+      setActivityWindow((current) => mergeLatestPage({ ...current, following: true, unread: 0 }, page));
       setActivityPage(page);
     } catch (error) {
       if (current()) setActivityWindow((window) => applyActivityPageFailure(window, { kind: "failed", message: errorMessage(error) }));

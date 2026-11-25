@@ -177,11 +177,33 @@ interface ScrollRefs {
   readonly anchor: AnchorRef;
 }
 
-/** 上滚立即暂停跟随，并记住当前的阅读位置。 */
+/**
+ * 根据滚轮方向与当前滚动位置推导跟随状态变更。
+ *
+ * @remarks
+ * 向上滚动立即暂停跟随；当滚动条已停在底部阈值内且用户继续向下滚轮时（浏览器不再
+ * 触发 `scroll` 事件），显式恢复跟随以避免 `Jump to latest` 滞留。
+ *
+ * @param deltaY - 滚轮垂直位移；负值向上，正值向下。
+ * @param metrics - 当前滚动容器的几何度量。
+ * @returns 应切换的目标跟随状态；无需立即切换时返回 `undefined`。
+ * @example
+ * ```ts
+ * resolveWheelFollow(120, { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 }); // true
+ * ```
+ */
+export function resolveWheelFollow(deltaY: number, metrics: ScrollMetrics): boolean | undefined {
+  if (deltaY < 0) return false;
+  if (deltaY > 0 && resolveFollowing(metrics)) return true;
+  return undefined;
+}
+
+/** 上滚立即暂停跟随并记住锚点；已贴底继续下滚时恢复跟随。 */
 function handleWheel(event: WheelEvent<HTMLDivElement>, anchor: AnchorRef, setFollowing: (following: boolean) => void): void {
-  if (event.deltaY >= 0) return;
-  anchor.current = rememberAnchor(event.currentTarget);
-  setFollowing(false);
+  const next = resolveWheelFollow(event.deltaY, readScrollMetrics(event.currentTarget));
+  if (next === undefined) return;
+  if (!next) anchor.current = rememberAnchor(event.currentTarget);
+  setFollowing(next);
 }
 
 /** 按滚动意图更新跟随、锚点，并在靠近顶部时请求更早记录。 */

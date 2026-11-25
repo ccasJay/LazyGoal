@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveScrollOutcome } from "../src/hooks/useActivityScroll";
+import { resolveScrollOutcome, resolveWheelFollow } from "../src/hooks/useActivityScroll";
 
 test("collapsing timeline content while following does not pause follow", () => {
   const outcome = resolveScrollOutcome(
@@ -66,4 +66,11 @@ test("content shrink while browsing history keeps follow paused", () => {
     false,
   );
   assert.deepEqual(outcome, { following: false, remember: true, loadEarlier: false });
+});
+
+test("downward wheel at the bottom resumes following even when scrollTop cannot advance", () => {
+  assert.equal(resolveWheelFollow(-12, { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 }), false);
+  assert.equal(resolveWheelFollow(120, { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 }), true);
+  assert.equal(resolveWheelFollow(120, { scrollHeight: 2400, scrollTop: 1200, clientHeight: 600 }), undefined);
+  assert.equal(resolveWheelFollow(0, { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 }), undefined);
 });

@@ -587,7 +587,11 @@ export function GoalSession({
                       title="Jump to latest"
                       onClick={() => {
                         setFollow(true);
-                        void jumpToLatestActivity();
+                        if (activityWindow.page?.range.newerAvailable) {
+                          void jumpToLatestActivity();
+                        } else {
+                          timelineScroll.scrollToBottom();
+                        }
                       }}
                     >
                       <ArrowDown size={17} aria-hidden="true" />Jump to latest{activityWindow.unread > 0 ? ` (${activityWindow.unread})` : ""}

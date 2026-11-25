@@ -261,3 +261,24 @@ test("long-session prefetch budget covers multi-hundred-step histories and lates
   assert.equal(merged.page?.gaps.some((gap) => gap.direction === "older"), false);
   assert.equal(merged.page?.range.first?.sequence, 1);
 });
+
+test("jumping to latest from a paused end-of-history window preserves prefetched earlier items", () => {
+  const prefetched = {
+    ...applyActivityPage(
+      createActivityWindowState(),
+      pageFixture({ items: [factItem(1, "e1"), factItem(2, "e2"), factItem(3, "e3")] }),
+    ),
+    following: false,
+    unread: 2,
+  };
+  const latestTail = pageFixture({
+    items: [factItem(3, "e3"), factItem(4, "e4")],
+    beforeCursor: "cursor-before-3",
+    olderCount: 2,
+  });
+  const jumped = mergeLatestPage({ ...prefetched, following: true, unread: 0 }, latestTail);
+  assert.equal(jumped.following, true);
+  assert.equal(jumped.unread, 0);
+  assert.deepEqual(jumped.page?.items.map((item) => item.itemId), ["fact:e1", "fact:e2", "fact:e3", "fact:e4"]);
+  assert.equal(jumped.page?.range.olderAvailable, false);
+});

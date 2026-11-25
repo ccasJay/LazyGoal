@@ -343,7 +343,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 }
 @keyframes activity-spin { to { transform: rotate(1turn); } }
 .completion { display: flex; align-items: center; gap: 8px; margin: 8px 0 20px 29px; color: var(--success); font-size: var(--font-size-xs); }
-.jump { position: absolute; z-index: 2; bottom: 24px; right: 24px; left: auto; display: inline-flex; align-items: center; width: auto; height: auto; min-height: 32px; padding: 6px 12px; gap: 6px; transform: none; border: var(--border-width) solid var(--control-border); border-radius: 0; background: var(--surface-raised); box-shadow: 0 2px 8px var(--shadow); color: var(--accent-ink); font-size: var(--font-size-xs); }
+.jump { position: absolute; z-index: 2; bottom: 24px; left: 50%; right: auto; display: inline-flex; align-items: center; width: auto; height: auto; min-height: 32px; padding: 6px 12px; gap: 6px; transform: translateX(-50%); border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-raised); box-shadow: 0 2px 8px var(--shadow); color: var(--accent-ink); font-size: var(--font-size-xs); }
 .jump:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 3px; }
 .session-empty { flex: 1; gap: var(--space-3); padding: 30px; }
 .session-empty p { max-width: 360px; font-size: var(--font-size-base); line-height: 1.7; }
