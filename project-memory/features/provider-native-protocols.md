@@ -4,9 +4,10 @@ status: active
 summary: Anthropic 走原生 Messages、Google 投影迁入 wire 包、协议按模型声明分发，并在覆盖矩阵全绿后删除 pi-ai
 source_spec: specs/provider-native-protocols/
 distilled_at: 2026-11-17
-reviewed_at: 2026-11-17
+reviewed_at: 2026-11-25
 tags: [llm, anthropic-messages, google-generate-content, thinking-signature, pi-ai-removal, protocol-dispatch, coverage-matrix]
 authorities: [packages/wire-anthropic-messages/src/index.ts, packages/wire-google-generate-content/src/index.ts, packages/llm-adapters/src/anthropic.ts, packages/llm-adapters/src/google.ts, packages/llm-google/src/gemini.ts, packages/llm-adapters/test/dispatch-rejection.test.ts, packages/storage/test/goal-snapshot-current.test.ts]
+supersedes: [project-memory/features/llm-component-extraction.md]
 ---
 
 # 原生协议接入与 pi-ai 移除

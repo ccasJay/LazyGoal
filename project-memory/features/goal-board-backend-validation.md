@@ -4,7 +4,7 @@ status: active
 summary: "Goal 看板单会话后端接入验证、有界白名单会话投影与防误触审批交互"
 source_spec: specs/goal-board-backend-validation/
 distilled_at: 2026-10-02
-reviewed_at: 2026-10-21
+reviewed_at: 2026-11-25
 tags: [browser, goal-board, session-projection, approval-ux, safe-summary, markdown, e2e]
 authorities: [packages/browser/notes/overview.md, packages/browser/src/index.ts, packages/browser/src/browser-projection.ts, packages/browser/src/browser-goal-routes.ts, packages/browser/src/browser-goal-command-service.ts, apps/goal-board/src/main.tsx, apps/goal-board/src/panels.tsx, apps/goal-board/src/interaction-panel.tsx]
 ---
@@ -26,7 +26,7 @@ authorities: [packages/browser/notes/overview.md, packages/browser/src/index.ts,
 ## Guardrails
 
 - 会话投影只包含已持久化 Snapshot 提交边界内的事实；未提交的中间推理、原始事件信封及非白名单工具参数严禁进入 `BrowserSessionStep`。 [S1, S3, S4, S8]
-- 普通聊天文本不能代替结构化问答、任务提案或工具动作审批；过期、重复或跨 Goal/Run 的操作必须直接被服务端拒绝，不得触发底层 Coordinator 推进或工具二次执行。 [S1, S2, S3, S7]
+- 普通聊天文本不能代替结构化问答或工具动作审批（原任务提案审批已随 Plan Mode 移除）；过期、重复或跨 Goal/Run 的操作必须直接被服务端拒绝，不得触发底层 Coordinator 推进或工具二次执行。 [S1, S2, S3, S7]
 - 审批表单的驳回操作必须填写有效理由后才允许提交，单次审批通过不隐式扩展为持久权限。 [S1, S3, S6]
 
 ## Revisit When

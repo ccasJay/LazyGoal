@@ -1,12 +1,14 @@
 ---
 feature: model-context-epoch-closure
-status: active
+status: superseded
+status_reason: 早期 85% context_checkpoint 与 Planning→Executing 切 Epoch 方案已被 context-epoch-window 的结算占用驱动有界 Compact 与跨 Run Epoch 原点窗口方案取代
 summary: "基于 Token 预算、Context Epoch 与安全检查点的长任务上下文闭环"
 source_spec: specs/model-context-epoch-closure/
 distilled_at: 2026-09-03
-reviewed_at: 2026-10-17
+reviewed_at: 2026-11-25
 tags: [context, epoch, token-budget, checkpoint, long-running]
 authorities: [packages/runtime/notes/overview.md, packages/agent/notes/overview.md, packages/runtime/src/context-epoch.ts, packages/runtime/src/runner.ts, packages/model-context/src/model-inference-projector.ts]
+superseded_by: [project-memory/features/context-epoch-window.md]
 ---
 
 # Model Context Epoch Closure

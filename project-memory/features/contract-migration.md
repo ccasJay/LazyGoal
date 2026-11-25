@@ -1,12 +1,12 @@
 ---
 feature: contract-migration
 status: active
-summary: "以 TS 单源、Catalog 生成制品与真实边界绑定取代 Contract AST，完成工具、模型、Web、Storage、Worker 与 Runtime 消费链迁移后删除旧 AST"
+summary: "以 TS 单源、按模块拆分的 Catalog 生成制品与真实边界绑定取代 Contract AST，完成工具、模型、Web、Storage、Worker 与 Runtime 消费链迁移后删除旧 AST"
 source_spec: specs/contract-migration/
 distilled_at: 2026-10-31
-reviewed_at: 2026-10-31
-tags: [contracts, typescript, catalog, generation, binding, migration, ast-removal, model-output, tool-input, web-wire, storage, cross-process, recovery]
-authorities: [contracts/README.md, packages/contract-binding/README.md, packages/model-contracts/src/model-output/generated-bindings.ts, packages/tool-core/src/registration.ts, packages/web-contracts/src/wire.ts, packages/storage/notes/file-contracts.md, packages/contracts/src/index.ts]
+reviewed_at: 2026-11-25
+tags: [contracts, typescript, catalog, catalog-partition, generation, binding, migration, ast-removal, model-output, tool-input, web-wire, storage, cross-process, recovery]
+authorities: [contracts/README.md, contracts/catalog.json, scripts/contract-catalog.mjs, packages/contract-binding/README.md, packages/model-contracts/src/model-output/generated-bindings.ts, packages/tool-core/src/registration.ts, packages/web-contracts/src/wire.ts, packages/storage/notes/file-contracts.md, packages/contracts/src/index.ts]
 supersedes: [project-memory/features/model-output-contracts.md, project-memory/features/tool-input-contracts.md, project-memory/features/web-wire-contract-unification.md]
 ---
 
@@ -15,7 +15,7 @@ supersedes: [project-memory/features/model-output-contracts.md, project-memory/f
 ## Purpose
 
 - 将生产数据契约从 Contract AST 迁移到 TS 单源、Catalog 生成制品与真实边界读取，并在全部真实消费者迁移后删除旧 AST；工具与模型作为联合切换交付，Web、Storage 与其他边界按各自依赖独立推进。 [S1, S2]
-- 生成能力线只拥有共享生成器、`contract-binding` 与通用投影；各领域拥有自身类型、Catalog 登记和消费接缝，生成器不承载授权、执行或持久化规则。 [S2, S3]
+- 生成能力线只拥有共享生成器、`contract-binding` 与通用投影；各领域拥有自身类型、按所属模块维护的 Catalog 登记和消费接缝，生成器不承载授权、执行或持久化规则。 [S2, S3, S21]
 
 ## Durable Decisions
 
@@ -26,6 +26,7 @@ supersedes: [project-memory/features/model-output-contracts.md, project-memory/f
 - D5 — Web、Storage 与其他边界：Web HTTP/SSE/浏览器 DTO 由 `wire.ts` 原生 TS 单源生成；Storage 文件 DTO、Snapshot 与 Codec 使用生成绑定；AgentProfile 严格 `reject`；Worker、ACP、Mux 与 RPC 保留自身边界校验；类型化同进程调用不新增运行时验证。 [S10, S11, S12, S15, S16, S17, S19, S20]
 - D6 — AST 删除与原语保留：删除 AST、DSL、Parser、Schema 编译器、专属测试与依赖；保留 `canonicalizeJson`、`canonicalJson`、`isRecord`、`deepFreeze`、`compareCodeUnits`、JSON 类型与共享校验错误于 `@lazygoal/contracts`；不保留兼容包装、双实现或失败回退。 [S13, S14]
 - D7 — 交付验收：在独立集成 worktree 汇集固定提交，完成工具与模型原子切换、完整 `npm test`、跨 Spec 定向测试、真实 Chrome E2E、构建、生成、文档与依赖检查；合并后再次在 `dev` 运行完整回归。 [S1]
+- D8 — 按所属模块拆分契约 Catalog：`contracts/catalog.json` 作为总入口保留 `schemaVersion`、`boundaries`、`dynamicCompositions` 与显式有序的 `modules` 清单（拒绝内联 `entries`），各模块生成登记按 `module` 独立存放在 `contracts/catalog/<module>.json`；共享 loader（`scripts/contract-catalog.mjs`）每次调用重新加载全部片段并校验清单与目录文件一一对应及全局唯一性、引用完整性，任一片段错误、冲突或生成失败均拒绝整份 Catalog 且不产出部分输出或写入磁盘。 [S4, S21, S22, S23]
 
 ## Guardrails
 
@@ -34,6 +35,7 @@ supersedes: [project-memory/features/model-output-contracts.md, project-memory/f
 - 未知字段策略按边界执行：工具、模型与 Web 在已确认范围内剥离并诊断；AgentProfile 等严格边界继续拒绝。不得在共享层统一为单一策略。 [S7, S9, S10, S15]
 - Provider 无法表达的本地约束必须在解码时强制验证，不得静默放宽 wire 表达。 [S6]
 - 删除 AST 后不得保留隐藏兼容层；保留的 JSON 原语必须维持既有可观察行为。 [S13, S14]
+- 新增或移除契约模块必须成对维护 `contracts/catalog.json` 的 `modules` 清单与 `contracts/catalog/<module>.json` 片段，不得依赖自动目录扫描纳入未登记文件。 [S4, S21, S23]
 
 ## Revisit When
 
@@ -63,3 +65,6 @@ supersedes: [project-memory/features/model-output-contracts.md, project-memory/f
 - S18: `packages/model-contracts/src/model-output/generated-bindings.ts`
 - S19: `packages/web-contracts/src/wire.ts`
 - S20: `packages/storage/notes/file-contracts.md`
+- S21: `specs/contract-catalog-partition/spec.md`
+- S22: `contracts/catalog.json`
+- S23: `scripts/contract-catalog.mjs`

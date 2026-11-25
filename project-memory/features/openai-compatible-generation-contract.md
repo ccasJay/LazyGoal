@@ -1,20 +1,19 @@
 ---
 feature: openai-compatible-generation-contract
-status: needs-review
-status_reason: authorities 指向已删除的 llm-openai；兼容供应商现由 llm-adapters/src/openai-compatible.ts 与 wire-chat-completions 提供，需按新来源重新核验
+status: active
 summary: 常规 Goal 的 openai-compatible 供应商按 Chat Completions 协议执行 Think 与 Decide，以封口内容块统一流式生成、单调用校验、持久化与重启后原生回放
 source_spec: specs/openai-compatible-generation-contract/
 distilled_at: 2026-11-16
-reviewed_at: 2026-11-16
+reviewed_at: 2026-11-25
 tags: [openai-compatible, chat-completions, content-blocks, streaming, tool-calling, native-replay, protocol-contract, llm]
-authorities: [packages/llm/src/default-adapters.ts, packages/llm-core/src/types.ts, packages/runtime/src/runner.ts]
+authorities: [packages/llm-adapters/src/openai-compatible.ts, packages/wire-chat-completions/src/index.ts, packages/llm/src/default-adapters.ts, packages/llm-core/src/types.ts, packages/runtime/src/runner.ts]
 ---
 
 # OpenAI-compatible 生成与原生回放契约
 
 ## Purpose
 
-- 常规 Goal 的 `openai-compatible` 供应商按 Chat Completions 协议装配单一 Adapter，Think 与 Decide 共用同一连接；目标路径删除 `strict`／`prompt_only`／`two_stage` 的模式匹配与按模式分支，Adapter 只按本次请求声明的生成约束构造供应商参数。 [S1, S2, S3]
+- 常规 Goal 的 `openai-compatible` 供应商按 Chat Completions 协议装配单一 Adapter，Think 与 Decide 共用同一连接；目标路径删除 `strict`／`prompt_only`／`two_stage` 的模式匹配与按模式分支，Adapter 只按本次请求声明的生成约束构造供应商参数。 [S1, S2, S3, S7]
 - 封口内容块是流式生成、请求历史持久化与重启回放的统一数据形式：完整生成、拒绝与未完成响应是可区分的结果类别，恢复执行以原生工具交换回放续接。 [S1, S2]
 
 ## Durable Decisions
@@ -46,3 +45,4 @@ authorities: [packages/llm/src/default-adapters.ts, packages/llm-core/src/types.
 - S4: `packages/runtime/src/runner.ts`
 - S5: `packages/llm-core/src/types.ts`
 - S6: `packages/wire-chat-completions/test/chat-completions.test.ts`
+- S7: `packages/wire-chat-completions/src/index.ts`

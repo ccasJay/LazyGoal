@@ -1,10 +1,10 @@
 ---
 feature: native-spec-mode
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-23
-delivered_at: null
-supersedes: []
+delivered_at: 2026-11-23
+supersedes: [spec-mode]
 superseded_by: null
 ---
 
@@ -71,12 +71,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | Spec Run 涉及模型工具授权、宿主持久化和进程中断恢复 | 将写入限制在当前 Goal 下当前 Run 的固定文件；跨 Goal 写入、覆盖既有产物以及执行生成的任务均超出首版授权 |
-
-## 任务
-
-- [x] //TODO 1. 从现有 Goal 发起并恢复一次写作 Run，将固定版本 LazySpec 接入其 system prompt → R1.1、R1.2；检查：入口和请求装配测试
-- [x] //TODO 2. 用现有问答完成需求澄清，并在运行时限定 Spec Run 的工具能力 → R1.3、R1.4；检查：问答和授权边界测试
-- [x] //TODO 3. 校验并持久化当前 Run 的草案，复用 Runtime 结算并从 Goal Board 查看同一 Goal 的各份已提交草案 → R2.1、R2.2、R2.3、R2.4、R2.5；检查：写入、重复提交与取消竞争测试
 
 ## 执行记录
 

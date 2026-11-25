@@ -1,14 +1,17 @@
 ---
 feature: spec-mode
-status: proposed
+status: superseded
 risk: medium
 created_at: 2026-11-22
 delivered_at: null
 supersedes: []
-superseded_by: null
+superseded_by: native-spec-mode
 ---
 
 # Spec Mode 原生接入 LazySpec
+
+> [!NOTE]
+> **已替代（Superseded）**：本规范已被 [specs/native-spec-mode/spec.md](../native-spec-mode/spec.md)（`native-spec-mode`）替代。当前 Spec Mode 设计、契约与实现以 `specs/native-spec-mode/spec.md` 为准，本文件仅作为历史背景保留。
 
 ## 目标与范围
 

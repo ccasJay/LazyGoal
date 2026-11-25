@@ -4,9 +4,9 @@ status: active
 summary: 以持久化 Goal 队列与显式 Steer、Interrupt、resume 支撑长期开放的文本 Session 与跨 Run 输出订阅
 source_spec: specs/streaming-session/
 distilled_at: 2026-10-21
-reviewed_at: 2026-10-21
-tags: [session, runtime, queue, persistence, steering, interruption, recovery, subscription, backpressure]
-authorities: [packages/runtime/src/session.ts, packages/runtime/src/session-manager.ts, packages/runtime/src/session-input.ts, packages/runtime/src/session-admission.ts, packages/runtime/src/session-stream.ts, packages/runtime/src/session-output.ts, packages/storage/src/goal-snapshot.ts, packages/browser/src/browser-session-port.ts]
+reviewed_at: 2026-11-25
+tags: [session, runtime, queue, persistence, steering, interruption, recovery, subscription, backpressure, worker-ipc, compaction]
+authorities: [packages/runtime/src/session.ts, packages/runtime/src/session-manager.ts, packages/runtime/src/session-input.ts, packages/runtime/src/session-admission.ts, packages/runtime/src/session-stream.ts, packages/runtime/src/session-output.ts, packages/runtime/src/trajectory.ts, packages/storage/src/goal-snapshot.ts, packages/browser/src/browser-session-port.ts, apps/goal-server/src/runtime/worker-process.ts, apps/goal-server/src/runtime/worker-scheduler.ts, apps/goal-server/src/worker-process-entry.ts]
 ---
 
 # 文本流式会话完整接入
@@ -20,9 +20,9 @@ authorities: [packages/runtime/src/session.ts, packages/runtime/src/session-mana
 
 - D1 — Goal Snapshot 是会话状态的唯一权威：输入账本、FIFO 队列、暂停原因与 Goal 级单调提交修订存放在同一快照，不建独立 inbox 文件，也不从日志重放重建第二份 Goal。 [S1, S2, S5, S6]
 - D2 — 受理与执行是两个分离的 Promise：`send` 只等待持久化受理并返回收据，不等待 Run 完成；执行由被生命周期追踪的后台任务推进，同一 Goal 只有一个执行所有者，实例最多一个活动 Goal，其余明确 busy。 [S1, S2, S4, S7]
-- D3 — 输入身份即幂等键：`inputId` 加规范化载荷摘要决定去重，重复请求返回原收据，载荷冲突明确拒绝且不改写原记录；去重判定先于过期 Run 等状态拒绝，响应不明时按原身份查询而非另生成身份。 [S1, S2, S8, S9]
+- D3 — 输入身份即幂等键：`inputId` 加规范化载荷摘要决定去重，重复请求返回原收据，载荷冲突明确拒绝且不改写原记录；去重判定先于过期 Run 等状态拒绝，响应不明时按原身份查询而非另生成身份；`session_input_admitted` 轨迹事件支持记录 `compact` 输入种类，使上下文压缩指令纳入统一受理审计。 [S1, S2, S8, S9, S23, S24]
 - D4 — 普通消息面向 Goal 并按 FIFO 排队：每条普通消息各创建一个后继 Run，旧 Run 归档、队首标记应用、真实用户消息追加与新 Run 创建在同一次快照提交内完成；等待交互、失败或中断时队列暂停，继续必须显式。 [S1, S2, S10, S12]
-- D5 — Steer 与 Interrupt 都显式绑定目标 Run：Steer 在同一 Run 的安全边界按受理顺序应用且不取消在途调用；Interrupt 在同一提交边界保存中断意图并暂停队列，委派既有有限收尾，收尾未结算不得报告 cancelled。 [S1, S2, S11, S13]
+- D5 — Steer 与 Interrupt 都显式绑定目标 Run：Steer 在同一 Run 的安全边界按受理顺序应用且不取消在途调用，在跨进程 Worker 拓扑下经独立 Worker Steer IPC 通道投递至运行中 Worker 并执行 `goalId` / `runId` 二次归属校验（归属不匹配时明确拒绝，控制接口返回对应会话输入状态码）；Interrupt 在同一提交边界保存中断意图并暂停队列，委派既有有限收尾，收尾未结算不得报告 cancelled。 [S1, S2, S11, S13, S19, S20, S21, S22]
 - D6 — 恢复是显式操作：重建实例、只读连接与普通新消息都不恢复旧 Run、收尾或队列；只有匹配最新 Run 与提交修订的 `resume` 才推进，恢复不代答等待，也不解除失败或 Interrupt 造成的暂停。 [S1, S2, S14, S15]
 - D7 — 订阅先同步后增量：注册即建立观察边界并先输出一致 `state_sync`，随后交接缓冲与跨 Run 活动；有界队列无法保留控制事件时以 `backpressure` 关闭订阅，并以不超过一秒的间隔核对提交修订以补偿末次通知丢失。 [S1, S2, S16, S17]
 
@@ -60,3 +60,9 @@ authorities: [packages/runtime/src/session.ts, packages/runtime/src/session-mana
 - S16: `packages/runtime/test/session-stream.test.ts`
 - S17: `packages/browser/src/browser-session-port.ts`
 - S18: `packages/browser/test/browser-session-inputs.test.ts`
+- S19: `apps/goal-server/src/runtime/worker-process.ts`
+- S20: `apps/goal-server/src/runtime/worker-scheduler.ts`
+- S21: `apps/goal-server/src/worker-process-entry.ts`
+- S22: `apps/goal-server/test/worker-process.test.ts`
+- S23: `packages/runtime/src/trajectory.ts`
+- S24: `packages/runtime/test/context-compaction-command.test.ts`

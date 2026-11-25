@@ -1,13 +1,12 @@
 ---
 feature: model-output-streaming
-status: needs-review
-status_reason: authorities 指向已删除的 llm-openai 与 llm-pi-ai；流式契约现由 wire-* 提供，需按新来源重新核验
+status: active
 summary: 以供应商无关的有序内容块统一模型响应表达，并让流式观察服从响应整体成功才可执行的边界
 source_spec: specs/model-output-streaming/
 distilled_at: 2026-10-21
-reviewed_at: 2026-10-21
+reviewed_at: 2026-11-25
 tags: [llm, streaming, content-blocks, adapter, protocol, visibility, backpressure, tool-calling]
-authorities: [packages/llm-core/src/types.ts, packages/llm-core/src/content-blocks.ts, packages/llm-core/src/content-block-stream.ts, packages/model-call/src/model-call.ts, packages/llm-google/src/gemini.ts, packages/execution-stream/src/policy.ts]
+authorities: [packages/llm-core/src/types.ts, packages/llm-core/src/content-blocks.ts, packages/llm-core/src/content-block-stream.ts, packages/model-call/src/model-call.ts, packages/llm-adapters/src/openai-compatible.ts, packages/llm-google/src/gemini.ts, packages/wire-chat-completions/src/index.ts, packages/execution-stream/src/policy.ts]
 ---
 
 # 模型输出流与有序内容块
@@ -22,10 +21,10 @@ authorities: [packages/llm-core/src/types.ts, packages/llm-core/src/content-bloc
 - D1 — `LLMResponse.blocks` 是正文、工具调用与公开 reasoning 的唯一权威；消费者只经 `llm-core` 的纯读投影派生视图，不再保存可独立赋值的平行正文与工具列表字段。 [S1, S2, S3, S4, S11]
 - D2 — 块身份与生命周期由无 I/O 追踪器判定：索引从 0 连续，顺序为开始→增量→封口，封口后不可再写；`incremental` 与 `whole` 两种交付方式显式声明，工具身份允许在封口时才齐备。 [S1, S2, S3, S9]
 - D3 — 成功响应只能来自唯一 `completed` 事件，且必须与已封口块逐项一致；缺失、重复、未封口或内容失配一律按协议错误失败，采集器不用部分 JSON、空对象或先前结果补齐。 [S1, S2, S5, S9]
-- D4 — 两个 Adapter 按各自协议真实能力映射流：OpenAI 用 Chat Completions 流累计正文、工具索引与分片参数并收齐用量尾部；Gemini 用 generateContentStream 分离 Part、thought 与签名，函数参数整块交付。 [S1, S2, S6, S7, S8]
+- D4 — 两个 Adapter 按各自协议真实能力映射流：OpenAI 兼容适配器经 `wire-chat-completions` 流累计正文、工具索引与分片参数并收齐用量尾部；Gemini 用 generateContentStream 分离 Part、thought 与签名，函数参数整块交付。 [S1, S2, S6, S7, S8]
 - D5 — 无 `stream` 能力的宿主 Adapter 仍返回同一块契约并按整块方式观察；已选择的流路径失败时不回退 `generate`、不发起第二次请求，Adapter 与采集器都不自行重试、换协议或降级模型。 [S1, S2, S5]
 - D6 — `modelCallId` 是调用与块的唯一观察身份，贯穿输入记录、指标、诊断与实时事件；它不替代供应商工具调用 ID 或 Runtime `actionId`，重试与下一阶段一律使用新身份。 [S1, S2, S5, S9]
-- D7 — 可见性由块类型与格式决定：普通正文 public、结构化 JSON 与工具参数 diagnostic、reasoning restricted；公共完成事件只带安全摘要，不附整份响应。 [S1, S2, S5, S10]
+- D7 — 可见性由块类型与格式决定：普通正文与原生 `reasoning` 块均为 `public` 并按块累计 UTF-16 偏移进入公开事件流（原设计将 `reasoning` 归为完全 `restricted` 隐藏通道，现已演进为公开原生推理流，`restricted` 订阅过滤开关仍保留于 `execution-stream`）；结构化 JSON 与工具参数仍为 `diagnostic`；公共完成事件只带安全摘要，不附整份响应。 [S1, S2, S5, S10, S14]
 
 ## Guardrails
 
@@ -55,3 +54,4 @@ authorities: [packages/llm-core/src/types.ts, packages/llm-core/src/content-bloc
 - S11: `packages/llm-core/test/content-blocks.test.ts`
 - S12: `packages/browser/test/browser-stream.test.ts`
 - S13: `packages/runtime/test/model-stream-execution-boundary.test.ts`
+- S14: `packages/model-call/test/content-block-stream.test.ts`

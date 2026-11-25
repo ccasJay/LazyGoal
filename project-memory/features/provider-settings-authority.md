@@ -4,9 +4,10 @@ status: active
 summary: 运行时配置收敛为单一 settings.json（JSONC），删除具名选择层与受管 Provider 档案，供应商事实归适配器注册表，Goal 选择与 GEPA/benchmark 身份统一为 (family, name, modelId)
 source_spec: specs/provider-settings-authority/
 distilled_at: 2026-11-17
-reviewed_at: 2026-11-17
+reviewed_at: 2026-11-25
 tags: [config, settings-file, jsonc, provider, adapter-registry, model-selection, hot-reload, credentials, gepa, benchmark, snapshot]
 authorities: [packages/config/src/settings-file.ts, packages/config/src/settings-config.ts, packages/config/src/config-loader.ts, packages/llm-adapters/src/registry.ts, apps/goal-server/src/runtime/settings-reload.ts, apps/goal-server/src/runtime/composition.ts, packages/browser/src/browser-goal-routes.ts, apps/goal-board/src/components/SettingsPage.tsx, packages/runtime/src/domain.ts, packages/web-contracts/src/wire.ts, packages/config/test/settings-file.test.ts, packages/storage/test/goal-snapshot-current.test.ts]
+supersedes: [project-memory/features/llm-component-extraction.md]
 ---
 
 # 单一设置权威与选择层删除

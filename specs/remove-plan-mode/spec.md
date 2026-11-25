@@ -1,9 +1,9 @@
 ---
 feature: remove-plan-mode
-status: proposed
+status: delivered
 risk: high
 created_at: 2026-11-22
-delivered_at: null
+delivered_at: 2026-11-23
 supersedes: []
 superseded_by: null
 ---
@@ -64,13 +64,6 @@ flowchart LR
 | 等级 | 理由 | 关键操作 |
 |---|---|---|
 | high | 删除跨宿主、模型协议与持久化的执行路径，影响旧 Goal 的可恢复性。必须验证旧审批无法继续推进，以及普通 Run 的工具授权和恢复行为。 | 使用隔离数据验证拒绝与恢复，避免对用户真实 Goal 做清理或迁移。 |
-
-## 任务
-
-- [x] //TODO 1. 移除 Plan Mode 选择与预约，让新建和续接 Goal 直接创建普通 Run → R1.1；检查：命令与 Goal Board 定向测试
-- [x] //TODO 2. 移除 Plan 专属审批、路线状态和协议，走通常规执行与恢复 → R1.2、R2.2；检查：Runtime 定向测试与契约生成检查
-- [x] //TODO 3. 验证普通 Run 通过独立问答恢复并按原回应身份结算 → R2.1；检查：问答与收据定向测试
-- [x] //TODO 4. 明确拒绝恢复旧 Plan 数据并验证普通 Goal 续接 → R3.1；检查：文件恢复定向测试
 
 ## 执行记录
 

@@ -1,6 +1,6 @@
 ---
 feature: plan-mode-execution-reliability
-status: delivered
+status: obsolete
 risk: medium
 created_at: 2026-11-20
 delivered_at: 2026-11-21
@@ -9,6 +9,9 @@ superseded_by: null
 ---
 
 # 已有 Goal 的手动 Plan Mode 预约
+
+> [!CAUTION]
+> **已废弃（Obsolete）**：本规范描述的 Plan Mode 手动预约、`/plan` 命令与 `nextRunMode` 机制已由 [specs/remove-plan-mode/spec.md](../remove-plan-mode/spec.md) 整体移除。本文件仅作为历史设计与负面护栏保留，**切勿恢复或重新引入 `/plan` 预约、`plan_mode` 控制意图或 Plan Mode 执行链路**。
 
 ## 目标与范围
 
