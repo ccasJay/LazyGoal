@@ -11,6 +11,8 @@ import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
 import { createGoal, type Goal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
+import { computeSessionInputDigest } from "../../../packages/runtime/src/index";
+import type { SteerInputResult } from "../../../packages/runtime/src/runner";
 import { goalSnapshotCodec, type GoalSnapshotV1 } from "../../../packages/storage/src/index";
 import { readTrigger } from "../../../packages/storage/src/trigger-wire";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
@@ -20,6 +22,7 @@ type ParentMessage =
     | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
+    | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: true; readonly snapshot?: GoalSnapshotV1 }
@@ -42,6 +45,7 @@ type ChildMessage =
     | { readonly kind: "probe-result"; readonly requestId: string; readonly pid: number; readonly workerId: string; readonly generation: string }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: GoalSnapshotV1 }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
+    | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: SteerInputResult }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | { readonly kind: "metrics-call"; readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }
     | DurableChildMessage
@@ -276,6 +280,11 @@ async function handle(message: ParentMessage): Promise<void> {
     if (message.kind === "cancel") {
         const progress = await cancelAssignedGoal(message);
         await persistAndSend({ kind: "cancel-result", requestId: message.requestId, goalId: message.goalId, result: progress });
+        return;
+    }
+    if (message.kind === "steer") {
+        const result = await steerAssignedGoal(message);
+        send({ kind: "steer-result", requestId: message.requestId, goalId: message.goalId, result });
         return;
     }
     if (message.kind === "permission-response") {
@@ -536,6 +545,29 @@ async function cancelAssignedGoal(message: Extract<ParentMessage, { readonly kin
     }
 }
 
+async function steerAssignedGoal(message: Extract<ParentMessage, { readonly kind: "steer" }>): Promise<SteerInputResult> {
+    if (assignedGoalId !== message.goalId || assignedRunId !== message.runId) {
+        return { ok: false, error: "RUN_NOT_RUNNING" };
+    }
+    try {
+        const currentRuntime = await ensureRuntime();
+        const digest = computeSessionInputDigest({
+            kind: "steer",
+            inputId: message.messageId,
+            runId: message.runId,
+            content: message.content,
+        });
+        return await currentRuntime.commands.steer(
+            { goalId: message.goalId, runId: message.runId },
+            message.messageId,
+            message.content,
+            { digest },
+        );
+    } catch {
+        return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+    }
+}
+
 function startControlServer(): Promise<void> {
     mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
     try { rmSync(socketPath, { force: true }); } catch { /* A stale socket path may not be removable. */ }
@@ -616,6 +648,21 @@ function parseParentMessage(value: unknown): ParentMessage | undefined {
     if (value.kind === "cancel" && "requestId" in value && typeof value.requestId === "string"
         && "interruptId" in value && typeof value.interruptId === "string" && "goalId" in value && typeof value.goalId === "string"
         && "runId" in value && typeof value.runId === "string") return value as ParentMessage;
+    if (value.kind === "steer" && hasExactKeys(value as Record<string, unknown>, ["kind", "requestId", "goalId", "runId", "messageId", "content"])) {
+        const fields = value as Record<string, unknown>;
+        if (typeof fields.requestId === "string" && typeof fields.goalId === "string" && typeof fields.runId === "string"
+            && typeof fields.messageId === "string" && typeof fields.content === "string") {
+            return {
+                kind: "steer",
+                requestId: fields.requestId,
+                goalId: fields.goalId,
+                runId: fields.runId,
+                messageId: fields.messageId,
+                content: fields.content,
+            };
+        }
+        return undefined;
+    }
     if (value.kind === "permission-response" && "requestId" in value && typeof value.requestId === "string"
         && "trigger" in value) {
         const trigger = readTrigger(value.trigger);

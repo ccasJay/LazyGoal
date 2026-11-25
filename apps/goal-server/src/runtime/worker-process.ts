@@ -3,6 +3,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { connect, Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { GoalProgressResult } from "../../../../packages/runtime/src/goal-coordinator";
+import type { SteerInputResult } from "../../../../packages/runtime/src/runner";
 import { isRecord } from "../../../../packages/contracts/src/index";
 import { goalSnapshotCodec, type GoalSnapshotV1 } from "../../../../packages/storage/src/index";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
@@ -35,6 +36,7 @@ type WorkerMessage =
     | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
+    | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerSteerResult }
     | { readonly kind: "replay-complete"; readonly requestId: string }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | ({ readonly kind: "metrics-call" } & WorkerMetricsCallEvent)
@@ -46,6 +48,7 @@ type WorkerCommand =
     | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
+    | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "replay-offline"; readonly requestId: string }
@@ -68,6 +71,20 @@ export type WorkerProgress =
     | { readonly kind: "waiting"; readonly waitingFor: Extract<GoalProgressResult, { ok: true; kind: "waiting" }>['waitingFor'] }
     | { readonly kind: "terminal"; readonly status: "completed" | "failed" | "cancelled" }
     | { readonly kind: "rejected"; readonly code: string; readonly message: string };
+
+/**
+ * Worker 受理运行中 Steer 指令后的结果。
+ *
+ * @remarks
+ * 直接透传 Runtime `SteerInputResult` 契约：受理成功时已在同一提交中写入 `run.steerInputs` 与 `inputLedger`，
+ * 拒绝时返回稳定业务错误码，不中断当前执行循环。
+ *
+ * @example
+ * ```ts
+ * const outcome: WorkerSteerResult = await worker.steer("goal-1", "run-1", "msg-1", "Focus on tests");
+ * ```
+ */
+export type WorkerSteerResult = SteerInputResult;
 
 /**
  * Worker Runtime 构造新 Goal 所需的最小来源输入。
@@ -534,6 +551,44 @@ export class SupervisorWorkerProcess {
     }
 
     /**
+     * 向当前绑定 Goal 的运行中 Worker 转发一条 Steer 指令。
+     *
+     * @remarks
+     * 允许与正在进行的 `advance` 并发发送，不占用 `activeParentOperation` 槽位；
+     * 若当前存在未派发的父操作会先等待其请求发出。相同 `messageId` 与正文重试由 Runtime 保证幂等。
+     *
+     * @param goalId - 目标 Goal 稳定标识。
+     * @param expectedRunId - 调用方预期仍在运行的目标 Run 标识。
+     * @param messageId - 客户端生成的稳定输入身份，用于幂等去重与账本记录。
+     * @param content - 非空 Steer 文本内容。
+     * @returns Runtime 受理或稳定拒绝结果。
+     * @throws 参数为空、Worker 未持有目标 Goal、通道断开或收到异常响应时拒绝。
+     * @example
+     * ```ts
+     * const result = await worker.steer("goal-1", "run-1", "steer-1", "Focus on failing tests first");
+     * ```
+     */
+    async steer(goalId: string, expectedRunId: string, messageId: string, content: string): Promise<WorkerSteerResult> {
+        if (!expectedRunId.trim() || !messageId.trim() || !content.trim()) {
+            throw new Error("Steer target Run, message identity, and content are required");
+        }
+        if (this.closed || this.goalId !== goalId) {
+            throw new Error("Worker does not own the steer target");
+        }
+        await this.activeParentOperation?.requestSubmitted;
+        const response = await this.request({
+            kind: "steer",
+            requestId: randomUUID(),
+            goalId,
+            runId: expectedRunId,
+            messageId,
+            content,
+        });
+        if (response.kind !== "steer-result") throw new Error("Unexpected Worker steer response");
+        return response.result;
+    }
+
+    /**
      * 将已认证并持久化的权限回复 Trigger 交给当前 Worker Runtime。
      *
      * @remarks Supervisor 已按关联请求核对 Goal、Run、Action 与 Snapshot 修订；Worker
@@ -752,6 +807,8 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && (value.kind !== "store-save" || "snapshot" in value)) return value as unknown as WorkerMessage;
     if ((value.kind === "advance-result" || value.kind === "cancel-result" || value.kind === "permission-result" || value.kind === "interaction-result")
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
+    if (value.kind === "steer-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
+        && isWorkerSteerResult(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "replay-complete" && typeof value.requestId === "string") return value as unknown as WorkerMessage;
     if (value.kind === "detached" && typeof value.requestId === "string") return value as unknown as WorkerMessage;
     if (value.kind === "live-activity" && isRecord(value.event)
@@ -766,6 +823,22 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
 
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === "string" && value.trim().length > 0;
+}
+
+const STEER_ERROR_CODES = new Set([
+    "RUN_NOT_FOUND",
+    "RUN_NOT_RUNNING",
+    "STEER_CONFLICT",
+    "QUEUE_REVISION_MISMATCH",
+    "QUEUED_MESSAGE_NOT_FOUND",
+    "RUN_CONTROL_UNAVAILABLE",
+]);
+
+function isWorkerSteerResult(value: unknown): value is WorkerSteerResult {
+    if (!isRecord(value) || typeof value.ok !== "boolean") return false;
+    if (!value.ok) return typeof value.error === "string" && STEER_ERROR_CODES.has(value.error);
+    return [value.goalId, value.runId, value.messageId].every((field) => typeof field === "string")
+        && typeof value.existing === "boolean";
 }
 
 function parseMetricsCallMessage(

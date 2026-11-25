@@ -1031,7 +1031,7 @@ function providerConnectionTestStatus(error: BrowserProviderConnectionTestError)
     return 502;
 }
 
-type ControlHttpStatus = 200 | 202 | 400 | 404 | 409 | 500 | 503;
+type ControlHttpStatus = 200 | 202 | 400 | 404 | 409 | 413 | 500 | 503;
 
 async function dispatchControlIntent(
     source: BrowserGoalApiPort,
@@ -1059,7 +1059,7 @@ async function dispatchControlIntent(
             if (session === undefined) return rejectedControl(command.intentId, "session_unavailable");
             const result = await session.submit(command.goalId, command.input);
             if (result.ok) return acceptedControl(command.intentId, { kind: "session_input", result }, result.existing, result.existing ? 200 : 202);
-            return rejectedControl(command.intentId, result.error);
+            return rejectedControl(command.intentId, result.error, sessionInputErrorStatus(result.error));
         }
         case "model_selection": {
             const result = await source.selectModel(command.goalId, {
@@ -1130,10 +1130,11 @@ function acceptedControl(
 function rejectedControl(
     intentId: string,
     error: string,
+    status: ControlHttpStatus = controlErrorStatus(error),
 ): { readonly receipt: BrowserControlReceipt; readonly status: ControlHttpStatus } {
     return {
         receipt: { intentId, status: "rejected", error, ...(controlErrorRefresh(error) ? { refresh: true } : {}) },
-        status: controlErrorStatus(error),
+        status,
     };
 }
 

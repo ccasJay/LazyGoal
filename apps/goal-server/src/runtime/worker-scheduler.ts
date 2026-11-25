@@ -17,7 +17,7 @@ import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } fro
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
-import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress } from "./worker-process";
+import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
 import {
     createWorkerProcessRegistration,
     listWorkerProcessRegistrations,
@@ -411,6 +411,34 @@ export class WorkerScheduler {
         if (queue?.workerId === undefined || queue.generation === undefined) return undefined;
         const slot = this.workers.get(queue.workerId);
         return slot?.generation === queue.generation && slot.process.assignedGoalId === queue.goalId ? slot : undefined;
+    }
+
+    /**
+     * 向当前正在执行指定 Goal Run 的 Worker 转发一条 Steer 指令。
+     *
+     * @remarks
+     * 仅在 Goal 队列存在已确认且仍在活跃绑定中的同代 Worker 时派发；不阻塞正在进行的 `advance`，
+     * 也不会在缺少活跃 Worker 时自动启动或重派进程。
+     *
+     * @param goalId - 目标 Goal 稳定标识。
+     * @param runId - 调用方预期仍在运行的 Run 标识。
+     * @param messageId - 客户端稳定输入身份，用于幂等去重与账本记录。
+     * @param content - 非空 Steer 文本正文。
+     * @returns Runtime 的受理结果或稳定拒绝错误码。
+     * @example
+     * ```ts
+     * const outcome = await scheduler.steerGoalRun("goal-1", "run-1", "steer-1", "Prioritize unit tests");
+     * ```
+     */
+    async steerGoalRun(goalId: string, runId: string, messageId: string, content: string): Promise<WorkerSteerResult> {
+        const queue = this.options.triggers.queueRecord(goalId);
+        const slot = this.cancellationWorker(queue);
+        if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
+        try {
+            return await slot.process.steer(goalId, runId, messageId, content);
+        } catch {
+            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        }
     }
 
     private async routeCancelTrigger(trigger: Trigger): Promise<WorkerProgress> {

@@ -298,3 +298,45 @@ test("SupervisorWorkerProcess forwards authenticated metrics-call events only fo
     worker.confirmTerminal(goalId);
     await worker.close();
 });
+
+test("SupervisorWorkerProcess forwards steer concurrently with an active advance", { timeout: 5000 }, async () => {
+    const { worker, child } = createFakeWorker();
+    const advance = worker.advance(goalId);
+    const advanceCommand = await child.waitForCommand("advance");
+
+    const steer = worker.steer(goalId, runId, "steer-msg-1", "Focus on tests first");
+    const steerCommand = await child.waitForCommand("steer");
+    assert.ok(steerCommand.requestId !== undefined);
+    assert.deepEqual(child.commands.map((command) => command.kind), ["advance", "steer"]);
+
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: steerCommand.requestId,
+        goalId,
+        result: { ok: true, goalId, runId, messageId: "steer-msg-1", existing: false },
+    });
+    assert.deepEqual(await steer, { ok: true, goalId, runId, messageId: "steer-msg-1", existing: false });
+
+    const rejectedSteer = worker.steer(goalId, runId, "steer-msg-rejected", "Second steer");
+    const rejectedSteerCommand = await child.waitForCommand("steer", 2);
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: rejectedSteerCommand.requestId,
+        goalId,
+        result: { ok: false, error: "RUN_NOT_RUNNING" },
+    });
+    assert.deepEqual(await rejectedSteer, { ok: false, error: "RUN_NOT_RUNNING" });
+
+    await assert.rejects(worker.steer(goalId, runId, "steer-msg-empty", "   "), /required/);
+    await assert.rejects(worker.steer("other-goal", runId, "steer-msg-2", "nope"), /does not own/);
+
+    child.emit("message", {
+        kind: "advance-result",
+        requestId: advanceCommand.requestId,
+        goalId,
+        result: { kind: "terminal", status: "completed" },
+    });
+    assert.deepEqual(await advance, { kind: "terminal", status: "completed" });
+    worker.confirmTerminal(goalId);
+    await worker.close();
+});
