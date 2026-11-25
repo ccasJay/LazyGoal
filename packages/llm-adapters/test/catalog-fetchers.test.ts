@@ -801,3 +801,273 @@ test("ProviderModelFetcher: opencode-go 畸形模型条目映射为脱敏 protoc
         );
     }
 });
+
+test("ProviderModelFetcher: OpenRouter 正确处理缺省字段、非法容量与单段/空 modality", async () => {
+    const fakeFetch: typeof fetch = async () => new Response(
+        JSON.stringify({
+            data: [
+                {
+                    id: "  vision-only  ",
+                    name: "   ",
+                    context_length: 0,
+                    top_provider: { max_completion_tokens: 1.5 },
+                    architecture: { modality: "image" },
+                },
+                {
+                    id: "text-only",
+                    context_length: -10,
+                    top_provider: null,
+                    architecture: { modality: "text" },
+                },
+                {
+                    id: "empty-modality",
+                    architecture: { modality: "" },
+                },
+                {
+                    id: "non-string-modality",
+                    architecture: { modality: 42 },
+                },
+                {
+                    id: "no-arch",
+                    architecture: null,
+                },
+            ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels(
+        { provider: "openrouter", model: "vision-only", apiKey: CANARY_API_KEY },
+        { fetch: fakeFetch },
+    );
+
+    assert.deepEqual(models, [
+        { id: "vision-only", vision: true },
+        { id: "text-only", vision: false },
+        { id: "empty-modality" },
+        { id: "non-string-modality" },
+        { id: "no-arch" },
+    ]);
+});
+
+test("ProviderModelFetcher: OpenRouter 畸形响应与畸形条目映射为脱敏 protocol 错误", async () => {
+    const fetcher = new DefaultProviderModelFetcher();
+    const badPayloads = [
+        null,
+        { unexpected: true },
+        { data: [null] },
+        { data: [{}] },
+        { data: [{ id: "   " }] },
+    ];
+    for (const payload of badPayloads) {
+        const fakeFetch: typeof fetch = async () => new Response(JSON.stringify(payload), { status: 200 });
+        await assert.rejects(
+            fetcher.fetchModels(
+                { provider: "openrouter", model: "a/b", apiKey: CANARY_API_KEY },
+                { fetch: fakeFetch },
+            ),
+            (error: unknown) => error instanceof ModelCatalogError
+                && error.kind === "protocol"
+                && !String(error.message).includes(CANARY_API_KEY),
+        );
+    }
+});
+
+test("ProviderModelFetcher: fetchModels 处理预取消信号、透传 ModelCatalogError 与未知 provider", async () => {
+    const fetcher = new DefaultProviderModelFetcher();
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let fetchCalled = false;
+    await assert.rejects(
+        fetcher.fetchModels(
+            { provider: "openai", model: "gpt-4o", apiKey: CANARY_API_KEY },
+            {
+                signal: preAborted.signal,
+                fetch: async () => {
+                    fetchCalled = true;
+                    return new Response("{}");
+                },
+            },
+        ),
+        (error: unknown) => error instanceof ModelCatalogError && error.kind === "cancelled",
+    );
+    assert.equal(fetchCalled, false);
+
+    const passthroughError = new ModelCatalogError("permission", "Custom permission failure.", 403);
+    await assert.rejects(
+        fetcher.fetchModels(
+            { provider: "openai", model: "gpt-4o", apiKey: CANARY_API_KEY },
+            {
+                fetch: async () => {
+                    throw passthroughError;
+                },
+            },
+        ),
+        (error: unknown) => error === passthroughError,
+    );
+
+    await assert.rejects(
+        fetcher.fetchModels(
+            { provider: "unknown-provider", apiKey: CANARY_API_KEY } as unknown as LLMConfig,
+            { fetch: async () => new Response("{}") },
+        ),
+        (error: unknown) => error instanceof ModelCatalogError && error.kind === "unsupported",
+    );
+});
+
+test("ProviderModelFetcher: Google 自定义 baseURL、无前缀名称、缺省字段与畸形载荷处理", async () => {
+    let capturedUrl = "";
+    const fakeFetch: typeof fetch = async (input) => {
+        capturedUrl = String(input);
+        return new Response(
+            JSON.stringify({
+                models: [
+                    {
+                        name: "  embedding-001  ",
+                        displayName: "   ",
+                        inputTokenLimit: 0,
+                        outputTokenLimit: -5,
+                        supportedGenerationMethods: ["embedContent", 123],
+                    },
+                    {
+                        name: "models/bare-model",
+                    },
+                ],
+                nextPageToken: "",
+            }),
+            { status: 200 },
+        );
+    };
+
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels(
+        {
+            provider: "google",
+            model: "embedding-001",
+            apiKey: CANARY_API_KEY,
+            baseURL: "https://custom.google.proxy/v1beta/",
+        },
+        { fetch: fakeFetch },
+    );
+
+    assert.equal(capturedUrl, "https://custom.google.proxy/v1beta/models");
+    assert.deepEqual(models, [
+        {
+            id: "embedding-001",
+            supportedGenerationMethods: ["embedContent"],
+            isTextGeneration: false,
+        },
+        {
+            id: "bare-model",
+        },
+    ]);
+
+    const badPayloads = [
+        null,
+        { unexpected: true },
+        { models: [null] },
+        { models: [{ name: "   " }] },
+        { models: [{ name: "models/ok" }], nextPageToken: 123 },
+    ];
+    for (const payload of badPayloads) {
+        await assert.rejects(
+            fetcher.fetchModels(
+                { provider: "google", model: "gemini-2.5-flash", apiKey: CANARY_API_KEY },
+                { fetch: async () => new Response(JSON.stringify(payload), { status: 200 }) },
+            ),
+            (error: unknown) => error instanceof ModelCatalogError && error.kind === "protocol",
+        );
+    }
+});
+
+test("ProviderModelFetcher: Anthropic 提取容量字段并拒绝畸形载荷与无效游标", async () => {
+    const fakeFetch: typeof fetch = async () => new Response(
+        JSON.stringify({
+            data: [
+                {
+                    id: "  claude-opus-4  ",
+                    display_name: "  Claude Opus 4  ",
+                    max_input_tokens: 200_000,
+                    max_tokens: 32_000,
+                },
+                {
+                    id: "claude-minimal",
+                    display_name: "   ",
+                    max_input_tokens: -1,
+                    max_tokens: 1.5,
+                },
+            ],
+            has_more: false,
+        }),
+        { status: 200 },
+    );
+
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels(
+        { provider: "anthropic", model: "claude-opus-4", apiKey: CANARY_API_KEY },
+        { fetch: fakeFetch },
+    );
+    assert.deepEqual(models, [
+        {
+            id: "claude-opus-4",
+            displayName: "Claude Opus 4",
+            contextWindowTokens: 200_000,
+            maxOutputTokens: 32_000,
+        },
+        {
+            id: "claude-minimal",
+        },
+    ]);
+
+    const badPayloads = [
+        null,
+        { unexpected: true },
+        { data: [null] },
+        { data: [{ id: "   " }] },
+        { data: [{ id: "claude-1" }], has_more: true, last_id: "   " },
+    ];
+    for (const payload of badPayloads) {
+        await assert.rejects(
+            fetcher.fetchModels(
+                { provider: "anthropic", model: "claude-opus-4", apiKey: CANARY_API_KEY },
+                { fetch: async () => new Response(JSON.stringify(payload), { status: 200 }) },
+            ),
+            (error: unknown) => error instanceof ModelCatalogError && error.kind === "protocol",
+        );
+    }
+});
+
+test("ProviderModelFetcher: openai-compatible 支持字符串列表条目与空 apiKey 并拒绝空白字符串", async () => {
+    let capturedHeaders: Record<string, string> = {};
+    const fetcher = new DefaultProviderModelFetcher();
+    const models = await fetcher.fetchModels(
+        {
+            provider: "openai-compatible",
+            apiKey: "   ",
+            baseURL: "http://127.0.0.1:8000/v1",
+        },
+        {
+            fetch: async (_input, init) => {
+                capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+                return new Response(JSON.stringify({ models: ["  llama-3  ", "qwen-2.5"] }), { status: 200 });
+            },
+        },
+    );
+
+    assert.equal(capturedHeaders["Authorization"], undefined);
+    assert.deepEqual(models, [{ id: "llama-3" }, { id: "qwen-2.5" }]);
+
+    await assert.rejects(
+        fetcher.fetchModels(
+            {
+                provider: "openai-compatible",
+                apiKey: "",
+                baseURL: "http://127.0.0.1:8000/v1",
+            },
+            { fetch: async () => new Response(JSON.stringify({ data: ["   "] }), { status: 200 }) },
+        ),
+        (error: unknown) => error instanceof ModelCatalogError && error.kind === "protocol",
+    );
+});

@@ -1134,6 +1134,54 @@ function assertOptionalNonEmptyString(value: unknown, field: string): void {
     if (value !== undefined) assertNonEmptyString(value, field);
 }
 
+function assertAllowedKeys(
+    record: Record<string, unknown>,
+    allowedKeys: readonly string[],
+    label: string,
+): void {
+    if (Object.keys(record).some((key) => !allowedKeys.includes(key))) {
+        throw new TrajectoryProtocolError(`${label} contains unknown fields`);
+    }
+}
+
+function assertNonNegativeInteger(
+    value: unknown,
+    field: string,
+    message = `${field} is invalid`,
+): asserts value is number {
+    if (!Number.isSafeInteger(value) || (value as number) < 0) {
+        throw new TrajectoryProtocolError(message);
+    }
+}
+
+function assertOneOf(
+    value: unknown,
+    allowedValues: readonly string[],
+    message: string,
+): void {
+    if (typeof value !== "string" || !allowedValues.includes(value)) {
+        throw new TrajectoryProtocolError(message);
+    }
+}
+
+function assertApprovalGrantFields(
+    payload: Record<string, unknown>,
+    eventType: "action_approved" | "action_revised",
+    requireScopeForGrant: boolean,
+): void {
+    if (payload.approvalScope !== undefined) {
+        assertOneOf(payload.approvalScope, ["action", "goal", "workspace"], `${eventType}.approvalScope is invalid`);
+    }
+    assertOptionalNonEmptyString(payload.grantId, `${eventType}.grantId`);
+    if (payload.approvalScope !== undefined
+        && ((payload.approvalScope === "action") !== (payload.grantId === undefined))) {
+        throw new TrajectoryProtocolError(`${eventType} scope and Grant identity are inconsistent`);
+    }
+    if (requireScopeForGrant && payload.approvalScope === undefined && payload.grantId !== undefined) {
+        throw new TrajectoryProtocolError(`${eventType} Grant requires an approval scope`);
+    }
+}
+
 function assertRuntimeFeedback(value: unknown, stage: unknown, attempt: unknown): void {
     const field = "model_repair_feedback_recorded.feedback";
     if (!isRecord(value)
@@ -1187,11 +1235,546 @@ function assertRuntimeFeedback(value: unknown, stage: unknown, attempt: unknown)
     if (value.code.length > 80) throw new TrajectoryProtocolError(`${field}.code exceeds its field limit`);
 }
 
+interface SimplePayloadSchema {
+    readonly allowedKeys: readonly string[];
+    readonly nonEmptyStrings?: readonly string[];
+    readonly optionalNonEmptyStrings?: readonly string[];
+    readonly nonBlankStrings?: readonly string[];
+    readonly positiveIntegers?: readonly string[];
+    readonly nonNegativeIntegers?: readonly string[];
+    readonly enums?: readonly (readonly [key: string, allowed: readonly string[], message?: string])[];
+}
+
+const SIMPLE_FIELD_ASSERTIONS: readonly (readonly [
+    keyof Omit<SimplePayloadSchema, "allowedKeys" | "enums">,
+    (value: unknown, field: string) => void,
+])[] = [
+    ["nonEmptyStrings", assertNonEmptyString],
+    ["optionalNonEmptyStrings", assertOptionalNonEmptyString],
+    ["nonBlankStrings", assertNonBlankString],
+    ["positiveIntegers", assertPositiveInteger],
+    ["nonNegativeIntegers", assertNonNegativeInteger],
+];
+
+const SIMPLE_PAYLOAD_SCHEMAS: Readonly<Record<string, SimplePayloadSchema>> = {
+    run_created: { allowedKeys: ["type"] },
+    action_reexecution_authorized: {
+        allowedKeys: ["type", "actionId", "recoveryRef"],
+        nonEmptyStrings: ["actionId", "recoveryRef"],
+    },
+    action_reexecution_declined: {
+        allowedKeys: ["type", "actionId", "recoveryRef", "reason"],
+        nonEmptyStrings: ["actionId", "recoveryRef", "reason"],
+    },
+    tool_grant_revoked: {
+        allowedKeys: ["type", "grantId", "scope"],
+        nonEmptyStrings: ["grantId"],
+        enums: [["scope", ["goal", "workspace"]]],
+    },
+    sandbox_grant_revoked: {
+        allowedKeys: ["type", "grantId", "scope"],
+        nonEmptyStrings: ["grantId"],
+        enums: [["scope", ["goal", "workspace"]]],
+    },
+    think_requested: {
+        allowedKeys: ["type", "requestId", "stepOrdinal", "goal"],
+        nonEmptyStrings: ["requestId"],
+        positiveIntegers: ["stepOrdinal"],
+        nonBlankStrings: ["goal"],
+    },
+    think_completed: {
+        allowedKeys: ["type", "requestId", "stepOrdinal", "goal", "output"],
+        nonEmptyStrings: ["requestId"],
+        positiveIntegers: ["stepOrdinal"],
+        nonBlankStrings: ["goal", "output"],
+    },
+    program_started: {
+        allowedKeys: ["type", "programId", "parentActionId", "codeHash", "workerHash", "nodeVersion"],
+        nonEmptyStrings: ["programId", "parentActionId", "codeHash", "workerHash", "nodeVersion"],
+    },
+    program_settled: {
+        allowedKeys: ["type", "programId", "parentActionId", "outcome"],
+        nonEmptyStrings: ["programId", "parentActionId"],
+        enums: [["outcome", ["success", "failure", "rejected"]]],
+    },
+    supervisor_promoted: {
+        allowedKeys: ["type", "supervisorProfileId", "baseProfileId"],
+        nonEmptyStrings: ["supervisorProfileId", "baseProfileId"],
+    },
+    supervisor_released: {
+        allowedKeys: ["type", "profileId"],
+        nonEmptyStrings: ["profileId"],
+    },
+    ask_user_replied: {
+        allowedKeys: ["type", "requestId", "content"],
+        nonEmptyStrings: ["requestId", "content"],
+    },
+    ask_user_skipped: {
+        allowedKeys: ["type", "requestId"],
+        nonEmptyStrings: ["requestId"],
+    },
+    session_input_admitted: {
+        allowedKeys: ["type", "inputId", "kind", "sequence"],
+        nonEmptyStrings: ["inputId"],
+        positiveIntegers: ["sequence"],
+        enums: [["kind", ["message", "spec", "steer", "interrupt", "respond", "resume", "queue_control", "compact"]]],
+    },
+    session_input_applied: {
+        allowedKeys: ["type", "inputId", "runId", "messageIndex"],
+        nonEmptyStrings: ["inputId", "runId"],
+        nonNegativeIntegers: ["messageIndex"],
+    },
+    session_input_cleared: {
+        allowedKeys: ["type", "inputId", "queueRevision"],
+        nonEmptyStrings: ["inputId"],
+        nonNegativeIntegers: ["queueRevision"],
+    },
+    steer_input_received: {
+        allowedKeys: ["type", "messageId"],
+        nonEmptyStrings: ["messageId"],
+    },
+    steer_input_applied: {
+        allowedKeys: ["type", "messageId", "messageIndex"],
+        nonEmptyStrings: ["messageId"],
+        nonNegativeIntegers: ["messageIndex"],
+    },
+    run_interrupt_requested: {
+        allowedKeys: ["type", "requestId"],
+        nonEmptyStrings: ["requestId"],
+    },
+    run_interrupted_action_unknown: {
+        allowedKeys: ["type", "requestId", "actionId", "toolId"],
+        nonEmptyStrings: ["requestId", "actionId", "toolId"],
+    },
+    run_stage_rejected: {
+        allowedKeys: ["type", "stageId", "revision", "feedback"],
+        nonEmptyStrings: ["stageId", "feedback"],
+        positiveIntegers: ["revision"],
+    },
+};
+
+function assertSimplePayload(
+    payload: Record<string, unknown>,
+    eventType: string,
+    schema: SimplePayloadSchema,
+): void {
+    assertAllowedKeys(payload, schema.allowedKeys, eventType);
+    for (const [bucket, assertField] of SIMPLE_FIELD_ASSERTIONS) {
+        for (const key of schema[bucket] ?? []) {
+            assertField(payload[key], `${eventType}.${key}`);
+        }
+    }
+    for (const [key, allowed, message] of schema.enums ?? []) {
+        assertOneOf(payload[key], allowed, message ?? `${eventType}.${key} is invalid`);
+    }
+}
+
+const MODEL_STAGES = ["decide", "think"] as const;
+const EPOCH_ADVANCE_REASONS = [
+    "conversation_pruned",
+    "input_threshold",
+    "threshold_compaction",
+    "context_window_recovery",
+    "command_compaction",
+] as const;
+const COMPACTION_EPOCH_REASONS: ReadonlySet<string> = new Set([
+    "threshold_compaction",
+    "context_window_recovery",
+    "command_compaction",
+]);
+
+function assertModelToolCallArguments(call: { readonly argumentsJson: string }): void {
+    let argumentsValue: unknown;
+    try {
+        argumentsValue = JSON.parse(call.argumentsJson);
+    } catch {
+        throw new TrajectoryProtocolError("model_response_received contains invalid tool argument JSON");
+    }
+    if (!isRecord(argumentsValue)) {
+        throw new TrajectoryProtocolError("model_response_received tool arguments must be an object");
+    }
+}
+
+function assertModelResponseReceivedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(
+        payload,
+        ["type", "modelCallId", "stage", "conversationPosition", "epochNumber", "message"],
+        "model_response_received",
+    );
+    assertOneOf(payload.stage, MODEL_STAGES, "model_response_received contains invalid native response data");
+    assertNonNegativeInteger(
+        payload.conversationPosition,
+        "model_response_received.conversationPosition",
+        "model_response_received contains invalid native response data",
+    );
+    assertNonNegativeInteger(
+        payload.epochNumber,
+        "model_response_received.epochNumber",
+        "model_response_received contains invalid native response data",
+    );
+    if (!isModelAssistantMessage(payload.message) || payload.message.continuation === undefined) {
+        throw new TrajectoryProtocolError("model_response_received contains invalid native response data");
+    }
+    const toolCalls = readModelToolCalls(payload.message);
+    const expectedToolCalls = payload.stage === "decide" ? 1 : 0;
+    if (toolCalls.length !== expectedToolCalls) {
+        throw new TrajectoryProtocolError("model_response_received tool calls disagree with stage");
+    }
+    for (const call of toolCalls) {
+        assertModelToolCallArguments(call);
+    }
+    assertModelContextJson(payload.message, "model_response_received.message");
+    assertNonEmptyString(payload.modelCallId, "model_response_received.modelCallId");
+}
+
+function assertModelContextFrameNativeIdentity(nativeIdentity: unknown): void {
+    if (nativeIdentity === undefined || nativeIdentity === null) return;
+    const isGemini = isRecord(nativeIdentity) && nativeIdentity.protocol === "gemini-content";
+    const continuation = isGemini ? { identity: nativeIdentity, parts: [] } : { identity: nativeIdentity };
+    if (!isModelAssistantMessage({ role: "assistant", blocks: [], continuation })) {
+        throw new TrajectoryProtocolError("model_context_frame.nativeIdentity is invalid");
+    }
+}
+
+function assertModelContextFrameSection(
+    section: unknown,
+    sectionIds: Set<string>,
+    previousOrder: number,
+): number {
+    if (!isRecord(section)) {
+        throw new TrajectoryProtocolError("model_context_frame section must be an object");
+    }
+    if (typeof section.sectionId !== "string" || !/^[a-z][a-z0-9_]*$/.test(section.sectionId)) {
+        throw new TrajectoryProtocolError("model_context_frame sectionId is invalid");
+    }
+    if (sectionIds.has(section.sectionId)) {
+        throw new TrajectoryProtocolError("model_context_frame contains duplicate sectionId");
+    }
+    sectionIds.add(section.sectionId);
+    if (!Number.isSafeInteger(section.order) || (section.order as number) <= previousOrder) {
+        throw new TrajectoryProtocolError("model_context_frame section order is invalid");
+    }
+    assertNonEmptyString(section.source, "model_context_frame.source");
+    assertNonEmptyString(section.templateId, "model_context_frame.templateId");
+    assertOneOf(section.role, ["user"], "model_context_frame.role is invalid");
+    assertOneOf(section.status, ["active", "invalidated"], "model_context_frame.status is invalid");
+    assertModelContextJson(section.projection, "model_context_frame.projection");
+    if ((section.status === "active") === (section.projection === null)) {
+        throw new TrajectoryProtocolError("model_context_frame projection does not match status");
+    }
+    assertNonEmptyString(section.content, "model_context_frame.content");
+    assertAllowedKeys(
+        section,
+        ["sectionId", "order", "source", "role", "templateId", "status", "projection", "content"],
+        "model_context_frame section",
+    );
+    return section.order as number;
+}
+
+function assertModelContextFramePayload(payload: Record<string, unknown>): void {
+    assertModelContextFrameNativeIdentity(payload.nativeIdentity);
+    assertOptionalNonEmptyString(payload.modelCallId, "model_context_frame.modelCallId");
+    assertAllowedKeys(
+        payload,
+        ["type", "stage", "epochNumber", "conversationPosition", "sections", "modelCallId", "nativeIdentity"],
+        "model_context_frame",
+    );
+    assertOneOf(payload.stage, MODEL_STAGES, "model_context_frame.stage is invalid");
+    assertNonNegativeInteger(payload.epochNumber, "model_context_frame.epochNumber");
+    assertNonNegativeInteger(payload.conversationPosition, "model_context_frame.conversationPosition");
+    if (!Array.isArray(payload.sections)) {
+        throw new TrajectoryProtocolError("model_context_frame.sections must be an array");
+    }
+    const sectionIds = new Set<string>();
+    let previousOrder = -1;
+    for (const section of payload.sections) {
+        previousOrder = assertModelContextFrameSection(section, sectionIds, previousOrder);
+    }
+}
+
+function assertAskUserAnswerItem(answer: unknown): void {
+    if (!isRecord(answer)
+        || typeof answer.questionId !== "string"
+        || !answer.questionId
+        || !Array.isArray(answer.optionIds)
+        || answer.optionIds.some((id: unknown) => typeof id !== "string" || !id)
+        || (answer.otherText !== undefined && typeof answer.otherText !== "string")) {
+        throw new TrajectoryProtocolError("ask_user_answered contains invalid answer");
+    }
+}
+
+function assertAskUserAnsweredPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "requestId", "answers"], "ask_user_answered");
+    assertNonEmptyString(payload.requestId, "ask_user_answered.requestId");
+    if (!Array.isArray(payload.answers)) {
+        throw new TrajectoryProtocolError("ask_user_answered answers must be an array");
+    }
+    for (const answer of payload.answers) {
+        assertAskUserAnswerItem(answer);
+    }
+}
+
+function assertContextEpochAdvancedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(
+        payload,
+        ["type", "closedEpoch", "openedEpoch", "reason", "memoryRevisionEventId", "compaction"],
+        "context_epoch_advanced",
+    );
+    if (!isRecord(payload.closedEpoch) || !isRecord(payload.openedEpoch)) {
+        throw new TrajectoryProtocolError("context_epoch_advanced payload is invalid");
+    }
+    assertOneOf(payload.reason, EPOCH_ADVANCE_REASONS, "context_epoch_advanced payload is invalid");
+    assertEpochRange(payload.closedEpoch);
+    assertEpochState(payload.openedEpoch);
+    assertOptionalNonEmptyString(payload.memoryRevisionEventId, "memoryRevisionEventId");
+    const isCompactionReason = COMPACTION_EPOCH_REASONS.has(payload.reason as string);
+    if (payload.compaction !== undefined) {
+        assertEpochCompaction(payload.compaction);
+        if (!isCompactionReason) {
+            throw new TrajectoryProtocolError("context_epoch_advanced compaction requires a compaction reason");
+        }
+    }
+    if (isCompactionReason && payload.compaction === undefined) {
+        throw new TrajectoryProtocolError("context_epoch_advanced compaction reason requires a compaction payload");
+    }
+}
+
+function assertRunStageDeclaredPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(
+        payload,
+        ["type", "stageId", "revision", "target", "acceptanceCriteria", "previousStageResultRef", "reason"],
+        "run_stage_declared",
+    );
+    assertNonEmptyString(payload.stageId, "run_stage_declared.stageId");
+    assertPositiveInteger(payload.revision, "run_stage_declared.revision");
+    assertNonEmptyString(payload.target, "run_stage_declared.target");
+    if (!Array.isArray(payload.acceptanceCriteria) || payload.acceptanceCriteria.length === 0) {
+        throw new TrajectoryProtocolError("run_stage_declared.acceptanceCriteria must be a non-empty array");
+    }
+    for (const [idx, item] of payload.acceptanceCriteria.entries()) {
+        assertNonEmptyString(item, `run_stage_declared.acceptanceCriteria[${idx}]`);
+    }
+    if (payload.previousStageResultRef !== undefined) {
+        if (!isRecord(payload.previousStageResultRef)) {
+            throw new TrajectoryProtocolError("run_stage_declared.previousStageResultRef must be an object");
+        }
+        assertNonEmptyString(payload.previousStageResultRef.stageId, "run_stage_declared.previousStageResultRef.stageId");
+        assertNonNegativeInteger(
+            payload.previousStageResultRef.sequence,
+            "run_stage_declared.previousStageResultRef.sequence",
+            "run_stage_declared.previousStageResultRef.sequence must be non-negative integer",
+        );
+    }
+    assertOptionalNonEmptyString(payload.reason, "run_stage_declared.reason");
+}
+
+function assertContextNoteDeclaredPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(
+        payload,
+        ["type", "noteId", "revision", "category", "content", "reason", "stageId", "source", "supersedesNoteId"],
+        "context_note_declared",
+    );
+    assertNonEmptyString(payload.noteId, "context_note_declared.noteId");
+    assertPositiveInteger(payload.revision, "context_note_declared.revision");
+    assertOneOf(payload.category, ["decision", "user_emphasis"], "context_note_declared.category is invalid");
+    assertNonEmptyString(payload.content, "context_note_declared.content");
+    assertOptionalNonEmptyString(payload.reason, "context_note_declared.reason");
+    assertOptionalNonEmptyString(payload.stageId, "context_note_declared.stageId");
+    assertOptionalNonEmptyString(payload.supersedesNoteId, "context_note_declared.supersedesNoteId");
+    if (!isRecord(payload.source)) {
+        throw new TrajectoryProtocolError("context_note_declared.source must be an object");
+    }
+    assertAllowedKeys(
+        payload.source,
+        ["kind", "messageId", "actionId", "verbatimSnippet", "summary"],
+        "context_note_declared.source",
+    );
+    assertOneOf(
+        payload.source.kind,
+        ["user_message", "user_decision", "agent_decision"],
+        "context_note_declared.source.kind is invalid",
+    );
+    assertOptionalNonEmptyString(payload.source.messageId, "context_note_declared.source.messageId");
+    assertOptionalNonEmptyString(payload.source.actionId, "context_note_declared.source.actionId");
+    assertOptionalNonEmptyString(payload.source.verbatimSnippet, "context_note_declared.source.verbatimSnippet");
+    assertOptionalNonEmptyString(payload.source.summary, "context_note_declared.source.summary");
+}
+
+function assertActionApprovedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "actionId", "approvalScope", "grantId", "approvalInputId"], "action_approved");
+    assertNonEmptyString(payload.actionId, "action_approved.actionId");
+    assertApprovalGrantFields(payload, "action_approved", true);
+}
+
+function assertActionRevisedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(
+        payload,
+        [
+            "type", "actionId", "reviewRef", "originalInput", "finalInput", "approvalScope", "grantId",
+            "approvalInputId", "revisionSource", "effectiveSandboxScope", "invalidatedBatchActionIds",
+        ],
+        "action_revised",
+    );
+    if (payload.invalidatedBatchActionIds !== undefined
+        && (!Array.isArray(payload.invalidatedBatchActionIds)
+            || !payload.invalidatedBatchActionIds.every((id) => typeof id === "string" && id.length > 0))) {
+        throw new TrajectoryProtocolError("action_revised.invalidatedBatchActionIds is invalid");
+    }
+    assertNonEmptyString(payload.actionId, "action_revised.actionId");
+    assertNonEmptyString(payload.reviewRef, "action_revised.reviewRef");
+    assertApprovalGrantFields(payload, "action_revised", false);
+}
+
+function assertDecisionReceivedPayload(payload: Record<string, unknown>): void {
+    if ("thought" in payload && payload.thought !== undefined && typeof payload.thought !== "string") {
+        throw new TrajectoryProtocolError("thought must be a string");
+    }
+}
+
+function assertToolAttemptStartedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "actionId", "attempt"], "tool_attempt_started");
+    assertNonEmptyString(payload.actionId, "tool_attempt_started.actionId");
+    assertPositiveInteger(payload.attempt, "tool_attempt_started.attempt");
+    if (payload.attempt > 3) {
+        throw new TrajectoryProtocolError("tool_attempt_started.attempt exceeds three");
+    }
+}
+
+function assertToolAttemptFailedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "actionId", "attempt", "reason", "retryAfterMs"], "tool_attempt_failed");
+    assertNonEmptyString(payload.actionId, "tool_attempt_failed.actionId");
+    assertPositiveInteger(payload.attempt, "tool_attempt_failed.attempt");
+    assertNonBlankString(payload.reason, "tool_attempt_failed.reason");
+    if (payload.attempt > 3 || payload.reason.length > 120) {
+        throw new TrajectoryProtocolError("tool_attempt_failed exceeds its bounds");
+    }
+    if (payload.retryAfterMs !== undefined
+        && (!Number.isSafeInteger(payload.retryAfterMs)
+            || (payload.retryAfterMs as number) < 0
+            || (payload.retryAfterMs as number) > 30_000)) {
+        throw new TrajectoryProtocolError("tool_attempt_failed.retryAfterMs is invalid");
+    }
+}
+
+function assertProgramTimeReservedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "programId", "sliceIndex", "milliseconds"], "program_time_reserved");
+    assertNonEmptyString(payload.programId, "program_time_reserved.programId");
+    assertNonNegativeInteger(payload.sliceIndex, "program_time_reserved.sliceIndex", "program_time_reserved has an invalid slice");
+    if (payload.milliseconds !== 1000) {
+        throw new TrajectoryProtocolError("program_time_reserved has an invalid slice");
+    }
+}
+
+function assertModelRepairAttemptStartedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "stage", "attempt", "inputBoundary", "thinkRequestId"], "model_repair_attempt_started");
+    assertOneOf(payload.stage, MODEL_STAGES, "model_repair_attempt_started stage is invalid");
+    assertPositiveInteger(payload.attempt, "model_repair_attempt_started.attempt");
+    if (typeof payload.inputBoundary !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(payload.inputBoundary)) {
+        throw new TrajectoryProtocolError("model_repair_attempt_started inputBoundary is invalid");
+    }
+    assertOptionalNonEmptyString(payload.thinkRequestId, "model_repair_attempt_started.thinkRequestId");
+}
+
+function assertModelRepairFeedbackRecordedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "stage", "attempt", "feedback"], "model_repair_feedback_recorded");
+    assertOneOf(payload.stage, MODEL_STAGES, "model_repair_feedback_recorded stage is invalid");
+    assertPositiveInteger(payload.attempt, "model_repair_feedback_recorded.attempt");
+    assertRuntimeFeedback(payload.feedback, payload.stage, payload.attempt);
+}
+
+function assertModelRequestRetryRecordedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "stage", "attempt", "reason", "status", "detail"], "model_request_retry_recorded");
+    assertOneOf(payload.stage, MODEL_STAGES, "model_request_retry_recorded stage or reason is invalid");
+    assertOneOf(
+        payload.reason,
+        ["rate_limited", "service_unavailable", "connection", "timeout"],
+        "model_request_retry_recorded stage or reason is invalid",
+    );
+    assertPositiveInteger(payload.attempt, "model_request_retry_recorded.attempt");
+    if (payload.attempt > 3) {
+        throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
+    }
+    if (payload.status !== undefined
+        && (!Number.isInteger(payload.status) || (payload.status as number) < 100 || (payload.status as number) > 599)) {
+        throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
+    }
+    if (payload.detail !== undefined
+        && (typeof payload.detail !== "string" || payload.detail.trim().length === 0 || payload.detail.length > 200)) {
+        throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
+    }
+}
+
+function assertGoalPlanUpdatedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "revision", "operations"], "goal_plan_updated");
+    assertPositiveInteger(payload.revision, "goal_plan_updated.revision");
+    if (!Array.isArray(payload.operations)) {
+        throw new TrajectoryProtocolError("goal_plan_updated operations must be an array");
+    }
+}
+
+function assertRunWaitingPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "reason", "requestId"], "run_waiting");
+    assertNonEmptyString(payload.reason, "run_waiting.reason");
+    if (payload.reason === "ask_user") {
+        assertNonEmptyString(payload.requestId, "run_waiting.requestId");
+    } else if (payload.requestId !== undefined) {
+        throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user");
+    }
+}
+
+function assertContextEpochClosedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "epoch", "reason"], "context_epoch_closed");
+    if (!isRecord(payload.epoch)) {
+        throw new TrajectoryProtocolError("context_epoch_closed payload is invalid");
+    }
+    assertOneOf(payload.reason, ["run_completed", "run_failed", "run_cancelled"], "context_epoch_closed payload is invalid");
+    assertEpochRange(payload.epoch);
+}
+
+function assertRunStageAcceptedPayload(payload: Record<string, unknown>): void {
+    assertAllowedKeys(payload, ["type", "stageId", "revision", "summary", "evidenceSequences"], "run_stage_accepted");
+    assertNonEmptyString(payload.stageId, "run_stage_accepted.stageId");
+    assertPositiveInteger(payload.revision, "run_stage_accepted.revision");
+    assertOptionalNonEmptyString(payload.summary, "run_stage_accepted.summary");
+    if (payload.evidenceSequences === undefined) return;
+    if (!Array.isArray(payload.evidenceSequences)) {
+        throw new TrajectoryProtocolError("run_stage_accepted.evidenceSequences must be an array");
+    }
+    for (const seq of payload.evidenceSequences) {
+        assertNonNegativeInteger(
+            seq,
+            "run_stage_accepted.evidenceSequences",
+            "run_stage_accepted.evidenceSequences items must be non-negative integers",
+        );
+    }
+}
+
+const PAYLOAD_VALIDATORS: Readonly<Record<string, (payload: Record<string, unknown>) => void>> = {
+    action_approved: assertActionApprovedPayload,
+    action_revised: assertActionRevisedPayload,
+    decision_received: assertDecisionReceivedPayload,
+    tool_attempt_started: assertToolAttemptStartedPayload,
+    tool_attempt_failed: assertToolAttemptFailedPayload,
+    program_time_reserved: assertProgramTimeReservedPayload,
+    model_repair_attempt_started: assertModelRepairAttemptStartedPayload,
+    model_repair_feedback_recorded: assertModelRepairFeedbackRecordedPayload,
+    model_request_retry_recorded: assertModelRequestRetryRecordedPayload,
+    model_response_received: assertModelResponseReceivedPayload,
+    model_context_frame: assertModelContextFramePayload,
+    goal_plan_updated: assertGoalPlanUpdatedPayload,
+    ask_user_answered: assertAskUserAnsweredPayload,
+    run_waiting: assertRunWaitingPayload,
+    context_epoch_advanced: assertContextEpochAdvancedPayload,
+    context_epoch_closed: assertContextEpochClosedPayload,
+    run_stage_declared: assertRunStageDeclaredPayload,
+    run_stage_accepted: assertRunStageAcceptedPayload,
+    context_note_declared: assertContextNoteDeclaredPayload,
+};
+
 function assertPayload(payload: unknown, eventType: unknown): void {
     if (!isRecord(payload) || payload.type !== eventType) {
         throw new TrajectoryProtocolError("payload.type must match eventType");
     }
-
     for (const key of DERIVED_PAYLOAD_KEYS) {
         if (key in payload) {
             throw new TrajectoryProtocolError(
@@ -1199,549 +1782,13 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             );
         }
     }
-
-    if (eventType === "action_approved") {
-        if (Object.keys(payload).some((key) => !["type", "actionId", "approvalScope", "grantId", "approvalInputId"].includes(key))) {
-            throw new TrajectoryProtocolError("action_approved contains unknown fields");
-        }
-        assertNonEmptyString(payload.actionId, "action_approved.actionId");
-        if (payload.approvalScope !== undefined
-            && payload.approvalScope !== "action"
-            && payload.approvalScope !== "goal"
-            && payload.approvalScope !== "workspace") {
-            throw new TrajectoryProtocolError("action_approved.approvalScope is invalid");
-        }
-        if (payload.grantId !== undefined) assertNonEmptyString(payload.grantId, "action_approved.grantId");
-        if (payload.approvalScope !== undefined
-            && ((payload.approvalScope === "action") !== (payload.grantId === undefined))) {
-            throw new TrajectoryProtocolError("action_approved scope and Grant identity are inconsistent");
-        }
-        if (payload.approvalScope === undefined && payload.grantId !== undefined) {
-            throw new TrajectoryProtocolError("action_approved Grant requires an approval scope");
-        }
+    const type = eventType as string;
+    const simpleSchema = SIMPLE_PAYLOAD_SCHEMAS[type];
+    if (simpleSchema !== undefined) {
+        assertSimplePayload(payload, type, simpleSchema);
+        return;
     }
-    if (eventType === "action_revised") {
-        if (Object.keys(payload).some((key) => ![
-            "type", "actionId", "reviewRef", "originalInput", "finalInput", "approvalScope", "grantId",
-            "approvalInputId", "revisionSource", "effectiveSandboxScope", "invalidatedBatchActionIds",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("action_revised contains unknown fields");
-        }
-        if (payload.invalidatedBatchActionIds !== undefined
-            && (!Array.isArray(payload.invalidatedBatchActionIds)
-                || !payload.invalidatedBatchActionIds.every((id) => typeof id === "string" && id.length > 0))) {
-            throw new TrajectoryProtocolError("action_revised.invalidatedBatchActionIds is invalid");
-        }
-        assertNonEmptyString(payload.actionId, "action_revised.actionId");
-        assertNonEmptyString(payload.reviewRef, "action_revised.reviewRef");
-        if (payload.approvalScope !== undefined
-            && payload.approvalScope !== "action"
-            && payload.approvalScope !== "goal"
-            && payload.approvalScope !== "workspace") {
-            throw new TrajectoryProtocolError("action_revised.approvalScope is invalid");
-        }
-        if (payload.grantId !== undefined) assertNonEmptyString(payload.grantId, "action_revised.grantId");
-        if (payload.approvalScope !== undefined
-            && ((payload.approvalScope === "action") !== (payload.grantId === undefined))) {
-            throw new TrajectoryProtocolError("action_revised scope and Grant identity are inconsistent");
-        }
-    }
-    if (eventType === "action_reexecution_authorized") {
-        if (Object.keys(payload).some((key) => !["type", "actionId", "recoveryRef"].includes(key))) {
-            throw new TrajectoryProtocolError("action_reexecution_authorized contains unknown fields");
-        }
-        assertNonEmptyString(payload.actionId, "action_reexecution_authorized.actionId");
-        assertNonEmptyString(payload.recoveryRef, "action_reexecution_authorized.recoveryRef");
-    }
-    if (eventType === "action_reexecution_declined") {
-        if (Object.keys(payload).some((key) => !["type", "actionId", "recoveryRef", "reason"].includes(key))) {
-            throw new TrajectoryProtocolError("action_reexecution_declined contains unknown fields");
-        }
-        assertNonEmptyString(payload.actionId, "action_reexecution_declined.actionId");
-        assertNonEmptyString(payload.recoveryRef, "action_reexecution_declined.recoveryRef");
-        assertNonEmptyString(payload.reason, "action_reexecution_declined.reason");
-    }
-    if (eventType === "tool_grant_revoked" || eventType === "sandbox_grant_revoked") {
-        if (Object.keys(payload).some((key) => !["type", "grantId", "scope"].includes(key))) {
-            throw new TrajectoryProtocolError(`${eventType} contains unknown fields`);
-        }
-        assertNonEmptyString(payload.grantId, `${eventType}.grantId`);
-        if (payload.scope !== "goal" && payload.scope !== "workspace") {
-            throw new TrajectoryProtocolError(`${eventType}.scope is invalid`);
-        }
-    }
-
-    if (eventType === "decision_received") {
-        if ("thought" in payload && payload.thought !== undefined && typeof payload.thought !== "string") {
-            throw new TrajectoryProtocolError("thought must be a string");
-        }
-    }
-    if (eventType === "think_requested") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "stepOrdinal", "goal"].includes(key))) {
-            throw new TrajectoryProtocolError("think_requested contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "think_requested.requestId");
-        assertPositiveInteger(payload.stepOrdinal, "think_requested.stepOrdinal");
-        assertNonBlankString(payload.goal, "think_requested.goal");
-    }
-    if (eventType === "think_completed") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "stepOrdinal", "goal", "output"].includes(key))) {
-            throw new TrajectoryProtocolError("think_completed contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "think_completed.requestId");
-        assertPositiveInteger(payload.stepOrdinal, "think_completed.stepOrdinal");
-        assertNonBlankString(payload.goal, "think_completed.goal");
-        assertNonBlankString(payload.output, "think_completed.output");
-    }
-    if (eventType === "tool_attempt_started") {
-        if (Object.keys(payload).some((key) => !["type", "actionId", "attempt"].includes(key))) {
-            throw new TrajectoryProtocolError("tool_attempt_started contains unknown fields");
-        }
-        assertNonEmptyString(payload.actionId, "tool_attempt_started.actionId");
-        assertPositiveInteger(payload.attempt, "tool_attempt_started.attempt");
-        if (payload.attempt > 3) throw new TrajectoryProtocolError("tool_attempt_started.attempt exceeds three");
-    }
-    if (eventType === "program_time_reserved") {
-        if (Object.keys(payload).some((key) => !["type", "programId", "sliceIndex", "milliseconds"].includes(key))) {
-            throw new TrajectoryProtocolError("program_time_reserved contains unknown fields");
-        }
-        assertNonEmptyString(payload.programId, "program_time_reserved.programId");
-        if (!Number.isSafeInteger(payload.sliceIndex) || (payload.sliceIndex as number) < 0
-            || payload.milliseconds !== 1000) {
-            throw new TrajectoryProtocolError("program_time_reserved has an invalid slice");
-        }
-    }
-    if (eventType === "program_started") {
-        if (Object.keys(payload).some((key) => ![
-            "type", "programId", "parentActionId", "codeHash", "workerHash", "nodeVersion",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("program_started contains unknown fields");
-        }
-        for (const key of ["programId", "parentActionId", "codeHash", "workerHash", "nodeVersion"]) {
-            assertNonEmptyString(payload[key], `program_started.${key}`);
-        }
-    }
-    if (eventType === "program_settled") {
-        if (Object.keys(payload).some((key) => !["type", "programId", "parentActionId", "outcome"].includes(key))) {
-            throw new TrajectoryProtocolError("program_settled contains unknown fields");
-        }
-        assertNonEmptyString(payload.programId, "program_settled.programId");
-        assertNonEmptyString(payload.parentActionId, "program_settled.parentActionId");
-        if (payload.outcome !== "success" && payload.outcome !== "failure" && payload.outcome !== "rejected") {
-            throw new TrajectoryProtocolError("program_settled.outcome is invalid");
-        }
-    }
-    if (eventType === "tool_attempt_failed") {
-        if (Object.keys(payload).some((key) => !["type", "actionId", "attempt", "reason", "retryAfterMs"].includes(key))) {
-            throw new TrajectoryProtocolError("tool_attempt_failed contains unknown fields");
-        }
-        assertNonEmptyString(payload.actionId, "tool_attempt_failed.actionId");
-        assertPositiveInteger(payload.attempt, "tool_attempt_failed.attempt");
-        assertNonBlankString(payload.reason, "tool_attempt_failed.reason");
-        if (payload.attempt > 3 || payload.reason.length > 120) {
-            throw new TrajectoryProtocolError("tool_attempt_failed exceeds its bounds");
-        }
-        if (payload.retryAfterMs !== undefined
-            && (typeof payload.retryAfterMs !== "number"
-                || !Number.isSafeInteger(payload.retryAfterMs)
-                || payload.retryAfterMs < 0
-                || payload.retryAfterMs > 30_000)) {
-            throw new TrajectoryProtocolError("tool_attempt_failed.retryAfterMs is invalid");
-        }
-    }
-    if (eventType === "model_repair_attempt_started") {
-        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "inputBoundary", "thinkRequestId"].includes(key))) {
-            throw new TrajectoryProtocolError("model_repair_attempt_started contains unknown fields");
-        }
-        if (payload.stage !== "decide" && payload.stage !== "think") {
-            throw new TrajectoryProtocolError("model_repair_attempt_started stage is invalid");
-        }
-        assertPositiveInteger(payload.attempt, "model_repair_attempt_started.attempt");
-        if (typeof payload.inputBoundary !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(payload.inputBoundary)) {
-            throw new TrajectoryProtocolError("model_repair_attempt_started inputBoundary is invalid");
-        }
-        assertOptionalNonEmptyString(payload.thinkRequestId, "model_repair_attempt_started.thinkRequestId");
-    }
-    if (eventType === "model_repair_feedback_recorded") {
-        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "feedback"].includes(key))) {
-            throw new TrajectoryProtocolError("model_repair_feedback_recorded contains unknown fields");
-        }
-        if (payload.stage !== "decide" && payload.stage !== "think") {
-            throw new TrajectoryProtocolError("model_repair_feedback_recorded stage is invalid");
-        }
-        assertPositiveInteger(payload.attempt, "model_repair_feedback_recorded.attempt");
-        assertRuntimeFeedback(payload.feedback, payload.stage, payload.attempt);
-    }
-    if (eventType === "model_request_retry_recorded") {
-        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "reason", "status", "detail"].includes(key))) {
-            throw new TrajectoryProtocolError("model_request_retry_recorded contains unknown fields");
-        }
-        if ((payload.stage !== "decide" && payload.stage !== "think")
-            || !["rate_limited", "service_unavailable", "connection", "timeout"].includes(String(payload.reason))) {
-            throw new TrajectoryProtocolError("model_request_retry_recorded stage or reason is invalid");
-        }
-        assertPositiveInteger(payload.attempt, "model_request_retry_recorded.attempt");
-        if (payload.attempt > 3
-            || (payload.status !== undefined && (typeof payload.status !== "number" || !Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599))
-            || (payload.detail !== undefined && (typeof payload.detail !== "string" || payload.detail.trim().length === 0 || payload.detail.length > 200))) {
-            throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
-        }
-    }
-    if (eventType === "model_response_received") {
-        if (Object.keys(payload).some(key => !["type", "modelCallId", "stage", "conversationPosition", "epochNumber", "message"].includes(key))
-            || !["decide", "think"].includes(String(payload.stage))
-            || !Number.isSafeInteger(payload.conversationPosition) || Number(payload.conversationPosition) < 0
-            || !Number.isSafeInteger(payload.epochNumber) || Number(payload.epochNumber) < 0
-            || !isModelAssistantMessage(payload.message) || payload.message.continuation === undefined) {
-            throw new TrajectoryProtocolError("model_response_received contains invalid native response data");
-        }
-        const toolCalls = readModelToolCalls(payload.message);
-        if (payload.stage === "decide" && toolCalls.length !== 1
-            || payload.stage === "think" && toolCalls.length !== 0) {
-            throw new TrajectoryProtocolError("model_response_received tool calls disagree with stage");
-        }
-        for (const call of toolCalls) {
-            let argumentsValue: unknown;
-            try { argumentsValue = JSON.parse(call.argumentsJson); }
-            catch { throw new TrajectoryProtocolError("model_response_received contains invalid tool argument JSON"); }
-            if (!isRecord(argumentsValue)) throw new TrajectoryProtocolError("model_response_received tool arguments must be an object");
-        }
-        assertModelContextJson(payload.message, "model_response_received.message");
-        assertNonEmptyString(payload.modelCallId, "model_response_received.modelCallId");
-    }
-    if (eventType === "model_context_frame") {
-        if (payload.nativeIdentity !== undefined && payload.nativeIdentity !== null
-            && !isModelAssistantMessage({ role: "assistant", blocks: [], continuation: {
-                identity: payload.nativeIdentity,
-                ...(isRecord(payload.nativeIdentity) && payload.nativeIdentity.protocol === "gemini-content" ? { parts: [] } : {}),
-            } })) throw new TrajectoryProtocolError("model_context_frame.nativeIdentity is invalid");
-        if (payload.modelCallId !== undefined) assertNonEmptyString(payload.modelCallId, "model_context_frame.modelCallId");
-        if (Object.keys(payload).some((key) => ![
-            "type", "stage", "epochNumber", "conversationPosition", "sections", "modelCallId", "nativeIdentity",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("model_context_frame contains unknown fields");
-        }
-        if (payload.stage !== "decide" && payload.stage !== "think") {
-            throw new TrajectoryProtocolError("model_context_frame.stage is invalid");
-        }
-        if (!Number.isSafeInteger(payload.epochNumber) || (payload.epochNumber as number) < 0) {
-            throw new TrajectoryProtocolError("model_context_frame.epochNumber is invalid");
-        }
-        if (!Number.isSafeInteger(payload.conversationPosition)
-            || (payload.conversationPosition as number) < 0) {
-            throw new TrajectoryProtocolError("model_context_frame.conversationPosition is invalid");
-        }
-        if (!Array.isArray(payload.sections)) {
-            throw new TrajectoryProtocolError("model_context_frame.sections must be an array");
-        }
-        const sectionIds = new Set<string>();
-        let previousOrder = -1;
-        for (const section of payload.sections) {
-            if (!isRecord(section)) {
-                throw new TrajectoryProtocolError("model_context_frame section must be an object");
-            }
-            if (typeof section.sectionId !== "string"
-                || !/^[a-z][a-z0-9_]*$/.test(section.sectionId)) {
-                throw new TrajectoryProtocolError("model_context_frame sectionId is invalid");
-            }
-            if (sectionIds.has(section.sectionId)) {
-                throw new TrajectoryProtocolError("model_context_frame contains duplicate sectionId");
-            }
-            sectionIds.add(section.sectionId);
-            if (!Number.isSafeInteger(section.order) || (section.order as number) <= previousOrder) {
-                throw new TrajectoryProtocolError("model_context_frame section order is invalid");
-            }
-            previousOrder = section.order as number;
-            assertNonEmptyString(section.source, "model_context_frame.source");
-            assertNonEmptyString(section.templateId, "model_context_frame.templateId");
-            if (section.role !== "user") {
-                throw new TrajectoryProtocolError("model_context_frame.role is invalid");
-            }
-            if (section.status !== "active" && section.status !== "invalidated") {
-                throw new TrajectoryProtocolError("model_context_frame.status is invalid");
-            }
-            assertModelContextJson(section.projection, "model_context_frame.projection");
-            if ((section.status === "active" && section.projection === null)
-                || (section.status === "invalidated" && section.projection !== null)) {
-                throw new TrajectoryProtocolError("model_context_frame projection does not match status");
-            }
-            assertNonEmptyString(section.content, "model_context_frame.content");
-            if (Object.keys(section).some((key) => ![
-                "sectionId", "order", "source", "role", "templateId", "status", "projection", "content",
-            ].includes(key))) {
-                throw new TrajectoryProtocolError("model_context_frame section contains unknown fields");
-            }
-        }
-    }
-    if (eventType === "run_created") {
-        if (Object.keys(payload).some((key) => key !== "type")) {
-            throw new TrajectoryProtocolError("run_created contains unknown fields");
-        }
-    }
-    if (eventType === "supervisor_promoted") {
-        if (Object.keys(payload).some((key) => !["type", "supervisorProfileId", "baseProfileId"].includes(key))) {
-            throw new TrajectoryProtocolError("supervisor_promoted contains unknown fields");
-        }
-        if (typeof payload.supervisorProfileId !== "string" || payload.supervisorProfileId.length === 0
-            || typeof payload.baseProfileId !== "string" || payload.baseProfileId.length === 0) {
-            throw new TrajectoryProtocolError("supervisor_promoted requires both Profile IDs");
-        }
-    }
-    if (eventType === "supervisor_released") {
-        if (Object.keys(payload).some((key) => !["type", "profileId"].includes(key))) {
-            throw new TrajectoryProtocolError("supervisor_released contains unknown fields");
-        }
-        if (typeof payload.profileId !== "string" || payload.profileId.length === 0) {
-            throw new TrajectoryProtocolError("supervisor_released requires its restored Profile ID");
-        }
-    }
-    if (eventType === "goal_plan_updated") {
-        if (Object.keys(payload).some((key) => !["type", "revision", "operations"].includes(key))) {
-            throw new TrajectoryProtocolError("goal_plan_updated contains unknown fields");
-        }
-        if (typeof payload.revision !== "number" || !Number.isInteger(payload.revision) || payload.revision < 1) {
-            throw new TrajectoryProtocolError("goal_plan_updated revision is invalid");
-        }
-        if (!Array.isArray(payload.operations)) {
-            throw new TrajectoryProtocolError("goal_plan_updated operations must be an array");
-        }
-    }
-    if (eventType === "ask_user_answered") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "answers"].includes(key))) {
-            throw new TrajectoryProtocolError("ask_user_answered contains unknown fields");
-        }
-        if (typeof payload.requestId !== "string" || payload.requestId.length === 0) {
-            throw new TrajectoryProtocolError("ask_user_answered requestId is invalid");
-        }
-        if (!Array.isArray(payload.answers)) {
-            throw new TrajectoryProtocolError("ask_user_answered answers must be an array");
-        }
-        for (const answer of payload.answers) {
-            if (
-                !isRecord(answer)
-                || typeof answer.questionId !== "string"
-                || !answer.questionId
-                || !Array.isArray(answer.optionIds)
-                || answer.optionIds.some((id: unknown) => typeof id !== "string" || !id)
-                || (answer.otherText !== undefined && typeof answer.otherText !== "string")
-            ) {
-                throw new TrajectoryProtocolError("ask_user_answered contains invalid answer");
-            }
-        }
-    }
-    if (eventType === "ask_user_replied") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "content"].includes(key))) {
-            throw new TrajectoryProtocolError("ask_user_replied contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "ask_user_replied.requestId");
-        assertNonEmptyString(payload.content, "ask_user_replied.content");
-    }
-    if (eventType === "ask_user_skipped") {
-        if (Object.keys(payload).some((key) => !["type", "requestId"].includes(key))) {
-            throw new TrajectoryProtocolError("ask_user_skipped contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "ask_user_skipped.requestId");
-    }
-    if (eventType === "run_waiting") {
-        if (Object.keys(payload).some((key) => !["type", "reason", "requestId"].includes(key))) {
-            throw new TrajectoryProtocolError("run_waiting contains unknown fields");
-        }
-        assertNonEmptyString(payload.reason, "run_waiting.reason");
-        if (payload.reason === "ask_user") {
-            assertNonEmptyString(payload.requestId, "run_waiting.requestId");
-        } else if (payload.requestId !== undefined) {
-            throw new TrajectoryProtocolError("run_waiting.requestId is only valid for ask_user");
-        }
-    }
-    if (eventType === "session_input_admitted") {
-        if (Object.keys(payload).some((key) => !["type", "inputId", "kind", "sequence"].includes(key))) {
-            throw new TrajectoryProtocolError("session_input_admitted contains unknown fields");
-        }
-        assertNonEmptyString(payload.inputId, "session_input_admitted.inputId");
-        if (!["message", "spec", "steer", "interrupt", "respond", "resume", "queue_control", "compact"].includes(payload.kind as string)) {
-            throw new TrajectoryProtocolError("session_input_admitted.kind is invalid");
-        }
-        if (!Number.isSafeInteger(payload.sequence) || (payload.sequence as number) < 1) {
-            throw new TrajectoryProtocolError("session_input_admitted.sequence is invalid");
-        }
-    }
-    if (eventType === "session_input_applied") {
-        if (Object.keys(payload).some((key) => !["type", "inputId", "runId", "messageIndex"].includes(key))) {
-            throw new TrajectoryProtocolError("session_input_applied contains unknown fields");
-        }
-        assertNonEmptyString(payload.inputId, "session_input_applied.inputId");
-        assertNonEmptyString(payload.runId, "session_input_applied.runId");
-        if (!Number.isSafeInteger(payload.messageIndex) || (payload.messageIndex as number) < 0) {
-            throw new TrajectoryProtocolError("session_input_applied.messageIndex is invalid");
-        }
-    }
-    if (eventType === "session_input_cleared") {
-        if (Object.keys(payload).some((key) => !["type", "inputId", "queueRevision"].includes(key))) {
-            throw new TrajectoryProtocolError("session_input_cleared contains unknown fields");
-        }
-        assertNonEmptyString(payload.inputId, "session_input_cleared.inputId");
-        if (!Number.isSafeInteger(payload.queueRevision) || (payload.queueRevision as number) < 0) {
-            throw new TrajectoryProtocolError("session_input_cleared.queueRevision is invalid");
-        }
-    }
-    if (eventType === "steer_input_received") {
-        if (Object.keys(payload).some((key) => !["type", "messageId"].includes(key))) {
-            throw new TrajectoryProtocolError("steer_input_received contains unknown fields");
-        }
-        assertNonEmptyString(payload.messageId, "steer_input_received.messageId");
-    }
-    if (eventType === "steer_input_applied") {
-        if (Object.keys(payload).some((key) => !["type", "messageId", "messageIndex"].includes(key))) {
-            throw new TrajectoryProtocolError("steer_input_applied contains unknown fields");
-        }
-        assertNonEmptyString(payload.messageId, "steer_input_applied.messageId");
-        if (!Number.isSafeInteger(payload.messageIndex) || (payload.messageIndex as number) < 0) {
-            throw new TrajectoryProtocolError("steer_input_applied.messageIndex is invalid");
-        }
-    }
-    if (eventType === "run_interrupt_requested") {
-        if (Object.keys(payload).some((key) => !["type", "requestId"].includes(key))) {
-            throw new TrajectoryProtocolError("run_interrupt_requested contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "run_interrupt_requested.requestId");
-    }
-    if (eventType === "run_interrupted_action_unknown") {
-        if (Object.keys(payload).some((key) => !["type", "requestId", "actionId", "toolId"].includes(key))) {
-            throw new TrajectoryProtocolError("run_interrupted_action_unknown contains unknown fields");
-        }
-        assertNonEmptyString(payload.requestId, "run_interrupted_action_unknown.requestId");
-        assertNonEmptyString(payload.actionId, "run_interrupted_action_unknown.actionId");
-        assertNonEmptyString(payload.toolId, "run_interrupted_action_unknown.toolId");
-    }
-    if (eventType === "context_epoch_advanced") {
-        if (Object.keys(payload).some((key) => ![
-            "type", "closedEpoch", "openedEpoch", "reason", "memoryRevisionEventId", "compaction",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("context_epoch_advanced contains unknown fields");
-        }
-        if (!isRecord(payload.closedEpoch) || !isRecord(payload.openedEpoch)
-            || (payload.reason !== "conversation_pruned"
-                && payload.reason !== "input_threshold"
-                && payload.reason !== "threshold_compaction"
-                && payload.reason !== "context_window_recovery"
-                && payload.reason !== "command_compaction")) {
-            throw new TrajectoryProtocolError("context_epoch_advanced payload is invalid");
-        }
-        assertEpochRange(payload.closedEpoch);
-        assertEpochState(payload.openedEpoch);
-        if (payload.memoryRevisionEventId !== undefined) {
-            assertNonEmptyString(payload.memoryRevisionEventId, "memoryRevisionEventId");
-        }
-        if (payload.compaction !== undefined) {
-            assertEpochCompaction(payload.compaction);
-            if (payload.reason !== "threshold_compaction"
-                && payload.reason !== "context_window_recovery"
-                && payload.reason !== "command_compaction") {
-                throw new TrajectoryProtocolError("context_epoch_advanced compaction requires a compaction reason");
-            }
-        }
-        if ((payload.reason === "threshold_compaction"
-            || payload.reason === "context_window_recovery"
-            || payload.reason === "command_compaction")
-            && payload.compaction === undefined) {
-            throw new TrajectoryProtocolError("context_epoch_advanced compaction reason requires a compaction payload");
-        }
-    }
-    if (eventType === "context_epoch_closed") {
-        if (Object.keys(payload).some((key) => !["type", "epoch", "reason"].includes(key))) {
-            throw new TrajectoryProtocolError("context_epoch_closed contains unknown fields");
-        }
-        if (!isRecord(payload.epoch)
-            || (payload.reason !== "run_completed"
-                && payload.reason !== "run_failed"
-                && payload.reason !== "run_cancelled")) {
-            throw new TrajectoryProtocolError("context_epoch_closed payload is invalid");
-        }
-        assertEpochRange(payload.epoch);
-    }
-    if (eventType === "run_stage_declared") {
-        if (Object.keys(payload).some((key) => ![
-            "type", "stageId", "revision", "target", "acceptanceCriteria", "previousStageResultRef", "reason",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("run_stage_declared contains unknown fields");
-        }
-        assertNonEmptyString(payload.stageId, "run_stage_declared.stageId");
-        assertPositiveInteger(payload.revision, "run_stage_declared.revision");
-        assertNonEmptyString(payload.target, "run_stage_declared.target");
-        if (!Array.isArray(payload.acceptanceCriteria) || payload.acceptanceCriteria.length === 0) {
-            throw new TrajectoryProtocolError("run_stage_declared.acceptanceCriteria must be a non-empty array");
-        }
-        for (const [idx, item] of (payload.acceptanceCriteria as unknown[]).entries()) {
-            assertNonEmptyString(item, `run_stage_declared.acceptanceCriteria[${idx}]`);
-        }
-        if (payload.previousStageResultRef !== undefined) {
-            if (!isRecord(payload.previousStageResultRef)) {
-                throw new TrajectoryProtocolError("run_stage_declared.previousStageResultRef must be an object");
-            }
-            assertNonEmptyString(payload.previousStageResultRef.stageId, "run_stage_declared.previousStageResultRef.stageId");
-            if (!Number.isSafeInteger(payload.previousStageResultRef.sequence) || (payload.previousStageResultRef.sequence as number) < 0) {
-                throw new TrajectoryProtocolError("run_stage_declared.previousStageResultRef.sequence must be non-negative integer");
-            }
-        }
-        assertOptionalNonEmptyString(payload.reason, "run_stage_declared.reason");
-    }
-    if (eventType === "run_stage_rejected") {
-        if (Object.keys(payload).some((key) => !["type", "stageId", "revision", "feedback"].includes(key))) {
-            throw new TrajectoryProtocolError("run_stage_rejected contains unknown fields");
-        }
-        assertNonEmptyString(payload.stageId, "run_stage_rejected.stageId");
-        assertPositiveInteger(payload.revision, "run_stage_rejected.revision");
-        assertNonEmptyString(payload.feedback, "run_stage_rejected.feedback");
-    }
-    if (eventType === "run_stage_accepted") {
-        if (Object.keys(payload).some((key) => !["type", "stageId", "revision", "summary", "evidenceSequences"].includes(key))) {
-            throw new TrajectoryProtocolError("run_stage_accepted contains unknown fields");
-        }
-        assertNonEmptyString(payload.stageId, "run_stage_accepted.stageId");
-        assertPositiveInteger(payload.revision, "run_stage_accepted.revision");
-        assertOptionalNonEmptyString(payload.summary, "run_stage_accepted.summary");
-        if (payload.evidenceSequences !== undefined) {
-            if (!Array.isArray(payload.evidenceSequences)) {
-                throw new TrajectoryProtocolError("run_stage_accepted.evidenceSequences must be an array");
-            }
-            for (const seq of payload.evidenceSequences) {
-                if (!Number.isSafeInteger(seq) || (seq as number) < 0) {
-                    throw new TrajectoryProtocolError("run_stage_accepted.evidenceSequences items must be non-negative integers");
-                }
-            }
-        }
-    }
-    if (eventType === "context_note_declared") {
-        if (Object.keys(payload).some((key) => ![
-            "type", "noteId", "revision", "category", "content", "reason", "stageId", "source", "supersedesNoteId",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("context_note_declared contains unknown fields");
-        }
-        assertNonEmptyString(payload.noteId, "context_note_declared.noteId");
-        assertPositiveInteger(payload.revision, "context_note_declared.revision");
-        if (payload.category !== "decision" && payload.category !== "user_emphasis") {
-            throw new TrajectoryProtocolError("context_note_declared.category is invalid");
-        }
-        assertNonEmptyString(payload.content, "context_note_declared.content");
-        assertOptionalNonEmptyString(payload.reason, "context_note_declared.reason");
-        assertOptionalNonEmptyString(payload.stageId, "context_note_declared.stageId");
-        assertOptionalNonEmptyString(payload.supersedesNoteId, "context_note_declared.supersedesNoteId");
-        if (!isRecord(payload.source)) {
-            throw new TrajectoryProtocolError("context_note_declared.source must be an object");
-        }
-        if (Object.keys(payload.source).some((key) => ![
-            "kind", "messageId", "actionId", "verbatimSnippet", "summary",
-        ].includes(key))) {
-            throw new TrajectoryProtocolError("context_note_declared.source contains unknown fields");
-        }
-        if (payload.source.kind !== "user_message" && payload.source.kind !== "user_decision" && payload.source.kind !== "agent_decision") {
-            throw new TrajectoryProtocolError("context_note_declared.source.kind is invalid");
-        }
-        assertOptionalNonEmptyString(payload.source.messageId, "context_note_declared.source.messageId");
-        assertOptionalNonEmptyString(payload.source.actionId, "context_note_declared.source.actionId");
-        assertOptionalNonEmptyString(payload.source.verbatimSnippet, "context_note_declared.source.verbatimSnippet");
-        assertOptionalNonEmptyString(payload.source.summary, "context_note_declared.source.summary");
-    }
+    PAYLOAD_VALIDATORS[type]?.(payload);
 }
 
 function assertModelContextJson(value: unknown, label: string, depth = 0): asserts value is JsonValue | null {
