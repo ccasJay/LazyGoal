@@ -2208,25 +2208,29 @@ class RunExecutor {
         readonly evictedCharacters: number;
     } | undefined> {
         const epoch = goal.state.run.contextEpoch;
+        const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
+        const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
+        const observationChars = measureToolObservationCompactionCharacters(epochEvents);
+
         const window = selectCompactionWindow(goal.state.messages, epoch.conversationStartIndex);
         if (window !== undefined) {
-            const evictedTranscript = renderCompactionTranscript(window.evicted);
+            const conversationTranscript = renderCompactionTranscript(window.evicted);
+            const evictedTranscript = toolTranscript.length === 0
+                ? conversationTranscript
+                : `${conversationTranscript}\n${toolTranscript}`;
             return {
                 evictedTranscript,
                 recentTranscript: renderCompactionTranscript(window.retained),
                 retainedStartIndex: window.retainedStartIndex,
-                evictedCharacters: evictedTranscript.length,
+                evictedCharacters: Math.max(evictedTranscript.length, conversationTranscript.length + observationChars),
             };
         }
-        const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
-        const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
         const fallback = selectToolTrajectoryCompactionWindow(
             goal.state.messages,
             epoch.conversationStartIndex,
             toolTranscript,
         );
         if (fallback === undefined) return undefined;
-        const observationChars = measureToolObservationCompactionCharacters(epochEvents);
         return {
             ...fallback,
             evictedCharacters: Math.max(fallback.evictedTranscript.length, observationChars),
