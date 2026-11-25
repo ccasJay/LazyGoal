@@ -257,7 +257,7 @@ test("OpenAI-compatible Goal 重启后按共享块续接已结算工具交换", 
         LLM_MODEL: "stream-model",
         LLM_API_KEY: "fixture-key",
         LLM_BASE_URL: "http://127.0.0.1:0/v1",
-        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_CONTEXT_WINDOW_TOKENS: "128000",
         LLM_MAX_OUTPUT_TOKENS: "4096",
         LLM_TOKENIZER_ENCODING: "cl100k_base",
     } as NodeJS.ProcessEnv;
