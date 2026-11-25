@@ -215,6 +215,21 @@ test("context_epoch_advanced 接受超窗恢复与命令触发的压缩切换", 
     }
 });
 
+test("session_input_admitted 接受 compact 输入种类", () => {
+    assert.doesNotThrow(() => assertValidTrajectoryEventDraft({
+        goalId: "goal-compaction",
+        runId: "run-compaction",
+        phase: "executing",
+        eventType: "session_input_admitted",
+        payload: {
+            type: "session_input_admitted",
+            inputId: "compact-1",
+            kind: "compact",
+            sequence: 1,
+        },
+    }));
+});
+
 test("context_epoch_advanced 拒绝压缩载荷与原因的错配", () => {
     assert.throws(
         () => assertValidTrajectoryEventDraft(epochAdvanceDraft({ reason: "input_threshold" })),
