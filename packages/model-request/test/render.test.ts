@@ -16,6 +16,7 @@ import {
     renderRequest,
     renderWorkingContextMessage,
 } from "../src/render";
+import { omitCoveredProcessMessages } from "../src/process-message-dedup";
 
 const renderer = await createDefaultPromptBundleRenderer();
 
@@ -382,4 +383,94 @@ test("renderRequest 将 runtime_feedback 置于请求末尾，且原生交换被
     assert.ok(lastMessage);
     assert.equal(lastMessage.role, "user");
     assert.match(lastMessage.content, /"source":\s*"runtime_feedback"/);
+});
+
+test("renderRequest 按 Run 顺序交错 priorRunExchanges 与当前 Run 交换，且不倒灌进 WorkingContext JSON", () => {
+    const workingContext: ModelWorkingContext = {
+        phase: "executing",
+        intent: "完成示例任务",
+        execution: { stepCount: 1 },
+    };
+    const baseView = buildView(workingContext);
+    const view: ModelInferenceView = {
+        ...baseView,
+        conversation: [
+            { role: "user", content: "先读文件", sourceMessageIndex: 0, source: { kind: "goal_intent", goalId: "goal-1" } },
+            { role: "assistant", assistant: { profileId: "profile-1" }, content: "我来检查", sourceMessageIndex: 1, source: { kind: "model_text", modelCallId: "mc-r1", blockIndex: 0 } },
+            { role: "assistant", assistant: { profileId: "profile-1" }, content: "已读完，结论如下", sourceMessageIndex: 2, source: { kind: "completion_candidate", candidateId: "cand-1" } },
+            { role: "user", content: "继续改它", sourceMessageIndex: 3, source: { kind: "user_input", inputId: "inp-2" } },
+        ],
+        trajectoryContext: {
+            measuredAs: "character",
+            softOverflow: false,
+            priorRunExchanges: [
+                {
+                    conversationPosition: 1,
+                    responseSequence: 10,
+                    settledThroughSequence: 15,
+                    modelCallId: "mc-r1",
+                    messages: [
+                        { role: "assistant", blocks: [{ index: 0, type: "text", format: "plain", text: "我来检查" }, { index: 1, type: "tool_call", callId: "c1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "a.ts" }) }] },
+                        { role: "tool", callId: "c1", toolId: "read_file", content: "{\"ok\":true}" },
+                    ],
+                },
+            ],
+            hot: [
+                {
+                    executionUnitId: "unit-r2",
+                    goalId: "goal-1",
+                    runId: "run-2",
+                    phase: "executing",
+                    firstSequence: 1,
+                    lastSequence: 5,
+                    events: [],
+                    nativeExchanges: [
+                        {
+                            conversationPosition: 4,
+                            responseSequence: 2,
+                            settledThroughSequence: 5,
+                            modelCallId: "mc-r2",
+                            messages: [
+                                { role: "assistant", blocks: [{ index: 0, type: "tool_call", callId: "c2", toolId: "edit_file", argumentsJson: JSON.stringify({ path: "a.ts" }) }] },
+                                { role: "tool", callId: "c2", toolId: "edit_file", content: "{\"edited\":true}" },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            warm: [],
+            budget: {
+                measuredAs: "character",
+                modelInputBudget: 100000,
+                responseReserve: 10000,
+                fixedInput: { unit: "character", count: 5000 },
+                historyBudget: 85000,
+                warmBudget: 20000,
+                hotBudget: 65000,
+                softOverflow: false,
+            },
+        },
+    };
+
+    const deduped = omitCoveredProcessMessages(view);
+    assert.equal(deduped.conversation.length, 3, "被 priorRunExchanges 覆盖的过程正文应去重");
+
+    const request = renderRequest(deduped, renderer);
+    const historyMessages = request.messages.slice(1, 8).map((msg) =>
+        msg.role === "tool" ? `tool:${msg.callId}` : `${msg.role}:${readModelMessageText(msg)}`,
+    );
+    assert.deepEqual(historyMessages, [
+        "user:先读文件",
+        "assistant:我来检查",
+        "tool:c1",
+        "assistant:已读完，结论如下",
+        "user:继续改它",
+        "assistant:",
+        "tool:c2",
+    ]);
+
+    const workingContextMsg = request.messages.at(-1)!;
+    assert.equal(workingContextMsg.role, "user");
+    const parsedWorking = JSON.parse(workingContextMsg.content);
+    assert.equal("priorRunExchanges" in parsedWorking.trajectoryContext, false);
 });

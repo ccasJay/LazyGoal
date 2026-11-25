@@ -495,6 +495,7 @@ function renderFinalRequest<Result = AgentDecision>(
     const latest = units.length === 0 ? undefined : units[units.length - 1]!;
     const olderConversation = units.length <= 1 ? [] : units.slice(0, -1);
     const hot = [...(view.trajectoryContext?.hot ?? [])];
+    const priorRunExchanges = [...(view.trajectoryContext?.priorRunExchanges ?? [])];
     const warm = [...(view.trajectoryContext?.warm ?? [])];
     let conversationPruned = false;
 
@@ -514,6 +515,7 @@ function renderFinalRequest<Result = AgentDecision>(
                     trajectoryContext: {
                         ...structuredClone(view.trajectoryContext),
                         hot: [...hot],
+                        ...(priorRunExchanges.length === 0 ? {} : { priorRunExchanges: [...priorRunExchanges] }),
                         warm: [...warm],
                     },
                 }),
@@ -537,6 +539,12 @@ function renderFinalRequest<Result = AgentDecision>(
 
     while (measured.hardOverflow && warm.length > 0) {
         warm.shift();
+        request = render(buildCandidateView(), currentBundle);
+        measured = planner.measure(request);
+    }
+
+    while (measured.hardOverflow && priorRunExchanges.length > 0) {
+        priorRunExchanges.shift();
         request = render(buildCandidateView(), currentBundle);
         measured = planner.measure(request);
     }

@@ -2,7 +2,7 @@ import type { ContextLookupFilters, ContextLookupOperation } from "../../model-c
 import type { ContextLookupMatchedField } from "../../context-retrieval/src/index";
 import type { ModelContextBudgetPlan } from "../../context-budget/src/index";
 import type { JsonValue } from "../../contracts/src/index";
-import type { ModelExecutionUnitProjection, WarmCompactEntry } from "./model-history-view";
+import type { ModelExecutionUnitProjection, NativeModelExchange, WarmCompactEntry } from "./model-history-view";
 
 
 /**
@@ -763,6 +763,8 @@ export interface ModelTrajectoryContext {
     readonly softOverflow: boolean;
     /** 从最新完整执行单元开始选择的连续 Hot 后缀。 */
     readonly hot: readonly ModelExecutionUnitProjection[];
+    /** 同 Epoch 前序归档 Run 中与当前原生身份连续的已结算原生交换，按执行顺序排列。 */
+    readonly priorRunExchanges?: readonly NativeModelExchange[];
     /** 按语义分区归约后保留的有损 Warm 条目。 */
     readonly warm: readonly WarmCompactEntry[];
     /** 本轮固定输入与 Hot/Warm 配额报告。 */

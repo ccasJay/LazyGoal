@@ -84,6 +84,16 @@ function createWorkingContextPayload(
     return payload;
 }
 
+function stripNativeTrajectoryPayload(
+    trajectoryContext: NonNullable<ModelInferenceView["trajectoryContext"]>,
+): Omit<NonNullable<ModelInferenceView["trajectoryContext"]>, "priorRunExchanges"> {
+    const { priorRunExchanges: _, ...rest } = trajectoryContext;
+    return {
+        ...rest,
+        hot: rest.hot.map(({ nativeExchanges: __, ...unit }) => unit),
+    };
+}
+
 function renderViewWorkingContextMessage(
     view: ModelInferenceView,
     responseShapeGuide?: string,
@@ -97,18 +107,28 @@ function renderViewWorkingContextMessage(
     });
     const lookupCovered = native.some(exchange => exchange.messages.some(message => message.role === "tool" && message.toolId === "system_context_lookup"));
     const { previousStep: _, ...execution } = view.workingContext.execution;
+    const payload = createWorkingContextPayload(
+        previousCovered ? { ...view.workingContext, execution } : view.workingContext,
+        view.trajectoryContext === undefined
+            ? undefined
+            : stripNativeTrajectoryPayload(view.trajectoryContext),
+        lookupCovered ? undefined : view.contextLookupResult,
+        view.contextEpoch,
+        responseShapeGuide,
+    );
+    const hasPriorRunExchanges = (view.trajectoryContext?.priorRunExchanges?.length ?? 0) > 0;
     return {
         role: "user",
-        content: JSON.stringify(createWorkingContextPayload(
-            previousCovered ? { ...view.workingContext, execution } : view.workingContext,
-            view.trajectoryContext === undefined ? undefined : {
-                ...view.trajectoryContext,
-                hot: view.trajectoryContext.hot.map(({ nativeExchanges: _, ...unit }) => unit),
-            },
-            lookupCovered ? undefined : view.contextLookupResult,
-            view.contextEpoch,
-            responseShapeGuide,
-        ), null, 2),
+        content: JSON.stringify(
+            hasPriorRunExchanges
+                ? {
+                    ...payload,
+                    priorRunContextNote: "Earlier Run tool outputs in conversation history are historical memory only; completion claims require current-Run tool evidence.",
+                }
+                : payload,
+            null,
+            2,
+        ),
     };
 }
 
@@ -133,8 +153,10 @@ export function renderRequest(
     dynamicSections?: readonly DynamicSectionUpdateMessage[],
     stageMessages: readonly LLMMessage[] = [],
 ): LLMRequest {
-    const exchanges = (view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [])
+    const priorExchanges = view.trajectoryContext?.priorRunExchanges ?? [];
+    const currentExchanges = (view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [])
         .sort((a, b) => a.responseSequence - b.responseSequence);
+    const exchanges = [...priorExchanges, ...currentExchanges];
     const history: LLMMessage[] = [];
     let cursor = 0;
     for (const message of view.conversation) {

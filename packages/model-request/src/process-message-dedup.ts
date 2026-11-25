@@ -44,11 +44,12 @@ export function omitCoveredProcessMessages(
 export function coveredModelCallIds(
     view: ModelInferenceView,
 ): ReadonlySet<string> {
-    return new Set(
-        (view.trajectoryContext?.hot ?? [])
-            .flatMap(unit => unit.nativeExchanges ?? [])
-            .map(exchange => exchange.modelCallId),
-    );
+    const prior = (view.trajectoryContext?.priorRunExchanges ?? [])
+        .map(exchange => exchange.modelCallId);
+    const current = (view.trajectoryContext?.hot ?? [])
+        .flatMap(unit => unit.nativeExchanges ?? [])
+        .map(exchange => exchange.modelCallId);
+    return new Set([...prior, ...current]);
 }
 
 function isCoveredProcessMessage(
