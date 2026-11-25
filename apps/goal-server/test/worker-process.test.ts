@@ -328,7 +328,18 @@ test("SupervisorWorkerProcess forwards steer concurrently with an active advance
     assert.deepEqual(await rejectedSteer, { ok: false, error: "RUN_NOT_RUNNING" });
 
     await assert.rejects(worker.steer(goalId, runId, "steer-msg-empty", "   "), /required/);
-    await assert.rejects(worker.steer("other-goal", runId, "steer-msg-2", "nope"), /does not own/);
+    assert.deepEqual(await worker.steer("other-goal", runId, "steer-msg-2", "nope"), { ok: false, error: "RUN_NOT_RUNNING" });
+
+    // 幂等重放透传 existing: true
+    const duplicateSteer = worker.steer(goalId, runId, "steer-msg-1", "Focus on tests first");
+    const duplicateCommand = await child.waitForCommand("steer", 3);
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: duplicateCommand.requestId,
+        goalId,
+        result: { ok: true, goalId, runId, messageId: "steer-msg-1", existing: true },
+    });
+    assert.deepEqual(await duplicateSteer, { ok: true, goalId, runId, messageId: "steer-msg-1", existing: true });
 
     child.emit("message", {
         kind: "advance-result",
@@ -338,5 +349,19 @@ test("SupervisorWorkerProcess forwards steer concurrently with an active advance
     });
     assert.deepEqual(await advance, { kind: "terminal", status: "completed" });
     worker.confirmTerminal(goalId);
+    assert.deepEqual(await worker.steer(goalId, runId, "steer-after-release", "Too late"), { ok: false, error: "RUN_NOT_RUNNING" });
     await worker.close();
+});
+
+test("WorkerScheduler.steerGoalRun returns RUN_NOT_RUNNING when no active Worker owns the Goal", async () => {
+    const { WorkerScheduler } = await import("../src/runtime/worker-scheduler");
+    const scheduler = Object.create(WorkerScheduler.prototype) as InstanceType<typeof WorkerScheduler>;
+    (scheduler as unknown as { options: unknown; workers: Map<string, unknown> }).options = {
+        triggers: { queueRecord: () => undefined },
+    };
+    (scheduler as unknown as { workers: Map<string, unknown> }).workers = new Map();
+    assert.deepEqual(await scheduler.steerGoalRun("missing-goal", "run-1", "msg-1", "Steer"), {
+        ok: false,
+        error: "RUN_NOT_RUNNING",
+    });
 });

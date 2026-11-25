@@ -561,8 +561,8 @@ export class SupervisorWorkerProcess {
      * @param expectedRunId - 调用方预期仍在运行的目标 Run 标识。
      * @param messageId - 客户端生成的稳定输入身份，用于幂等去重与账本记录。
      * @param content - 非空 Steer 文本内容。
-     * @returns Runtime 受理或稳定拒绝结果。
-     * @throws 参数为空、Worker 未持有目标 Goal、通道断开或收到异常响应时拒绝。
+     * @returns Runtime 受理或稳定拒绝结果；Worker 已关闭或不再持有目标 Goal 时直接返回 `RUN_NOT_RUNNING`。
+     * @throws 参数为空、通道断开或收到异常响应时拒绝。
      * @example
      * ```ts
      * const result = await worker.steer("goal-1", "run-1", "steer-1", "Focus on failing tests first");
@@ -573,9 +573,12 @@ export class SupervisorWorkerProcess {
             throw new Error("Steer target Run, message identity, and content are required");
         }
         if (this.closed || this.goalId !== goalId) {
-            throw new Error("Worker does not own the steer target");
+            return { ok: false, error: "RUN_NOT_RUNNING" };
         }
         await this.activeParentOperation?.requestSubmitted;
+        if (this.closed || this.goalId !== goalId) {
+            return { ok: false, error: "RUN_NOT_RUNNING" };
+        }
         const response = await this.request({
             kind: "steer",
             requestId: randomUUID(),
