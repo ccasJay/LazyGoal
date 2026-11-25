@@ -131,6 +131,79 @@ test("容量或占用不可用时保持旧窗口", async () => {
     assert.equal(outcome.goal!.state.run.contextEpoch.number, 0);
 });
 
+test("少轮次对话但存在已提交工具观测时仍可执行阈值压缩，且同一 Epoch 无新观测时不重复压缩", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-tool-only-compaction-"));
+    try {
+        const store = new JsonFileGoalStore(join(directory, "goals"));
+        const trajectoryStore = new JsonFileTrajectoryStore(join(directory, "goals"));
+        const base = createGoal({
+            ...currentProtocols,
+            id: "goal-tool-compact",
+            runId: RUN_ID,
+            intent: "分析长日志并定位根因",
+            promptBundleVersion: 1,
+            profile: { id: "profile", systemPrompt: "system", instructions: [], toolIds: ["read_file"] },
+        });
+        await trajectoryStore.append({
+            goalId: base.id,
+            runId: RUN_ID,
+            phase: "executing",
+            executionUnitId: "unit-obs-1",
+            eventType: "observation_recorded",
+            payload: {
+                type: "observation_recorded",
+                actionId: "act-read-1",
+                observation: {
+                    kind: "success",
+                    output: "A".repeat(400),
+                    summary: "读取了完整的登录模块日志并定位到超时错误栈：" + "X".repeat(120),
+                },
+            },
+        });
+        const initial: Goal = {
+            ...base,
+            state: {
+                ...base.state,
+                run: {
+                    ...base.state.run,
+                    committedThroughSequence: 1,
+                    exposedToolIds: ["read_file"],
+                },
+            },
+        };
+        await store.save(initial);
+        const calls: ContextCompactionInput[] = [];
+        const runner = new Runner({
+            store,
+            trajectoryStore,
+            executor: completingExecutor(),
+            contextCompaction: {
+                readOccupancy: async () => ({ occupiedTokens: 90_000, capacityTokens: 100_000, thresholdPercent: 80 }),
+                compact: async (input) => {
+                    calls.push(input);
+                    return "已定位超时根因。";
+                },
+            },
+        });
+        const ran = await runner.run({ goalId: base.id, runId: RUN_ID });
+        assert.equal(ran.ok, true);
+        assert.equal(calls.length, 1);
+        assert.match(calls[0]!.evictedTranscript, /tool_observation/);
+
+        const updated = await store.restore(base.id);
+        assert.ok(updated);
+        assert.equal(updated.state.run.contextEpoch.number, 1);
+        assert.equal(updated.state.run.contextEpoch.originRunId, RUN_ID);
+        assert.deepEqual(updated.state.run.exposedToolIds, []);
+
+        const second = await runner.compactContextNow({ goalId: base.id, runId: RUN_ID });
+        assert.equal(second.kind, "unavailable");
+        assert.equal(second.kind === "unavailable" ? second.reason : undefined, "empty_window");
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("提炼无效或未缩减时保持旧窗口并继续执行", async () => {
     for (const body of [undefined, "   ", "x".repeat(400)]) {
         const outcome = await runWithScheduler(async () => body, {

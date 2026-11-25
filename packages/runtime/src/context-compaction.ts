@@ -1,4 +1,5 @@
-import type { GoalMessage } from "./domain";
+import type { GoalMessage, Observation } from "./domain";
+import type { TrajectoryEvent } from "./trajectory";
 
 /**
  * 阈值提炼的输入。
@@ -124,6 +125,89 @@ export function selectCompactionWindow(
         retained: messages.slice(retainedStartIndex),
         retainedStartIndex,
     };
+}
+
+/** 单条工具观测在提炼输入中的字符上限。 */
+const MAX_OBSERVATION_TRANSCRIPT_CHARS = 500;
+
+function truncateTranscriptText(text: string): string {
+    const trimmed = text.trim();
+    if (trimmed.length <= MAX_OBSERVATION_TRANSCRIPT_CHARS) return trimmed;
+    return `${trimmed.slice(0, MAX_OBSERVATION_TRANSCRIPT_CHARS - 3)}...`;
+}
+
+function summarizeObservation(observation: Observation): string {
+    if (observation.kind === "success") {
+        const raw = observation.summary ?? (typeof observation.output === "string"
+            ? observation.output
+            : JSON.stringify(observation.output) ?? "");
+        return truncateTranscriptText(raw);
+    }
+    if (observation.kind === "failure") {
+        return truncateTranscriptText(`failure: ${observation.message}`);
+    }
+    return truncateTranscriptText(`rejected: ${observation.reason}`);
+}
+
+/**
+ * 将当前 Epoch 内已提交的工具观测事实投影为可提炼正文。
+ *
+ * @param events - 当前 Epoch 可见范围内的已提交轨迹事件。
+ * @returns 逐行 `tool_observation(#seq): ...` 文本；没有工具观测时返回空字符串。
+ * @example
+ * ```ts
+ * const transcript = renderToolObservationCompactionTranscript(events);
+ * ```
+ */
+export function renderToolObservationCompactionTranscript(
+    events: readonly TrajectoryEvent[],
+): string {
+    const lines: string[] = [];
+    for (const event of events) {
+        if (event.eventType !== "observation_recorded") continue;
+        const summary = summarizeObservation(event.payload.observation);
+        if (summary.length === 0) continue;
+        lines.push(`tool_observation(#${event.sequence}): ${summary}`);
+    }
+    return lines.join("\n");
+}
+
+/**
+ * 在对话轮次不足常规滑窗、但当前 Epoch 已有工具观测轨迹时构造提炼窗口。
+ *
+ * @remarks
+ * 至少保留最新一轮完整用户交互；若当前 Epoch 有两轮用户对话，同时将较早一轮对话并入待提炼正文。
+ *
+ * @param messages - 当前 Goal 的全部已提交消息。
+ * @param conversationStartIndex - 当前 Epoch 的对话起点。
+ * @param toolTranscript - 当前 Epoch 已提交工具观测的提炼文本。
+ * @returns 待提炼正文、保留正文与新起点；无工具观测时返回 `undefined`。
+ * @example
+ * ```ts
+ * const fallback = selectToolTrajectoryCompactionWindow(messages, 0, toolTranscript);
+ * ```
+ */
+export function selectToolTrajectoryCompactionWindow(
+    messages: readonly GoalMessage[],
+    conversationStartIndex: number,
+    toolTranscript: string,
+): { readonly evictedTranscript: string; readonly recentTranscript: string; readonly retainedStartIndex: number } | undefined {
+    const trimmedTools = toolTranscript.trim();
+    if (trimmedTools.length === 0) return undefined;
+
+    const userIndexes: number[] = [];
+    for (let index = conversationStartIndex; index < messages.length; index += 1) {
+        if (messages[index]?.role === "user") userIndexes.push(index);
+    }
+    const retainedStartIndex = userIndexes.length >= 2
+        ? userIndexes[userIndexes.length - 1]!
+        : conversationStartIndex;
+    const evictedConversation = renderCompactionTranscript(messages.slice(conversationStartIndex, retainedStartIndex));
+    const evictedTranscript = evictedConversation.length === 0
+        ? trimmedTools
+        : `${evictedConversation}\n${trimmedTools}`;
+    const recentTranscript = renderCompactionTranscript(messages.slice(retainedStartIndex));
+    return { evictedTranscript, recentTranscript, retainedStartIndex };
 }
 
 /**

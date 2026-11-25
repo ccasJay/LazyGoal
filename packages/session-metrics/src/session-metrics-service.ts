@@ -389,7 +389,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             : selectDisplayContextUsage(
                 projections,
                 goal.state.modelSelection.modelId,
-                goal.state.run.contextEpoch.compactionSourceRunId,
+                resolveDisplayEpochBoundary(goal),
             );
         const contextUsage = capacity === undefined || displayUsage === null
             ? null
@@ -750,21 +750,40 @@ function toSettledContextUsage(
     return null;
 }
 
+interface DisplayEpochBoundary {
+    readonly originRunId: string | undefined;
+    readonly allowOriginRunUsage: boolean;
+}
+
+function resolveDisplayEpochBoundary(goal: Goal): DisplayEpochBoundary {
+    const epoch = goal.state.run.contextEpoch;
+    const originRunId = epoch.originRunId ?? epoch.compactionSourceRunId;
+    if (originRunId === undefined || originRunId === goal.state.run.id) {
+        return { originRunId, allowOriginRunUsage: false };
+    }
+    const archived = (goal.state.completedRuns ?? []).find((entry) => entry.runId === originRunId);
+    const allowOriginRunUsage = archived !== undefined
+        && epoch.originOpenedAtSequence !== undefined
+        && archived.committedThroughSequence > epoch.originOpenedAtSequence;
+    return { originRunId, allowOriginRunUsage };
+}
+
 function selectDisplayContextUsage(
     projections: readonly RunProjection[],
     currentModelId: string,
-    compactionSourceRunId: string | undefined,
+    boundary: DisplayEpochBoundary,
 ): SettledContextUsageRecord | null {
     for (let index = projections.length - 1; index >= 0; index -= 1) {
         const projection = projections[index]!;
-        if (index < projections.length - 1 && compactionSourceRunId === projection.runId) {
+        const isArchivedOrigin = index < projections.length - 1 && boundary.originRunId === projection.runId;
+        if (isArchivedOrigin && !boundary.allowOriginRunUsage) {
             return null;
         }
         const outcome = projection.settledContextUsage;
         if (outcome.kind === "settled") {
             return outcome.modelId === currentModelId ? outcome : null;
         }
-        if (outcome.kind === "unavailable") {
+        if (outcome.kind === "unavailable" || isArchivedOrigin) {
             return null;
         }
     }

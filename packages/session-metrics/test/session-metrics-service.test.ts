@@ -341,6 +341,39 @@ test("SessionMetricsService reports context capacity independently from settled 
     ]), compactedGoal, resolveCapacity).read(goal.id);
     assert.equal(compactedNoFallback?.contextUsage, null);
 
+    // 若 run-history 在 Compact 之后（committedThroughSequence > originOpenedAtSequence）继续结算了新 Epoch 调用，
+    // 后继 Run 尚未结算前可承接显示该压缩后的新窗口占用。
+    const compactedContinuedGoal = {
+        ...goal,
+        state: {
+            ...goal.state,
+            completedRuns: goal.state.completedRuns!.map((entry) =>
+                entry.runId === "run-history"
+                    ? { ...entry, committedThroughSequence: 12 }
+                    : entry),
+            run: {
+                ...goal.state.run,
+                contextEpoch: {
+                    ...goal.state.run.contextEpoch,
+                    number: 1,
+                    originRunId: "run-history",
+                    originOpenedAtSequence: 6,
+                    compactionSourceRunId: "run-history",
+                },
+            },
+        },
+    };
+    const compactedContinuedFallback = await serviceFor(new Map([
+        ["run-history", [
+            start(goal.id, "run-history", "hist-post-compact", "current-model"),
+            finish(goal.id, "run-history", "hist-post-compact", { source: "provider_reported", inputTokens: 40, outputTokens: 10 }),
+        ]],
+        ["run-current", [
+            start(goal.id, "run-current", "pending", "current-model"),
+        ]],
+    ]), compactedContinuedGoal, resolveCapacity).read(goal.id);
+    assert.equal(compactedContinuedFallback?.contextUsage?.usedPercent, 0.25);
+
     const unavailable = await serviceFor(new Map([["run-current", [
         ...current,
         start(goal.id, "run-current", "next", "current-model"),

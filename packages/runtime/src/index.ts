@@ -205,7 +205,9 @@ export {
 export {
     evaluateCompactionBody,
     renderCompactionTranscript,
+    renderToolObservationCompactionTranscript,
     selectCompactionWindow,
+    selectToolTrajectoryCompactionWindow,
 } from "./context-compaction";
 export type {
     ContextCompactionInput,
