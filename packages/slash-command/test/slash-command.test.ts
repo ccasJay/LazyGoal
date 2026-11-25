@@ -4,6 +4,7 @@ import test from "node:test";
 import {
     createSlashCommandRegistry,
     modelCommandDefinition,
+    specCommandDefinition,
     SLASH_COMMAND_ERROR_CODES,
     SlashCommandError,
 } from "../src/index.js";
@@ -221,5 +222,29 @@ test("SlashCommandRegistry: modelCommandDefinition 执行与参数拒绝", async
         code: SLASH_COMMAND_ERROR_CODES.INVALID_ARGS,
         message: "Command '/model' does not accept arguments.",
     });
+});
+
+test("SlashCommandRegistry: specCommandDefinition 展示无参 /spec 用法并支持带需求直接触发", async () => {
+    const registry = createSlashCommandRegistry();
+    registry.register(specCommandDefinition);
+
+    assert.equal(specCommandDefinition.usage, "/spec");
+    const inspected = registry.inspect("/sp");
+    assert.equal(inspected.kind, "candidates");
+    if (inspected.kind === "candidates") {
+        assert.deepEqual(inspected.candidates.map((item) => item.usage), ["/spec"]);
+    }
+
+    const withRequirement = await registry.dispatch("/spec Add session export");
+    assert.deepEqual(withRequirement, {
+        kind: "executed",
+        effect: { kind: "start_spec", requirement: "Add session export" },
+    });
+
+    const missingRequirement = await registry.dispatch("/spec");
+    assert.equal(missingRequirement.kind, "rejected");
+    if (missingRequirement.kind === "rejected") {
+        assert.equal(missingRequirement.code, SLASH_COMMAND_ERROR_CODES.INVALID_ARGS);
+    }
 });
 

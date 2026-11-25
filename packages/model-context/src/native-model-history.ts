@@ -21,17 +21,57 @@ import { TrajectoryEventProjector } from "./trajectory-event-projector";
  * const exchanges = collectNativeModelExchanges(committed, adapter.nativeConversationIdentity, projector);
  * ```
  */
+/**
+ * 判断给定轨迹事件序列中是否存在与目标原生对话身份不匹配的 Decide 响应或上下文帧。
+ *
+ * @param events - 同一 Run 内按序排列的已提交事件。
+ * @param identity - 当前模型适配器的原生对话身份。
+ * @returns 存在身份不匹配事件时返回 `true`。
+ * @example
+ * ```ts
+ * if (hasNativeIdentityMismatch(events, identity)) { ... }
+ * ```
+ */
+export function hasNativeIdentityMismatch(
+    events: readonly TrajectoryEvent[],
+    identity: NativeConversationIdentity,
+): boolean {
+    return lastNativeIdentityMismatchSequence(events, identity) > 0;
+}
+
+function isNativeIdentityMismatchEvent(
+    event: TrajectoryEvent,
+    identity: NativeConversationIdentity,
+): boolean {
+    if (event.eventType === "model_response_received" && event.payload.stage === "decide") {
+        return !sameNativeIdentity(event.payload.message.continuation!.identity, identity);
+    }
+    if (event.eventType === "model_context_frame" && event.payload.stage === "decide"
+        && event.payload.nativeIdentity !== undefined) {
+        return event.payload.nativeIdentity === null
+            || !sameNativeIdentity(event.payload.nativeIdentity, identity);
+    }
+    return false;
+}
+
+function lastNativeIdentityMismatchSequence(
+    events: readonly TrajectoryEvent[],
+    identity: NativeConversationIdentity,
+): number {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index]!;
+        if (isNativeIdentityMismatchEvent(event, identity)) return event.sequence;
+    }
+    return 0;
+}
+
 export function collectNativeModelExchanges(
     events: readonly TrajectoryEvent[],
     identity: NativeConversationIdentity,
     projector: TrajectoryEventProjector,
 ): ReadonlyMap<string, readonly NativeModelExchange[]> {
     const responses = events.filter((event): event is Extract<TrajectoryEvent, { eventType: "model_response_received" }> => event.eventType === "model_response_received" && event.payload.stage === "decide");
-    const lastMismatch = events.filter(event =>
-        event.eventType === "model_response_received" && event.payload.stage === "decide" && !sameNativeIdentity(event.payload.message.continuation!.identity, identity)
-        || event.eventType === "model_context_frame" && event.payload.stage === "decide" && event.payload.nativeIdentity !== undefined
-            && (event.payload.nativeIdentity === null || !sameNativeIdentity(event.payload.nativeIdentity, identity)),
-    ).at(-1)?.sequence ?? 0;
+    const lastMismatch = lastNativeIdentityMismatchSequence(events, identity);
     const groups = new Map<string, NativeModelExchange[]>();
     for (const response of responses) {
         if (response.sequence <= lastMismatch || !sameNativeIdentity(response.payload.message.continuation!.identity, identity)) continue;

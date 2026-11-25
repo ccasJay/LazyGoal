@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ACTIVITY_PREFETCH_ITEM_BUDGET,
+  ACTIVITY_PREFETCH_MAX_PAGES,
   FOLLOW_THRESHOLD_PX,
   MAX_CACHED_ACTIVITY_PAGES,
   MAX_CACHED_MESSAGE_DETAILS,
@@ -239,4 +241,44 @@ test("loading both endpoints across an unread interval does not complete a stage
   const merged = mergeLatestPage(applyActivityPage(createActivityWindowState(), first), last);
   assert.equal(merged.page?.stages[0]?.completeWithinPage, false);
   assert.equal(merged.page?.actionGroups[0]?.completeWithinPage, false);
+});
+
+test("long-session prefetch budget covers multi-hundred-step histories and latest refresh preserves loaded earlier history", () => {
+  assert.ok(ACTIVITY_PREFETCH_ITEM_BUDGET >= 5_000);
+  assert.ok(ACTIVITY_PREFETCH_MAX_PAGES >= 50);
+  const fullHistory = pageFixture({
+    items: [factItem(1, "e1"), factItem(2, "e2"), factItem(3, "e3")],
+  });
+  const latestTail = pageFixture({
+    items: [factItem(2, "e2"), factItem(3, "e3"), factItem(4, "e4")],
+    beforeCursor: "cursor-before-2",
+    olderCount: 1,
+  });
+  const merged = mergeLatestPage(applyActivityPage(createActivityWindowState(), fullHistory), latestTail);
+  assert.deepEqual(merged.page?.items.map((item) => item.itemId), ["fact:e1", "fact:e2", "fact:e3", "fact:e4"]);
+  assert.equal(merged.page?.range.olderAvailable, false);
+  assert.equal(merged.page?.beforeCursor, undefined);
+  assert.equal(merged.page?.gaps.some((gap) => gap.direction === "older"), false);
+  assert.equal(merged.page?.range.first?.sequence, 1);
+});
+
+test("jumping to latest from a paused end-of-history window preserves prefetched earlier items", () => {
+  const prefetched = {
+    ...applyActivityPage(
+      createActivityWindowState(),
+      pageFixture({ items: [factItem(1, "e1"), factItem(2, "e2"), factItem(3, "e3")] }),
+    ),
+    following: false,
+    unread: 2,
+  };
+  const latestTail = pageFixture({
+    items: [factItem(3, "e3"), factItem(4, "e4")],
+    beforeCursor: "cursor-before-3",
+    olderCount: 2,
+  });
+  const jumped = mergeLatestPage({ ...prefetched, following: true, unread: 0 }, latestTail);
+  assert.equal(jumped.following, true);
+  assert.equal(jumped.unread, 0);
+  assert.deepEqual(jumped.page?.items.map((item) => item.itemId), ["fact:e1", "fact:e2", "fact:e3", "fact:e4"]);
+  assert.equal(jumped.page?.range.olderAvailable, false);
 });

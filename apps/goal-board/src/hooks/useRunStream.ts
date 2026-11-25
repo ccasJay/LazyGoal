@@ -351,6 +351,25 @@ export function useRunStream({
                 setOutputDisplay((current) => ({ ...current, liveActivity: "A response is being generated" }));
                 break;
               }
+              case "assistant_reasoning_delta": {
+                const activity = event.activity;
+                if (!sourceOrdersRef.current.has(activity.sourceKey)) {
+                  sourceOrdersRef.current.set(activity.sourceKey, order);
+                }
+                sourceRef.current = activity.sourceKey;
+                textBatcher.push({
+                  sourceKey: activity.sourceKey,
+                  runId: event.runId,
+                  channel: "reasoning",
+                  ...(activity.executionUnitId === undefined ? {} : { executionUnitId: activity.executionUnitId }),
+                  text: activity.text,
+                  startOffset: activity.startOffset,
+                  cursor: activity.sourceCursor,
+                  truncated: activity.truncated,
+                });
+                setOutputDisplay((current) => ({ ...current, liveActivity: "Thinking" }));
+                break;
+              }
               case "assistant_text_invalidated": {
                 // 作废只释放该来源：排队帧一并丢弃，晚到的帧不能重建它。
                 const sourceKey = event.activity.sourceKey;

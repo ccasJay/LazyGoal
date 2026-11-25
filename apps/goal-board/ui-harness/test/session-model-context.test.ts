@@ -118,6 +118,26 @@ test("a running Goal keeps its model display when the directory is not loaded", 
 
     await page.getByRole("navigation", { name: "Recent goals" })
       .getByRole("button", { name: SESSION_MODEL_BETA.intent }).click();
+    await page.getByRole("button", { name: /^Current model: Loading model…/ }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Thinking effort:/ }).count(), 0);
+    assert.equal(env.diagnostics.hasFailures(), false);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("model catalog fetch error shows Current model unavailable without thinking effort", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    scenario: {
+      ...createSessionModelScenario(),
+      models: { mode: "error", errorStatus: 503, errorCode: "model_catalog_unavailable" },
+    },
+    ignorePatterns: ["/models"],
+  });
+  try {
+    const { page } = env;
     await page.getByRole("button", { name: /^Current model: Current model unavailable/ }).waitFor();
     assert.equal(await page.getByRole("button", { name: /^Thinking effort:/ }).count(), 0);
     assert.equal(env.diagnostics.hasFailures(), false);
@@ -126,7 +146,7 @@ test("a running Goal keeps its model display when the directory is not loaded", 
   }
 });
 
-test("thinking effort survives a same-identity refresh and resets for a new Run or model", { timeout: 30_000 }, async () => {
+test("thinking effort survives a same-goal refresh or new Run and resets when switching model", { timeout: 30_000 }, async () => {
   const catalog = sessionCommandScenario.models?.data;
   assert.ok(catalog);
   const scenario: FixtureScenario = {
@@ -159,6 +179,8 @@ test("thinking effort survives a same-identity refresh and resets for a new Run 
     await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
 
     await pickHigh(page);
+    const runReads = countModelReads(page);
+    const beforeRun = runReads();
     server.updateScenario(withRun(server.getScenario(), COMMAND_GOAL, "run-command-9", 9));
     server.pushEvent(COMMAND_GOAL, {
       type: "state_committed",
@@ -166,7 +188,8 @@ test("thinking effort survives a same-identity refresh and resets for a new Run 
       commitRevision: 9,
       changed: ["session"],
     });
-    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await waitFor(() => runReads() > beforeRun, "the new Run model directory is read");
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
   } finally {
     await env.cleanup();
   }

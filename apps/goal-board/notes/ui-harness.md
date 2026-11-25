@@ -70,7 +70,7 @@ npm run ui -- flow --flow send-message --artifacts /tmp/lg-flow --report /tmp/lg
 
 流程定义在 `ui-harness/src/flows/`，由视图、专用场景和有序步骤组成。步骤支持 `click`、`fill`、`press`、`expect`（可见性、文本、输入值、禁用态、属性、数量）与 `expectControl`（校验 Fixture 实际收到的控制命令）。任一断言失败会立即停止、截取现场并返回失败步骤；运行时诊断与步骤结果相互独立，两者都通过才算通过。
 
-`send-message` 流程演示了完整闭环：场景在命令受理时提交用户消息并进入 `running`，随后依次推送模型开始、正文分块、工具开始与结束，最后提交助手消息并推送终态。因此连续观察能看到 `Waiting for model response`、临时 `Live response` 与工具活动组，而不是一段静止画面；最后的 `Run finished` 仍然只能依赖事件驱动的定向重读。
+`send-message` 流程演示了完整闭环：场景在命令受理时提交用户消息并进入 `running`，随后依次推送模型开始、正文分块、工具开始与结束，最后提交助手消息并推送终态。因此连续观察能看到 `Waiting for model response`、流式正文（`LazyGoal` / `Streaming`）与工具活动组，而不是一段静止画面；最后的 `Run finished` 仍然只能依赖事件驱动的定向重读。
 
 ### 5. 连续观察 (observe)
 

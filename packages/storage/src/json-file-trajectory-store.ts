@@ -434,6 +434,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         assertValidTrajectoryEventDraft(draft);
         const key = this.keyFor(draft.goalId, draft.runId);
         return this.appendQueue.run(key, async () => {
+            await this.invalidateIfExternallyModified(draft.goalId, draft.runId, key);
             const index = await this.ensureIndex(draft.goalId, draft.runId);
             const lastSequence = this.sequenceCache.get(key)
                 ?? await this.readLastStoredSequence(draft.goalId, draft.runId);
@@ -1289,6 +1290,27 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
             || value.encoding !== "canonical-json") {
             throw new TrajectoryProtocolError(`Invalid Trajectory payload reference at ${location}`);
         }
+    }
+
+    private async invalidateIfExternallyModified(
+        goalId: string,
+        runId: string,
+        key: string,
+    ): Promise<void> {
+        const cached = this.segmentState.get(key);
+        if (cached === undefined) return;
+        const currentPath = this.segmentFilePath(goalId, runId, cached.segment);
+        const nextPath = this.segmentFilePath(goalId, runId, cached.segment + 1);
+        const [currentSize, nextSize] = await Promise.all([
+            this.fileSize(currentPath),
+            this.fileSize(nextPath),
+        ]);
+        if (currentSize === cached.size && nextSize === 0) return;
+        this.sequenceCache.delete(key);
+        this.segmentState.delete(key);
+        this.verifiedIndexes.delete(key);
+        this.pendingIndexEntries.delete(key);
+        this.dirtyIndexes.add(key);
     }
 
     private async resolveActiveSegment(goalId: string, runId: string): Promise<SegmentState> {

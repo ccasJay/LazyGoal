@@ -10,6 +10,7 @@ import {
   type MetricsState,
   cardStatusPresentation,
   formatUpdatedAt,
+  goalDisplayTitle,
   metricCoverage,
   metricNumber,
   metricPercent,
@@ -77,7 +78,7 @@ export function GoalCard({
         onClick={onSelect}
         aria-pressed={selected}
       >
-        <h3>{goal.intent}</h3>
+        <h3 title={goal.intent}>{goalDisplayTitle(goal)}</h3>
         <CardMetrics state={metrics} />
         <div className="card-footer">
           <Badge variant="outline" className={`status-pill ${statusPillClass}`}>

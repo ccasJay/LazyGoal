@@ -105,8 +105,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     });
 
     await waitForExpression(socket, "document.querySelector('.transient-message h1')?.textContent === 'Checking saved notes…'");
-    assert.match(await value(socket, "document.querySelector('.session').innerText"), /Earlier response/);
-    assert.match(await value(socket, "document.querySelector('.session').innerText"), /Not saved yet/);
+    assert.match(await value(socket, "document.querySelector('.session').innerText"), /LazyGoal[\s\S]*Draft/);
+    assert.doesNotMatch(await value(socket, "document.querySelector('.session').innerText"), /Not saved yet/);
     assert.doesNotMatch(await value(socket, "document.querySelector('.session').innerText"), /Run completed/);
     await waitForExpression(socket, "[...document.querySelectorAll('.timeline-activity-status')].some(node => node.textContent === 'Running')");
     const liveGroupId = await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.querySelector('.timeline-activity-status')?.textContent === 'Running').dataset.groupId");
@@ -121,15 +121,15 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await cdp(socket, "Emulation.setEmulatedMedia", { features: [] });
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.timeline-activity-heading')].find(button => button.querySelector('.timeline-activity-status')?.textContent === 'Running').click()", returnByValue: true });
     assert.equal(await value(socket, "document.querySelector('.timeline-activity.running .timeline-activity-heading').getAttribute('aria-expanded')"), "true");
-    assert.match(await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.querySelector('.timeline-activity-status')?.textContent === 'Running').innerText"), /Not saved yet/);
+    assert.match(await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.querySelector('.timeline-activity-status')?.textContent === 'Running').innerText"), /Live/);
     mock.advanceReviewActivity();
     await waitForExpression(socket, "[...document.querySelectorAll('.transient-message h1')].some(node => node.textContent === 'Reviewing result…')");
     await waitForExpression(socket, "document.querySelectorAll('.transient-message').length === 2");
     assert.equal(await value(socket, "document.querySelectorAll('.timeline-activity').length"), 4);
     assert.equal(await value(socket, `[...document.querySelectorAll('.timeline-activity')].find(group => group.dataset.groupId === ${JSON.stringify(liveGroupId)}).querySelector('.timeline-activity-heading').getAttribute('aria-expanded')`), "true", "settlement preserves the open live group");
-    assert.match(await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.innerText.includes('Not saved yet'))?.innerText ?? ''"), /Not saved yet/);
-    assert.match(await value(socket, "document.querySelectorAll('.transient-message')[0].innerText"), /Earlier response[\s\S]*Checking saved notes/);
-    assert.match(await value(socket, "document.querySelectorAll('.transient-message')[1].innerText"), /Live response[\s\S]*Reviewing result/);
+    assert.match(await value(socket, "[...document.querySelectorAll('.timeline-activity')].find(group => group.innerText.includes('Live'))?.innerText ?? ''"), /Live/);
+    assert.match(await value(socket, "document.querySelectorAll('.transient-message')[0].innerText"), /LazyGoal[\s\S]*Draft[\s\S]*Checking saved notes/);
+    assert.match(await value(socket, "document.querySelectorAll('.transient-message')[1].innerText"), /LazyGoal[\s\S]*Streaming[\s\S]*Reviewing result/);
     const requestStartedAt = mock.publishModelProgress();
     await waitForExpression(socket, "document.querySelector('.timeline-step-progress')?.innerText.includes('Checking the proposed answer')");
     assert.match(await value(socket, "document.querySelector('.timeline-step-progress').innerText"), /Checking the proposed answer.*No response received yet/);

@@ -213,9 +213,14 @@ async function admitStoredWorkTrigger(
             || !created.authorization.workspace.executionRoot.trim()) {
             throw new Error("Workspace authorization does not match admission decision");
         }
+        const title = trigger.name.trim();
         const candidate: Goal = {
             ...created.goal,
-            definition: { ...created.goal.definition, triggerContext: { triggerId: trigger.id, authorization: created.authorization } },
+            definition: {
+                ...created.goal.definition,
+                ...(title.length === 0 ? {} : { title }),
+                triggerContext: { triggerId: trigger.id, authorization: created.authorization },
+            },
         };
         triggers.reserveGoal(trigger.id, candidate.id);
         triggers.freezeGoal(trigger.id, candidate);

@@ -219,6 +219,7 @@ export function useGoalSession({
         setActivityWindow((current) => prependActivityPage(current, page));
         items += page.items.length;
         pages += 1;
+        if (page.beforeCursor === cursor) break;
         cursor = page.beforeCursor;
       }
     } catch {
@@ -275,7 +276,7 @@ export function useGoalSession({
       if (page === undefined || !current()) return;
       activityLoadVersion.current += 1;
       latestActivityPage.current = page;
-      setActivityWindow((current) => applyActivityPage({ ...current, following: true, unread: 0 }, page));
+      setActivityWindow((current) => mergeLatestPage({ ...current, following: true, unread: 0 }, page));
       setActivityPage(page);
     } catch (error) {
       if (current()) setActivityWindow((window) => applyActivityPageFailure(window, { kind: "failed", message: errorMessage(error) }));

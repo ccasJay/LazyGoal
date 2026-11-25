@@ -80,7 +80,37 @@ import {
 } from "../../../packages/web-contracts/src/index";
 import { readSseMessages } from "./sse";
 
-const token = window.location.hash.slice(1);
+/**
+ * 读取当前浏览器地址 hash 中携带的本地访问令牌。
+ *
+ * @remarks
+ * 每次实时读取 `window.location.hash`，支持在不整页刷新的情况下切换到带 `#token` 的本地链接。
+ *
+ * @returns 去除前导 `#` 后的令牌；缺少或非浏览器环境下返回空串。
+ * @example
+ * ```ts
+ * const token = readAccessToken();
+ * ```
+ */
+export function readAccessToken(): string {
+  return typeof window === "undefined" ? "" : window.location.hash.slice(1);
+}
+
+/**
+ * 订阅浏览器 hash 变化以感知访问令牌更新。
+ *
+ * @param listener - hash 变化时执行的回调。
+ * @returns 取消订阅的清理函数。
+ * @example
+ * ```ts
+ * const unsubscribe = subscribeAccessToken(() => {});
+ * ```
+ */
+export function subscribeAccessToken(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
 
 export class BrowserApiError extends Error {
   constructor(
@@ -95,7 +125,7 @@ export class BrowserApiError extends Error {
 
 export const browserApi = {
   get hasAccessToken(): boolean {
-    return token.length > 0;
+    return readAccessToken().length > 0;
   },
 
   listGoals(signal?: AbortSignal): Promise<BrowserGoalList> {
@@ -619,9 +649,10 @@ function readSettingsDiagnostics(value: unknown): readonly BrowserSettingsDiagno
 }
 
 function authorizedHeaders(input?: HeadersInit): Headers {
-  if (token.length === 0) throw new Error("browser_session_token_missing");
+  const currentToken = readAccessToken();
+  if (currentToken.length === 0) throw new Error("browser_session_token_missing");
   const headers = new Headers(input);
-  headers.set("authorization", `Bearer ${token}`);
+  headers.set("authorization", `Bearer ${currentToken}`);
   if (!headers.has("accept")) headers.set("accept", "application/json");
   return headers;
 }

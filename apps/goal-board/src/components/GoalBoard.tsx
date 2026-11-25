@@ -62,7 +62,7 @@ export function GoalBoard({
       goals.filter(
         (goal) =>
           goal.archived === archivedView &&
-          goal.intent.toLowerCase().includes(search.toLowerCase())
+          (goal.title?.toLowerCase().includes(search.toLowerCase()) || goal.intent.toLowerCase().includes(search.toLowerCase()))
       ),
     [goals, search, archivedView]
   );

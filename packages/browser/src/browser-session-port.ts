@@ -761,6 +761,22 @@ export function projectGenerationActivity(goalId: string, event: SessionGenerati
                     startOffset: event.startOffset,
                 },
             };
+        case "reasoning_delta":
+            return {
+                type: "activity",
+                goalId,
+                runId: source.runId,
+                activity: {
+                    kind: "assistant_reasoning_delta",
+                    text: event.text,
+                    truncated: event.truncated,
+                    sourceEventId: source.eventId,
+                    sourceCursor: source.cursor,
+                    sourceKey: event.sourceKey,
+                    startOffset: event.startOffset,
+                    ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
+                },
+            };
         case "reply":
             return {
                 type: "activity",

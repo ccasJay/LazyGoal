@@ -286,7 +286,7 @@ export function summarizeActivityGroup(category: ActivityGroupCategory, members:
     && members.every((member) => member.toolId === first.toolId);
   if (repeated) {
     const operations: Record<string, string> = {
-      read_file: "Read files", list_directory: "Inspect directories",
+      read_file: "Read files", list_directory: "Inspect directories", find_files: "Find files",
       web_search: "Search the web", web_fetch: "Read web pages", write_file: "Write files",
       edit_file: "Edit files", execute_program: "Run programs",
     };
@@ -513,7 +513,7 @@ function toPublicMember(member: MutableMember): ActivityGroupMember {
 
 function categorizeTool(toolId?: string, inputSummary?: string): ActivityGroupCategory {
   if (toolId === "bash" && isBashSearchCommand(inputSummary)) return "explore";
-  if (toolId === "read_file" || toolId === "list_directory" || toolId === "web_search" || toolId === "web_fetch") return "explore";
+  if (toolId === "read_file" || toolId === "list_directory" || toolId === "find_files" || toolId === "web_search" || toolId === "web_fetch") return "explore";
   if (toolId === "bash" || toolId === "execute_program") return "execute";
   if (toolId === "write_file" || toolId === "edit_file") return "edit";
   return "single";
@@ -524,6 +524,7 @@ function labelForTool(toolId: string | undefined, target: string | undefined, st
   const value = target?.trim();
   if (toolId === "read_file") return `Read ${value || "a file"}`;
   if (toolId === "list_directory") return `Listed ${value || "a directory"}`;
+  if (toolId === "find_files") return value ? `Find files in ${value}` : "Find files";
   if (toolId === "web_search") return `${completed ? "Searched" : "Search"} ${value ? `for ${value}` : "the web"}`;
   if (toolId === "web_fetch") return `${completed ? "Fetched" : "Fetch"} ${value || "a page"}`;
   if (toolId === "write_file") return `${status === "completed" ? "Wrote" : "Write"} ${value || "a file"}`;

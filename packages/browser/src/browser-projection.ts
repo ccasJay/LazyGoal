@@ -121,6 +121,7 @@ export function projectBrowserGoalList(
         return {
             goalId: entry.goalId,
             runId: entry.runId,
+            ...(entry.title === undefined ? {} : { title: boundedText(entry.title, MAX_TEXT_LENGTH) }),
             intent: boundedText(entry.intent, MAX_TEXT_LENGTH),
             workflowPhase: entry.workflowPhase,
             runStatus: entry.runStatus,
@@ -259,6 +260,7 @@ export async function readBrowserGoalSession(
 
     return {
         goalId: goal.id,
+        ...(goal.definition.title === undefined ? {} : { title: boundedText(goal.definition.title, MAX_TEXT_LENGTH) }),
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
@@ -359,6 +361,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
 
     return {
         goalId: goal.id,
+        ...(goal.definition.title === undefined ? {} : { title: boundedText(goal.definition.title, MAX_TEXT_LENGTH) }),
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
@@ -605,7 +608,7 @@ function projectActivityMessage(
     run: ActivityRunSnapshot,
     stageId?: string,
 ): BrowserActivityMessageItem {
-    const summary = boundedActivityMessage(message.content, 4_000);
+    const summary = boundedActivityMessage(message.content, MAX_MESSAGE_LENGTH);
     return {
         type: "message",
         itemId: `message:${message.messageId}`,
@@ -994,7 +997,7 @@ function activityEventDetail(event: TrajectoryEvent): string | undefined {
             return `${subject} did not satisfy the current contract. ${attempt}`;
         }
         case "model_request_retry_recorded":
-            return `${payload.reason.replaceAll("_", " ")}, attempt ${payload.attempt} of 3${payload.status === undefined ? "" : `, HTTP ${payload.status}`}`;
+            return `${payload.reason.replaceAll("_", " ")}, attempt ${payload.attempt} of 3${payload.status === undefined ? "" : `, HTTP ${payload.status}`}${payload.detail === undefined ? "" : `: ${payload.detail}`}`;
         case "context_lookup_requested": return "Searching committed execution history.";
         case "context_lookup_completed": return "Matching history was found.";
         case "context_lookup_not_found": return "No matching history was found. The agent must gather evidence another way.";

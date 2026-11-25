@@ -101,6 +101,39 @@ export interface CreateModelExecutionBindingInput {
     readonly customEstimator?: ModelInputEstimator | undefined;
 }
 
+/** 字符兜底模式按模型窗口估算字符预算时的保守系数（中英混排 JSON 约 3 字符/Token）。 */
+const ESTIMATED_CHARACTERS_PER_TOKEN = 3;
+
+function resolveCharacterResponseReserve(
+    windowTokens: number,
+    maxOutputTokens: number | undefined,
+    modelInputBudget: number,
+): number | undefined {
+    if (maxOutputTokens === undefined || !Number.isSafeInteger(maxOutputTokens)) return undefined;
+    if (maxOutputTokens <= 0 || maxOutputTokens >= windowTokens) return undefined;
+    return Math.min(modelInputBudget - 1, Math.max(1, maxOutputTokens * ESTIMATED_CHARACTERS_PER_TOKEN));
+}
+
+function resolveCharacterBudgetPolicy(
+    selection: GoalModelSelection,
+    explicitBudget: ModelContextBudgetPolicyInput | undefined,
+    estimator: ModelInputEstimator,
+): ModelContextBudgetPolicy {
+    if (explicitBudget !== undefined) {
+        return createModelContextBudgetPolicy(explicitBudget, estimator);
+    }
+    const windowTokens = selection.contextWindowTokens;
+    if (windowTokens === undefined || !Number.isSafeInteger(windowTokens) || windowTokens <= 0) {
+        return createDefaultModelContextBudgetPolicy(estimator);
+    }
+    const modelInputBudget = Math.max(1, Math.floor(windowTokens * 0.95 * ESTIMATED_CHARACTERS_PER_TOKEN));
+    const responseReserve = resolveCharacterResponseReserve(windowTokens, selection.maxOutputTokens, modelInputBudget);
+    return createModelContextBudgetPolicy({
+        modelInputBudget,
+        ...(responseReserve === undefined ? {} : { responseReserve }),
+    }, estimator);
+}
+
 /**
  * 根据目标模型选择离线构造不可变的 ModelExecutionBinding。
  *
@@ -161,9 +194,11 @@ export function createModelExecutionBinding(
     } else {
         const estimator = input.customEstimator ?? new CharacterModelInputEstimator();
         modelCapabilities = undefined;
-        modelContextPolicy = input.modelContextBudget !== undefined
-            ? createModelContextBudgetPolicy(input.modelContextBudget, estimator)
-            : createDefaultModelContextBudgetPolicy(estimator);
+        modelContextPolicy = resolveCharacterBudgetPolicy(
+            input.selection,
+            input.modelContextBudget,
+            estimator,
+        );
     }
 
     const trajectoryContextAssembler = new TrajectoryModelContextAssembler({

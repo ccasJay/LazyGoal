@@ -40,7 +40,7 @@ Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../sr
 
 未限定 execution unit 的轨迹列表按服务端 cursor 每段最多读取 100 条。首屏固定该 Run 的 `committedThroughSequence`，后续段与详情复用同一水位；游标由服务端签发并绑定 Run、水位与过滤条件，客户端不改写可见边界。左右箭头在相邻段之间移动，已读取的相邻段最多保留 3 段；移出窗口的段返回时按 cursor 重读，使事件列表与内存中的页数据都有界。页脚显示当前导航段末的匹配事件序数/总量，返回上一段时序数随之回退。切换段时滚动到该段第一条实际渲染的事件，跳过列表隐藏的边界事件。限定 execution unit 的轨迹视图不提供跨段导航。
 
-首屏 Activity 查询从文件来源构建一个固定水位、有界页；打开后自动预取更早页直到 300 项预算，超出预算后滚动到顶部时继续按 cursor 读取。读取期间顶部显示只读加载提示；仍有更早页时可通过页面控件或滚动到顶部续读，阅读位置由稳定锚点保持。实时文本增量先进入按帧合并缓冲再提交渲染；临时正文不进入已保存历史投影，纯正文帧只更新该来源的条目与活动状态，跟随与阅读锚点由同一处按布局变化协调，流结束后逐字一致（[live-text-batch](../src/live-text-batch.ts)、[会话时间线](../src/session-timeline.ts)）。会话内容区与 Trajectory 视图的渲染异常由 SessionBoundary 捕获：在视图内显示错误摘要与 Reload session 入口，错误与组件栈进入控制台，顶层 shell 不受影响（[error-boundary](../src/components/error-boundary.tsx)）。
+首屏 Activity 查询从文件来源构建一个固定水位、有界页；打开后自动预取更早页直到 5,000 项预算（最多 50 页），常规长任务完整呈现在事件流中，超出预算后滚动到顶部时继续按 cursor 读取。读取期间顶部显示只读加载提示；仍有更早页时可通过页面顶部控件或滚动到顶部续读，阅读位置由稳定锚点保持。实时文本增量先进入按帧合并缓冲再提交渲染；临时正文不进入已保存历史投影，纯正文帧只更新该来源的条目与活动状态，跟随与阅读锚点由同一处按布局变化协调，流结束后逐字一致（[live-text-batch](../src/live-text-batch.ts)、[会话时间线](../src/session-timeline.ts)）。会话内容区与 Trajectory 视图的渲染异常由 SessionBoundary 捕获：在视图内显示错误摘要与 Reload session 入口，错误与组件栈进入控制台，顶层 shell 不受影响（[error-boundary](../src/components/error-boundary.tsx)）。
 
 当当前 Goal 持有 supervisor 身份时，会话输入区在模型控件旁显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，命令进行中按钮禁用。
 
@@ -64,7 +64,7 @@ Goal 列表读取失败仍显示整页错误并提供重试；但当服务端报
 
 Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状态与历史，Stage 只对应 Runtime 的计划阶段，Activity Group 承载工具操作及已有明确关联的调用。无真实 Stage 的工具活动直接位于 Run 下；助手消息、阶段边界和无法验证的来源间隔继续断开工具活动组。服务端确认归属的过程消息在阶段折叠项内按来源顺序与工具活动及审查事实交错呈现。工具、模型等待、阶段和 Run 使用 Lucide 状态图标；旋转图标遵循减少动态效果设置。显式 Think 在 Activity 中用细竖线包裹已提交的公开 Markdown 摘要；等待模型响应时显示状态行。
 
-[`ActivityProjector`](../src/activity-projector.ts) 从固定 Activity 页与安全实时事件派生活动组；[`SessionTimeline`](../src/components/SessionTimeline.tsx) 保持真实来源顺序。同一 Action 的决策、审批、执行、重试与结果事实先按 Action 身份归入一个成员，授权申请、批准、重试与结果只在展开详情中显示；正在等待授权的组保持展开并明确显示 `Awaiting approval`。连续同阶段、同工具调用以工作描述为标题，以调用次数为辅助摘要，混合失败组同时保留成功与失败计数，完整结果计数在展开详情中显示；调用次数不代表不同文件数。阶段展开后直接按来源顺序显示带图标和状态的调用条目，每项独立展开命令、执行记录与 Trajectory 入口。Run 级工具仍按活动组展示。失败后仍可合并连续同工具调用，但消息、不同 Action、阶段及来源缺口继续断组。运行状态与异常计数独立：有失败的组仍可正在执行，成功与失败并存的结算组显示部分失败。真实 Stage 标题来自服务端阶段上下文与已提交声明，按 Run 与阶段身份关联。声明不在当前页时仍可恢复历史阶段标题；阶段和 Action 的 `completeWithinPage` 为 false 时，折叠状态也显示 `Details not fully loaded`。相邻页合并时保留上下文，加载齐来源跨度后清除提示。
+[`ActivityProjector`](../src/activity-projector.ts) 从固定 Activity 页与安全实时事件派生活动组；[`SessionTimeline`](../src/components/SessionTimeline.tsx) 保持真实来源顺序。同一 Action 的决策、审批、执行、重试与结果事实先按 Action 身份归入一个成员，授权申请、批准、重试与结果只在展开详情中显示；正在等待授权的组保持展开并明确显示 `Awaiting approval`。连续同阶段、同工具调用以工作描述为标题，以调用次数为辅助摘要，混合失败组同时保留成功与失败计数，完整结果计数在展开详情中显示；调用次数不代表不同文件数。阶段展开后直接按来源顺序显示带图标和状态的调用条目，每项独立展开命令、执行记录与 Trajectory 入口。Run 级工具仍按活动组展示。失败后仍可合并连续同工具调用，但消息、不同 Action、阶段及来源缺口继续断组。运行状态与异常计数独立：有失败的组仍可正在执行，成功与失败并存的结算组显示部分失败。真实 Stage 标题来自服务端阶段上下文与已提交声明，按 Run 与阶段身份关联。声明不在当前页时仍可恢复历史阶段标题；阶段首段与独立 Action 的 `completeWithinPage` 为 false 时，折叠状态显示简洁的 `Earlier steps not loaded`，同阶段续段标记为 `Continued` 且不重复截断提示或局部加载按钮。相邻页合并时保留上下文，加载齐来源跨度后清除提示。
 
 所有 Run 的执行记录默认展开；折叠后只保留 Run 标题行，不再按来源类型保留部分内容。展开或折叠选择按 Run 身份保留，追加内容与结算不覆盖用户选择。普通工具活动在运行、等待保存结果及成功后默认折叠；显式 Think、需要处理的异常活动默认展开，已接受阶段默认折叠；手动开合选择按稳定身份保留，异常计数和摘要不受折叠隐藏。展开成员可查看安全摘要、Think、授权／执行／重试／结果生命周期和来源，并定位 Trajectory 的真实执行单元。历史失败行仅使用同 Run 的安全终态摘要，缺失时明确不可用；数据边界见 [Browser Activity](../../../packages/browser/notes/overview.md)。
 

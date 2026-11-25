@@ -44,7 +44,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(emptyPath.ok, false);
         if (!emptyPath.ok) {
-            assert.match(emptyPath.error.message, /path 不能为空/);
+            assert.match(emptyPath.error.message, /path must not be empty/);
             assert.deepEqual(emptyPath.error.issues?.[0]?.path, ["sandboxAccess", "files", 0, "path"]);
         }
 
@@ -57,7 +57,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(nulPath.ok, false);
         if (!nulPath.ok) {
-            assert.match(nulPath.error.message, /不能包含 NUL/);
+            assert.match(nulPath.error.message, /must not contain NUL/);
         }
 
         // 空用途说明
@@ -69,7 +69,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(emptyPurpose.ok, false);
         if (!emptyPurpose.ok) {
-            assert.match(emptyPurpose.error.message, /purpose 不能为空/);
+            assert.match(emptyPurpose.error.message, /purpose must not be empty/);
             assert.deepEqual(emptyPurpose.error.issues?.[0]?.path, ["sandboxAccess", "files", 0, "purpose"]);
         }
     });
@@ -84,7 +84,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(emptyTargets.ok, false);
         if (!emptyTargets.ok) {
-            assert.match(emptyTargets.error.message, /targets 不能为空列表/);
+            assert.match(emptyTargets.error.message, /targets must not be an empty list/);
         }
 
         // targets 包含空白目标
@@ -96,7 +96,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(blankTarget.ok, false);
         if (!blankTarget.ok) {
-            assert.match(blankTarget.error.message, /包含空目标/);
+            assert.match(blankTarget.error.message, /empty targets/);
         }
 
         // 空用途
@@ -108,7 +108,7 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
         });
         assert.equal(blankPurpose.ok, false);
         if (!blankPurpose.ok) {
-            assert.match(blankPurpose.error.message, /purpose 不能为空/);
+            assert.match(blankPurpose.error.message, /purpose must not be empty/);
         }
     });
 
@@ -125,6 +125,6 @@ describe("BashTool Sandbox Input Validation & Approval Gate", () => {
 
         assert.equal(res.kind, "failure");
         assert.equal(res.code, "SANDBOX_APPROVAL_REQUIRED");
-        assert.match(res.message, /须经 Permission 核准后方可执行/);
+        assert.match(res.message, /requires permission approval before execution/);
     });
 });

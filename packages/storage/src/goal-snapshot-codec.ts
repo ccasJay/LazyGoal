@@ -432,6 +432,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
         metadata: { schemaVersion: 1 as const },
         definition: {
             ...(goal.definition.triggerContext === undefined ? {} : { triggerContext: structuredClone(goal.definition.triggerContext) }),
+            ...(goal.definition.title === undefined ? {} : { title: goal.definition.title }),
             intent: goal.definition.intent,
             promptBundleVersion: 1 as const,
             memoryProtocol: { kind: "structured" as const, version: 1 as const },
@@ -932,6 +933,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
         id: snapshot.id,
         definition: {
             ...(snapshot.definition.triggerContext === undefined ? {} : { triggerContext: structuredClone(snapshot.definition.triggerContext) }),
+            ...(snapshot.definition.title === undefined ? {} : { title: snapshot.definition.title }),
             intent: snapshot.definition.intent,
             promptBundleVersion: 1,
             memoryProtocol: { kind: "structured", version: 1 },

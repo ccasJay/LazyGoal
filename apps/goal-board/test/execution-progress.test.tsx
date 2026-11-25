@@ -6,6 +6,7 @@ import type { BrowserGoalActivityEvent, BrowserGoalEvent } from "../../../packag
 import { recordExecutionProgress } from "../src/execution-progress";
 import { projectActivityGroups } from "../src/activity-projector";
 import { SessionTimeline } from "../src/components/SessionTimeline";
+import { applyTextDelta, createLivePreviewState, latestSource } from "../src/streaming-render";
 
 (globalThis as any).React = React;
 const event = (activity: BrowserGoalActivityEvent, runId = "run-1"): BrowserGoalEvent => ({ type: "activity", goalId: "goal-1", runId, activity });
@@ -42,6 +43,39 @@ test("progress stays bounded and never marks a returned tool result as saved", (
     actionId: "a1", toolId: "read_file", outcome: "success", summary: "PRIVATE_OUTPUT" }), 100);
   assert.equal(next.at(-1)?.detail, "Waiting for the result to be saved.");
   assert.equal(JSON.stringify(next).includes("PRIVATE_OUTPUT"), false);
+});
+
+test("committed message cards surface an explicit note only when display content is truncated", () => {
+  const basePosition = { runId: "run-1", runOrder: 0, sequence: 1, itemKind: "message" as const, order: 0 };
+  const render = (truncated: boolean) => renderToStaticMarkup(
+    <SessionTimeline
+      projection={{
+        runs: [{ runId: "run-1", status: "completed", current: true, runOrder: 0, committedThroughSequence: 1 }],
+        items: [{
+          kind: "message",
+          itemId: "message:m1",
+          presentationKey: "message:m1",
+          runId: "run-1",
+          role: "assistant",
+          purpose: "answer",
+          content: "Long answer body",
+          position: basePosition,
+          ...(truncated ? { truncated: true } : {}),
+        }],
+        stages: [],
+        actionGroups: [],
+      }}
+      currentRunId="run-1"
+      runStatus="completed"
+      olderAvailable={false}
+      showExecutionFacts={false}
+      liveActivity={null}
+      streamConnected
+    />,
+  );
+
+  assert.match(render(true), /Message truncated for display\./);
+  assert.doesNotMatch(render(false), /Message truncated for display\./);
 });
 
 test("the running view keeps a model wait status without inline diagnostics", () => {
@@ -189,4 +223,208 @@ test("another Run never supplies execution identity", () => {
   const afterTool = progress(toolFirst, event({ kind: "assistant_text_delta", text: "x", truncated: false,
     sourceEventId: "e6", sourceCursor: 6, sourceKey: "model_text:call-1:0", startOffset: 0 }, "run-1"), 6);
   assert.equal(afterTool.at(-1)?.executionUnitId, undefined, "tool progress does not supply a text unit");
+});
+
+test("step progress lists earlier events before the active status in chronological order", () => {
+  const earlierAt = Date.parse("2026-10-22T08:58:40.000Z");
+  const latestAt = Date.parse("2026-10-22T08:58:43.000Z");
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), earlierAt);
+  entries = progress(entries, event({ kind: "assistant_text_delta", text: "hi", truncated: false,
+    sourceEventId: "e1", sourceCursor: 1 }), latestAt);
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  const earlierIndex = html.indexOf("Waiting for model response");
+  const activeDetailIndex = html.indexOf("Response text is arriving.");
+  assert.ok(earlierIndex >= 0 && activeDetailIndex >= 0, "both earlier entry and active detail must render");
+  assert.ok(earlierIndex < activeDetailIndex, "earlier progress entry must render before the active current detail");
+});
+
+test("active streaming answer suppresses duplicate model waiting and generating progress rows while connected", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  const projection = {
+    stages: [],
+    actionGroups: [],
+    items: [
+      { kind: "run" as const, itemId: "run:run-1", runId: "run-1", status: "running" as const,
+        position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact" as const, order: 0 } },
+      { kind: "candidate-preview" as const, itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
+        runId: "run-1", content: "Streaming answer", status: "generating" as const,
+        missingPrefix: false, truncated: false },
+    ],
+  };
+  const connectedWaitHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.match(connectedWaitHtml, /Draft answer, generating/);
+  assert.doesNotMatch(connectedWaitHtml, /Waiting for model response/);
+
+  const disconnectedHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected={false} brandMark="/logo.svg" />);
+  assert.match(disconnectedHtml, /Reconnecting/);
+
+  entries = progress(entries, event({ kind: "assistant_text_delta", text: "Streaming answer", truncated: false,
+    sourceEventId: "e2", sourceCursor: 2 }), 2000);
+  const connectedDeltaHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.doesNotMatch(connectedDeltaHtml, /Generating a response/);
+});
+
+test("transient model completion and step transitions render as compact status lines", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  entries = progress(entries, event({ kind: "model_completed" }), 2000);
+  const completedHtml = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+  assert.match(completedHtml, /Processing model response/);
+  assert.match(completedHtml, /timeline-step-summary/);
+  assert.doesNotMatch(completedHtml, /timeline-step-progress/);
+
+  const stepEntries = progress([], event({ kind: "step_started", executionUnitId: "unit-2" }), 3000);
+  const stepHtml = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
+    progressEntries={stepEntries} streamConnected brandMark="/logo.svg" />);
+  assert.match(stepHtml, /Starting the next execution step/);
+  assert.match(stepHtml, /timeline-step-summary/);
+  assert.doesNotMatch(stepHtml, /timeline-step-progress/);
+});
+
+test("live native reasoning renders collapsed by default as Thinking and does not pollute latest text", () => {
+  const { state } = applyTextDelta(createLivePreviewState(), {
+    sourceKey: "model_reasoning:call-1:0",
+    runId: "run-1",
+    text: "Checking file structure first",
+    startOffset: 0,
+    cursor: 1,
+    truncated: false,
+    channel: "reasoning",
+  });
+  assert.equal(latestSource(state, "run-1"), undefined, "reasoning source must not appear as latest assistant text");
+
+  const entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  const html = renderToStaticMarkup(<SessionTimeline
+    projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    livePreviews={[{
+      sourceKey: "model_reasoning:call-1:0",
+      runId: "run-1",
+      content: "Checking file structure first",
+      truncated: false,
+      active: true,
+      order: 1,
+      channel: "reasoning",
+    }]}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  assert.match(html, /timeline-thinking/);
+  assert.match(html, /Thinking/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /Live response/);
+  assert.doesNotMatch(html, /Waiting for model response/);
+});
+
+test("live reasoning interleaves before matching execution-unit tools in event stream order", () => {
+  const html = renderToStaticMarkup(<SessionTimeline
+    projection={{
+      stages: [{ runId: "run-1", stageId: "stage-1", target: "Inspect files", status: "executing", firstSequence: 1, lastSequence: 4, completeWithinPage: true }],
+      actionGroups: [],
+      items: [
+        { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running",
+          position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact", order: 0 } },
+        { kind: "activity", itemId: "activity:g1", runId: "run-1",
+          position: { runId: "run-1", runOrder: 0, sequence: 2, itemKind: "fact", order: 0 },
+          group: {
+            id: "g1", runId: "run-1", stageId: "stage-1", category: "explore", summary: "Read 2 files",
+            status: "completed", counts: { completed: 2, failed: 0, rejected: 0, waiting: 0 },
+            members: [
+              { id: "m1", runId: "run-1", actionId: "a1", executionUnitId: "unit-1", toolId: "read_file", category: "explore",
+                label: "Read a.ts", status: "completed", attempts: [] },
+              { id: "m2", runId: "run-1", actionId: "a2", executionUnitId: "unit-2", toolId: "read_file", category: "explore",
+                label: "Read b.ts", status: "completed", attempts: [] },
+            ],
+          } },
+      ],
+    }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    livePreviews={[
+      { sourceKey: "model_reasoning:c1:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-1",
+        content: "Plan reading a.ts", truncated: false, active: false, order: 1 },
+      { sourceKey: "model_reasoning:c2:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-2",
+        content: "Plan reading b.ts", truncated: false, active: false, order: 2 },
+      { sourceKey: "model_reasoning:c3:0", runId: "run-1", channel: "reasoning", executionUnitId: "unit-3",
+        content: "Drafting final summary", truncated: false, active: true, order: 3 },
+    ]}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  const think1 = html.indexOf("live:model_reasoning:c1:0");
+  const readA = html.indexOf("Read a.ts");
+  const think2 = html.indexOf("live:model_reasoning:c2:0");
+  const readB = html.indexOf("Read b.ts");
+  const think3 = html.indexOf("live:model_reasoning:c3:0");
+  assert.ok(think1 > 0 && readA > think1, "Thinking 1 must precede Read a.ts");
+  assert.ok(think2 > readA && readB > think2, "Thinking 2 must fall between Read a.ts and Read b.ts");
+  assert.ok(think3 > readB, "Active uncommitted Thinking 3 must remain at the live tail after Read b.ts");
+  const stageActivitiesStart = html.indexOf("timeline-stage-activities");
+  const stageActivitiesEnd = html.indexOf("</div></div></div>", stageActivitiesStart);
+  assert.ok(
+    stageActivitiesStart > 0 && think3 > stageActivitiesStart && (stageActivitiesEnd < 0 || think3 < stageActivitiesEnd),
+    "Active Thinking 3 renders inside the executing stage activities container without jumping horizontally on settle",
+  );
+});
+
+test("streaming draft answer suppresses Processing model response and deduplicates trailing compact transition rows", () => {
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
+  entries = progress(entries, event({ kind: "model_completed" }), 1500);
+  entries = progress(entries, event({ kind: "model_started", stage: "decide", executionUnitId: "unit-2" }), 2000);
+  entries = progress(entries, event({ kind: "model_completed" }), 2500);
+
+  const duplicateHtml = renderToStaticMarkup(<SessionTimeline
+    projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  const matches = duplicateHtml.match(/Processing model response/g) ?? [];
+  assert.equal(matches.length, 1, "multiple pending compact transitions collapse to the latest single status row");
+
+  const streamingHtml = renderToStaticMarkup(<SessionTimeline
+    projection={{
+      stages: [],
+      actionGroups: [],
+      items: [
+        { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running",
+          position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact", order: 0 } },
+        { kind: "candidate-preview", itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
+          runId: "run-1", content: "Streaming table", status: "generating",
+          missingPrefix: false, truncated: false },
+      ],
+    }}
+    currentRunId="run-1"
+    runStatus="running"
+    olderAvailable={false}
+    showExecutionFacts={false}
+    liveActivity={null}
+    progressEntries={entries}
+    streamConnected
+    brandMark="/logo.svg"
+  />);
+  assert.doesNotMatch(streamingHtml, /Processing model response/);
 });

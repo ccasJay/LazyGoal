@@ -1,6 +1,11 @@
 import { deepFreeze } from "../../contracts/src/index";
 import type { NativeConversationIdentity } from "../../model-contracts/src/index";
-import { collectNativeModelExchanges } from "./native-model-history";
+import { collectNativeModelExchanges, hasNativeIdentityMismatch } from "./native-model-history";
+import {
+    resolveEpochPriorRunSlices,
+    selectPriorRunExchangesForBudget,
+    type EpochPriorRunSlice,
+} from "./epoch-trajectory-window";
 import type { Goal } from "../../runtime/src/domain";
 import {
     isExecutionAbortedError,
@@ -146,6 +151,9 @@ export interface TrajectoryModelContextAssemblyInput {
 /** 单个 assembler 实例保留的 Run 级 committed 前缀缓存上限。 */
 const MAX_CACHED_TRAJECTORY_RUNS = 2;
 
+/** 单个 assembler 实例保留的不可变归档 Run 事件缓存上限。 */
+const MAX_CACHED_ARCHIVED_RUNS = 16;
+
 /** 原生交换已承载、不再重复投影的事件类型。 */
 const NATIVE_OMITTED_EVENT_TYPES: ReadonlySet<string> = new Set([
     "model_response_received",
@@ -161,6 +169,7 @@ const NATIVE_OMITTED_EVENT_TYPES: ReadonlySet<string> = new Set([
 
 interface AssemblerTrajectorySnapshot {
     readonly committed: readonly TrajectoryEvent[];
+    readonly epochEvents: readonly TrajectoryEvent[];
     readonly baseUnits: readonly ModelExecutionUnit[];
     readonly units: readonly ModelExecutionUnit[];
     readonly semanticUnits: readonly ModelExecutionUnitProjection[];
@@ -204,6 +213,7 @@ export class TrajectoryModelContextAssembler {
     private readonly eventProjector: TrajectoryEventProjector;
     private readonly warmEntryExtractor: TrajectoryWarmEntryExtractor | undefined;
     private readonly trajectoryCache = new Map<string, AssemblerTrajectoryCacheEntry>();
+    private readonly archivedRunCache = new Map<string, readonly TrajectoryEvent[]>();
 
     /** @param options - Trajectory、预算策略和可选纯投影扩展。 */
     constructor(options: TrajectoryModelContextAssemblerOptions) {
@@ -235,7 +245,8 @@ export class TrajectoryModelContextAssembler {
     ): Promise<ModelInferenceView> {
         const snapshot = await this.loadTrajectoryFor(input);
         const compaction = await this.resolveCompaction(input, snapshot);
-        const context = this.assembleContextFromCommitted(input, snapshot, compaction);
+        const priorRunExchanges = await this.loadPriorRunExchanges(input, snapshot.epochEvents);
+        const context = this.assembleContextFromCommitted(input, snapshot, compaction, priorRunExchanges);
         throwIfAborted(input.control);
         return new ModelInferenceProjector().withTrajectoryContext(
             input.view,
@@ -287,10 +298,11 @@ export class TrajectoryModelContextAssembler {
         }).map((event) => event.payload);
         throwIfAborted(input.control);
         const compaction = await this.resolveCompaction(input, snapshot);
+        const priorRunExchanges = await this.loadPriorRunExchanges(input, snapshot.epochEvents);
         const context = this.assembleContextFromCommitted({
             ...input,
             fixedInput: prepareFixedInput(frames),
-        }, snapshot, compaction);
+        }, snapshot, compaction, priorRunExchanges);
         throwIfAborted(input.control);
         return Object.freeze({
             view: new ModelInferenceProjector().withTrajectoryContext(input.view, context),
@@ -315,7 +327,8 @@ export class TrajectoryModelContextAssembler {
     ): Promise<ModelTrajectoryContext> {
         const snapshot = await this.loadTrajectoryFor(input);
         const compaction = await this.resolveCompaction(input, snapshot);
-        return this.assembleContextFromCommitted(input, snapshot, compaction);
+        const priorRunExchanges = await this.loadPriorRunExchanges(input, snapshot.epochEvents);
+        return this.assembleContextFromCommitted(input, snapshot, compaction, priorRunExchanges);
     }
 
     private async loadTrajectoryFor(
@@ -423,7 +436,9 @@ export class TrajectoryModelContextAssembler {
         committed: readonly TrajectoryEvent[],
     ): AssemblerTrajectorySnapshot {
         const boundary = input.goal.state.run.committedThroughSequence;
-        const baseUnits = this.executionUnitAdapter.adapt(committed, {
+        const epochFloor = input.view.contextEpoch?.openedAtSequence ?? 0;
+        const epochEvents = filterEpochEvents(committed, epochFloor);
+        const baseUnits = this.executionUnitAdapter.adapt(epochEvents, {
             committedThroughSequence: boundary,
             goalId: input.goal.id,
             runId: input.goal.state.run.id,
@@ -431,16 +446,17 @@ export class TrajectoryModelContextAssembler {
         const native = input.nativeConversationIdentity === undefined
             ? new Map<string, readonly NativeModelExchange[]>()
             : collectNativeModelExchanges(
-                committed,
+                epochEvents,
                 input.nativeConversationIdentity,
                 this.eventProjector,
             );
-        const units = this.mergeNativeUnits(input, committed, baseUnits, native);
+        const units = this.mergeNativeUnits(input, epochEvents, baseUnits, native);
         const semanticUnits = units.map(unit => this.eventProjector.projectExecutionUnit(unit));
         const projectedUnits = this.projectUnits(units, semanticUnits, native);
 
         return {
             committed,
+            epochEvents,
             baseUnits,
             units,
             semanticUnits,
@@ -460,27 +476,30 @@ export class TrajectoryModelContextAssembler {
         const appended = suffix.filter((event) =>
             event.sequence > cached.boundary && event.sequence <= boundary);
         const committed = [...cached.snapshot.committed, ...appended];
+        const epochFloor = input.view.contextEpoch?.openedAtSequence ?? 0;
+        const appendedEpochEvents = filterEpochEvents(appended, epochFloor);
+        const epochEvents = [...cached.snapshot.epochEvents, ...appendedEpochEvents];
         const lastBase = cached.snapshot.baseUnits.at(-1);
         const recomputedUnitIds = new Set<string>();
         let baseUnits: readonly ModelExecutionUnit[];
 
         if (lastBase === undefined) {
-            baseUnits = this.executionUnitAdapter.adapt(committed, {
+            baseUnits = this.executionUnitAdapter.adapt(epochEvents, {
                 committedThroughSequence: boundary,
                 goalId: input.goal.id,
                 runId: input.goal.state.run.id,
             });
             for (const unit of baseUnits) recomputedUnitIds.add(unit.executionUnitId);
         } else {
-            const startIndex = cached.snapshot.committed.findIndex(
+            const startIndex = cached.snapshot.epochEvents.findIndex(
                 (event) => event.sequence === lastBase.firstSequence,
             );
             if (startIndex < 0) {
                 return this.buildSnapshot(input, committed);
             }
             const tailEvents = [
-                ...cached.snapshot.committed.slice(startIndex),
-                ...appended,
+                ...cached.snapshot.epochEvents.slice(startIndex),
+                ...appendedEpochEvents,
             ];
             const tailUnits = this.executionUnitAdapter.adapt(tailEvents, {
                 committedThroughSequence: boundary,
@@ -495,11 +514,11 @@ export class TrajectoryModelContextAssembler {
         const native = input.nativeConversationIdentity === undefined
             ? new Map<string, readonly NativeModelExchange[]>()
             : collectNativeModelExchanges(
-                committed,
+                epochEvents,
                 input.nativeConversationIdentity,
                 this.eventProjector,
             );
-        const units = this.mergeNativeUnits(input, committed, baseUnits, native);
+        const units = this.mergeNativeUnits(input, epochEvents, baseUnits, native);
         const cachedSemantic = new Map(cached.snapshot.units.map((unit, index) => [
             unit.executionUnitId,
             cached.snapshot.semanticUnits[index]!,
@@ -534,6 +553,7 @@ export class TrajectoryModelContextAssembler {
 
         return {
             committed,
+            epochEvents,
             baseUnits,
             units,
             semanticUnits,
@@ -611,10 +631,70 @@ export class TrajectoryModelContextAssembler {
         }
     }
 
+    private async loadPriorRunExchanges(
+        input: TrajectoryModelContextAssemblyInput,
+        currentRunEpochEvents: readonly TrajectoryEvent[],
+    ): Promise<readonly NativeModelExchange[]> {
+        const identity = input.nativeConversationIdentity;
+        if (identity === undefined) return [];
+        if (hasNativeIdentityMismatch(currentRunEpochEvents, identity)) return [];
+
+        const slices = resolveEpochPriorRunSlices(input.goal);
+        if (slices.length === 0) return [];
+
+        let exchanges: NativeModelExchange[] = [];
+        for (const slice of slices) {
+            const events = await this.readArchivedRunSlice(input.goal.id, slice, input.control);
+            if (hasNativeIdentityMismatch(events, identity)) {
+                exchanges = [];
+            }
+            const collected = collectNativeModelExchanges(events, identity, this.eventProjector);
+            const runExchanges = [...collected.values()]
+                .flat()
+                .sort((left, right) => left.responseSequence - right.responseSequence);
+            exchanges.push(...runExchanges);
+        }
+        return Object.freeze(exchanges);
+    }
+
+    private async readArchivedRunSlice(
+        goalId: string,
+        slice: EpochPriorRunSlice,
+        control: ExecutionControl | undefined,
+    ): Promise<readonly TrajectoryEvent[]> {
+        const cacheKey = `${goalId}\u0000${slice.runId}\u0000${slice.committedThroughSequence}\u0000${slice.excludedFactSequences.join(",")}`;
+        let committed = this.archivedRunCache.get(cacheKey);
+        if (committed === undefined) {
+            committed = await this.readCommittedTrajectory(
+                goalId,
+                slice.runId,
+                slice.committedThroughSequence,
+                slice.excludedFactSequences,
+                control,
+            );
+            this.rememberArchivedRunCache(cacheKey, committed);
+        }
+        return filterEpochEvents(committed, slice.minSequence);
+    }
+
+    private rememberArchivedRunCache(
+        key: string,
+        events: readonly TrajectoryEvent[],
+    ): void {
+        this.archivedRunCache.delete(key);
+        this.archivedRunCache.set(key, events);
+        while (this.archivedRunCache.size > MAX_CACHED_ARCHIVED_RUNS) {
+            const oldest = this.archivedRunCache.keys().next().value;
+            if (oldest === undefined) break;
+            this.archivedRunCache.delete(oldest);
+        }
+    }
+
     private assembleContextFromCommitted(
         input: TrajectoryModelContextAssemblyInput,
         snapshot: AssemblerTrajectorySnapshot,
         compaction?: import("../../model-view/src/index").ModelContextCompactionView,
+        priorRunExchanges: readonly NativeModelExchange[] = [],
     ): ModelTrajectoryContext {
         throwIfAborted(input.control);
         if (input.view.workingMemory === undefined) {
@@ -673,12 +753,20 @@ export class TrajectoryModelContextAssembler {
             budget.warmBudget,
             snapshot.warmMeasurements,
         );
+        const currentHotUsed = sumHotMeasurements(finalSelection.selected, snapshot.hotMeasurements);
+        const remainingPriorBudget = Math.max(0, reallocatedHotBudget - currentHotUsed);
+        const retainedPriorExchanges = selectPriorRunExchangesForBudget(
+            priorRunExchanges,
+            this.policy.estimator,
+            remainingPriorBudget,
+        );
 
         return freezeContext({
             measuredAs: budget.measuredAs,
             softOverflow: false,
             hot: finalSelection.selected.map((unit) =>
                 projectedById.get(unit.executionUnitId)!),
+            ...(retainedPriorExchanges.length === 0 ? {} : { priorRunExchanges: retainedPriorExchanges }),
             warm: finalWarm.retained,
             budget,
             ...(compaction === undefined ? {} : { compaction }),
@@ -895,11 +983,29 @@ interface WarmReductionForAssembly {
     readonly retainedMeasurement: number;
 }
 
+function filterEpochEvents(
+    events: readonly TrajectoryEvent[],
+    minSequence: number,
+): readonly TrajectoryEvent[] {
+    return minSequence <= 0 ? events : events.filter((event) => event.sequence >= minSequence);
+}
+
+function sumHotMeasurements(
+    selected: readonly ModelExecutionUnit[],
+    measurements: ReadonlyMap<string, number>,
+): number {
+    let total = 0;
+    for (const unit of selected) {
+        total += measurements.get(unit.executionUnitId) ?? 0;
+    }
+    return total;
+}
+
 function contextEpochCacheKey(view: ModelInferenceView): string {
     const epoch = view.contextEpoch;
     return epoch === undefined
         ? "none"
-        : `${epoch.epochNumber}\u0000${epoch.conversationStartIndex}\u0000${epoch.openedAtSequence}`;
+        : `${epoch.epochNumber}\u0000${epoch.conversationStartIndex}\u0000${epoch.openedAtSequence}\u0000${epoch.originRunId ?? ""}\u0000${epoch.originOpenedAtSequence ?? ""}`;
 }
 
 function defaultFixedInput(view: ModelInferenceView): unknown {

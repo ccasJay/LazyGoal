@@ -116,3 +116,21 @@ test("statusFromRun 正确将 failed 与 cancelled 归为 Stopped 列", async ()
     else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+test("goalDisplayTitle 优先展示摘要标题并在缺失或空白时回退原始意图", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { location: { hash: "" } },
+  });
+
+  try {
+    const { goalDisplayTitle } = await import("../src/types");
+    assert.equal(goalDisplayTitle({ title: "审查 IPC 改动", intent: "请对长文本执行代码审查..." }), "审查 IPC 改动");
+    assert.equal(goalDisplayTitle({ title: "   ", intent: "原始意图" }), "原始意图");
+    assert.equal(goalDisplayTitle({ intent: "历史快照意图" }), "历史快照意图");
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

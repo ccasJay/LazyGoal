@@ -6,10 +6,15 @@ import type {
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
-import { createModelDirectory, directoryValue, modelDirectoryKey, type ModelConnection, type ModelDirectoryTarget, type ModelSource } from "../model-directory";
+import { createModelDirectory, directoryValue, modelDirectoryKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
 import { type ModelPickerTarget, errorMessage } from "../types";
+
+function directoryError(view: ModelDirectoryView): string | null {
+  return view.current.kind === "failed" ? view.current.error
+    : view.sources.kind === "failed" ? view.sources.error : null;
+}
 
 export function useModelSelection({
   session,
@@ -59,13 +64,12 @@ export function useModelSelection({
 
   const view = directory.view(target);
   const activeCatalog = directoryValue(view.current) ?? null;
+  const currentModelCatalog = draftSessionOpen ? null : activeCatalog;
+  const currentModelError = draftSessionOpen ? null : directoryError(view);
   const draftModelCatalog = draftSessionOpen ? activeCatalog : null;
   const draftModelId = draftModelCatalog?.models.find(model =>
     model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
-  const draftModelError = draftSessionOpen
-    ? view.current.kind === "failed" ? view.current.error
-      : view.sources.kind === "failed" ? view.sources.error : null
-    : null;
+  const draftModelError = draftSessionOpen ? directoryError(view) : null;
 
   const chooseModel = useCallback(
     async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void> => {
@@ -159,7 +163,8 @@ export function useModelSelection({
   return {
     modelPickerTarget,
     setModelPickerTarget,
-    currentModelCatalog: draftSessionOpen ? null : activeCatalog,
+    currentModelCatalog,
+    currentModelError,
     draftModelCatalog,
     draftModelId,
     draftModelError,

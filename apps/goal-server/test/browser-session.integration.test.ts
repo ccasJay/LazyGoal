@@ -324,113 +324,121 @@ test("真实 Web 入口并行启动 Worker、隔离实时正文和候选增量�
         assert.equal(stream.status, 200);
         const reader = stream.body?.getReader();
         assert.ok(reader);
-        const firstEvent = await withTimeout(reader.read(), "Goal event stream did not synchronize");
-        assert.equal(firstEvent.done, false);
-        assert.match(new TextDecoder().decode(firstEvent.value), /"type":"state_sync"/);
-        const decoder = new TextDecoder();
-        let streamed = "";
-        async function readUntil(pattern: RegExp): Promise<void> {
-            while (!pattern.test(streamed)) {
-                const chunk = await withTimeout(reader!.read(), `Missing Worker activity: ${pattern}`);
-                assert.equal(chunk.done, false);
-                streamed += decoder.decode(chunk.value, { stream: true });
-            }
-        }
-        modelServer.writeChunk(0, { content: "正在核对", reasoning_content: "PRIVATE_REASONING" });
-        await readUntil(/"kind":"assistant_text_delta","text":"正在核对"/);
-        modelServer.writeChunk(0, { tool_calls: [{ index: 0, id: "call-candidate", type: "function", function: {
-            name: "system_complete_task", arguments: '{"summary":"第一段',
-        } }] });
-        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"第一段"/);
-        modelServer.writeChunk(0, { tool_calls: [{ index: 0, function: {
-            arguments: '，第二段","privateField":"PRIVATE_ARGUMENT"}',
-        } }] });
-        await readUntil(/"kind":"candidate_preview"[^\n]*"text":"，第二段"/);
-        modelServer.writeChunk(1, { content: "OTHER_GOAL_OUTPUT" });
-        assert.equal((await request("/api/goals/goal-alpha", "GET")).body.goal.runStatus, "running");
-        assert.doesNotMatch(streamed, /PRIVATE_REASONING|PRIVATE_ARGUMENT|OTHER_GOAL_OUTPUT/);
-
-        const unsupportedMessage = await request("/api/goals/goal-alpha/inputs", "POST", {
-            kind: "message",
-            inputId: "follow-up-alpha",
-            runId: createAlpha.body.runId,
-            content: "Continue the Goal with another message.",
-        });
-        assert.equal(unsupportedMessage.status, 409);
-        assert.equal(unsupportedMessage.body.error, "CONTINUATION_UNAVAILABLE");
-        const unchangedAfterUnsupportedMessage = await request("/api/goals/goal-alpha", "GET");
-        assert.equal(unchangedAfterUnsupportedMessage.status, 200);
-        assert.equal(unchangedAfterUnsupportedMessage.body.goal.currentRunId, createAlpha.body.runId);
-        assert.deepEqual(unchangedAfterUnsupportedMessage.body.goal.pendingMessages ?? [], []);
-        assert.equal(unchangedAfterUnsupportedMessage.body.goal.messages.some((message: { content: string }) =>
-            message.content === "Continue the Goal with another message."), false);
-
-        const metricsStream = await fetch(`${origin}/goals/goal-alpha/metrics/stream`, {
-            headers: { authorization: `Bearer ${token}`, origin },
-            signal: AbortSignal.timeout(12_000),
-        });
-        assert.equal(metricsStream.status, 200);
-        const metricsReader = metricsStream.body?.getReader();
-        assert.ok(metricsReader);
-        const firstMetrics = await withTimeout(metricsReader.read(), "Goal metrics did not synchronize");
-        assert.match(new TextDecoder().decode(firstMetrics.value), /"missingCalls":1/);
-
-        const stopAlpha = await request("/api/goals/goal-alpha/inputs", "POST", {
-            kind: "interrupt",
-            inputId: "cancel-alpha",
-            runId: createAlpha.body.runId,
-        });
-        assert.equal(stopAlpha.status, 202, JSON.stringify(stopAlpha.body));
-        await readUntil(/"kind":"candidate_invalidated"[^\n]*"reason":"cancelled"/);
-        await reader.cancel().catch(() => undefined);
-        const cancelAlpha = persistedTriggers.read("cancel-alpha");
-        assert.ok(cancelAlpha !== undefined && cancelAlpha.type === "instruction");
-        assert.equal(cancelAlpha.name, "Cancel Goal run");
-        assert.deepEqual(cancelAlpha.payload, { action: "cancel", runId: createAlpha.body.runId });
-        assertOnlyCreationTimestamp(cancelAlpha);
-        const stopBeta = await request("/api/goals/goal-beta/inputs", "POST", {
-            kind: "interrupt",
-            inputId: "cancel-beta",
-            runId: createBeta.body.runId,
-        });
-        assert.equal(stopBeta.status, 202, JSON.stringify(stopBeta.body));
-        await withTimeout(modelServer.closed, "Worker model requests did not stop", 15_000);
-        await waitFor(async () => {
-            const [alpha, beta] = await Promise.all([
-                root!.workspaceGoalStore.restore("goal-alpha"),
-                root!.workspaceGoalStore.restore("goal-beta"),
-            ]);
-            return alpha?.state.run.status === "cancelled" && beta?.state.run.status === "cancelled";
-        }, "Cancelled Goal snapshots did not persist");
-
-        const stopped = await request("/api/goals/goal-alpha", "GET");
-        assert.equal(stopped.body.goal.runStatus, "cancelled");
-        assert.equal(stopped.body.goal.execution.state, "inactive");
-        const permissionProfile = await request("/api/project/permission-profile", "GET");
-        assert.equal(permissionProfile.status, 200);
-        assert.equal(permissionProfile.body.profile.sandbox, "workspace-write");
-        assert.equal(permissionProfile.body.profile.reviewer, "user");
-        const setProfile = await request("/api/project/permission-profile", "POST", {
-            profile: { sandbox: "workspace-write", approvals: "on-request", reviewer: "auto_review", writableRoots: [] },
-            expectedRevision: permissionProfile.body.revision,
-        });
-        assert.equal(setProfile.status, 200);
-        assert.equal(setProfile.body.profile.reviewer, "auto_review");
-        const exemptions = await request(`/api/goals/goal-alpha/exemptions?runId=${String(createAlpha.body.runId)}`, "GET");
-        assert.equal(exemptions.status, 200);
-        assert.deepEqual(exemptions.body.exemptions, []);
-        const history = await request("/api/goals", "GET");
-        assert.ok((history.body.goals as Array<Record<string, any>>).some((goal) => goal.goalId === "goal-alpha"));
-        const runs = await request("/api/goals/goal-alpha/trajectory/runs", "GET");
-        assert.equal(runs.status, 200);
-        const metrics = await request("/goals/goal-alpha/metrics", "GET");
-        assert.equal(metrics.status, 200);
         try {
-            const update = await withTimeout(metricsReader.read(), "Metrics stream did not update after Worker saved the cancellation");
-            assert.equal(update.done, false);
-            assert.match(new TextDecoder().decode(update.value), /event: snapshot/);
+            const firstEvent = await withTimeout(reader.read(), "Goal event stream did not synchronize");
+            assert.equal(firstEvent.done, false);
+            assert.match(new TextDecoder().decode(firstEvent.value), /"type":"state_sync"/);
+            const decoder = new TextDecoder();
+            let streamed = "";
+            async function readUntil(pattern: RegExp): Promise<void> {
+                while (!pattern.test(streamed)) {
+                    const chunk = await withTimeout(reader!.read(), `Missing Worker activity: ${pattern}`);
+                    assert.equal(chunk.done, false);
+                    streamed += decoder.decode(chunk.value, { stream: true });
+                }
+            }
+            modelServer.writeChunk(0, { content: "正在核对", reasoning_content: "PUBLIC_REASONING" });
+            await readUntil(/"kind":"assistant_reasoning_delta"[^\n]*"text":"PUBLIC_REASONING"/);
+            await readUntil(/"kind":"assistant_text_delta","text":"正在核对"/);
+            modelServer.writeChunk(0, { tool_calls: [{ index: 0, id: "call-candidate", type: "function", function: {
+                name: "system_complete_task", arguments: '{"summary":"第一段',
+            } }] });
+            await readUntil(/"kind":"candidate_preview"[^\n]*"text":"第一段"/);
+            modelServer.writeChunk(0, { tool_calls: [{ index: 0, function: {
+                arguments: '，第二段","privateField":"PRIVATE_ARGUMENT"}',
+            } }] });
+            await readUntil(/"kind":"candidate_preview"[^\n]*"text":"，第二段"/);
+            modelServer.writeChunk(1, { content: "OTHER_GOAL_OUTPUT" });
+            assert.equal((await request("/api/goals/goal-alpha", "GET")).body.goal.runStatus, "running");
+            assert.doesNotMatch(streamed, /"kind":"assistant_text_delta"[^\n]*PUBLIC_REASONING/);
+            assert.doesNotMatch(streamed, /PRIVATE_ARGUMENT|OTHER_GOAL_OUTPUT/);
+
+            const unsupportedMessage = await request("/api/goals/goal-alpha/inputs", "POST", {
+                kind: "message",
+                inputId: "follow-up-alpha",
+                runId: createAlpha.body.runId,
+                content: "Continue the Goal with another message.",
+            });
+            assert.equal(unsupportedMessage.status, 409);
+            assert.equal(unsupportedMessage.body.error, "CONTINUATION_UNAVAILABLE");
+            const unchangedAfterUnsupportedMessage = await request("/api/goals/goal-alpha", "GET");
+            assert.equal(unchangedAfterUnsupportedMessage.status, 200);
+            assert.equal(unchangedAfterUnsupportedMessage.body.goal.currentRunId, createAlpha.body.runId);
+            assert.deepEqual(unchangedAfterUnsupportedMessage.body.goal.pendingMessages ?? [], []);
+            assert.equal(unchangedAfterUnsupportedMessage.body.goal.messages.some((message: { content: string }) =>
+                message.content === "Continue the Goal with another message."), false);
+
+            const metricsStream = await fetch(`${origin}/goals/goal-alpha/metrics/stream`, {
+                headers: { authorization: `Bearer ${token}`, origin },
+                signal: AbortSignal.timeout(12_000),
+            });
+            assert.equal(metricsStream.status, 200);
+            const metricsReader = metricsStream.body?.getReader();
+            assert.ok(metricsReader);
+            try {
+                const firstMetrics = await withTimeout(metricsReader.read(), "Goal metrics did not synchronize");
+                const firstMetricsText = new TextDecoder().decode(firstMetrics.value);
+                assert.match(firstMetricsText, /"missingCalls":0/);
+                assert.match(firstMetricsText, /"cacheExcludedCalls":1/);
+
+                const stopAlpha = await request("/api/goals/goal-alpha/inputs", "POST", {
+                    kind: "interrupt",
+                    inputId: "cancel-alpha",
+                    runId: createAlpha.body.runId,
+                });
+                assert.equal(stopAlpha.status, 202, JSON.stringify(stopAlpha.body));
+                await readUntil(/"kind":"candidate_invalidated"[^\n]*"reason":"cancelled"/);
+                await reader.cancel().catch(() => undefined);
+                const cancelAlpha = persistedTriggers.read("cancel-alpha");
+                assert.ok(cancelAlpha !== undefined && cancelAlpha.type === "instruction");
+                assert.equal(cancelAlpha.name, "Cancel Goal run");
+                assert.deepEqual(cancelAlpha.payload, { action: "cancel", runId: createAlpha.body.runId });
+                assertOnlyCreationTimestamp(cancelAlpha);
+                const stopBeta = await request("/api/goals/goal-beta/inputs", "POST", {
+                    kind: "interrupt",
+                    inputId: "cancel-beta",
+                    runId: createBeta.body.runId,
+                });
+                assert.equal(stopBeta.status, 202, JSON.stringify(stopBeta.body));
+                await withTimeout(modelServer.closed, "Worker model requests did not stop", 15_000);
+                await waitFor(async () => {
+                    const [alpha, beta] = await Promise.all([
+                        root!.workspaceGoalStore.restore("goal-alpha"),
+                        root!.workspaceGoalStore.restore("goal-beta"),
+                    ]);
+                    return alpha?.state.run.status === "cancelled" && beta?.state.run.status === "cancelled";
+                }, "Cancelled Goal snapshots did not persist");
+
+                const stopped = await request("/api/goals/goal-alpha", "GET");
+                assert.equal(stopped.body.goal.runStatus, "cancelled");
+                assert.equal(stopped.body.goal.execution.state, "inactive");
+                const permissionProfile = await request("/api/project/permission-profile", "GET");
+                assert.equal(permissionProfile.status, 200);
+                assert.equal(permissionProfile.body.profile.sandbox, "workspace-write");
+                assert.equal(permissionProfile.body.profile.reviewer, "user");
+                const setProfile = await request("/api/project/permission-profile", "POST", {
+                    profile: { sandbox: "workspace-write", approvals: "on-request", reviewer: "auto_review", writableRoots: [] },
+                    expectedRevision: permissionProfile.body.revision,
+                });
+                assert.equal(setProfile.status, 200);
+                assert.equal(setProfile.body.profile.reviewer, "auto_review");
+                const exemptions = await request(`/api/goals/goal-alpha/exemptions?runId=${String(createAlpha.body.runId)}`, "GET");
+                assert.equal(exemptions.status, 200);
+                assert.deepEqual(exemptions.body.exemptions, []);
+                const history = await request("/api/goals", "GET");
+                assert.ok((history.body.goals as Array<Record<string, any>>).some((goal) => goal.goalId === "goal-alpha"));
+                const runs = await request("/api/goals/goal-alpha/trajectory/runs", "GET");
+                assert.equal(runs.status, 200);
+                const metrics = await request("/goals/goal-alpha/metrics", "GET");
+                assert.equal(metrics.status, 200);
+                const update = await withTimeout(metricsReader.read(), "Metrics stream did not update after Worker saved the cancellation");
+                assert.equal(update.done, false);
+                assert.match(new TextDecoder().decode(update.value), /event: snapshot/);
+            } finally {
+                await metricsReader.cancel().catch(() => undefined);
+            }
         } finally {
-            await metricsReader.cancel().catch(() => undefined);
+            await reader.cancel().catch(() => undefined);
         }
 
         await root.checkpointStore.save(fixtureGoal("archive-target", root, "completed"));
@@ -448,6 +456,7 @@ test("真实 Web 入口并行启动 Worker、隔离实时正文和候选增量�
         assert.equal(await serving, 130);
         serving = undefined;
     } finally {
+        await modelServer.close().catch(() => undefined);
         if (serving !== undefined) {
             process.emit("SIGINT");
             await serving.catch(() => undefined);
@@ -455,7 +464,6 @@ test("真实 Web 入口并行启动 Worker、隔离实时正文和候选增量�
         triggerStore?.close();
         await root?.lifecycle.close().catch(() => undefined);
         await root?.httpService.close().catch(() => undefined);
-        await modelServer.close();
         restoreEnvironment();
         await rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }

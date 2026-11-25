@@ -19,13 +19,17 @@ import {
     runMetricsPath,
 } from "../src/index";
 
-function started(callId = "call-1"): ModelCallMetricRecord {
+function started(
+    callId = "call-1",
+    stage?: "think" | "decide" | "completion_review",
+): ModelCallMetricRecord {
     return {
         recordType: "call_started",
         goalId: "goal/1",
         runId: "run 1",
         callId,
         modelId: "test-model",
+        ...(stage === undefined ? {} : { stage }),
         occurredAt: "2026-09-25T10:00:00.000Z",
     };
 }
@@ -35,7 +39,7 @@ test("JsonFileMetricsStore persists numeric call facts and restores them in orde
 
     try {
         const store = new JsonFileMetricsStore(directory);
-        const start = started();
+        const start = started("call-1", "completion_review");
         const finish: ModelCallMetricRecord = {
             recordType: "call_finished",
             goalId: "goal/1",

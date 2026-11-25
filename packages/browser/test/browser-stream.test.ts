@@ -1124,12 +1124,21 @@ test("真实模型调用链下的浏览器活动只包含公开正文与调用�
     opened.feed.close();
 
     const projected = activities.filter((event): event is Extract<BrowserGoalEvent, { type: "activity" }> => event.type === "activity");
-    assert.deepEqual(projected.map(event => event.activity.kind), ["model_started", "assistant_text_delta", "model_completed"]);
+    assert.deepEqual(projected.map(event => event.activity.kind), [
+        "model_started",
+        "assistant_text_delta",
+        "assistant_reasoning_delta",
+        "model_completed",
+    ]);
     const text = projected.find(event => event.activity.kind === "assistant_text_delta");
     assert.equal(text?.activity.kind === "assistant_text_delta" ? text.activity.text : undefined, PLAIN_MARKER);
     assert.match(text?.activity.kind === "assistant_text_delta" ? text.activity.sourceKey : "", /^model_text:/);
     assert.equal(text?.activity.kind === "assistant_text_delta" ? text.activity.startOffset : undefined, 0);
-    for (const marker of [JSON_MARKER, ARGUMENT_MARKER, REASONING_MARKER, METADATA_MARKER]) {
+    const reasoning = projected.find(event => event.activity.kind === "assistant_reasoning_delta");
+    assert.equal(reasoning?.activity.kind === "assistant_reasoning_delta" ? reasoning.activity.text : undefined, REASONING_MARKER);
+    assert.match(reasoning?.activity.kind === "assistant_reasoning_delta" ? reasoning.activity.sourceKey : "", /^model_reasoning:/);
+    assert.equal(reasoning?.activity.kind === "assistant_reasoning_delta" ? reasoning.activity.startOffset : undefined, 0);
+    for (const marker of [JSON_MARKER, ARGUMENT_MARKER, METADATA_MARKER]) {
         assert.equal(JSON.stringify(activities).includes(marker), false, marker);
     }
 });

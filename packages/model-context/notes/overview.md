@@ -10,7 +10,7 @@
 
 [`TrajectoryEventProjector`](../src/trajectory-event-projector.ts) 把事件投影为有界模型 DTO：大型成功 Observation 以 SHA-256 与 prefix/suffix preview 替代完整载荷，Artifact 解析器只能返回已有引用，无引用时标记 `artifactAvailability: "unavailable"`。 [`collectNativeModelExchanges`](../src/native-model-history.ts) 重建原生调用交换：供应商调用 ID 与 Action 对应，审批等待与未结算调用不进入下一请求，切换 provider/端点/模型/协议结束旧续接段。OpenAI-compatible 响应保留同一份 `ModelContentBlock` 到 `LLMRequest.messages`；适配器按块投影 Chat Completions 字段。OpenAI 官方与 Gemini 继续使用各自既有消息投影，Gemini 签名仍随原始 Parts 回放。
 
-[`TrajectoryModelContextAssembler`](../src/trajectory-model-context-assembler.ts) 在一次调用内完成：按提交边界、Goal/Run、阶段、Epoch 与 Conversation 起点筛选已提交 frame；选择 Hot 连续后缀；用 `WarmReducer` 归约省略单元派生的有损 Warm 条目；把固定输入计量与 Hot/Warm 配额写入预算报告。Epoch 切换、历史裁剪或缺少有效基线时 Section 当前投影会重新完整注入；必需内容超限时在调用前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
+[`TrajectoryModelContextAssembler`](../src/trajectory-model-context-assembler.ts) 在一次调用内完成：按提交边界、Goal/Run、阶段、Epoch 与 Conversation 起点筛选已提交 frame；在当前 Run 内按 `contextEpoch.openedAtSequence` 切断 Compact 之前的旧工具轨迹并选择 Hot 连续后缀；用 `WarmReducer` 归约省略单元派生的有损 Warm 条目；在提供 `nativeConversationIdentity` 时通过 [`resolveEpochPriorRunSlices`](../src/epoch-trajectory-window.ts) 读取同一 Epoch 内前序归档 Run（`completed`/`cancelled`/`failed`）中已结算且原生身份连续的交换作为 `priorRunExchanges`（切换模型或跨过 Epoch 原点时截断，不将旧 Run 工具结果倒灌进当前 Run `hot` 或 `WorkingContext` JSON），并按剩余历史预算保留连续后缀；把固定输入计量与 Hot/Warm 配额写入预算报告。Epoch 切换、历史裁剪或缺少有效基线时 Section 当前投影会重新完整注入；必需内容超限时在调用前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
 
 [`context-lookup-projection`](../src/context-lookup-projection.ts) 与 [`goal-context-navigation`](../src/goal-context-navigation.ts) 把 Runtime Lookup 结果、阶段路线与重要信息目录投影为带来源范围与时效提示的模型 DTO。目标工作导航只消费 Runtime 已按各 `(goalId, runId)` 提交水位重建的瞬时历史阶段与 notes 投影，不自行读取旧 Run 的 Trajectory，也不把旧 Run 事实升级为当前 Run 的完成证据。
 

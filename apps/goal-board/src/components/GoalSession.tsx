@@ -1,8 +1,8 @@
 import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
-import { dispatchBrowserInput } from "../types";
+import { dispatchBrowserInput, goalDisplayTitle } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useActivityScroll } from "../hooks/useActivityScroll";
@@ -26,12 +26,13 @@ import {
   selectStopFacts,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
+  workbenchReasonText,
 } from "../workbench-actions";
 import { selectConnectionPresentation } from "../connection-presentation";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
 import { useSessionModel } from "../hooks/useSessionModel";
-import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl } from "./MessageComposer";
+import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
@@ -122,6 +123,9 @@ export function GoalSession({
   const {
     control,
     commandBusy,
+    compacting,
+    compactNotice,
+    dismissCompactNotice,
     commandError,
     draftGoalBusy,
     setCommandError,
@@ -129,6 +133,7 @@ export function GoalSession({
     onSubmitDraftMessage,
     onSubmitContinuation,
     onSubmitSpec,
+    onSubmitSteer,
     compactSession,
     onInterrupt,
     onSubmitResume,
@@ -167,11 +172,31 @@ export function GoalSession({
     }
   };
 
-  /** 在会话输入框内先识别 Slash 命令，再决定是否作为普通消息提交。 */
+  /** 在会话输入框内先识别输入模式与 Slash 命令，再决定是否作为普通消息提交。 */
   const submitSessionMessage = async (content: string): Promise<boolean> => {
+    if (composerMode === "spec") {
+      const ok = await onSubmitSpec(content);
+      if (ok) setComposerMode("default");
+      return ok;
+    }
+    if (content.trim() === "/spec") {
+      setComposerMode("spec");
+      setContinuationText("");
+      setCommandError(null);
+      return false;
+    }
     const dispatched = await dispatchBrowserInput(content);
     if (dispatched.kind === "error") {
       setCommandError(dispatched.message);
+      return false;
+    }
+    if (dispatched.kind === "model") {
+      if (session !== null && canSwitchCurrentModel) {
+        setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId });
+        setCommandError(null);
+        return true;
+      }
+      setCommandError("Model cannot be changed while this Run is active.");
       return false;
     }
     if (dispatched.kind === "compact") {
@@ -231,6 +256,16 @@ export function GoalSession({
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [continuationText, setContinuationText] = useState("");
+  const [steerText, setSteerText] = useState("");
+  const [composerMode, setComposerMode] = useState<ComposerMode>("default");
+  const continuationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const prevRunStatusRef = useRef(session?.runStatus);
+  const continuationAllowedCommands = useMemo(() => [
+    "spec",
+    "compact",
+    ...(canSwitchCurrentModel ? ["model"] : []),
+    ...(session?.supervisor === true ? [] : ["supergoal"]),
+  ], [canSwitchCurrentModel, session?.supervisor]);
 
   const projectionGoalKey = session?.goalId ?? null;
   useEffect(() => {
@@ -241,7 +276,21 @@ export function GoalSession({
   useEffect(() => {
     setDecisionSummaries([]);
     setContinuationText("");
+    setSteerText("");
+    setComposerMode("default");
   }, [projectionGoalKey]);
+
+  useEffect(() => {
+    if (!continuationAvailable) setComposerMode("default");
+  }, [continuationAvailable]);
+
+  useEffect(() => {
+    const previous = prevRunStatusRef.current;
+    prevRunStatusRef.current = session?.runStatus;
+    if (previous === "running" && continuationAvailable && !goalInfoOpen) {
+      continuationTextareaRef.current?.focus();
+    }
+  }, [session?.runStatus, continuationAvailable, goalInfoOpen]);
 
   const sessionGoalId = session?.goalId;
   useEffect(() => {
@@ -262,12 +311,21 @@ export function GoalSession({
     [activityPage, session, activityGroups, candidatePresentation],
   );
 
+  const timelineLayout = useMemo(
+    () => ({
+      projection: timelineProjection,
+      runStatus: session?.runStatus,
+      continuationAvailable,
+    }),
+    [timelineProjection, session?.runStatus, continuationAvailable],
+  );
+
   const timelineScroll = useActivityScroll({
     following: follow,
     setFollowing: setFollow,
     olderAvailable: activityPage?.range.olderAvailable === true,
     loadEarlier: () => void loadEarlierActivity(),
-    layout: timelineProjection,
+    layout: timelineLayout,
   });
 
   return (
@@ -330,7 +388,7 @@ export function GoalSession({
                     <Button variant="ghost" size="sm" type="button" key={goal.goalId} onClick={() => {
                       setCommandError(null);
                       onSelectGoal(goal.goalId);
-                    }}>{goal.intent}</Button>)}
+                    }}>{goalDisplayTitle(goal)}</Button>)}
                   {!goals.some(goal => goal.runStatus === "running" && !goal.archived) && <p>No running Goals found in the current list.</p>}
                   <Button variant="ghost" size="sm" type="button" onClick={() => { setCommandError(null); onViewGoals(); }}>View all Goals</Button>
                 </PopoverContent>
@@ -373,6 +431,7 @@ export function GoalSession({
               autoFocus
               busy={commandBusy}
               placeholder="Message LazyGoal…"
+              allowedCommands={["model"]}
               footerControls={
                 <>
                   {renderPermissionControl(false)}
@@ -528,7 +587,11 @@ export function GoalSession({
                       title="Jump to latest"
                       onClick={() => {
                         setFollow(true);
-                        void jumpToLatestActivity();
+                        if (activityWindow.page?.range.newerAvailable) {
+                          void jumpToLatestActivity();
+                        } else {
+                          timelineScroll.scrollToBottom();
+                        }
                       }}
                     >
                       <ArrowDown size={17} aria-hidden="true" />Jump to latest{activityWindow.unread > 0 ? ` (${activityWindow.unread})` : ""}
@@ -555,6 +618,21 @@ export function GoalSession({
 
           {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
             <div className="composer-area">
+              {compacting && (
+                <div className="command-notice compact-status" role="status">
+                  <span className="loading-mark small" aria-hidden="true" />
+                  <span>Compacting context…</span>
+                </div>
+              )}
+              {!compacting && compactNotice !== null && (
+                <div className="command-notice compact-status" role="status">
+                  <Check size={13} aria-hidden="true" />
+                  <span>{compactNotice}</span>
+                  <Button variant="ghost" size="sm" aria-label="Dismiss notice" onClick={dismissCompactNotice}>
+                    <X size={13} />
+                  </Button>
+                </div>
+              )}
               {!waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
                 <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
               )}
@@ -642,14 +720,12 @@ export function GoalSession({
                 </div>
               )}
               {waitingArea.processing && (
-                <div className="composer-note">This Goal is waiting for runtime processing.</div>
+                <div className="composer-note">This Goal is waiting to continue.</div>
               )}
-              {session.runStatus === "running" && (
+              {session.runStatus === "running" && recoveryRequired && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">
-                    {recoveryRequired
-                      ? "The previous Worker stopped while this Run was active. Its last action may have had external effects."
-                      : "This Goal is running in a Worker."}
+                    This Run stopped unexpectedly while active. Its last action may have had external effects.
                   </div>
                   <div className="composer-tools">
                     <div className="composer-controls">{renderPermissionControl(true)}</div>
@@ -662,7 +738,7 @@ export function GoalSession({
                       <CurrentModelControl label={retainedModelLabel} enabled={false} />
                       <div className="composer-recover-actions">
                         <RunRecoveryActions
-                          recoveryRequired={recoveryRequired}
+                          recoveryRequired
                           resume={workbench.resume}
                           stop={workbench.stop}
                           busy={commandBusy}
@@ -675,6 +751,52 @@ export function GoalSession({
                   </div>
                 </div>
               )}
+              {session.runStatus === "running" && !recoveryRequired && (
+                <>
+                  {(session.pendingSteers?.length ?? 0) > 0 && (
+                    <div className="command-notice pending-steers-bar" role="status" aria-label="Pending steer messages">
+                      <span>
+                        Queued steer ({session.pendingSteers!.length}): {session.pendingSteers![session.pendingSteers!.length - 1]!.content}
+                      </span>
+                    </div>
+                  )}
+                  <MessageComposer
+                    key={`steer-${session.goalId}`}
+                    busy={commandBusy}
+                    hideSendButton={steerText.trim().length === 0}
+                    submitBlocked={!workbench.steer.available}
+                    submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
+                    placeholder="Send a steer message while this Run is active…"
+                    textareaLabel="Steer this Run"
+                    showHint={false}
+                    draftValue={steerText}
+                    onDraftChange={setSteerText}
+                    allowedCommands={[]}
+                    submitLabels={{ idle: "Send steer", busy: "Sending steer", empty: "Type a steer message" }}
+                    footerControls={renderPermissionControl(true)}
+                    sendControls={
+                      <>
+                        {session.supervisor === true && (
+                          <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                        )}
+                        <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                        {thinkingEffortControl}
+                        <CurrentModelControl label={retainedModelLabel} enabled={false} />
+                        <RunRecoveryActions
+                          recoveryRequired={false}
+                          resume={workbench.resume}
+                          stop={workbench.stop}
+                          busy={commandBusy}
+                          stopping={stopFacts.localRequested}
+                          onInterrupt={() => void onInterrupt()}
+                          onResume={onSubmitResume}
+                        />
+                      </>
+                    }
+                    onSubmit={onSubmitSteer}
+                  />
+                </>
+              )}
               {session.runStatus === "created" && (recoveryRequired ? (
                 <RunRecoveryRow
                   resume={workbench.resume}
@@ -684,7 +806,7 @@ export function GoalSession({
                   onResume={onSubmitResume}
                 />
               ) : (
-                <div className="composer-note">The Runtime is starting this Goal.</div>
+                <div className="composer-note">Starting this Goal…</div>
               ))}
               {waitingArea.recording && (
                 <div className="composer-note">The approved action is being recorded.</div>
@@ -707,6 +829,10 @@ export function GoalSession({
                   supervisor={session.supervisor === true}
                   onOpenModelPicker={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
                   onReleaseSupervisor={() => void releaseSupervisor()}
+                  allowedCommands={continuationAllowedCommands}
+                  composerMode={composerMode}
+                  onComposerModeChange={setComposerMode}
+                  textareaRef={continuationTextareaRef}
                 />
               )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />

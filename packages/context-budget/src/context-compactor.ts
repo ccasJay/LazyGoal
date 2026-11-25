@@ -47,7 +47,8 @@ export interface ContextCompactor<T> {
  * ```
  */
 export class DropOldestContextCompactor implements ContextCompactor<unknown> {
-    private readonly characterBudget: number;
+    /** 本实例当前生效的 Conversation 字符软上限。 */
+    readonly characterBudget: number;
 
     /**
      * @param characterBudget - Conversation 的正安全整数软预算。

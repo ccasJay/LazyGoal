@@ -14,8 +14,29 @@ test("classifies retryable status and parses Retry-After", () => {
     assert.equal(failure.status, 429);
     assert.equal(failure.retryAfterMs, 2000);
     assert.equal(classifyTransientModelFailure({ status: 503 })?.reason, "service_unavailable");
-    assert.equal(classifyTransientModelFailure({ cause: Object.assign(new Error("fetch failed"), { code: "ECONNRESET" }) })?.reason, "connection");
+    const resetFailure = classifyTransientModelFailure({ cause: Object.assign(new Error("fetch failed"), { code: "ECONNRESET" }) });
+    assert.equal(resetFailure?.reason, "connection");
+    assert.match(resetFailure?.detail ?? "", /ECONNRESET/);
     assert.equal(classifyTransientModelFailure({ errorMessage: "HTTP 429: rate limited" })?.reason, "rate_limited");
+});
+
+test("extracts bounded and redacted failure detail from transient transport errors", () => {
+    const refused = classifyTransientModelFailure({
+        message: "fetch failed",
+        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), { code: "ECONNREFUSED" }),
+    });
+    assert.equal(refused?.reason, "connection");
+    assert.match(refused?.detail ?? "", /ECONNREFUSED/);
+
+    const redacted = classifyTransientModelFailure({
+        message: "fetch failed for https://api.example.com/v1?api_key=secret123&token=abc with Authorization: Bearer sk-secret-token-value",
+        cause: Object.assign(new Error("socket hang up"), { code: "UND_ERR_SOCKET" }),
+    });
+    assert.equal(redacted?.reason, "connection");
+    assert.ok(redacted?.detail);
+    assert.match(redacted.detail, /UND_ERR_SOCKET/);
+    assert.doesNotMatch(redacted.detail, /secret123|sk-secret-token-value|token=abc/i);
+    assert.ok(redacted.detail.length <= 200);
 });
 
 test("does not classify auth, quota, protocol, or unknown failures for retry", () => {

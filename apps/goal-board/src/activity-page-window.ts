@@ -8,11 +8,11 @@ import type {
 /** 最多缓存的历史 Activity 页数量。 */
 export const MAX_CACHED_ACTIVITY_PAGES = 3;
 /** Activity 打开时自动预取更早历史的项数预算。 */
-export const ACTIVITY_PREFETCH_ITEM_BUDGET = 300;
+export const ACTIVITY_PREFETCH_ITEM_BUDGET = 5_000;
 /** 一次 Activity 读取请求的页大小；使用协议允许的上限，避免小历史因默认页被误报为未加载。 */
 export const ACTIVITY_PAGE_LIMIT = 100;
 /** 一次预取最多连续读取的页数。 */
-export const ACTIVITY_PREFETCH_MAX_PAGES = 6;
+export const ACTIVITY_PREFETCH_MAX_PAGES = 50;
 /** 最多缓存的正文分段数量。 */
 export const MAX_CACHED_MESSAGE_DETAILS = 3;
 /** 距底部该距离内视为仍在跟随最新内容。 */
@@ -162,10 +162,31 @@ export function mergeLatestPage(state: ActivityWindowState, page: BrowserActivit
   if (!state.following && state.page.range.newerAvailable) {
     return { ...state, newest, unread };
   }
-  const merged: BrowserActivityPage = {
-    ...page,
-    items: mergeActivityItems(state.page.items, page.items),
-  };
+  const overlapsEarlier = state.page.range.first !== undefined
+    && state.page.range.last !== undefined
+    && page.range.first !== undefined
+    && laterThan(page.range.first, state.page.range.first)
+    && !laterThan(page.range.first, state.page.range.last);
+  const { beforeCursor: _pageBeforeCursor, ...pageWithoutBeforeCursor } = page;
+  const merged: BrowserActivityPage = overlapsEarlier
+    ? {
+      ...pageWithoutBeforeCursor,
+      items: mergeActivityItems(state.page.items, page.items),
+      gaps: [
+        ...state.page.gaps.filter((gap) => gap.direction === "older"),
+        ...page.gaps.filter((gap) => gap.direction === "newer"),
+      ],
+      range: {
+        ...page.range,
+        first: state.page.range.first,
+        olderAvailable: state.page.range.olderAvailable,
+      },
+      ...(state.page.beforeCursor === undefined ? {} : { beforeCursor: state.page.beforeCursor }),
+    }
+    : {
+      ...page,
+      items: mergeActivityItems(state.page.items, page.items),
+    };
   return { ...applyActivityPage(state, mergePageContexts(state.page, page, merged)), newest, unread };
 }
 

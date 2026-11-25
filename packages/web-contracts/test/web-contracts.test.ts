@@ -179,7 +179,7 @@ test("Activity 与窄状态 wire guards 接受有界安全 DTO 并拒绝原始�
         items: [{ ...page.items[0]!, previewId: "x".repeat(201) }],
     }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], payload: { secret: "raw" } }] }), true);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], content: "x".repeat(4_001), contentLength: 4_001 }] }), false);
+    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], content: "x".repeat(64_001), contentLength: 64_001 }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], purpose: undefined }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], role: "user", purpose: "answer" }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, limit: 101 }), false);
@@ -823,8 +823,8 @@ test("Activity contracts keep strict layers, open layers and UTF-16 limits", () 
         purpose: "answer" as const,
         runId: "run-1",
         position,
-        content: "a".repeat(4_000),
-        contentLength: 4_000,
+        content: "a".repeat(64_000),
+        contentLength: 64_000,
         truncated: false,
     };
     const page = {
@@ -844,9 +844,9 @@ test("Activity contracts keep strict layers, open layers and UTF-16 limits", () 
     assert.equal(isBrowserActivityPage(page), true);
     assert.equal(isBrowserActivityPage({ ...page, futureField: true }), true);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, futureField: true }] }), true);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "a".repeat(4_001), contentLength: 4_001 }] }), false);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "😀".repeat(2_000), contentLength: 4_000 }] }), true);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "😀".repeat(2_001), contentLength: 4_002 }] }), false);
+    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "a".repeat(64_001), contentLength: 64_001 }] }), false);
+    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "😀".repeat(32_000), contentLength: 64_000 }] }), true);
+    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, content: "😀".repeat(32_001), contentLength: 64_002 }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, contentLength: 1 }] }), false);
     assert.equal(isBrowserActivityPage({
         ...page,

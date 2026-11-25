@@ -69,7 +69,7 @@ test("an unstarted recoverable Run resumes without the unknown-effects confirmat
   try {
     const { page, server } = env;
     assert.ok(server);
-    await page.getByText("This Goal has not started in the current Worker.", { exact: true }).waitFor();
+    await page.getByText("This Goal has not started yet.", { exact: true }).waitFor();
     const resume = page.getByRole("button", { name: "Resume Run", exact: true });
     assert.equal(await resume.isDisabled(), false);
     await resume.click();
@@ -94,7 +94,7 @@ test("an interrupted recoverable Run confirms before resuming", { timeout: 30_00
     const { page, server } = env;
     assert.ok(server);
     await page.getByText(
-      "The previous Worker stopped while this Run was active. Its last action may have had external effects.",
+      "This Run stopped unexpectedly while active. Its last action may have had external effects.",
       { exact: true },
     ).waitFor();
     const resume = page.getByRole("button", { name: "Resume Run", exact: true });
@@ -121,7 +121,7 @@ test("an interrupted recoverable Run confirms before resuming", { timeout: 30_00
   }
 });
 
-test("waiting for runtime processing shows only the processing note", { timeout: 30_000 }, async () => {
+test("waiting to continue shows only the processing note", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({
     view: "session",
     goalId: WAITING_GOAL_ID,
@@ -129,7 +129,7 @@ test("waiting for runtime processing shows only the processing note", { timeout:
   });
   try {
     const { page } = env;
-    await page.getByText("This Goal is waiting for runtime processing.", { exact: true }).waitFor();
+    await page.getByText("This Goal is waiting to continue.", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Resume Run", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Stop Run", exact: true }).count(), 0);
     assert.equal(await page.getByRole("textbox", { name: "Continue this Goal" }).count(), 0);
@@ -166,7 +166,7 @@ test("a pending action without an interaction view keeps the bottom controls and
     const controls = page.locator(".composer-extra-controls");
     await controls.waitFor();
     assert.equal(await controls.locator("button.current-model-control").count(), 1);
-    assert.equal(await page.getByText("This Goal is waiting for runtime processing.", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("This Goal is waiting to continue.", { exact: true }).count(), 0);
     assert.equal(await page.getByText("The approved action is being recorded.", { exact: true }).count(), 0);
     const guide = page.getByRole("button", { name: "Scroll to pending approval form" });
     assert.equal(await guide.count(), 0, "the hint stays hidden while the page follows the latest activity");

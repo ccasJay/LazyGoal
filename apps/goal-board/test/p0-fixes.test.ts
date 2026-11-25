@@ -24,11 +24,11 @@ test("style.css contains fixed jump and command-notice styles", () => {
   assert.ok(css.includes("border-bottom: var(--border-width) solid var(--line)"));
   assert.ok(css.includes("background: var(--panel)"));
 
-  // 2. jump button positioned at bottom-right
+  // 2. jump button centered at bottom to avoid covering trailing timeline controls
   assert.ok(css.includes(".jump"));
   assert.ok(css.includes("bottom: 24px"));
-  assert.ok(css.includes("right: 24px"));
-  assert.ok(css.includes("transform: none"));
+  assert.ok(css.includes("left: 50%"));
+  assert.ok(css.includes("transform: translateX(-50%)"));
 
   // 3. command-notice notification style
   assert.ok(css.includes(".command-notice"));

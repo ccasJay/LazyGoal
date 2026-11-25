@@ -696,3 +696,272 @@ test("已提交的阈值压缩正文按 Epoch 指针进入下一轮分层上下�
     assert.equal(assembled.trajectoryContext?.compaction?.firstSequence, 1);
     assert.equal(assembled.trajectoryContext?.compaction?.lastSequence, 5);
 });
+
+function nativeToolEventsForRun(
+    runId: string,
+    startSequence: number,
+    unitId: string,
+    callId: string,
+    modelCallId: string,
+    conversationPosition: number,
+    identity: {
+        readonly provider: "openai-compatible";
+        readonly endpoint: string;
+        readonly model: string;
+        readonly protocol: "openai-chat";
+    },
+    settled = true,
+): TrajectoryEvent[] {
+    const actionId = `act-${callId}`;
+    const observation = { kind: "success" as const, output: `from-${runId}`, summary: `Read ${runId}` };
+    const mk = (sequence: number, payload: TrajectoryEventDraft["payload"]) => allocateImmutableEvent(
+        {
+            goalId: "goal-layered",
+            runId,
+            phase: "executing",
+            executionUnitId: unitId,
+            eventType: payload.type,
+            payload,
+        } as TrajectoryEventDraft,
+        sequence,
+        `${runId}-ev-${sequence}`,
+    );
+    const list: TrajectoryEvent[] = [
+        mk(startSequence, {
+            type: "model_response_received",
+            stage: "decide",
+            epochNumber: 0,
+            conversationPosition,
+            modelCallId,
+            message: {
+                role: "assistant",
+                blocks: [{
+                    index: 0,
+                    type: "tool_call",
+                    callId,
+                    toolId: "read_file",
+                    argumentsJson: JSON.stringify({ path: `${runId}.ts` }),
+                }],
+                continuation: { identity },
+            },
+        }),
+        mk(startSequence + 1, {
+            type: "decision_received",
+            decision: {
+                kind: "tool_call",
+                action: { actionId, toolId: "read_file", input: { path: `${runId}.ts` } },
+            },
+        }),
+        mk(startSequence + 2, {
+            type: "action_staged",
+            action: { actionId, toolId: "read_file", input: { path: `${runId}.ts` } },
+            approvalStatus: "approved",
+        }),
+        mk(startSequence + 3, {
+            type: "tool_started",
+            actionId,
+            toolId: "read_file",
+            input: { path: `${runId}.ts` },
+        }),
+    ];
+    if (settled) {
+        list.push(
+            mk(startSequence + 4, {
+                type: "tool_finished",
+                actionId,
+                toolId: "read_file",
+                observation,
+            }),
+            mk(startSequence + 5, {
+                type: "observation_recorded",
+                actionId,
+                observation,
+            }),
+        );
+    }
+    return list;
+}
+
+test("同 Epoch 跨 Run 组装保留 completed 与 cancelled/failed 的已结算原生交换，忽略未结算尾部", async () => {
+    const identity = {
+        provider: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1",
+        model: "deepseek-v4",
+        protocol: "openai-chat" as const,
+    };
+    const run1Events = nativeToolEventsForRun("run-1", 1, "unit-r1", "call-r1", "mc-r1", 1, identity, true);
+    const run2Settled = nativeToolEventsForRun("run-2", 1, "unit-r2-ok", "call-r2-ok", "mc-r2-ok", 3, identity, true);
+    const run2Unsettled = nativeToolEventsForRun("run-2", 7, "unit-r2-tail", "call-r2-tail", "mc-r2-tail", 3, identity, false);
+    const run3Events = nativeToolEventsForRun("run-layered", 1, "unit-r3", "call-r3", "mc-r3", 5, identity, true);
+
+    const trajectoryStore = new MemoryTrajectoryStore([
+        ...run1Events,
+        ...run2Settled,
+        ...run2Unsettled,
+        ...run3Events,
+    ]);
+    const assembler = new TrajectoryModelContextAssembler({ trajectoryStore, policy });
+    const base = layeredExecutingGoal(6);
+    const goal: Goal = {
+        ...base,
+        state: {
+            ...base.state,
+            completedRuns: [
+                { runId: "run-1", status: "completed", stepCount: 1, committedThroughSequence: 6, messageRange: { start: 0, end: 2 } },
+                { runId: "run-2", status: "cancelled", stepCount: 1, committedThroughSequence: 10, messageRange: { start: 2, end: 4 } },
+            ],
+        },
+    };
+    const view = new ModelInferenceProjector().project(goal, [], createEmptyWorkingMemory());
+    const assembled = await assembler.assemble({
+        goal,
+        view,
+        nativeConversationIdentity: identity,
+    });
+
+    assert.deepEqual(
+        assembled.trajectoryContext?.priorRunExchanges?.map((ex) => ex.modelCallId),
+        ["mc-r1", "mc-r2-ok"],
+    );
+    assert.deepEqual(
+        assembled.trajectoryContext?.hot.map((unit) => unit.executionUnitId),
+        ["unit-r3"],
+    );
+});
+
+test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹", async () => {
+    const identity = {
+        provider: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1",
+        model: "deepseek-v4",
+        protocol: "openai-chat" as const,
+    };
+    const run1Events = nativeToolEventsForRun("run-1", 1, "unit-r1", "call-r1", "mc-r1", 1, identity, true);
+    const run2BeforeCompact = nativeToolEventsForRun("run-2", 1, "unit-r2-old", "call-r2-old", "mc-r2-old", 3, identity, true);
+    const run2AfterCompact = nativeToolEventsForRun("run-2", 8, "unit-r2-new", "call-r2-new", "mc-r2-new", 3, identity, true);
+    const run3Events = nativeToolEventsForRun("run-layered", 1, "unit-r3", "call-r3", "mc-r3", 5, identity, true);
+
+    const trajectoryStore = new MemoryTrajectoryStore([
+        ...run1Events,
+        ...run2BeforeCompact,
+        ...run2AfterCompact,
+        ...run3Events,
+    ]);
+    const assembler = new TrajectoryModelContextAssembler({ trajectoryStore, policy });
+
+    // 场景 A：同 Run 内刚发生 Compact（openedAtSequence = 7）
+    const baseSameRun = layeredExecutingGoal(13);
+    const sameRunGoal: Goal = {
+        ...baseSameRun,
+        state: {
+            ...baseSameRun.state,
+            completedRuns: [
+                { runId: "run-1", status: "completed", stepCount: 1, committedThroughSequence: 6, messageRange: { start: 0, end: 2 } },
+            ],
+            run: {
+                ...baseSameRun.state.run,
+                id: "run-2",
+                committedThroughSequence: 13,
+                contextEpoch: {
+                    version: 1,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 7,
+                    originRunId: "run-2",
+                    originOpenedAtSequence: 7,
+                },
+            },
+        },
+    };
+    const sameRunView = new ModelInferenceProjector().project(sameRunGoal, [], createEmptyWorkingMemory());
+    const sameRunAssembled = await assembler.assemble({
+        goal: sameRunGoal,
+        view: sameRunView,
+        nativeConversationIdentity: identity,
+    });
+    assert.equal(sameRunAssembled.trajectoryContext?.priorRunExchanges, undefined);
+    assert.deepEqual(
+        sameRunAssembled.trajectoryContext?.hot.map((u) => u.executionUnitId),
+        ["unit-r2-new"],
+    );
+
+    // 场景 B：后继 Run 继承 originRunId = "run-2", originOpenedAtSequence = 7
+    const baseNextRun = layeredExecutingGoal(6);
+    const nextRunGoal: Goal = {
+        ...baseNextRun,
+        state: {
+            ...baseNextRun.state,
+            completedRuns: [
+                { runId: "run-1", status: "completed", stepCount: 1, committedThroughSequence: 6, messageRange: { start: 0, end: 2 } },
+                { runId: "run-2", status: "completed", stepCount: 2, committedThroughSequence: 13, messageRange: { start: 2, end: 4 } },
+            ],
+            run: {
+                ...baseNextRun.state.run,
+                contextEpoch: {
+                    version: 1,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 0,
+                    originRunId: "run-2",
+                    originOpenedAtSequence: 7,
+                },
+            },
+        },
+    };
+    const nextRunView = new ModelInferenceProjector().project(nextRunGoal, [], createEmptyWorkingMemory());
+    const nextRunAssembled = await assembler.assemble({
+        goal: nextRunGoal,
+        view: nextRunView,
+        nativeConversationIdentity: identity,
+    });
+    assert.deepEqual(
+        nextRunAssembled.trajectoryContext?.priorRunExchanges?.map((ex) => ex.modelCallId),
+        ["mc-r2-new"],
+    );
+    assert.deepEqual(
+        nextRunAssembled.trajectoryContext?.hot.map((u) => u.executionUnitId),
+        ["unit-r3"],
+    );
+});
+
+test("跨 Run 切换模型身份时截断旧 Run 原生交换且不倒灌进当前 Run hot", async () => {
+    const modelA = {
+        provider: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1",
+        model: "model-a",
+        protocol: "openai-chat" as const,
+    };
+    const modelB = {
+        provider: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1",
+        model: "model-b",
+        protocol: "openai-chat" as const,
+    };
+    const run1Events = nativeToolEventsForRun("run-1", 1, "unit-r1", "call-r1", "mc-r1", 1, modelA, true);
+    const run2Events = nativeToolEventsForRun("run-layered", 1, "unit-r2", "call-r2", "mc-r2", 3, modelB, true);
+
+    const trajectoryStore = new MemoryTrajectoryStore([...run1Events, ...run2Events]);
+    const assembler = new TrajectoryModelContextAssembler({ trajectoryStore, policy });
+    const base = layeredExecutingGoal(6);
+    const goal: Goal = {
+        ...base,
+        state: {
+            ...base.state,
+            completedRuns: [
+                { runId: "run-1", status: "completed", stepCount: 1, committedThroughSequence: 6, messageRange: { start: 0, end: 2 } },
+            ],
+        },
+    };
+    const view = new ModelInferenceProjector().project(goal, [], createEmptyWorkingMemory());
+    const assembled = await assembler.assemble({
+        goal,
+        view,
+        nativeConversationIdentity: modelB,
+    });
+
+    assert.equal(assembled.trajectoryContext?.priorRunExchanges, undefined);
+    assert.deepEqual(
+        assembled.trajectoryContext?.hot.map((u) => u.executionUnitId),
+        ["unit-r2"],
+    );
+});

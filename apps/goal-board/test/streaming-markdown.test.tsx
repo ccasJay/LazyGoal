@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import React from "react";
 
@@ -74,4 +76,35 @@ test("半截链接与未闭合围栏可以暂时重排，但不丢失已到达�
 
   assert.match(html, /正文开始/);
   assert.match(html, /example\.invalid/);
+});
+
+test("Markdown 正文列表恢复符号与编号样式而不影响非正文列表", async () => {
+  const html = await render("- 一级\n  - 二级\n    - 三级\n\n1. 第一步\n2. 第二步\n\n- [ ] 待办");
+  assert.match(html, /<ul>[\s\S]*<ul>[\s\S]*<ul>/);
+  assert.match(html, /<ol>[\s\S]*<li>第一步<\/li>/);
+  assert.match(html, /class="contains-task-list"/);
+
+  const style = await readFile(join(import.meta.dirname, "..", "src", "style.css"), "utf8");
+  assert.match(style, /\.markdown-body ul(?::not\(\.contains-task-list\))?\s*\{[^}]*list-style-type:\s*disc/);
+  assert.match(style, /\.markdown-body ul ul(?::not\(\.contains-task-list\))?\s*\{[^}]*list-style-type:\s*circle/);
+  assert.match(style, /\.markdown-body ul ul ul(?::not\(\.contains-task-list\))?\s*\{[^}]*list-style-type:\s*square/);
+  assert.match(style, /\.markdown-body ol\s*\{[^}]*list-style-type:\s*decimal/);
+  assert.doesNotMatch(style, /\.timeline-activity-member-think\s+ul/);
+  assert.doesNotMatch(style, /\.timeline-activity-member-think\s+ol/);
+  for (const nonProseList of [".timeline-activity-members", ".exemption-list", ".spec-draft-list", ".plan-list"]) {
+    assert.match(style, new RegExp(`${nonProseList.replace(".", "\\.")}\\s*\\{[^}]*list-style:\\s*none`));
+  }
+});
+
+test("宽 Markdown 表格保留横向滚动并避免表头单字折行与代码标识符词中截断", async () => {
+  const style = await readFile(join(import.meta.dirname, "..", "src", "style.css"), "utf8");
+  const tableRule = style.match(/\.markdown-table-scroll\s+table\s*\{([^}]*)\}/);
+  assert.ok(tableRule, ".markdown-table-scroll table rule required");
+  assert.match(tableRule![1]!, /max-width:\s*none/);
+  const thRule = style.match(/\.markdown-table-scroll\s+th\s*\{([^}]*)\}/);
+  assert.ok(thRule, ".markdown-table-scroll th rule required");
+  assert.match(thRule![1]!, /white-space:\s*nowrap/);
+  const codeRule = style.match(/\.markdown-table-scroll\s+td\s+code\s*\{([^}]*)\}/);
+  assert.ok(codeRule, ".markdown-table-scroll td code rule required");
+  assert.match(codeRule![1]!, /white-space:\s*nowrap/);
 });

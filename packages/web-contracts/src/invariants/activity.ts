@@ -30,7 +30,7 @@ function isOrderedGap(gap: BrowserActivityGap): boolean {
 }
 
 function isMessageItem(item: Extract<BrowserActivityItem, { type: "message" }>): boolean {
-    if (!hasUtf16LengthAtMost(item.content, 4_000)) return false;
+    if (!hasUtf16LengthAtMost(item.content, 64_000)) return false;
     if (item.contentLength < item.content.length) return false;
     if (item.previewId !== undefined
         && (!hasUtf16LengthAtMost(item.previewId, 200) || item.purpose !== "answer")) return false;
@@ -154,6 +154,13 @@ export function isActivityEvent(event: BrowserGoalActivityEvent): boolean {
                 && hasUtf16LengthAtMost(event.sourceKey, 400)
                 && Number.isSafeInteger(event.startOffset)
                 && event.startOffset >= 0;
+        case "assistant_reasoning_delta":
+            return hasUtf16LengthAtMost(event.text, 2_000)
+                && hasUtf16LengthAtMost(event.sourceEventId, 200)
+                && hasUtf16LengthAtMost(event.sourceKey, 400)
+                && Number.isSafeInteger(event.startOffset)
+                && event.startOffset >= 0
+                && (event.executionUnitId === undefined || hasUtf16LengthAtMost(event.executionUnitId, 200));
         case "assistant_text_invalidated":
             return hasUtf16LengthAtMost(event.sourceEventId, 200)
                 && hasUtf16LengthAtMost(event.sourceKey, 400)

@@ -54,6 +54,7 @@ interface PermissionDisplayProps extends PermissionPresetProps {
  */
 export function PermissionControl({
   open,
+  disabled = false,
   onToggle,
   onClose,
   profile,
@@ -68,6 +69,8 @@ export function PermissionControl({
   onRevokeExemption,
 }: PermissionDisplayProps & {
   open: boolean;
+  /** 为 `true` 时禁用权限触发器并收起弹层，与命令提交过渡期保持一致。 */
+  disabled?: boolean;
   onToggle: () => void;
   onClose: () => void;
   exemptions: readonly BrowserPermissionExemptionSummary[];
@@ -78,13 +81,15 @@ export function PermissionControl({
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => void;
 }) {
   const label = profile === null ? null : permissionPresetLabel(profile);
+  const effectiveOpen = disabled ? false : open;
   return (
-    <Popover open={open} onOpenChange={next => { if (next !== open) next ? onToggle() : onClose(); }}>
+    <Popover open={effectiveOpen} onOpenChange={next => { if (!disabled && next !== open) next ? onToggle() : onClose(); }}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm"
           type="button"
           className={`permission-trigger${profile?.sandbox === "danger-full-access" ? " wide-open" : ""}`}
-          aria-expanded={open}
+          disabled={disabled}
+          aria-expanded={effectiveOpen}
           aria-label={label === null ? "Permission" : `Permission: ${label}`}
         >
           <Shield size={13} aria-hidden="true" />
@@ -92,7 +97,7 @@ export function PermissionControl({
           <ChevronDown size={12} aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="permission-popover" aria-label="Project permissions">
+      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} onEscapeKeyDown={() => onClose()} className="permission-popover" aria-label="Project permissions">
         <PermissionPanel
           profile={profile}
           profileError={profileError}

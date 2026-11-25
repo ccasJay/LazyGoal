@@ -88,3 +88,42 @@ test("invalid control intent is rejected before dispatch", async () => {
         error: "invalid_control_command",
     });
 });
+
+test("session_input rejections map wire error codes to their HTTP status codes", async () => {
+    const cases = [
+        ["CONTEXT_COMPACTION_UNAVAILABLE", 409],
+        ["RUN_NOT_RUNNING", 409],
+        ["STEER_CONFLICT", 409],
+        ["BUSY", 409],
+        ["INVALID_INPUT", 400],
+        ["GOAL_NOT_FOUND", 404],
+        ["TEXT_TOO_LARGE", 413],
+        ["session_unavailable", 503],
+    ] as const;
+
+    for (const [errorCode, expectedStatus] of cases) {
+        const api = createApi({
+            session: {
+                create: async () => ({ ok: false, error: "create_failed" }),
+                submit: async () => ({ ok: false, error: errorCode }),
+                readInput: async () => ({ ok: true, found: false }),
+                readState: async () => undefined,
+                openEvents: async () => ({ ok: false, error: "goal_not_found" }),
+                listMessages: async () => ({ ok: false, error: "goal_not_found" }),
+                readMessage: async () => ({ ok: false, error: "goal_not_found" }),
+            },
+        });
+        const response = await postControl(api, {
+            kind: "session_input",
+            intentId: `intent-${errorCode}`,
+            goalId: "goal-1",
+            input: { kind: "compact", inputId: `intent-${errorCode}`, runId: "run-1" },
+        });
+        assert.equal(response.status, expectedStatus, `expected HTTP ${expectedStatus} for ${errorCode}`);
+        assert.deepEqual(await response.json(), {
+            intentId: `intent-${errorCode}`,
+            status: "rejected",
+            error: errorCode,
+        });
+    }
+});

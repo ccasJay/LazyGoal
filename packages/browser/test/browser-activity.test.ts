@@ -127,7 +127,11 @@ test("Activity 真实读取在多 Run 与长历史中固定水位、双向排页
         testAssistantMessage("旧 Run A", { runId: "run-old-1", messageId: "msg-old-1", position: { afterSequence: 1, order: 0 } }),
         testAssistantMessage("旧 Run B", { runId: "run-old-2", messageId: "msg-old-2", position: { afterSequence: 1, order: 0 } }),
         ...Array.from({ length: 50 }, (_, index) => testAssistantMessage(
-            index === 49 ? `${"x".repeat(3_999)}😀tail` : `message-${index}`,
+            index === 48
+                ? "m".repeat(5_000)
+                : index === 49
+                    ? `${"x".repeat(63_999)}😀tail`
+                    : `message-${index}`,
             { runId: initial.state.run.id, messageId: `msg-${index}`, position: { afterSequence: index * 2, order: 0 } },
         )),
     ];
@@ -169,10 +173,16 @@ test("Activity 真实读取在多 Run 与长历史中固定水位、双向排页
     assert.ok(initialGap?.last);
     assert.deepEqual(first.page.runs.map((run) => run.runId), ["run-old-1", "run-old-2", goal.state.run.id]);
     assert.equal(JSON.stringify(first.page).includes("PRIVATE_ACTIVITY_INPUT"), false);
+    const longUnclipped = first.page.items.find((item) => item.type === "message" && item.messageId === "msg-48");
+    assert.equal(longUnclipped?.type, "message");
+    if (longUnclipped?.type === "message") {
+        assert.equal(longUnclipped.content.length, 5_000);
+        assert.equal(longUnclipped.truncated, false);
+    }
     const lastMessage = first.page.items.find((item) => item.type === "message" && item.messageId === "msg-49");
     assert.equal(lastMessage?.type, "message");
     if (lastMessage?.type === "message") {
-        assert.equal(lastMessage.content.length, 3_999);
+        assert.equal(lastMessage.content.length, 63_999);
         assert.equal(lastMessage.truncated, true);
     }
 

@@ -31,9 +31,13 @@ export interface OrderedGoalEvent {
  * ```
  */
 export interface LiveTextBlock {
-  /** 连接的正文块身份。 */
+  /** 连接的正文或公开推理块身份。 */
   readonly sourceKey: string;
   readonly runId: string;
+  /** 通道类型；省略时按公开正文 `"text"` 处理，`"reasoning"` 以折叠思考项呈现。 */
+  readonly channel?: "text" | "reasoning";
+  /** 所属的真实执行单元；用于将公开思考流按事件流顺序与同单元工具/活动对齐。 */
+  readonly executionUnitId?: string;
   readonly content: string;
   readonly truncated: boolean;
   /** 该块是否仍在接收增量；已关闭的块不再显示流式光标。 */

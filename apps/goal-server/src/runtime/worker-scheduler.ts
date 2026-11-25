@@ -17,7 +17,7 @@ import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } fro
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
-import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress } from "./worker-process";
+import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
 import {
     createWorkerProcessRegistration,
     listWorkerProcessRegistrations,
@@ -225,6 +225,15 @@ export class WorkerScheduler {
         readonly env?: NodeJS.ProcessEnv;
         /** Worker 快照保存后通知宿主刷新只读指标。回调失败不影响快照提交。 */
         readonly notifyGoalSaved?: (goalId: string) => void;
+        /** Worker 发起或结束模型调用时通知宿主跟踪活跃调用并唤醒只读指标刷新。 */
+        readonly notifyModelCallMetric?: (event: {
+            readonly phase: "started" | "finished";
+            readonly goalId: string;
+            readonly runId: string;
+            readonly callId: string;
+        }) => void;
+        /** Worker 退出或 Goal 终态结算时清理残留的外部活跃调用标记。 */
+        readonly clearModelCallMetrics?: (goalId: string) => void;
         /**
          * 读取当前工作区权限档位。
          *
@@ -402,6 +411,34 @@ export class WorkerScheduler {
         if (queue?.workerId === undefined || queue.generation === undefined) return undefined;
         const slot = this.workers.get(queue.workerId);
         return slot?.generation === queue.generation && slot.process.assignedGoalId === queue.goalId ? slot : undefined;
+    }
+
+    /**
+     * 向当前正在执行指定 Goal Run 的 Worker 转发一条 Steer 指令。
+     *
+     * @remarks
+     * 仅在 Goal 队列存在已确认且仍在活跃绑定中的同代 Worker 时派发；不阻塞正在进行的 `advance`，
+     * 也不会在缺少活跃 Worker 时自动启动或重派进程。
+     *
+     * @param goalId - 目标 Goal 稳定标识。
+     * @param runId - 调用方预期仍在运行的 Run 标识。
+     * @param messageId - 客户端稳定输入身份，用于幂等去重与账本记录。
+     * @param content - 非空 Steer 文本正文。
+     * @returns Runtime 的受理结果或稳定拒绝错误码。
+     * @example
+     * ```ts
+     * const outcome = await scheduler.steerGoalRun("goal-1", "run-1", "steer-1", "Prioritize unit tests");
+     * ```
+     */
+    async steerGoalRun(goalId: string, runId: string, messageId: string, content: string): Promise<WorkerSteerResult> {
+        const queue = this.options.triggers.queueRecord(goalId);
+        const slot = this.cancellationWorker(queue);
+        if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
+        try {
+            return await slot.process.steer(goalId, runId, messageId, content);
+        } catch {
+            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        }
     }
 
     private async routeCancelTrigger(trigger: Trigger): Promise<WorkerProgress> {
@@ -856,9 +893,33 @@ export class WorkerScheduler {
         }
     }
 
+    private safeNotifyModelCallMetric(event: {
+        readonly phase: "started" | "finished";
+        readonly goalId: string;
+        readonly runId: string;
+        readonly callId: string;
+    }): void {
+        if (this.options.notifyModelCallMetric === undefined) return;
+        try {
+            this.options.notifyModelCallMetric(event);
+        } catch {
+            // 指标通知失败不影响 Worker 正常执行。
+        }
+    }
+
+    private safeClearModelCallMetrics(goalId: string | undefined): void {
+        if (goalId === undefined || this.options.clearModelCallMetrics === undefined) return;
+        try {
+            this.options.clearModelCallMetrics(goalId);
+        } catch {
+            // 指标清理失败不影响退出恢复或终态结算。
+        }
+    }
+
     private observeWorkerExit(slot: WorkerSlot): void {
         slot.process.onExit((exit) => {
             const goalId = slot.process.assignedGoalId;
+            this.safeClearModelCallMetrics(goalId);
             let task!: Promise<void>;
             task = this.recordWorkerLifecycle(slot.workerId, slot.generation, {
                 type: "worker_exited", pid: exit.pid, code: exit.code, signal: exit.signal, normal: exit.normal,
@@ -970,6 +1031,9 @@ export class WorkerScheduler {
             goals: this.options.goals,
             onLiveActivity: (event: WorkerLiveActivity) => {
                 for (const listener of this.liveActivityListeners.get(event.goalId) ?? []) listener(event);
+            },
+            onMetricsCall: (event: { readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }) => {
+                this.safeNotifyModelCallMetric(event);
             },
             onSnapshotSaved: (goal: Goal) => {
                 try {
@@ -1188,6 +1252,7 @@ export class WorkerScheduler {
             const triggerId = this.persistRunResponse(slot.workerId, slot.generation, goal, payload);
             await this.options.triggers.markWorkerGoalStatus(this.options.owner, slot.workerId, slot.generation, goalId, "terminal");
             this.options.triggers.markRouted(triggerId);
+            this.safeClearModelCallMetrics(goalId);
             slot.process.confirmTerminal(goalId);
             void this.pump();
         }

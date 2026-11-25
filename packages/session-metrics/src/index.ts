@@ -8,5 +8,6 @@ export type {
     SessionMetricsContextCapacityResolver,
     SessionMetricsSnapshot,
     SessionMetricsWatchEvent,
+    SettledContextOccupancy,
 } from "./session-metrics-service";
 export { createSessionMetricsRoutes } from "./session-metrics-http";

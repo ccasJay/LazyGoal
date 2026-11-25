@@ -8,13 +8,17 @@
  * 的正式消息不经过本状态。
  */
 
-/** 单个来源的临时正文。 */
+/** 单个来源的临时正文或公开思考流。 */
 export interface LivePreviewSource {
-  /** Runtime 正文来源键；同一块的所有增量累积到同一条正文。 */
+  /** Runtime 正文或推理来源键；同一块的所有增量累积到同一条内容。 */
   readonly sourceKey: string;
   /** 所属 Run 身份。 */
   readonly runId: string;
-  /** 已累积的公开正文；超过上限时保留前缀。 */
+  /** 来源通道；省略时按普通公开正文 `"text"` 处理，`"reasoning"` 不进入正式正文投影。 */
+  readonly channel?: "text" | "reasoning";
+  /** 所属的真实执行单元；用于将公开思考流按事件流顺序与同单元工具/活动对齐。 */
+  readonly executionUnitId?: string;
+  /** 已累积的公开正文或思考文本；超过上限时保留前缀。 */
   readonly content: string;
   /**
    * 已接纳的未截断正文总长度（UTF-16 code unit）。
@@ -40,13 +44,17 @@ export interface LivePreviewState {
   readonly sources: readonly LivePreviewSource[];
 }
 
-/** 一段到达的公开正文增量。 */
+/** 一段到达的公开正文或公开思考增量。 */
 export interface TextDeltaInput {
-  /** Runtime 正文来源键。 */
+  /** Runtime 正文或推理来源键。 */
   readonly sourceKey: string;
   /** 所属 Run 身份。 */
   readonly runId: string;
-  /** 本次增量的公开正文。 */
+  /** 来源通道；省略时按普通公开正文 `"text"` 处理。 */
+  readonly channel?: "text" | "reasoning";
+  /** 所属的真实执行单元；缺失时不推断。 */
+  readonly executionUnitId?: string;
+  /** 本次增量的公开文本。 */
   readonly text: string;
   /** 本次正文在未截断块正文中的起始位置（UTF-16 code unit）。 */
   readonly startOffset: number;
@@ -67,6 +75,8 @@ export type TextDeltaOutcome = "applied" | "ignored" | "duplicate" | "gap";
 
 /** 同时保留的临时正文来源上限。 */
 export const MAX_LIVE_PREVIEW_SOURCES = 4;
+/** 同时保留的公开思考来源上限；多步工具调用期间保留各步思考以维持事件流顺序。 */
+export const MAX_LIVE_REASONING_SOURCES = 16;
 /** 单个来源的公开正文上限（UTF-16 code unit）。 */
 export const MAX_LIVE_PREVIEW_LENGTH = 64_000;
 
@@ -152,6 +162,19 @@ export function applyTextDelta(
   return { state: appendToExisting(state, existing, delta, end), outcome: "applied" };
 }
 
+function boundSources(sources: readonly LivePreviewSource[]): readonly LivePreviewSource[] {
+  const texts = sources.filter((item) => (item.channel ?? "text") === "text");
+  const reasonings = sources.filter((item) => item.channel === "reasoning");
+  if (texts.length <= MAX_LIVE_PREVIEW_SOURCES && reasonings.length <= MAX_LIVE_REASONING_SOURCES) {
+    return sources;
+  }
+  const keptTextKeys = new Set(texts.slice(-MAX_LIVE_PREVIEW_SOURCES).map((item) => item.sourceKey));
+  const keptReasoningKeys = new Set(reasonings.slice(-MAX_LIVE_REASONING_SOURCES).map((item) => item.sourceKey));
+  return sources.filter((item) => item.channel === "reasoning"
+    ? keptReasoningKeys.has(item.sourceKey)
+    : keptTextKeys.has(item.sourceKey));
+}
+
 function openFromDelta(
   state: LivePreviewState,
   delta: TextDeltaInput,
@@ -161,13 +184,15 @@ function openFromDelta(
   const opened: LivePreviewSource = {
     sourceKey: delta.sourceKey,
     runId: delta.runId,
+    ...(delta.channel === undefined ? {} : { channel: delta.channel }),
+    ...(delta.executionUnitId === undefined ? {} : { executionUnitId: delta.executionUnitId }),
     content: truncated ? delta.text.slice(0, MAX_LIVE_PREVIEW_LENGTH) : delta.text,
     acceptedLength: delta.text.length,
     cursor: delta.cursor,
     truncated,
   };
   return {
-    state: { sources: [...state.sources, opened].slice(-MAX_LIVE_PREVIEW_SOURCES) },
+    state: { sources: boundSources([...state.sources, opened]) },
     outcome: "applied",
   };
 }
@@ -286,5 +311,5 @@ export function readSource(state: LivePreviewState, sourceKey: string): LivePrev
  * ```
  */
 export function latestSource(state: LivePreviewState, runId: string): LivePreviewSource | undefined {
-  return [...state.sources].reverse().find((item) => item.runId === runId);
+  return [...state.sources].reverse().find((item) => item.runId === runId && (item.channel ?? "text") === "text");
 }

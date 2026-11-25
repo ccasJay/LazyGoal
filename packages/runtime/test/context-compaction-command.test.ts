@@ -106,6 +106,16 @@ test("命令整理忽略阈值，并在同一 Epoch 上重复触发时给出反�
             advanced?.eventType === "context_epoch_advanced" ? advanced.payload.reason : undefined,
             "command_compaction",
         );
+        assert.equal(
+            afterFirst!.state.run.contextEpoch.openedAtSequence,
+            advanced!.sequence,
+            "openedAtSequence 应严格对齐 context_epoch_advanced 的真实落盘序号",
+        );
+        assert.equal(
+            afterFirst!.state.run.contextEpoch.originOpenedAtSequence,
+            advanced!.sequence,
+            "originOpenedAtSequence 应严格对齐 context_epoch_advanced 的真实落盘序号",
+        );
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
@@ -133,6 +143,63 @@ test("命令整理的 Run 身份必须与当前 Run 一致", async () => {
         const outcome = await runner.compactContextNow({ goalId: GOAL_ID, runId: "run-other" });
         assert.equal(outcome.kind, "unavailable");
         assert.equal(outcome.kind === "unavailable" ? outcome.reason : undefined, "run_mismatch");
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("常规多轮对话下跨 Run 存在大工具观测时，命令压缩按总移出体积判定缩减", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-command-compaction-tools-"));
+    try {
+        const store = new JsonFileGoalStore(join(directory, "goals"));
+        const trajectoryStore = new JsonFileTrajectoryStore(join(directory, "goals"));
+        const base = goalWithHistory();
+        const priorRunId = "run-prior-tools";
+        await trajectoryStore.append({
+            goalId: GOAL_ID,
+            runId: priorRunId,
+            phase: "executing",
+            executionUnitId: "unit-prior-1",
+            eventType: "observation_recorded",
+            payload: {
+                type: "observation_recorded",
+                actionId: "act-read-prior",
+                observation: {
+                    kind: "success",
+                    output: "Z".repeat(5000),
+                    summary: "Read lines 1-128 of context-epoch.ts (EOF).",
+                },
+            },
+        });
+        const seeded: Goal = {
+            ...base,
+            state: {
+                ...base.state,
+                completedRuns: [{
+                    runId: priorRunId,
+                    status: "completed",
+                    stepCount: 1,
+                    committedThroughSequence: 1,
+                    messageRange: { start: 0, end: 2 },
+                }],
+            },
+        };
+        await store.save(seeded);
+        const runner = new Runner({
+            store,
+            trajectoryStore,
+            executor: createStepExecutor(
+                async () => ({ kind: "wait", reason: "等待外部输入" }),
+                async () => ({ kind: "accept" as const }),
+            ),
+            contextCompaction: {
+                readOccupancy: async () => null,
+                compact: async () => "Summary longer than the short dialogue transcript: ".repeat(10),
+            },
+        });
+        await runner.run({ goalId: GOAL_ID, runId: RUN_ID });
+        const outcome = await runner.compactContextNow({ goalId: GOAL_ID, runId: RUN_ID });
+        assert.equal(outcome.kind, "compacted");
     } finally {
         await rm(directory, { recursive: true, force: true });
     }

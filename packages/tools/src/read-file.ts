@@ -199,7 +199,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
             return {
                 kind: "failure",
                 code: "REPEATED_FILE_NOT_FOUND",
-                message: `严禁重复读取已确认不存在的文件路径: ${requestedPath}！该文件已被确认为不存在。请立即使用 bash 调用 rg（必要时使用 shell fallback）搜索关键符号或类名，禁止盲猜文件路径。`,
+                message: `Do not re-read a file path already confirmed missing: ${requestedPath}. Use bash with rg (or a shell fallback) to search for symbols or filenames instead of guessing paths.`,
                 retryable: false,
             };
         }
@@ -235,7 +235,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                     try {
                         const st = await stat(resolve(this.sandbox.root, initPath));
                         if (st.isFile()) {
-                            alternativePathHint = `. 提示: 文件 ${requestedPath} 不存在，但存在同名 Python 模块包: ${initPath}，请直接读取该包的 __init__.py。`;
+                            alternativePathHint = `. Hint: ${requestedPath} does not exist, but a matching Python package exists at ${initPath}; read its __init__.py directly.`;
                         }
                     } catch {}
                 }
@@ -246,7 +246,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                     try {
                         const st = await stat(resolve(this.sandbox.root, stripped));
                         if (st.isFile()) {
-                            alternativePathHint = `. 提示: 检测到可能包含冗余目录前缀，工作区内存在真实文件: ${stripped}。`;
+                            alternativePathHint = `. Hint: redundant directory prefix detected; workspace file exists at ${stripped}.`;
                         }
                     } catch {}
                     if (!alternativePathHint && parts.length > 2 && parts[0] === parts[1]) {
@@ -254,7 +254,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                         try {
                             const st = await stat(resolve(this.sandbox.root, deduped));
                             if (st.isFile()) {
-                                alternativePathHint = `. 提示: 检测到重复根目录前缀，工作区内存在真实文件: ${deduped}。`;
+                                alternativePathHint = `. Hint: duplicated root directory prefix detected; workspace file exists at ${deduped}.`;
                             }
                         } catch {}
                     }

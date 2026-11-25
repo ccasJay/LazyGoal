@@ -439,6 +439,7 @@ export interface BrowserGoalListItem {
     readonly goalId: string;
     /** @pattern \S */
     readonly runId: string;
+    readonly title?: string;
     readonly intent: string;
     readonly workflowPhase: string;
     readonly runStatus: BrowserRunStatus;
@@ -492,6 +493,7 @@ export interface BrowserInterruption {
 export interface BrowserGoalSession {
     /** @pattern \S */
     readonly goalId: string;
+    readonly title?: string;
     readonly intent: string;
     /** @pattern \S */
     readonly currentRunId: string;
@@ -540,6 +542,7 @@ export interface BrowserGoalContinuation {
 export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly goalId: string;
+    readonly title?: string;
     readonly intent: string;
     /** @pattern \S */
     readonly currentRunId: string;
@@ -1964,6 +1967,34 @@ export type BrowserGoalActivityEvent =
         readonly startOffset: number;
     }
     | {
+        /** 公开原生思考流增量；只用于运行期展示，不转为正式消息。 */
+        readonly kind: "assistant_reasoning_delta";
+        readonly text: string;
+        readonly truncated: boolean;
+        /** @pattern \S */
+        readonly sourceEventId: string;
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 1 */
+        readonly sourceCursor: number;
+        /**
+         * Runtime 推理来源键；同一公开推理块的所有增量共享同一个键。
+         * @pattern \S
+         */
+        readonly sourceKey: string;
+        /**
+         * 本次思考在未截断推理块中的起始位置（UTF-16 code unit）。
+         * @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
+        readonly startOffset: number;
+        /**
+         * 该推理所属的真实执行单元；用于按事件流顺序与同单元活动对齐。
+         * @pattern \S
+         */
+        readonly executionUnitId?: string;
+    }
+    | {
         /**
          * Runtime 已确认该正文来源不会提交。
          *
@@ -2355,9 +2386,9 @@ export interface SessionMetricsContextUsage {
  * 整个 Goal 会话的模型指标聚合快照。
  *
  * @remarks
- * `contextCapacity` 独立于模型调用状态；`contextUsage` 仅在当前 Run 最近一次
- * 模型调用成功结算且使用当前模型时提供，调用进行中或失败时为 `null`，不回退到
- * 更早用量。缺少用量时仍保留已知容量。
+ * `contextCapacity` 独立于模型调用状态；展示用 `contextUsage` 会在当前 Run 调用进行中
+ * 或失败、以及未跨过 Compact 边界的同模型新 Run 尚未结算时保留最近一次已结算占用。
+ * 切换模型、最新成功调用无用量或跨过 Compact 边界时为 `null`。缺少用量时仍保留已知容量。
  *
  * @example
  * ```ts
@@ -2373,7 +2404,7 @@ export interface SessionMetricsSnapshot extends SessionMetricsValues {
     readonly roundCount: number;
     /** 当前工作窗口容量；模型配置或用户设置无法解析时为 `null`。 */
     readonly contextCapacity: SessionMetricsContextCapacity | null;
-    /** 当前工作窗口占用；没有当前模型的已结算成功调用时为 `null`。 */
+    /** 供界面展示的同模型最近工作窗口占用；切模型、最新成功调用无用量或跨过压缩边界时为 `null`。 */
     readonly contextUsage?: SessionMetricsContextUsage | null;
     readonly runs: readonly RunSessionMetrics[];
 }

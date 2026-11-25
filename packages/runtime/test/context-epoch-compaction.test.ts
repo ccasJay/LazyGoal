@@ -3,9 +3,14 @@ import { test } from "node:test";
 
 import {
     advanceContextEpoch,
+    allocateImmutableEvent,
     assertValidTrajectoryEventDraft,
     createGoal,
     createInitialContextEpoch,
+    inheritContextEpochForNextRun,
+    inheritExposedToolIds,
+    measureToolObservationCompactionCharacters,
+    renderToolObservationCompactionTranscript,
     TrajectoryProtocolError,
     type TrajectoryEventDraft,
 } from "../src/index";
@@ -70,15 +75,134 @@ test("advanceContextEpoch 携带压缩指针，未提供时省略该字段", () 
         number: 1,
         conversationStartIndex: 2,
         openedAtSequence: 5,
+        originRunId: "run-compaction",
+        originOpenedAtSequence: 5,
         compactionSourceRunId: "run-compaction",
+    });
+
+    const withOrigin = advanceContextEpoch(current, messages, 2, 5, {
+        originRunId: "run-checkpoint",
+    });
+    assert.deepEqual({ ...withOrigin }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 5,
+        originRunId: "run-checkpoint",
+        originOpenedAtSequence: 5,
     });
 
     const withoutPointer = advanceContextEpoch(current, messages, 2, 5);
     assert.equal("compactionSourceRunId" in withoutPointer, false);
+    assert.equal("originRunId" in withoutPointer, false);
     assert.throws(
         () => advanceContextEpoch(current, messages, 2, 5, { sourceRunId: "" }),
         /compaction source run must be non-empty/,
     );
+    assert.throws(
+        () => advanceContextEpoch(current, messages, 2, 5, { originRunId: "" }),
+        /origin run must be non-empty/,
+    );
+});
+
+test("inheritContextEpochForNextRun 保留 Epoch 原点与压缩指针并归零新 Run 局部起点", () => {
+    assert.deepEqual(
+        { ...inheritContextEpochForNextRun(createInitialContextEpoch(), "run-1") },
+        {
+            version: 1,
+            number: 0,
+            conversationStartIndex: 0,
+            openedAtSequence: 0,
+        },
+    );
+
+    const messages = [testUserMessage("first"), testAssistantMessage("ok"), testUserMessage("second")];
+    const compacted = advanceContextEpoch(createInitialContextEpoch(), messages, 2, 7, {
+        sourceRunId: "run-1",
+    });
+    const run2Epoch = inheritContextEpochForNextRun(compacted, "run-1");
+    assert.deepEqual({ ...run2Epoch }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-1",
+        originOpenedAtSequence: 7,
+        compactionSourceRunId: "run-1",
+    });
+
+    const run3Epoch = inheritContextEpochForNextRun(run2Epoch, "run-2");
+    assert.deepEqual({ ...run3Epoch }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-1",
+        originOpenedAtSequence: 7,
+        compactionSourceRunId: "run-1",
+    });
+
+    const withoutExplicitOrigin = inheritContextEpochForNextRun(
+        { version: 1, number: 1, conversationStartIndex: 2, openedAtSequence: 4 },
+        "run-legacy",
+    );
+    assert.deepEqual({ ...withoutExplicitOrigin }, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 2,
+        openedAtSequence: 0,
+        originRunId: "run-legacy",
+        originOpenedAtSequence: 4,
+    });
+
+    assert.throws(() => inheritContextEpochForNextRun(compacted, ""), /previous run id must be non-empty/);
+    assert.throws(
+        () => inheritContextEpochForNextRun(
+            { version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 0, originRunId: "run-1" },
+            "run-1",
+        ),
+        /must be paired/,
+    );
+    assert.throws(
+        () => inheritContextEpochForNextRun(
+            { version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 0, originRunId: "", originOpenedAtSequence: 0 },
+            "run-1",
+        ),
+        /origin coordinates are invalid/,
+    );
+});
+
+test("inheritExposedToolIds 保序去重并按新授权集合过滤", () => {
+    assert.deepEqual(
+        inheritExposedToolIds(["read_file", "edit_file", "read_file", "bash"], ["bash", "read_file"]),
+        ["read_file", "bash"],
+    );
+});
+
+test("工具观测提炼与体积计量覆盖 success/failure/rejected 与对象输出", () => {
+    const mkObs = (seq: number, observation: Extract<TrajectoryEventDraft, { eventType: "observation_recorded" }>["payload"]["observation"]) =>
+        allocateImmutableEvent({
+            goalId: "goal-compaction",
+            runId: "run-compaction",
+            phase: "executing",
+            executionUnitId: `unit-${seq}`,
+            eventType: "observation_recorded",
+            payload: { type: "observation_recorded", actionId: `act-${seq}`, observation },
+        }, seq);
+    const events = [
+        mkObs(1, { kind: "success", output: { lines: 128 }, summary: "read file" }),
+        mkObs(2, { kind: "success", output: "raw-text-output", summary: "" }),
+        mkObs(3, { kind: "failure", code: "ERR", message: "boom", retryable: false }),
+        mkObs(4, { kind: "rejected", reason: "denied" }),
+    ];
+    const transcript = renderToolObservationCompactionTranscript(events);
+    assert.match(transcript, /tool_observation\(#1\): read file/);
+    assert.match(transcript, /tool_observation\(#2\): raw-text-output/);
+    assert.match(transcript, /tool_observation\(#3\): failure: boom/);
+    assert.match(transcript, /tool_observation\(#4\): rejected: denied/);
+
+    const chars = measureToolObservationCompactionCharacters(events);
+    assert.equal(chars, JSON.stringify({ lines: 128 }).length + "read file".length + "raw-text-output".length + "boom".length + "denied".length);
 });
 
 test("context_epoch_advanced 接受带压缩正文的阈值切换", () => {
@@ -89,6 +213,21 @@ test("context_epoch_advanced 接受超窗恢复与命令触发的压缩切换", 
     for (const reason of ["context_window_recovery", "command_compaction"] as const) {
         assert.doesNotThrow(() => assertValidTrajectoryEventDraft(epochAdvanceDraft({ reason })), reason);
     }
+});
+
+test("session_input_admitted 接受 compact 输入种类", () => {
+    assert.doesNotThrow(() => assertValidTrajectoryEventDraft({
+        goalId: "goal-compaction",
+        runId: "run-compaction",
+        phase: "executing",
+        eventType: "session_input_admitted",
+        payload: {
+            type: "session_input_admitted",
+            inputId: "compact-1",
+            kind: "compact",
+            sequence: 1,
+        },
+    }));
 });
 
 test("context_epoch_advanced 拒绝压缩载荷与原因的错配", () => {
@@ -136,6 +275,8 @@ test("压缩指针随 Goal 快照往返，正文不进入快照", () => {
                     number: 1,
                     conversationStartIndex: 0,
                     openedAtSequence: 0,
+                    originRunId: "run-compaction",
+                    originOpenedAtSequence: 7,
                     compactionSourceRunId: "run-compaction",
                 },
             },
@@ -148,8 +289,28 @@ test("压缩指针随 Goal 快照往返，正文不进入快照", () => {
         number: 1,
         conversationStartIndex: 0,
         openedAtSequence: 0,
+        originRunId: "run-compaction",
+        originOpenedAtSequence: 7,
         compactionSourceRunId: "run-compaction",
     });
     assert.equal(JSON.stringify(encoded).includes("已验证"), false);
     assert.deepEqual(goalSnapshotCodec.decode(encoded).state.run.contextEpoch, value.state.run.contextEpoch);
+
+    const unpaired = {
+        ...encoded,
+        state: {
+            ...encoded.state,
+            run: {
+                ...encoded.state.run,
+                contextEpoch: {
+                    version: 1 as const,
+                    number: 1,
+                    conversationStartIndex: 0,
+                    openedAtSequence: 0,
+                    originRunId: "run-compaction",
+                },
+            },
+        },
+    };
+    assert.throws(() => goalSnapshotCodec.decode(unpaired), /originRunId.*originOpenedAtSequence|originOpenedAtSequence/);
 });

@@ -141,6 +141,7 @@ import {
 } from "../../execution-control/src/index";
 import {
     ModelRequestRetriesExhaustedError,
+    sanitizeModelFailureDetail,
     type ModelRequestAttemptFailure,
 } from "./model-request-failure";
 import {
@@ -218,8 +219,11 @@ import {
 } from "./context-epoch";
 import {
     evaluateCompactionBody,
+    measureToolObservationCompactionCharacters,
     renderCompactionTranscript,
+    renderToolObservationCompactionTranscript,
     selectCompactionWindow,
+    selectToolTrajectoryCompactionWindow,
     type ContextCompactionInput,
 } from "./context-compaction";
 import { withGoalMutationGate } from "./goal-mutation-gate";
@@ -1312,10 +1316,12 @@ class RunExecutor {
                     throw error;
                 }
                 if (!(error instanceof TransientModelRequestFailure)) throw error;
+                const detail = sanitizeModelFailureDetail(error.detail);
                 failures.push({
                     attempt,
                     reason: error.reason,
                     ...(error.status === undefined ? {} : { status: error.status }),
+                    ...(detail === undefined ? {} : { detail }),
                 });
                 await onTransientFailure?.(attempt, error);
                 if (attempt === 3) throw new ModelRequestRetriesExhaustedError(failures);
@@ -1334,6 +1340,7 @@ class RunExecutor {
         error: TransientModelRequestFailure,
         control?: ExecutionControl,
     ): Promise<Goal> {
+        const detail = sanitizeModelFailureDetail(error.detail);
         const draft: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -1347,6 +1354,7 @@ class RunExecutor {
                 attempt,
                 reason: error.reason,
                 ...(error.status === undefined ? {} : { status: error.status }),
+                ...(detail === undefined ? {} : { detail }),
             },
         };
         const event = await this.checkpointCommitter.append(draft, control);
@@ -2051,18 +2059,17 @@ class RunExecutor {
         }
 
         const epoch = goal.state.run.contextEpoch;
-        const window = selectCompactionWindow(goal.state.messages, epoch.conversationStartIndex);
-        if (window === undefined) return { kind: "skipped", reason: "no_window" };
-        const evictedTranscript = renderCompactionTranscript(window.evicted);
-        if (evictedTranscript.length === 0) return { kind: "skipped", reason: "empty" };
+        const candidates = await this.resolveCompactionCandidates(goal, control);
+        if (candidates === undefined) return { kind: "skipped", reason: "no_window" };
+        if (candidates.evictedTranscript.length === 0) return { kind: "skipped", reason: "empty" };
 
         let body: string | undefined;
         try {
             body = await scheduler.compact({
                 intent: goal.definition.intent,
-                evictedTranscript,
-                recentTranscript: renderCompactionTranscript(window.retained),
-                evictedCharacters: evictedTranscript.length,
+                evictedTranscript: candidates.evictedTranscript,
+                recentTranscript: candidates.recentTranscript,
+                evictedCharacters: candidates.evictedCharacters,
             });
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
@@ -2070,16 +2077,16 @@ class RunExecutor {
             return { kind: "skipped", reason: "failed" };
         }
         throwIfAborted(control);
-        const result = evaluateCompactionBody(body, evictedTranscript.length);
+        const result = evaluateCompactionBody(body, candidates.evictedCharacters);
         if (result.kind !== "compacted") return { kind: "skipped", reason: result.reason };
 
-        const openedAtSequence = goal.state.run.committedThroughSequence + 1;
         const source = await this.readCompactionSource(goal, epoch.openedAtSequence, control);
         if (source === undefined) return { kind: "skipped", reason: "source_unavailable" };
+        const openedAtSequence = source.nextSequence;
         const nextEpoch = advanceContextEpoch(
             epoch,
             goal.state.messages,
-            window.retainedStartIndex,
+            candidates.retainedStartIndex,
             openedAtSequence,
             { sourceRunId: goal.state.run.id },
         );
@@ -2090,6 +2097,7 @@ class RunExecutor {
         );
         const nextGoal = this.withRun(goal, {
             ...goal.state.run,
+            exposedToolIds: [],
             contextEpoch: nextEpoch,
         });
         const reason = trigger === "threshold"
@@ -2190,11 +2198,127 @@ class RunExecutor {
      * 当前 Epoch 的 `openedAtSequence` 与提交边界定义被移出范围；代表事件身份只用于
      * 恢复时核验，不参与正文。没有可读的 Trajectory 时不提交压缩。
      */
+    private async resolveCompactionCandidates(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<{
+        readonly evictedTranscript: string;
+        readonly recentTranscript: string;
+        readonly retainedStartIndex: number;
+        readonly evictedCharacters: number;
+    } | undefined> {
+        const epoch = goal.state.run.contextEpoch;
+        const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
+        const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
+        const observationChars = measureToolObservationCompactionCharacters(epochEvents);
+
+        const window = selectCompactionWindow(goal.state.messages, epoch.conversationStartIndex);
+        if (window !== undefined) {
+            const conversationTranscript = renderCompactionTranscript(window.evicted);
+            const evictedTranscript = toolTranscript.length === 0
+                ? conversationTranscript
+                : `${conversationTranscript}\n${toolTranscript}`;
+            return {
+                evictedTranscript,
+                recentTranscript: renderCompactionTranscript(window.retained),
+                retainedStartIndex: window.retainedStartIndex,
+                evictedCharacters: Math.max(evictedTranscript.length, conversationTranscript.length + observationChars),
+            };
+        }
+        const fallback = selectToolTrajectoryCompactionWindow(
+            goal.state.messages,
+            epoch.conversationStartIndex,
+            toolTranscript,
+        );
+        if (fallback === undefined) return undefined;
+        return {
+            ...fallback,
+            evictedCharacters: Math.max(fallback.evictedTranscript.length, observationChars),
+        };
+    }
+
+    private async readCurrentEpochCommittedEvents(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<readonly TrajectoryEvent[]> {
+        const store = this.trajectoryStore;
+        if (store === undefined) return [];
+        const prior = await this.readArchivedEpochEvents(store, goal, control);
+        const current = await this.readRunEpochSlice(
+            store,
+            goal.id,
+            goal.state.run.id,
+            goal.state.run.committedThroughSequence,
+            goal.state.run.excludedFactSequences,
+            goal.state.run.contextEpoch.openedAtSequence,
+            control,
+        );
+        return [...prior, ...current];
+    }
+
+    private async readArchivedEpochEvents(
+        store: TrajectoryStore,
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<readonly TrajectoryEvent[]> {
+        const completed = goal.state.completedRuns ?? [];
+        const startIndex = resolvePriorEpochStartIndex(goal, completed);
+        if (startIndex < 0) return [];
+        const epoch = goal.state.run.contextEpoch;
+        const events: TrajectoryEvent[] = [];
+        for (let index = startIndex; index < completed.length; index += 1) {
+            const record = completed[index]!;
+            const floor = epoch.number > 0 && index === startIndex
+                ? (epoch.originOpenedAtSequence ?? 0)
+                : 0;
+            const slice = await this.readRunEpochSlice(
+                store,
+                goal.id,
+                record.runId,
+                record.committedThroughSequence,
+                record.excludedFactSequences,
+                floor,
+                control,
+            );
+            events.push(...slice);
+        }
+        return events;
+    }
+
+    private async readRunEpochSlice(
+        store: TrajectoryStore,
+        goalId: string,
+        runId: string,
+        boundary: number,
+        excludedSequences: readonly number[] | undefined,
+        minSequence: number,
+        control?: ExecutionControl,
+    ): Promise<readonly TrajectoryEvent[]> {
+        if (boundary <= 0 || minSequence > boundary) return [];
+        const read = await store.readWithBoundary(
+            {
+                goalId,
+                runId,
+                ...(excludedSequences === undefined ? {} : { excludedSequences }),
+            },
+            boundary,
+        );
+        throwIfAborted(control);
+        return minSequence <= 0
+            ? read.committed
+            : read.committed.filter((event) => event.sequence >= minSequence);
+    }
+
     private async readCompactionSource(
         goal: Goal,
         firstSequence: number,
         control?: ExecutionControl,
-    ): Promise<{ readonly firstSequence: number; readonly lastSequence: number; readonly eventIds: readonly string[] } | undefined> {
+    ): Promise<{
+        readonly firstSequence: number;
+        readonly lastSequence: number;
+        readonly eventIds: readonly string[];
+        readonly nextSequence: number;
+    } | undefined> {
         const store = this.trajectoryStore;
         if (store === undefined) return undefined;
         const lastSequence = goal.state.run.committedThroughSequence;
@@ -2213,11 +2337,14 @@ class RunExecutor {
             event.sequence >= firstSequence && event.sequence <= lastSequence);
         if (inRange.length === 0) return undefined;
         throwIfAborted(control);
+        const tailMaxSequence = committed.uncommittedTail.at(-1)?.sequence ?? 0;
+        const nextSequence = Math.max(lastSequence, tailMaxSequence) + 1;
         return Object.freeze({
             firstSequence: inRange[0]!.sequence,
             lastSequence: inRange[inRange.length - 1]!.sequence,
             eventIds: Object.freeze([inRange[0]!.eventId, inRange[inRange.length - 1]!.eventId]
                 .filter((id, index, ids) => ids.indexOf(id) === index)),
+            nextSequence,
         });
     }
 
@@ -5756,6 +5883,7 @@ class RunExecutor {
                         messages,
                         newStart,
                         goal.state.run.committedThroughSequence + 1,
+                        { originRunId: goal.state.run.id },
                     );
                     const closedEpoch = toEpochRange(
                         currentEpoch,
@@ -5769,6 +5897,7 @@ class RunExecutor {
                     } = goal.state.run;
                     const nextGoal = this.withRun(goal, {
                         ...runWithoutPendingThink,
+                        exposedToolIds: [],
                         contextEpoch: nextEpoch,
                     });
                     goal = await this.commitDecision(nextGoal, [{
@@ -7635,4 +7764,16 @@ export class Runner {
     ): Promise<InterruptRunResult> {
         return this.executor.interrupt(ref, requestId, ledger);
     }
+}
+
+function resolvePriorEpochStartIndex(
+    goal: Goal,
+    completed: readonly NonNullable<Goal["state"]["completedRuns"]>[number][],
+): number {
+    if (completed.length === 0) return -1;
+    const epoch = goal.state.run.contextEpoch;
+    if (epoch.number === 0) return 0;
+    const originRunId = epoch.originRunId ?? epoch.compactionSourceRunId ?? goal.state.run.id;
+    if (originRunId === goal.state.run.id) return -1;
+    return completed.findIndex((record) => record.runId === originRunId);
 }

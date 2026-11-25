@@ -41,23 +41,26 @@ export class TransientModelRequestFailure extends Error {
     readonly kind = "transient_model_request" as const;
     readonly status: number | undefined;
     readonly retryAfterMs: number | undefined;
+    readonly detail: string | undefined;
 
     /**
      * @param reason - 适配器识别出的暂时故障类别。
-     * @param options - 可选 HTTP 状态码与服务端建议退避时间。
+     * @param options - 可选 HTTP 状态码、服务端建议退避时间与脱敏后的安全诊断摘要。
      */
     constructor(
         readonly reason: TransientModelFailureReason,
-        options: { readonly status?: number; readonly retryAfterMs?: number } = {},
+        options: { readonly status?: number; readonly retryAfterMs?: number; readonly detail?: string } = {},
     ) {
+        const normalizedDetail = options.detail?.trim() || undefined;
         super(
             `Transient model request failure: ${reason}${
                 options.status === undefined ? "" : ` (HTTP ${options.status})`
-            }`,
+            }${normalizedDetail === undefined ? "" : ` (${normalizedDetail})`}`,
         );
         this.name = "TransientModelRequestFailure";
         this.status = options.status;
         this.retryAfterMs = options.retryAfterMs;
+        this.detail = normalizedDetail;
     }
 }
 

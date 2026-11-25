@@ -84,6 +84,42 @@ test("createModelExecutionBinding: 成功构造字符兜底模式绑定", () => 
     assert.equal(binding.generation, 2);
     assert.equal(binding.modelCapabilities, undefined);
     assert.equal(binding.modelContextPolicy.estimator.unit, "character");
+    assert.equal(binding.modelContextPolicy.modelInputBudget, 196_608);
+});
+
+test("createModelExecutionBinding: character-v1 声明模型窗口时按窗口比例推导字符预算", () => {
+    const trajectoryStore = createInMemoryTrajectoryStore();
+    const adapter = new FakeAdapter();
+    const largeWindow = createModelExecutionBinding({
+        generation: 1,
+        selection: {
+            provider: "openai-compatible",
+            modelId: "large-window-model",
+            contextWindowTokens: 1_048_576,
+            maxOutputTokens: 128_000,
+            inputEstimator: { kind: "character-v1" },
+        },
+        ...stageAdapters(adapter),
+        trajectoryStore,
+    });
+    assert.equal(largeWindow.modelCapabilities, undefined);
+    assert.equal(largeWindow.modelContextPolicy.estimator.unit, "character");
+    assert.equal(largeWindow.modelContextPolicy.modelInputBudget, Math.floor(1_048_576 * 0.95 * 3));
+    assert.equal(largeWindow.modelContextPolicy.responseReserve, 128_000 * 3);
+
+    const smallWindow = createModelExecutionBinding({
+        generation: 2,
+        selection: {
+            provider: "openai-compatible",
+            modelId: "small-window-model",
+            contextWindowTokens: 32_768,
+            inputEstimator: { kind: "character-v1" },
+        },
+        ...stageAdapters(adapter),
+        trajectoryStore,
+    });
+    assert.equal(smallWindow.modelContextPolicy.modelInputBudget, Math.floor(32_768 * 0.95 * 3));
+    assert.ok(smallWindow.modelContextPolicy.modelInputBudget < 196_608);
 });
 
 test("createModelExecutionBinding 允许不同历史模式或省略模式平滑构造，自适应兼容", () => {

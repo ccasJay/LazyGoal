@@ -35,7 +35,7 @@ import type { LiveTextBlock } from "./live-timeline";
  */
 export type SessionTimelineEntry =
   | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
+  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
       readonly kind: "lookup";
@@ -54,7 +54,7 @@ export type SessionTimelineEntry =
   | { readonly kind: "interaction"; readonly itemId: string; readonly runId: string; readonly interactionId: string; readonly interactionKind: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "fact"; readonly itemId: string; readonly runId: string; readonly title: string; readonly detail?: string; readonly eventType: string; readonly executionUnitId?: string; readonly stageId?: string; readonly stageRevision?: number; readonly stageTarget?: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "terminal"; readonly itemId: string; readonly runId: string; readonly status: "completed" | "failed" | "cancelled"; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean }
+  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string }
   | { readonly kind: "candidate-preview"; readonly itemId: string; readonly presentationKey: string; readonly candidateId: string; readonly runId: string; readonly content: string; readonly status: "generating" | "ready" | "pending-verification"; readonly missingPrefix: boolean; readonly truncated: boolean };
 
 /**
@@ -255,6 +255,7 @@ function projectMessageEntry(
     ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
     ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
     content: item.content,
+    ...(item.truncated ? { truncated: true } : {}),
     position: item.position,
     ...findPreviewIssue(outputDisplay, goalId, item.runId, item.previewId),
   };
@@ -463,6 +464,7 @@ function projectPushMessageEntries(
       role: "assistant",
       purpose: "answer",
       content: message.content,
+      ...(message.truncated ? { truncated: true } : {}),
       position: {
         runId: message.runId,
         runOrder: run.runOrder,
@@ -509,6 +511,8 @@ export function livePreviewEntries(
       content: block.content,
       liveOrder: block.order,
       active: block.active,
+      ...(block.channel === undefined ? {} : { channel: block.channel }),
+      ...(block.executionUnitId === undefined ? {} : { executionUnitId: block.executionUnitId }),
     }));
 }
 

@@ -251,3 +251,117 @@ test("A late interaction result cannot settle a newer Worker request", { timeout
     assert.equal(await probe, child.pid);
     await worker.close();
 });
+
+test("SupervisorWorkerProcess forwards authenticated metrics-call events only for the assigned Goal", { timeout: 5000 }, async () => {
+    const child = new FakeWorkerChild();
+    const events: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }[] = [];
+    const goal = { id: goalId, state: { run: { id: runId } } } as unknown as Goal;
+    const options = {
+        workerId: "worker-metrics",
+        generation: "generation-metrics",
+        cwd: "/tmp",
+        workspaceIdentityRoot: "/tmp",
+        dataDirectory: "/tmp",
+        registration: {},
+        owner: {},
+        triggers: { workerClaim: () => goalId },
+        goals: { restore: async () => goal },
+        onMetricsCall: (event: { readonly phase: string; readonly goalId: string; readonly runId: string; readonly callId: string }) => {
+            events.push(event);
+        },
+    } as unknown as SupervisorWorkerProcessOptions;
+    const worker = Reflect.construct(SupervisorWorkerProcess, [options, child as unknown as ChildProcess, false]) as SupervisorWorkerProcess;
+
+    // 握手完成前的事件不得触发回调
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "pre-ready" });
+    child.emit("message", {
+        kind: "ready",
+        workerId: "worker-metrics",
+        generation: "generation-metrics",
+        pid: child.pid,
+        assignedGoalId: goalId,
+    });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId: "other-goal", runId, callId: "wrong-goal" });
+    child.emit("message", { kind: "metrics-call", phase: "unknown", goalId, runId, callId: "bad-phase" });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "   " });
+    child.emit("message", { kind: "metrics-call", phase: "started", goalId, runId, callId: "call-1" });
+    child.emit("message", { kind: "metrics-call", phase: "finished", goalId, runId, callId: "call-1" });
+    assert.deepEqual(events, [
+        { phase: "started", goalId, runId, callId: "call-1" },
+        { phase: "finished", goalId, runId, callId: "call-1" },
+    ]);
+
+    const cancellation = worker.cancel(goalId, runId, "cancel-metrics");
+    const command = await child.waitForCommand("cancel");
+    child.emit("message", { kind: "cancel-result", requestId: command.requestId, goalId, result: { kind: "terminal", status: "cancelled" } });
+    await cancellation;
+    worker.confirmTerminal(goalId);
+    await worker.close();
+});
+
+test("SupervisorWorkerProcess forwards steer concurrently with an active advance", { timeout: 5000 }, async () => {
+    const { worker, child } = createFakeWorker();
+    const advance = worker.advance(goalId);
+    const advanceCommand = await child.waitForCommand("advance");
+
+    const steer = worker.steer(goalId, runId, "steer-msg-1", "Focus on tests first");
+    const steerCommand = await child.waitForCommand("steer");
+    assert.ok(steerCommand.requestId !== undefined);
+    assert.deepEqual(child.commands.map((command) => command.kind), ["advance", "steer"]);
+
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: steerCommand.requestId,
+        goalId,
+        result: { ok: true, goalId, runId, messageId: "steer-msg-1", existing: false },
+    });
+    assert.deepEqual(await steer, { ok: true, goalId, runId, messageId: "steer-msg-1", existing: false });
+
+    const rejectedSteer = worker.steer(goalId, runId, "steer-msg-rejected", "Second steer");
+    const rejectedSteerCommand = await child.waitForCommand("steer", 2);
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: rejectedSteerCommand.requestId,
+        goalId,
+        result: { ok: false, error: "RUN_NOT_RUNNING" },
+    });
+    assert.deepEqual(await rejectedSteer, { ok: false, error: "RUN_NOT_RUNNING" });
+
+    await assert.rejects(worker.steer(goalId, runId, "steer-msg-empty", "   "), /required/);
+    assert.deepEqual(await worker.steer("other-goal", runId, "steer-msg-2", "nope"), { ok: false, error: "RUN_NOT_RUNNING" });
+
+    // 幂等重放透传 existing: true
+    const duplicateSteer = worker.steer(goalId, runId, "steer-msg-1", "Focus on tests first");
+    const duplicateCommand = await child.waitForCommand("steer", 3);
+    child.emit("message", {
+        kind: "steer-result",
+        requestId: duplicateCommand.requestId,
+        goalId,
+        result: { ok: true, goalId, runId, messageId: "steer-msg-1", existing: true },
+    });
+    assert.deepEqual(await duplicateSteer, { ok: true, goalId, runId, messageId: "steer-msg-1", existing: true });
+
+    child.emit("message", {
+        kind: "advance-result",
+        requestId: advanceCommand.requestId,
+        goalId,
+        result: { kind: "terminal", status: "completed" },
+    });
+    assert.deepEqual(await advance, { kind: "terminal", status: "completed" });
+    worker.confirmTerminal(goalId);
+    assert.deepEqual(await worker.steer(goalId, runId, "steer-after-release", "Too late"), { ok: false, error: "RUN_NOT_RUNNING" });
+    await worker.close();
+});
+
+test("WorkerScheduler.steerGoalRun returns RUN_NOT_RUNNING when no active Worker owns the Goal", async () => {
+    const { WorkerScheduler } = await import("../src/runtime/worker-scheduler");
+    const scheduler = Object.create(WorkerScheduler.prototype) as InstanceType<typeof WorkerScheduler>;
+    (scheduler as unknown as { options: unknown; workers: Map<string, unknown> }).options = {
+        triggers: { queueRecord: () => undefined },
+    };
+    (scheduler as unknown as { workers: Map<string, unknown> }).workers = new Map();
+    assert.deepEqual(await scheduler.steerGoalRun("missing-goal", "run-1", "msg-1", "Steer"), {
+        ok: false,
+        error: "RUN_NOT_RUNNING",
+    });
+});

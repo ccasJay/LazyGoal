@@ -196,13 +196,19 @@ export {
     createInitialContextEpoch,
     toEpochRange,
     advanceContextEpoch,
+    inheritContextEpochForNextRun,
+    inheritExposedToolIds,
     selectEpochConversationStart,
     selectLatestConversationStart,
+    type AdvanceContextEpochSource,
 } from "./context-epoch";
 export {
     evaluateCompactionBody,
+    measureToolObservationCompactionCharacters,
     renderCompactionTranscript,
+    renderToolObservationCompactionTranscript,
     selectCompactionWindow,
+    selectToolTrajectoryCompactionWindow,
 } from "./context-compaction";
 export type {
     ContextCompactionInput,
@@ -234,6 +240,7 @@ export type {
     ModelCallFinishedMetricRecord,
     ModelCallMetricReadQuery,
     ModelCallMetricRecord,
+    ModelCallMetricStage,
     ModelCallStartedMetricRecord,
     ModelCallMetricsRecorder,
     ModelCallMetricsCoverage,

@@ -506,3 +506,24 @@ test("memory_patch feedback survives the durable Trajectory boundary", async () 
         assert.deepEqual(events[0]!.payload, { type: "model_repair_feedback_recorded", stage: "decide", attempt: 1, feedback });
     });
 });
+
+test("JsonFileTrajectoryStore invalidates stale sequence and segment caches after another process appends", async () => {
+    await withStore(async (supervisorStore, directory) => {
+        const s1 = await supervisorStore.append(draft("run_created", { type: "run_created" }));
+        const s2 = await supervisorStore.append(draft("state_committed", { type: "state_committed", committedThroughSequence: 1 }));
+        assert.deepEqual([s1.sequence, s2.sequence], [1, 2]);
+
+        // 模拟独立 Worker 进程向同一个 Run 持续追加事件
+        const workerStore = new JsonFileTrajectoryStore(directory);
+        const w3 = await workerStore.append(draft("run_started", { type: "run_started" }));
+        const w4 = await workerStore.append(draft("state_committed", { type: "state_committed", committedThroughSequence: 3 }));
+        assert.deepEqual([w3.sequence, w4.sequence], [3, 4]);
+
+        // 回到 Supervisor 进程继续追加（例如 /compact）：必须感知外部写入并分配 sequence = 5
+        const s5 = await supervisorStore.append(draft("run_waiting", { type: "run_waiting", reason: "after worker" }));
+        assert.equal(s5.sequence, 5);
+
+        const all = await new JsonFileTrajectoryStore(directory).read({ goalId: "goal-1", runId: "run-1" });
+        assert.deepEqual(all.map((event) => event.sequence), [1, 2, 3, 4, 5]);
+    });
+});

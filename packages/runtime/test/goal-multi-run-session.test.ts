@@ -412,3 +412,61 @@ test("continuation without an explicit thinking effort uses the provider default
     assert.equal(result.ok, true);
     assert.equal((await store.restore(initial.id))?.state.modelSelection.reasoningEffort, undefined);
 });
+
+test("continuation inherits contextEpoch origin and authorized exposedToolIds across Runs", async () => {
+    const store = new InMemoryGoalStore();
+    const initial = completedGoal();
+    const compactedGoal: Goal = {
+        ...initial,
+        definition: {
+            ...initial.definition,
+            profile: {
+                ...initial.definition.profile,
+                toolIds: ["read_file", "edit_file"],
+            },
+        },
+        state: {
+            ...initial.state,
+            run: {
+                ...initial.state.run,
+                committedThroughSequence: 10,
+                exposedToolIds: ["read_file", "edit_file", "unauthorized_tool"],
+                contextEpoch: {
+                    version: 1,
+                    number: 1,
+                    conversationStartIndex: 1,
+                    openedAtSequence: 6,
+                    originRunId: initial.state.run.id,
+                    originOpenedAtSequence: 6,
+                    compactionSourceRunId: initial.state.run.id,
+                },
+            },
+        },
+    };
+    await store.save(compactedGoal);
+    const coordinator = new GoalCoordinator({
+        store,
+        scheduler: new WaitingScheduler(store),
+        trajectoryStore: trajectoryStoreFor(store),
+        runIdGenerator: () => "run-2",
+    });
+
+    const result = await coordinator.commitContinuation(
+        { goalId: compactedGoal.id, runId: compactedGoal.state.run.id },
+        "继续处理下一项",
+        "input-epoch-inherit",
+    );
+    assert.equal(result.ok, true);
+    const persisted = await store.restore(compactedGoal.id);
+    assert.ok(persisted);
+    assert.deepEqual(persisted.state.run.contextEpoch, {
+        version: 1,
+        number: 1,
+        conversationStartIndex: 1,
+        openedAtSequence: 0,
+        originRunId: initial.state.run.id,
+        originOpenedAtSequence: 6,
+        compactionSourceRunId: initial.state.run.id,
+    });
+    assert.deepEqual(persisted.state.run.exposedToolIds, ["read_file", "edit_file"]);
+});

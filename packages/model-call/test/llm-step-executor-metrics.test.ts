@@ -14,11 +14,13 @@ import {
 } from "../../runtime/src/index";
 import type { Goal, GoalMessage } from "../../runtime/src/domain";
 import {
+    createModelExecutionBinding,
     LLMStepExecutor,
+    MutableModelBinding,
 } from "../../model-execution/src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
 import { DropOldestContextCompactor } from "../../context-budget/src/index";
-import { createCurrentContextAssembler, currentProtocols, currentWorkingMemory } from "../../agent/test/current-fixtures";
+import { createCurrentContextAssembler, createInMemoryTrajectoryStore, currentProtocols, currentWorkingMemory } from "../../agent/test/current-fixtures";
 import { testUserMessage } from "../../runtime/test/current-fixtures";
 
 const renderer = await createDefaultPromptBundleRenderer();
@@ -147,6 +149,9 @@ test("LLMStepExecutor records provider usage, request duration, and first-text-t
     assert.equal(metricsStore.records.length, 2);
     const [started, finished] = metricsStore.records;
     assert.equal(started?.recordType, "call_started");
+    if (started?.recordType === "call_started") {
+        assert.equal(started.stage, "decide");
+    }
     assert.equal(finished?.recordType, "call_finished");
     if (started?.recordType !== "call_started" || finished?.recordType !== "call_finished") {
         assert.fail("expected a started and finished call record");
@@ -306,4 +311,53 @@ test("整块交付的流不伪造首个正文到完成的解码耗时", async ()
     assert.ok(finished?.recordType === "call_finished");
     assert.equal(finished.decodeDurationMs, undefined, "整块交付不得伪装逐 token 解码速率");
     assert.ok((finished.requestDurationMs ?? 0) > 0);
+});
+
+test("character-v1 声明大窗口模型时默认对话裁剪器随窗口扩容而不截断超过 196K 字符的对话", async () => {
+    const captured: LLMRequest[] = [];
+    const adapter: LLMAdapter = {
+        async generate(request: LLMRequest): Promise<LLMResponse> {
+            captured.push(request);
+            return completedResponse();
+        },
+    };
+    const binding = createModelExecutionBinding({
+        generation: 1,
+        selection: {
+            provider: "openai-compatible",
+            modelId: "large-window-model",
+            contextWindowTokens: 1_048_576,
+            maxOutputTokens: 128_000,
+            inputEstimator: { kind: "character-v1" },
+        },
+        thinkAdapter: adapter,
+        decideAdapter: adapter,
+        trajectoryStore: createInMemoryTrajectoryStore(),
+    });
+    const executor = new LLMStepExecutor({
+        bindingProvider: new MutableModelBinding(binding),
+        renderer,
+        contextCompactor: new DropOldestContextCompactor(),
+    });
+    const baseGoal = createGoalForMetrics();
+    const olderMarker = "OLDER_CONVERSATION_MUST_STAY";
+    const largeGoal: Goal = {
+        ...baseGoal,
+        state: {
+            ...baseGoal.state,
+            messages: [
+                testUserMessage(`${olderMarker}:${"a".repeat(120_000)}`),
+                testUserMessage(`SECOND_TURN:${"b".repeat(120_000)}`),
+            ],
+        },
+    };
+
+    const decision = await executor.execute({
+        ...input(),
+        goal: largeGoal,
+    });
+    assert.equal(decision.kind, "complete");
+    assert.equal(captured.length, 1);
+    const serialized = JSON.stringify(captured[0]!.messages);
+    assert.ok(serialized.includes(olderMarker), "大窗口 character-v1 模型不应在 196K 字符处提前裁剪较早对话");
 });

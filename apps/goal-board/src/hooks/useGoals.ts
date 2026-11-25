@@ -9,10 +9,12 @@ export function useGoals({
   selectedGoalId,
   onError,
   control,
+  accessToken,
 }: {
   selectedGoalId: string | null;
   onError?: (message: string | null) => void;
   control: ControlIntents;
+  accessToken?: string;
 }) {
   const goalList = control.state.resources.goals;
   const goals = goalList?.goals ?? [];
@@ -77,12 +79,14 @@ export function useGoals({
     }
   }, [onError, control.mergeResources]);
 
+  const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
-    if (!browserApi.hasAccessToken) {
+    if (!hasToken) {
       setGoalsLoading(false);
       onError?.("Open the local link printed by `lazygoal web` to connect this board.");
       return;
     }
+    setGoalsLoading(true);
     const controller = new AbortController();
     void browserApi
       .listGoals(controller.signal)
@@ -97,7 +101,7 @@ export function useGoals({
         if (!controller.signal.aborted) setGoalsLoading(false);
       });
     return () => controller.abort();
-  }, [onError, control.mergeResources]);
+  }, [hasToken, accessToken, onError, control.mergeResources]);
 
   useEffect(() => {
     if (goals.length === 0) return;

@@ -21,6 +21,7 @@ import {
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import {
+    projectSessionInputReceipt,
     readBrowserControlSnapshot,
     LiveEventQueue,
     type BrowserGoalLiveFeed,
@@ -51,9 +52,10 @@ const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
 /**
  * 把 Web 创建与交互端口接到 Supervisor 的 Trigger 队列和 Worker 调度器。
  *
- * @remarks 新 Goal 的创建、取消、结构化回答及已确认 Worker 退出后的恢复均以
- * Trigger 持久化；普通消息、Steer、续聊与队列控制明确返回不支持。读取从 Supervisor
- * 持有的 Goal 快照与已提交消息构造。事件流轮询提交修订，另转发 Worker 的公开生成活动。
+ * @remarks 新 Goal 的创建、取消、续聊、Spec、结构化回答及已确认 Worker 退出后的恢复均以
+ * Trigger 持久化；运行中的 Steer 经 Worker IPC 实时写入 Runtime 并在下个检查点注入；
+ * 队列控制明确返回不支持。读取从 Supervisor 持有的 Goal 快照与已提交消息构造。
+ * 事件流轮询提交修订，另转发 Worker 的公开生成活动。
  * @param dependencies - 当前宿主的认证外部 Actor ID、模型选择器、Goal Store、Trigger Store、所有权与调度器。
  * @returns 可交给浏览器路由的 Trigger 驱动端口。
  * @example
@@ -368,7 +370,56 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 requiredTriggerSequence(triggers, input.inputId), 0, input.runId, result.runId) };
         }
 
+        if (input.kind === "steer") {
+            return submitSteer(goalId, input);
+        }
+
+        if (input.kind === "compact") {
+            if (isShuttingDown()) return { ok: false, error: "session_unavailable" };
+            const goal = await goals.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (executionState(goalId) === "active") return { ok: false, error: "BUSY" };
+            if (goal.state.modelSelection !== undefined) {
+                try {
+                    await root.alignModelBinding(goal.state.modelSelection);
+                } catch {
+                    return { ok: false, error: "CONTEXT_COMPACTION_UNAVAILABLE" };
+                }
+            }
+            try {
+                const result = await root.sessions.sendSessionInput(goalId, {
+                    kind: "compact",
+                    inputId: input.inputId,
+                    runId: input.runId,
+                });
+                return result.ok
+                    ? { ok: true, existing: result.existing, receipt: projectSessionInputReceipt(result.receipt) }
+                    : { ok: false, error: result.code };
+            } catch {
+                return { ok: false, error: isShuttingDown() ? "session_unavailable" : "input_admission_failed" };
+            }
+        }
+
         return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+    }
+
+    async function submitSteer(
+        goalId: string,
+        input: Extract<BrowserSessionInputCommand, { readonly kind: "steer" }>,
+    ): Promise<BrowserSessionInputResult> {
+        if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
+        if (input.content.length > 64_000) return { ok: false, error: "TEXT_TOO_LARGE" };
+        const goal = await goals.restore(goalId);
+        if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+        if (goal.state.run.id !== input.runId) return { ok: false, error: "RUN_NOT_FOUND" };
+        if (goal.state.run.status !== "running") return { ok: false, error: "RUN_NOT_RUNNING" };
+        const result = await scheduler.steerGoalRun(goalId, input.runId, input.inputId, input.content);
+        if (!result.ok) return { ok: false, error: result.error };
+        const queried = await root.sessions.querySessionInput(goalId, input.inputId);
+        if (queried.ok && queried.found) {
+            return { ok: true, existing: result.existing, receipt: projectSessionInputReceipt(queried.receipt) };
+        }
+        return { ok: false, error: "input_admission_failed" };
     }
 
     function existingMessageReceipt(goalId: string, input: BrowserSessionInputCommand): BrowserSessionInputResult | undefined {
@@ -472,7 +523,15 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         submit,
         readInput: async (goalId: string, inputId: string): Promise<BrowserSessionInputQueryResult> => {
             const trigger = triggers.read(inputId);
-            if (trigger === undefined) return { ok: true, found: false };
+            if (trigger === undefined) {
+                const queried = await root.sessions.querySessionInput(goalId, inputId);
+                if (queried.ok) {
+                    return queried.found
+                        ? { ok: true, found: true, receipt: projectSessionInputReceipt(queried.receipt) }
+                        : { ok: true, found: false };
+                }
+                return { ok: false, error: queried.code === "GOAL_NOT_FOUND" ? "GOAL_NOT_FOUND" : "input_read_failed" };
+            }
             const ownedGoalId = triggerGoalId(trigger) ?? triggers.reservedGoal(inputId) ?? triggers.queuedGoalForTrigger(inputId);
             if (ownedGoalId !== goalId) return { ok: true, found: false };
             const goal = await goals.restore(goalId);

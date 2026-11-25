@@ -229,6 +229,7 @@ export type TrajectoryEventPayload =
         readonly attempt: number;
         readonly reason: "rate_limited" | "service_unavailable" | "connection" | "timeout";
         readonly status?: number;
+        readonly detail?: string;
     }
     | {
         readonly type: "model_response_received";
@@ -1372,7 +1373,7 @@ function assertPayload(payload: unknown, eventType: unknown): void {
         assertRuntimeFeedback(payload.feedback, payload.stage, payload.attempt);
     }
     if (eventType === "model_request_retry_recorded") {
-        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "reason", "status"].includes(key))) {
+        if (Object.keys(payload).some((key) => !["type", "stage", "attempt", "reason", "status", "detail"].includes(key))) {
             throw new TrajectoryProtocolError("model_request_retry_recorded contains unknown fields");
         }
         if ((payload.stage !== "decide" && payload.stage !== "think")
@@ -1380,7 +1381,9 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             throw new TrajectoryProtocolError("model_request_retry_recorded stage or reason is invalid");
         }
         assertPositiveInteger(payload.attempt, "model_request_retry_recorded.attempt");
-        if (payload.attempt > 3 || (payload.status !== undefined && (typeof payload.status !== "number" || !Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599))) {
+        if (payload.attempt > 3
+            || (payload.status !== undefined && (typeof payload.status !== "number" || !Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599))
+            || (payload.detail !== undefined && (typeof payload.detail !== "string" || payload.detail.trim().length === 0 || payload.detail.length > 200))) {
             throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
         }
     }
@@ -1555,7 +1558,7 @@ function assertPayload(payload: unknown, eventType: unknown): void {
             throw new TrajectoryProtocolError("session_input_admitted contains unknown fields");
         }
         assertNonEmptyString(payload.inputId, "session_input_admitted.inputId");
-        if (!["message", "spec", "steer", "interrupt", "respond", "resume", "queue_control"].includes(payload.kind as string)) {
+        if (!["message", "spec", "steer", "interrupt", "respond", "resume", "queue_control", "compact"].includes(payload.kind as string)) {
             throw new TrajectoryProtocolError("session_input_admitted.kind is invalid");
         }
         if (!Number.isSafeInteger(payload.sequence) || (payload.sequence as number) < 1) {
@@ -1771,6 +1774,17 @@ function assertEpochState(value: Record<string, unknown>): void {
     }
     if (value.compactionSourceRunId !== undefined) {
         assertNonEmptyString(value.compactionSourceRunId, "Epoch compactionSourceRunId");
+    }
+    const hasOriginRun = value.originRunId !== undefined;
+    const hasOriginSeq = value.originOpenedAtSequence !== undefined;
+    if (hasOriginRun !== hasOriginSeq) {
+        throw new TrajectoryProtocolError("Epoch originRunId and originOpenedAtSequence must be paired");
+    }
+    if (hasOriginRun) {
+        assertNonEmptyString(value.originRunId, "Epoch originRunId");
+        if (!Number.isSafeInteger(value.originOpenedAtSequence) || (value.originOpenedAtSequence as number) < 0) {
+            throw new TrajectoryProtocolError("Epoch originOpenedAtSequence is invalid");
+        }
     }
 }
 

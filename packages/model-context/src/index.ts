@@ -55,7 +55,13 @@ export type {
     TrajectoryEventProjectorOptions,
 } from "./trajectory-event-projector";
 
-export { collectNativeModelExchanges } from "./native-model-history";
+export { collectNativeModelExchanges, hasNativeIdentityMismatch } from "./native-model-history";
+
+export {
+    resolveEpochPriorRunSlices,
+    selectPriorRunExchangesForBudget,
+} from "./epoch-trajectory-window";
+export type { EpochPriorRunSlice } from "./epoch-trajectory-window";
 
 export {
     DEFAULT_WARM_PARTITION_QUOTA,
