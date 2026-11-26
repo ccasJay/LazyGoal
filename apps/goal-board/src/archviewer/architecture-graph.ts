@@ -75,6 +75,12 @@ export interface ArchitectureBreadcrumbEntry {
   readonly label: string;
 }
 
+/** 当前架构画布的唯一选择状态。 */
+export type ArchitectureSelection =
+  | { readonly kind: "node"; readonly nodeId: string }
+  | { readonly kind: "connection"; readonly key: string }
+  | null;
+
 /** 当前层级投影结果。 */
 export interface ArchitectureLevel {
   /** 当前层级节点 `id`；工作区根层为 `null`。 */

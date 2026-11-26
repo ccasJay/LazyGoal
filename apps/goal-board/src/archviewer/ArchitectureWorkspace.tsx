@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -17,21 +17,29 @@ import type {
   BrowserArchitectureFile,
   BrowserArchitectureGraph,
 } from "../../../../packages/web-contracts/src/index";
-import { projectArchitectureLevel, type ArchitectureConnection } from "./architecture-graph";
+import { projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureSelection } from "./architecture-graph";
 import { layoutArchitectureLevel } from "./architecture-layout";
-import { ArchitectureCanvas, type ArchitectureSelection } from "./ArchitectureCanvas";
+import { ArchitectureCanvas } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
 import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
+import {
+  ARCHITECTURE_MAX_ZOOM,
+  ARCHITECTURE_MIN_ZOOM,
+  ARCHITECTURE_ZOOM_STEP,
+  architectureViewPreferenceCookieName,
+  decodeArchitectureViewState,
+  encodeArchitectureViewState,
+  type ArchitectureViewState,
+} from "./architecture-view-state";
+import { readWorkspaceCookie } from "../workspace-preferences";
 import { Button } from "../components/ui/button";
-
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 2;
-const ZOOM_STEP = 0.1;
 
 /** 架构画布的当前工作区来源与刷新入口。 */
 export interface ArchitectureWorkspaceProps {
   /** 服务端返回的当前工作区源码架构图。 */
   readonly graph: BrowserArchitectureGraph;
+  /** 当前工作区根目录；用于按工作区保存浏览现场，未就绪时为 `undefined`。 */
+  readonly workspaceRoot?: string;
   /** 请求上层重新扫描并保留当前画布状态。 */
   readonly onRefresh: () => void;
 }
@@ -45,20 +53,34 @@ export interface ArchitectureWorkspaceProps {
  * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择并恢复 100% 缩放。
  * 可采集组件层级额外提供配置采集按钮：采集期间保留当前画布与旧指标，成功后复用
  * `onRefresh` 重新读取图数据，失败与状态查询失败分别提示。
+ * 工作区身份就绪后，画布按工作区从独立 Cookie 恢复并回写层级、选择、缩放、箭头
+ * 开关与滚动偏移；用户已主动操作时以本次操作为准，身份未就绪时不读写记录。
+ * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
+ * 滚动偏移只在原层级仍存在时恢复。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
  *
  * @example
  * ```tsx
- * <ArchitectureWorkspace graph={graph} onRefresh={reload} />
+ * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} onRefresh={reload} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
   const [showArrows, setShowArrows] = useState(true);
+  const [persistReady, setPersistReady] = useState(false);
+  const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pendingScrollRef = useRef<{ readonly left: number; readonly top: number } | null>(null);
+  const scrollRef = useRef({ left: 0, top: 0 });
+  const userActedRef = useRef(false);
+  const restoredForRef = useRef<string | null>(null);
+  const persistReadyRef = useRef(false);
+  const workspaceRootRef = useRef<string | undefined>(workspaceRoot);
+  const latestStateRef = useRef<Omit<ArchitectureViewState, "scrollLeft" | "scrollTop"> | null>(null);
+  const persistTimerRef = useRef<number | null>(null);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
@@ -108,11 +130,114 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
     });
   }, [level]);
 
+  const writePreference = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (!persistReadyRef.current) return;
+    const root = workspaceRootRef.current;
+    const state = latestStateRef.current;
+    if (root === undefined || state === null) return;
+    const record: ArchitectureViewState = {
+      ...state,
+      scrollLeft: scrollRef.current.left,
+      scrollTop: scrollRef.current.top,
+    };
+    try {
+      document.cookie = `${architectureViewPreferenceCookieName(root)}=${encodeArchitectureViewState(record)}; path=/; max-age=31536000; samesite=strict`;
+    } catch {
+      // 保存失败不阻断浏览；下一次状态变化或离开页面时会再次尝试。
+    }
+  }, []);
+
+  const schedulePersist = useCallback(() => {
+    if (persistTimerRef.current !== null) return;
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      writePreference();
+    }, 100);
+  }, [writePreference]);
+
+  useEffect(() => {
+    workspaceRootRef.current = workspaceRoot;
+  }, [workspaceRoot]);
+
+  useEffect(() => {
+    persistReadyRef.current = persistReady;
+  }, [persistReady]);
+
+  useEffect(() => {
+    if (workspaceRoot === undefined || restoredForRef.current === workspaceRoot) return;
+    restoredForRef.current = workspaceRoot;
+    if (!userActedRef.current) {
+      const decoded = decodeArchitectureViewState(
+        readWorkspaceCookie(architectureViewPreferenceCookieName(workspaceRoot)),
+      );
+      if (decoded.kind === "valid") {
+        const saved = decoded.value;
+        const resolvedScopeId = resolveScopeId(graph, saved.scopeId);
+        const restoredLevel = projectArchitectureLevel(graph, resolvedScopeId);
+        setScopeId(resolvedScopeId);
+        setSelection(selectionInLevel(restoredLevel, saved.selection));
+        setZoom(clampZoom(saved.zoom));
+        setShowArrows(saved.showArrows);
+        const scroll = saved.scopeId === resolvedScopeId
+          ? { left: saved.scrollLeft, top: saved.scrollTop }
+          : { left: 0, top: 0 };
+        pendingScrollRef.current = scroll;
+        scrollRef.current = scroll;
+        setScrollRestoreToken((token) => token + 1);
+      }
+    }
+    setPersistReady(true);
+  }, [graph, workspaceRoot]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const pending = pendingScrollRef.current;
+    if (canvas === null || pending === null) return;
+    pendingScrollRef.current = null;
+    const maxLeft = Math.max(0, canvas.scrollWidth - canvas.clientWidth);
+    const maxTop = Math.max(0, canvas.scrollHeight - canvas.clientHeight);
+    canvas.scrollLeft = Math.min(Math.max(0, pending.left), maxLeft);
+    canvas.scrollTop = Math.min(Math.max(0, pending.top), maxTop);
+    scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
+  }, [scrollRestoreToken, activeScopeId, zoom]);
+
+  useEffect(() => {
+    latestStateRef.current = { scopeId: activeScopeId, selection, zoom, showArrows };
+    if (persistReady) schedulePersist();
+  }, [activeScopeId, selection, zoom, showArrows, persistReady, schedulePersist]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return;
+    const onScroll = () => {
+      userActedRef.current = true;
+      scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
+      schedulePersist();
+    };
+    canvas.addEventListener("scroll", onScroll, { passive: true });
+    return () => canvas.removeEventListener("scroll", onScroll);
+  }, [schedulePersist]);
+
+  useEffect(() => {
+    const flush = () => writePreference();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      writePreference();
+    };
+  }, [writePreference]);
+
   const navigate = useCallback((nextScopeId: string | null) => {
+    userActedRef.current = true;
     setScopeId(nextScopeId);
     setSelection(null);
     setZoom(1);
     canvasRef.current?.scrollTo({ top: 0, left: 0 });
+    scrollRef.current = { left: 0, top: 0 };
   }, []);
 
   const goBack = useCallback(() => {
@@ -120,11 +245,23 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
   }, [level.parentScopeId, level.scopeId, navigate]);
 
   const selectNode = useCallback((nodeId: string) => {
+    userActedRef.current = true;
     setSelection({ kind: "node", nodeId });
   }, []);
 
   const selectConnection = useCallback((key: string) => {
+    userActedRef.current = true;
     setSelection({ kind: "connection", key });
+  }, []);
+
+  const changeZoom = useCallback((delta: number) => {
+    userActedRef.current = true;
+    setZoom((value) => clampZoom(value + delta));
+  }, []);
+
+  const toggleArrows = useCallback(() => {
+    userActedRef.current = true;
+    setShowArrows((value) => !value);
   }, []);
 
   const fitToCanvas = useCallback(() => {
@@ -133,6 +270,7 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
     const availableWidth = canvas.clientWidth - 32;
     const availableHeight = canvas.clientHeight - 32;
     if (availableWidth <= 0 || availableHeight <= 0) return;
+    userActedRef.current = true;
     setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
   }, [layout.height, layout.width]);
 
@@ -230,7 +368,7 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
             type="button"
             aria-pressed={showArrows}
             title={showArrows ? "Hide dependency arrows" : "Show dependency arrows"}
-            onClick={() => setShowArrows((value) => !value)}
+            onClick={toggleArrows}
           >
             <ArrowLeftRight size={14} aria-hidden="true" />
             <span>Show arrows</span>
@@ -242,8 +380,8 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
             type="button"
             aria-label="Zoom out"
             title="Zoom out"
-            onClick={() => setZoom((value) => clampZoom(value - ZOOM_STEP))}
-            disabled={zoom <= MIN_ZOOM}
+            onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
+            disabled={zoom <= ARCHITECTURE_MIN_ZOOM}
           >
             <Minus size={14} aria-hidden="true" />
           </Button>
@@ -255,8 +393,8 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
             type="button"
             aria-label="Zoom in"
             title="Zoom in"
-            onClick={() => setZoom((value) => clampZoom(value + ZOOM_STEP))}
-            disabled={zoom >= MAX_ZOOM}
+            onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
+            disabled={zoom >= ARCHITECTURE_MAX_ZOOM}
           >
             <Plus size={14} aria-hidden="true" />
           </Button>
@@ -506,7 +644,18 @@ function parentScopeIdOf(scopeId: string): string | null {
 }
 
 function clampZoom(value: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(2))));
+  return Math.min(ARCHITECTURE_MAX_ZOOM, Math.max(ARCHITECTURE_MIN_ZOOM, Number(value.toFixed(2))));
+}
+
+function selectionInLevel(
+  level: ArchitectureLevel,
+  selection: ArchitectureSelection,
+): ArchitectureSelection {
+  if (selection === null) return null;
+  if (selection.kind === "node") {
+    return level.nodes.some((node) => node.id === selection.nodeId) ? selection : null;
+  }
+  return level.connections.some((connection) => connection.key === selection.key) ? selection : null;
 }
 
 function countLabel(count: number, noun: string): string {

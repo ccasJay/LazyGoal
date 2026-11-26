@@ -6,16 +6,11 @@ import type {
   ArchitectureLevel,
   ArchitectureNode,
   ArchitecturePort,
+  ArchitectureSelection,
 } from "./architecture-graph";
 import { formatCrapScore } from "./architecture-graph";
 import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
-
-/** 当前架构画布的唯一选择状态。 */
-export type ArchitectureSelection =
-  | { readonly kind: "node"; readonly nodeId: string }
-  | { readonly kind: "connection"; readonly key: string }
-  | null;
 
 /** 架构画布渲染所需的当前层级、布局与选择状态。 */
 export interface ArchitectureCanvasProps {

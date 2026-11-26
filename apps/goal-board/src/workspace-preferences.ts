@@ -193,3 +193,23 @@ function decodeSessionTab(value: unknown): SessionTab | undefined {
   if (value === "Board") return "Activity";
   return value === "Activity" || value === "Plan" || value === "Trajectory" ? value : undefined;
 }
+
+/**
+ * 读取当前文档中的同名 Cookie。
+ *
+ * @param name - Cookie 名称。
+ * @returns Cookie 原始值；不存在时返回 `undefined`。
+ *
+ * @example
+ * ```ts
+ * readWorkspaceCookie(workspacePreferenceCookieName(root));
+ * ```
+ */
+export function readWorkspaceCookie(name: string): string | undefined {
+  const prefix = `${name}=`;
+  return document.cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix))
+    ?.slice(prefix.length);
+}

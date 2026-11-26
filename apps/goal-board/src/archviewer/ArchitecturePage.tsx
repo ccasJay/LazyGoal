@@ -16,6 +16,12 @@ type LoadState =
       refreshDetail?: string;
     };
 
+/** 架构页所需的工作区身份。 */
+export interface ArchitecturePageProps {
+  /** 当前工作区根目录；用于按工作区保存与恢复浏览现场，未就绪时为 `undefined`。 */
+  readonly workspaceRoot?: string;
+}
+
 /**
  * 读取当前工作区源码架构图并交给层级画布。
  *
@@ -23,13 +29,14 @@ type LoadState =
  * 首次进入或整页重试时显示加载状态。已有成功结果后的刷新保持画布挂载：成功时替换
  * 图数据，失败时保留上一份成功结果并提示可重试。服务端返回的配置诊断随失败结果显示，
  * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
+ * `workspaceRoot` 只用于按工作区保存与恢复画布浏览现场；未就绪时仍可正常浏览。
  *
  * @example
  * ```tsx
- * <ArchitecturePage />
+ * <ArchitecturePage workspaceRoot={workspaceRoot} />
  * ```
  */
-export function ArchitecturePage() {
+export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -91,7 +98,7 @@ export function ArchitecturePage() {
               <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
             </div>
           )}
-          <ArchitectureWorkspace graph={loadState.graph} onRefresh={reload} />
+          <ArchitectureWorkspace graph={loadState.graph} workspaceRoot={workspaceRoot} onRefresh={reload} />
         </>
       )}
     </div>

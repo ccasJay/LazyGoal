@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Page } from "@playwright/test";
 import { sessionWaitingScenario } from "../src/scenarios/session-scenarios";
 import { boardPopulatedScenario, workspaceArchiveScenario } from "../src/scenarios/board-scenarios";
+import { architectureViewStateScenario } from "../src/scenarios";
 import { launchEnvironment } from "../src/view-registry";
 import { workspacePreferenceCookieName } from "../../src/workspace-preferences";
 
@@ -92,6 +94,90 @@ test("search explains saved Goals that cannot be read", { timeout: 30_000 }, asy
     await env.cleanup();
   }
 });
+
+test("Architecture restores level, selection, zoom, arrows and scroll after a Goal round trip", { timeout: 40_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
+  const { page } = env;
+  page.setDefaultTimeout(5_000);
+
+  try {
+    await openRuntimeFiles(page);
+    const connectionKey = "packages/runtime/src/a1.ts->packages/runtime/src/b1.ts";
+    await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).click();
+    const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(detailBefore, /packages\/runtime\/src\/a1\.ts/);
+
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    await zoomIn.click();
+    await zoomIn.click();
+    const arrows = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrows.click();
+
+    const canvas = page.locator(".architecture-canvas");
+    const overflow = await canvas.evaluate((element) => ({
+      left: element.scrollWidth - element.clientWidth,
+      top: element.scrollHeight - element.clientHeight,
+    }));
+    assert.ok(overflow.left > 100, `expected horizontal overflow, got ${overflow.left}`);
+    assert.ok(overflow.top > 100, `expected vertical overflow, got ${overflow.top}`);
+    await canvas.evaluate((element) => element.scrollTo({ left: 240, top: 180 }));
+    const savedScroll = await canvas.evaluate((element) => ({
+      left: element.scrollLeft,
+      top: element.scrollTop,
+    }));
+    assert.ok(savedScroll.left > 0 && savedScroll.top > 0);
+
+    await page.locator(".workspace-search").click();
+    const searchDialog = page.locator(".goal-search-dialog");
+    await searchDialog.waitFor();
+    await searchDialog.locator("input").fill("dark theme");
+    await searchDialog.getByRole("option", { name: /Add dark theme/ }).click();
+    await page.locator(".session").first().waitFor();
+
+    await page.getByRole("button", { name: "Close session" }).click();
+    await waitForRestoredLevel(page, "runtime");
+
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
+    assert.equal(await arrows.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator(".architecture-details h2").innerText(), "Connection details");
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    await waitForCanvasScroll(page, savedScroll);
+    assert.equal(env.diagnostics.hasFailures(), false);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+async function openRuntimeFiles(page: Page): Promise<void> {
+  const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+  await packages.waitFor();
+  await packages.locator(".architecture-node").dblclick();
+  const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+  await runtime.waitFor();
+  await runtime.locator(".architecture-node").dblclick();
+  await page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/a1.ts"]').waitFor();
+}
+
+async function waitForRestoredLevel(page: Page, label: string): Promise<void> {
+  await page.waitForFunction(
+    (expected) => document.querySelector(".architecture-breadcrumb-current")?.textContent === expected,
+    label,
+    { timeout: 5_000 },
+  );
+}
+
+async function waitForCanvasScroll(page: Page, expected: { left: number; top: number }): Promise<void> {
+  await page.waitForFunction(
+    (target) => {
+      const element = document.querySelector(".architecture-canvas");
+      return element instanceof HTMLElement
+        && Math.abs(element.scrollLeft - target.left) <= 1
+        && Math.abs(element.scrollTop - target.top) <= 1;
+    },
+    expected,
+    { timeout: 5_000 },
+  );
+}
 
 test("a saved Board session preference restores Activity for the same Goal", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "session", scenario: sessionWaitingScenario });

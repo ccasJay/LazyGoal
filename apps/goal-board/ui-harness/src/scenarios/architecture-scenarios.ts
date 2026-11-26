@@ -237,6 +237,116 @@ export const architectureCrapLongLabelScenario: FixtureScenario = {
   architecture: { data: LONG_CRAP_GRAPH },
 };
 
+/**
+ * 提供横纵溢出空间的组件源码图：一层五列，另有五个依赖层级。
+ *
+ * @remarks
+ * 用于验证浏览现场保存与恢复；11 个文件直接位于 `packages/runtime/src`，
+ * 进入 `packages/runtime` 组件层级即可看到全部节点。
+ */
+export const ARCHITECTURE_VIEW_STATE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
+  ],
+  files: [
+    { path: "packages/runtime/src/a1.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/a2.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/a3.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/a4.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/a5.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/b1.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/b2.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/b3.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/c1.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/d1.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/e1.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/f1.ts", componentId: "packages/runtime" },
+  ],
+  dependencies: [
+    { from: "packages/runtime/src/a1.ts", to: "packages/runtime/src/b1.ts" },
+    { from: "packages/runtime/src/a2.ts", to: "packages/runtime/src/b2.ts" },
+    { from: "packages/runtime/src/a3.ts", to: "packages/runtime/src/b3.ts" },
+    { from: "packages/runtime/src/a4.ts", to: "packages/runtime/src/b1.ts" },
+    { from: "packages/runtime/src/b1.ts", to: "packages/runtime/src/c1.ts" },
+    { from: "packages/runtime/src/c1.ts", to: "packages/runtime/src/d1.ts" },
+    { from: "packages/runtime/src/d1.ts", to: "packages/runtime/src/e1.ts" },
+    { from: "packages/runtime/src/e1.ts", to: "packages/runtime/src/f1.ts" },
+  ],
+};
+
+/** 含宽深组件层级的架构场景，用于验证浏览现场保存与恢复。 */
+export const architectureViewStateScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-view-state",
+  description: "Architecture with a wide and deep component level for viewport restoration",
+  architecture: { data: ARCHITECTURE_VIEW_STATE_GRAPH },
+};
+
+/** 同一图改用另一工作区根目录，用于验证工作区之间的浏览记录隔离。 */
+export const architectureViewStateOtherWorkspaceScenario: FixtureScenario = {
+  ...architectureViewStateScenario,
+  id: "architecture-view-state-other-workspace",
+  description: "Architecture view state under a different workspace root",
+  workspace: {
+    data: {
+      workspaceRoot: "/Users/dev/project/other-workspace",
+      worktreeRoot: null,
+      branch: "main",
+    },
+  },
+};
+
+/**
+ * 含可滚动目录层级的组件源码图，用于验证层级消失后的回退。
+ *
+ * @remarks
+ * `apps/goal-board/src/archviewer` 目录内有 8 个链式文件，纵向可滚动；
+ * 移除这些文件后该目录不再存在，恢复时应回到 `goal-board` 组件层级。
+ */
+export const ARCHITECTURE_NESTED_VIEW_STATE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+  ],
+  files: [
+    { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/local.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f1.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f2.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f3.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f4.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f5.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f6.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f7.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/archviewer/f8.ts", componentId: "apps/goal-board" },
+  ],
+  dependencies: [
+    { from: "apps/goal-board/src/archviewer/f1.ts", to: "apps/goal-board/src/archviewer/f2.ts" },
+    { from: "apps/goal-board/src/archviewer/f2.ts", to: "apps/goal-board/src/archviewer/f3.ts" },
+    { from: "apps/goal-board/src/archviewer/f3.ts", to: "apps/goal-board/src/archviewer/f4.ts" },
+    { from: "apps/goal-board/src/archviewer/f4.ts", to: "apps/goal-board/src/archviewer/f5.ts" },
+    { from: "apps/goal-board/src/archviewer/f5.ts", to: "apps/goal-board/src/archviewer/f6.ts" },
+    { from: "apps/goal-board/src/archviewer/f6.ts", to: "apps/goal-board/src/archviewer/f7.ts" },
+    { from: "apps/goal-board/src/archviewer/f7.ts", to: "apps/goal-board/src/archviewer/f8.ts" },
+  ],
+};
+
+/** 移除 `archviewer` 目录后的同一组件图。 */
+export const ARCHITECTURE_NESTED_PARENT_GRAPH: BrowserArchitectureGraph = {
+  ...ARCHITECTURE_NESTED_VIEW_STATE_GRAPH,
+  files: ARCHITECTURE_NESTED_VIEW_STATE_GRAPH.files.filter(
+    (file) => !file.path.includes("/archviewer/"),
+  ),
+  dependencies: [],
+};
+
+/** 含可滚动目录层级的架构场景。 */
+export const architectureNestedViewStateScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-nested-view-state",
+  description: "Architecture with a scrollable nested directory",
+  architecture: { data: ARCHITECTURE_NESTED_VIEW_STATE_GRAPH },
+};
+
 const TAURI_GRAPH: BrowserArchitectureGraph = {
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },

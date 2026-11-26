@@ -11,6 +11,7 @@ import { goalDisplayTitle, statusClass, statusFromRun } from "../types";
 import {
   decodeWorkspacePreferences,
   encodeWorkspacePreferences,
+  readWorkspaceCookie,
   restoreNotice,
   selectWorkspaceRestoreState,
   workspacePreferenceCookieName,
@@ -29,11 +30,6 @@ import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { ResizablePanelGroup, ResizablePanel } from "./ui/resizable";
 import { ResizableSidebar } from "./ResizableSidebar";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
-
-function readCookie(name: string): string | undefined {
-  const prefix = `${name}=`;
-  return document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith(prefix))?.slice(prefix.length);
-}
 
 /** 工作区导航与当前会话的展示外壳；沿用当前服务的唯一执行目录和既有会话生命周期。 */
 export function WorkspaceShell() {
@@ -81,7 +77,7 @@ export function WorkspaceShell() {
 
   useEffect(() => {
     if (workspaceRoot === undefined || restoredFor.current === workspaceRoot) return;
-    const decoded = decodeWorkspacePreferences(readCookie(workspacePreferenceCookieName(workspaceRoot)));
+    const decoded = decodeWorkspacePreferences(readWorkspaceCookie(workspacePreferenceCookieName(workspaceRoot)));
     const savedGoal = decoded.kind === "valid" ? decoded.value.selectedGoalId : null;
     const goalAvailable = savedGoal === null || app.goals.length === 0
       || app.goals.some(goal => goal.goalId === savedGoal && !goal.archived);
@@ -127,7 +123,7 @@ export function WorkspaceShell() {
       const cookieName = workspacePreferenceCookieName(workspaceRoot);
       const encoded = encodeWorkspacePreferences(layout);
       document.cookie = `${cookieName}=${encoded}; path=/; max-age=31536000; samesite=strict`;
-      if (readCookie(cookieName) !== encoded) throw new Error("Preference cookie was not saved");
+      if (readWorkspaceCookie(cookieName) !== encoded) throw new Error("Preference cookie was not saved");
       setWidthSaveError(undefined);
     } catch {
       setWidthSaveError("Could not save this setting. It will reset when the page is reloaded.");
@@ -243,7 +239,7 @@ export function WorkspaceShell() {
                 <div className={`content ${sessionVisible ? "session-open" : ""}`}>
                   <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
                   {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
-                  {!sessionVisible && <ArchitecturePage />}
+                  {!sessionVisible && <ArchitecturePage workspaceRoot={workspaceRoot} />}
                   {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} draftText={app.draftText} onDraftTextChange={app.setDraftText}

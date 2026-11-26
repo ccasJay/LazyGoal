@@ -1047,8 +1047,8 @@ test("architecture recognizes a running metrics refresh after reload", { timeout
     await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
 
     await page.reload();
-    await page.locator(".architecture-canvas").waitFor();
-    await openRuntimeService(page);
+    await page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]').waitFor();
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
     const refreshMetrics = page.getByRole("button", { name: "Refresh metrics" });
     await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
     assert.equal(await refreshMetrics.isDisabled(), true);
