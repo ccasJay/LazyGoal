@@ -701,7 +701,7 @@ type ActionAuthorization =
     | { readonly kind: "allow"; readonly effectiveSandboxScope: EffectiveSandboxScope }
     | {
         readonly kind: "approval";
-        readonly approvalKind: "sandbox";
+        readonly approvalKind: "tool" | "sandbox";
         readonly effectiveSandboxScope: EffectiveSandboxScope;
         readonly reason: string;
     }
@@ -7300,8 +7300,10 @@ class RunExecutor {
      * 判定一次待执行 Action 是否越过当前工作区权限边界。
      *
      * @remarks
-     * 每个待判定 Action 都在决策期重新读取工作区档位。边界内的 Action 直接放行；
-     * 越界 Action 在已有匹配的边界豁免时放行，否则按档位的 `approvals` 与 `reviewer`
+     * 每个待判定 Action 都在决策期重新读取工作区档位。边界内的 Action 仍受
+     * ToolPolicy 约束：策略要求审批时以 `tool` 审批等待，不能被沙箱边界或已有豁免
+     * 直接放行。越界 Action 在已有匹配的边界豁免时放行，否则按档位的 `approvals`
+     * 与 `reviewer` 得到人工裁决或拒绝。档位读取失败向上抛出，不回退默认档位。
      * 得到人工裁决或拒绝。档位读取失败向上抛出，不回退默认档位。
      *
      * @param goal - 当前已提交的 Goal。
@@ -7336,7 +7338,14 @@ class RunExecutor {
 
         // 权限边界以工作区根目录为基准；未绑定工作区时没有可判定的边界。
         if (this.workspaceRoot === undefined) {
-            return { kind: "allow", effectiveSandboxScope };
+            return validated.policy === "require_approval"
+                ? {
+                    kind: "approval",
+                    approvalKind: "tool",
+                    effectiveSandboxScope,
+                    reason: "Tool policy requires approval.",
+                }
+                : { kind: "allow", effectiveSandboxScope };
         }
 
         const action = validated.action;
@@ -7354,12 +7363,21 @@ class RunExecutor {
             },
         });
 
-        if (decision.kind === "allow") {
-            return { kind: "allow", effectiveSandboxScope };
-        }
-
         if (decision.kind === "deny") {
             return { kind: "deny", effectiveSandboxScope, reason: decision.reason };
+        }
+
+        if (validated.policy === "require_approval") {
+            return {
+                kind: "approval",
+                approvalKind: "tool",
+                effectiveSandboxScope,
+                reason: "Tool policy requires approval.",
+            };
+        }
+
+        if (decision.kind === "allow") {
+            return { kind: "allow", effectiveSandboxScope };
         }
 
         if (await this.hasMatchingSandboxGrant(goal, action, effectiveSandboxScope)) {
