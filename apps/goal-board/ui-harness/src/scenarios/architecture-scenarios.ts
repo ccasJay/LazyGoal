@@ -347,6 +347,71 @@ export const architectureNestedViewStateScenario: FixtureScenario = {
   architecture: { data: ARCHITECTURE_NESTED_VIEW_STATE_GRAPH },
 };
 
+/**
+ * 含三条同层依赖与 A、B 各自跨层依赖的源码图。
+ *
+ * @remarks
+ * `a → b`、`c → a`、`b → c` 构成同层环；`a`、`b` 分别引用 `web-contracts`，
+ * 用于验证聚焦时只保留被聚焦节点的一跳依赖。
+ */
+export const ARCHITECTURE_FOCUS_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
+  ],
+  files: [
+    { path: "packages/runtime/src/a.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/b.ts", componentId: "packages/runtime" },
+    { path: "packages/runtime/src/c.ts", componentId: "packages/runtime" },
+    { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+  ],
+  dependencies: [
+    { from: "packages/runtime/src/a.ts", to: "packages/runtime/src/b.ts" },
+    { from: "packages/runtime/src/c.ts", to: "packages/runtime/src/a.ts" },
+    { from: "packages/runtime/src/b.ts", to: "packages/runtime/src/c.ts" },
+    { from: "packages/runtime/src/a.ts", to: "packages/web-contracts/src/index.ts" },
+    { from: "packages/runtime/src/b.ts", to: "packages/web-contracts/src/index.ts" },
+  ],
+};
+
+const FOCUS_REFERENCE_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 2,
+  lines: ["// a.ts", 'import { b } from "./b.js";', "export const a = b;"],
+};
+
+/** 用于验证聚焦一跳依赖的架构场景。 */
+export const architectureFocusScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-focus",
+  description: "Architecture with one-hop focus dependencies and cross-level ports",
+  architecture: { data: ARCHITECTURE_FOCUS_GRAPH },
+  architectureReference: { data: FOCUS_REFERENCE_PREVIEW },
+};
+
+/** 刷新后的聚焦场景图：新增 `d.ts` 与 `a → d`，被聚焦节点仍存在。 */
+export const ARCHITECTURE_FOCUS_REFRESHED_GRAPH: BrowserArchitectureGraph = {
+  ...ARCHITECTURE_FOCUS_GRAPH,
+  files: [
+    ...ARCHITECTURE_FOCUS_GRAPH.files,
+    { path: "packages/runtime/src/d.ts", componentId: "packages/runtime" },
+  ],
+  dependencies: [
+    ...ARCHITECTURE_FOCUS_GRAPH.dependencies,
+    { from: "packages/runtime/src/a.ts", to: "packages/runtime/src/d.ts" },
+  ],
+};
+
+/** 移除被聚焦文件后的聚焦场景图。 */
+export const ARCHITECTURE_FOCUS_WITHOUT_A_GRAPH: BrowserArchitectureGraph = {
+  ...ARCHITECTURE_FOCUS_GRAPH,
+  files: ARCHITECTURE_FOCUS_GRAPH.files.filter((file) => file.path !== "packages/runtime/src/a.ts"),
+  dependencies: ARCHITECTURE_FOCUS_GRAPH.dependencies.filter(
+    (dependency) => dependency.from !== "packages/runtime/src/a.ts"
+      && dependency.to !== "packages/runtime/src/a.ts",
+  ),
+};
+
 const TAURI_GRAPH: BrowserArchitectureGraph = {
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },

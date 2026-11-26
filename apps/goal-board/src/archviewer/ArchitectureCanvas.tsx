@@ -22,6 +22,8 @@ export interface ArchitectureCanvasProps {
   readonly zoom: number;
   /** 是否渲染同层依赖箭头；关闭时同层边改为节点菜单。 */
   readonly showArrows: boolean;
+  /** 聚焦的可见节点 `id`；非空时只渲染与该节点直接相关的连接与入口。 */
+  readonly focusedNodeId?: string | null;
   /** 负责滚动与尺寸测量的画布容器。 */
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   /** 当前节点或连线选择。 */
@@ -44,10 +46,12 @@ export interface ArchitectureCanvasProps {
  * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
  * 分数；无指标的文件不显示标签。违规计数随连线与入口一起传递，菜单项在箭头隐藏时
  * 仍显示相同提示。画布缩放只改变画布表面尺寸，不改变投影或布局结果。
+ * 聚焦某个可见节点时，只保留连接键一端为该节点的同层边、违规徽标与跨层入口；
+ * 节点本身与布局位置保持不变，隐藏箭头后的菜单也使用同一批连接键。
  *
  * @example
  * ```tsx
- * <ArchitectureCanvas level={level} layout={layout} zoom={1} ... />
+ * <ArchitectureCanvas level={level} layout={layout} zoom={1} focusedNodeId="apps" ... />
  * ```
  */
 export function ArchitectureCanvas({
@@ -55,12 +59,31 @@ export function ArchitectureCanvas({
   layout,
   zoom,
   showArrows,
+  focusedNodeId,
   canvasRef,
   selection,
   onSelectNode,
   onOpenScope,
   onSelectConnection,
 }: ArchitectureCanvasProps) {
+  const visibleConnectionKeys = useMemo(() => {
+    if (focusedNodeId === undefined || focusedNodeId === null) return null;
+    const keys = new Set<string>();
+    for (const connection of level.connections) {
+      if (connection.from.id === focusedNodeId || connection.to.id === focusedNodeId) {
+        keys.add(connection.key);
+      }
+    }
+    return keys;
+  }, [focusedNodeId, level.connections]);
+
+  const visibleEdges = useMemo(
+    () => visibleConnectionKeys === null
+      ? layout.edges
+      : layout.edges.filter(({ connection }) => visibleConnectionKeys.has(connection.key)),
+    [layout.edges, visibleConnectionKeys],
+  );
+
   const portsByNode = useMemo(() => {
     const grouped = new Map<string, ArchitecturePort[]>();
     const append = (port: ArchitecturePort) => {
@@ -71,9 +94,13 @@ export function ArchitectureCanvas({
         ports.push(port);
       }
     };
-    for (const port of level.ports) append(port);
+    for (const port of level.ports) {
+      if (visibleConnectionKeys !== null && !visibleConnectionKeys.has(port.key)) continue;
+      append(port);
+    }
     if (!showArrows) {
       for (const edge of level.edges) {
+        if (visibleConnectionKeys !== null && !visibleConnectionKeys.has(edge.key)) continue;
         append({
           direction: "out",
           nodeId: edge.from.id,
@@ -93,7 +120,7 @@ export function ArchitectureCanvas({
       }
     }
     return grouped;
-  }, [level.edges, level.ports, showArrows]);
+  }, [level.edges, level.ports, showArrows, visibleConnectionKeys]);
 
   const selectedNodeId = selection?.kind === "node" ? selection.nodeId : undefined;
   const selectedConnectionKey = selection?.kind === "connection" ? selection.key : undefined;
@@ -161,7 +188,7 @@ export function ArchitectureCanvas({
                   <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--accent-ink)" />
                 </marker>
               </defs>
-              {layout.edges.map(({ connection, path, hitX, hitY }) => {
+              {visibleEdges.map(({ connection, path, hitX, hitY }) => {
                 const active = selectedNodeId !== undefined
                   ? connection.from.id === selectedNodeId || connection.to.id === selectedNodeId
                   : connection.key === selectedConnectionKey;
@@ -181,7 +208,7 @@ export function ArchitectureCanvas({
             </svg>
           )}
 
-          {showArrows && layout.edges
+          {showArrows && visibleEdges
             .filter(({ connection }) => connection.violationCount > 0)
             .map(({ connection, hitX, hitY }) => (
               <span

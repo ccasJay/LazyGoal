@@ -80,6 +80,15 @@
   margin-left: auto;
 }
 
+.architecture-focus-target {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .architecture-rules-warning {
   flex: none;
   padding: 6px var(--space-3);

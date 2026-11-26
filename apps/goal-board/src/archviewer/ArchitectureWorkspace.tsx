@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Focus,
   Maximize2,
   Minus,
   Plus,
@@ -59,6 +60,10 @@ export interface ArchitectureWorkspaceProps {
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
+ * 选中节点后可开启 **Focus dependencies**：画布只保留与该节点直接相关的同层连接、
+ * 违规徽标与跨层入口，其余节点仍在原位。聚焦独立于右侧选择，查看连线明细或源码
+ * 预览时保持锁定；刷新后节点仍存在则保留并按新图重算一跳依赖，下钻、返回、离开
+ * 页面或节点消失时自动退出。聚焦状态只保存在页面内存，不进入浏览记录 Cookie。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
  *
@@ -72,6 +77,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
   const [showArrows, setShowArrows] = useState(true);
+  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const [persistReady, setPersistReady] = useState(false);
   const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -130,6 +136,13 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
         return level.nodes.some((node) => node.id === current.nodeId) ? current : null;
       }
       return level.connections.some((connection) => connection.key === current.key) ? current : null;
+    });
+  }, [level]);
+
+  useEffect(() => {
+    setFocusedNodeId((current) => {
+      if (current === null) return null;
+      return level.nodes.some((node) => node.id === current) ? current : null;
     });
   }, [level]);
 
@@ -253,6 +266,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
+    setFocusedNodeId(null);
     setZoom(1);
     canvasRef.current?.scrollTo({ top: 0, left: 0 });
     scrollRef.current = { left: 0, top: 0 };
@@ -281,6 +295,14 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     noteUserAction();
     setShowArrows((value) => !value);
   }, [noteUserAction]);
+
+  const focusedNode = focusedNodeId === null
+    ? undefined
+    : level.nodes.find((node) => node.id === focusedNodeId);
+
+  const toggleFocus = useCallback(() => {
+    setFocusedNodeId((current) => current !== null ? null : (selectedNode?.id ?? null));
+  }, [selectedNode]);
 
   const fitToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -382,6 +404,28 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
           <Button
             variant="ghost"
             size="sm"
+            className="architecture-focus-toggle"
+            type="button"
+            aria-pressed={focusedNodeId !== null}
+            title={focusedNodeId !== null
+              ? "Show all connections at this level"
+              : selectedNode === undefined
+                ? "Select a node to focus its dependencies"
+                : `Focus dependencies of ${selectedNode.label}`}
+            disabled={focusedNodeId === null && selectedNode === undefined}
+            onClick={toggleFocus}
+          >
+            <Focus size={14} aria-hidden="true" />
+            <span>{focusedNodeId === null ? "Focus dependencies" : "Exit focus"}</span>
+          </Button>
+          {focusedNodeId !== null && (
+            <span className="architecture-focus-target" title={focusedNodeId}>
+              {`Focusing ${focusedNode?.label ?? focusedNodeId}`}
+            </span>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
             className="architecture-arrows-toggle"
             type="button"
             aria-pressed={showArrows}
@@ -466,6 +510,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
           layout={layout}
           zoom={zoom}
           showArrows={showArrows}
+          focusedNodeId={focusedNodeId}
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
