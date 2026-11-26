@@ -37,6 +37,8 @@ export { browserPermissionProfileResultBinding } from "./generated/permission-pr
 export { browserActionDetailsResultBinding } from "./generated/action-details-binding";
 export { browserGoalArchiveCommandBinding } from "./generated/goal-archive-command-binding";
 export { browserWorkspaceContextBinding } from "./generated/workspace-context-binding";
+export { browserArchitectureGraphBinding } from "./generated/architecture-graph-binding";
+export { browserArchitectureReferencePreviewBinding } from "./generated/architecture-reference-preview-binding";
 export { browserActionReviewCommandBinding } from "./generated/action-review-command-binding";
 export { browserActionReviewResultBinding } from "./generated/action-review-result-binding";
 export { browserInteractionViewBinding } from "./generated/interaction-view-binding";

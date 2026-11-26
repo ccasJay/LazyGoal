@@ -2294,6 +2294,134 @@
       "role": "boundary-root"
     },
     {
+      "key": "web-contracts/src/wire#BrowserArchitectureGraph",
+      "declaration": "BrowserArchitectureGraph",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 1963
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/archviewer/browser-architecture.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.architecture.graph"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserArchitectureGraph",
+        "declaredTypes": [
+          "BrowserArchitectureGraph",
+          "BrowserArchitectureComponent",
+          "BrowserArchitectureFile",
+          "BrowserArchitectureDependency",
+          "BrowserArchitectureDependencyViolation"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "architecture-graph-schema.ts",
+          "validator": "architecture-graph-validator.mjs",
+          "validatorTypes": "architecture-graph-validator.d.mts",
+          "manifest": "architecture-graph-manifest.json",
+          "binding": "architecture-graph-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserArchitectureGraph",
+          "dataTypeModule": "../wire",
+          "exportName": "browserArchitectureGraphBinding",
+          "names": {
+            "schema": "browserArchitectureGraphSchema",
+            "metadata": "browserArchitectureGraphMetadata",
+            "validator": "browserArchitectureGraphValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserArchitectureReferencePreview",
+      "declaration": "BrowserArchitectureReferencePreview",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 1988
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/archviewer/browser-architecture.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.architecture.reference"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserArchitectureReferencePreview",
+        "declaredTypes": [
+          "BrowserArchitectureReferencePreview"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "architecture-reference-preview-schema.ts",
+          "validator": "architecture-reference-preview-validator.mjs",
+          "validatorTypes": "architecture-reference-preview-validator.d.mts",
+          "manifest": "architecture-reference-preview-manifest.json",
+          "binding": "architecture-reference-preview-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserArchitectureReferencePreview",
+          "dataTypeModule": "../wire",
+          "exportName": "browserArchitectureReferencePreviewBinding",
+          "names": {
+            "schema": "browserArchitectureReferencePreviewSchema",
+            "metadata": "browserArchitectureReferencePreviewMetadata",
+            "validator": "browserArchitectureReferencePreviewValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "web-contracts/src/wire#BrowserActionReviewCommand",
       "declaration": "BrowserActionReviewCommand",
       "source": {

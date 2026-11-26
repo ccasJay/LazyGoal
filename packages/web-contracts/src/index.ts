@@ -59,6 +59,12 @@ export type {
 
 export {
     type AcceptedCommand,
+    type BrowserArchitectureComponent,
+    type BrowserArchitectureDependency,
+    type BrowserArchitectureDependencyViolation,
+    type BrowserArchitectureFile,
+    type BrowserArchitectureGraph,
+    type BrowserArchitectureReferencePreview,
     type BrowserGoalSupervisorCommand,
     type BrowserGoalSupervisorResult,
     type BrowserModelSelectionCommand,

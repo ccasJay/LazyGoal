@@ -4,6 +4,10 @@
 
 `HealthzResponse` 定义 Goal Server `GET /healthz` 的固定 JSON 响应。它只表示 HTTP 服务可响应，不承载 Provider、凭据、workspace、Goal、存储或诊断信息；Schema 与 binding 由 Catalog 生成。
 
+`BrowserArchitectureGraph` 描述当前工作区的源码组件、文件归属和文件级依赖；组件只标识 `apps/` 与 `packages/` 下的源码根，依赖只表示已解析到工作区文件的有向相对导入。wire 不提供组件级连线聚合，展示聚合由 Goal Board 派生。`BrowserArchitectureDependency.violation` 只携带稳定规则标识 `app_dependency_not_allowed` 或 `package_dependency_not_allowed`；合法边省略。`BrowserArchitectureGraph.ruleStatus` 在规则文件缺失或无效时说明规则无法检查，组件、文件与依赖仍照常返回；前端不重新判定规则。`GET /api/project/architecture` 的响应由 [`browser-architecture.ts`](../../browser/src/archviewer/browser-architecture.ts) 产生，读取或解析失败时不返回部分图。
+
+`BrowserArchitectureReferencePreview` 是两个已扫描源文件之间第一处相对导入的只读片段：`startLine`、`referenceLine` 与有限 `lines` 都以 1 为起点，仅用于展示，不提供跳转或编辑；引用消失的失败状态由 `GET /api/project/architecture/reference` 的 HTTP 错误表达。
+
 `BrowserGoalSessionState` 明确把消息、步骤和阶段历史标记为 Activity 外置，同时保留当前 Run、等待、队列、中断和既有当前状态。`currentRunTerminalDetail` 只携带当前失败 Run 已保存的有界错误摘要，不包含供应商原始响应。`BrowserActivityPage` 只包含白名单事实摘要和有界正文，默认页大小为 50、上限为 100；Run 内事实序号与 Snapshot 保存的消息位置决定稳定顺序。cursor 绑定 Goal、筛选与每个相关 Run 的首次消息/轨迹水位，双向读取不吸收窗口之后追加的内容；`gaps` 给出页首尾尚未加载范围的准确项数和首尾位置。事实白名单包含模型纠错、请求失败和历史检索状态；可选 `detail` 最多 500 字符，只含固定状态文案、尝试次数及安全 HTTP 状态，不携带原始反馈或检索内容。DTO 不把原始事件 payload 或完整工具／Observation 载荷暴露给浏览器。
 
 四种检索事实必须携带有界 `lookupId`，仅请求事实可携带枚举生成的 `lookupRequest`，仅失败事实可携带已知 `lookupErrorCode`。wire guard 拒绝非检索事件上的这些字段、未知错误码以及原始查询或错误正文。
@@ -18,7 +22,7 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 ## 共享合同与校验分层
 
-所有 Web HTTP、SSE 与浏览器 DTO 只在 [`wire.ts`](../src/wire.ts) 声明原生 TypeScript 类型与 JSDoc 约束；[`contracts/catalog/web-contracts.json`](../../../contracts/catalog/web-contracts.json) 登记 60 个 Web 生成绑定根，构建生成固定版本的 JSON Schema、Ajv standalone 校验器、Manifest 和类型化绑定。[`validation.ts`](../src/validation.ts) 的公开 guard 与 Goal Board API 在 JSON 边界调用生成读取能力：未知字段从隔离副本剥离并产生有界路径诊断，未声明键名统一替换为 `*`；已知字段类型、必填、枚举、数值与模式错误整体失败，不转换、不补值、不返回部分数据。同进程已类型化的生产者不重复校验。
+所有 Web HTTP、SSE 与浏览器 DTO 只在 [`wire.ts`](../src/wire.ts) 声明原生 TypeScript 类型与 JSDoc 约束；[`contracts/catalog/web-contracts.json`](../../../contracts/catalog/web-contracts.json) 登记 62 个 Web 生成绑定根，构建生成固定版本的 JSON Schema、Ajv standalone 校验器、Manifest 和类型化绑定。[`validation.ts`](../src/validation.ts) 的公开 guard 与 Goal Board API 在 JSON 边界调用生成读取能力：未知字段从隔离副本剥离并产生有界路径诊断，未声明键名统一替换为 `*`；已知字段类型、必填、枚举、数值与模式错误整体失败，不转换、不补值、不返回部分数据。同进程已类型化的生产者不重复校验。
 
 跨字段与集合规则位于 [`invariants/`](../src/invariants)：Activity 页与实时事件结构、交互摘要、Trajectory 详情、指标数值范围与终态摘要一致性都由纯函数执行。生成器已表达交互回答题数/选项数、`decisions` 最少项与 Activity `gaps` 最大项；仅生成器无法表达的可空整数等规则由 Web 不变量补充。`@asType integer` 与 `@maximum 9007199254740991` 保留安全整数语义。开放 JSON 字段由 `@lazygoal/contracts` 的 `isJsonValue` 判定（显式栈、环安全），本包只转发公开名称；wire 文本的 UTF-16 上限只由 `hasUtf16LengthAtMost` 承担，不新增 AST 节点或跨字段长度表。
 

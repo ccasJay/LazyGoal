@@ -8,6 +8,12 @@
 export type {
     AcceptedCommand,
     BrowserActionDetailsResult,
+    BrowserArchitectureComponent,
+    BrowserArchitectureDependency,
+    BrowserArchitectureDependencyViolation,
+    BrowserArchitectureFile,
+    BrowserArchitectureGraph,
+    BrowserArchitectureReferencePreview,
     BrowserGoalArchiveCommand,
     BrowserGoalArchiveResult,
     BrowserGoalDeleteResult,
