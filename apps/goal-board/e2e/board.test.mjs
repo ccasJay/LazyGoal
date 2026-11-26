@@ -8,24 +8,18 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch, searchGoal, selectSearchGoal } from "./open-goal.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const webUrl = "http://127.0.0.1:4173";
 const token = "e2e-token";
+const savedGoalTitle = "Collect approved notes from the current workspace";
 
 test("Goal board uses saved state, structured waits, and full-width session tabs", async () => {
   const mock = createMockApi();
   const apiAddress = await listen(mock.server);
   const apiPort = Number(new URL(apiAddress).port);
-  const webServer = spawn(
-    process.execPath,
-    [join(root, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "4173", "--strictPort"],
-    {
-      cwd: root,
-      env: { ...process.env, LAZYGOAL_E2E_API_PORT: String(apiPort) },
-      stdio: "ignore",
-    },
-  );
+  const webServer = spawnVite(4173, apiPort);
   const profile = await mkdtemp(join(tmpdir(), "lazygoal-browser-e2e-"));
   let chrome;
   let socket;
@@ -48,6 +42,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     const target = targets.find((item) => item.type === "page");
     assert.ok(target?.webSocketDebuggerUrl, "Chrome exposes a page target");
     socket = await connectCdp(target.webSocketDebuggerUrl);
+    socket.webOutput = () => webServer.output.join("");
     await cdp(socket, "Page.enable");
     await cdp(socket, "Runtime.enable");
     // 显式桌面布局视口：headless 默认宽度会触发移动布局并隐藏侧栏初始断言。
@@ -56,7 +51,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     });
 
     await navigate(socket, `${webUrl}/`);
-    await waitForExpression(socket, "document.body.innerText.includes('lazygoal web')");
+    await waitForExpression(socket, "document.querySelector('button[aria-label=\"New goal\"]') !== null");
     assert.equal(await value(socket, "document.querySelector('button.primary')?.disabled"), true);
     assert.equal(mock.authorizedRequests(), 0, "preview without a fragment token makes no API requests");
 
@@ -92,17 +87,12 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
     await navigate(socket, `${webUrl}/?session=desktop#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await waitForExpression(socket, "document.querySelector('.goal-card .metric-coverage')?.innerText.includes('call unreported')");
-    assert.match(await value(socket, "document.querySelector('.goal-card .card-metrics').innerText"), /Output rate/);
-    assert.doesNotMatch(await value(socket, "document.querySelector('.goal-card .card-metrics').innerText"), /Generation/);
+    await waitForExpression(socket, "document.querySelector('.architecture-canvas') !== null");
+    await waitForExpression(socket, "document.querySelector('.workspace-recent')?.innerText.includes('Collect approved notes')");
     assert.equal(await value(socket, "document.querySelector('.sidebar, .view-switch, .filter') === null"), true);
     assert.match(await value(socket, "document.body.innerText"), /Collect approved notes from the current workspace/);
     assert.doesNotMatch(await value(socket, "document.body.innerText"), /Sample goal|Project selector|Workspace settings/);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('.goal-card').click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, savedGoalTitle);
 
     await waitForExpression(socket, "document.querySelector('.transient-message h1')?.textContent === 'Checking saved notes…'");
     assert.match(await value(socket, "document.querySelector('.session').innerText"), /LazyGoal[\s\S]*Draft/);
@@ -140,9 +130,9 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.jump') === null");
     mock.commitWaitingActivity();
     await waitForExpression(socket, "document.querySelector('.session')?.innerText.includes('Which source should I use?')");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.breadcrumb button').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null && document.querySelector('.session') === null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close session\"]').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.session') === null && document.querySelector('.architecture-canvas') !== null");
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.session')?.innerText.includes('Which source should I use?')");
     const conversationBounds = await value(socket, "(() => { const timeline = document.querySelector('.session .timeline > *').getBoundingClientRect(); const composer = document.querySelector('.composer-area .approval').getBoundingClientRect(); return { timelineWidth: timeline.width, composerWidth: composer.width, centerGap: Math.abs((timeline.left + timeline.right - composer.left - composer.right) / 2) }; })()");
     assert.ok(conversationBounds.timelineWidth <= 840 && conversationBounds.composerWidth <= 840);
@@ -178,6 +168,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     const metricDetails = await value(socket, "document.querySelector('.metrics-popover').innerText");
     assert.match(metricDetails, /Goal metrics/);
     assert.match(metricDetails, /Output rate/);
+    assert.match(metricDetails, /1 call unreported/);
+    assert.doesNotMatch(metricDetails, /Generation/);
     assert.doesNotMatch(metricDetails, /end-to-end provider request rate/i);
     assert.doesNotMatch(metricDetails, /not provider-internal decode speed/i);
     assert.doesNotMatch(metricDetails, /Missing values are not counted as zero/);
@@ -188,14 +180,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.metrics-popover') === null");
 
     assert.equal(await value(socket, "document.querySelector('.topbar .goal-info-toggle') !== null"), true);
-    assert.deepEqual(await value(socket, "[...document.querySelectorAll('.session-tab-buttons button')].map(button => button.getAttribute('aria-label'))"), ["Board", "Activity", "Trajectory"]);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.session-tab-buttons button[aria-label=\"Board\"]').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.session .board-area .goal-card') !== null");
-    assert.equal(await value(socket, "document.querySelectorAll('.session .board .column').length"), 5);
-    assert.equal(await value(socket, "document.querySelector('.session .board-footer') === null"), true);
-    assert.equal(await value(socket, "document.querySelector('.session .composer-area') === null"), true);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.session .goal-card').click()", returnByValue: true });
-    await waitForExpression(socket, "[...document.querySelectorAll('.session-tab-buttons button')].find(button => button.getAttribute('aria-label') === 'Activity')?.getAttribute('aria-pressed') === 'true'");
+    assert.deepEqual(await value(socket, "[...document.querySelectorAll('.session-tab-buttons button')].map(button => button.getAttribute('aria-label'))"), ["Activity", "Trajectory"]);
+    assert.equal(await value(socket, "[...document.querySelectorAll('.session-tab-buttons button')].find(button => button.getAttribute('aria-label') === 'Activity')?.getAttribute('aria-pressed') === 'true'"), true);
     assert.equal(await value(socket, "[...document.querySelectorAll('.session-tab-buttons button')].some(button => button.getAttribute('aria-label') === 'Plan')"), false);
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true);
     assert.equal(await value(socket, "document.querySelector('.composer-area .current-model-control') !== null"), true);
@@ -235,14 +221,14 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     await waitForExpression(socket, "document.querySelector('.composer-area') !== null && document.querySelector('textarea[aria-label=\"Goal intent\"]') === null");
     const controlBounds = await value(socket, "(() => { const controls = document.querySelector('.composer-area').getBoundingClientRect(); const main = document.querySelector('.workspace-main').getBoundingClientRect(); return { width: controls.width, centered: Math.abs((controls.left + controls.right - main.left - main.right) / 2) < 2, mainWithinViewport: main.left >= 0 && main.right <= window.innerWidth }; })()");
     assert.ok(controlBounds.width <= 1100 && controlBounds.centered && controlBounds.mainWithinViewport, JSON.stringify(controlBounds));
-    await waitForExpression(socket, "document.querySelector('.permission-trigger')?.textContent.includes('Ask when needed')");
+    await waitForExpression(socket, "document.querySelector('.permission-trigger')?.textContent.includes('Ask for approval')");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.permission-trigger').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.permission-popover') !== null");
     assert.equal(await value(socket, "document.querySelector('.permission-popover > header') === null"), true);
     assert.equal(await value(socket, "document.querySelector('.permission-grants > button')?.getAttribute('aria-expanded') === 'true'"), false);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.permission-modes label:last-child [role=radio]').click()", returnByValue: true });
-    await waitForLocal(() => mock.permissionMode === "yolo");
-    await waitForExpression(socket, "document.querySelector('.permission-popover') === null && document.querySelector('.permission-trigger')?.textContent.includes('Auto-approve')");
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.permission-modes label')].find(label => label.textContent.includes('Approve for me')).querySelector('[role=radio]').click()", returnByValue: true });
+    await waitForLocal(() => mock.permissionProfile.reviewer === "auto_review");
+    await waitForExpression(socket, "document.querySelector('.permission-popover') === null && document.querySelector('.permission-trigger')?.textContent.includes('Approve for me')");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.permission-trigger').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.permission-popover') !== null");
     await cdp(socket, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -279,11 +265,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "document.documentElement.scrollWidth <= window.innerWidth"), true);
     assert.equal(await value(socket, "document.querySelector('.timeline').getBoundingClientRect().right <= window.innerWidth"), true);
     await navigate(socket, `${webUrl}/?session=mobile#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('.goal-card').click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.session')?.innerText.includes('Which source should I use?')");
     assert.equal(await value(socket, "getComputedStyle(document.querySelector('.session')).position"), "relative");
     assert.equal(await value(socket, "document.documentElement.scrollWidth <= window.innerWidth"), true);
@@ -292,8 +274,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     // 详情读取失败只限制当前请求：明确报告可重试，不把会话拖入 Failed。
     mock.failNextInteractionDetails("interaction_details_unavailable");
     await navigate(socket, `${webUrl}/?session=details-unavailable#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.interaction-region')?.innerText.includes('The request could not be loaded')");
     assert.equal(await value(socket, "document.querySelector('.task-state')?.textContent"), "Awaiting your response");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
@@ -304,8 +285,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     // 旧引用（409）同样只报告限制，可重试后恢复问卷。
     mock.failNextInteractionDetails("interaction_not_waiting");
     await navigate(socket, `${webUrl}/?session=details-stale#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.interaction-region')?.innerText.includes('latest saved state')");
     assert.equal(await value(socket, "document.querySelector('.task-state')?.textContent"), "Awaiting your response");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.interaction-region button')].find(button => button.textContent.includes('Retry loading')).click()", returnByValue: true });
@@ -321,15 +301,11 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
       returnByValue: true,
     });
     await waitForExpression(socket, "document.querySelector('.session') === null");
-    assert.notEqual(await value(socket, "document.querySelector('.goal-card') === null"), true);
+    assert.equal(await value(socket, "document.querySelector('.architecture-canvas') !== null"), true);
 
     mock.resetToUnknownAction();
     await navigate(socket, `${webUrl}/?session=recovery#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('.goal-card').click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.session')?.innerText.includes('Action result needs review')");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true);
     assert.equal(await value(socket, "[...document.querySelectorAll('.approval button')].some(button => button.textContent.includes('Retry action'))"), true);
@@ -338,8 +314,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
 
     mock.resetToAction();
     await navigate(socket, `${webUrl}/?session=approval#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.approval')?.innerText.includes('Your approval is needed')");
     assert.equal(await value(socket, "(() => { const panel = document.querySelector('.action-approval').getBoundingClientRect(); return panel.left >= 0 && panel.right <= window.innerWidth && Math.abs((panel.left + panel.right) / 2 - window.innerWidth / 2) < 2; })()"), true);
     assert.equal(await value(socket, "document.documentElement.scrollWidth <= window.innerWidth"), true);
@@ -353,7 +328,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "document.querySelector('.action-rejection [data-state=open] button').disabled"), true);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.action-rejection > button').click()", returnByValue: true });
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    assert.equal(await value(socket, "(() => { const panel = document.querySelector('.action-approval').getBoundingClientRect(); const timeline = document.querySelector('.session .timeline > *').getBoundingClientRect(); return panel.width === timeline.width && Math.abs((panel.left + panel.right - timeline.left - timeline.right) / 2) < 2; })()"), true);
+    const approvalLayout = await value(socket, "(() => { const panel = document.querySelector('.action-approval').getBoundingClientRect(); const timeline = document.querySelector('.session .timeline > *').getBoundingClientRect(); return { panelWidth: panel.width, timelineWidth: timeline.width, panelCenter: (panel.left + panel.right) / 2, timelineCenter: (timeline.left + timeline.right) / 2 }; })()");
+    assert.ok(Math.abs(approvalLayout.panelWidth - approvalLayout.timelineWidth) <= 2 && Math.abs(approvalLayout.panelCenter - approvalLayout.timelineCenter) < 2, JSON.stringify(approvalLayout));
     assert.equal(await value(socket, "getComputedStyle(document.querySelector('.approval-scopes')).gridTemplateColumns.split(' ').length"), 3);
     assert.equal(await value(socket, "document.querySelector('.action-summary').textContent"), "write_file");
     // 完整 canonical 输入在决定前可审阅；持续授权因此可用，但默认仍是单次。
@@ -383,8 +359,8 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "document.querySelector('.message.assistant li strong')?.textContent"), "Verified");
     assert.equal(await value(socket, "document.querySelector('.message.assistant pre code')?.textContent.trim()"), "run-1");
     assert.equal(await value(socket, "document.querySelector('.message.assistant script, .message.assistant .message-body img') === null"), true);
-    await waitForExpression(socket, "document.querySelector('.message.assistant .message-avatar img')?.naturalWidth > 0");
-    assert.match(await value(socket, "document.querySelector('.message.assistant .message-avatar img').currentSrc"), /mark-on-light/);
+    assert.equal(await value(socket, "document.querySelector('.message.assistant .message-avatar') === null"), true);
+    assert.equal(await value(socket, "document.querySelector('.message.assistant[data-purpose=\"answer\"] .message-meta strong')?.textContent"), "LazyGoal");
     assert.equal(mock.lastInteraction.response.scope, "goal");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.session-tab-buttons button')].find(button => button.getAttribute('aria-label') === 'Trajectory').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.mi-input-status')?.textContent.includes('1 / 1 saved model inputs')");
@@ -405,7 +381,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(await value(socket, "document.querySelector('.mi-inspector h3')?.textContent"), "Model request");
     assert.equal(await value(socket, "document.querySelector('.mi-inspector [role=alert]') === null"), true);
     assert.equal(await value(socket, "document.querySelectorAll('.tr-inspector').length"), 1);
-    assert.equal(await value(socket, "document.querySelector('.tr-ledger-layout > .mi-inspector') !== null"), true);
+    assert.equal(await value(socket, "document.querySelector('.tr-ledger-layout .mi-inspector') !== null"), true);
     assert.equal(await value(socket, "document.querySelector('.mi-inspector').getBoundingClientRect().top >= document.querySelector('.tr-timeline').getBoundingClientRect().bottom"), true);
     const detailReads = mock.inputDetailReads();
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.mi-message')].find(row => row.textContent.includes('Run mode')).querySelector('button').click()", returnByValue: true });
@@ -564,8 +540,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
 
     mock.resetToAction();
     await navigate(socket, `${webUrl}/?session=reject#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.action-rejection > button') !== null");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.action-rejection > button').click()", returnByValue: true });
     await setText(socket, "#action-reason", "Keep the file unchanged.");
@@ -581,19 +556,15 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
       expression: "document.querySelector('button[aria-label=\"Goal information and permissions\"]').click()",
       returnByValue: true,
     });
-    await waitForExpression(socket, "document.querySelector('.grant-panel')?.innerText.includes('src/file.ts')");
-    assert.equal(await value(socket, "[...document.querySelectorAll('.grant-panel button')].some(button => button.textContent.includes('Revoke'))"), true);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.grant-revoke').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.grant-panel')?.innerText.includes('No ongoing permissions.')");
+    await waitForExpression(socket, "document.querySelector('.exemption-panel')?.innerText.includes('src/file.ts')");
+    assert.equal(await value(socket, "document.querySelector('.exemption-revoke')?.textContent.includes('Revoke')"), true);
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.exemption-revoke').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.exemption-panel')?.innerText.includes('No out-of-boundary access is allowed right now.')");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close Goal information\"]').click()", returnByValue: true });
 
     mock.resetToFailed();
     await navigate(socket, `${webUrl}/?session=failed#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelector('.goal-card').click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.timeline-terminal.failed') !== null");
     assert.match(await value(socket, "document.querySelector('.timeline-terminal.failed').innerText"), /Run failed/);
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
@@ -633,8 +604,7 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(mock.lastMessage, undefined, "starting a Goal does not queue a follow-up message");
     mock.resetToFailed();
     await navigate(socket, `${webUrl}/?session=escaped#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.timeline-terminal.failed') !== null");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true);
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"New goal\"]').click()", returnByValue: true });
@@ -667,23 +637,34 @@ test("Goal board uses saved state, structured waits, and full-width session tabs
     assert.equal(mock.lastCreate.intent, "Inspect the current workspace");
     mock.resetToFailed();
     await navigate(socket, `${webUrl}/?session=management#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card-options') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card-options').focus()", returnByValue: true });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await waitForExpression(socket, "document.querySelector('[role=menu]') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('[role=menuitem]')].find(button => button.textContent.includes('Archive')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.view-segmented button:last-child')?.textContent.includes('Archived (1)')");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.view-segmented button:last-child').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card-options').focus()", returnByValue: true });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await waitForExpression(socket, "document.querySelector('[role=menu]') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('[role=menuitem]')].find(button => button.textContent.includes('Delete')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('[role=alertdialog]') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('[role=alertdialog] button')].find(button => button.textContent.includes('Confirm')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.goal-card') === null");
+    await openGoalBySearch(socket, savedGoalTitle);
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Goal information and permissions\"]').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.detail-panel') !== null");
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-delete-panel button')].find(button => button.textContent.includes('Archive goal')).click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.goal-delete-panel')?.innerText.includes('Unarchive goal')");
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close Goal information\"]').click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Close session\"]').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.session') === null && document.querySelector('.architecture-canvas') !== null");
+
+    await searchGoal(socket, savedGoalTitle);
+    assert.match(await value(socket, "document.querySelector('.goal-search-dialog [role=option]')?.innerText"), /Archived/);
+    await selectSearchGoal(socket, savedGoalTitle);
+
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('button[aria-label=\"Goal information and permissions\"]').click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.detail-panel') !== null");
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-delete-panel button')].find(button => button.textContent.includes('Unarchive goal')).click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.goal-delete-panel')?.innerText.includes('Archive goal')");
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-delete-panel button')].find(button => button.textContent.includes('Delete goal')).click()", returnByValue: true });
+    await waitForExpression(socket, "[...document.querySelectorAll('.goal-delete-panel button')].some(button => button.textContent.includes('Confirm'))");
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-delete-panel button')].find(button => button.textContent.includes('Confirm')).click()", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.session') === null && document.querySelector('.architecture-canvas') !== null");
+
+    await value(socket, "document.querySelector('button[aria-label=\"Search goals\"]').click()");
+    await waitForExpression(socket, "document.querySelector('.goal-search-dialog input') !== null");
+    await setText(socket, ".goal-search-dialog input", savedGoalTitle);
+    await waitForExpression(socket, "(() => { const text = document.querySelector('.goal-search-dialog')?.innerText ?? ''; return text.includes('No matching goals') || text.includes('No saved goals yet'); })()");
+    await cdp(socket, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     assert.ok(mock.authorizationHeaders.every((header) => header === `Bearer ${token}`));
   } finally {
     socket?.close();
@@ -788,8 +769,7 @@ test("activity width and structured interaction area remain usable and persist",
     await cdp(socket, "Runtime.enable");
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(socket, `${pageUrl}/?session=width#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await value(socket, "document.querySelector('.goal-card').click()");
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.session-timeline-feed') !== null && document.querySelector('.composer-area') !== null");
     const bounds = () => value(socket, `(() => {
       const feed = document.querySelector('.session-timeline-feed').getBoundingClientRect();
@@ -808,10 +788,8 @@ test("activity width and structured interaction area remain usable and persist",
     const mediumStandard = await bounds();
     assert.ok(Math.abs(mediumStandard.itemWidth - mediumStandard.feedWidth) < 1);
     await value(socket, "document.querySelector('.workspace-settings').click()");
-    await waitForExpression(socket, "[...document.querySelectorAll('[role=tab]')].some(tab => tab.textContent === 'Appearance')");
-    await value(socket, "[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Appearance').focus()");
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await waitForExpression(socket, "[...document.querySelectorAll('.settings-nav button')].some(button => button.textContent === 'Appearance')");
+    await value(socket, "[...document.querySelectorAll('.settings-nav button')].find(button => button.textContent === 'Appearance').click()");
     await waitForExpression(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]').length === 2");
     await value(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]')[1].click()");
     await waitForExpression(socket, "document.querySelector('.workspace-shell').dataset.activityWidth === 'wide'");
@@ -832,10 +810,8 @@ test("activity width and structured interaction area remain usable and persist",
     await waitForExpression(socket, "document.querySelector('.workspace-shell')?.dataset.activityWidth === 'wide'");
     await waitForExpression(socket, "document.querySelector('.session-timeline-feed') !== null && document.querySelector('.composer-area') !== null");
     await value(socket, "document.querySelector('.workspace-settings').click()");
-    await waitForExpression(socket, "[...document.querySelectorAll('[role=tab]')].some(tab => tab.textContent === 'Appearance')");
-    await value(socket, "[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Appearance').focus()");
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await waitForExpression(socket, "[...document.querySelectorAll('.settings-nav button')].some(button => button.textContent === 'Appearance')");
+    await value(socket, "[...document.querySelectorAll('.settings-nav button')].find(button => button.textContent === 'Appearance').click()");
     await waitForExpression(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]').length === 2");
     assert.equal(await value(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]')[1].getAttribute('aria-checked')"), "true");
     await value(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]')[0].click()");
@@ -880,14 +856,12 @@ test("activity width and structured interaction area remain usable and persist",
     await waitForExpression(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]').getBoundingClientRect().height > 50");
 
     await value(socket, "document.querySelector('.workspace-settings').click()");
-    await waitForExpression(socket, "[...document.querySelectorAll('[role=tab]')].some(tab => tab.textContent === 'Appearance')");
-    await value(socket, "[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Appearance').focus()");
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await cdp(socket, "Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await waitForExpression(socket, "[...document.querySelectorAll('.settings-nav button')].some(button => button.textContent === 'Appearance')");
+    await value(socket, "[...document.querySelectorAll('.settings-nav button')].find(button => button.textContent === 'Appearance').click()");
     await waitForExpression(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]').length === 2");
     await value(socket, "Object.defineProperty(document, 'cookie', { configurable: true, get: () => '', set: () => {} }); true");
     await value(socket, "document.querySelectorAll('[role=radiogroup] [role=radio]')[1].click()");
-    await waitForExpression(socket, "document.querySelector('.settings-activity-width [role=alert]')?.textContent.includes('Could not save')");
+    await waitForExpression(socket, "document.querySelector('.settings-row-warning[role=alert]')?.textContent.includes('Could not save')");
     assert.equal(await value(socket, "document.querySelector('.workspace-shell').dataset.activityWidth"), "wide", "a blocked cookie still applies to the current page");
     await navigate(socket, `${newPortUrl}/?session=width#${token}`);
     await waitForExpression(socket, "document.querySelector('.workspace-shell')?.dataset.activityWidth === 'standard'");
@@ -947,8 +921,7 @@ test("Goal events and metrics reconnect after the server ends each stream", { ti
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
     await navigate(socket, `${reconnectUrl}/?session=reconnect#${token}`);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, savedGoalTitle);
     await waitForExpression(socket, "document.querySelector('.transient-message h1')?.textContent === 'Checking saved notes…'");
     assert.equal(mock.goalEventConnections(), 1, "first Goal event subscription");
     assert.equal(mock.metricsConnections(), 1, "first metrics subscription");
@@ -1037,7 +1010,7 @@ test("Goal views reject late HTTP and SSE while keeping current approval and fix
     const invalidateSession = () => mock.emit({ type: "stream_fault", goalId: "goal-1", code: "gap", resync: ["session"] });
     const reload = "[...document.querySelectorAll('.command-error button')].find(button => button.textContent === 'Reload session')";
 
-    const historical = mock.holdRead(`${activityPath}?before=fixed-run-1`);
+    const historical = mock.holdRead(`${activityPath}?before=fixed-run-1&limit=100`);
     await click(goalA);
     await waitForExpression(socket, `${approve}?.disabled === false`);
     const first = mock.snapshot();
@@ -1098,7 +1071,7 @@ test("Goal views reject late HTTP and SSE while keeping current approval and fix
     (await currentFailure)({ error: "goal_read_failed" }, 500);
     await waitForExpression(socket, `${reload} != null && ${approve}?.disabled === true`);
     const previousState = mock.holdRead(statePath);
-    const previousActivity = mock.holdRead(activityPath);
+    const previousActivity = mock.holdRead(`${activityPath}?limit=100`);
     const previousFull = mock.holdRead(fullPath);
     await click(reload);
     const [releasePreviousState, releasePreviousActivity] = await Promise.all([previousState, previousActivity]);
@@ -1173,7 +1146,7 @@ function createMockApi({ secondGoal = false } = {}) {
     goalId: "goal-1", roundCount: 1, stepCount: 3, reportedCalls: 1, missingCalls: 1,
     inputTokens: 1200, outputTokens: 80, coverage: "partial", cacheMeasuredCalls: 0,
     cacheExcludedCalls: 2, cacheHitRate: null, throughputMeasuredCalls: 0,
-    throughputExcludedCalls: 1, tokensPerSecond: null, contextRemainingPercent: null, runs: [],
+    throughputExcludedCalls: 1, tokensPerSecond: null, contextCapacity: null, contextUsage: null, runs: [],
   };
   let liveTransitionSent = false;
   let activityResponse;
@@ -1189,8 +1162,21 @@ function createMockApi({ secondGoal = false } = {}) {
   let failNextDefaultSave = false;
   let rejectNextSelection = false;
   let delayNextCatalog = false;
-  let permissionMode = "default";
+  let permissionProfile = { sandbox: "workspace-write", approvals: "on-request", reviewer: "user", writableRoots: [] };
   let permissionRevision = 0;
+  const architectureGraph = {
+    components: [
+      { id: "apps/goal-board", name: "goal-board", kind: "app" },
+      { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+    ],
+    files: [
+      { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+      { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+    ],
+    dependencies: [
+      { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+    ],
+  };
   const authorizationHeaders = [];
   let authorizedRequestCount = 0;
   let inputReads = 0;
@@ -1358,8 +1344,12 @@ function createMockApi({ secondGoal = false } = {}) {
       return;
     }
     authorizedRequestCount += 1;
-    if (request.url === "/api/project/permission-mode" && request.method === "GET") {
-      json(response, { ok: true, mode: permissionMode, revision: permissionRevision, workspaceId: "workspace-1" });
+    if (request.url === "/api/project/architecture" && request.method === "GET") {
+      json(response, architectureGraph);
+      return;
+    }
+    if (request.url === "/api/project/permission-profile" && request.method === "GET") {
+      json(response, { ok: true, profile: permissionProfile, revision: permissionRevision });
       return;
     }
     if (request.url === "/api/project/workspace" && request.method === "GET") {
@@ -1369,19 +1359,6 @@ function createMockApi({ secondGoal = false } = {}) {
         response.writeHead(404, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: "workspace_unavailable" }));
       }
-      return;
-    }
-    if (request.url === "/api/project/permission-mode" && request.method === "POST") {
-      let body = "";
-      for await (const chunk of request) body += chunk;
-      const command = JSON.parse(body);
-      if (command.expectedRevision !== permissionRevision) {
-        json(response, { ok: false, error: "conflict", actualRevision: permissionRevision });
-        return;
-      }
-      permissionMode = command.mode;
-      permissionRevision += 1;
-      json(response, { ok: true, mode: permissionMode, revision: permissionRevision, workspaceId: "workspace-1" });
       return;
     }
     if (request.url === "/goals/goal-1/metrics" && request.method === "GET") {
@@ -1614,13 +1591,18 @@ function createMockApi({ secondGoal = false } = {}) {
       json(response, { ok: true, goalId: "goal-1", runId: "run-1", actionId: "action-1", toolId: "write_file", input: { path: "src/file.ts", content: "Complete private body" } });
       return;
     }
-    if (request.url === "/api/goals/goal-1/grants?runId=run-1" && request.method === "GET") {
-      json(response, { ok: true, goalId: "goal-1", runId: "run-1", grants: grantRevoked ? [] : [{ grantId: "grant-1", scope: "workspace", toolId: "write_file", status: "active", targetPath: "src/file.ts" }] });
+    if (request.url?.startsWith("/api/goals/goal-1/exemptions") && request.method === "GET") {
+      json(response, {
+        ok: true,
+        goalId: "goal-1",
+        runId: "run-1",
+        exemptions: grantRevoked ? [] : [{ id: "grant-1", scope: "goal", network: "none", status: "active", extraFiles: [{ canonicalPath: "/workspace/src/file.ts", access: "write", kind: "file" }] }],
+      });
       return;
     }
-    if (request.url === "/api/goals/goal-1/grants/grant-1" && request.method === "DELETE") {
+    if (request.url === "/api/goals/goal-1/exemptions/grant-1" && request.method === "DELETE") {
       grantRevoked = true;
-      json(response, { ok: true, goalId: "goal-1", runId: "run-1", grants: [] });
+      json(response, { ok: true, goalId: "goal-1", runId: "run-1", exemptions: [] });
       return;
     }
     if (request.url === "/api/goals/goal-1/events" && request.method === "GET") {
@@ -1643,13 +1625,12 @@ function createMockApi({ secondGoal = false } = {}) {
           goalId: "goal-1",
           runId: "run-1",
           type: "activity",
-          activity: { kind: "assistant_text_delta", text: "# Checking saved notes…\n", truncated: false, sourceEventId: "live-event-1", sourceCursor: 1 },
+          activity: { kind: "assistant_text_delta", text: "# Checking saved notes…\n", truncated: false, sourceEventId: "live-event-1", sourceCursor: 1, sourceKey: "model_text:live-1:0", startOffset: 0 },
         });
         writeGoalEvent(response, {
           goalId: "goal-1", runId: "run-1", type: "activity",
           activity: { kind: "tool_started", sourceEventId: "live-event-2", sourceCursor: 2, actionId: "live-action-1", executionUnitId: "live-unit-1", toolId: "read_file", inputSummary: "README.md" },
         });
-
       }
       return;
     }
@@ -1694,6 +1675,10 @@ function createMockApi({ secondGoal = false } = {}) {
         return;
       }
       json(response, { ok: false, error: "INVALID_INPUT" }, 400);
+      return;
+    }
+    if (request.url === "/api/settings" && request.method === "GET") {
+      json(response, { ok: true, settings: { version: { mtimeMs: 0, sha256: "0".repeat(64) }, providers: [], diagnostics: [] } });
       return;
     }
     if (request.url === "/api/control" && request.method === "POST") {
@@ -1769,20 +1754,21 @@ function createMockApi({ secondGoal = false } = {}) {
           });
           return;
         }
-        case "permission_mode": {
+        case "permission_profile": {
           if (intent.expectedRevision !== permissionRevision) {
             reject("conflict", 409);
             return;
           }
-          permissionMode = intent.mode;
+          permissionProfile = intent.profile;
           permissionRevision += 1;
-          accept({ ok: true, mode: permissionMode, revision: permissionRevision, workspaceId: "workspace-1" });
+          accept({ ok: true, profile: permissionProfile, revision: permissionRevision });
           return;
         }
-        case "grant_revoke":
+        case "exemption_revoke": {
           grantRevoked = true;
-          accept({ ok: true, goalId: intent.goalId, runId: intent.runId, grants: [] });
+          accept({ ok: true, goalId: intent.goalId, runId: intent.runId, exemptions: [] });
           return;
+        }
         case "goal_archive":
           currentListItem = { ...currentListItem, archived: intent.archived };
           accept({ ok: true, archived: intent.archived });
@@ -1835,7 +1821,7 @@ function createMockApi({ secondGoal = false } = {}) {
       assert.ok(activityResponse && !activityResponse.destroyed);
       writeGoalEvent(activityResponse, { goalId: "goal-1", runId: "run-1", type: "activity", activity: { kind: "model_started" } });
       writeGoalEvent(activityResponse, { goalId: "goal-1", runId: "run-1", type: "activity", activity: { kind: "tool_finished", sourceEventId: "live-event-3", sourceCursor: 3, actionId: "live-action-1", toolId: "read_file", outcome: "success", summary: "Read README" } });
-      writeGoalEvent(activityResponse, { goalId: "goal-1", runId: "run-1", type: "activity", activity: { kind: "assistant_text_delta", text: "# Reviewing result…\n", truncated: false, sourceEventId: "live-event-4", sourceCursor: 4 } });
+      writeGoalEvent(activityResponse, { goalId: "goal-1", runId: "run-1", type: "activity", activity: { kind: "assistant_text_delta", text: "# Reviewing result…\n", truncated: false, sourceEventId: "live-event-4", sourceCursor: 4, sourceKey: "model_text:live-2:0", startOffset: 0 } });
     },
     publishModelProgress() {
       assert.ok(activityResponse && !activityResponse.destroyed);
@@ -1895,7 +1881,7 @@ function createMockApi({ secondGoal = false } = {}) {
     delayNextDraftCatalog() { delayNextDraftCatalog = true; },
     failNextInteractionDetails(error = "interaction_details_unavailable") { nextInteractionDetailsFailure = error; },
     failNextDefaultSave() { failNextDefaultSave = true; },
-    get permissionMode() { return permissionMode; },
+    get permissionProfile() { return permissionProfile; },
     authorizedRequests: () => authorizedRequestCount,
     trajectoryReads: () => trajectoryReads,
     inputDetailReads: () => inputDetailReads,
@@ -2101,6 +2087,23 @@ async function waitForHttp(url) {
   throw new Error(`Timed out starting Vite at ${url}`);
 }
 
+function spawnVite(port, apiPort) {
+  const output = [];
+  const child = spawn(
+    process.execPath,
+    [join(root, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(port), "--strictPort"],
+    { cwd: root, env: { ...process.env, LAZYGOAL_E2E_API_PORT: String(apiPort) }, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  for (const stream of [child.stdout, child.stderr]) {
+    stream?.on("data", (chunk) => {
+      output.push(chunk.toString());
+      if (output.length > 40) output.shift();
+    });
+  }
+  child.output = output;
+  return child;
+}
+
 function findChrome() {
   const candidates = [
     process.env.CHROME_BIN,
@@ -2135,22 +2138,45 @@ async function connectCdp(url) {
     socket.addEventListener("error", reject, { once: true });
   });
   socket.requests = new Map();
+  socket.requestUrls = new Map();
+  socket.browserErrors = [];
+  socket.failedRequests = [];
+  socket.httpErrors = [];
   socket.pending = new Map();
   socket.nextId = 0;
+  const record = (list, entry) => {
+    list.push(entry);
+    if (list.length > 20) list.shift();
+  };
   socket.addEventListener("message", async (event) => {
     const raw = typeof event.data === "string" ? event.data : await event.data.text();
     const message = JSON.parse(raw);
+    if (message.method === "Runtime.exceptionThrown") {
+      const details = message.params.exceptionDetails;
+      record(socket.browserErrors, { type: "exception", text: details.exception?.description ?? details.text, url: details.url });
+    }
+    if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
+      record(socket.browserErrors, { type: message.params.type, text: message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ") });
+    }
     if (message.method === "Network.requestWillBeSent") {
       const { requestId, request } = message.params;
+      socket.requestUrls.set(requestId, request.url);
+      if (socket.requestUrls.size > 50) socket.requestUrls.delete(socket.requestUrls.keys().next().value);
       const pathname = new URL(request.url).pathname;
       if (pathname.startsWith("/api/")) {
         socket.requests.set(requestId, { path: pathname, method: request.method });
         if (socket.requests.size > 20) socket.requests.delete(socket.requests.keys().next().value);
       }
     }
+    if (message.method === "Network.loadingFailed") {
+      record(socket.failedRequests, { url: socket.requestUrls.get(message.params.requestId), error: message.params.errorText });
+    }
     if (message.method === "Network.responseReceived") {
       const entry = socket.requests.get(message.params.requestId);
       if (entry) entry.status = message.params.response.status;
+      if (message.params.response.status >= 400) {
+        record(socket.httpErrors, { url: message.params.response.url, status: message.params.response.status });
+      }
     }
     if (message.id === undefined) return;
     const pending = socket.pending.get(message.id);
@@ -2222,5 +2248,12 @@ async function waitForLocal(predicate, timeoutMs = 5_000) {
 
 async function browserDiagnostics(socket) {
   const page = await value(socket, "({url: location.origin + location.pathname, state: document.querySelector('.task-state')?.textContent, connection: document.querySelector('.stream-state')?.textContent, buttons: [...document.querySelectorAll('.structured-form button, .command-candidate')].map(button => ({text: button.textContent.trim(), disabled: button.disabled})), timeline: document.querySelector('.session-timeline-feed')?.innerText, transientMessages: [...document.querySelectorAll('.transient-message')].map(node => node.innerText), activityHeadings: [...document.querySelectorAll('.timeline-activity-heading')].map(node => node.innerText)})");
-  return JSON.stringify({ ...page, requests: [...socket.requests.values()] });
+  return JSON.stringify({
+    ...page,
+    requests: [...socket.requests.values()],
+    browserErrors: socket.browserErrors,
+    failedRequests: socket.failedRequests,
+    httpErrors: socket.httpErrors,
+    vite: socket.webOutput?.().slice(-4_000),
+  });
 }

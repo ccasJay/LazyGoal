@@ -1,4 +1,4 @@
-import { JsonFileModelInputStore, JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
+import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { JsonValue } from "../../../packages/contracts/src/index";
@@ -12,12 +12,14 @@ import {
 } from "../../../packages/tool-core/src/index";
 import type { AgentProfile, Goal, ToolPolicy } from "../../../packages/runtime/src/index";
 import {
+    createBrowserArchitectureRoutes,
     createBrowserGoalRoutes,
     createBrowserGoalSessionPort,
     createBrowserTrajectoryRoutes,
     createBrowserModelInputRoutes,
     createBrowserSessionAccess,
     createBrowserStaticRoutes,
+    createBrowserWorkspaceRoutes,
     readBrowserGoalActivity,
     BrowserGoalCommandService,
     listBrowserGoals,
@@ -274,6 +276,15 @@ const browserSession = {
     },
 };
 const modelPreferenceStore = new JsonFileModelPreferenceStore(root.workspaceHomeDirectory);
+const initialPermission = await root.permissionProfileStore.get(root.workspaceId);
+if (initialPermission.revision === 0) {
+    await root.permissionProfileStore.update(root.workspaceId, {
+        sandbox: "workspace-write",
+        approvals: "on-request",
+        reviewer: "user",
+        writableRoots: [],
+    }, 0);
+}
 root.httpService.mount("/", createBrowserGoalRoutes({
     list: () => listBrowserGoals(root.workspaceGoalStore, root.sessions.activeGoal),
     read: (goalId) => readBrowserGoalSession(
@@ -325,15 +336,33 @@ root.httpService.mount("/", createBrowserGoalRoutes({
     } }),
     setModelPreference: async (modelId) => {
         if (modelId !== root.defaultModelSelection.modelId && modelId !== "model-b") return { ok: false, error: "model_not_selectable" };
-        await modelPreferenceStore.set({ modelId });
+        await modelPreferenceStore.set({
+            family: root.defaultModelSelection.provider,
+            ...(root.defaultModelSelection.name === undefined ? {} : { name: root.defaultModelSelection.name }),
+            modelId,
+        });
         return { ok: true, modelId };
     },
     selectModel: (goalId, command) => commands.selectModel(goalId, command),
+    getPermissionProfile: async () => {
+        const current = await root.permissionProfileStore.get(root.workspaceId);
+        return { ok: true, profile: current.profile, revision: current.revision };
+    },
+    setPermissionProfile: async (command) => {
+        try {
+            const updated = await root.permissionProfileStore.update(root.workspaceId, command.profile, command.expectedRevision);
+            return { ok: true, profile: updated.profile, revision: updated.revision };
+        } catch {
+            return { ok: false, error: "conflict" };
+        }
+    },
     readInteractionDetails: (goalId, runId, interactionId) => commands.readInteractionDetails(goalId, runId, interactionId),
     reviewActionApproval: (goalId, command) => commands.reviewActionApproval(goalId, command),
 }));
+root.httpService.mount("/", createBrowserWorkspaceRoutes(workspace));
+root.httpService.mount("/", createBrowserArchitectureRoutes(workspace));
 root.httpService.mount("/", createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore));
-root.httpService.mount("/", createBrowserModelInputRoutes(root.workspaceGoalStore, (goalId, runId) => new JsonFileModelInputStore(resolve(dataDirectory, "model-inputs")).read(goalId, runId), root.workspaceTrajectoryStore));
+root.httpService.mount("/", createBrowserModelInputRoutes(root.workspaceGoalStore, root.readWorkspaceModelInputs, root.workspaceTrajectoryStore));
 root.httpService.mount("/", createBrowserStaticRoutes(resolve("apps/goal-board/dist")));
 const address = await root.httpService.start(0);
 access.bindOrigin(address.origin);

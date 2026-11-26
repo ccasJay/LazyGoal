@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch } from "./open-goal.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
@@ -64,7 +65,7 @@ test("real local service restores and completes one authorized Goal conversation
 
     socket.statusPath = statusPath;
     await navigate(socket, `${first.origin}/`);
-    await waitForExpression(socket, "document.body.innerText.includes('lazygoal web')");
+    await waitForExpression(socket, "document.querySelector('button[aria-label=\"New goal\"]') !== null");
     assert.equal(await value(socket, "document.querySelector('.primary')?.disabled"), true);
     await waitForExpression(socket, "document.querySelector('.brand-logo img')?.complete && document.querySelector('.brand-logo img').naturalWidth > 0");
     const brandAssets = await value(socket, `[
@@ -82,7 +83,7 @@ test("real local service restores and completes one authorized Goal conversation
     }
     await navigate(socket, "about:blank");
     await navigate(socket, first.launchUrl);
-    await waitForExpression(socket, "document.body.innerText.includes('No saved Goals yet')");
+    await waitForExpression(socket, "document.querySelector('.architecture-canvas') !== null || document.querySelector('.architecture-empty') !== null");
     await cdp(socket, "Runtime.evaluate", {
       expression: "[...document.querySelectorAll('button.primary')].find(button => button.textContent.includes('New goal')).click()",
       returnByValue: true,
@@ -143,7 +144,8 @@ test("real local service restores and completes one authorized Goal conversation
 
     service = await startService({ workspace, data, home, statusPath, runOffset: 1, modelOffset: 1, delayModel: true });
     const restarted = await service.ready;
-    assert.equal((await api(restarted.origin, "/api/models", { token: restarted.token })).body.currentModelId, "model-b");
+    const restartedModels = await api(restarted.origin, "/api/models", { token: restarted.token });
+    assert.equal(restartedModels.body.currentModelId, "model-b", JSON.stringify({ status: restartedModels.response.status, body: restartedModels.body }));
     const expiredToken = await api(restarted.origin, "/api/goals", { token: first.token });
     assert.equal(expiredToken.response.status, 401);
     const restartedCrossOrigin = await api(restarted.origin, "/api/goals", {
@@ -154,11 +156,7 @@ test("real local service restores and completes one authorized Goal conversation
 
     await navigate(socket, "about:blank");
     await navigate(socket, restarted.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 10_000);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "document.querySelectorAll('.goal-card')[0].click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, "Collect approved notes and store one source record");
     await waitForExpression(socket, "document.querySelector('.structured-form')?.innerText.includes('Which notes should I include?')", 10_000);
     session = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.interaction?.kind === "question");
     assert.equal(session.goalId, goalId);
@@ -202,7 +200,7 @@ test("real local service restores and completes one authorized Goal conversation
       returnByValue: true,
     });
     await waitForExpression(socket, "document.querySelector('.timeline-run-summary.completed .timeline-run-status')?.textContent === 'Completed'", 15_000);
-    await waitForStatus(statusPath, (status) => status.modelCalls === 6 && status.toolCalls === 1);
+    await waitForStatus(statusPath, (status) => status.modelCalls === 5 && status.toolCalls === 1);
     session = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.runStatus === "completed");
     assert.equal(session.pendingAction, undefined);
     assert.ok(session.runs.find((run) => run.current)?.steps.some((step) => step.toolId === "browser_fixture_write" && step.status === "completed"));
@@ -229,8 +227,8 @@ test("real local service restores and completes one authorized Goal conversation
     // 已接受阶段与工具组分别展开，再按成员身份打开 Trajectory 详情。
     await waitForExpression(socket, "document.querySelector('.timeline-stage button.timeline-stage-heading') !== null");
     await cdp(socket, "Runtime.evaluate", { expression: "document.querySelectorAll('.timeline-stage-heading[aria-expanded=\"false\"]').forEach(button => button.click())", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.timeline-activity-heading') !== null");
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelectorAll('.timeline-activity-heading[aria-expanded=\"false\"]').forEach(button => button.click())", returnByValue: true });
+    await waitForExpression(socket, "document.querySelector('.timeline-activity-heading, .timeline-activity-member-heading, .timeline-activity-member-tool') !== null");
+    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelectorAll('.timeline-activity-heading[aria-expanded=\"false\"], .timeline-activity-member-heading[aria-expanded=\"false\"]').forEach(button => button.click())", returnByValue: true });
     await waitForExpression(socket, "[...document.querySelectorAll('.timeline-activity-member-tool')].some(tool => tool.textContent.includes('browser_fixture_write'))");
     await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.timeline-activity-members > li')].find(member => member.querySelector('.timeline-activity-member-tool')?.textContent.includes('browser_fixture_write')).querySelector('.timeline-activity-trajectory').click()", returnByValue: true });
     await waitForExpression(socket, "document.querySelector('.trajectory-view .ct-record-body[aria-pressed=\"true\"]') !== null");
@@ -302,7 +300,7 @@ test("real local service restores and completes one authorized Goal conversation
     await waitForExpression(socket, "document.querySelector('.composer-area .current-model-control')?.textContent.includes('Alternate test model')");
     emptyList = await api(restarted.origin, "/api/goals", { token: restarted.token });
     assert.equal(emptyList.body.goals.length, 1, "a draft does not persist a Goal");
-    assert.deepEqual(await readStatus(statusPath), { modelCalls: 6, toolCalls: 1 });
+    assert.deepEqual(await readStatus(statusPath), { modelCalls: 5, toolCalls: 1 });
     await setText(socket, "textarea[aria-label=\"Goal intent\"]", "Model selection flow: Collect approved notes and store one source record");
     await waitForExpression(socket, "document.querySelector('button[aria-label=\"Start Goal\"]')?.disabled === false", 10_000);
     await cdp(socket, "Runtime.evaluate", {
@@ -310,16 +308,12 @@ test("real local service restores and completes one authorized Goal conversation
       returnByValue: true,
     });
     await waitForExpression(socket, "document.querySelector('.structured-form')?.innerText.includes('Which notes should I include?')", 15_000);
-    await waitForStatus(statusPath, (status) => status.modelCalls === 7 && status.toolCalls === 1);
+    await waitForStatus(statusPath, (status) => status.modelCalls === 6 && status.toolCalls === 1);
     const selectedModelGoal = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.intent.startsWith("Model selection flow:") && candidate.interaction?.kind === "question");
     assert.equal((await api(restarted.origin, `/api/goals/${selectedModelGoal.goalId}/models?runId=${selectedModelGoal.currentRunId}`, { token: restarted.token })).body.currentModelId, "model-b");
 
     await cdp(socket, "Page.reload");
-    await waitForExpression(socket, "document.readyState === 'complete' && document.querySelector('.goal-card') !== null", 10_000);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.goal-card')].find(card => !card.innerText.includes('Model selection flow')).click()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, "Collect approved notes and store one source record");
     await waitForExpression(socket, "document.querySelector('.timeline-run-summary.completed .timeline-run-status')?.textContent === 'Completed'", 10_000);
     assert.equal(await value(socket, "document.body.innerText.includes('PRIVATE_CONTROLLED_TOOL_OUTPUT')"), false);
 
@@ -364,12 +358,12 @@ test("real local service restores and completes one authorized Goal conversation
       expression: "document.querySelector('button[aria-label=\"Start Goal\"]').click()",
       returnByValue: true,
     });
-    await waitForExpression(socket, "document.querySelector('.composer-recover-actions button')?.textContent.includes('Stop Run')", 10_000);
+    await waitForExpression(socket, "[...document.querySelectorAll('.composer-area button')].some(button => button.textContent.includes('Stop Run'))", 10_000);
     const activeGoal = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.intent.includes("Streaming session flow") && candidate.runStatus === "running");
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true,
       "a running Worker has no ordinary message composer");
     assert.equal(await value(socket, "document.querySelector('.queued-input-status') === null"), true);
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.composer-recover-actions button')].find(button => button.textContent.includes('Stop Run')).click()", returnByValue: true });
+    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.composer-area button')].find(button => button.textContent.includes('Stop Run')).click()", returnByValue: true });
     const stoppedGoal = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.goalId === activeGoal.goalId && candidate.runStatus === "cancelled");
     assert.equal(stoppedGoal.currentRunId, activeGoal.currentRunId, "stopping cancels the active Run in place");
   } catch (error) {
@@ -401,6 +395,7 @@ function startService({ workspace, data, home, statusPath, runOffset, modelOffse
       LAZYGOAL_E2E_RUN_COUNTER: String(runOffset),
       LAZYGOAL_E2E_MODEL_OFFSET: String(modelOffset),
       LAZYGOAL_E2E_DELAY_MODEL: delayModel ? "1" : "0",
+      LAZYGOAL_E2E_TOOL_BOUNDARY: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

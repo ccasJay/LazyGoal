@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch } from "./open-goal.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
@@ -64,8 +65,7 @@ test("正式服务与真实浏览器贯通交错时间线、活动组与窄屏�
 
     // 在最终回答落库前展开 Run：短会话的折叠操作不能把后续输出挡在未读提示后面。
     await navigate(socket, ready.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, "Streaming board flow: run the controlled acceptance tool");
     await waitForExpression(socket, "document.querySelector('.timeline-run-summary.running') !== null", 20_000);
     await value(socket, "document.querySelector('.timeline-run-summary').click()");
     await waitForExpression(socket, "document.querySelector('.timeline-run-summary[aria-expanded=false]') !== null");
@@ -109,8 +109,7 @@ test("正式服务与真实浏览器贯通交错时间线、活动组与窄屏�
     // 刷新重建后顺序与身份保持一致。
     const beforeReload = await value(socket, timelineOrder);
     await navigate(socket, ready.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, "Streaming board flow: run the controlled acceptance tool");
     await waitForExpression(socket, "document.querySelector('.timeline-stage-heading') !== null", 20_000);
     await value(socket, "document.querySelectorAll('.timeline-stage-heading[aria-expanded=false]').forEach(button => button.click())");
     await waitForExpression(socket, `${toolRow} !== null`, 20_000);

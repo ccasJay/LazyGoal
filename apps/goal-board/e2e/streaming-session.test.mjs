@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch } from "./open-goal.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
@@ -57,23 +58,21 @@ test("existing Goal status and stop controls do not expose a follow-up composer"
     await cdp(socket, "Runtime.enable");
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(socket, ready.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.composer-recover-actions button')?.textContent.includes('Stop Run')", 20_000);
+    await openGoalBySearch(socket, "Streaming session flow: hold while the Worker stop control is checked");
+    await waitForExpression(socket, "[...document.querySelectorAll('.composer-area button')].some(button => button.textContent.includes('Stop Run'))", 20_000);
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true);
     assert.equal(await value(socket, "document.querySelector('.queued-input-status') === null"), true);
     assert.equal(await value(socket, "[...document.querySelectorAll('.composer-area button')].some(button => /steer|queue|continue/i.test(button.textContent + ' ' + button.getAttribute('aria-label')))"), false);
 
     await cdp(socket, "Runtime.evaluate", { expression: "localStorage.setItem('lazygoal.queue.goal-worker-session-ui', JSON.stringify({ items: [{ messageId: 'legacy-item', content: 'legacy queue entry' }], paused: false }))", returnByValue: true });
     await cdp(socket, "Page.reload");
-    await waitForExpression(socket, "document.readyState === 'complete' && document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.composer-recover-actions button')?.textContent.includes('Stop Run')", 20_000);
+    await openGoalBySearch(socket, "Streaming session flow: hold while the Worker stop control is checked");
+    await waitForExpression(socket, "[...document.querySelectorAll('.composer-area button')].some(button => button.textContent.includes('Stop Run'))", 20_000);
     assert.equal(await value(socket, "document.querySelector('.queued-input-status') === null"), true, "legacy browser queue state is ignored");
     assert.equal(await value(socket, "document.body.innerText.includes('legacy queue entry')"), false);
 
     await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.composer-recover-actions button')].find(button => button.textContent.includes('Stop Run')).click()",
+      expression: "[...document.querySelectorAll('.composer-area button')].find(button => button.textContent.includes('Stop Run')).click()",
       returnByValue: true,
     });
     const stopped = await waitForSession(ready.origin, ready.token, (candidate) => candidate.goalId === running.goalId && candidate.runStatus === "cancelled");
@@ -140,8 +139,7 @@ test("recoverable Worker progress requires explicit unknown-effect confirmation"
     await cdp(socket, "Runtime.enable");
     await cdp(socket, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(socket, restarted.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "document.querySelector('.goal-card').click()", returnByValue: true });
+    await openGoalBySearch(socket, "Streaming session flow: hold this Run for explicit recovery verification");
     await waitForExpression(socket, "document.querySelector('.composer-recover-actions button')?.textContent.includes('Resume Run')", 20_000);
 
     const recoverable = await sessionDetail(restarted.origin, restarted.token, running.goalId);
@@ -164,7 +162,7 @@ test("recoverable Worker progress requires explicit unknown-effect confirmation"
       returnByValue: true,
     });
 
-    await waitForExpression(socket, "document.querySelector('.composer-recover-actions button')?.textContent.includes('Stop Run')", 20_000);
+    await waitForExpression(socket, "[...document.querySelectorAll('.composer-area button')].some(button => button.textContent.includes('Stop Run'))", 20_000);
     const resumed = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.goalId === running.goalId && candidate.runStatus === "running" && candidate.execution?.state === "active");
     assert.equal(resumed.currentRunId, running.currentRunId, "recovery continues the existing Run");
     await waitFor(
@@ -174,7 +172,7 @@ test("recoverable Worker progress requires explicit unknown-effect confirmation"
     );
     assert.equal(await value(socket, "document.querySelector('textarea[aria-label=\"Goal intent\"]') === null"), true);
     await cdp(socket, "Runtime.evaluate", {
-      expression: "[...document.querySelectorAll('.composer-recover-actions button')].find(button => button.textContent.includes('Stop Run')).click()",
+      expression: "[...document.querySelectorAll('.composer-area button')].find(button => button.textContent.includes('Stop Run')).click()",
       returnByValue: true,
     });
     const stopped = await waitForSession(restarted.origin, restarted.token, (candidate) => candidate.goalId === running.goalId && candidate.runStatus === "cancelled");

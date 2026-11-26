@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch } from "./open-goal.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
@@ -290,9 +291,8 @@ test("human interaction submit state: frozen decision, host settlement and refre
     await clickLabel(socket, "label.answer-option", "All notes");
     await waitForExpression(socket, "document.querySelector('.question-progress-answered')?.textContent === '1 answered'");
     await cdp(socket, "Page.reload");
-    await waitForExpression(socket, "document.readyState === 'complete' && document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", { expression: "[...document.querySelectorAll('.goal-card')].find(card => card.innerText.includes('Human interaction flow: reply')).click()", returnByValue: true });
-    await waitForExpression(socket, "document.querySelector('.interaction-region.question-region') !== null", 20_000);
+    await openGoalBySearch(socket, "Human interaction flow: reply");
+    await waitForExpression(socket, "document.querySelector('.interaction-region') !== null", 20_000);
     assert.equal(await value(socket, "document.querySelector('.question-progress-answered').textContent"), "0 answered");
     assert.equal(await value(socket, "document.querySelector('.decision-summaries') === null"), true, "page-level decision history never survives a refresh");
     const afterRefresh = await sessionDetail(origin, token, refreshGoal.goalId);

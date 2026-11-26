@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { openGoalBySearch } from "./open-goal.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const serviceEntry = join(repositoryRoot, "apps/goal-board/e2e/test-service.ts");
@@ -62,7 +63,7 @@ test("real service and browser share one session output protocol", { timeout: 18
     });
     assert.equal(created.response.status, 202, JSON.stringify(created.body));
 
-    // 页面就绪：Board 使用同一条 Goal SSE，不保留第二条输出通道。
+    // 页面就绪：工作区使用同一条 Goal SSE，不保留第二条输出通道。
     await navigate(socket, first.launchUrl);
     await waitForExpression(socket, "document.querySelector('button.primary') !== null", 20_000);
 
@@ -91,15 +92,11 @@ test("real service and browser share one session output protocol", { timeout: 18
 
     // 候选预览先进入可见 DOM；正式 Activity 到达后必须复用同一节点身份。
     await navigate(socket, first.launchUrl);
-    await waitForExpression(socket, "document.querySelector('.goal-card') !== null", 20_000);
-    await cdp(socket, "Runtime.evaluate", {
-      expression: "(() => { const card = [...document.querySelectorAll('.goal-card')].find(node => node.innerText.includes(" + JSON.stringify("Session output flow: verify one formal answer") + ")); if (card === undefined) return { clicked: false, reason: 'created goal card missing', cards: [...document.querySelectorAll('.goal-card')].map(node => node.innerText) }; card.click(); return { clicked: true, pressed: card.getAttribute('aria-pressed'), text: card.innerText }; })()",
-      returnByValue: true,
-    });
+    await openGoalBySearch(socket, "Session output flow: verify one formal answer");
     try {
       await waitForExpression(socket, "document.querySelector('.session-tab-buttons button') !== null", 20_000);
     } catch (error) {
-      const browserState = await value(socket, "({ url: location.href, body: document.body.innerText, cards: [...document.querySelectorAll('.goal-card')].map(node => ({ text: node.innerText, pressed: node.getAttribute('aria-pressed') })), breadcrumb: document.querySelector('.breadcrumb-current')?.innerText ?? null, errors: [...document.querySelectorAll('[role=alert]')].map(node => node.innerText) })");
+      const browserState = await value(socket, "({ url: location.href, body: document.body.innerText, recent: [...document.querySelectorAll('.workspace-recent button')].map(node => node.innerText), breadcrumb: document.querySelector('.breadcrumb-current')?.innerText ?? null, errors: [...document.querySelectorAll('[role=alert]')].map(node => node.innerText) })");
       const apiState = await api(first.origin, "/api/goals/" + goalId, { token: first.token });
       throw new Error(error.message + "; browser=" + JSON.stringify(browserState) + "; sessionApi=" + JSON.stringify({ status: apiState.response.status, body: apiState.body }));
     }
@@ -237,6 +234,7 @@ function startService({ workspace, data, home, statusPath, runOffset, modelOffse
       LAZYGOAL_E2E_RUN_COUNTER: String(runOffset),
       LAZYGOAL_E2E_MODEL_OFFSET: String(modelOffset),
       LAZYGOAL_E2E_DELAY_MODEL: delayModel ? "1" : "0",
+      LAZYGOAL_E2E_TOOL_BOUNDARY: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
