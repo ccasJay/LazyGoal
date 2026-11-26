@@ -1,12 +1,15 @@
-import type { BrowserArchitectureGraph } from "../../../../../packages/web-contracts/src/index";
+import type {
+  BrowserArchitectureGraph,
+  BrowserArchitectureReferencePreview,
+} from "../../../../../packages/web-contracts/src/index";
 import type { FixtureScenario } from "../fixture-types";
 import { boardPopulatedScenario } from "./board-scenarios";
 
 const VIOLATION_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "apps/goal-board", name: "goal-board", kind: "app" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
-    { id: "packages/runtime", name: "runtime", kind: "package" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
   ],
   files: [
     { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -35,9 +38,9 @@ export const architectureViolationsScenario: FixtureScenario = {
 
 const PACKAGE_VIOLATION_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "packages/contracts", name: "contracts", kind: "package" },
-    { id: "packages/runtime", name: "runtime", kind: "package" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+    { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src" },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
   ],
   files: [
     { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
@@ -62,4 +65,42 @@ export const architecturePackageViolationsScenario: FixtureScenario = {
   id: "architecture-package-violations",
   description: "Architecture with an allowed and a disallowed package dependency",
   architecture: { data: PACKAGE_VIOLATION_GRAPH },
+};
+
+const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+  ],
+  files: [
+    { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+    { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+    { path: "src/main.ts", componentId: "src" },
+    { path: "src/value.ts", componentId: "src" },
+  ],
+  dependencies: [
+    { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+    { from: "src/main.ts", to: "apps/goal-board/src/api.ts" },
+    { from: "src/main.ts", to: "src/value.ts" },
+  ],
+};
+
+const WORKSPACE_SOURCE_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 2,
+  lines: [
+    "const first = 0;",
+    'import { value } from "./value.js";',
+    "export const result = first + value;",
+  ],
+};
+
+/** 含根 src 组件与跨根依赖的混合工作区架构场景。 */
+export const architectureWorkspaceSourceScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-workspace-sources",
+  description: "Architecture with a root src component and cross-root imports",
+  architecture: { data: WORKSPACE_SOURCE_GRAPH },
+  architectureReference: { data: WORKSPACE_SOURCE_PREVIEW },
 };

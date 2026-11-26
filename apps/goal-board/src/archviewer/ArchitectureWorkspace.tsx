@@ -101,8 +101,9 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
     setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
   }, [layout.height, layout.width]);
 
+  const workspaceHasOnlyGroups = level.nodes.every((node) => node.kind === "group");
   const nodeNoun = level.scopeKind === "workspace"
-    ? "group"
+    ? (workspaceHasOnlyGroups ? "group" : "item")
     : level.scopeKind === "group"
       ? "component"
       : "item";

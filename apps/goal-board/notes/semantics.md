@@ -13,7 +13,7 @@
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
 | Workspace shell | 当前工作区的紧凑导航、详情、Goal 搜索与可收起最近列表；无会话时显示 Architecture 首页，标志、面包屑与关闭会话都回到该首页。侧栏可隐藏及拖动调宽，折叠状态与活动视图保存在工作区偏好 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[ResizableSidebar](../src/components/ResizableSidebar.tsx) |
-| Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
+| Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；按组件 `sourceRoot` 计算目录，根 `src` 组件与分组同级，概览端点沿父链聚合；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
 | Architecture 画布布局 | 按强连通分量与最长路径分层，层内稳定排序并在超过五列时换行；同层环内边从侧边连接，其余边自上而下带方向箭头；缩放只改变画布表面。 | [Goal Board](../README.md) | [画布布局](../src/archviewer/architecture-layout.ts)、[画布](../src/archviewer/ArchitectureCanvas.tsx) |
 | Architecture 页面 | 工作区无会话时的首页：概览、下钻、点击锁定明细与缩放；双击或 Enter 下钻，Back 与面包屑返回。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
 | Architecture 导入预览 | 从文件明细的导入方打开只读源码片段，突出模块路径所在行；关闭后回到原层级、选择与焦点，导入消失时提示刷新。 | [Goal Board](../README.md) | [导入预览](../src/archviewer/ArchitectureReferenceDialog.tsx)、[模块说明](./overview.md#页面交互) |

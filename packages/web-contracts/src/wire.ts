@@ -1929,14 +1929,17 @@ export interface BrowserWorkspaceContext {
 
 /** 工作区架构图中的源码组件。 */
 export interface BrowserArchitectureComponent {
-    /** 组件根目录的仓库相对 POSIX 路径，同时作为组件身份。
+    /** 组件稳定身份。应用与包使用目录相对路径；根源码组件使用 `src`。
      * @pattern \S */
     readonly id: string;
-    /** 组件目录名，例如 `goal-board` 或 `web-contracts`。
+    /** 组件目录名，例如 `goal-board`、`web-contracts` 或 `src`。
      * @pattern \S */
     readonly name: string;
-    /** 组件所属的源码根目录类别。 */
-    readonly kind: "app" | "package";
+    /** 组件所属的源码根目录类别；`workspace` 表示工作区根 `src/`。 */
+    readonly kind: "app" | "package" | "workspace";
+    /** 组件源码根目录的仓库相对 POSIX 路径，例如 `apps/goal-board/src`、`packages/web-contracts/src` 或 `src`。
+     * @pattern \S */
+    readonly sourceRoot: string;
 }
 
 /** 单个源文件到所属组件的归属。 */
@@ -1968,7 +1971,7 @@ export interface BrowserArchitectureDependency {
 
 /** 当前工作区源码组件、文件归属与相对导入依赖。 */
 export interface BrowserArchitectureGraph {
-    /** 已发现的源码组件；不含没有 `src` 的目录。 */
+    /** 已发现的源码组件；包含根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，不含没有源码根的目录。 */
     readonly components: readonly BrowserArchitectureComponent[];
     /** 已扫描的 TypeScript / TSX 源文件及其组件归属。 */
     readonly files: readonly BrowserArchitectureFile[];

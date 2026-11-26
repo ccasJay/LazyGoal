@@ -7,6 +7,7 @@ import type { FixtureEndpointConfig, FixtureScenario } from "../src/fixture-type
 import {
   architecturePackageViolationsScenario,
   architectureViolationsScenario,
+  architectureWorkspaceSourceScenario,
   boardPopulatedScenario,
 } from "../src/scenarios";
 import {
@@ -527,6 +528,52 @@ test("architecture import preview reports an import that disappeared", { timeout
     const error = page.locator(".architecture-reference-dialog .architecture-reference-error");
     await error.waitFor();
     assert.match(await error.innerText(), /Refresh the architecture/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture opens a root src component and previews its import", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureWorkspaceSourceScenario,
+  });
+  try {
+    const page = env.page;
+    const src = page.locator('.architecture-node-shell[data-node-id="src"]');
+    const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await src.waitFor();
+    await apps.waitFor();
+    await packages.waitFor();
+
+    await page.locator('.architecture-edge-hit[data-connection-key="src->apps"]').click();
+    const overviewDetail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(overviewDetail, /src\/main\.ts/);
+    assert.match(overviewDetail, /apps\/goal-board\/src\/api\.ts/);
+
+    await src.locator(".architecture-node").dblclick();
+    await page.locator('.architecture-node-shell[data-node-id="src/main.ts"]').waitFor();
+    await page.locator('.architecture-edge-hit[data-connection-key="src/main.ts->src/value.ts"]').click();
+
+    const fileButton = page.locator(".architecture-detail-file").filter({ hasText: "src/main.ts" }).first();
+    await fileButton.click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 2");
+    assert.match(
+      await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+      /from "\.\/value\.js"/,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "src",
+    );
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await src.waitFor();
   } finally {
     await env.cleanup();
   }

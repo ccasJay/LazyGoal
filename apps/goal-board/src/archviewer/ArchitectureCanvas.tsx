@@ -113,7 +113,7 @@ export function ArchitectureCanvas({
       <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas">
         <p className="architecture-empty architecture-canvas-empty">
           {level.scopeKind === "workspace"
-            ? "No source components found in apps or packages."
+            ? "No source components found in src, apps, or packages."
             : "No source files at this level."}
         </p>
       </div>

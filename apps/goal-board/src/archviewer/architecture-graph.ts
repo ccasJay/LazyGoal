@@ -112,8 +112,9 @@ const NODE_KIND_ORDER: Readonly<Record<ArchitectureNodeKind, number>> = {
  * @remarks
  * 每一条原始文件依赖只归属一个位置：两端都在当前层时进入聚合边；只有一端在
  * 当前层时进入该可见节点的入站或出站入口；两端属于同一个可见节点时留到下一层。
- * 分组层只展示顶层目录，组件层展示直接子组件，组件与目录层逐级展示源码目录和
- * 文件。未知或不可下钻的 `scopeId` 回到工作区根层。聚合边与入口均保留原始文件对。
+ * 工作区根层展示顶层分组与直接挂载的根源码组件；分组层展示组件，组件与目录层
+ * 逐级展示源码目录和文件。未知或不可下钻的 `scopeId` 回到工作区根层。聚合边与
+ * 入口均保留原始文件对。
  *
  * @param graph - 服务端返回的当前工作区源码架构图。
  * @param scopeId - 当前层级节点 `id`；工作区根层为 `null`。
@@ -251,26 +252,25 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
   );
 
   for (const component of graph.components) {
-    const groupId = groupIdOf(component.id);
-    if (groupId === undefined) continue;
-    const group = ensureGroup(nodes, groupId);
+    const groupId = component.kind === "workspace" ? undefined : groupIdOf(component.id);
+    const parentId = groupId === undefined ? null : ensureGroup(nodes, groupId).id;
     const componentNode: HierarchyNode = {
       id: component.id,
       label: component.name,
       kind: "component",
-      parentId: group.id,
+      parentId,
       componentId: component.id,
       children: new Set(),
       fileCount: 0,
     };
     nodes.set(component.id, componentNode);
-    group.children.add(component.id);
+    if (parentId !== null) nodes.get(parentId)?.children.add(component.id);
   }
 
   for (const file of graph.files) {
     const component = components.get(file.componentId);
     if (component === undefined) continue;
-    const sourceRoot = `${component.id}/src`;
+    const sourceRoot = component.sourceRoot;
     if (!file.path.startsWith(`${sourceRoot}/`)) continue;
 
     const relativeSegments = file.path.slice(sourceRoot.length + 1).split("/");
@@ -321,7 +321,7 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
   }
 
   const rootIds = [...nodes.values()]
-    .filter((node) => node.kind === "group")
+    .filter((node) => node.parentId === null && (node.kind === "group" || node.kind === "component"))
     .sort(compareHierarchyNodes)
     .map((node) => node.id);
 
@@ -353,8 +353,7 @@ function visibleNodeId(
   if (fileNode === undefined) return undefined;
 
   if (scopeNode === undefined) {
-    const groupId = groupIdOf(fileNode.componentId ?? "");
-    return groupId === undefined ? undefined : groupId;
+    return rootAncestorOf(fileNode, nodes)?.id;
   }
 
   let current: HierarchyNode | undefined = fileNode;
@@ -374,8 +373,7 @@ function portAnchor(
   if (fileNode === undefined) return undefined;
 
   if (scopeNode === undefined) {
-    const groupId = groupIdOf(fileNode.componentId ?? "");
-    return groupId === undefined ? undefined : nodes.get(groupId);
+    return rootAncestorOf(fileNode, nodes);
   }
 
   const fileComponentId = fileNode.componentId;
@@ -406,6 +404,17 @@ function componentIdOfScope(
     current = current.parentId === null ? undefined : nodes.get(current.parentId);
   }
   return undefined;
+}
+
+function rootAncestorOf(
+  node: HierarchyNode,
+  nodes: Map<string, HierarchyNode>,
+): HierarchyNode | undefined {
+  let current: HierarchyNode | undefined = node;
+  while (current !== undefined && current.parentId !== null) {
+    current = nodes.get(current.parentId);
+  }
+  return current;
 }
 
 function breadcrumbFor(

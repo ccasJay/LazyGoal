@@ -33,8 +33,8 @@ export function createDefaultWorkspaceContext(): BrowserWorkspaceContext {
 export function createDefaultArchitectureGraph(): BrowserArchitectureGraph {
   return {
     components: [
-      { id: "apps/goal-board", name: "goal-board", kind: "app" },
-      { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+      { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+      { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
     ],
     files: [
       { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },

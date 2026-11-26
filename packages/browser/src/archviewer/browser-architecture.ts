@@ -25,11 +25,12 @@ const COMPONENT_DIRECTORIES = [
     { directory: "apps", kind: "app" },
     { directory: "packages", kind: "package" },
 ] as const;
+const WORKSPACE_SOURCE_ROOT = "src";
 const REFERENCE_CONTEXT_LINES = 3;
 
 interface DiscoveredComponent {
     readonly component: BrowserArchitectureComponent;
-    readonly sourceRoot: string;
+    readonly absoluteSourceRoot: string;
 }
 
 interface WorkspaceSourceIndex {
@@ -43,14 +44,14 @@ interface WorkspaceSourceIndex {
  * 扫描当前工作区中的应用与包，建立组件、源文件归属和相对导入依赖。
  *
  * @remarks
- * 只发现直接位于 `apps/<name>/src` 与 `packages/<name>/src` 下的 TypeScript / TSX
- * 生产源文件。工作区根先规范化为真实路径；符号链接的组件 `src` 入口与源文件不进入
- * 索引，因此指向工作区外部的链接不会出现在图中。相对说明符按源文件目录解析，支持省略
- * 扩展名、目录 `index.ts` / `index.tsx` 入口，以及指向 `.ts` / `.tsx` 的 `./file.js`
- * 形式。只有解析到已扫描文件时才产生依赖；外部包、非相对说明符与工作区外路径被忽略。
- * 结果按路径排序，同一文件对只返回一次。依赖规则只作用于已解析的 `app → package` 与
- * `package → package` 文件边；同包引用豁免。规则文件缺失或无效时只返回
- * `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
+ * 只发现工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src` 下的
+ * TypeScript / TSX 生产源文件。工作区根先规范化为真实路径；符号链接的源码根入口与
+ * 源文件不进入索引，因此指向工作区外部的链接不会出现在图中。相对说明符按源文件目录
+ * 解析，支持省略扩展名、目录 `index.ts` / `index.tsx` 入口，以及指向 `.ts` / `.tsx`
+ * 的 `./file.js` 形式。只有解析到已扫描文件时才产生依赖；外部包、非相对说明符与
+ * 工作区外路径被忽略。结果按路径排序，同一文件对只返回一次。依赖规则只作用于已解析的
+ * `app → package` 与 `package → package` 文件边；同包引用豁免。规则文件缺失或无效时只
+ * 返回 `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
  *
  * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
  * @returns 当前工作区的组件、文件归属与文件级依赖。
@@ -326,15 +327,33 @@ function lineNumberAt(sourceText: string, offset: number): number {
 
 function isScannedSourcePath(filePath: string): boolean {
     const segments = filePath.split("/");
-    if (segments.length < 4) return false;
     if (segments.some((segment) => segment.length === 0 || segment === "." || segment === "..")) return false;
+    if (!SOURCE_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase())) return false;
+    if (segments[0] === WORKSPACE_SOURCE_ROOT) return segments.length >= 2;
+    if (segments.length < 4) return false;
     if (!COMPONENT_DIRECTORIES.some(({ directory }) => directory === segments[0])) return false;
-    if (segments[2] !== "src") return false;
-    return SOURCE_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase());
+    return segments[2] === "src";
 }
 
 async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComponent[]> {
     const components: DiscoveredComponent[] = [];
+    const workspaceSourceRoot = path.join(workspaceRoot, WORKSPACE_SOURCE_ROOT);
+    const workspaceSourceStat = await lstat(workspaceSourceRoot).catch((error: unknown) => {
+        if (isMissingDirectory(error)) return undefined;
+        throw error;
+    });
+    if (workspaceSourceStat?.isDirectory() === true) {
+        components.push({
+            component: {
+                id: WORKSPACE_SOURCE_ROOT,
+                name: WORKSPACE_SOURCE_ROOT,
+                kind: "workspace",
+                sourceRoot: WORKSPACE_SOURCE_ROOT,
+            },
+            absoluteSourceRoot: workspaceSourceRoot,
+        });
+    }
+
     for (const { directory, kind } of COMPONENT_DIRECTORIES) {
         let entries;
         try {
@@ -345,8 +364,9 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
         }
         for (const entry of entries) {
             if (!entry.isDirectory()) continue;
-            const sourceRoot = path.join(workspaceRoot, directory, entry.name, "src");
-            const sourceStat = await lstat(sourceRoot).catch((error: unknown) => {
+            const sourceRoot = `${directory}/${entry.name}/src`;
+            const absoluteSourceRoot = path.join(workspaceRoot, directory, entry.name, "src");
+            const sourceStat = await lstat(absoluteSourceRoot).catch((error: unknown) => {
                 if (isMissingDirectory(error)) return undefined;
                 throw error;
             });
@@ -356,8 +376,9 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
                     id: `${directory}/${entry.name}`,
                     name: entry.name,
                     kind,
+                    sourceRoot,
                 },
-                sourceRoot,
+                absoluteSourceRoot,
             });
         }
     }
@@ -369,8 +390,8 @@ async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<Workspa
     const components = await discoverComponents(root);
     const files: BrowserArchitectureFile[] = [];
     const absolutePathByFile = new Map<string, string>();
-    for (const { component, sourceRoot } of components) {
-        for (const absolutePath of await collectSourceFiles(sourceRoot)) {
+    for (const { component, absoluteSourceRoot } of components) {
+        for (const absolutePath of await collectSourceFiles(absoluteSourceRoot)) {
             const relativePath = toPosixPath(path.relative(root, absolutePath));
             files.push({ path: relativePath, componentId: component.id });
             absolutePathByFile.set(relativePath, absolutePath);

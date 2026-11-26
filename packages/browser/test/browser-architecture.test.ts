@@ -43,9 +43,9 @@ const PACKAGE_VIOLATION_RULES = JSON.stringify({
 
 const EXPECTED_GRAPH: BrowserArchitectureGraph = {
     components: [
-        { id: "apps/goal-board", name: "goal-board", kind: "app" },
-        { id: "packages/unused", name: "unused", kind: "package" },
-        { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+        { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+        { id: "packages/unused", name: "unused", kind: "package", sourceRoot: "packages/unused/src" },
+        { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
     ],
     files: [
         { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -214,6 +214,149 @@ test("workspace architecture resolves relative imports and directory entries in 
         assert.deepEqual(await response.json(), EXPECTED_GRAPH);
     } finally {
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture indexes root src sources and previews their imports", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-root-src-")));
+    try {
+        await mkdir(join(root, "src"), { recursive: true });
+        await writeFile(
+            join(root, "src", "main.ts"),
+            [
+                "const first = 0;",
+                'import { value } from "./value.js";',
+                "export const result = first + value;",
+            ].join("\n"),
+        );
+        await writeFile(join(root, "src", "value.ts"), "export const value = 1;\n");
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as {
+            components: readonly Record<string, unknown>[];
+            files: readonly Record<string, unknown>[];
+            dependencies: readonly Record<string, unknown>[];
+        };
+        assert.deepEqual(graph.components, [
+            { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+        ]);
+        assert.deepEqual(graph.files, [
+            { path: "src/main.ts", componentId: "src" },
+            { path: "src/value.ts", componentId: "src" },
+        ]);
+        assert.deepEqual(graph.dependencies, [
+            { from: "src/main.ts", to: "src/value.ts" },
+        ]);
+
+        const previewResponse = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=src%2Fmain.ts&to=src%2Fvalue.ts",
+        );
+        assert.equal(previewResponse.status, 200);
+        const preview = await previewResponse.json() as BrowserArchitectureReferencePreview;
+        assert.equal(preview.referenceLine, 2);
+        assert.match(preview.lines.join("\n"), /from "\.\/value\.js"/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture keeps root src alongside apps and packages", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-mixed-")));
+    try {
+        await mkdir(join(root, "src"), { recursive: true });
+        await mkdir(join(root, "apps", "goal-board", "src"), { recursive: true });
+        await mkdir(join(root, "packages", "web-contracts", "src"), { recursive: true });
+        await writeFile(
+            join(root, "src", "main.ts"),
+            [
+                "const first = 0;",
+                'import { api } from "../apps/goal-board/src/api";',
+                'import { value } from "./value";',
+                "export const result = first + api + value;",
+            ].join("\n"),
+        );
+        await writeFile(join(root, "src", "value.ts"), "export const value = 1;\n");
+        await writeFile(
+            join(root, "apps", "goal-board", "src", "api.ts"),
+            [
+                'import { contract } from "../../../packages/web-contracts/src/index";',
+                "export const api = contract;",
+            ].join("\n"),
+        );
+        await writeFile(
+            join(root, "packages", "web-contracts", "src", "index.ts"),
+            "export const contract = 1;\n",
+        );
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as {
+            components: readonly Record<string, unknown>[];
+            files: readonly Record<string, unknown>[];
+            dependencies: readonly Record<string, unknown>[];
+        };
+        assert.deepEqual(graph.components, [
+            { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+            { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+            { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+        ]);
+        assert.deepEqual(graph.files, [
+            { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+            { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+            { path: "src/main.ts", componentId: "src" },
+            { path: "src/value.ts", componentId: "src" },
+        ]);
+        assert.deepEqual(graph.dependencies, [
+            { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+            { from: "src/main.ts", to: "apps/goal-board/src/api.ts" },
+            { from: "src/main.ts", to: "src/value.ts" },
+        ]);
+
+        const previewResponse = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=src%2Fmain.ts&to=apps%2Fgoal-board%2Fsrc%2Fapi.ts",
+        );
+        assert.equal(previewResponse.status, 200);
+        const preview = await previewResponse.json() as BrowserArchitectureReferencePreview;
+        assert.equal(preview.referenceLine, 2);
+        assert.match(preview.lines.join("\n"), /from "\.\.\/apps\/goal-board\/src\/api"/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture excludes a root src symlink outside the workspace", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-root-link-")));
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-root-outside-")));
+    try {
+        await writeFile(join(outside, "main.ts"), "export const value = 1;\n");
+        await symlink(outside, join(root, "src"));
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as {
+            components: readonly Record<string, unknown>[];
+            files: readonly Record<string, unknown>[];
+            dependencies: readonly Record<string, unknown>[];
+        };
+        assert.deepEqual(graph.components, []);
+        assert.deepEqual(graph.files, []);
+        assert.deepEqual(graph.dependencies, []);
+
+        const previewResponse = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=src%2Fmain.ts&to=src%2Fmain.ts",
+        );
+        assert.equal(previewResponse.status, 400);
+        assert.deepEqual(await previewResponse.json(), { error: "reference_unavailable" });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
     }
 });
 

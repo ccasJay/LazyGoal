@@ -6,10 +6,10 @@ import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/s
 
 const GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "apps/goal-board", name: "goal-board", kind: "app" },
-    { id: "apps/other", name: "other", kind: "app" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
-    { id: "packages/other", name: "other-package", kind: "package" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+    { id: "apps/other", name: "other", kind: "app", sourceRoot: "apps/other/src" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+    { id: "packages/other", name: "other-package", kind: "package", sourceRoot: "packages/other/src" },
   ],
   files: [
     { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -68,6 +68,71 @@ test("overview aggregates group edges and defers edges inside one visible node",
     )),
     false,
   );
+});
+
+const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+  ],
+  files: [
+    { path: "src/main.ts", componentId: "src" },
+    { path: "src/value.ts", componentId: "src" },
+    { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+    { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+  ],
+  dependencies: [
+    { from: "src/main.ts", to: "src/value.ts" },
+    { from: "src/main.ts", to: "apps/goal-board/src/api.ts" },
+    { from: "src/main.ts", to: "packages/web-contracts/src/index.ts" },
+  ],
+};
+
+test("workspace overview keeps a root src component alongside groups", () => {
+  const overview = projectArchitectureLevel(WORKSPACE_SOURCE_GRAPH, null);
+
+  assert.deepEqual(overview.nodes, [
+    { id: "apps", label: "apps", detail: "1 component", kind: "group", fileCount: 1, hasChildren: true },
+    { id: "packages", label: "packages", detail: "1 component", kind: "group", fileCount: 1, hasChildren: true },
+    { id: "src", label: "src", detail: "2 files", kind: "component", fileCount: 2, hasChildren: true },
+  ]);
+  assert.deepEqual(overview.edges.map(({ key, from, to, files }) => ({ key, from, to, files })), [
+    {
+      key: "src->apps",
+      from: { id: "src", label: "src", kind: "component" },
+      to: { id: "apps", label: "apps", kind: "group" },
+      files: [{ from: "src/main.ts", to: "apps/goal-board/src/api.ts" }],
+    },
+    {
+      key: "src->packages",
+      from: { id: "src", label: "src", kind: "component" },
+      to: { id: "packages", label: "packages", kind: "group" },
+      files: [{ from: "src/main.ts", to: "packages/web-contracts/src/index.ts" }],
+    },
+  ]);
+  assert.deepEqual(overview.ports, []);
+
+  const rootSource = projectArchitectureLevel(WORKSPACE_SOURCE_GRAPH, "src");
+  assert.equal(rootSource.scopeKind, "component");
+  assert.equal(rootSource.parentScopeId, null);
+  assert.deepEqual(rootSource.breadcrumb, [
+    { scopeId: null, label: "Workspace" },
+    { scopeId: "src", label: "src" },
+  ]);
+  assert.deepEqual(rootSource.nodes, [
+    { id: "src/main.ts", label: "main.ts", detail: "src/main.ts", kind: "file", fileCount: 1, hasChildren: false },
+    { id: "src/value.ts", label: "value.ts", detail: "src/value.ts", kind: "file", fileCount: 1, hasChildren: false },
+  ]);
+  assert.deepEqual(rootSource.edges, [
+    {
+      key: "src/main.ts->src/value.ts",
+      from: { id: "src/main.ts", label: "main.ts", kind: "file" },
+      to: { id: "src/value.ts", label: "value.ts", kind: "file" },
+      files: [{ from: "src/main.ts", to: "src/value.ts" }],
+      violationCount: 0,
+    },
+  ]);
 });
 
 test("group view turns off-group edges into inbound and outbound ports", () => {
