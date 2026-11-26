@@ -11,6 +11,7 @@ import {
   architectureViolationsScenario,
   architectureWorkspaceSourceScenario,
   boardPopulatedScenario,
+  STALE_CRAP_GRAPH,
   UPDATED_CRAP_GRAPH,
 } from "../src/scenarios";
 import {
@@ -1098,6 +1099,54 @@ test("architecture keeps long file names and high CRAP scores fully visible", { 
     await node.click();
     assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
     assert.match(await page.locator(".architecture-file-metrics").innerText(), /longFunction/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture marks stale metrics after source changes and clears them after re-collection", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    const serviceNode = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
+    assert.match(await serviceNode.locator(".architecture-node").innerText(), /CRAP 12\.5/);
+    assert.doesNotMatch(await serviceNode.locator(".architecture-node").innerText(), /Stale/);
+
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architecture: { data: STALE_CRAP_GRAPH },
+    });
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+    await page.waitForFunction(() =>
+      document.querySelector('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"] .architecture-node')
+        ?.textContent?.includes("Stale"));
+    assert.match(await serviceNode.locator(".architecture-node").innerText(), /CRAP 12\.5 · Stale/);
+    const staleMetrics = await page.locator(".architecture-file-metrics").innerText();
+    assert.match(staleMetrics, /12\.5/);
+    assert.match(staleMetrics, /2026-01-01T12:00:00\.000Z/);
+    assert.match(staleMetrics, /Stale — changed since collection/);
+
+    const legacy = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/legacy.ts"]');
+    await legacy.waitFor();
+    await legacy.locator(".architecture-node").click();
+    const legacyMetrics = await page.locator(".architecture-file-metrics").innerText();
+    assert.match(legacyMetrics, /7\.5/);
+    assert.match(legacyMetrics, /Source version unknown/);
+
+    await serviceNode.locator(".architecture-node").click();
+    await page.getByRole("button", { name: "Refresh metrics" }).click();
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architecture: { data: UPDATED_CRAP_GRAPH },
+      architectureMetricsRefresh: metricsSucceeded("packages/runtime"),
+    });
+    await page.waitForFunction(() =>
+      document.querySelector(".architecture-file-metrics")?.textContent?.includes("2026-02-02T00:00:00.000Z"));
+    assert.match(await serviceNode.locator(".architecture-node").innerText(), /CRAP 9\.5/);
+    assert.doesNotMatch(await serviceNode.locator(".architecture-node").innerText(), /Stale/);
+    assert.doesNotMatch(await page.locator(".architecture-file-metrics").innerText(), /Stale/);
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
   } finally {
     await env.cleanup();
   }

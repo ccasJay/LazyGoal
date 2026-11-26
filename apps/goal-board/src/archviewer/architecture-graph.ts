@@ -1,5 +1,6 @@
 import type {
   BrowserArchitectureComponent,
+  BrowserArchitectureCrapFreshness,
   BrowserArchitectureDependency,
   BrowserArchitectureGraph,
 } from "../../../../packages/web-contracts/src/index";
@@ -24,6 +25,8 @@ export interface ArchitectureNode {
   readonly fileCount: number;
   /** 文件节点的最高 CRAP 分数；没有指标的非文件节点省略。 */
   readonly crap?: number;
+  /** CRAP 相对当前源码的新鲜度；仅在存在分数时出现。 */
+  readonly crapFreshness?: BrowserArchitectureCrapFreshness;
   /** 是否可以通过双击或 Enter 进入下一层。 */
   readonly hasChildren: boolean;
 }
@@ -99,6 +102,7 @@ interface HierarchyNode {
   readonly componentId: string | undefined;
   readonly children: Set<string>;
   readonly crap?: number;
+  readonly crapFreshness?: BrowserArchitectureCrapFreshness;
   fileCount: number;
 }
 
@@ -307,7 +311,10 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
       parentId,
       componentId: component.id,
       children: new Set(),
-      ...(file.crap === undefined ? {} : { crap: file.crap.crap }),
+      ...(file.crap === undefined ? {} : {
+        crap: file.crap.crap,
+        crapFreshness: file.crap.freshness,
+      }),
       fileCount: 1,
     };
     nodes.set(file.path, fileNode);
@@ -491,7 +498,7 @@ function toVisibleNode(node: HierarchyNode): ArchitectureNode {
         : countLabel(node.fileCount, "file"),
     kind: node.kind,
     fileCount: node.fileCount,
-    ...(node.crap === undefined ? {} : { crap: node.crap }),
+    ...(node.crap === undefined ? {} : { crap: node.crap, crapFreshness: node.crapFreshness }),
     hasChildren: node.kind !== "file" && node.children.size > 0,
   };
 }

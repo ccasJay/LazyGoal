@@ -15,6 +15,7 @@ import {
     type CrapSnapshot,
     type CrapSnapshotCoverage,
 } from "./crap-snapshot";
+import { hashSource } from "./source-fingerprint";
 
 const require = createRequire(import.meta.url);
 const PACKAGE_SCOPE_PATTERN = /^packages\/[A-Za-z0-9._-]+$/;
@@ -65,9 +66,11 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
  * 下的 `.test.ts` / `.test.tsx`，用仓库锁定的 c8 在临时目录生成 LCOV；Goal Board 改为调用其
  * 完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），并要求至少一条
  * 记录关联到 Goal Board 源码。Goal Board 的 Node 测试失败即中止，即使 c8 已写出基线；
- * 构建、浏览器采集、合并或源码关联失败同样中止。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数，
- * 只有报告有效、至少解析出一个函数且至少一个函数具有有效 CRAP 分数时才原子替换该范围的快照；
- * 缺少覆盖观测的函数不产生 CRAP，明确的 0% 覆盖率仍产生有效分数。任何未完成的采集都保留上一份成功快照。
+ * 构建、浏览器采集、合并或源码关联失败同样中止。采集开始前记录范围内的文件清单与
+ * SHA-256 指纹，分析前复核；文件清单或正文变化时中止并保留旧快照，避免把旧覆盖率绑定到
+ * 采集期间编辑过的代码。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数，只有报告有效、
+ * 至少解析出一个函数且至少一个函数具有有效 CRAP 分数时才原子替换该范围的快照；缺少覆盖
+ * 观测的函数不产生 CRAP，明确的 0% 覆盖率仍产生有效分数。任何未完成的采集都保留上一份成功快照。
  *
  * @param options - 工作区、范围与快照数据目录。
  * @returns 成功摘要或稳定的失败说明。
@@ -107,6 +110,13 @@ export async function refreshArchitectureCrap(
         return { ok: false, error: `No source files found for ${options.scope}.` };
     }
 
+    let fingerprintsBefore: Map<string, string>;
+    try {
+        fingerprintsBefore = await fingerprintSourceFiles(workspaceRoot, sourceFiles);
+    } catch (error) {
+        return { ok: false, error: `Cannot read sources for ${options.scope}: ${errorMessage(error)}` };
+    }
+
     let collected: CollectedCoverage;
     if (options.scope === GOAL_BOARD_SCOPE) {
         const result = await collectGoalBoardCoverage(workspaceRoot, sourceFiles);
@@ -123,12 +133,18 @@ export async function refreshArchitectureCrap(
     }
 
     try {
+        const currentSourceFiles = await listSourceFiles(workspaceRoot, path.join(options.scope, "src"));
+        if (!sameSourceFiles(sourceFiles, currentSourceFiles)) {
+            return { ok: false, error: sourceChangedError(options.scope) };
+        }
         const sources: CrapSourceFile[] = [];
-        for (const filePath of sourceFiles) {
-            sources.push({
-                path: toPosixPath(path.relative(workspaceRoot, filePath)),
-                text: await readFile(filePath, "utf8"),
-            });
+        for (const filePath of currentSourceFiles) {
+            const relativePath = toPosixPath(path.relative(workspaceRoot, filePath));
+            const text = await readFile(filePath, "utf8");
+            if (fingerprintsBefore.get(relativePath) !== hashSource(text)) {
+                return { ok: false, error: sourceChangedError(options.scope) };
+            }
+            sources.push({ path: relativePath, text });
         }
 
         let files;
@@ -370,6 +386,26 @@ async function listSourceFiles(workspaceRoot: string, relativeDirectory: string)
     return files.filter(
         (filePath) => /\.(ts|tsx)$/.test(filePath) && !filePath.endsWith(".d.ts"),
     );
+}
+
+async function fingerprintSourceFiles(
+    workspaceRoot: string,
+    sourceFiles: readonly string[],
+): Promise<Map<string, string>> {
+    const fingerprints = new Map<string, string>();
+    for (const filePath of sourceFiles) {
+        const relativePath = toPosixPath(path.relative(workspaceRoot, filePath));
+        fingerprints.set(relativePath, hashSource(await readFile(filePath, "utf8")));
+    }
+    return fingerprints;
+}
+
+function sameSourceFiles(left: readonly string[], right: readonly string[]): boolean {
+    return left.length === right.length && left.every((filePath, index) => filePath === right[index]);
+}
+
+function sourceChangedError(scope: string): string {
+    return `Source files for ${scope} changed during metrics collection.`;
 }
 
 async function listTestFiles(workspaceRoot: string, relativeDirectory: string): Promise<string[]> {

@@ -56,7 +56,8 @@
 | BrowserArchitectureGraph | 当前工作区源码组件、可采集标记、文件归属与文件级依赖；组件级连线由 Goal Board 聚合。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureMetricsRefreshRequest | 网页启动指标采集的请求；只含可采集组件范围。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureMetricsRefreshStatus | 路由实例内的采集状态；成功带快照采集时间，失败带首行原因。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
-| BrowserArchitectureCrapSummary | 单个文件最高 CRAP 函数的分数、圈复杂度、覆盖率与采集范围；无有效快照时省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
+| BrowserArchitectureCrapSummary | 单个文件最高 CRAP 函数的分数、圈复杂度、覆盖率、采集范围与新鲜度；无有效快照时省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
+| BrowserArchitectureCrapFreshness | 指标相对当前源码的 `current`、`stale` 或 `unknown`；旧快照没有源码指纹时为 unknown。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureReferencePreview | 两个已扫描源文件之间第一处相对导入的只读片段；行号从 1 开始，仅用于展示。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureDependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；合法边省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | Architecture rule status | 规则文件缺失或无效的图级状态；仍返回完整组件、文件与依赖。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |

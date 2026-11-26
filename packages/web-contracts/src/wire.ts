@@ -1944,6 +1944,9 @@ export interface BrowserArchitectureComponent {
     readonly collectable: boolean;
 }
 
+/** CRAP 指标相对当前源码的新鲜度。 */
+export type BrowserArchitectureCrapFreshness = "current" | "stale" | "unknown";
+
 /** 单个源文件的最高 CRAP 函数摘要。 */
 export interface BrowserArchitectureCrapSummary {
     /** 该文件 CRAP 最高的函数名。
@@ -1965,6 +1968,8 @@ export interface BrowserArchitectureCrapSummary {
     /** 采集范围，例如 `packages/runtime`。
      * @pattern \S */
     readonly scope: string;
+    /** 指标相对当前源码的新鲜度；旧快照没有指纹时为 `unknown`。 */
+    readonly freshness: BrowserArchitectureCrapFreshness;
 }
 
 /** 单个源文件到所属组件的归属。 */

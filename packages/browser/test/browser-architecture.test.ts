@@ -12,7 +12,8 @@ import {
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
 import type { CrapRefreshResult } from "../src/archviewer/crap-refresh";
-import { readCrapSnapshots, writeCrapSnapshot, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
+import { writeCrapSnapshot, readCrapSnapshots, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
+import { hashSource } from "../src/archviewer/source-fingerprint";
 import { createHttpService } from "../../http/src/index";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
@@ -606,6 +607,7 @@ test("workspace architecture attaches the highest CRAP function from the workspa
             coverageKind: "branch",
             collectedAt: "2026-01-01T12:00:00.000Z",
             scope: "packages/runtime",
+            freshness: "unknown",
         });
     } finally {
         await rm(root, { recursive: true, force: true });
@@ -680,6 +682,7 @@ test("workspace architecture attaches metrics from separate package and app snap
             coverageKind: "line",
             collectedAt: "2026-01-01T12:00:00.000Z",
             scope: "packages/runtime",
+            freshness: "unknown",
         });
         const goalServerFile = graph.files.find((file) => file.path === "apps/goal-server/src/value.ts");
         assert.deepEqual(goalServerFile?.crap, {
@@ -690,7 +693,67 @@ test("workspace architecture attaches metrics from separate package and app snap
             coverageKind: "branch",
             collectedAt: "2026-02-02T12:00:00.000Z",
             scope: "apps/goal-server",
+            freshness: "unknown",
         });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(workspaceDataDirectory, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture reports CRAP freshness from source fingerprints", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-freshness-")));
+    const workspaceDataDirectory = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-freshness-data-")));
+    try {
+        await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+        const source = "export function value(): number {\n    return 1;\n}\n";
+        await writeFile(join(root, "packages", "runtime", "src", "value.ts"), source);
+        const snapshot = (sourceHash?: string): CrapSnapshot => ({
+            schemaVersion: 1,
+            collectedAt: "2026-03-01T00:00:00.000Z",
+            scope: "packages/runtime",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [{
+                path: "packages/runtime/src/value.ts",
+                ...(sourceHash === undefined ? {} : { sourceHash }),
+                functions: [{
+                    name: "value",
+                    startLine: 1,
+                    endLine: 3,
+                    cyclomaticComplexity: 1,
+                    coverage: 1,
+                    coverageKind: "line",
+                    crap: 1,
+                }],
+            }],
+        });
+
+        const readSummary = async () => {
+            const response = await createBrowserArchitectureRoutes(root, {
+                workspaceDataDirectory,
+            }).request("/api/project/architecture");
+            assert.equal(response.status, 200);
+            const graph = await response.json() as BrowserArchitectureGraph;
+            return graph.files.find((file) => file.path === "packages/runtime/src/value.ts")?.crap;
+        };
+
+        await writeCrapSnapshot(workspaceDataDirectory, snapshot(hashSource(source)));
+        const current = await readSummary();
+        assert.equal(current?.freshness, "current");
+        assert.equal(current?.crap, 1);
+
+        await writeFile(
+            join(root, "packages", "runtime", "src", "value.ts"),
+            "export function value(): number {\n    return 2;\n}\n",
+        );
+        const stale = await readSummary();
+        assert.equal(stale?.freshness, "stale");
+        assert.equal(stale?.crap, 1);
+        assert.equal(stale?.collectedAt, "2026-03-01T00:00:00.000Z");
+
+        await writeCrapSnapshot(workspaceDataDirectory, snapshot());
+        const unknown = await readSummary();
+        assert.equal(unknown?.freshness, "unknown");
     } finally {
         await rm(root, { recursive: true, force: true });
         await rm(workspaceDataDirectory, { recursive: true, force: true });

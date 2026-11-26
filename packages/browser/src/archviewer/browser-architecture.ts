@@ -4,6 +4,7 @@ import { Hono } from "hono";
 
 import type {
     BrowserArchitectureComponent,
+    BrowserArchitectureCrapFreshness,
     BrowserArchitectureCrapSummary,
     BrowserArchitectureDependency,
     BrowserArchitectureFile,
@@ -25,6 +26,7 @@ import { extractModuleReferences, extractModuleSpecifiers } from "./module-speci
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
 import { isCollectableScope, refreshArchitectureCrap, type CrapRefreshResult } from "./crap-refresh";
 import { readCrapSnapshots } from "./crap-snapshot";
+import { hashSource } from "./source-fingerprint";
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);
 const COMPONENT_DIRECTORIES = [
@@ -86,7 +88,6 @@ export async function scanWorkspaceArchitecture(
 ): Promise<BrowserArchitectureGraph> {
     const index = await buildWorkspaceSourceIndex(workspaceRoot);
     const rules = await readArchitectureRules(index.root);
-    const files = await attachCrapMetrics(index.files, options.workspaceDataDirectory);
     const componentById = new Map(
         index.components.map(({ component }) => [component.id, component]),
     );
@@ -95,10 +96,12 @@ export async function scanWorkspaceArchitecture(
     );
 
     const dependencyKeys = new Map<string, BrowserArchitectureDependency>();
+    const sourceHashes = new Map<string, string>();
     for (const file of index.files) {
         const absolutePath = index.absolutePathByFile.get(file.path);
         if (absolutePath === undefined) continue;
         const sourceText = await readFile(absolutePath, "utf8");
+        sourceHashes.set(file.path, hashSource(sourceText));
         for (const specifier of extractModuleSpecifiers(sourceText, file.path)) {
             if (!isRelativeSpecifier(specifier)) continue;
             const target = resolveRelativeImport(file.path, specifier, index.absolutePathByFile);
@@ -122,6 +125,7 @@ export async function scanWorkspaceArchitecture(
     const dependencies = [...dependencyKeys.values()].sort(
         (left, right) => compareText(left.from, right.from) || compareText(left.to, right.to),
     );
+    const files = await attachCrapMetrics(index.files, options.workspaceDataDirectory, sourceHashes);
 
     return {
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
@@ -162,12 +166,15 @@ function dependencyViolation(
 async function attachCrapMetrics(
     files: readonly BrowserArchitectureFile[],
     workspaceDataDirectory: string | undefined,
+    sourceHashes: ReadonlyMap<string, string>,
 ): Promise<readonly BrowserArchitectureFile[]> {
     if (workspaceDataDirectory === undefined) return files;
     const snapshots = await readCrapSnapshots(workspaceDataDirectory);
     const summaries = new Map<string, BrowserArchitectureCrapSummary>();
     for (const snapshot of snapshots) {
         for (const file of snapshot.files) {
+            const currentHash = sourceHashes.get(file.path);
+            if (currentHash === undefined) continue;
             const highest = highestCrapFunction(file);
             if (highest === undefined
                 || highest.crap === null
@@ -177,6 +184,9 @@ async function attachCrapMetrics(
             }
             const existing = summaries.get(file.path);
             if (existing !== undefined && existing.collectedAt >= snapshot.collectedAt) continue;
+            const freshness: BrowserArchitectureCrapFreshness = file.sourceHash === undefined
+                ? "unknown"
+                : file.sourceHash === currentHash ? "current" : "stale";
             summaries.set(file.path, {
                 functionName: highest.name,
                 crap: highest.crap,
@@ -185,6 +195,7 @@ async function attachCrapMetrics(
                 coverageKind: highest.coverageKind,
                 collectedAt: snapshot.collectedAt,
                 scope: snapshot.scope,
+                freshness,
             });
         }
     }

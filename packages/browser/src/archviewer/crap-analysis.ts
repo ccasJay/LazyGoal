@@ -2,6 +2,8 @@ import path from "node:path";
 
 import { parse } from "@babel/parser";
 
+import { hashSource } from "./source-fingerprint";
+
 /** 函数覆盖率来自 LCOV 的哪种观测量。 */
 export type CrapCoverageKind = "branch" | "line";
 
@@ -27,6 +29,8 @@ export interface CrapFunctionMetric {
 export interface CrapFileMetric {
     /** 源文件的仓库相对 POSIX 路径。 */
     readonly path: string;
+    /** 分析时源文件正文的 SHA-256 指纹；旧快照可能省略。 */
+    readonly sourceHash?: string;
     /** 按源码顺序排列的函数指标。 */
     readonly functions: readonly CrapFunctionMetric[];
 }
@@ -149,7 +153,7 @@ export function analyzeCrapSourceFiles(
                 crap: calculateCrap(cyclomaticComplexity, functionCoverage.coverage),
             };
         });
-        return { path: filePath, functions };
+        return { path: filePath, sourceHash: hashSource(source.text), functions };
     });
 }
 

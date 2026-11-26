@@ -124,12 +124,19 @@ function parseCrapSnapshot(value: unknown): CrapSnapshot | undefined {
         if (!isRecord(file) || typeof file.path !== "string" || !Array.isArray(file.functions)) {
             return undefined;
         }
+        if (file.sourceHash !== undefined && typeof file.sourceHash !== "string") {
+            return undefined;
+        }
         const functions: CrapFunctionMetric[] = [];
         for (const fn of file.functions) {
             if (!isFunctionMetric(fn)) return undefined;
             functions.push(fn);
         }
-        files.push({ path: file.path, functions });
+        files.push({
+            path: file.path,
+            ...(typeof file.sourceHash === "string" ? { sourceHash: file.sourceHash } : {}),
+            functions,
+        });
     }
     return {
         schemaVersion: CRAP_SNAPSHOT_SCHEMA_VERSION,

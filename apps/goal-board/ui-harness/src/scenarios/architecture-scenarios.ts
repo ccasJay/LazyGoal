@@ -121,11 +121,59 @@ const CRAP_GRAPH: BrowserArchitectureGraph = {
         coverageKind: "branch",
         collectedAt: "2026-01-01T12:00:00.000Z",
         scope: "packages/runtime",
+        freshness: "current",
       },
     },
     { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
   ],
   dependencies: [],
+};
+
+/** 含 stale 与 unknown 新鲜度的架构图。 */
+export const STALE_CRAP_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
+  ],
+  files: [
+    {
+      path: "packages/runtime/src/service.ts",
+      componentId: "packages/runtime",
+      crap: {
+        functionName: "expensivePath",
+        crap: 12.5,
+        cyclomaticComplexity: 5,
+        coverage: 0.5,
+        coverageKind: "branch",
+        collectedAt: "2026-01-01T12:00:00.000Z",
+        scope: "packages/runtime",
+        freshness: "stale",
+      },
+    },
+    {
+      path: "packages/runtime/src/legacy.ts",
+      componentId: "packages/runtime",
+      crap: {
+        functionName: "legacyPath",
+        crap: 7.5,
+        cyclomaticComplexity: 3,
+        coverage: 0.4,
+        coverageKind: "line",
+        collectedAt: "2025-12-01T00:00:00.000Z",
+        scope: "packages/runtime",
+        freshness: "unknown",
+      },
+    },
+    { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
+  ],
+  dependencies: [],
+};
+
+/** 含 stale 与 unknown 新鲜度的架构场景。 */
+export const architectureCrapStaleScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-crap-stale",
+  description: "Architecture with stale and unknown CRAP freshness",
+  architecture: { data: STALE_CRAP_GRAPH },
 };
 
 /** 含 CRAP 文件指标与无指标文件的架构场景。 */
@@ -151,6 +199,7 @@ export const UPDATED_CRAP_GRAPH: BrowserArchitectureGraph = {
         coverageKind: "branch",
         collectedAt: "2026-02-02T00:00:00.000Z",
         scope: "packages/runtime",
+        freshness: "current",
       },
     },
     { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
@@ -173,6 +222,7 @@ const LONG_CRAP_GRAPH: BrowserArchitectureGraph = {
         coverageKind: "branch",
         collectedAt: "2026-01-01T12:00:00.000Z",
         scope: "packages/runtime",
+        freshness: "current",
       },
     },
   ],

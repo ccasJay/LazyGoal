@@ -78,6 +78,7 @@ test("CRAP refresh keeps the previous snapshot when no function has a CRAP score
         const [covered] = await readCrapSnapshots(workspaceDataDirectory);
         assert.ok(covered);
         assert.equal(covered.files[0]?.functions[0]?.coverage, 1);
+        assert.equal(covered.files[0]?.sourceHash?.length, 64);
 
         await writeFile(testPath, otherOnlyTest);
         const second = await refreshArchitectureCrap({
@@ -108,6 +109,73 @@ test("CRAP refresh keeps the previous snapshot when no function has a CRAP score
         assert.equal(value?.coverage, 0);
         assert.equal(value?.coverageKind, "line");
         assert.equal(value?.crap, 6);
+    } finally {
+        await rm(workspaceRoot, { recursive: true, force: true });
+        await rm(workspaceDataDirectory, { recursive: true, force: true });
+    }
+});
+
+test("CRAP refresh rejects source changes that happen during collection", { timeout: 120_000 }, async () => {
+    const workspaceRoot = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-crap-changing-source-")));
+    const workspaceDataDirectory = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-crap-changing-source-data-")));
+    try {
+        await mkdir(join(workspaceRoot, "packages", "demo", "src"), { recursive: true });
+        await mkdir(join(workspaceRoot, "packages", "demo", "test"), { recursive: true });
+        await writeFile(join(workspaceRoot, "package.json"), JSON.stringify({ type: "module" }) + "\n");
+        await writeFile(
+            join(workspaceRoot, "packages", "demo", "src", "value.ts"),
+            [
+                "export function value(flag: boolean): number {",
+                "    if (flag) return 1;",
+                "    return 0;",
+                "}",
+            ].join("\n"),
+        );
+        const testPath = join(workspaceRoot, "packages", "demo", "test", "value.test.ts");
+        await writeFile(
+            testPath,
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { value } from "../src/value";',
+                'test("covers value", () => {',
+                "    assert.equal(value(true), 1);",
+                "});",
+            ].join("\n"),
+        );
+        const first = await refreshArchitectureCrap({
+            workspaceRoot,
+            scope: "packages/demo",
+            workspaceDataDirectory,
+        });
+        assert.equal(first.ok, true, first.ok ? "" : first.error);
+        const [covered] = await readCrapSnapshots(workspaceDataDirectory);
+        assert.ok(covered);
+
+        await writeFile(
+            testPath,
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { writeFile } from "node:fs/promises";',
+                'import { join } from "node:path";',
+                'import { value } from "../src/value";',
+                'test("mutates source", async () => {',
+                '    await writeFile(join(import.meta.dirname, "../src/value.ts"), "export function value(flag: boolean): number {\\n    return flag ? 5 : 6;\\n}\\n");',
+                '    assert.equal(typeof value, "function");',
+                "});",
+            ].join("\n"),
+        );
+        const second = await refreshArchitectureCrap({
+            workspaceRoot,
+            scope: "packages/demo",
+            workspaceDataDirectory,
+        });
+        assert.equal(second.ok, false);
+        if (second.ok) return;
+        assert.match(second.error, /Source files for packages\/demo changed during metrics collection\./);
+        const [preserved] = await readCrapSnapshots(workspaceDataDirectory);
+        assert.deepEqual(preserved, covered);
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
         await rm(workspaceDataDirectory, { recursive: true, force: true });

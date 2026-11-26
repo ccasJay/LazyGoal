@@ -342,6 +342,10 @@
   white-space: nowrap;
 }
 
+.architecture-node-crap[data-freshness="stale"] {
+  color: var(--danger);
+}
+
 .architecture-node[data-kind="group"] .architecture-node-label,
 .architecture-node[data-kind="component"] .architecture-node-label {
   font-weight: 600;

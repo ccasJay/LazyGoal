@@ -339,7 +339,10 @@ function ArchitectureNodeView({
         {node.kind === "file" && node.crap !== undefined ? (
           <span className="architecture-node-heading">
             <span className="architecture-node-label">{node.label}</span>
-            <span className="architecture-node-crap">CRAP {formatCrapScore(node.crap)}</span>
+            <span className="architecture-node-crap" data-freshness={node.crapFreshness}>
+              CRAP {formatCrapScore(node.crap)}
+              {node.crapFreshness === "stale" && " · Stale"}
+            </span>
           </span>
         ) : (
           <span className="architecture-node-label">{node.label}</span>
@@ -453,8 +456,15 @@ function nodeAriaLabel(node: ArchitectureNode): string {
   const crap = node.kind === "file" && node.crap !== undefined
     ? ` CRAP ${formatCrapScore(node.crap)}.`
     : "";
+  const sourceNote = node.crap === undefined
+    ? ""
+    : node.crapFreshness === "stale"
+      ? " Stale source."
+      : node.crapFreshness === "unknown"
+        ? " Source version unknown."
+        : "";
   const openHint = node.hasChildren ? " Double-click or press Enter to open." : "";
-  return `${kind} ${node.label}. ${node.detail}.${crap}${openHint}`;
+  return `${kind} ${node.label}. ${node.detail}.${crap}${sourceNote}${openHint}`;
 }
 
 function countLabel(count: number, noun: string): string {

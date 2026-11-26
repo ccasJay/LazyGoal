@@ -368,6 +368,14 @@ function FileDetails({ file }: FileDetailsProps) {
             <dt>Scope</dt>
             <dd>{file.crap.scope}</dd>
           </div>
+          {file.crap.freshness !== "current" && (
+            <div>
+              <dt>Source</dt>
+              <dd>{file.crap.freshness === "unknown"
+                ? "Source version unknown"
+                : "Stale — changed since collection"}</dd>
+            </div>
+          )}
         </dl>
       )}
     </>
