@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
 
@@ -32,19 +32,27 @@ interface DiscoveredComponent {
     readonly sourceRoot: string;
 }
 
+interface WorkspaceSourceIndex {
+    readonly root: string;
+    readonly components: readonly DiscoveredComponent[];
+    readonly files: readonly BrowserArchitectureFile[];
+    readonly absolutePathByFile: ReadonlyMap<string, string>;
+}
+
 /**
  * 扫描当前工作区中的应用与包，建立组件、源文件归属和相对导入依赖。
  *
  * @remarks
  * 只发现直接位于 `apps/<name>/src` 与 `packages/<name>/src` 下的 TypeScript / TSX
- * 生产源文件。相对说明符按源文件目录解析，支持省略扩展名、目录 `index.ts` /
- * `index.tsx` 入口，以及指向 `.ts` / `.tsx` 的 `./file.js` 形式。只有解析到已扫描
- * 文件时才产生依赖；外部包、非相对说明符与工作区外路径被忽略。结果按路径排序，
- * 同一文件对只返回一次。依赖规则只作用于已解析的 `app → package` 与
+ * 生产源文件。工作区根先规范化为真实路径；符号链接的组件 `src` 入口与源文件不进入
+ * 索引，因此指向工作区外部的链接不会出现在图中。相对说明符按源文件目录解析，支持省略
+ * 扩展名、目录 `index.ts` / `index.tsx` 入口，以及指向 `.ts` / `.tsx` 的 `./file.js`
+ * 形式。只有解析到已扫描文件时才产生依赖；外部包、非相对说明符与工作区外路径被忽略。
+ * 结果按路径排序，同一文件对只返回一次。依赖规则只作用于已解析的 `app → package` 与
  * `package → package` 文件边；同包引用豁免。规则文件缺失或无效时只返回
  * `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
  *
- * @param workspaceRoot - 服务端解析后的工作区绝对路径。
+ * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
  * @returns 当前工作区的组件、文件归属与文件级依赖。
  * @throws 读取源文件或解析 TypeScript / TSX 失败时抛出异常。
  *
@@ -56,32 +64,23 @@ interface DiscoveredComponent {
 export async function scanWorkspaceArchitecture(
     workspaceRoot: string,
 ): Promise<BrowserArchitectureGraph> {
-    const components = await discoverComponents(workspaceRoot);
-    const rules = await readArchitectureRules(workspaceRoot);
+    const index = await buildWorkspaceSourceIndex(workspaceRoot);
+    const rules = await readArchitectureRules(index.root);
     const componentById = new Map(
-        components.map(({ component }) => [component.id, component]),
+        index.components.map(({ component }) => [component.id, component]),
     );
-    const files: BrowserArchitectureFile[] = [];
-    const absolutePathByFile = new Map<string, string>();
-
-    for (const { component, sourceRoot } of components) {
-        for (const absolutePath of await collectSourceFiles(sourceRoot)) {
-            const relativePath = toPosixPath(path.relative(workspaceRoot, absolutePath));
-            files.push({ path: relativePath, componentId: component.id });
-            absolutePathByFile.set(relativePath, absolutePath);
-        }
-    }
-    files.sort((left, right) => compareText(left.path, right.path));
-    const componentIdByFile = new Map(files.map((file) => [file.path, file.componentId]));
+    const componentIdByFile = new Map(
+        index.files.map((file) => [file.path, file.componentId]),
+    );
 
     const dependencyKeys = new Map<string, BrowserArchitectureDependency>();
-    for (const file of files) {
-        const absolutePath = absolutePathByFile.get(file.path);
+    for (const file of index.files) {
+        const absolutePath = index.absolutePathByFile.get(file.path);
         if (absolutePath === undefined) continue;
         const sourceText = await readFile(absolutePath, "utf8");
         for (const specifier of extractModuleSpecifiers(sourceText, file.path)) {
             if (!isRelativeSpecifier(specifier)) continue;
-            const target = resolveRelativeImport(file.path, specifier, absolutePathByFile);
+            const target = resolveRelativeImport(file.path, specifier, index.absolutePathByFile);
             if (target === undefined) continue;
             const violation = dependencyViolation(
                 file.path,
@@ -105,8 +104,8 @@ export async function scanWorkspaceArchitecture(
 
     return {
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
-        components: components.map(({ component }) => component),
-        files,
+        components: index.components.map(({ component }) => component),
+        files: index.files,
         dependencies,
     };
 }
@@ -163,12 +162,13 @@ type ResolvedSourceFile =
  * 读取两个已扫描源文件之间第一处相对导入的只读预览。
  *
  * @remarks
- * `fromFile` 与 `toFile` 是扫描范围内的仓库相对 POSIX 路径。请求只读取导入方文件，
- * 按源码顺序查找第一处解析到 `toFile` 的相对说明符；目标文件只用于解析、存在性与
- * 工作区路径校验。读取前按真实路径重新验证两个文件都在工作区扫描范围内，指向
- * 工作区外部的符号链接不会被读取。
+ * `fromFile` 与 `toFile` 是扫描范围内的仓库相对 POSIX 路径。请求先按真实路径构建
+ * 当前工作区源码索引，用同一索引验证两个文件并解析导入方中的相对说明符；目标文件
+ * 只用于校验，不读取正文。符号链接的组件 `src` 入口与源文件不在索引中，因此指向
+ * 工作区外部的链接不会被读取。候选顺序与扫描一致，导入已消失时返回
+ * `reference_not_found`。
  *
- * @param workspaceRoot - 服务端解析后的工作区绝对路径。
+ * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
  * @param fromFile - 导入方源文件的仓库相对 POSIX 路径。
  * @param toFile - 被导入方源文件的仓库相对 POSIX 路径。
  * @returns 引用存在时的行号与有限源码片段，或可区分的失败原因。
@@ -184,9 +184,17 @@ export async function readArchitectureReference(
     fromFile: string,
     toFile: string,
 ): Promise<ArchitectureReferencePreviewResult> {
-    const from = await resolveScannedSourceFile(workspaceRoot, fromFile);
+    let index: WorkspaceSourceIndex;
+    try {
+        index = await buildWorkspaceSourceIndex(workspaceRoot);
+    } catch (error) {
+        if (isMissingDirectory(error)) return { ok: false, error: "reference_not_found" };
+        throw error;
+    }
+
+    const from = await resolveIndexedSourceFile(index, fromFile);
     if (!from.ok) return from;
-    const to = await resolveScannedSourceFile(workspaceRoot, toFile);
+    const to = await resolveIndexedSourceFile(index, toFile);
     if (!to.ok) return to;
 
     let sourceText: string;
@@ -197,7 +205,12 @@ export async function readArchitectureReference(
         throw error;
     }
 
-    const referenceStart = await findReferenceStart(workspaceRoot, fromFile, sourceText, toFile);
+    const referenceStart = findReferenceStart(
+        fromFile,
+        sourceText,
+        toFile,
+        index.absolutePathByFile,
+    );
     if (referenceStart === undefined) return { ok: false, error: "reference_not_found" };
 
     return { ok: true, preview: buildReferencePreview(sourceText, referenceStart) };
@@ -253,64 +266,36 @@ export function createBrowserArchitectureRoutes(workspaceRoot: string): Hono {
         });
 }
 
-async function findReferenceStart(
-    workspaceRoot: string,
+function findReferenceStart(
     fromFile: string,
     sourceText: string,
     toFile: string,
-): Promise<number | undefined> {
+    indexedFiles: ReadonlyMap<string, string>,
+): number | undefined {
     for (const reference of extractModuleReferences(sourceText, fromFile)) {
         if (!isRelativeSpecifier(reference.specifier)) continue;
-        const target = await resolveExistingImport(workspaceRoot, fromFile, reference.specifier);
+        const target = resolveRelativeImport(fromFile, reference.specifier, indexedFiles);
         if (target === toFile) return reference.start;
     }
     return undefined;
 }
 
-async function resolveExistingImport(
-    workspaceRoot: string,
-    fromFile: string,
-    specifier: string,
-): Promise<string | undefined> {
-    for (const candidate of relativeImportCandidates(fromFile, specifier)) {
-        let candidateStat;
-        try {
-            candidateStat = await lstat(path.join(workspaceRoot, candidate));
-        } catch (error) {
-            if (isMissingDirectory(error)) continue;
-            throw error;
-        }
-        if (candidateStat.isFile()) return candidate;
-    }
-    return undefined;
-}
-
-async function resolveScannedSourceFile(
-    workspaceRoot: string,
+async function resolveIndexedSourceFile(
+    index: WorkspaceSourceIndex,
     filePath: string,
 ): Promise<ResolvedSourceFile> {
     if (!isScannedSourcePath(filePath)) {
         return { ok: false, error: "reference_unavailable" };
     }
-
-    const absolutePath = path.resolve(workspaceRoot, filePath);
-    let realRoot: string;
-    let realFile: string;
+    const absolutePath = index.absolutePathByFile.get(filePath);
+    if (absolutePath !== undefined) return { ok: true, path: absolutePath };
     try {
-        realRoot = await realpath(workspaceRoot);
-        realFile = await realpath(absolutePath);
+        await lstat(path.join(index.root, filePath));
     } catch (error) {
         if (isMissingDirectory(error)) return { ok: false, error: "reference_not_found" };
         throw error;
     }
-
-    if (!isInside(realRoot, realFile)) {
-        return { ok: false, error: "reference_unavailable" };
-    }
-    if (!isScannedSourcePath(toPosixPath(path.relative(realRoot, realFile)))) {
-        return { ok: false, error: "reference_unavailable" };
-    }
-    return { ok: true, path: realFile };
+    return { ok: false, error: "reference_unavailable" };
 }
 
 function buildReferencePreview(
@@ -348,11 +333,6 @@ function isScannedSourcePath(filePath: string): boolean {
     return SOURCE_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase());
 }
 
-function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(root, candidate);
-    return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
-}
-
 async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComponent[]> {
     const components: DiscoveredComponent[] = [];
     for (const { directory, kind } of COMPONENT_DIRECTORIES) {
@@ -366,7 +346,7 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
         for (const entry of entries) {
             if (!entry.isDirectory()) continue;
             const sourceRoot = path.join(workspaceRoot, directory, entry.name, "src");
-            const sourceStat = await stat(sourceRoot).catch((error: unknown) => {
+            const sourceStat = await lstat(sourceRoot).catch((error: unknown) => {
                 if (isMissingDirectory(error)) return undefined;
                 throw error;
             });
@@ -382,6 +362,22 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
         }
     }
     return components.sort((left, right) => compareText(left.component.id, right.component.id));
+}
+
+async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<WorkspaceSourceIndex> {
+    const root = await realpath(workspaceRoot);
+    const components = await discoverComponents(root);
+    const files: BrowserArchitectureFile[] = [];
+    const absolutePathByFile = new Map<string, string>();
+    for (const { component, sourceRoot } of components) {
+        for (const absolutePath of await collectSourceFiles(sourceRoot)) {
+            const relativePath = toPosixPath(path.relative(root, absolutePath));
+            files.push({ path: relativePath, componentId: component.id });
+            absolutePathByFile.set(relativePath, absolutePath);
+        }
+    }
+    files.sort((left, right) => compareText(left.path, right.path));
+    return { root, components, files, absolutePathByFile };
 }
 
 async function collectSourceFiles(directory: string): Promise<string[]> {

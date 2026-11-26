@@ -485,3 +485,55 @@ test("architecture reference preview does not follow symlinks outside the worksp
         await rm(outside, { recursive: true, force: true });
     }
 });
+
+test("architecture excludes source roots linked outside the workspace and keeps previews aligned", async () => {
+    const root = await createWorkspaceFixture();
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-outside-root-")));
+    try {
+        await mkdir(join(root, "apps", "external"), { recursive: true });
+        await mkdir(join(outside, "src"), { recursive: true });
+        await writeFile(
+            join(outside, "src", "index.ts"),
+            'import { contract } from "../../../packages/web-contracts/src/index";\n'
+            + "export const external = contract;\n",
+        );
+        await symlink(join(outside, "src"), join(root, "apps", "external", "src"));
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+
+        assert.equal(graph.components.some((component) => component.id === "apps/external"), false);
+        assert.equal(graph.files.some((file) => file.path.startsWith("apps/external/")), false);
+        assert.equal(
+            graph.dependencies.some((dependency) => dependency.from.startsWith("apps/external/")),
+            false,
+        );
+        assert.ok(graph.dependencies.some(
+            (dependency) => dependency.from === "apps/goal-board/src/api.ts"
+                && dependency.to === "packages/web-contracts/src/index.ts",
+        ));
+
+        const outsidePreview = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fexternal%2Fsrc%2Findex.ts"
+            + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+        );
+        assert.equal(outsidePreview.status, 400);
+        assert.deepEqual(await outsidePreview.json(), { error: "reference_unavailable" });
+
+        const insidePreview = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fgoal-board%2Fsrc%2Fapi.ts"
+            + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+        );
+        assert.equal(insidePreview.status, 200);
+        const preview = await insidePreview.json() as BrowserArchitectureReferencePreview;
+        assert.equal(preview.referenceLine, 3);
+        assert.ok(preview.lines.some((line) => line.includes("packages/web-contracts/src")));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+    }
+});
