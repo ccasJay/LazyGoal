@@ -4,6 +4,7 @@ import { Hono } from "hono";
 
 import type {
     BrowserArchitectureComponent,
+    BrowserArchitectureCrapSummary,
     BrowserArchitectureDependency,
     BrowserArchitectureFile,
     BrowserArchitectureGraph,
@@ -19,6 +20,8 @@ import {
     type ArchitectureRulesReadResult,
 } from "./architecture-rules.mjs";
 import { extractModuleReferences, extractModuleSpecifiers } from "./module-specifiers.mjs";
+import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
+import { readCrapSnapshots } from "./crap-snapshot";
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);
 const COMPONENT_DIRECTORIES = [
@@ -38,6 +41,12 @@ interface WorkspaceSourceIndex {
     readonly components: readonly DiscoveredComponent[];
     readonly files: readonly BrowserArchitectureFile[];
     readonly absolutePathByFile: ReadonlyMap<string, string>;
+}
+
+/** 架构扫描读取指标快照所需的工作区数据目录。 */
+export interface ArchitectureScanOptions {
+    /** 当前工作区的数据目录；省略时不附带 CRAP 指标。 */
+    readonly workspaceDataDirectory?: string;
 }
 
 /**
@@ -64,9 +73,11 @@ interface WorkspaceSourceIndex {
  */
 export async function scanWorkspaceArchitecture(
     workspaceRoot: string,
+    options: ArchitectureScanOptions = {},
 ): Promise<BrowserArchitectureGraph> {
     const index = await buildWorkspaceSourceIndex(workspaceRoot);
     const rules = await readArchitectureRules(index.root);
+    const files = await attachCrapMetrics(index.files, options.workspaceDataDirectory);
     const componentById = new Map(
         index.components.map(({ component }) => [component.id, component]),
     );
@@ -106,7 +117,7 @@ export async function scanWorkspaceArchitecture(
     return {
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
         components: index.components.map(({ component }) => component),
-        files: index.files,
+        files,
         dependencies,
     };
 }
@@ -137,6 +148,61 @@ function dependencyViolation(
             : PACKAGE_DEPENDENCY_RULE;
     }
     return undefined;
+}
+
+async function attachCrapMetrics(
+    files: readonly BrowserArchitectureFile[],
+    workspaceDataDirectory: string | undefined,
+): Promise<readonly BrowserArchitectureFile[]> {
+    if (workspaceDataDirectory === undefined) return files;
+    const snapshots = await readCrapSnapshots(workspaceDataDirectory);
+    const summaries = new Map<string, BrowserArchitectureCrapSummary>();
+    for (const snapshot of snapshots) {
+        for (const file of snapshot.files) {
+            const highest = highestCrapFunction(file);
+            if (highest === undefined
+                || highest.crap === null
+                || highest.coverage === null
+                || highest.coverageKind === null) {
+                continue;
+            }
+            const existing = summaries.get(file.path);
+            if (existing !== undefined && existing.collectedAt >= snapshot.collectedAt) continue;
+            summaries.set(file.path, {
+                functionName: highest.name,
+                crap: highest.crap,
+                cyclomaticComplexity: highest.cyclomaticComplexity,
+                coverage: highest.coverage,
+                coverageKind: highest.coverageKind,
+                collectedAt: snapshot.collectedAt,
+                scope: snapshot.scope,
+            });
+        }
+    }
+    return files.map((file) => {
+        const crap = summaries.get(file.path);
+        return crap === undefined ? file : { ...file, crap };
+    });
+}
+
+function highestCrapFunction(file: CrapFileMetric): CrapFunctionMetric | undefined {
+    let highest: CrapFunctionMetric | undefined;
+    for (const fn of file.functions) {
+        if (fn.crap === null || fn.coverage === null || fn.coverageKind === null) continue;
+        if (highest === undefined) {
+            highest = fn;
+            continue;
+        }
+        const highestCrap = highest.crap;
+        if (highestCrap === null) {
+            highest = fn;
+            continue;
+        }
+        if (fn.crap > highestCrap || (fn.crap === highestCrap && fn.name < highest.name)) {
+            highest = fn;
+        }
+    }
+    return highest;
 }
 
 /**
@@ -236,11 +302,14 @@ export async function readArchitectureReference(
  * httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot));
  * ```
  */
-export function createBrowserArchitectureRoutes(workspaceRoot: string): Hono {
+export function createBrowserArchitectureRoutes(
+    workspaceRoot: string,
+    options: ArchitectureScanOptions = {},
+): Hono {
     return new Hono()
         .get("/api/project/architecture", async (context) => {
             try {
-                const graph = await scanWorkspaceArchitecture(workspaceRoot);
+                const graph = await scanWorkspaceArchitecture(workspaceRoot, options);
                 return context.json(graph satisfies BrowserArchitectureGraph);
             } catch {
                 return context.json({ error: "architecture_unavailable" }, 503);

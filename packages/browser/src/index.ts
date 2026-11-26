@@ -16,7 +16,15 @@ export {
     readArchitectureReference,
     scanWorkspaceArchitecture,
     type ArchitectureReferencePreviewResult,
+    type ArchitectureScanOptions,
 } from "./archviewer/browser-architecture";
+export {
+    refreshArchitectureCrap,
+    type CrapRefreshFailure,
+    type CrapRefreshOptions,
+    type CrapRefreshResult,
+    type CrapRefreshSuccess,
+} from "./archviewer/crap-refresh";
 export {
     projectBrowserModelCatalog,
     resolveBrowserDraftModelCatalog,
@@ -44,6 +52,7 @@ export {
 export type { BrowserGoalEvent } from "../../web-contracts/src/index";
 export type {
     BrowserArchitectureComponent,
+    BrowserArchitectureCrapSummary,
     BrowserArchitectureDependency,
     BrowserArchitectureFile,
     BrowserArchitectureGraph,

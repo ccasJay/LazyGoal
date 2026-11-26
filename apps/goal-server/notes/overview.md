@@ -10,6 +10,8 @@
 
 ## Web 服务
 
+`node bin/lazygoal.cjs metrics refresh --scope packages/runtime` 与 `--scope apps/goal-server` 在启动 Web 服务前直接分派到 ArchViewer 的 CRAP 刷新入口。命令按实际工作区根解析数据目录，linked worktree 使用各自的真实路径；现有 Web 路由读取同一目录下的快照。每个范围独立采集并原子替换自己的快照，刷新一个范围不会改动其他范围。刷新成功输出范围、文件数、函数数与采集时间，失败返回非零退出码并保留该范围的上一份成功快照。
+
 Supervisor 保存 Worker 快照后会通知 Web 指标订阅重新读取用量。订阅读取同一 Run 的持久化调用记录，因此 Activity 与 Context 指标可以在页面保持打开时一起更新。
 
 默认 `lazygoal web` 入口把 Goal Board 的创建与控制命令交给 [Trigger Browser Session Port](../src/browser-session-port.ts)。浏览器 Bearer 能力映射为认证 `externalId`；Supervisor 在持久化前校验 Trigger.source 与连接 Actor。所有 Worker-target 消息先经 Supervisor；当前支持的取消、交互与权限决定由 WorkerScheduler 按 Goal 路由，Worker 之间没有直接连接。取消 Trigger 在持久接收前匹配当前 Run，并在路由时复核；过期 Run 保持未路由。`collaboration.requested/result` 仅保留动作标签；payload 与处理行为未定义，Supervisor 不解释额外内容。Supervisor 独占 Goal Store 写入权，并用 SQLite 直接保存不可变 Trigger、独立路由状态和 FIFO 派发队列；重复 Trigger ID 冲突，不回放旧准入结果。Goal Snapshot 发布后，队列插入与 Trigger 路由完成在同一 SQLite 事务提交。启动时清理已排队 Goal 的残留创建意图，并从存储的未路由 work Trigger 继续准入，不等待来源重交；已有冻结 Goal 创建意图优先于当前配置。未冻结的工作在恢复时重新执行模型准入，因为持久化 Actor 不能区分 Browser user 与 external。Worker 重新接管后，Supervisor 还会尝试原样路由当前状态允许的取消、交互、权限决定和 checkpoint resume；交互回答须匹配 Goal、replyTo 与当前等待，并在 Runtime 应用且 Snapshot 保存后标记路由。checkpoint resume 以 replyTo 关联已记录的 lifecycle.exited，并要求显式确认未知副作用。不适用的事件保留未路由，协作 payload 仍不解释。独立 Worker 进程推进获派 Goal，检查点、进度、交互、取消和生命周期报告经 Trigger 与 Supervisor 协调。列表、会话状态及实时流都按 Goal 查询，不把单个活动 Goal 当作全局状态。

@@ -5,6 +5,7 @@ import type { BrowserArchitectureGraph } from "../../../../packages/web-contract
 import { createDefaultArchitectureGraph } from "../src/default-fixtures";
 import type { FixtureEndpointConfig, FixtureScenario } from "../src/fixture-types";
 import {
+  architectureCrapScenario,
   architecturePackageViolationsScenario,
   architectureViolationsScenario,
   architectureWorkspaceSourceScenario,
@@ -107,6 +108,43 @@ test("launchEnvironment successfully opens Settings view", { timeout: 20_000 }, 
   }
 });
 
+test("architecture file details show the highest CRAP function and a no-data state", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureCrapScenario,
+  });
+  try {
+    const page = env.page;
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await packages.waitFor();
+    await packages.locator(".architecture-node").dblclick();
+    const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+    await runtime.waitFor();
+    await runtime.locator(".architecture-node").dblclick();
+
+    const service = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
+    await service.waitFor();
+    await service.locator(".architecture-node").click();
+    const heading = page.locator(".architecture-details h2");
+    assert.equal(await heading.innerText(), "File details");
+    const metrics = page.locator(".architecture-file-metrics");
+    await metrics.waitFor();
+    const metricText = await metrics.innerText();
+    assert.match(metricText, /expensivePath/);
+    assert.match(metricText, /12\.5/);
+    assert.match(metricText, /5/);
+    assert.match(metricText, /50%/);
+    assert.match(metricText, /2026-01-01T12:00:00\.000Z/);
+
+    const other = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/other.ts"]');
+    await other.locator(".architecture-node").click();
+    assert.equal(await heading.innerText(), "File details");
+    assert.match(await page.locator(".architecture-empty").innerText(), /No CRAP data/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("architecture drills from overview through a cross-layer port and returns", { timeout: 20_000 }, async () => {
   const env = await launchEnvironment({ view: "architecture" });
   try {
@@ -119,6 +157,7 @@ test("architecture drills from overview through a cross-layer port and returns",
 
     const overviewEdge = page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]');
     await overviewEdge.click();
+    assert.equal(await page.locator(".architecture-details h2").innerText(), "Connection details");
     const overviewDetail = await page.locator(".architecture-detail-item").first().innerText();
     assert.match(overviewDetail, /apps\/goal-board\/src\/api\.ts/);
     assert.match(overviewDetail, /packages\/web-contracts\/src\/index\.ts/);

@@ -16,6 +16,7 @@
 | Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；按组件 `sourceRoot` 计算目录，根 `src` 组件与分组同级，概览端点沿父链聚合；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
 | Architecture 画布布局 | 按强连通分量与最长路径分层，层内稳定排序并在超过五列时换行；同层环内边从侧边连接，其余边自上而下带方向箭头；缩放只改变画布表面。 | [Goal Board](../README.md) | [画布布局](../src/archviewer/architecture-layout.ts)、[画布](../src/archviewer/ArchitectureCanvas.tsx) |
 | Architecture 页面 | 工作区无会话时的首页：概览、下钻、点击锁定明细与缩放；双击或 Enter 下钻，Back 与面包屑返回。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
+| Architecture 文件指标 | 单击文件节点显示 File details 与最高 CRAP 函数摘要；无快照时显示 No CRAP data，连线选择仍显示 Connection details。 | [Goal Board](../README.md) | [工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
 | Architecture 导入预览 | 从文件明细的导入方打开只读源码片段，突出模块路径所在行；关闭后回到原层级、选择与焦点，导入消失时提示刷新。 | [Goal Board](../README.md) | [导入预览](../src/archviewer/ArchitectureReferenceDialog.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 箭头显示 | 默认开启；关闭后隐藏同层箭头，改由来源节点出站、目标节点入站的菜单进入同一连接，明细、计数、布局与选择保持不变。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
 | Architecture 刷新 | 已有成功结果时保持画布挂载；成功替换图数据并按稳定 id 保留层级与选择，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、滚动位置与箭头开关不变；失败保留上一份图并提示重试，首次加载失败仍显示整页错误。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |

@@ -104,3 +104,34 @@ export const architectureWorkspaceSourceScenario: FixtureScenario = {
   architecture: { data: WORKSPACE_SOURCE_GRAPH },
   architectureReference: { data: WORKSPACE_SOURCE_PREVIEW },
 };
+
+const CRAP_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
+  ],
+  files: [
+    {
+      path: "packages/runtime/src/service.ts",
+      componentId: "packages/runtime",
+      crap: {
+        functionName: "expensivePath",
+        crap: 12.5,
+        cyclomaticComplexity: 5,
+        coverage: 0.5,
+        coverageKind: "branch",
+        collectedAt: "2026-01-01T12:00:00.000Z",
+        scope: "packages/runtime",
+      },
+    },
+    { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
+  ],
+  dependencies: [],
+};
+
+/** 含 CRAP 文件指标与无指标文件的架构场景。 */
+export const architectureCrapScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-crap",
+  description: "Architecture with one CRAP file and one file without metrics",
+  architecture: { data: CRAP_GRAPH },
+};

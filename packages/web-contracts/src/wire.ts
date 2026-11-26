@@ -1942,6 +1942,29 @@ export interface BrowserArchitectureComponent {
     readonly sourceRoot: string;
 }
 
+/** 单个源文件的最高 CRAP 函数摘要。 */
+export interface BrowserArchitectureCrapSummary {
+    /** 该文件 CRAP 最高的函数名。
+     * @pattern \S */
+    readonly functionName: string;
+    /** CRAP 分数。 */
+    readonly crap: number;
+    /** 函数圈复杂度。 */
+    readonly cyclomaticComplexity: number;
+    /** 函数覆盖率比例（0–1）。
+     * @minimum 0
+     * @maximum 1 */
+    readonly coverage: number;
+    /** 覆盖率采用的观测类型。 */
+    readonly coverageKind: "branch" | "line";
+    /** 本次采集完成时间，ISO 8601 字符串。
+     * @pattern \S */
+    readonly collectedAt: string;
+    /** 采集范围，例如 `packages/runtime`。
+     * @pattern \S */
+    readonly scope: string;
+}
+
 /** 单个源文件到所属组件的归属。 */
 export interface BrowserArchitectureFile {
     /** 源文件的仓库相对 POSIX 路径。
@@ -1950,6 +1973,8 @@ export interface BrowserArchitectureFile {
     /** 所属组件的 `id`。
      * @pattern \S */
     readonly componentId: string;
+    /** 该文件最高 CRAP 的函数摘要；没有有效指标时省略。 */
+    readonly crap?: BrowserArchitectureCrapSummary;
 }
 
 /** 架构文件边违反依赖规则时的稳定标识。 */

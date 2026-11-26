@@ -60,6 +60,7 @@ export type {
 export {
     type AcceptedCommand,
     type BrowserArchitectureComponent,
+    type BrowserArchitectureCrapSummary,
     type BrowserArchitectureDependency,
     type BrowserArchitectureDependencyViolation,
     type BrowserArchitectureFile,

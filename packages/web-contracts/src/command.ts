@@ -9,6 +9,7 @@ export type {
     AcceptedCommand,
     BrowserActionDetailsResult,
     BrowserArchitectureComponent,
+    BrowserArchitectureCrapSummary,
     BrowserArchitectureDependency,
     BrowserArchitectureDependencyViolation,
     BrowserArchitectureFile,

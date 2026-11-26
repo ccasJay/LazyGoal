@@ -17,6 +17,7 @@ import {
     projectBrowserModelCatalog,
     readBrowserGoalActivity,
     readBrowserGoalSession,
+    refreshArchitectureCrap,
     resolveBrowserDraftModelCatalog,
     type BrowserModelCatalog,
     type BrowserModelSource,
@@ -50,6 +51,7 @@ import {
     readSettingsDocument,
     readSettingsSnapshot,
     resolveLazyGoalHomePaths,
+    resolveWorkspaceHomePaths,
     SettingsConfigurationError,
     SettingsFileConflictError,
     SettingsFileError,
@@ -113,6 +115,7 @@ export interface CliRunOptions extends CompositionRootOptions {
 
 export type CliCommand =
     | { readonly kind: "browser" }
+    | { readonly kind: "metrics_refresh"; readonly scope: string }
     | { readonly kind: "legacy"; readonly command: string };
 
 /**
@@ -139,6 +142,9 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
     const first = argv[0];
     if (first === "web" && argv.length === 1) {
         return { kind: "browser" };
+    }
+    if (first === "metrics" && argv[1] === "refresh" && argv[2] === "--scope" && argv[3] !== undefined && argv.length === 4) {
+        return { kind: "metrics_refresh", scope: argv[3] };
     }
     if (first === "-c" || first === "--continue") {
         return { kind: "legacy", command: "-c" };
@@ -492,8 +498,11 @@ export async function runServerSession(
             },
         });
         root.httpService.mount("/", createBrowserWorkspaceRoutes(root.workspaceRoot));
-        root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot));
         const homePathsForSettings = resolveLazyGoalHomePaths(process.env);
+        const workspaceHomePathsForMetrics = await resolveWorkspaceHomePaths(homePathsForSettings, root.workspaceRoot);
+        root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot, {
+            workspaceDataDirectory: workspaceHomePathsForMetrics.workspaceDirectory,
+        }));
         /**
          * 按连接名读取设置文件中的连接。
          *
@@ -872,6 +881,9 @@ export async function runCli(
     const writeError = options.writeError ?? ((message: string) => {
         console.error(message);
     });
+    const writeOutput = options.writeOutput ?? ((message: string) => {
+        console.log(message);
+    });
     let command: CliCommand;
 
     try {
@@ -884,6 +896,28 @@ export async function runCli(
     if (command.kind === "legacy") {
         writeError(`终端命令 "${command.command}" 已被移除。请使用 lazygoal 或 lazygoal web 启动 Web 服务。`);
         return 2;
+    }
+
+    if (command.kind === "metrics_refresh") {
+        try {
+            const workspaceRoot = resolve(options.cwd ?? process.cwd());
+            const homePaths = resolveLazyGoalHomePaths(options.env ?? process.env);
+            const workspaceHomePaths = await resolveWorkspaceHomePaths(homePaths, workspaceRoot);
+            const result = await refreshArchitectureCrap({
+                workspaceRoot,
+                scope: command.scope,
+                workspaceDataDirectory: workspaceHomePaths.workspaceDirectory,
+            });
+            if (!result.ok) {
+                writeError(result.error);
+                return 1;
+            }
+            writeOutput(`CRAP snapshot updated: ${result.scope}, ${result.fileCount} files, ${result.functionCount} functions, collected ${result.collectedAt}`);
+            return 0;
+        } catch (error) {
+            writeError(error instanceof Error ? error.message : String(error));
+            return 1;
+        }
     }
 
     const browserAccess = createBrowserSessionAccess();

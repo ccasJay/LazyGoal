@@ -2329,6 +2329,7 @@
         "declaredTypes": [
           "BrowserArchitectureGraph",
           "BrowserArchitectureComponent",
+          "BrowserArchitectureCrapSummary",
           "BrowserArchitectureFile",
           "BrowserArchitectureDependency",
           "BrowserArchitectureDependencyViolation"

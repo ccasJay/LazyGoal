@@ -11,6 +11,7 @@ import {
     type BrowserArchitectureGraph,
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
+import { writeCrapSnapshot, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
 import { createHttpService } from "../../http/src/index";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
@@ -537,6 +538,151 @@ test("workspace architecture route requires the browser session token", async ()
     } finally {
         await service.close();
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture attaches the highest CRAP function from the workspace snapshot", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-crap-")));
+    const workspaceDataDirectory = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-crap-data-")));
+    try {
+        await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+        await writeFile(
+            join(root, "packages", "runtime", "src", "value.ts"),
+            "export const value = 1;\n",
+        );
+        const snapshot: CrapSnapshot = {
+            schemaVersion: 1,
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [{
+                path: "packages/runtime/src/value.ts",
+                functions: [
+                    {
+                        name: "cheap",
+                        startLine: 1,
+                        endLine: 1,
+                        cyclomaticComplexity: 2,
+                        coverage: 1,
+                        coverageKind: "line",
+                        crap: 2,
+                    },
+                    {
+                        name: "expensive",
+                        startLine: 1,
+                        endLine: 1,
+                        cyclomaticComplexity: 4,
+                        coverage: 0.25,
+                        coverageKind: "branch",
+                        crap: 10.75,
+                    },
+                ],
+            }],
+        };
+        await writeCrapSnapshot(workspaceDataDirectory, snapshot);
+
+        const response = await createBrowserArchitectureRoutes(root, {
+            workspaceDataDirectory,
+        }).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const file = graph.files.find((candidate) => candidate.path === "packages/runtime/src/value.ts");
+        assert.deepEqual(file?.crap, {
+            functionName: "expensive",
+            crap: 10.75,
+            cyclomaticComplexity: 4,
+            coverage: 0.25,
+            coverageKind: "branch",
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+        });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(workspaceDataDirectory, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture attaches metrics from separate package and app snapshots", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-scopes-")));
+    const workspaceDataDirectory = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-scopes-data-")));
+    try {
+        await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+        await mkdir(join(root, "apps", "goal-server", "src"), { recursive: true });
+        await writeFile(
+            join(root, "packages", "runtime", "src", "value.ts"),
+            "export const value = 1;\n",
+        );
+        await writeFile(
+            join(root, "apps", "goal-server", "src", "value.ts"),
+            "export const value = 2;\n",
+        );
+        const packageSnapshot: CrapSnapshot = {
+            schemaVersion: 1,
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [{
+                path: "packages/runtime/src/value.ts",
+                functions: [{
+                    name: "runtimeValue",
+                    startLine: 1,
+                    endLine: 1,
+                    cyclomaticComplexity: 2,
+                    coverage: 0.5,
+                    coverageKind: "line",
+                    crap: 3,
+                }],
+            }],
+        };
+        const appSnapshot: CrapSnapshot = {
+            schemaVersion: 1,
+            collectedAt: "2026-02-02T12:00:00.000Z",
+            scope: "apps/goal-server",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [{
+                path: "apps/goal-server/src/value.ts",
+                functions: [{
+                    name: "appValue",
+                    startLine: 1,
+                    endLine: 1,
+                    cyclomaticComplexity: 3,
+                    coverage: 0.25,
+                    coverageKind: "branch",
+                    crap: 12,
+                }],
+            }],
+        };
+        await writeCrapSnapshot(workspaceDataDirectory, packageSnapshot);
+        await writeCrapSnapshot(workspaceDataDirectory, appSnapshot);
+
+        const response = await createBrowserArchitectureRoutes(root, {
+            workspaceDataDirectory,
+        }).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const runtimeFile = graph.files.find((file) => file.path === "packages/runtime/src/value.ts");
+        assert.deepEqual(runtimeFile?.crap, {
+            functionName: "runtimeValue",
+            crap: 3,
+            cyclomaticComplexity: 2,
+            coverage: 0.5,
+            coverageKind: "line",
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+        });
+        const goalServerFile = graph.files.find((file) => file.path === "apps/goal-server/src/value.ts");
+        assert.deepEqual(goalServerFile?.crap, {
+            functionName: "appValue",
+            crap: 12,
+            cyclomaticComplexity: 3,
+            coverage: 0.25,
+            coverageKind: "branch",
+            collectedAt: "2026-02-02T12:00:00.000Z",
+            scope: "apps/goal-server",
+        });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(workspaceDataDirectory, { recursive: true, force: true });
     }
 });
 

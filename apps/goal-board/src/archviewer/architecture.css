@@ -548,6 +548,39 @@
   font-size: var(--font-size-xs);
 }
 
+.architecture-file-metrics {
+  margin: 0;
+  padding: 2px 8px 10px;
+}
+
+.architecture-file-metrics > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 7px 0;
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-file-metrics > div:last-child {
+  border-bottom: 0;
+}
+
+.architecture-file-metrics dt {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-file-metrics dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .architecture-detail-list {
   display: flex;
   flex-direction: column;

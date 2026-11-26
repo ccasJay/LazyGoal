@@ -54,6 +54,7 @@
 | BrowserRunSpecDraft | 已提交草案的 Run、feature 与字节数摘要；嵌入会话与窄状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserRunSpecContent | 已提交草案的只读正文响应；服务端核对摘要与字节数。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[草案路由](../../browser/src/browser-run-spec.ts) |
 | BrowserArchitectureGraph | 当前工作区源码组件、文件归属与文件级依赖；组件级连线由 Goal Board 聚合。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
+| BrowserArchitectureCrapSummary | 单个文件最高 CRAP 函数的分数、圈复杂度、覆盖率与采集范围；无有效快照时省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureReferencePreview | 两个已扫描源文件之间第一处相对导入的只读片段；行号从 1 开始，仅用于展示。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureDependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；合法边省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | Architecture rule status | 规则文件缺失或无效的图级状态；仍返回完整组件、文件与依赖。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |

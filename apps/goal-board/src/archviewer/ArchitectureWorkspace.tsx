@@ -11,7 +11,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
+import type {
+  BrowserArchitectureFile,
+  BrowserArchitectureGraph,
+} from "../../../../packages/web-contracts/src/index";
 import { projectArchitectureLevel, type ArchitectureConnection } from "./architecture-graph";
 import { layoutArchitectureLevel } from "./architecture-layout";
 import { ArchitectureCanvas, type ArchitectureSelection } from "./ArchitectureCanvas";
@@ -57,6 +60,12 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
   const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
   const selectedConnection = selection?.kind === "connection"
     ? level.connections.find((connection) => connection.key === selection.key)
+    : undefined;
+  const selectedNode = selection?.kind === "node"
+    ? level.nodes.find((node) => node.id === selection.nodeId)
+    : undefined;
+  const selectedFile = selectedNode?.kind === "file"
+    ? graph.files.find((file) => file.path === selectedNode.id)
     : undefined;
 
   useEffect(() => {
@@ -107,13 +116,17 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
     : level.scopeKind === "group"
       ? "component"
       : "item";
-  const selectedSummary = selectedConnection === undefined
-    ? "No connection selected"
-    : `${selectedConnection.from.label} to ${selectedConnection.to.label}, ${countLabel(selectedConnection.files.length, "file")}${
+  const selectedSummary = selectedConnection !== undefined
+    ? `${selectedConnection.from.label} to ${selectedConnection.to.label}, ${countLabel(selectedConnection.files.length, "file")}${
       selectedConnection.violationCount > 0
         ? `, ${countLabel(selectedConnection.violationCount, "rule violation")}`
         : ""
-    }`;
+    }`
+    : selectedFile === undefined
+      ? "No connection selected"
+      : `${selectedFile.path}${selectedFile.crap === undefined
+        ? ", no CRAP data"
+        : `, ${selectedFile.crap.functionName}, CRAP ${selectedFile.crap.crap}`}`;
 
   return (
     <>
@@ -249,17 +262,65 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
         />
 
         <aside className="architecture-details" aria-labelledby="architecture-details-heading">
-          <h2 id="architecture-details-heading">Connection details</h2>
+          <h2 id="architecture-details-heading">
+            {selectedFile === undefined ? "Connection details" : "File details"}
+          </h2>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
           <div className="architecture-detail-scroll">
-            {selectedConnection === undefined ? (
-              <p className="architecture-empty">Select a connection to inspect its files.</p>
-            ) : (
+            {selectedConnection !== undefined ? (
               <ConnectionDetails connection={selectedConnection} />
+            ) : selectedFile !== undefined ? (
+              <FileDetails file={selectedFile} />
+            ) : (
+              <p className="architecture-empty">Select a connection to inspect its files.</p>
             )}
           </div>
         </aside>
       </div>
+    </>
+  );
+}
+
+interface FileDetailsProps {
+  readonly file: BrowserArchitectureFile;
+}
+
+function FileDetails({ file }: FileDetailsProps) {
+  return (
+    <>
+      <div className="architecture-detail-title">
+        <span title={file.path}>{file.path}</span>
+      </div>
+      {file.crap === undefined ? (
+        <p className="architecture-empty">No CRAP data</p>
+      ) : (
+        <dl className="architecture-file-metrics">
+          <div>
+            <dt>Highest CRAP function</dt>
+            <dd>{file.crap.functionName}</dd>
+          </div>
+          <div>
+            <dt>CRAP</dt>
+            <dd>{file.crap.crap}</dd>
+          </div>
+          <div>
+            <dt>Cyclomatic complexity</dt>
+            <dd>{file.crap.cyclomaticComplexity}</dd>
+          </div>
+          <div>
+            <dt>Coverage</dt>
+            <dd>{`${Math.round(file.crap.coverage * 100)}% ${file.crap.coverageKind}`}</dd>
+          </div>
+          <div>
+            <dt>Collected</dt>
+            <dd>{file.crap.collectedAt}</dd>
+          </div>
+          <div>
+            <dt>Scope</dt>
+            <dd>{file.crap.scope}</dd>
+          </div>
+        </dl>
+      )}
     </>
   );
 }
