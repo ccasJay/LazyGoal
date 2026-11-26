@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { lstat, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,12 +13,15 @@ import {
     CRAP_SNAPSHOT_SCHEMA_VERSION,
     writeCrapSnapshot,
     type CrapSnapshot,
+    type CrapSnapshotCoverage,
 } from "./crap-snapshot";
 
 const require = createRequire(import.meta.url);
 const PACKAGE_SCOPE_PATTERN = /^packages\/[A-Za-z0-9._-]+$/;
-// 首版应用范围只覆盖 Node 测试与包使用同一种采集方式的应用。
-const APP_SCOPES: ReadonlySet<string> = new Set(["apps/goal-server"]);
+const GOAL_BOARD_SCOPE = "apps/goal-board";
+const GOAL_BOARD_COVERAGE_ENTRY = "apps/goal-board/ui-harness/src/browser-coverage/coverage.ts";
+// 首版应用范围只覆盖已有独立采集方式的应用。
+const APP_SCOPES: ReadonlySet<string> = new Set(["apps/goal-server", GOAL_BOARD_SCOPE]);
 
 /** CRAP 范围目录相对工作区根的存在状态。 */
 type ScopeDirectoryState = "directory" | "missing" | "outside";
@@ -56,10 +60,13 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
  * 采集指定源码范围的测试覆盖率并更新 CRAP 快照。
  *
  * @remarks
- * 支持 `packages/<name>` 与 `apps/goal-server` 范围。范围及其 `src` / `test` 目录必须是工作区内的
- * 真实目录，符号链接入口直接拒绝。只扫描 `<scope>/test` 下的 `.test.ts` / `.test.tsx`，用仓库
- * 锁定的 c8 在临时目录生成 LCOV，再分析 `<scope>/src` 的 TypeScript / TSX 函数。只有测试成功、
- * 报告有效且至少解析出一个函数时才原子替换该范围的快照；任何失败都保留上一份成功快照。
+ * 支持 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board` 范围。范围及其 `src` / `test`
+ * 目录必须是工作区内的真实目录，符号链接入口直接拒绝。包与 Goal Server 只扫描 `<scope>/test`
+ * 下的 `.test.ts` / `.test.tsx`，用仓库锁定的 c8 在临时目录生成 LCOV；Goal Board 改为调用其
+ * 完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），并要求至少一条
+ * 记录关联到 Goal Board 源码。Goal Board 的 Node 测试失败即中止，即使 c8 已写出基线；
+ * 构建、浏览器采集、合并或源码关联失败同样中止。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数，
+ * 只有报告有效且至少解析出一个函数时才原子替换该范围的快照；任何未完成的采集都保留上一份成功快照。
  *
  * @param options - 工作区、范围与快照数据目录。
  * @returns 成功摘要或稳定的失败说明。
@@ -98,41 +105,23 @@ export async function refreshArchitectureCrap(
     if (sourceFiles.length === 0) {
         return { ok: false, error: `No source files found for ${options.scope}.` };
     }
-    const testFiles = await listTestFiles(workspaceRoot, path.join(options.scope, "test"));
-    if (testFiles.length === 0) {
-        return { ok: false, error: `No tests found for ${options.scope}.` };
+
+    let collected: CollectedCoverage;
+    if (options.scope === GOAL_BOARD_SCOPE) {
+        const result = await collectGoalBoardCoverage(workspaceRoot, sourceFiles);
+        if (!result.ok) return { ok: false, error: result.error };
+        collected = result;
+    } else {
+        const testFiles = await listTestFiles(workspaceRoot, path.join(options.scope, "test"));
+        if (testFiles.length === 0) {
+            return { ok: false, error: `No tests found for ${options.scope}.` };
+        }
+        const result = await collectWithC8(options.scope, workspaceRoot, testFiles);
+        if (!result.ok) return { ok: false, error: result.error };
+        collected = result;
     }
 
-    const reportDirectory = await mkdtemp(path.join(tmpdir(), "lazygoal-crap-"));
     try {
-        const c8Bin = require.resolve("c8/bin/c8.js");
-        const tsxLoader = require.resolve("tsx/esm");
-        const c8Version = (require("c8/package.json") as { version: string }).version;
-        const execution = await runCoverage({
-            c8Bin,
-            tsxLoader,
-            reportDirectory,
-            workspaceRoot,
-            scope: options.scope,
-            testFiles,
-        });
-        if (execution.exitCode !== 0) {
-            return {
-                ok: false,
-                error: `CRAP tests failed for ${options.scope} (exit code ${execution.exitCode}).${outputTail(execution.output)}`,
-            };
-        }
-
-        let lcovText: string;
-        try {
-            lcovText = await readFile(path.join(reportDirectory, "lcov.info"), "utf8");
-        } catch (error) {
-            return { ok: false, error: `Coverage report was not generated: ${errorMessage(error)}` };
-        }
-        if (!lcovText.includes("SF:")) {
-            return { ok: false, error: `Coverage report for ${options.scope} contains no source records.${outputTail(execution.output)}` };
-        }
-
         const sources: CrapSourceFile[] = [];
         for (const filePath of sourceFiles) {
             sources.push({
@@ -143,7 +132,7 @@ export async function refreshArchitectureCrap(
 
         let files;
         try {
-            files = analyzeCrapSourceFiles(sources, lcovText, { workspaceRoot });
+            files = analyzeCrapSourceFiles(sources, collected.lcovText, { workspaceRoot });
         } catch (error) {
             return { ok: false, error: `Cannot analyze ${options.scope}: ${errorMessage(error)}` };
         }
@@ -156,11 +145,7 @@ export async function refreshArchitectureCrap(
             schemaVersion: CRAP_SNAPSHOT_SCHEMA_VERSION,
             collectedAt: new Date().toISOString(),
             scope: options.scope,
-            coverage: {
-                tool: "c8",
-                version: c8Version,
-                format: "lcov",
-            },
+            coverage: collected.coverage,
             files,
         };
         const snapshotPath = await writeCrapSnapshot(options.workspaceDataDirectory, snapshot);
@@ -174,9 +159,148 @@ export async function refreshArchitectureCrap(
         };
     } catch (error) {
         return { ok: false, error: `CRAP refresh failed: ${errorMessage(error)}` };
+    }
+}
+
+interface CollectedCoverage {
+    readonly ok: true;
+    readonly lcovText: string;
+    readonly coverage: CrapSnapshotCoverage;
+}
+
+interface CoverageCollectionFailure {
+    readonly ok: false;
+    readonly error: string;
+}
+
+async function collectWithC8(
+    scope: string,
+    workspaceRoot: string,
+    testFiles: readonly string[],
+): Promise<CollectedCoverage | CoverageCollectionFailure> {
+    const reportDirectory = await mkdtemp(path.join(tmpdir(), "lazygoal-crap-"));
+    try {
+        const c8Bin = require.resolve("c8/bin/c8.js");
+        const tsxLoader = require.resolve("tsx/esm");
+        const c8Version = (require("c8/package.json") as { version: string }).version;
+        const execution = await runCoverage({
+            c8Bin,
+            tsxLoader,
+            reportDirectory,
+            workspaceRoot,
+            scope,
+            testFiles,
+        });
+        if (execution.exitCode !== 0) {
+            return {
+                ok: false,
+                error: `CRAP tests failed for ${scope} (exit code ${execution.exitCode}).${outputTail(execution.output)}`,
+            };
+        }
+
+        let lcovText: string;
+        try {
+            lcovText = await readFile(path.join(reportDirectory, "lcov.info"), "utf8");
+        } catch (error) {
+            return { ok: false, error: `Coverage report was not generated: ${errorMessage(error)}` };
+        }
+        if (!lcovText.includes("SF:")) {
+            return { ok: false, error: `Coverage report for ${scope} contains no source records.${outputTail(execution.output)}` };
+        }
+        return { ok: true, lcovText, coverage: { tool: "c8", version: c8Version, format: "lcov" } };
+    } catch (error) {
+        return { ok: false, error: `CRAP refresh failed: ${errorMessage(error)}` };
     } finally {
         await rm(reportDirectory, { recursive: true, force: true });
     }
+}
+
+async function collectGoalBoardCoverage(
+    workspaceRoot: string,
+    sourceFiles: readonly string[],
+): Promise<CollectedCoverage | CoverageCollectionFailure> {
+    const entry = path.join(workspaceRoot, GOAL_BOARD_COVERAGE_ENTRY);
+    if (!existsSync(entry)) {
+        return {
+            ok: false,
+            error: `Goal Board coverage entry not found in the workspace: ${GOAL_BOARD_COVERAGE_ENTRY}.`,
+        };
+    }
+    const outputRoot = await mkdtemp(path.join(tmpdir(), "lazygoal-goal-board-coverage-"));
+    try {
+        const execution = await runNodeProcess(
+            [
+                "--import",
+                require.resolve("tsx/esm"),
+                entry,
+                "--output-root",
+                outputRoot,
+            ],
+            workspaceRoot,
+        );
+        if (execution.exitCode !== 0) {
+            return {
+                ok: false,
+                error: `Goal Board coverage failed for ${GOAL_BOARD_SCOPE} (stage=${stageFromOutput(execution.output)}).${outputTail(execution.output)}`,
+            };
+        }
+
+        let lcovText: string;
+        try {
+            lcovText = await readFile(path.join(outputRoot, "lcov.info"), "utf8");
+        } catch (error) {
+            return { ok: false, error: `Goal Board coverage report was not generated: ${errorMessage(error)}` };
+        }
+        if (!hasMatchingSourceRecord(lcovText, workspaceRoot, sourceFiles)) {
+            return {
+                ok: false,
+                error: `Goal Board coverage failed for ${GOAL_BOARD_SCOPE} (stage=verify): no coverage records matched ${GOAL_BOARD_SCOPE}/src.`,
+            };
+        }
+        const version = await readGoalBoardVersion(workspaceRoot);
+        if (version === undefined) {
+            return { ok: false, error: "Cannot read the version from apps/goal-board/package.json." };
+        }
+        return { ok: true, lcovText, coverage: { tool: "goal-board", version, format: "lcov" } };
+    } catch (error) {
+        return { ok: false, error: `Goal Board coverage failed: ${errorMessage(error)}` };
+    } finally {
+        await rm(outputRoot, { recursive: true, force: true });
+    }
+}
+
+async function readGoalBoardVersion(workspaceRoot: string): Promise<string | undefined> {
+    try {
+        const text = await readFile(path.join(workspaceRoot, "apps", "goal-board", "package.json"), "utf8");
+        const parsed = JSON.parse(text) as { version?: unknown };
+        return typeof parsed.version === "string" ? parsed.version : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function hasMatchingSourceRecord(
+    lcovText: string,
+    workspaceRoot: string,
+    sourceFiles: readonly string[],
+): boolean {
+    const sources = new Set(sourceFiles.map(
+        (filePath) => toPosixPath(path.relative(workspaceRoot, filePath)),
+    ));
+    for (const line of lcovText.split("\n")) {
+        if (!line.startsWith("SF:")) continue;
+        const record = line.slice(3).trim();
+        const normalized = path.isAbsolute(record)
+            ? path.relative(workspaceRoot, record)
+            : record;
+        if (sources.has(toPosixPath(normalized).replace(/^\.\//, ""))) return true;
+    }
+    return false;
+}
+
+function stageFromOutput(output: string): string {
+    const matches = [...output.matchAll(/\bstage=([a-z-]+)/g)];
+    return matches.at(-1)?.[1] ?? "collect";
 }
 
 interface CoverageExecution {
@@ -192,25 +316,33 @@ async function runCoverage(options: {
     readonly scope: string;
     readonly testFiles: readonly string[];
 }): Promise<CoverageExecution> {
-    const args = [
-        options.c8Bin,
-        "--reporter=lcovonly",
-        "--reports-dir",
-        options.reportDirectory,
-        process.execPath,
-        "--import",
-        options.tsxLoader,
-        "--test",
-        ...options.testFiles,
-    ];
+    return runNodeProcess(
+        [
+            options.c8Bin,
+            "--reporter=lcovonly",
+            "--reports-dir",
+            options.reportDirectory,
+            process.execPath,
+            "--import",
+            options.tsxLoader,
+            "--test",
+            ...options.testFiles,
+        ],
+        options.workspaceRoot,
+    );
+}
 
+async function runNodeProcess(
+    args: readonly string[],
+    cwd: string,
+): Promise<CoverageExecution> {
     return new Promise((resolveExecution) => {
         const env: NodeJS.ProcessEnv = { ...process.env, NODE_NO_WARNINGS: "1" };
-        // 外层测试进程的标记不能传给新的 c8 子进程，否则 V8 覆盖不会写回。
+        // 外层测试进程的标记不能传给新的采集子进程，否则 V8 覆盖不会写回。
         delete env.NODE_TEST_CONTEXT;
         delete env.NODE_V8_COVERAGE;
         const child = spawn(process.execPath, args, {
-            cwd: options.workspaceRoot,
+            cwd,
             env,
             stdio: ["ignore", "pipe", "pipe"],
         });

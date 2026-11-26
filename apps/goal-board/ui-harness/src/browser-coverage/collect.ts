@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { launchEnvironment, type ViewName } from "../view-registry";
 import type { FixtureScenario, FixtureServerInstance } from "../fixture-types";
@@ -26,6 +26,7 @@ import {
   TRAJECTORY_PAGED_GOAL_ID,
   trajectoryPagedScenario,
 } from "../scenarios/trajectory-pagination";
+import { resolveCoveragePaths } from "./paths";
 
 /**
  * 一个 Chromium 覆盖率场景。
@@ -47,10 +48,9 @@ interface CoverageScenario {
   readonly run: (page: Page, server: FixtureServerInstance) => Promise<void>;
 }
 
-const goalBoardRoot = resolve(import.meta.dirname, "../../..");
-const repoRoot = resolve(goalBoardRoot, "../..");
-const distDir = join(repoRoot, "target/ui-coverage/dist");
-const rawDir = join(repoRoot, "target/ui-coverage/browser/raw");
+const paths = resolveCoveragePaths();
+const distDir = paths.distDir;
+const rawDir = paths.rawDir;
 
 /** 打开已有会话。 */
 async function openSession(page: Page): Promise<void> {
@@ -111,7 +111,7 @@ async function stopRunningRun(page: Page): Promise<void> {
   await textbox.waitFor();
   await textbox.fill("Start a Run and then pause it");
   await page.locator(".composer button.send").click();
-  const stop = page.locator(".composer-recover-actions button.send");
+  const stop = page.getByRole("button", { name: "Stop Run" });
   await stop.waitFor();
   await stop.click();
 }
@@ -411,18 +411,22 @@ const SCENARIOS: readonly CoverageScenario[] = [
  * @throws 页面启动、交互步骤或记录写入失败时抛出；失败不会产出正式报告。
  */
 async function collectScenario(scenario: CoverageScenario): Promise<void> {
-  const env = await launchEnvironment({
-    view: scenario.view,
-    distDir,
-    ...(scenario.goalId === undefined ? {} : { goalId: scenario.goalId }),
-    ...(scenario.scenario === undefined ? {} : { scenario: scenario.scenario }),
-    coverage: { dir: rawDir, name: scenario.name },
-  });
   try {
-    if (env.server === undefined) throw new Error(`coverage_scenario_server_missing: ${scenario.name}`);
-    await scenario.run(env.page, env.server);
-  } finally {
-    await env.cleanup();
+    const env = await launchEnvironment({
+      view: scenario.view,
+      distDir,
+      ...(scenario.goalId === undefined ? {} : { goalId: scenario.goalId }),
+      ...(scenario.scenario === undefined ? {} : { scenario: scenario.scenario }),
+      coverage: { dir: rawDir, name: scenario.name },
+    });
+    try {
+      if (env.server === undefined) throw new Error(`coverage_scenario_server_missing: ${scenario.name}`);
+      await scenario.run(env.page, env.server);
+    } finally {
+      await env.cleanup();
+    }
+  } catch (error) {
+    throw new Error(`coverage_scenario_failed: ${scenario.name}: ${errorMessage(error)}`);
   }
 }
 
@@ -437,13 +441,21 @@ async function main(): Promise<void> {
   }
   await rm(rawDir, { recursive: true, force: true });
   for (const scenario of SCENARIOS) {
+    activeScenario = scenario.name;
     process.stdout.write(`collecting ${scenario.name}...\n`);
     await collectScenario(scenario);
   }
   process.stdout.write(`wrote ${SCENARIOS.length} coverage records to ${rawDir}\n`);
 }
 
+let activeScenario: string | undefined;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  const scenario = activeScenario === undefined ? "" : ` scenario=${activeScenario}`;
+  process.stderr.write(`coverage_failed stage=browser${scenario}: ${errorMessage(error)}\n`);
   process.exitCode = 1;
 });

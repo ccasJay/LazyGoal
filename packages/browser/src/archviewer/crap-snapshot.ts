@@ -10,11 +10,14 @@ export const CRAP_SNAPSHOT_DIRECTORY = "architecture-crap";
 /** 当前 CRAP 快照结构版本。 */
 export const CRAP_SNAPSHOT_SCHEMA_VERSION = 1;
 
+/** CRAP 快照支持的覆盖率采集来源。 */
+export type CrapCoverageTool = "c8" | "goal-board";
+
 /** CRAP 快照的采集口径。 */
 export interface CrapSnapshotCoverage {
-    /** 覆盖率采集工具。 */
-    readonly tool: "c8";
-    /** 采集工具版本。 */
+    /** 覆盖率数据来源：包与 Goal Server 的 c8 报告，或 Goal Board 的合并报告。 */
+    readonly tool: CrapCoverageTool;
+    /** 采集工具或应用版本。 */
     readonly version: string;
     /** 覆盖率报告格式。 */
     readonly format: "lcov";
@@ -109,7 +112,7 @@ function parseCrapSnapshot(value: unknown): CrapSnapshot | undefined {
     if (!isRecord(value) || value.schemaVersion !== CRAP_SNAPSHOT_SCHEMA_VERSION) return undefined;
     if (typeof value.collectedAt !== "string" || typeof value.scope !== "string") return undefined;
     if (!isRecord(value.coverage)
-        || value.coverage.tool !== "c8"
+        || (value.coverage.tool !== "c8" && value.coverage.tool !== "goal-board")
         || typeof value.coverage.version !== "string"
         || value.coverage.format !== "lcov") {
         return undefined;
@@ -133,7 +136,7 @@ function parseCrapSnapshot(value: unknown): CrapSnapshot | undefined {
         collectedAt: value.collectedAt,
         scope: value.scope,
         coverage: {
-            tool: "c8",
+            tool: value.coverage.tool,
             version: value.coverage.version,
             format: "lcov",
         },

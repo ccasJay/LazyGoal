@@ -49,7 +49,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 `GET /api/project/architecture/reference?from=…&to=…` 复用同一访问边界、源码索引与相对导入解析。`from` 与 `to` 是扫描范围内的仓库相对路径；请求先构建与架构图相同的源码索引，用索引验证两个文件，只读取导入方文件，按源码顺序取第一处解析到 `to` 的相对导入，并返回模块路径所在行号与附近有限源码。符号链接入口与源文件不在索引中，指向外部的链接不会被读取；扫描范围外返回 400 `reference_unavailable`，文件或导入已消失返回 404 `reference_not_found`，读取或解析失败返回 503 `reference_unavailable`。
 
-`refreshArchitectureCrap` 是 ArchViewer 内的 CRAP 刷新入口：它只接受 `packages/<name>` 与 `apps/goal-server` 范围，并拒绝经符号链接离开工作区的范围、`src` 或 `test` 目录。它发现 `<scope>/test` 下的 `.test.ts` / `.test.tsx`，使用根依赖锁定的 c8 在临时目录生成 LCOV，再分析 `<scope>/src` 的 TypeScript / TSX 函数；测试失败、报告无效或没有匹配源码时不写入该范围的新结果。成功快照按范围原子保存到工作区数据目录的 `architecture-crap`，各范围互不覆盖；架构扫描按完整文件路径附加最高 CRAP 函数摘要，因此同一张图可以混合包与应用范围的指标。CLI 与 Web 装配只负责传入实际工作区数据目录和范围。
+`refreshArchitectureCrap` 是 ArchViewer 内的 CRAP 刷新入口：它只接受 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board` 范围，并拒绝经符号链接离开工作区的范围、`src` 或 `test` 目录。包与 Goal Server 发现 `<scope>/test` 下的 `.test.ts` / `.test.tsx`，使用根依赖锁定的 c8 在临时目录生成 LCOV；Goal Board 则在 ArchViewer 创建的临时根目录中调用它的完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），Node 测试失败即中止，成功后还要求至少一条记录关联到 Goal Board 源码。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数；测试失败、报告无效或没有匹配源码时不写入该范围的新结果。成功快照按范围原子保存到工作区数据目录的 `architecture-crap`，`coverage.tool` 区分 `c8` 与 `goal-board`，各范围互不覆盖；已有 c8 快照继续可读。架构扫描按完整文件路径附加最高 CRAP 函数摘要，因此同一张图可以混合不同采集来源的指标。CLI 与 Web 装配只负责传入实际工作区数据目录和范围。
 
 ## 控制协议投影
 

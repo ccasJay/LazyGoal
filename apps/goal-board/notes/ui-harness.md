@@ -91,22 +91,27 @@ LLM 可以先读取 `manifest.json` 的 `keyFrames`，用帧序号在 `frames` �
 ### 6. 浏览器覆盖率 (coverage)
 
 ```bash
-# 刷新 Node 基线（c8 跑 apps/goal-board 的 node 测试）
-npm run coverage:node --prefix apps/goal-board
-
-# 构建带 source map 的独立产物，采集全部场景并重建最终报告
+# 从空输出目录完成 Node 基线、构建、浏览器场景与 LCOV 合并
 npm run coverage:goal-board
+npm run coverage:goal-board -- --output-root /tmp/goal-board-coverage
 
-# 分步执行：覆盖率产物、场景采集、映射与合并
+# 分步执行（默认输出根为 target/ui-coverage）
+npm run coverage:node --prefix apps/goal-board
 npm run build:coverage --prefix apps/goal-board
-npm run coverage:ui --prefix apps/goal-board
+npm run coverage:ui:collect --prefix apps/goal-board
+npm run coverage:ui:report --prefix apps/goal-board
+
+# 用两个空输出目录验证完整入口与路径隔离
+npm run test:coverage-entry
 ```
 
-采集在 `launchEnvironment()` 创建页面之后、首次导航之前启动，在 `cleanup()` 关闭页面之前停止。首轮场景为打开会话、切换模型、打开设置、浏览供应商模型、续接已结算 Goal、运行中提交暂停、恢复未启动 Run、展开中断 Run 的副作用确认、保留运行中模型显示与选择推理档位；每个场景单独写入 `target/ui-coverage/browser/raw/<scenario>.json`。
+`coverage:goal-board` 由 `ui-harness/src/browser-coverage/coverage.ts` 编排：先跑 Goal Board 的 Node 测试并用 c8 写基线，再用 Vite 生成带 source map 的产物，随后采集全部浏览器场景，最后合并成 `<output-root>/lcov.info`。四个阶段共用同一个输出根目录（默认 `target/ui-coverage`，也可用 `--output-root` 或 `GOAL_BOARD_COVERAGE_ROOT` 指定），每轮先清理本轮产物再重新生成，不会读取上一轮结果。输出根不得包含仓库；仓库内的输出只能位于 `target/` 下。ArchViewer 的 `metrics refresh --scope apps/goal-board` 会创建自己的临时根目录并调用这条入口。
 
-`coverage:ui:report` 用 `v8-to-istanbul` 把每个记录连同对应 JS 与 source map 转成 Istanbul JSON，按场景名顺序合并后交给 `nyc report --reporter=lcovonly`；然后以 `target/ui-coverage/node/lcov.info` 为基线、叠加本轮浏览器数据，重建 `target/coverage/typescript/apps__goal-board/lcov.info`。报告不从自身上一次的输出开始，重复采集不会保留旧分支结果。
+采集在 `launchEnvironment()` 创建页面之后、首次导航之前启动，在 `cleanup()` 关闭页面之前停止。首轮场景为打开会话、切换模型、打开设置、浏览供应商模型、续接已结算 Goal、运行中提交暂停、恢复未启动 Run、展开中断 Run 的副作用确认、保留运行中模型显示与选择推理档位；每个场景单独写入 `<output-root>/browser/raw/<scenario>.json`。
 
-`target/ui-coverage/` 存放 Node 基线与浏览器中间物，不放任何 `lcov.info`：CRAP 会递归读取 `target/coverage` 下全部 `lcov.info`，中间报告留在那里会按文件覆盖合并结果。最终报告是该目录下唯一描述 Goal Board 源码的文件。
+`coverage:ui:report` 用 `v8-to-istanbul` 把每个记录连同对应 JS 与 source map 转成 Istanbul JSON，按场景名顺序合并后交给 `nyc report --reporter=lcovonly`；然后以 `<output-root>/node/lcov.info` 为基线、叠加本轮浏览器数据，写入 `<output-root>/lcov.info`。报告不从自身上一次的输出开始，重复采集不会保留旧分支结果。
+
+Node 测试失败时即使 c8 已写出基线也会在 `node-baseline` 阶段中止，不发布部分覆盖结果。构建、浏览器采集或合并失败同样中止并返回非零退出码；诊断行形如 `coverage_failed stage=browser scenario=<name>: ...`，保留失败阶段与场景名。`metrics refresh --scope apps/goal-board` 因此只在 Node 测试与浏览器场景全部通过后更新快照。
 
 合并规则：
 
@@ -114,9 +119,9 @@ npm run coverage:ui --prefix apps/goal-board
 - 函数：按 `起始行:名称` 合并；Node 与浏览器对同一源码函数的身份一致。
 - 分支：两侧的分支编号不同，同一分支会得到不同标识，逐项合并只会抬高分母；因此基线已有分支记录的文件保留基线模型，只有基线尚无分支的文件采用本轮浏览器记录。
 
-`build:coverage` 关闭压缩。压缩后的单个 bundle 会把 V8 函数区间压到一行，区间起止常落在不同源文件，映射退化为整文件命中。产物写入 `target/ui-coverage/dist/`，不参与正式构建；该位置在图谱 `:root "apps"` 之外，打包代码不会被当成源码计入 CRAP。
+`build:coverage` 关闭压缩。压缩后的单个 bundle 会把 V8 函数区间压到一行，区间起止常落在不同源文件，映射退化为整文件命中。产物写入 `<output-root>/dist/`，不参与正式构建；该位置在图谱 `:root "apps"` 之外，打包代码不会被当成源码计入 CRAP。
 
-`./uml --refresh-crap` 只读取已生成的报告重算 CRAP，不触发浏览器采集。`coverage:node` 会因既有的组件测试失败而返回非零退出码，但 c8 仍会写出基线。
+`node bin/lazygoal.cjs metrics refresh --scope apps/goal-board` 调用这条入口并把结果写入 CRAP 快照，快照的 `coverage.tool` 标记为 `goal-board`；已有 `packages/<name>` 与 `apps/goal-server` 的 c8 快照保持可读。
 
 ### 7. 视觉回归比较 (test:ui-visual)
 

@@ -5,6 +5,7 @@ import { isAbsolute, dirname, join, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import v8ToIstanbul from "v8-to-istanbul";
 import { mergeLcovText, renderLcov, type LcovFileCoverage } from "./lcov";
+import { resolveCoveragePaths } from "./paths";
 
 const require = createRequire(import.meta.url);
 const { createCoverageMap } = require("istanbul-lib-coverage") as typeof import("istanbul-lib-coverage");
@@ -22,15 +23,16 @@ interface RawCoverageEntry {
 
 const goalBoardRoot = resolve(import.meta.dirname, "../../..");
 const repoRoot = resolve(goalBoardRoot, "../..");
-const distDir = join(repoRoot, "target/ui-coverage/dist");
-// 采集中间物故意放在 target/coverage 之外：CRAP 会递归读取那里所有 lcov.info，
-// 中间报告一旦落在同一棵树就会覆盖同名文件的合并结果。
-const baselinePath = join(repoRoot, "target/ui-coverage/node/lcov.info");
-const rawDir = join(repoRoot, "target/ui-coverage/browser/raw");
-const istanbulDir = join(repoRoot, "target/ui-coverage/browser/istanbul");
-const nycDir = join(repoRoot, "target/ui-coverage/browser/nyc");
-const browserLcovDir = join(repoRoot, "target/ui-coverage/browser/lcov");
-const reportPath = join(repoRoot, "target/coverage/typescript/apps__goal-board/lcov.info");
+const paths = resolveCoveragePaths();
+const distDir = paths.distDir;
+// 采集中间物故意放在最终报告之外：CRAP 会递归读取报告，
+// 中间报告一旦与合并结果同层就会被当成同一份数据重复合并。
+const baselinePath = paths.nodeLcovPath;
+const rawDir = paths.rawDir;
+const istanbulDir = paths.istanbulDir;
+const nycDir = paths.nycDir;
+const browserLcovDir = paths.browserLcovDir;
+const reportPath = paths.mergedLcovPath;
 const sourcePrefix = join(goalBoardRoot, "src") + sep;
 
 function toPosix(value: string): string {
@@ -168,6 +170,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`coverage_failed stage=merge: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });
