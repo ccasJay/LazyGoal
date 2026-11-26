@@ -55,27 +55,33 @@ async function render(overrides: Record<string, unknown> = {}): Promise<string> 
   );
 }
 
-test("新问答区域提供问题导航、逐题状态与完整答案审阅", async () => {
-  const { createQuestionDraft, setOtherText, toggleOption } = await import("../src/interaction-state");
+test("问卷逐题展示当前题目与进度，最后一页提供唯一提交入口", async () => {
+  const { createQuestionDraft, moveQuestion, setOtherText, toggleOption } = await import("../src/interaction-state");
   const draft = toggleOption(createQuestionDraft(), questions[0], "approved", true);
   const html = await render({ draft });
 
-  assert.match(html, /Your answer is needed/);
-  assert.match(html, /aria-label="Questions"/);
-  assert.match(html, /Question 1/);
-  assert.match(html, /Question 2/);
-  assert.match(html, /Answered 1 of 2/);
-  assert.match(html, /aria-label="Answer review"/);
-  assert.match(html, /Approved notes/);
-  assert.match(html, /Not answered/);
+  assert.match(html, /aria-label="Questionnaire interaction"/);
+  assert.match(html, /Question 1 of 2/);
+  assert.match(html, /1 answered/);
+  assert.match(html, /aria-label="Question page progress"/);
+  assert.match(html, /Choose a source/);
+  assert.match(html, /Which notes should I include\?/);
+  assert.doesNotMatch(html, /Which sections should I include\?/);
+  assert.equal((html.match(/class="question"/g) ?? []).length, 1, "只渲染当前题目");
   assert.match(html, /Previous question/);
   assert.match(html, /Next question/);
-  // 导航与审阅不产生提交操作；只有“Send answers”提交完整问卷。
-  assert.equal((html.match(/Send answers/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /Send answers/, "非最后一页不提供提交入口");
   assert.doesNotMatch(html, /Confirm skip/);
 
+  const lastPage = moveQuestion(draft, questions, 1);
+  const lastHtml = await render({ draft: lastPage });
+  assert.match(lastHtml, /Question 2 of 2/);
+  assert.match(lastHtml, /Which sections should I include\?/);
+  assert.doesNotMatch(lastHtml, /Which notes should I include\?/);
+  assert.equal((lastHtml.match(/Send answers/g) ?? []).length, 1, "最后一页只有一处提交操作");
+
   const otherDraft = setOtherText(createQuestionDraft(), questions[0], "Notes I wrote");
-  assert.match(await render({ draft: otherDraft }), /Other: Notes I wrote/);
+  assert.match(await render({ draft: otherDraft }), /value="Notes I wrote"/);
 });
 
 test("单题直接展示选项和常驻文本输入", async () => {
@@ -155,7 +161,8 @@ test("整体回复可以返回问卷，跳过需要显式确认", async () => {
   assert.match(confirmed, /Keep answering/);
 });
 
-test("停止 Run 独立可达，不在回答提交中或文本框内隐式触发", async () => {
+test("提交等待期间仍可停止 Run、核验结果且不重复提交", async () => {
+  const { createQuestionDraft, moveQuestion } = await import("../src/interaction-state");
   const html = await render();
   assert.match(html, /Stop run/);
   // 文本框只由提交按钮提交；没有把 Enter／Escape 绑定为批准、跳过或停止的提示。
@@ -178,8 +185,19 @@ test("停止 Run 独立可达，不在回答提交中或文本框内隐式触发
   assert.match(busyHtml, /Stop run/);
   assert.match(busyHtml, /Waiting for confirmation/);
   assert.match(busyHtml, /Check saved decision/, "提交在途时保留核验入口");
-  assert.equal((busyHtml.match(/Send answers/g) ?? []).length, 1);
-  assert.match(busyHtml, /disabled/);
+  assert.doesNotMatch(busyHtml, /Send answers/, "第一页不出现提交入口");
+  assert.doesNotMatch(busyHtml, /Retry the same decision/, "未确认结果前不提供重试");
+
+  const lastPage = moveQuestion(createQuestionDraft(), questions, 1);
+  const lastHtml = await render({ draft: lastPage, submission: submitting });
+  assert.equal((lastHtml.match(/Send answers/g) ?? []).length, 1);
+  const sendTag = lastHtml.match(/<button[^>]*class="[^"]*question-send[^"]*"[^>]*>/)?.[0];
+  assert.ok(sendTag, "最后一页存在提交按钮");
+  assert.match(sendTag, /\sdisabled=""/, "提交在途时禁用提交入口");
+  const stopTag = lastHtml.match(/<button[^>]*class="[^"]*interaction-stop[^"]*"[^>]*>/)?.[0];
+  assert.ok(stopTag, "问卷始终保留停止入口");
+  assert.doesNotMatch(stopTag, /\sdisabled=""/, "提交在途不影响停止 Run");
+  assert.match(lastHtml, /Check saved decision/);
 });
 
 test("结果不明时冻结原身份并提供核验与同身份重试", async () => {
