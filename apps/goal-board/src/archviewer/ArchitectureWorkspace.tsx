@@ -19,6 +19,7 @@ import { projectArchitectureLevel, type ArchitectureConnection } from "./archite
 import { layoutArchitectureLevel } from "./architecture-layout";
 import { ArchitectureCanvas, type ArchitectureSelection } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
+import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
 import { Button } from "../components/ui/button";
 
 const MIN_ZOOM = 0.3;
@@ -40,6 +41,8 @@ export interface ArchitectureWorkspaceProps {
  * 当前层级、连接选择与缩放保存在页面状态中；刷新替换图数据时按稳定 `id` 保留仍
  * 存在的层级与连接，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、
  * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择并恢复 100% 缩放。
+ * 可采集组件层级额外提供配置采集按钮：采集期间保留当前画布与旧指标，成功后复用
+ * `onRefresh` 重新读取图数据，失败与状态查询失败分别提示。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
  *
@@ -67,6 +70,24 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
   const selectedFile = selectedNode?.kind === "file"
     ? graph.files.find((file) => file.path === selectedNode.id)
     : undefined;
+  const activeComponent = level.scopeId === null
+    ? undefined
+    : graph.components.find((component) => component.id === level.scopeId);
+  const collectableScope = activeComponent?.collectable === true ? activeComponent.id : undefined;
+  const graphCollectedAt = useMemo(() => {
+    if (collectableScope === undefined) return undefined;
+    let latest: string | undefined;
+    for (const file of graph.files) {
+      if (file.componentId !== collectableScope || file.crap === undefined) continue;
+      if (latest === undefined || file.crap.collectedAt > latest) latest = file.crap.collectedAt;
+    }
+    return latest;
+  }, [collectableScope, graph.files]);
+  const metricsRefresh = useArchitectureMetricsRefresh({
+    scope: collectableScope,
+    graphCollectedAt,
+    onSucceeded: onRefresh,
+  });
 
   useEffect(() => {
     if (activeScopeId !== scopeId) setScopeId(activeScopeId);
@@ -179,6 +200,22 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
         </div>
 
         <div className="architecture-controls">
+          {collectableScope !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="architecture-metrics-refresh"
+              type="button"
+              aria-label="Refresh metrics"
+              title="Run tests and collect CRAP metrics for this component"
+              aria-busy={metricsRefresh.busy}
+              disabled={metricsRefresh.busy}
+              onClick={metricsRefresh.start}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span aria-live="polite">{metricsRefresh.busy ? "Collecting…" : "Refresh metrics"}</span>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -245,6 +282,18 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
       {graph.ruleStatus === "invalid" && (
         <div className="architecture-rules-warning" role="status">
           Dependency rules could not be checked.
+        </div>
+      )}
+
+      {metricsRefresh.failure !== null && (
+        <div className="architecture-rules-warning architecture-metrics-error" role="alert">
+          Metrics refresh failed: {metricsRefresh.failure}
+        </div>
+      )}
+
+      {metricsRefresh.statusUnavailable && (
+        <div className="architecture-rules-warning architecture-metrics-status-error" role="alert">
+          Could not check metrics refresh status.
         </div>
       )}
 

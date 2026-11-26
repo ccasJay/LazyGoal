@@ -65,6 +65,8 @@ export {
     type BrowserArchitectureDependencyViolation,
     type BrowserArchitectureFile,
     type BrowserArchitectureGraph,
+    type BrowserArchitectureMetricsRefreshRequest,
+    type BrowserArchitectureMetricsRefreshStatus,
     type BrowserArchitectureReferencePreview,
     type BrowserGoalSupervisorCommand,
     type BrowserGoalSupervisorResult,

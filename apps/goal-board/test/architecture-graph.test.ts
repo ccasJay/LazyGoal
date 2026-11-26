@@ -6,10 +6,10 @@ import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/s
 
 const GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-    { id: "apps/other", name: "other", kind: "app", sourceRoot: "apps/other/src" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
-    { id: "packages/other", name: "other-package", kind: "package", sourceRoot: "packages/other/src" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+    { id: "apps/other", name: "other", kind: "app", sourceRoot: "apps/other/src", collectable: false },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
+    { id: "packages/other", name: "other-package", kind: "package", sourceRoot: "packages/other/src", collectable: true },
   ],
   files: [
     { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -72,9 +72,9 @@ test("overview aggregates group edges and defers edges inside one visible node",
 
 const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
-    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
   ],
   files: [
     { path: "src/main.ts", componentId: "src" },

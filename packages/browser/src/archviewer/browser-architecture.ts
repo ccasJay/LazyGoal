@@ -8,8 +8,10 @@ import type {
     BrowserArchitectureDependency,
     BrowserArchitectureFile,
     BrowserArchitectureGraph,
+    BrowserArchitectureMetricsRefreshStatus,
     BrowserArchitectureReferencePreview,
 } from "../../../web-contracts/src/index";
+import { browserArchitectureMetricsRefreshRequestBinding } from "../../../web-contracts/src/index";
 
 import {
     APP_DEPENDENCY_RULE,
@@ -21,6 +23,7 @@ import {
 } from "./architecture-rules.mjs";
 import { extractModuleReferences, extractModuleSpecifiers } from "./module-specifiers.mjs";
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
+import { isCollectableScope, refreshArchitectureCrap, type CrapRefreshResult } from "./crap-refresh";
 import { readCrapSnapshots } from "./crap-snapshot";
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);
@@ -47,6 +50,12 @@ interface WorkspaceSourceIndex {
 export interface ArchitectureScanOptions {
     /** 当前工作区的数据目录；省略时不附带 CRAP 指标。 */
     readonly workspaceDataDirectory?: string;
+}
+
+/** 架构路由的装配选项。 */
+export interface ArchitectureRouteOptions extends ArchitectureScanOptions {
+    /** 已注入的指标采集入口；省略时按工作区数据目录调用 ArchViewer 采集。 */
+    readonly refreshMetrics?: (scope: string) => Promise<CrapRefreshResult>;
 }
 
 /**
@@ -304,36 +313,143 @@ export async function readArchitectureReference(
  */
 export function createBrowserArchitectureRoutes(
     workspaceRoot: string,
-    options: ArchitectureScanOptions = {},
+    options: ArchitectureRouteOptions = {},
 ): Hono {
-    return new Hono()
-        .get("/api/project/architecture", async (context) => {
-            try {
-                const graph = await scanWorkspaceArchitecture(workspaceRoot, options);
-                return context.json(graph satisfies BrowserArchitectureGraph);
-            } catch {
-                return context.json({ error: "architecture_unavailable" }, 503);
-            }
-        })
-        .get("/api/project/architecture/reference", async (context) => {
-            const fromFile = context.req.query("from");
-            const toFile = context.req.query("to");
-            if (fromFile === undefined || toFile === undefined) {
-                return context.json({ error: "reference_unavailable" }, 400);
-            }
-            try {
-                const result = await readArchitectureReference(workspaceRoot, fromFile, toFile);
-                if (!result.ok) {
-                    return context.json(
-                        { error: result.error },
-                        result.error === "reference_not_found" ? 404 : 400,
-                    );
-                }
-                return context.json(result.preview satisfies BrowserArchitectureReferencePreview);
-            } catch {
-                return context.json({ error: "reference_unavailable" }, 503);
-            }
+    const workspaceDataDirectory = options.workspaceDataDirectory;
+    const refreshMetrics = options.refreshMetrics ?? (workspaceDataDirectory === undefined
+        ? undefined
+        : (scope: string) => refreshArchitectureCrap({
+            workspaceRoot,
+            scope,
+            workspaceDataDirectory,
+        }));
+    const scanOptions: ArchitectureScanOptions = workspaceDataDirectory === undefined
+        ? {}
+        : { workspaceDataDirectory };
+    const metricsStatuses = new Map<string, BrowserArchitectureMetricsRefreshStatus>();
+    let activeMetricsScope: string | undefined;
+
+    const routes = new Hono();
+
+    routes.post("/api/project/architecture/metrics/refresh", async (context) => {
+        if (refreshMetrics === undefined) {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
+        let body: unknown;
+        try {
+            body = await context.req.json();
+        } catch {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        const parsed = browserArchitectureMetricsRefreshRequestBinding.read(body, "strip");
+        if (!parsed.ok || !isCollectableScope(parsed.data.scope)) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        let collectable: boolean;
+        try {
+            collectable = await isCollectableComponent(workspaceRoot, parsed.data.scope);
+        } catch {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
+        if (!collectable) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        if (activeMetricsScope !== undefined) {
+            return context.json({ error: "metrics_refresh_in_progress" }, 409);
+        }
+
+        const scope = parsed.data.scope;
+        activeMetricsScope = scope;
+        const running: BrowserArchitectureMetricsRefreshStatus = { scope, state: "running" };
+        metricsStatuses.set(scope, running);
+        void runMetricsRefresh(scope, refreshMetrics, metricsStatuses, () => {
+            if (activeMetricsScope === scope) activeMetricsScope = undefined;
         });
+        return context.json(running, 202);
+    });
+
+    routes.get("/api/project/architecture/metrics/refresh", (context) => {
+        const scope = context.req.query("scope");
+        if (scope === undefined || !isCollectableScope(scope)) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        const status = metricsStatuses.get(scope) ?? { scope, state: "idle" };
+        return context.json(status satisfies BrowserArchitectureMetricsRefreshStatus);
+    });
+
+    routes.get("/api/project/architecture", async (context) => {
+        try {
+            const graph = await scanWorkspaceArchitecture(workspaceRoot, scanOptions);
+            return context.json(graph satisfies BrowserArchitectureGraph);
+        } catch {
+            return context.json({ error: "architecture_unavailable" }, 503);
+        }
+    });
+
+    routes.get("/api/project/architecture/reference", async (context) => {
+        const fromFile = context.req.query("from");
+        const toFile = context.req.query("to");
+        if (fromFile === undefined || toFile === undefined) {
+            return context.json({ error: "reference_unavailable" }, 400);
+        }
+        try {
+            const result = await readArchitectureReference(workspaceRoot, fromFile, toFile);
+            if (!result.ok) {
+                return context.json(
+                    { error: result.error },
+                    result.error === "reference_not_found" ? 404 : 400,
+                );
+            }
+            return context.json(result.preview satisfies BrowserArchitectureReferencePreview);
+        } catch {
+            return context.json({ error: "reference_unavailable" }, 503);
+        }
+    });
+
+    return routes;
+}
+
+/**
+ * 执行一次采集并按结果更新任务状态。
+ *
+ * @remarks
+ * 失败原因只保留首行，避免把测试日志整段返回页面；无论成功、失败还是抛错都会释放
+ * 活动任务，使后续请求可以重新开始。
+ */
+async function runMetricsRefresh(
+    scope: string,
+    refresh: (scope: string) => Promise<CrapRefreshResult>,
+    statuses: Map<string, BrowserArchitectureMetricsRefreshStatus>,
+    release: () => void,
+): Promise<void> {
+    try {
+        const result = await refresh(scope);
+        statuses.set(scope, result.ok
+            ? { scope, state: "succeeded", collectedAt: result.collectedAt }
+            : { scope, state: "failed", error: metricsFailureReason(result.error) });
+    } catch (error) {
+        statuses.set(scope, {
+            scope,
+            state: "failed",
+            error: metricsFailureReason(error instanceof Error ? error.message : String(error)),
+        });
+    } finally {
+        release();
+    }
+}
+
+function metricsFailureReason(message: string): string {
+    const firstLine = message
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line.length > 0) ?? "Metrics refresh failed.";
+    return firstLine.length <= 500 ? firstLine : `${firstLine.slice(0, 497)}...`;
+}
+
+async function isCollectableComponent(workspaceRoot: string, scope: string): Promise<boolean> {
+    const root = await realpath(workspaceRoot);
+    const components = await discoverComponents(root);
+    return components.some(({ component }) => component.id === scope && component.collectable);
 }
 
 function findReferenceStart(
@@ -418,6 +534,7 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
                 name: WORKSPACE_SOURCE_ROOT,
                 kind: "workspace",
                 sourceRoot: WORKSPACE_SOURCE_ROOT,
+                collectable: isCollectableScope(WORKSPACE_SOURCE_ROOT),
             },
             absoluteSourceRoot: workspaceSourceRoot,
         });
@@ -446,6 +563,7 @@ async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComp
                     name: entry.name,
                     kind,
                     sourceRoot,
+                    collectable: isCollectableScope(`${directory}/${entry.name}`),
                 },
                 absoluteSourceRoot,
             });

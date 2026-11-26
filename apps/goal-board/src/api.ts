@@ -1,6 +1,7 @@
 import {
   acceptedCommandBinding,
   browserArchitectureGraphBinding,
+  browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
   browserActionReviewResultBinding,
   browserActivityPageBinding,
@@ -36,6 +37,7 @@ import {
   sessionMetricsSnapshotBinding,
   type AcceptedCommand,
   type BrowserArchitectureGraph,
+  type BrowserArchitectureMetricsRefreshStatus,
   type BrowserArchitectureReferencePreview,
   type BrowserActionReviewCommand,
   type BrowserActionReviewResult,
@@ -518,6 +520,41 @@ export const browserApi = {
 
   readArchitecture(signal?: AbortSignal): Promise<BrowserArchitectureGraph> {
     return requestContract("/api/project/architecture", browserArchitectureGraphBinding, signal);
+  },
+
+  /**
+   * 启动当前工作区某个范围的指标采集。
+   *
+   * @remarks
+   * 受理成功返回 `running`；同一 Web 服务已有采集时以
+   * `metrics_refresh_in_progress` 拒绝，页面应提示而不是启动第二个任务。
+   *
+   * @param scope - 可采集组件的稳定身份，例如 `packages/runtime`。
+   */
+  startArchitectureMetricsRefresh(scope: string): Promise<BrowserArchitectureMetricsRefreshStatus> {
+    return postContract(
+      "/api/project/architecture/metrics/refresh",
+      { scope },
+      browserArchitectureMetricsRefreshStatusBinding,
+    );
+  },
+
+  /**
+   * 读取某个范围最近的指标采集状态。
+   *
+   * @param scope - 可采集组件的稳定身份。
+   * @param signal - 中止尚未完成的读取。
+   */
+  readArchitectureMetricsRefresh(
+    scope: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserArchitectureMetricsRefreshStatus> {
+    const params = new URLSearchParams({ scope });
+    return requestContract(
+      `/api/project/architecture/metrics/refresh?${params.toString()}`,
+      browserArchitectureMetricsRefreshStatusBinding,
+      signal,
+    );
   },
 
   /**

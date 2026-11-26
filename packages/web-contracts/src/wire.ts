@@ -1940,6 +1940,8 @@ export interface BrowserArchitectureComponent {
     /** 组件源码根目录的仓库相对 POSIX 路径，例如 `apps/goal-board/src`、`packages/web-contracts/src` 或 `src`。
      * @pattern \S */
     readonly sourceRoot: string;
+    /** 当前范围是否可由网页启动指标采集；只有规则支持的应用与包为 `true`。 */
+    readonly collectable: boolean;
 }
 
 /** 单个源文件的最高 CRAP 函数摘要。 */
@@ -2038,6 +2040,42 @@ export interface BrowserArchitectureReferencePreview {
      * @maxItems 7 */
     readonly lines: readonly string[];
 }
+
+/**
+ * 启动指定工作区范围的指标采集。
+ *
+ * @remarks
+ * `scope` 必须是架构图中标记为可采集的组件稳定身份。同一个 Web 服务一次只运行一个
+ * 采集任务，重复提交由服务端拒绝。
+ *
+ * @example
+ * ```ts
+ * const request: BrowserArchitectureMetricsRefreshRequest = { scope: "packages/runtime" };
+ * ```
+ */
+export interface BrowserArchitectureMetricsRefreshRequest {
+    /** 可采集组件的稳定身份，例如 `packages/runtime`。
+     * @pattern \S */
+    readonly scope: string;
+}
+
+/**
+ * 指标采集任务在 Web 服务内的最新状态。
+ *
+ * @remarks
+ * 状态只覆盖当前路由实例；服务重启后重新从 `idle` 开始。`succeeded` 携带快照采集时间，
+ * `failed` 携带首行失败原因；`running` 表示采集尚未结束。
+ *
+ * @example
+ * ```ts
+ * const status: BrowserArchitectureMetricsRefreshStatus = { scope: "packages/runtime", state: "running" };
+ * ```
+ */
+export type BrowserArchitectureMetricsRefreshStatus =
+    | { readonly scope: string; readonly state: "idle" }
+    | { readonly scope: string; readonly state: "running" }
+    | { readonly scope: string; readonly state: "succeeded"; readonly collectedAt: string }
+    | { readonly scope: string; readonly state: "failed"; readonly error: string };
 
 /** 归档或恢复 Goal 的 wire 命令。 */
 export interface BrowserGoalArchiveCommand {

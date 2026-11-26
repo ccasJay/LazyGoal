@@ -1,6 +1,7 @@
 import type {
   BrowserActivityPage,
   BrowserArchitectureGraph,
+  BrowserArchitectureMetricsRefreshStatus,
   BrowserArchitectureReferencePreview,
   BrowserControlIntentCommand,
   BrowserControlReceipt,
@@ -86,6 +87,8 @@ export interface FixtureScenario {
   readonly workspace?: FixtureEndpointConfig<BrowserWorkspaceContext>;
   /** 工作区源码架构图配置。 */
   readonly architecture?: FixtureEndpointConfig<BrowserArchitectureGraph>;
+  /** 指标采集状态配置。 */
+  readonly architectureMetricsRefresh?: FixtureEndpointConfig<BrowserArchitectureMetricsRefreshStatus>;
   /** 源文件导入片段预览配置。 */
   readonly architectureReference?: FixtureEndpointConfig<BrowserArchitectureReferencePreview>;
   /** 目标列表配置。 */

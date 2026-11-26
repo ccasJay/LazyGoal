@@ -13,7 +13,7 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
     module.exports = validate10;
     module.exports.default = validate10;
     var schema12 = { "type": "object", "properties": { "components": { "type": "array", "items": { "$ref": "#/definitions/BrowserArchitectureComponent" }, "description": "\u5DF2\u53D1\u73B0\u7684\u6E90\u7801\u7EC4\u4EF6\uFF1B\u5305\u542B\u6839 `src/`\u3001`apps/<name>/src` \u4E0E `packages/<name>/src`\uFF0C\u4E0D\u542B\u6CA1\u6709\u6E90\u7801\u6839\u7684\u76EE\u5F55\u3002" }, "files": { "type": "array", "items": { "$ref": "#/definitions/BrowserArchitectureFile" }, "description": "\u5DF2\u626B\u63CF\u7684 TypeScript / TSX \u6E90\u6587\u4EF6\u53CA\u5176\u7EC4\u4EF6\u5F52\u5C5E\u3002" }, "dependencies": { "type": "array", "items": { "$ref": "#/definitions/BrowserArchitectureDependency" }, "description": "\u5DF2\u89E3\u6790\u5230\u5DE5\u4F5C\u533A\u6E90\u6587\u4EF6\u7684\u76F8\u5BF9\u5BFC\u5165\uFF1B\u540C\u4E00\u6587\u4EF6\u5BF9\u53EA\u51FA\u73B0\u4E00\u6B21\u3002" }, "ruleStatus": { "type": "string", "enum": ["missing", "invalid"], "description": "\u5E94\u7528\u4F9D\u8D56\u89C4\u5219\u68C0\u67E5\u72B6\u6001\uFF1B\u89C4\u5219\u5DF2\u52A0\u8F7D\u65F6\u7701\u7565\u3002`missing` \u8868\u793A\u5DE5\u4F5C\u533A\u6CA1\u6709\u89C4\u5219\u6587\u4EF6\uFF0C`invalid` \u8868\u793A\u89C4\u5219\u6587\u4EF6\u65E0\u6CD5\u8BFB\u53D6\u6216\u683C\u5F0F\u65E0\u6548\u3002" } }, "required": ["components", "files", "dependencies"], "additionalProperties": false, "description": "\u5F53\u524D\u5DE5\u4F5C\u533A\u6E90\u7801\u7EC4\u4EF6\u3001\u6587\u4EF6\u5F52\u5C5E\u4E0E\u76F8\u5BF9\u5BFC\u5165\u4F9D\u8D56\u3002" };
-    var schema13 = { "type": "object", "properties": { "id": { "type": "string", "description": "\u7EC4\u4EF6\u7A33\u5B9A\u8EAB\u4EFD\u3002\u5E94\u7528\u4E0E\u5305\u4F7F\u7528\u76EE\u5F55\u76F8\u5BF9\u8DEF\u5F84\uFF1B\u6839\u6E90\u7801\u7EC4\u4EF6\u4F7F\u7528 `src`\u3002", "pattern": "\\S" }, "name": { "type": "string", "description": "\u7EC4\u4EF6\u76EE\u5F55\u540D\uFF0C\u4F8B\u5982 `goal-board`\u3001`web-contracts` \u6216 `src`\u3002", "pattern": "\\S" }, "kind": { "type": "string", "enum": ["app", "package", "workspace"], "description": "\u7EC4\u4EF6\u6240\u5C5E\u7684\u6E90\u7801\u6839\u76EE\u5F55\u7C7B\u522B\uFF1B`workspace` \u8868\u793A\u5DE5\u4F5C\u533A\u6839 `src/`\u3002" }, "sourceRoot": { "type": "string", "description": "\u7EC4\u4EF6\u6E90\u7801\u6839\u76EE\u5F55\u7684\u4ED3\u5E93\u76F8\u5BF9 POSIX \u8DEF\u5F84\uFF0C\u4F8B\u5982 `apps/goal-board/src`\u3001`packages/web-contracts/src` \u6216 `src`\u3002", "pattern": "\\S" } }, "required": ["id", "name", "kind", "sourceRoot"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A\u67B6\u6784\u56FE\u4E2D\u7684\u6E90\u7801\u7EC4\u4EF6\u3002" };
+    var schema13 = { "type": "object", "properties": { "id": { "type": "string", "description": "\u7EC4\u4EF6\u7A33\u5B9A\u8EAB\u4EFD\u3002\u5E94\u7528\u4E0E\u5305\u4F7F\u7528\u76EE\u5F55\u76F8\u5BF9\u8DEF\u5F84\uFF1B\u6839\u6E90\u7801\u7EC4\u4EF6\u4F7F\u7528 `src`\u3002", "pattern": "\\S" }, "name": { "type": "string", "description": "\u7EC4\u4EF6\u76EE\u5F55\u540D\uFF0C\u4F8B\u5982 `goal-board`\u3001`web-contracts` \u6216 `src`\u3002", "pattern": "\\S" }, "kind": { "type": "string", "enum": ["app", "package", "workspace"], "description": "\u7EC4\u4EF6\u6240\u5C5E\u7684\u6E90\u7801\u6839\u76EE\u5F55\u7C7B\u522B\uFF1B`workspace` \u8868\u793A\u5DE5\u4F5C\u533A\u6839 `src/`\u3002" }, "sourceRoot": { "type": "string", "description": "\u7EC4\u4EF6\u6E90\u7801\u6839\u76EE\u5F55\u7684\u4ED3\u5E93\u76F8\u5BF9 POSIX \u8DEF\u5F84\uFF0C\u4F8B\u5982 `apps/goal-board/src`\u3001`packages/web-contracts/src` \u6216 `src`\u3002", "pattern": "\\S" }, "collectable": { "type": "boolean", "description": "\u5F53\u524D\u8303\u56F4\u662F\u5426\u53EF\u7531\u7F51\u9875\u542F\u52A8\u6307\u6807\u91C7\u96C6\uFF1B\u53EA\u6709\u89C4\u5219\u652F\u6301\u7684\u5E94\u7528\u4E0E\u5305\u4E3A `true`\u3002" } }, "required": ["id", "name", "kind", "sourceRoot", "collectable"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A\u67B6\u6784\u56FE\u4E2D\u7684\u6E90\u7801\u7EC4\u4EF6\u3002" };
     var pattern0 = new RegExp("\\S", "u");
     var schema15 = { "type": "object", "properties": { "functionName": { "type": "string", "description": "\u8BE5\u6587\u4EF6 CRAP \u6700\u9AD8\u7684\u51FD\u6570\u540D\u3002", "pattern": "\\S" }, "crap": { "type": "number", "description": "CRAP \u5206\u6570\u3002" }, "cyclomaticComplexity": { "type": "number", "description": "\u51FD\u6570\u5708\u590D\u6742\u5EA6\u3002" }, "coverage": { "type": "number", "description": "\u51FD\u6570\u8986\u76D6\u7387\u6BD4\u4F8B\uFF080\u20131\uFF09\u3002", "minimum": 0, "maximum": 1 }, "coverageKind": { "type": "string", "enum": ["branch", "line"], "description": "\u8986\u76D6\u7387\u91C7\u7528\u7684\u89C2\u6D4B\u7C7B\u578B\u3002" }, "collectedAt": { "type": "string", "description": "\u672C\u6B21\u91C7\u96C6\u5B8C\u6210\u65F6\u95F4\uFF0CISO 8601 \u5B57\u7B26\u4E32\u3002", "pattern": "\\S" }, "scope": { "type": "string", "description": "\u91C7\u96C6\u8303\u56F4\uFF0C\u4F8B\u5982 `packages/runtime`\u3002", "pattern": "\\S" } }, "required": ["functionName", "crap", "cyclomaticComplexity", "coverage", "coverageKind", "collectedAt", "scope"], "additionalProperties": false, "description": "\u5355\u4E2A\u6E90\u6587\u4EF6\u7684\u6700\u9AD8 CRAP \u51FD\u6570\u6458\u8981\u3002" };
     function validate12(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -530,13 +530,22 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
                   }
                   errors++;
                 }
+                if (data1.collectable === void 0) {
+                  const err8 = { instancePath: instancePath + "/components/" + i0, schemaPath: "#/definitions/BrowserArchitectureComponent/required", keyword: "required", params: { missingProperty: "collectable" }, message: "must have required property 'collectable'" };
+                  if (vErrors === null) {
+                    vErrors = [err8];
+                  } else {
+                    vErrors.push(err8);
+                  }
+                  errors++;
+                }
                 for (const key1 in data1) {
-                  if (!(key1 === "id" || key1 === "name" || key1 === "kind" || key1 === "sourceRoot")) {
-                    const err8 = { instancePath: instancePath + "/components/" + i0, schemaPath: "#/definitions/BrowserArchitectureComponent/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                  if (!(key1 === "id" || key1 === "name" || key1 === "kind" || key1 === "sourceRoot" || key1 === "collectable")) {
+                    const err9 = { instancePath: instancePath + "/components/" + i0, schemaPath: "#/definitions/BrowserArchitectureComponent/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err8];
+                      vErrors = [err9];
                     } else {
-                      vErrors.push(err8);
+                      vErrors.push(err9);
                     }
                     errors++;
                   }
@@ -545,20 +554,20 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
                   let data2 = data1.id;
                   if (typeof data2 === "string") {
                     if (!pattern0.test(data2)) {
-                      const err9 = { instancePath: instancePath + "/components/" + i0 + "/id", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      const err10 = { instancePath: instancePath + "/components/" + i0 + "/id", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err9];
+                        vErrors = [err10];
                       } else {
-                        vErrors.push(err9);
+                        vErrors.push(err10);
                       }
                       errors++;
                     }
                   } else {
-                    const err10 = { instancePath: instancePath + "/components/" + i0 + "/id", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err11 = { instancePath: instancePath + "/components/" + i0 + "/id", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err10];
+                      vErrors = [err11];
                     } else {
-                      vErrors.push(err10);
+                      vErrors.push(err11);
                     }
                     errors++;
                   }
@@ -567,28 +576,16 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
                   let data3 = data1.name;
                   if (typeof data3 === "string") {
                     if (!pattern0.test(data3)) {
-                      const err11 = { instancePath: instancePath + "/components/" + i0 + "/name", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      const err12 = { instancePath: instancePath + "/components/" + i0 + "/name", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err11];
+                        vErrors = [err12];
                       } else {
-                        vErrors.push(err11);
+                        vErrors.push(err12);
                       }
                       errors++;
                     }
                   } else {
-                    const err12 = { instancePath: instancePath + "/components/" + i0 + "/name", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err12];
-                    } else {
-                      vErrors.push(err12);
-                    }
-                    errors++;
-                  }
-                }
-                if (data1.kind !== void 0) {
-                  let data4 = data1.kind;
-                  if (typeof data4 !== "string") {
-                    const err13 = { instancePath: instancePath + "/components/" + i0 + "/kind", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err13 = { instancePath: instancePath + "/components/" + i0 + "/name", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err13];
                     } else {
@@ -596,12 +593,24 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
                     }
                     errors++;
                   }
-                  if (!(data4 === "app" || data4 === "package" || data4 === "workspace")) {
-                    const err14 = { instancePath: instancePath + "/components/" + i0 + "/kind", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/kind/enum", keyword: "enum", params: { allowedValues: schema13.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                }
+                if (data1.kind !== void 0) {
+                  let data4 = data1.kind;
+                  if (typeof data4 !== "string") {
+                    const err14 = { instancePath: instancePath + "/components/" + i0 + "/kind", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err14];
                     } else {
                       vErrors.push(err14);
+                    }
+                    errors++;
+                  }
+                  if (!(data4 === "app" || data4 === "package" || data4 === "workspace")) {
+                    const err15 = { instancePath: instancePath + "/components/" + i0 + "/kind", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/kind/enum", keyword: "enum", params: { allowedValues: schema13.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                    if (vErrors === null) {
+                      vErrors = [err15];
+                    } else {
+                      vErrors.push(err15);
                     }
                     errors++;
                   }
@@ -610,76 +619,47 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
                   let data5 = data1.sourceRoot;
                   if (typeof data5 === "string") {
                     if (!pattern0.test(data5)) {
-                      const err15 = { instancePath: instancePath + "/components/" + i0 + "/sourceRoot", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/sourceRoot/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      const err16 = { instancePath: instancePath + "/components/" + i0 + "/sourceRoot", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/sourceRoot/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
                       if (vErrors === null) {
-                        vErrors = [err15];
+                        vErrors = [err16];
                       } else {
-                        vErrors.push(err15);
+                        vErrors.push(err16);
                       }
                       errors++;
                     }
                   } else {
-                    const err16 = { instancePath: instancePath + "/components/" + i0 + "/sourceRoot", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/sourceRoot/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err17 = { instancePath: instancePath + "/components/" + i0 + "/sourceRoot", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/sourceRoot/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err16];
+                      vErrors = [err17];
                     } else {
-                      vErrors.push(err16);
+                      vErrors.push(err17);
+                    }
+                    errors++;
+                  }
+                }
+                if (data1.collectable !== void 0) {
+                  if (typeof data1.collectable !== "boolean") {
+                    const err18 = { instancePath: instancePath + "/components/" + i0 + "/collectable", schemaPath: "#/definitions/BrowserArchitectureComponent/properties/collectable/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err18];
+                    } else {
+                      vErrors.push(err18);
                     }
                     errors++;
                   }
                 }
               } else {
-                const err17 = { instancePath: instancePath + "/components/" + i0, schemaPath: "#/definitions/BrowserArchitectureComponent/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err19 = { instancePath: instancePath + "/components/" + i0, schemaPath: "#/definitions/BrowserArchitectureComponent/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err17];
+                  vErrors = [err19];
                 } else {
-                  vErrors.push(err17);
+                  vErrors.push(err19);
                 }
                 errors++;
               }
             }
           } else {
-            const err18 = { instancePath: instancePath + "/components", schemaPath: "#/properties/components/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-            if (vErrors === null) {
-              vErrors = [err18];
-            } else {
-              vErrors.push(err18);
-            }
-            errors++;
-          }
-        }
-        if (data.files !== void 0) {
-          let data6 = data.files;
-          if (Array.isArray(data6)) {
-            const len1 = data6.length;
-            for (let i1 = 0; i1 < len1; i1++) {
-              if (!validate12(data6[i1], { instancePath: instancePath + "/files/" + i1, parentData: data6, parentDataProperty: i1, rootData })) {
-                vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
-                errors = vErrors.length;
-              }
-            }
-          } else {
-            const err19 = { instancePath: instancePath + "/files", schemaPath: "#/properties/files/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-            if (vErrors === null) {
-              vErrors = [err19];
-            } else {
-              vErrors.push(err19);
-            }
-            errors++;
-          }
-        }
-        if (data.dependencies !== void 0) {
-          let data8 = data.dependencies;
-          if (Array.isArray(data8)) {
-            const len2 = data8.length;
-            for (let i2 = 0; i2 < len2; i2++) {
-              if (!validate14(data8[i2], { instancePath: instancePath + "/dependencies/" + i2, parentData: data8, parentDataProperty: i2, rootData })) {
-                vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
-                errors = vErrors.length;
-              }
-            }
-          } else {
-            const err20 = { instancePath: instancePath + "/dependencies", schemaPath: "#/properties/dependencies/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err20 = { instancePath: instancePath + "/components", schemaPath: "#/properties/components/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
               vErrors = [err20];
             } else {
@@ -688,10 +668,18 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
             errors++;
           }
         }
-        if (data.ruleStatus !== void 0) {
-          let data10 = data.ruleStatus;
-          if (typeof data10 !== "string") {
-            const err21 = { instancePath: instancePath + "/ruleStatus", schemaPath: "#/properties/ruleStatus/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.files !== void 0) {
+          let data7 = data.files;
+          if (Array.isArray(data7)) {
+            const len1 = data7.length;
+            for (let i1 = 0; i1 < len1; i1++) {
+              if (!validate12(data7[i1], { instancePath: instancePath + "/files/" + i1, parentData: data7, parentDataProperty: i1, rootData })) {
+                vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
+                errors = vErrors.length;
+              }
+            }
+          } else {
+            const err21 = { instancePath: instancePath + "/files", schemaPath: "#/properties/files/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
               vErrors = [err21];
             } else {
@@ -699,8 +687,19 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
             }
             errors++;
           }
-          if (!(data10 === "missing" || data10 === "invalid")) {
-            const err22 = { instancePath: instancePath + "/ruleStatus", schemaPath: "#/properties/ruleStatus/enum", keyword: "enum", params: { allowedValues: schema12.properties.ruleStatus.enum }, message: "must be equal to one of the allowed values" };
+        }
+        if (data.dependencies !== void 0) {
+          let data9 = data.dependencies;
+          if (Array.isArray(data9)) {
+            const len2 = data9.length;
+            for (let i2 = 0; i2 < len2; i2++) {
+              if (!validate14(data9[i2], { instancePath: instancePath + "/dependencies/" + i2, parentData: data9, parentDataProperty: i2, rootData })) {
+                vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
+                errors = vErrors.length;
+              }
+            }
+          } else {
+            const err22 = { instancePath: instancePath + "/dependencies", schemaPath: "#/properties/dependencies/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
               vErrors = [err22];
             } else {
@@ -709,12 +708,33 @@ var require_BrowserArchitectureGraph_validator = __commonJS({
             errors++;
           }
         }
+        if (data.ruleStatus !== void 0) {
+          let data11 = data.ruleStatus;
+          if (typeof data11 !== "string") {
+            const err23 = { instancePath: instancePath + "/ruleStatus", schemaPath: "#/properties/ruleStatus/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err23];
+            } else {
+              vErrors.push(err23);
+            }
+            errors++;
+          }
+          if (!(data11 === "missing" || data11 === "invalid")) {
+            const err24 = { instancePath: instancePath + "/ruleStatus", schemaPath: "#/properties/ruleStatus/enum", keyword: "enum", params: { allowedValues: schema12.properties.ruleStatus.enum }, message: "must be equal to one of the allowed values" };
+            if (vErrors === null) {
+              vErrors = [err24];
+            } else {
+              vErrors.push(err24);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err23 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err25 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err23];
+          vErrors = [err25];
         } else {
-          vErrors.push(err23);
+          vErrors.push(err25);
         }
         errors++;
       }

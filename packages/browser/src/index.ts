@@ -16,6 +16,7 @@ export {
     readArchitectureReference,
     scanWorkspaceArchitecture,
     type ArchitectureReferencePreviewResult,
+    type ArchitectureRouteOptions,
     type ArchitectureScanOptions,
 } from "./archviewer/browser-architecture";
 export {
@@ -24,6 +25,7 @@ export {
     type CrapRefreshOptions,
     type CrapRefreshResult,
     type CrapRefreshSuccess,
+    isCollectableScope,
 } from "./archviewer/crap-refresh";
 export {
     projectBrowserModelCatalog,

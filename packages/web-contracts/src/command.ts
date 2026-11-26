@@ -14,6 +14,8 @@ export type {
     BrowserArchitectureDependencyViolation,
     BrowserArchitectureFile,
     BrowserArchitectureGraph,
+    BrowserArchitectureMetricsRefreshRequest,
+    BrowserArchitectureMetricsRefreshStatus,
     BrowserArchitectureReferencePreview,
     BrowserGoalArchiveCommand,
     BrowserGoalArchiveResult,

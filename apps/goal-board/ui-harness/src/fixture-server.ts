@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers";
 import {
   browserActivityPageBinding,
   browserArchitectureGraphBinding,
+  browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
   browserControlReceiptBinding,
   browserGoalEventBinding,
@@ -28,6 +29,7 @@ import {
   sessionMetricsSnapshotBinding,
   type BrowserActivityPage,
   type BrowserArchitectureGraph,
+  type BrowserArchitectureMetricsRefreshStatus,
   type BrowserArchitectureReferencePreview,
   type BrowserControlIntentCommand,
   type BrowserControlReceipt,
@@ -51,6 +53,7 @@ import {
 import {
   createDefaultActivityPage,
   createDefaultArchitectureGraph,
+  createDefaultArchitectureMetricsRefreshStatus,
   createDefaultArchitectureReferencePreview,
   createDefaultGoalList,
   createDefaultGoalSessionEnvelope,
@@ -292,6 +295,33 @@ export async function createFixtureServer(
         browserArchitectureReferencePreviewBinding,
         createDefaultArchitectureReferencePreview,
       );
+      return;
+    }
+
+    // GET /api/project/architecture/metrics/refresh
+    if (method === "GET" && path === "/api/project/architecture/metrics/refresh") {
+      const scope = url.searchParams.get("scope") ?? "";
+      await handleEndpointMode<BrowserArchitectureMetricsRefreshStatus>(
+        res,
+        scenario.architectureMetricsRefresh,
+        browserArchitectureMetricsRefreshStatusBinding,
+        () => createDefaultArchitectureMetricsRefreshStatus(scope),
+      );
+      return;
+    }
+
+    // POST /api/project/architecture/metrics/refresh
+    if (method === "POST" && path === "/api/project/architecture/metrics/refresh") {
+      const body = await readJsonBody(req);
+      const scope = typeof body?.scope === "string" ? body.scope : undefined;
+      if (scope === undefined) {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "metrics_scope_invalid" }));
+        return;
+      }
+      const running: BrowserArchitectureMetricsRefreshStatus = { scope, state: "running" };
+      scenario = { ...scenario, architectureMetricsRefresh: { data: running } };
+      sendValidatedJson(res, browserArchitectureMetricsRefreshStatusBinding, running, 202);
       return;
     }
 

@@ -83,7 +83,7 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
 export async function refreshArchitectureCrap(
     options: CrapRefreshOptions,
 ): Promise<CrapRefreshResult> {
-    if (!isSupportedScope(options.scope)) {
+    if (!isCollectableScope(options.scope)) {
         return { ok: false, error: `Invalid CRAP scope "${options.scope}".` };
     }
 
@@ -373,7 +373,23 @@ async function listTestFiles(workspaceRoot: string, relativeDirectory: string): 
     return files.filter((filePath) => /\.test\.(ts|tsx)$/.test(filePath));
 }
 
-function isSupportedScope(scope: string): boolean {
+/**
+ * 判断一个范围是否可按当前 ArchViewer 规则采集 CRAP。
+ *
+ * @remarks
+ * 支持 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board`。这个判断只检查范围
+ * 名称与采集规则，不检查目录、测试或快照数据是否存在；实际采集仍会做边界与输入校验。
+ *
+ * @param scope - 工作区相对范围，例如 `packages/runtime`。
+ * @returns 规则支持该范围时返回 `true`。
+ *
+ * @example
+ * ```ts
+ * isCollectableScope("packages/runtime"); // true
+ * isCollectableScope("src"); // false
+ * ```
+ */
+export function isCollectableScope(scope: string): boolean {
     if (APP_SCOPES.has(scope)) return true;
     return PACKAGE_SCOPE_PATTERN.test(scope)
         && !scope.split("/").some((segment) => segment === "." || segment === "..");

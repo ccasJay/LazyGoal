@@ -1,6 +1,7 @@
 import type {
   BrowserActivityPage,
   BrowserArchitectureGraph,
+  BrowserArchitectureMetricsRefreshStatus,
   BrowserArchitectureReferencePreview,
   BrowserGoalList,
   BrowserGoalSession,
@@ -33,8 +34,8 @@ export function createDefaultWorkspaceContext(): BrowserWorkspaceContext {
 export function createDefaultArchitectureGraph(): BrowserArchitectureGraph {
   return {
     components: [
-      { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-      { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+      { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+      { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
     ],
     files: [
       { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -46,6 +47,13 @@ export function createDefaultArchitectureGraph(): BrowserArchitectureGraph {
       { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
     ],
   };
+}
+
+/** 创建符合契约的默认指标采集状态。 */
+export function createDefaultArchitectureMetricsRefreshStatus(
+  scope: string,
+): BrowserArchitectureMetricsRefreshStatus {
+  return { scope, state: "idle" };
 }
 
 /** 创建符合契约的默认导入片段预览；高亮行包含一个相对导入。 */

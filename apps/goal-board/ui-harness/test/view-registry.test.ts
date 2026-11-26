@@ -3,13 +3,14 @@ import { test } from "node:test";
 import type { Page } from "@playwright/test";
 import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import { createDefaultArchitectureGraph } from "../src/default-fixtures";
-import type { FixtureEndpointConfig, FixtureScenario } from "../src/fixture-types";
+import type { FixtureEndpointConfig, FixtureScenario, FixtureServerInstance } from "../src/fixture-types";
 import {
   architectureCrapScenario,
   architecturePackageViolationsScenario,
   architectureViolationsScenario,
   architectureWorkspaceSourceScenario,
   boardPopulatedScenario,
+  UPDATED_CRAP_GRAPH,
 } from "../src/scenarios";
 import {
   VIEW_REGISTRY,
@@ -853,6 +854,176 @@ test("launchEnvironment successfully opens Trajectory view without fallback", { 
     assert.equal(sessionVisible, true);
     const tabActive = await env.page.locator(".session-tab-buttons button[aria-selected='true']").first().getAttribute("aria-label").catch(() => null);
     assert.ok(tabActive === "Trajectory" || (await env.page.locator(".trajectory, .trajectory-layout").count()) > 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+async function openRuntimeService(page: Page): Promise<void> {
+  const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+  await packages.waitFor();
+  await packages.locator(".architecture-node").dblclick();
+  const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+  await runtime.waitFor();
+  await runtime.locator(".architecture-node").dblclick();
+  const service = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
+  await service.waitFor();
+  await service.locator(".architecture-node").click();
+  await page.locator(".architecture-file-metrics").waitFor();
+}
+
+function requireServer(server: FixtureServerInstance | undefined): FixtureServerInstance {
+  assert.ok(server !== undefined, "fixture server is running");
+  return server;
+}
+
+function metricsSucceeded(scope: string): FixtureScenario["architectureMetricsRefresh"] {
+  return {
+    data: {
+      scope,
+      state: "succeeded",
+      collectedAt: "2026-02-02T00:00:00.000Z",
+    },
+  };
+}
+
+test("architecture refresh metrics updates the selected file and keeps level, selection and zoom", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "110%");
+
+    const refreshMetrics = page.getByRole("button", { name: "Refresh metrics" });
+    await refreshMetrics.click();
+    await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
+    assert.equal(await refreshMetrics.isDisabled(), true);
+    assert.match(await page.locator(".architecture-file-metrics").innerText(), /12\.5/);
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
+
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architecture: { data: UPDATED_CRAP_GRAPH },
+      architectureMetricsRefresh: metricsSucceeded("packages/runtime"),
+    });
+    await page.waitForFunction(() =>
+      document.querySelector(".architecture-file-metrics")?.textContent?.includes("2026-02-02T00:00:00.000Z"));
+    const metrics = await page.locator(".architecture-file-metrics").innerText();
+    assert.match(metrics, /9\.5/);
+    assert.match(metrics, /75%/);
+    assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "110%");
+    assert.equal(await page.locator(".architecture-metrics-error").count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh metrics failure keeps the previous metrics and shows the reason", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    await page.getByRole("button", { name: "Refresh metrics" }).click();
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architectureMetricsRefresh: {
+        data: { scope: "packages/runtime", state: "failed", error: "runtime tests failed" },
+      },
+    });
+    const failure = page.locator(".architecture-metrics-error");
+    await failure.waitFor();
+    assert.match(await failure.innerText(), /Metrics refresh failed: runtime tests failed/);
+    const metrics = await page.locator(".architecture-file-metrics").innerText();
+    assert.match(metrics, /12\.5/);
+    assert.match(metrics, /2026-01-01T12:00:00\.000Z/);
+    assert.equal(await page.getByRole("button", { name: "Refresh metrics" }).isDisabled(), false);
+    assert.equal(await page.locator(".architecture-metrics-status-error").count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh metrics separates status query failures from collection failures", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    await page.getByRole("button", { name: "Refresh metrics" }).click();
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architectureMetricsRefresh: { mode: "error", errorStatus: 503, errorCode: "metrics_status_unavailable" },
+    });
+    const statusFailure = page.locator(".architecture-metrics-status-error");
+    await statusFailure.waitFor();
+    assert.match(await statusFailure.innerText(), /Could not check metrics refresh status\./);
+    assert.match(await page.locator(".architecture-file-metrics").innerText(), /12\.5/);
+    assert.equal(await page.locator(".architecture-metrics-error").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Refresh metrics" }).isDisabled(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture recognizes a running metrics refresh after reload", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    await page.getByRole("button", { name: "Refresh metrics" }).click();
+    await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
+
+    await page.reload();
+    await page.locator(".architecture-canvas").waitFor();
+    await openRuntimeService(page);
+    const refreshMetrics = page.getByRole("button", { name: "Refresh metrics" });
+    await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
+    assert.equal(await refreshMetrics.isDisabled(), true);
+
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architecture: { data: UPDATED_CRAP_GRAPH },
+      architectureMetricsRefresh: metricsSucceeded("packages/runtime"),
+    });
+    await page.waitForFunction(() =>
+      document.querySelector(".architecture-file-metrics")?.textContent?.includes("2026-02-02T00:00:00.000Z"));
+    assert.match(await page.locator(".architecture-file-metrics").innerText(), /9\.5/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture applies a metrics refresh that finished while away from the component", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapScenario });
+  try {
+    const page = env.page;
+    await openRuntimeService(page);
+    await page.getByRole("button", { name: "Refresh metrics" }).click();
+    await page.locator(".architecture-metrics-refresh").getByText("Collecting…").waitFor();
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+    await runtime.waitFor();
+    requireServer(env.server).updateScenario({
+      ...architectureCrapScenario,
+      architecture: { data: UPDATED_CRAP_GRAPH },
+      architectureMetricsRefresh: metricsSucceeded("packages/runtime"),
+    });
+
+    await runtime.locator(".architecture-node").dblclick();
+    const service = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
+    await service.waitFor();
+    await service.locator(".architecture-node").click();
+    await page.waitForFunction(
+      () => document.querySelector(".architecture-file-metrics")?.textContent?.includes("2026-02-02T00:00:00.000Z"),
+      undefined,
+      { timeout: 10_000 },
+    );
+    assert.match(await page.locator(".architecture-file-metrics").innerText(), /9\.5/);
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
+    assert.equal(await page.locator(".architecture-metrics-error").count(), 0);
   } finally {
     await env.cleanup();
   }

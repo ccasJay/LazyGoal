@@ -7,9 +7,9 @@ import { boardPopulatedScenario } from "./board-scenarios";
 
 const VIOLATION_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
-    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
   files: [
     { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -38,9 +38,9 @@ export const architectureViolationsScenario: FixtureScenario = {
 
 const PACKAGE_VIOLATION_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src" },
-    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+    { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src", collectable: true },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
   ],
   files: [
     { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
@@ -69,9 +69,9 @@ export const architecturePackageViolationsScenario: FixtureScenario = {
 
 const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
-    { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+    { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
   ],
   files: [
     { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -107,7 +107,7 @@ export const architectureWorkspaceSourceScenario: FixtureScenario = {
 
 const CRAP_GRAPH: BrowserArchitectureGraph = {
   components: [
-    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src" },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
   files: [
     {
@@ -134,4 +134,25 @@ export const architectureCrapScenario: FixtureScenario = {
   id: "architecture-crap",
   description: "Architecture with one CRAP file and one file without metrics",
   architecture: { data: CRAP_GRAPH },
+};
+
+/** 采集完成后的架构图，{@link architectureCrapScenario} 的同一文件带新指标。 */
+export const UPDATED_CRAP_GRAPH: BrowserArchitectureGraph = {
+  ...CRAP_GRAPH,
+  files: [
+    {
+      path: "packages/runtime/src/service.ts",
+      componentId: "packages/runtime",
+      crap: {
+        functionName: "expensivePath",
+        crap: 9.5,
+        cyclomaticComplexity: 4,
+        coverage: 0.75,
+        coverageKind: "branch",
+        collectedAt: "2026-02-02T00:00:00.000Z",
+        scope: "packages/runtime",
+      },
+    },
+    { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
+  ],
 };

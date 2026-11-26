@@ -3998,6 +3998,131 @@
         "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 JSON 边界读取。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserArchitectureMetricsRefreshRequest",
+      "declaration": "BrowserArchitectureMetricsRefreshRequest",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 2050
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/archviewer/browser-architecture.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.architecture.metrics-refresh.request"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserArchitectureMetricsRefreshRequest",
+        "declaredTypes": [
+          "BrowserArchitectureMetricsRefreshRequest"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "architecture-metrics-refresh-request-schema.ts",
+          "validator": "architecture-metrics-refresh-request-validator.mjs",
+          "validatorTypes": "architecture-metrics-refresh-request-validator.d.mts",
+          "manifest": "architecture-metrics-refresh-request-manifest.json",
+          "binding": "architecture-metrics-refresh-request-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserArchitectureMetricsRefreshRequest",
+          "dataTypeModule": "../wire",
+          "exportName": "browserArchitectureMetricsRefreshRequestBinding",
+          "names": {
+            "schema": "browserArchitectureMetricsRefreshRequestSchema",
+            "metadata": "browserArchitectureMetricsRefreshRequestMetadata",
+            "validator": "browserArchitectureMetricsRefreshRequestValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserArchitectureMetricsRefreshStatus",
+      "declaration": "BrowserArchitectureMetricsRefreshStatus",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 2075
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/archviewer/browser-architecture.ts",
+        "apps/goal-board/src/api.ts",
+        "apps/goal-board/ui-harness/src/fixture-server.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.architecture.metrics-refresh.status"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserArchitectureMetricsRefreshStatus",
+        "declaredTypes": [
+          "BrowserArchitectureMetricsRefreshStatus"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "architecture-metrics-refresh-status-schema.ts",
+          "validator": "architecture-metrics-refresh-status-validator.mjs",
+          "validatorTypes": "architecture-metrics-refresh-status-validator.d.mts",
+          "manifest": "architecture-metrics-refresh-status-manifest.json",
+          "binding": "architecture-metrics-refresh-status-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserArchitectureMetricsRefreshStatus",
+          "dataTypeModule": "../wire",
+          "exportName": "browserArchitectureMetricsRefreshStatusBinding",
+          "names": {
+            "schema": "browserArchitectureMetricsRefreshStatusSchema",
+            "metadata": "browserArchitectureMetricsRefreshStatusMetadata",
+            "validator": "browserArchitectureMetricsRefreshStatusValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
     }
   ]
 }

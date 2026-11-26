@@ -11,6 +11,7 @@ import {
     type BrowserArchitectureGraph,
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
+import type { CrapRefreshResult } from "../src/archviewer/crap-refresh";
 import { writeCrapSnapshot, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
 import { createHttpService } from "../../http/src/index";
 
@@ -44,9 +45,9 @@ const PACKAGE_VIOLATION_RULES = JSON.stringify({
 
 const EXPECTED_GRAPH: BrowserArchitectureGraph = {
     components: [
-        { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-        { id: "packages/unused", name: "unused", kind: "package", sourceRoot: "packages/unused/src" },
-        { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
+        { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+        { id: "packages/unused", name: "unused", kind: "package", sourceRoot: "packages/unused/src", collectable: true },
+        { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
     ],
     files: [
         { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -241,7 +242,7 @@ test("workspace architecture indexes root src sources and previews their imports
             dependencies: readonly Record<string, unknown>[];
         };
         assert.deepEqual(graph.components, [
-            { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+            { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
         ]);
         assert.deepEqual(graph.files, [
             { path: "src/main.ts", componentId: "src" },
@@ -301,9 +302,9 @@ test("workspace architecture keeps root src alongside apps and packages", async 
             dependencies: readonly Record<string, unknown>[];
         };
         assert.deepEqual(graph.components, [
-            { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src" },
-            { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src" },
-            { id: "src", name: "src", kind: "workspace", sourceRoot: "src" },
+            { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
+            { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
+            { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
         ]);
         assert.deepEqual(graph.files, [
             { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
@@ -525,6 +526,16 @@ test("workspace architecture route requires the browser session token", async ()
         assert.equal(denied.status, 401);
         const deniedReference = await fetch(`${address.origin}/api/project/architecture/reference${referenceQuery}`);
         assert.equal(deniedReference.status, 401);
+        const deniedMetricsStatus = await fetch(
+            `${address.origin}/api/project/architecture/metrics/refresh?scope=packages%2Fweb-contracts`,
+        );
+        assert.equal(deniedMetricsStatus.status, 401);
+        const deniedMetricsStart = await fetch(`${address.origin}/api/project/architecture/metrics/refresh`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: address.origin },
+            body: JSON.stringify({ scope: "packages/web-contracts" }),
+        });
+        assert.equal(deniedMetricsStart.status, 401);
         const allowed = await fetch(`${address.origin}/api/project/architecture`, {
             headers: { authorization: `Bearer ${token}` },
         });
@@ -829,5 +840,188 @@ test("architecture excludes source roots linked outside the workspace and keeps 
     } finally {
         await rm(root, { recursive: true, force: true });
         await rm(outside, { recursive: true, force: true });
+    }
+});
+
+type ArchitectureRoutes = ReturnType<typeof createBrowserArchitectureRoutes>;
+
+const METRICS_REFRESH_PATH = "/api/project/architecture/metrics/refresh";
+
+async function postMetricsRefresh(routes: ArchitectureRoutes, body: unknown): Promise<Response> {
+    return routes.request(METRICS_REFRESH_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+}
+
+async function readMetricsRefresh(
+    routes: ArchitectureRoutes,
+    scope: string,
+): Promise<Record<string, unknown>> {
+    const response = await routes.request(`${METRICS_REFRESH_PATH}?scope=${encodeURIComponent(scope)}`);
+    assert.equal(response.status, 200);
+    return await response.json() as Record<string, unknown>;
+}
+
+async function waitForMetricsRefresh(
+    routes: ArchitectureRoutes,
+    scope: string,
+    state: string,
+): Promise<Record<string, unknown>> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+        const status = await readMetricsRefresh(routes, scope);
+        if (status.state === state) return status;
+        await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+    }
+    throw new Error(`metrics refresh did not reach ${state}`);
+}
+
+test("metrics refresh starts once and reports running, success and failure", { timeout: 10_000 }, async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        let calls = 0;
+        const completions: Array<(result: CrapRefreshResult) => void> = [];
+        const routes = createBrowserArchitectureRoutes(root, {
+            refreshMetrics: (scope: string) => {
+                calls += 1;
+                return new Promise<CrapRefreshResult>((resolveCompletion) => {
+                    completions.push(resolveCompletion);
+                });
+            },
+        });
+        const scope = "packages/web-contracts";
+
+        const started = await postMetricsRefresh(routes, { scope });
+        assert.equal(started.status, 202);
+        assert.deepEqual(await started.json(), { scope, state: "running" });
+        assert.deepEqual(await readMetricsRefresh(routes, scope), { scope, state: "running" });
+
+        const duplicate = await postMetricsRefresh(routes, { scope });
+        assert.equal(duplicate.status, 409);
+        assert.deepEqual(await duplicate.json(), { error: "metrics_refresh_in_progress" });
+        assert.equal(calls, 1);
+
+        completions[0]?.({
+            ok: true,
+            scope,
+            collectedAt: "2026-03-01T00:00:00.000Z",
+            fileCount: 1,
+            functionCount: 1,
+            snapshotPath: "/tmp/snapshot.json",
+        });
+        assert.deepEqual(
+            await waitForMetricsRefresh(routes, scope, "succeeded"),
+            { scope, state: "succeeded", collectedAt: "2026-03-01T00:00:00.000Z" },
+        );
+
+        const second = await postMetricsRefresh(routes, { scope });
+        assert.equal(second.status, 202);
+        assert.equal(calls, 2);
+        completions[1]?.({
+            ok: false,
+            error: "CRAP tests failed for packages/web-contracts (exit code 1).\nfirst failing assertion",
+        });
+        assert.deepEqual(
+            await waitForMetricsRefresh(routes, scope, "failed"),
+            {
+                scope,
+                state: "failed",
+                error: "CRAP tests failed for packages/web-contracts (exit code 1).",
+            },
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("metrics refresh reports a failed state when collection throws", { timeout: 10_000 }, async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        const routes = createBrowserArchitectureRoutes(root, {
+            refreshMetrics: async () => {
+                throw new Error("collector exploded");
+            },
+        });
+        const scope = "packages/web-contracts";
+        const started = await postMetricsRefresh(routes, { scope });
+        assert.equal(started.status, 202);
+        const failed = await waitForMetricsRefresh(routes, scope, "failed");
+        assert.equal(failed.state, "failed");
+        assert.match(String(failed.error), /collector exploded/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("metrics refresh rejects unsupported scopes and malformed requests without collecting", { timeout: 10_000 }, async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        let calls = 0;
+        const routes = createBrowserArchitectureRoutes(root, {
+            refreshMetrics: async () => {
+                calls += 1;
+                return { ok: false, error: "unexpected" };
+            },
+        });
+        const cases: Array<[unknown, number]> = [
+            [{ scope: "src" }, 400],
+            [{ scope: "apps/unknown" }, 400],
+            [{ scope: "packages/missing" }, 400],
+            [{ scope: 42 }, 400],
+            [{}, 400],
+            ["{ invalid json", 400],
+        ];
+        for (const [body, status] of cases) {
+            const response = await postMetricsRefresh(routes, body);
+            assert.equal(response.status, status, JSON.stringify(body));
+            assert.deepEqual(await response.json(), { error: "metrics_scope_invalid" });
+        }
+        const invalidQuery = await routes.request(`${METRICS_REFRESH_PATH}?scope=${encodeURIComponent("src")}`);
+        assert.equal(invalidQuery.status, 400);
+        assert.equal(calls, 0);
+        assert.deepEqual(await readMetricsRefresh(routes, "packages/web-contracts"), {
+            scope: "packages/web-contracts",
+            state: "idle",
+        });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("metrics refresh is unavailable without a workspace data directory", { timeout: 10_000 }, async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await postMetricsRefresh(routes, { scope: "packages/web-contracts" });
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), { error: "metrics_refresh_unavailable" });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture marks collectable components", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-collectable-")));
+    try {
+        await mkdir(join(root, "apps", "goal-board", "src"), { recursive: true });
+        await mkdir(join(root, "apps", "other", "src"), { recursive: true });
+        await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+        await mkdir(join(root, "src"), { recursive: true });
+        await writeFile(join(root, "apps", "goal-board", "src", "index.ts"), "export const goalBoard = 1;\n");
+        await writeFile(join(root, "apps", "other", "src", "index.ts"), "export const other = 1;\n");
+        await writeFile(join(root, "packages", "runtime", "src", "index.ts"), "export const runtime = 1;\n");
+        await writeFile(join(root, "src", "index.ts"), "export const root = 1;\n");
+
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const collectable = new Map(graph.components.map((component) => [component.id, component.collectable]));
+        assert.equal(collectable.get("apps/goal-board"), true);
+        assert.equal(collectable.get("packages/runtime"), true);
+        assert.equal(collectable.get("apps/other"), false);
+        assert.equal(collectable.get("src"), false);
+    } finally {
+        await rm(root, { recursive: true, force: true });
     }
 });

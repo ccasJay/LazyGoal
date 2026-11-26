@@ -4,7 +4,9 @@
 
 `HealthzResponse` 定义 Goal Server `GET /healthz` 的固定 JSON 响应。它只表示 HTTP 服务可响应，不承载 Provider、凭据、workspace、Goal、存储或诊断信息；Schema 与 binding 由 Catalog 生成。
 
-`BrowserArchitectureGraph` 描述当前工作区的源码组件、文件归属和文件级依赖；组件标识工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，并携带 `sourceRoot` 与 `kind`（`app`、`package` 或 `workspace`）。依赖只表示已解析到工作区文件的有向相对导入。wire 不提供组件级连线聚合，展示聚合由 Goal Board 派生。`BrowserArchitectureDependency.violation` 只携带稳定规则标识 `app_dependency_not_allowed` 或 `package_dependency_not_allowed`；合法边与涉及根源码组件的边省略。`BrowserArchitectureGraph.ruleStatus` 在规则文件缺失或无效时说明规则无法检查，组件、文件与依赖仍照常返回；前端不重新判定规则。`GET /api/project/architecture` 的响应由 [`browser-architecture.ts`](../../browser/src/archviewer/browser-architecture.ts) 产生，读取或解析失败时不返回部分图。
+`BrowserArchitectureGraph` 描述当前工作区的源码组件、文件归属和文件级依赖；组件标识工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，并携带 `sourceRoot`、`kind`（`app`、`package` 或 `workspace`）与采集规则派生的 `collectable`。依赖只表示已解析到工作区文件的有向相对导入。wire 不提供组件级连线聚合，展示聚合由 Goal Board 派生。`BrowserArchitectureDependency.violation` 只携带稳定规则标识 `app_dependency_not_allowed` 或 `package_dependency_not_allowed`；合法边与涉及根源码组件的边省略。`BrowserArchitectureGraph.ruleStatus` 在规则文件缺失或无效时说明规则无法检查，组件、文件与依赖仍照常返回；前端不重新判定规则。`GET /api/project/architecture` 的响应由 [`browser-architecture.ts`](../../browser/src/archviewer/browser-architecture.ts) 产生，读取或解析失败时不返回部分图。
+
+`BrowserArchitectureMetricsRefreshRequest` 只携带可采集组件的 `scope`。`BrowserArchitectureMetricsRefreshStatus` 表示同一 Web 路由实例内的最新任务状态：`idle`、`running`、`succeeded`（带快照 `collectedAt`）或 `failed`（带首行 `error`）；状态不跨服务重启。
 
 `BrowserArchitectureReferencePreview` 是两个已扫描源文件之间第一处相对导入的只读片段：`startLine`、`referenceLine` 与有限 `lines` 都以 1 为起点，仅用于展示，不提供跳转或编辑；引用消失的失败状态由 `GET /api/project/architecture/reference` 的 HTTP 错误表达。`BrowserArchitectureFile.crap` 携带该文件最高 CRAP 函数的摘要：函数名、分数、圈复杂度、覆盖率与覆盖口径、采集时间与范围；没有有效快照时省略该字段。
 

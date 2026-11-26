@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { BrowserApiError, browserApi } from "../api";
+
+const METRICS_POLL_INTERVAL_MS = 750;
+
+/** 组件层级指标采集按钮的展示与操作状态。 */
+export interface ArchitectureMetricsRefresh {
+    /** 启动中或采集进行中；按钮应保持禁用并显示采集状态。 */
+    readonly busy: boolean;
+    /** 采集失败原因；状态查询失败不写入该字段。 */
+    readonly failure: string | null;
+    /** 最近一次状态查询失败；与采集失败分开提示。 */
+    readonly statusUnavailable: boolean;
+    /** 启动当前范围的采集。 */
+    readonly start: () => void;
+}
+
+/**
+ * 管理组件层级的指标采集任务状态。
+ *
+ * @remarks
+ * 只在 `scope` 存在时查询服务端状态。进入层级时若任务仍在运行会继续轮询；若已完成
+ * 快照比图上数据更新，会立即请求重新读取架构图，因此离开组件期间完成的采集在返回时
+ * 也能生效。采集成功后调用一次 `onSucceeded`，由页面复用已有刷新入口重新读取架构图。
+ * 采集失败与状态查询失败分别记录，页面可给出不同提示。离开层级或卸载会中止尚未完成
+ * 的请求。
+ *
+ * @param options - 当前可采集范围、图中最新采集时间与成功后回调。
+ * @returns 按钮状态、失败提示与启动方法。
+ *
+ * @example
+ * ```tsx
+ * const metrics = useArchitectureMetricsRefresh({ scope: collectableScope, onSucceeded: onRefresh });
+ * ```
+ */
+export function useArchitectureMetricsRefresh(options: {
+    readonly scope: string | undefined;
+    /** 当前组件在图中的最新快照采集时间；用于判断完成状态是否尚未反映到图上。 */
+    readonly graphCollectedAt: string | undefined;
+    readonly onSucceeded: () => void;
+}): ArchitectureMetricsRefresh {
+    const { scope } = options;
+    const succeededRef = useRef(options.onSucceeded);
+    const graphCollectedAtRef = useRef(options.graphCollectedAt);
+    useEffect(() => {
+        succeededRef.current = options.onSucceeded;
+        graphCollectedAtRef.current = options.graphCollectedAt;
+    });
+    const [collecting, setCollecting] = useState(false);
+    const [starting, setStarting] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [statusUnavailable, setStatusUnavailable] = useState(false);
+
+    useEffect(() => {
+        setCollecting(false);
+        setStarting(false);
+        setFailure(null);
+        setStatusUnavailable(false);
+        if (scope === undefined) return;
+        const controller = new AbortController();
+        browserApi.readArchitectureMetricsRefresh(scope, controller.signal).then(
+            (status) => {
+                if (controller.signal.aborted) return;
+                if (status.state === "running") {
+                    setCollecting(true);
+                } else if (status.state === "succeeded"
+                    && isNewerSnapshot(status.collectedAt, graphCollectedAtRef.current)) {
+                    succeededRef.current();
+                }
+            },
+            () => {
+                if (controller.signal.aborted) return;
+                setStatusUnavailable(true);
+            },
+        );
+        return () => controller.abort();
+    }, [scope]);
+
+    useEffect(() => {
+        if (!collecting || scope === undefined) return;
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let cancelled = false;
+        const poll = async (): Promise<void> => {
+            try {
+                const status = await browserApi.readArchitectureMetricsRefresh(scope, controller.signal);
+                if (cancelled) return;
+                setStatusUnavailable(false);
+                if (status.state === "running") {
+                    timer = setTimeout(poll, METRICS_POLL_INTERVAL_MS);
+                    return;
+                }
+                setCollecting(false);
+                if (status.state === "succeeded") {
+                    setFailure(null);
+                    succeededRef.current();
+                } else if (status.state === "failed") {
+                    setFailure(status.error);
+                }
+            } catch {
+                if (cancelled || controller.signal.aborted) return;
+                setStatusUnavailable(true);
+                timer = setTimeout(poll, METRICS_POLL_INTERVAL_MS);
+            }
+        };
+        void poll();
+        return () => {
+            cancelled = true;
+            controller.abort();
+            if (timer !== undefined) clearTimeout(timer);
+        };
+    }, [collecting, scope]);
+
+    const start = useCallback(() => {
+        if (scope === undefined) return;
+        setFailure(null);
+        setStatusUnavailable(false);
+        setStarting(true);
+        browserApi.startArchitectureMetricsRefresh(scope).then(
+            (status) => {
+                setStarting(false);
+                if (status.state === "running") {
+                    setCollecting(true);
+                } else if (status.state === "succeeded") {
+                    succeededRef.current();
+                } else if (status.state === "failed") {
+                    setFailure(status.error);
+                }
+            },
+            (error: unknown) => {
+                setStarting(false);
+                setFailure(startFailureText(error));
+            },
+        );
+    }, [scope]);
+
+    return {
+        busy: collecting || starting,
+        failure,
+        statusUnavailable,
+        start,
+    };
+}
+
+function isNewerSnapshot(collectedAt: string, current: string | undefined): boolean {
+    return current === undefined || collectedAt > current;
+}
+
+function startFailureText(error: unknown): string {
+    if (error instanceof BrowserApiError) {
+        if (error.code === "metrics_refresh_in_progress") return "Another metrics refresh is already running.";
+        if (error.code === "metrics_refresh_unavailable") return "Metrics refresh is unavailable on this server.";
+        if (error.code === "metrics_scope_invalid") return "This scope cannot be refreshed.";
+    }
+    return "Could not start metrics refresh.";
+}
