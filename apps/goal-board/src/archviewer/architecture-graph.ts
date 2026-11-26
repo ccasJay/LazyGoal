@@ -22,6 +22,8 @@ export interface ArchitectureNode {
   readonly kind: ArchitectureNodeKind;
   /** 节点子树包含的源文件数量。 */
   readonly fileCount: number;
+  /** 文件节点的最高 CRAP 分数；没有指标的非文件节点省略。 */
+  readonly crap?: number;
   /** 是否可以通过双击或 Enter 进入下一层。 */
   readonly hasChildren: boolean;
 }
@@ -96,6 +98,7 @@ interface HierarchyNode {
   readonly parentId: string | null;
   readonly componentId: string | undefined;
   readonly children: Set<string>;
+  readonly crap?: number;
   fileCount: number;
 }
 
@@ -304,6 +307,7 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
       parentId,
       componentId: component.id,
       children: new Set(),
+      ...(file.crap === undefined ? {} : { crap: file.crap.crap }),
       fileCount: 1,
     };
     nodes.set(file.path, fileNode);
@@ -487,6 +491,7 @@ function toVisibleNode(node: HierarchyNode): ArchitectureNode {
         : countLabel(node.fileCount, "file"),
     kind: node.kind,
     fileCount: node.fileCount,
+    ...(node.crap === undefined ? {} : { crap: node.crap }),
     hasChildren: node.kind !== "file" && node.children.size > 0,
   };
 }
@@ -531,6 +536,25 @@ function groupIdOf(componentId: string): string | undefined {
 
 function countLabel(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * 把 CRAP 分数格式化为最多一位小数。
+ *
+ * @remarks
+ * 节点标签与可访问名称共用同一格式，避免画布与详情显示不同精度。
+ *
+ * @param score - 文件的最高 CRAP 分数。
+ * @returns 整数不带小数位，其余保留一位小数。
+ *
+ * @example
+ * ```ts
+ * formatCrapScore(12.34); // "12.3"
+ * formatCrapScore(9); // "9"
+ * ```
+ */
+export function formatCrapScore(score: number): string {
+  return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
 
 function compareText(left: string, right: string): number {

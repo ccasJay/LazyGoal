@@ -7,6 +7,7 @@ import type {
   ArchitectureNode,
   ArchitecturePort,
 } from "./architecture-graph";
+import { formatCrapScore } from "./architecture-graph";
 import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 
@@ -45,8 +46,9 @@ export interface ArchitectureCanvasProps {
  * 单击节点只高亮与其相连的箭头，双击或 Enter 进入可下钻节点；点击箭头锁定右侧
  * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
  * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
- * 违规计数随连线与入口一起传递，菜单项在箭头隐藏时仍显示相同提示。画布缩放只
- * 改变画布表面尺寸，不改变投影或布局结果。
+ * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
+ * 分数；无指标的文件不显示标签。违规计数随连线与入口一起传递，菜单项在箭头隐藏时
+ * 仍显示相同提示。画布缩放只改变画布表面尺寸，不改变投影或布局结果。
  *
  * @example
  * ```tsx
@@ -334,7 +336,14 @@ function ArchitectureNodeView({
           onOpenScope(node.id);
         }}
       >
-        <span className="architecture-node-label">{node.label}</span>
+        {node.kind === "file" && node.crap !== undefined ? (
+          <span className="architecture-node-heading">
+            <span className="architecture-node-label">{node.label}</span>
+            <span className="architecture-node-crap">CRAP {formatCrapScore(node.crap)}</span>
+          </span>
+        ) : (
+          <span className="architecture-node-label">{node.label}</span>
+        )}
         <span className="architecture-node-detail">{node.detail}</span>
         {node.hasChildren && <ChevronRight className="architecture-node-open" size={12} aria-hidden="true" />}
       </button>
@@ -441,8 +450,11 @@ function ArchitecturePortButton({
 
 function nodeAriaLabel(node: ArchitectureNode): string {
   const kind = node.kind.charAt(0).toUpperCase() + node.kind.slice(1);
+  const crap = node.kind === "file" && node.crap !== undefined
+    ? ` CRAP ${formatCrapScore(node.crap)}.`
+    : "";
   const openHint = node.hasChildren ? " Double-click or press Enter to open." : "";
-  return `${kind} ${node.label}. ${node.detail}.${openHint}`;
+  return `${kind} ${node.label}. ${node.detail}.${crap}${openHint}`;
 }
 
 function countLabel(count: number, noun: string): string {

@@ -5,6 +5,7 @@ import type { BrowserArchitectureGraph } from "../../../../packages/web-contract
 import { createDefaultArchitectureGraph } from "../src/default-fixtures";
 import type { FixtureEndpointConfig, FixtureScenario, FixtureServerInstance } from "../src/fixture-types";
 import {
+  architectureCrapLongLabelScenario,
   architectureCrapScenario,
   architecturePackageViolationsScenario,
   architectureViolationsScenario,
@@ -125,6 +126,12 @@ test("architecture file details show the highest CRAP function and a no-data sta
 
     const service = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
     await service.waitFor();
+    assert.match(await service.locator(".architecture-node").innerText(), /CRAP 12\.5/);
+    assert.match(await service.locator(".architecture-node").getAttribute("aria-label") ?? "", /CRAP 12\.5/);
+    const other = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/other.ts"]');
+    await other.waitFor();
+    assert.doesNotMatch(await other.locator(".architecture-node").innerText(), /CRAP/);
+
     await service.locator(".architecture-node").click();
     const heading = page.locator(".architecture-details h2");
     assert.equal(await heading.innerText(), "File details");
@@ -137,7 +144,6 @@ test("architecture file details show the highest CRAP function and a no-data sta
     assert.match(metricText, /50%/);
     assert.match(metricText, /2026-01-01T12:00:00\.000Z/);
 
-    const other = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/other.ts"]');
     await other.locator(".architecture-node").click();
     assert.equal(await heading.innerText(), "File details");
     assert.match(await page.locator(".architecture-empty").innerText(), /No CRAP data/);
@@ -892,8 +898,12 @@ test("architecture refresh metrics updates the selected file and keeps level, se
   try {
     const page = env.page;
     await openRuntimeService(page);
+    const serviceNode = page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/service.ts"]');
+    assert.match(await serviceNode.locator(".architecture-node").innerText(), /CRAP 12\.5/);
     await page.getByRole("button", { name: "Zoom in" }).click();
     assert.equal(await page.locator(".architecture-zoom-value").innerText(), "110%");
+    const beforeBox = await serviceNode.boundingBox();
+    assert.ok(beforeBox);
 
     const refreshMetrics = page.getByRole("button", { name: "Refresh metrics" });
     await refreshMetrics.click();
@@ -912,6 +922,9 @@ test("architecture refresh metrics updates the selected file and keeps level, se
     const metrics = await page.locator(".architecture-file-metrics").innerText();
     assert.match(metrics, /9\.5/);
     assert.match(metrics, /75%/);
+    assert.match(await serviceNode.locator(".architecture-node").innerText(), /CRAP 9\.5/);
+    assert.match(await serviceNode.locator(".architecture-node").getAttribute("aria-label") ?? "", /CRAP 9\.5/);
+    assert.deepEqual(await serviceNode.boundingBox(), beforeBox, "node bounds stay stable across the metrics refresh");
     assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
     assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
     assert.equal(await page.locator(".architecture-zoom-value").innerText(), "110%");
@@ -1024,6 +1037,67 @@ test("architecture applies a metrics refresh that finished while away from the c
     assert.match(await page.locator(".architecture-file-metrics").innerText(), /9\.5/);
     assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
     assert.equal(await page.locator(".architecture-metrics-error").count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture keeps long file names and high CRAP scores fully visible", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureCrapLongLabelScenario });
+  try {
+    const page = env.page;
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await packages.waitFor();
+    await packages.locator(".architecture-node").dblclick();
+    const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+    await runtime.waitFor();
+    await runtime.locator(".architecture-node").dblclick();
+
+    const fileId = "packages/runtime/src/long-file-name-that-should-be-truncated-in-the-canvas-node.ts";
+    const shell = page.locator(`.architecture-node-shell[data-node-id="${fileId}"]`);
+    await shell.waitFor();
+    const node = shell.locator(".architecture-node");
+    assert.match(await node.innerText(), /CRAP 289\.2/);
+    assert.doesNotMatch(await node.innerText(), /289\.24/);
+    assert.match(await node.getAttribute("aria-label") ?? "", /CRAP 289\.2/);
+
+    const label = node.locator(".architecture-node-label");
+    const tag = node.locator(".architecture-node-crap");
+    await tag.waitFor();
+    const nodeBox = await shell.boundingBox();
+    const tagBox = await tag.boundingBox();
+    assert.ok(nodeBox !== null && tagBox !== null);
+    assert.ok(
+      tagBox.x >= nodeBox.x && tagBox.x + tagBox.width <= nodeBox.x + nodeBox.width + 0.5,
+      "CRAP tag stays inside the node horizontally",
+    );
+    assert.ok(
+      tagBox.y >= nodeBox.y && tagBox.y + tagBox.height <= nodeBox.y + nodeBox.height + 0.5,
+      "CRAP tag stays inside the node vertically",
+    );
+    const labelState = await label.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        overflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+        clipped: element.scrollWidth > element.clientWidth,
+      };
+    });
+    assert.equal(labelState.overflow, "ellipsis");
+    assert.equal(labelState.whiteSpace, "nowrap");
+    assert.equal(labelState.clipped, true, "long file name is truncated");
+    const tagState = await tag.evaluate((element) => ({
+      clipped: element.scrollWidth > element.clientWidth,
+      fontSize: getComputedStyle(element).fontSize,
+    }));
+    assert.equal(tagState.clipped, false, "CRAP score stays fully visible");
+    const detailFontSize = await node.locator(".architecture-node-detail")
+      .evaluate((element) => getComputedStyle(element).fontSize);
+    assert.equal(tagState.fontSize, detailFontSize);
+
+    await node.click();
+    assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
+    assert.match(await page.locator(".architecture-file-metrics").innerText(), /longFunction/);
   } finally {
     await env.cleanup();
   }

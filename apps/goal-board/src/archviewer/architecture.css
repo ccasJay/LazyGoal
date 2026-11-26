@@ -323,6 +323,25 @@
   white-space: nowrap;
 }
 
+.architecture-node-heading {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.architecture-node-heading .architecture-node-label {
+  flex: 1 1 auto;
+}
+
+.architecture-node-crap {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .architecture-node[data-kind="group"] .architecture-node-label,
 .architecture-node[data-kind="component"] .architecture-node-label {
   font-weight: 600;

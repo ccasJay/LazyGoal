@@ -156,3 +156,33 @@ export const UPDATED_CRAP_GRAPH: BrowserArchitectureGraph = {
     { path: "packages/runtime/src/other.ts", componentId: "packages/runtime" },
   ],
 };
+
+const LONG_CRAP_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
+  ],
+  files: [
+    {
+      path: "packages/runtime/src/long-file-name-that-should-be-truncated-in-the-canvas-node.ts",
+      componentId: "packages/runtime",
+      crap: {
+        functionName: "longFunction",
+        crap: 289.24270010005137,
+        cyclomaticComplexity: 97,
+        coverage: 0.7266187050359713,
+        coverageKind: "branch",
+        collectedAt: "2026-01-01T12:00:00.000Z",
+        scope: "packages/runtime",
+      },
+    },
+  ],
+  dependencies: [],
+};
+
+/** 含长文件名与接近实际高分 CRAP 的架构场景。 */
+export const architectureCrapLongLabelScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-crap-long-label",
+  description: "Architecture with a long file name and a high CRAP score",
+  architecture: { data: LONG_CRAP_GRAPH },
+};
