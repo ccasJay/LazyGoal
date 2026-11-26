@@ -340,6 +340,47 @@ test("metrics refresh keeps the Goal Board snapshot when browser collection fail
     }
 });
 
+test("metrics refresh keeps the package snapshot when no function has a CRAP score", { timeout: 60_000 }, async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-no-score-workspace-"));
+    const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-no-score-home-"));
+    try {
+        await writeModulePackageJson(workspace);
+        await writeCrapFixture(workspace, "packages/demo");
+        await mkdir(join(workspace, "packages", "other", "src"), { recursive: true });
+        await writeFile(
+            join(workspace, "packages", "other", "src", "value.ts"),
+            "export function value(flag: boolean): number { return flag ? 2 : 3; }\n",
+        );
+
+        const first = await runMetricsRefresh(workspace, home, "packages/demo");
+        assert.equal(first.exitCode, 0, first.errors.join("\n"));
+        const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home });
+        const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspace);
+        const [covered] = await readCrapSnapshots(workspacePaths.workspaceDirectory);
+        assert.ok(covered);
+
+        await writeFile(
+            join(workspace, "packages", "demo", "test", "value.test.ts"),
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { value } from "../../other/src/value";',
+                'test("imports another package", () => {',
+                "    assert.equal(value(true), 2);",
+                "});",
+            ].join("\n"),
+        );
+        const second = await runMetricsRefresh(workspace, home, "packages/demo");
+        assert.equal(second.exitCode, 1);
+        assert.match(second.errors.join("\n"), /No CRAP scores found for packages\/demo\/src\./);
+        const [preserved] = await readCrapSnapshots(workspacePaths.workspaceDirectory);
+        assert.deepEqual(preserved, covered);
+    } finally {
+        await rm(workspace, { recursive: true, force: true });
+        await rm(home, { recursive: true, force: true });
+    }
+});
+
 test("metrics refresh rejects a Goal Board report without matching source records", { timeout: 60_000 }, async () => {
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-mismatch-"));
     const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-mismatch-home-"));

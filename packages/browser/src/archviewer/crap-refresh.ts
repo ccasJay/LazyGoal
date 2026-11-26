@@ -66,7 +66,8 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
  * 完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），并要求至少一条
  * 记录关联到 Goal Board 源码。Goal Board 的 Node 测试失败即中止，即使 c8 已写出基线；
  * 构建、浏览器采集、合并或源码关联失败同样中止。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数，
- * 只有报告有效且至少解析出一个函数时才原子替换该范围的快照；任何未完成的采集都保留上一份成功快照。
+ * 只有报告有效、至少解析出一个函数且至少一个函数具有有效 CRAP 分数时才原子替换该范围的快照；
+ * 缺少覆盖观测的函数不产生 CRAP，明确的 0% 覆盖率仍产生有效分数。任何未完成的采集都保留上一份成功快照。
  *
  * @param options - 工作区、范围与快照数据目录。
  * @returns 成功摘要或稳定的失败说明。
@@ -139,6 +140,9 @@ export async function refreshArchitectureCrap(
         const functionCount = files.reduce((total, file) => total + file.functions.length, 0);
         if (functionCount === 0) {
             return { ok: false, error: `No functions found in ${options.scope}/src.` };
+        }
+        if (!files.some((file) => file.functions.some((fn) => fn.crap !== null))) {
+            return { ok: false, error: `No CRAP scores found for ${options.scope}/src.` };
         }
 
         const snapshot: CrapSnapshot = {

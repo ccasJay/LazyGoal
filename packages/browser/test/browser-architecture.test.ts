@@ -12,7 +12,7 @@ import {
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
 import type { CrapRefreshResult } from "../src/archviewer/crap-refresh";
-import { writeCrapSnapshot, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
+import { readCrapSnapshots, writeCrapSnapshot, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
 import { createHttpService } from "../../http/src/index";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
@@ -986,6 +986,60 @@ test("metrics refresh rejects unsupported scopes and malformed requests without 
         });
     } finally {
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("metrics refresh reports the shared no-score failure and keeps the snapshot", { timeout: 60_000 }, async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-no-score-")));
+    const workspaceDataDirectory = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-no-score-data-")));
+    try {
+        await mkdir(join(root, "packages", "demo", "src"), { recursive: true });
+        await mkdir(join(root, "packages", "demo", "test"), { recursive: true });
+        await mkdir(join(root, "packages", "other", "src"), { recursive: true });
+        await writeFile(join(root, "package.json"), JSON.stringify({ type: "module" }) + "\n");
+        await writeFile(
+            join(root, "packages", "demo", "src", "value.ts"),
+            [
+                "export function value(flag: boolean): number {",
+                "    if (flag) return 1;",
+                "    return 0;",
+                "}",
+            ].join("\n"),
+        );
+        await writeFile(
+            join(root, "packages", "other", "src", "value.ts"),
+            "export function value(flag: boolean): number { return flag ? 2 : 3; }\n",
+        );
+        await writeFile(
+            join(root, "packages", "demo", "test", "value.test.ts"),
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { value } from "../../other/src/value";',
+                'test("imports another package", () => {',
+                "    assert.equal(value(true), 2);",
+                "});",
+            ].join("\n"),
+        );
+        const previous: CrapSnapshot = {
+            schemaVersion: 1,
+            collectedAt: "2026-01-01T00:00:00.000Z",
+            scope: "packages/demo",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [],
+        };
+        await writeCrapSnapshot(workspaceDataDirectory, previous);
+
+        const routes = createBrowserArchitectureRoutes(root, { workspaceDataDirectory });
+        const started = await postMetricsRefresh(routes, { scope: "packages/demo" });
+        assert.equal(started.status, 202);
+        const failed = await waitForMetricsRefresh(routes, "packages/demo", "failed");
+        assert.match(String(failed.error), /No CRAP scores found for packages\/demo\/src\./);
+        const [preserved] = await readCrapSnapshots(workspaceDataDirectory);
+        assert.deepEqual(preserved, previous);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(workspaceDataDirectory, { recursive: true, force: true });
     }
 });
 
