@@ -47,7 +47,7 @@ export const VIEW_REGISTRY: Record<ViewName, ViewDefinition> = {
   architecture: {
     name: "architecture",
     defaultScenario: boardPopulatedScenario,
-    readySelector: ".architecture-canvas, .architecture-empty",
+    readySelector: ".architecture-canvas, .architecture-empty, .architecture-status[role=alert]",
   },
   session: {
     name: "session",

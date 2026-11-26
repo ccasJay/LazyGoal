@@ -90,6 +90,26 @@
   line-height: var(--line-height-body);
 }
 
+.architecture-refresh-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 6px var(--space-3);
+  border-bottom: var(--border-width) solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
+
+.architecture-refresh-error {
+  border-bottom-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .architecture-toolbar .architecture-icon-button {
   width: 26px;
   height: 26px;

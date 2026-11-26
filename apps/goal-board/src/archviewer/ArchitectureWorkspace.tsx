@@ -26,7 +26,7 @@ const ZOOM_STEP = 0.1;
 export interface ArchitectureWorkspaceProps {
   /** 服务端返回的当前工作区源码架构图。 */
   readonly graph: BrowserArchitectureGraph;
-  /** 请求上层重新扫描并重建工作区状态。 */
+  /** 请求上层重新扫描并保留当前画布状态。 */
   readonly onRefresh: () => void;
 }
 
@@ -34,10 +34,11 @@ export interface ArchitectureWorkspaceProps {
  * 承载架构层级导航、画布缩放与右侧连接明细。
  *
  * @remarks
- * 当前层级、连接选择与缩放只保存在页面状态中，进入或返回一层会清除连接选择并
- * 恢复 100% 缩放；箭头显示切换在同一页面内跨层级保留。画布本身不持有扫描数据；
- * 层级投影与布局都从同一份 `BrowserArchitectureGraph` 纯派生，刷新由上层重新加载
- * 工作区快照。
+ * 当前层级、连接选择与缩放保存在页面状态中；刷新替换图数据时按稳定 `id` 保留仍
+ * 存在的层级与连接，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、
+ * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择并恢复 100% 缩放。
+ * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
+ * 纯派生，刷新由上层重新加载工作区快照。
  *
  * @example
  * ```tsx
@@ -51,21 +52,33 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
   const [showArrows, setShowArrows] = useState(true);
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  const level = useMemo(() => projectArchitectureLevel(graph, scopeId), [graph, scopeId]);
+  const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
+  const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
   const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
   const selectedConnection = selection?.kind === "connection"
     ? level.connections.find((connection) => connection.key === selection.key)
     : undefined;
 
+  useEffect(() => {
+    if (activeScopeId !== scopeId) setScopeId(activeScopeId);
+  }, [activeScopeId, scopeId]);
+
+  useEffect(() => {
+    setSelection((current) => {
+      if (current === null) return null;
+      if (current.kind === "node") {
+        return level.nodes.some((node) => node.id === current.nodeId) ? current : null;
+      }
+      return level.connections.some((connection) => connection.key === current.key) ? current : null;
+    });
+  }, [level]);
+
   const navigate = useCallback((nextScopeId: string | null) => {
     setScopeId(nextScopeId);
     setSelection(null);
     setZoom(1);
-  }, []);
-
-  useEffect(() => {
     canvasRef.current?.scrollTo({ top: 0, left: 0 });
-  }, [level.scopeId]);
+  }, []);
 
   const goBack = useCallback(() => {
     if (level.scopeId !== null) navigate(level.parentScopeId);
@@ -284,6 +297,23 @@ function ConnectionDetails({ connection }: ConnectionDetailsProps) {
 
 function componentNameOf(filePath: string): string {
   return filePath.split("/")[1] ?? filePath;
+}
+
+function resolveScopeId(
+  graph: BrowserArchitectureGraph,
+  scopeId: string | null,
+): string | null {
+  let candidate = scopeId;
+  while (candidate !== null) {
+    if (projectArchitectureLevel(graph, candidate).scopeId === candidate) return candidate;
+    candidate = parentScopeIdOf(candidate);
+  }
+  return null;
+}
+
+function parentScopeIdOf(scopeId: string): string | null {
+  const separator = scopeId.lastIndexOf("/");
+  return separator === -1 ? null : scopeId.slice(0, separator);
 }
 
 function clampZoom(value: number): number {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Page } from "@playwright/test";
+import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import { createDefaultArchitectureGraph } from "../src/default-fixtures";
+import type { FixtureEndpointConfig, FixtureScenario } from "../src/fixture-types";
 import {
   architecturePackageViolationsScenario,
   architectureViolationsScenario,
@@ -12,6 +14,38 @@ import {
   launchEnvironment,
   type ViewName,
 } from "../src/view-registry";
+
+const DEFAULT_ARCHITECTURE_GRAPH = createDefaultArchitectureGraph();
+
+const REFRESHED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
+  ...DEFAULT_ARCHITECTURE_GRAPH,
+  files: [
+    ...DEFAULT_ARCHITECTURE_GRAPH.files,
+    { path: "apps/goal-board/src/new.ts", componentId: "apps/goal-board" },
+  ],
+};
+
+const NESTED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
+  ...DEFAULT_ARCHITECTURE_GRAPH,
+  files: [
+    ...DEFAULT_ARCHITECTURE_GRAPH.files,
+    { path: "apps/goal-board/src/archviewer/deep.ts", componentId: "apps/goal-board" },
+  ],
+};
+
+const REFRESHED_WITHOUT_INTERNAL_EDGE: BrowserArchitectureGraph = {
+  ...DEFAULT_ARCHITECTURE_GRAPH,
+  dependencies: DEFAULT_ARCHITECTURE_GRAPH.dependencies.filter(
+    (dependency) => dependency.from !== "apps/goal-board/src/api.ts"
+      || dependency.to !== "apps/goal-board/src/local.ts",
+  ),
+};
+
+function architectureScenario(
+  architecture: FixtureEndpointConfig<BrowserArchitectureGraph>,
+): FixtureScenario {
+  return { ...boardPopulatedScenario, architecture };
+}
 
 test("view registry contains all 4 required view definitions", () => {
   const views: ViewName[] = ["architecture", "session", "trajectory", "settings"];
@@ -498,6 +532,177 @@ test("architecture import preview reports an import that disappeared", { timeout
   }
 });
 
+test("architecture refresh keeps level selection zoom and arrow state", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    await enterGoalBoardComponent(page);
+    await openOutboundPort(page, "apps/goal-board/src/api.ts", "web-contracts");
+    const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
+
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    await zoomIn.click();
+    await zoomIn.click();
+    const arrows = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrows.click();
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
+    assert.equal(await arrows.getAttribute("aria-pressed"), "false");
+
+    const server = env.server;
+    assert.ok(server);
+    server.updateScenario(architectureScenario({
+      mode: "loading",
+      delayMs: 500,
+      data: REFRESHED_ARCHITECTURE_GRAPH,
+    }));
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+    await page.locator(".architecture-refresh-status").waitFor();
+    assert.equal(await page.locator(".architecture-canvas").isVisible(), true);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+
+    await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/new.ts"]').waitFor({
+      timeout: 5_000,
+    });
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
+    assert.equal(await arrows.getAttribute("aria-pressed"), "false");
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "goal-board",
+    );
+    await page.locator(".architecture-refresh-status").waitFor({ state: "hidden" });
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh failure keeps the last graph and allows retry", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    await enterGoalBoardComponent(page);
+    await openOutboundPort(page, "apps/goal-board/src/api.ts", "web-contracts");
+    const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
+
+    const server = env.server;
+    assert.ok(server);
+    server.updateScenario(architectureScenario({
+      mode: "error",
+      errorStatus: 503,
+      errorCode: "architecture_unavailable",
+    }));
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+    const error = page.locator(".architecture-refresh-error");
+    await error.waitFor();
+    assert.match(await error.innerText(), /Showing the last successful scan/);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    assert.equal(await page.locator(".architecture-canvas").isVisible(), true);
+
+    server.updateScenario(architectureScenario({ data: REFRESHED_ARCHITECTURE_GRAPH }));
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/new.ts"]').waitFor({
+      timeout: 5_000,
+    });
+    assert.equal(await page.locator(".architecture-refresh-error").count(), 0);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh clears a connection that disappeared", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    await enterGoalBoardComponent(page);
+    const connectionKey = "apps/goal-board/src/api.ts->apps/goal-board/src/local.ts";
+    await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).click();
+    assert.ok(await page.locator(".architecture-detail-item").count() > 0);
+
+    const server = env.server;
+    assert.ok(server);
+    server.updateScenario(architectureScenario({ data: REFRESHED_WITHOUT_INTERNAL_EDGE }));
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+
+    const empty = page.locator(".architecture-empty");
+    await empty.waitFor();
+    assert.match(await empty.innerText(), /Select a connection/);
+    assert.equal(
+      await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).count(),
+      0,
+    );
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 0);
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "goal-board",
+    );
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh falls back to the nearest remaining parent level", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureScenario({ data: NESTED_ARCHITECTURE_GRAPH }),
+  });
+  try {
+    const page = env.page;
+    await enterGoalBoardComponent(page);
+    const directory = page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/archviewer"]');
+    await directory.waitFor();
+    await directory.locator(".architecture-node").dblclick();
+    await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/archviewer/deep.ts"]').waitFor();
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "archviewer",
+    );
+
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    await zoomIn.click();
+    await zoomIn.click();
+    const arrows = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrows.click();
+
+    const server = env.server;
+    assert.ok(server);
+    server.updateScenario(architectureScenario({ data: DEFAULT_ARCHITECTURE_GRAPH }));
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+    await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/api.ts"]').waitFor();
+
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "goal-board",
+    );
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
+    assert.equal(await arrows.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator(".architecture-canvas").isVisible(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture first load failure shows the full-page error state", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureScenario({
+      mode: "error",
+      errorStatus: 503,
+      errorCode: "architecture_unavailable",
+    }),
+  });
+  try {
+    const page = env.page;
+    const error = page.locator('.architecture-status[role="alert"]');
+    await error.waitFor();
+    assert.match(await error.innerText(), /Architecture data is unavailable\./);
+    assert.equal(await page.locator(".architecture-canvas").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).isVisible(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("launchEnvironment successfully opens Session view without fallback", { timeout: 20_000 }, async () => {
   const env = await launchEnvironment({ view: "session" });
   try {
@@ -509,6 +714,24 @@ test("launchEnvironment successfully opens Session view without fallback", { tim
     await env.cleanup();
   }
 });
+
+async function enterGoalBoardComponent(page: Page) {
+  const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+  await apps.waitFor();
+  await apps.locator(".architecture-node").dblclick();
+  const goalBoard = page.locator('.architecture-node-shell[data-node-id="apps/goal-board"]');
+  await goalBoard.waitFor();
+  await goalBoard.locator(".architecture-node").dblclick();
+  await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/api.ts"]').waitFor();
+}
+
+async function openOutboundPort(page: Page, nodeId: string, targetText: string) {
+  const node = page.locator(`.architecture-node-shell[data-node-id="${nodeId}"]`);
+  await node.locator('.architecture-port[data-direction="out"]').click();
+  const target = page.locator(".architecture-port-target").filter({ hasText: targetText }).first();
+  await target.click();
+  await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+}
 
 async function assertImportPreview(page: Page, from: string) {
   const fileButton = page.locator(".architecture-detail-file").filter({ hasText: from }).first();

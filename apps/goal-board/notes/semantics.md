@@ -18,6 +18,7 @@
 | Architecture 页面 | 工作区无会话时的首页：概览、下钻、点击锁定明细与缩放；双击或 Enter 下钻，Back 与面包屑返回。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
 | Architecture 导入预览 | 从文件明细的导入方打开只读源码片段，突出模块路径所在行；关闭后回到原层级、选择与焦点，导入消失时提示刷新。 | [Goal Board](../README.md) | [导入预览](../src/archviewer/ArchitectureReferenceDialog.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 箭头显示 | 默认开启；关闭后隐藏同层箭头，改由来源节点出站、目标节点入站的菜单进入同一连接，明细、计数、布局与选择保持不变。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
+| Architecture 刷新 | 已有成功结果时保持画布挂载；成功替换图数据并按稳定 id 保留层级与选择，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、滚动位置与箭头开关不变；失败保留上一份图并提示重试，首次加载失败仍显示整页错误。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
 | Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
 | Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
 | Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
