@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,9 +25,10 @@ export { extractModuleSpecifiers };
  *   6. 组件目录不得反向依赖宿主实现或注册进程信号。
  *
  * 应用与包的依赖允许列表只从仓库根 `architecture-rules.json` 读取；规则文件缺失或格式
- * 无效时明确失败，不静默跳过方向检查。CLI 还要求 `packageDependencies` 非空，避免包
- * 扫描范围为空时漏检；只有 `appDependencies` 的文件仅供架构图使用。包扫描范围由
- * `packageDependencies` 的键派生，架构扫描复用同一加载与判定逻辑。
+ * 无效时明确失败，不静默跳过方向检查。CLI 的包扫描范围来自实际发现的
+ * `packages/<name>/src`，并要求每个源码包在 `packageDependencies` 中有条目；缺失时列出
+ * 包名并中止。只有 `appDependencies` 的文件仅供架构图使用。架构扫描复用同一规则加载
+ * 与判定逻辑。
  *
  * 模块引用由 `@babel/parser` 的 AST 提取：覆盖普通/类型 import/export、侧效导入、
  * import 类型表达式、字面量 dynamic import、字面量 require 与 import = require。
@@ -36,7 +37,8 @@ export { extractModuleSpecifiers };
 
 /*
  * `architecture-rules.json` 的 `packageDependencies` 定义每个 package 允许的出站目标
- * （from -> allowed target packages），并决定 CLI 的包扫描范围。
+ * （from -> allowed target packages）。CLI 的包扫描范围来自实际发现的
+ * `packages/<name>/src`，每个源码包都必须在此声明规则。
  *
  * contract-binding 是数据边界读取的基础包，只依赖共享诊断词汇所在的 contracts；
  * contracts、execution-stream 与 execution-control 是无出站依赖的基础包；其它 package 可以单向依赖它们。
@@ -444,7 +446,32 @@ async function walkSourceFiles(dir, out) {
     }
 }
 
-/** 递归收集规则声明包下 src 目录内的源文件；缺失目录按空处理。 */
+/** 发现 `packages/<name>/src` 的源码包名；符号链接的 `src` 入口不计入。 */
+async function collectPackageSourceNames(projectRoot) {
+    let entries;
+    try {
+        entries = await readdir(path.join(projectRoot, "packages"), { withFileTypes: true });
+    } catch (error) {
+        if (error?.code === "ENOENT") return [];
+        throw error;
+    }
+    const names = [];
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const sourceRoot = path.join(projectRoot, "packages", entry.name, "src");
+        let sourceStat;
+        try {
+            sourceStat = await lstat(sourceRoot);
+        } catch (error) {
+            if (error?.code === "ENOENT") continue;
+            throw error;
+        }
+        if (sourceStat.isDirectory()) names.push(entry.name);
+    }
+    return names.sort();
+}
+
+/** 递归收集给定源码包下 src 目录内的源文件；缺失目录按空处理。 */
 async function collectSourceFiles(projectRoot, packageNames) {
     const files = [];
     for (const packageName of packageNames) {
@@ -631,7 +658,7 @@ async function analyzeComponentBoundaries(projectRoot, scanner) {
  *
  * @param projectRoot - 仓库根目录。
  * @param scanner - 本次分析共享的读取与解析缓存。
- * @param packageNames - 由规则文件派生、需要扫描的包名。
+ * @param packageNames - 实际发现的源码包名。
  * @returns 每条违规对应的稳定中文描述；无违规时返回空数组。
  */
 async function analyzeEntryBoundaries(projectRoot, scanner, packageNames) {
@@ -686,11 +713,12 @@ async function analyzeAgentEntryBoundary(projectRoot, scanner) {
 }
 
 /**
- * 读取依赖规则，并在缺失、格式无效或缺少包规则时中止分析。
+ * 读取依赖规则，发现需要扫描的源码包，并在缺失、格式无效或包规则不完整时中止分析。
  *
  * @remarks
- * CLI 的包扫描范围完全由 `packageDependencies` 的键派生；空映射会让所有包目录静默
- * 跳过，因此这里要求至少声明一个包。架构图不经过本函数，仍支持只有应用规则的工作区。
+ * 包扫描范围来自 `packages/<name>/src` 的实际目录，而不是 `packageDependencies` 的键。
+ * 每个发现的源码包都必须在 `packageDependencies` 中有条目；缺失时列出包名并失败，
+ * 避免新增包在未声明规则时被静默跳过。架构图不经过本函数，仍支持只有应用规则的工作区。
  */
 async function loadRulesOrFail(projectRoot) {
     const rules = await readArchitectureRules(projectRoot);
@@ -701,9 +729,16 @@ async function loadRulesOrFail(projectRoot) {
                 : "architecture-rules.json 格式无效"}`,
         );
     }
-    const packageNames = Object.keys(rules.packageDependencies);
-    if (packageNames.length === 0) {
-        fail("架构规则无法检查：architecture-rules.json 缺少可扫描的 packageDependencies");
+    const packageNames = await collectPackageSourceNames(projectRoot);
+    const missing = packageNames.filter(
+        (name) => rules.packageDependencies[name] === undefined,
+    );
+    if (missing.length > 0) {
+        fail(
+            `架构规则无法检查：packageDependencies 缺少 ${missing
+                .map((name) => `packages/${name}`)
+                .join("、")} 的规则`,
+        );
     }
     return { rules, packageNames };
 }
@@ -728,14 +763,19 @@ export async function analyzeDependencies(projectRoot) {
  * 生产入口 `analyzeDependencies` 会创建调用级 scanner；需要统计读取/解析次数时，
  * 可由测试传入 `createSourceScanner` 构造的 scanner。scanner 必须属于同一 projectRoot。
  * 应用与包的允许列表从 projectRoot 的 `architecture-rules.json` 读取；规则文件缺失或
- * 格式无效时直接抛错，不静默跳过方向检查。包扫描范围由 `packageDependencies` 的键派生。
+ * 格式无效时直接抛错，不静默跳过方向检查。包扫描范围来自实际发现的 `packages/<name>/src`，
+ * 每个源码包都必须有 `packageDependencies` 条目。
  *
  * @param projectRoot - 仓库根目录。
  * @param scanner - 本次分析共享的读取与解析缓存。
  * @returns 每次违规对应的稳定中文描述；无违规时返回空数组。
- * @throws 规则文件缺失、无法读取或格式无效时抛出异常。
+ * @throws 规则文件缺失、无法读取、格式无效或包规则不完整时抛出异常。
  */
 export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
+    return (await analyzeProject(projectRoot, scanner)).violations;
+}
+
+async function analyzeProject(projectRoot, scanner) {
     const { rules, packageNames } = await loadRulesOrFail(projectRoot);
     const files = await collectSourceFiles(projectRoot, packageNames);
     const violations = [];
@@ -750,7 +790,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
         const sourcePackage = packageNameOf(file);
         const relativePath = path.relative(projectRoot, file).split(path.sep).join("/");
 
-        if (sourcePackage === null || rules.packageDependencies[sourcePackage] === undefined) {
+        if (sourcePackage === null) {
             continue;
         }
 
@@ -893,7 +933,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
     violations.push(...await analyzeEntryBoundaries(projectRoot, scanner, packageNames));
     violations.push(...await analyzeAgentEntryBoundary(projectRoot, scanner));
 
-    return violations.sort();
+    return { violations: violations.sort(), files };
 }
 
 /**
@@ -904,14 +944,16 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
  * @throws 存在任何依赖方向、SDK 泄漏、入口穿透、旧路径或构建产物违规时抛出 Error。
  */
 export async function checkDependencies(projectRoot) {
-    const violations = await analyzeDependencies(projectRoot);
+    const { violations, files } = await analyzeProject(
+        projectRoot,
+        createSourceScanner(projectRoot),
+    );
 
     if (violations.length > 0) {
         fail(`依赖边界校验失败：\n${violations.join("\n")}`);
     }
 
-    const { packageNames } = await loadRulesOrFail(projectRoot);
-    return (await collectSourceFiles(projectRoot, packageNames)).length;
+    return files.length;
 }
 
 async function main() {

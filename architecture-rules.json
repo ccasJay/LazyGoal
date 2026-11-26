@@ -157,6 +157,11 @@
       "llm-core",
       "execution-control"
     ],
+    "wire-google-generate-content": [
+      "contracts",
+      "execution-control",
+      "llm-core"
+    ],
     "llm-google": [
       "llm-core",
       "wire-google-generate-content",

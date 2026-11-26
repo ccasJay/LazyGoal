@@ -26,12 +26,17 @@ const VIOLATION_RULES = JSON.stringify({
         "goal-board": ["web-contracts"],
     },
     packageDependencies: {
+        contracts: [],
+        runtime: [],
+        unused: [],
         "web-contracts": [],
     },
 }, null, 2) + "\n";
 const PACKAGE_VIOLATION_RULES = JSON.stringify({
     schemaVersion: 1,
     packageDependencies: {
+        contracts: [],
+        runtime: [],
         "web-contracts": ["contracts"],
     },
 }, null, 2) + "\n";
@@ -133,7 +138,7 @@ async function createEmptyAllowlistFixture(): Promise<string> {
         join(root, "architecture-rules.json"),
         JSON.stringify({
             schemaVersion: 1,
-            packageDependencies: { contracts: [] },
+            packageDependencies: { contracts: [], runtime: [] },
         }, null, 2) + "\n",
     );
     return root;
@@ -267,7 +272,7 @@ test("architecture accepts app-only rules while the CLI requires package rules",
         assert.equal(cli.code, 1);
         assert.match(
             cli.stderr,
-            /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+            /架构规则无法检查：packageDependencies 缺少 packages\/runtime、packages\/web-contracts 的规则/,
         );
         assert.doesNotMatch(cli.stderr, /禁止依赖方向：apps\/goal-board/);
     } finally {

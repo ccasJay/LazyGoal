@@ -63,7 +63,7 @@ test("fails clearly when package rules are missing instead of skipping package s
 
     await assert.rejects(
         analyzeDependencies(root),
-        /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+        /架构规则无法检查：packageDependencies 缺少 packages\/runtime、packages\/web-contracts 的规则/,
     );
 });
 
@@ -79,7 +79,25 @@ test("fails clearly when package rules are empty", async () => {
 
     await assert.rejects(
         analyzeDependencies(root),
-        /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+        /架构规则无法检查：packageDependencies 缺少 packages\/runtime、packages\/web-contracts 的规则/,
+    );
+});
+
+test("fails with the names of discovered packages that have no package rules", async () => {
+    const root = await fixtureProject({
+        "architecture-rules.json": JSON.stringify({
+            schemaVersion: 1,
+            packageDependencies: {
+                "web-contracts": [],
+            },
+        }),
+        "packages/web-contracts/src/index.ts": "export {};\n",
+        "packages/runtime/src/index.ts": "export {};\n",
+    });
+
+    await assert.rejects(
+        analyzeDependencies(root),
+        /架构规则无法检查：packageDependencies 缺少 packages\/runtime 的规则/,
     );
 });
 
