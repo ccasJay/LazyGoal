@@ -2333,7 +2333,10 @@
           "BrowserArchitectureCrapFreshness",
           "BrowserArchitectureFile",
           "BrowserArchitectureDependency",
-          "BrowserArchitectureDependencyViolation"
+          "BrowserArchitectureDependencyKind",
+          "BrowserArchitectureDependencyViolation",
+          "BrowserArchitectureExternalCrate",
+          "BrowserArchitecturePublicFunction"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {

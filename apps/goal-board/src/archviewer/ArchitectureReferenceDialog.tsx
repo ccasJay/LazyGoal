@@ -21,11 +21,13 @@ export interface ArchitectureFilePairProps {
 }
 
 /**
- * 显示一条文件依赖，并允许从导入方打开只读导入片段。
+ * 显示一条文件依赖，并允许从导入方、调用方或声明方打开只读源码片段。
  *
  * @remarks
- * 预览只在打开时读取一次，关闭或卸载会中止尚未完成的请求。对话框关闭后焦点回到
- * 导入方按钮；画布层级、选择与缩放不受影响。
+ * 预览只在打开时读取一次，关闭或卸载会中止尚未完成的请求。标题按边类型区分：
+ * Tauri 调用为 **Call source**，Rust 模块声明为 **Module source**，Rust `use` 为
+ * **Use source**，trait 实现为 **Implementation source**，其余为 **Import source**。
+ * 对话框关闭后焦点回到导入方按钮；画布层级、选择与缩放不受影响。
  *
  * @example
  * ```tsx
@@ -41,7 +43,12 @@ export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
     if (!open) return;
     const controller = new AbortController();
     setState({ kind: "loading" });
-    browserApi.readArchitectureReference(file.from, file.to, controller.signal).then(
+    browserApi.readArchitectureReference(
+      file.from,
+      file.to,
+      controller.signal,
+      file.kind,
+    ).then(
       (preview) => {
         if (controller.signal.aborted) return;
         setState({ kind: "ready", preview });
@@ -79,7 +86,7 @@ export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Import source</DialogTitle>
+            <DialogTitle>{referenceTitle(file.kind)}</DialogTitle>
             <DialogDescription className="architecture-reference-paths">
               <code>{file.from}</code>
               <ArrowRight size={12} aria-hidden="true" />
@@ -127,8 +134,16 @@ export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
   );
 }
 
+function referenceTitle(kind: BrowserArchitectureDependency["kind"]): string {
+  if (kind === "tauri-command") return "Call source";
+  if (kind === "rust-module") return "Module source";
+  if (kind === "rust-use") return "Use source";
+  if (kind === "rust-implements") return "Implementation source";
+  return "Import source";
+}
+
 function referenceErrorMessage(code: string): string {
   return code === "reference_not_found"
-    ? "This import is no longer in the source file. Refresh the architecture and select the connection again."
+    ? "This reference is no longer in the source file. Refresh the architecture and select the connection again."
     : "The source preview is unavailable.";
 }

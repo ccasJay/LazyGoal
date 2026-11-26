@@ -6,7 +6,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 
 /** 架构画布中可见节点的层级类型。 */
-export type ArchitectureNodeKind = "group" | "component" | "directory" | "file";
+export type ArchitectureNodeKind = "group" | "component" | "directory" | "file" | "external";
 
 /** 当前视口所代表的层级类型。 */
 export type ArchitectureScopeKind = "workspace" | "group" | "component" | "directory";
@@ -103,6 +103,8 @@ interface HierarchyNode {
   readonly children: Set<string>;
   readonly crap?: number;
   readonly crapFreshness?: BrowserArchitectureCrapFreshness;
+  /** 外部 crate 显示的包名；其他节点省略。 */
+  readonly detailLabel?: string;
   fileCount: number;
 }
 
@@ -111,6 +113,7 @@ const NODE_KIND_ORDER: Readonly<Record<ArchitectureNodeKind, number>> = {
   component: 1,
   directory: 2,
   file: 3,
+  external: 4,
 };
 
 /**
@@ -331,6 +334,23 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
     }
   }
 
+  for (const externalCrate of graph.externalCrates ?? []) {
+    const component = components.get(externalCrate.componentId);
+    if (component === undefined) continue;
+    const externalNode: HierarchyNode = {
+      id: externalCrate.id,
+      label: externalCrate.alias,
+      kind: "external",
+      parentId: component.id,
+      componentId: undefined,
+      children: new Set(),
+      fileCount: 0,
+      detailLabel: externalCrate.package,
+    };
+    nodes.set(externalNode.id, externalNode);
+    nodes.get(component.id)?.children.add(externalNode.id);
+  }
+
   const rootIds = [...nodes.values()]
     .filter((node) => node.parentId === null && (node.kind === "group" || node.kind === "component"))
     .sort(compareHierarchyNodes)
@@ -491,15 +511,15 @@ function toVisibleNode(node: HierarchyNode): ArchitectureNode {
   return {
     id: node.id,
     label: node.label,
-    detail: node.kind === "file"
+    detail: node.detailLabel ?? (node.kind === "file"
       ? node.id
       : node.kind === "group"
         ? countLabel(node.children.size, "component")
-        : countLabel(node.fileCount, "file"),
+        : countLabel(node.fileCount, "file")),
     kind: node.kind,
     fileCount: node.fileCount,
     ...(node.crap === undefined ? {} : { crap: node.crap, crapFreshness: node.crapFreshness }),
-    hasChildren: node.kind !== "file" && node.children.size > 0,
+    hasChildren: node.kind !== "file" && node.kind !== "external" && node.children.size > 0,
   };
 }
 
@@ -508,7 +528,7 @@ function nodeRef(node: HierarchyNode): ArchitectureNodeRef {
 }
 
 function scopeKindOf(node: HierarchyNode | undefined): ArchitectureScopeKind {
-  if (node === undefined || node.kind === "file") return "workspace";
+  if (node === undefined || node.kind === "file" || node.kind === "external") return "workspace";
   return node.kind;
 }
 

@@ -38,6 +38,8 @@ export interface FixtureEndpointConfig<T> {
   readonly errorStatus?: number;
   /** 错误模式下的错误代码。 */
   readonly errorCode?: string;
+  /** 错误模式下的面向用户的诊断；写入响应体的 `message`。 */
+  readonly errorMessage?: string;
 }
 
 /** Fixture 命令处理器可用的运行时上下文。

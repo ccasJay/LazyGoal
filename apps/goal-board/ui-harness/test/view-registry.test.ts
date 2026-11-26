@@ -8,6 +8,11 @@ import {
   architectureCrapLongLabelScenario,
   architectureCrapScenario,
   architecturePackageViolationsScenario,
+  architectureRustExternalScenario,
+  architectureRustMembersScenario,
+  architectureRustModuleScenario,
+  architectureRustUseScenario,
+  architectureTauriScenario,
   architectureViolationsScenario,
   architectureWorkspaceSourceScenario,
   boardPopulatedScenario,
@@ -528,6 +533,7 @@ test("architecture opens a read-only import preview and restores focus", { timeo
 
     const dialog = page.locator(".architecture-reference-dialog");
     await dialog.waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "Import source" }).isVisible(), true);
     assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 14");
     const highlighted = dialog.locator('.architecture-reference-code-line[data-highlighted="true"]');
     assert.equal(await highlighted.count(), 1);
@@ -792,6 +798,57 @@ test("architecture first load failure shows the full-page error state", { timeou
     assert.match(await error.innerText(), /Architecture data is unavailable\./);
     assert.equal(await page.locator(".architecture-canvas").count(), 0);
     assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).isVisible(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture config errors show the failing config item", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureScenario({
+      mode: "error",
+      errorStatus: 503,
+      errorCode: "architecture_unavailable",
+      errorMessage: "archviewer.json · sources[1].root does not exist.",
+    }),
+  });
+  try {
+    const page = env.page;
+    const error = page.locator('.architecture-status[role="alert"]');
+    await error.waitFor();
+    assert.match(await error.innerText(), /Architecture data is unavailable\./);
+    assert.match(await error.innerText(), /archviewer\.json · sources\[1\]\.root does not exist\./);
+    assert.equal(await page.locator(".architecture-canvas").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).isVisible(), true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture refresh config error keeps the graph and shows the item", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    await enterGoalBoardComponent(page);
+    const server = env.server;
+    assert.ok(server);
+    server.updateScenario(architectureScenario({
+      mode: "error",
+      errorStatus: 503,
+      errorCode: "architecture_unavailable",
+      errorMessage: "archviewer.json · sources must be a non-empty array.",
+    }));
+    await page.getByRole("button", { name: "Refresh architecture" }).click();
+    const error = page.locator(".architecture-refresh-error");
+    await error.waitFor();
+    assert.match(await error.innerText(), /Showing the last successful scan/);
+    assert.match(await error.innerText(), /sources must be a non-empty array/);
+    assert.equal(await page.locator(".architecture-canvas").isVisible(), true);
+    assert.equal(
+      await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/api.ts"]').count(),
+      1,
+    );
   } finally {
     await env.cleanup();
   }
@@ -1147,6 +1204,180 @@ test("architecture marks stale metrics after source changes and clears them afte
     assert.doesNotMatch(await serviceNode.locator(".architecture-node").innerText(), /Stale/);
     assert.doesNotMatch(await page.locator(".architecture-file-metrics").innerText(), /Stale/);
     assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture shows Tauri command details and call source preview", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureTauriScenario });
+  try {
+    const page = env.page;
+    await page.locator('.architecture-node-shell[data-node-id="src"]').waitFor();
+    await page.locator('.architecture-node-shell[data-node-id="src-tauri/src"]').waitFor();
+
+    await page.locator('.architecture-edge-hit[data-connection-key="src->src-tauri/src"]').click();
+    const detail = page.locator(".architecture-detail-item").first();
+    await detail.waitFor();
+    assert.match(await detail.innerText(), /src\/main\.ts/);
+    assert.match(await detail.innerText(), /src-tauri\/src\/commands\.rs/);
+    assert.equal(await detail.locator(".architecture-detail-kind").innerText(), "Tauri command");
+
+    await detail.locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "Call source" }).isVisible(), true);
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 2");
+    assert.match(
+      await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+      /invoke<string>\("read_text"\)/,
+    );
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture shows Rust module details and module source preview", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureRustModuleScenario });
+  try {
+    const page = env.page;
+    const rustRoot = page.locator('.architecture-node-shell[data-node-id="src-tauri/src"]');
+    await rustRoot.waitFor();
+    await rustRoot.locator(".architecture-node").dblclick();
+    await page.locator('.architecture-node-shell[data-node-id="src-tauri/src/lib.rs"]').waitFor();
+
+    await page
+      .locator('.architecture-edge-hit[data-connection-key="src-tauri/src/lib.rs->src-tauri/src/commands.rs"]')
+      .click();
+    const detail = page.locator(".architecture-detail-item").first();
+    await detail.waitFor();
+    assert.match(await detail.innerText(), /lib\.rs/);
+    assert.match(await detail.innerText(), /commands\.rs/);
+    assert.equal(await detail.locator(".architecture-detail-kind").innerText(), "Rust module");
+
+    await detail.locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "Module source" }).isVisible(), true);
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 1");
+    assert.match(
+      await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+      /pub mod commands;/,
+    );
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture lists mod and use records for the same file pair", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureRustUseScenario });
+  try {
+    const page = env.page;
+    const rustRoot = page.locator('.architecture-node-shell[data-node-id="src-tauri/src"]');
+    await rustRoot.waitFor();
+    await rustRoot.locator(".architecture-node").dblclick();
+
+    await page
+      .locator('.architecture-edge-hit[data-connection-key="src-tauri/src/commands.rs->src-tauri/src/commands"]')
+      .click();
+    const items = page.locator(".architecture-detail-item");
+    await items.first().waitFor();
+    assert.equal(await items.count(), 2);
+    assert.deepEqual(await page.locator(".architecture-detail-kind").allInnerTexts(), [
+      "Rust module",
+      "Rust use",
+    ]);
+
+    await items.nth(1).locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "Use source" }).isVisible(), true);
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 1");
+    assert.match(
+      await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+      /use self::io::read;/,
+    );
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture shows public functions and a trait implementation edge", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureRustMembersScenario });
+  try {
+    const page = env.page;
+    const root = page.locator('.architecture-node-shell[data-node-id="src"]');
+    await root.waitFor();
+    await root.locator(".architecture-node").dblclick();
+
+    const storage = page.locator('.architecture-node-shell[data-node-id="src/storage.rs"] .architecture-node');
+    await storage.click();
+    const functions = page.locator(".architecture-function-item");
+    await functions.first().waitFor();
+    assert.equal(await functions.count(), 2);
+    assert.deepEqual(await page.locator(".architecture-function-item code").allInnerTexts(), [
+      "open",
+      "read_text",
+    ]);
+    assert.deepEqual(await page.locator(".architecture-function-line").allInnerTexts(), [
+      "Line 1",
+      "Line 6",
+    ]);
+    assert.equal(await page.locator(".architecture-function-item .architecture-detail-kind").innerText(), "Tauri command");
+    assert.equal(await page.locator(".architecture-function-item").filter({ hasText: "helper" }).count(), 0);
+
+    await page.locator('.architecture-edge-hit[data-connection-key="src/storage.rs->src/store.rs"]').click();
+    const detail = page.locator(".architecture-detail-item").first();
+    await detail.waitFor();
+    assert.equal(await detail.locator(".architecture-detail-kind").innerText(), "Rust implementation");
+
+    await detail.locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "Implementation source" }).isVisible(), true);
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 3");
+    assert.match(
+      await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+      /impl crate::store::Store for DiskStore/,
+    );
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture shows an external crate node with its package and references", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureRustExternalScenario });
+  try {
+    const page = env.page;
+    const root = page.locator('.architecture-node-shell[data-node-id="src"]');
+    await root.waitFor();
+    await root.locator(".architecture-node").dblclick();
+
+    const external = page.locator('.architecture-node-shell[data-node-id="external:src:wire"]');
+    await external.waitFor();
+    assert.equal(await page.locator('.architecture-node-shell[data-node-id="external:src:unused"]').count(), 0);
+
+    await external.locator(".architecture-node").click();
+    await page.getByRole("heading", { name: "External crate" }).waitFor();
+    const panel = page.locator(".architecture-details");
+    assert.match(await panel.innerText(), /Package\s+serde/);
+    assert.match(await panel.innerText(), /Referenced by\s+src\/config\.rs/);
   } finally {
     await env.cleanup();
   }

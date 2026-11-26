@@ -104,6 +104,10 @@
   line-height: var(--line-height-body);
 }
 
+.architecture-refresh-detail {
+  display: block;
+}
+
 .architecture-refresh-error {
   border-bottom-color: var(--danger-border);
   background: var(--danger-soft);
@@ -666,6 +670,49 @@
   color: var(--danger);
   font-size: var(--font-size-xs);
   line-height: 1.5;
+}
+
+.architecture-detail-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: var(--border-width) solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.architecture-file-functions {
+  padding: 0 8px 10px;
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-function-heading {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-function-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.architecture-function-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+}
+
+.architecture-function-line {
+  color: var(--muted);
 }
 
 .architecture-reference-dialog {

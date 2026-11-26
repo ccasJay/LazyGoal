@@ -36,6 +36,7 @@ import {
   isRecord,
   sessionMetricsSnapshotBinding,
   type AcceptedCommand,
+  type BrowserArchitectureDependencyKind,
   type BrowserArchitectureGraph,
   type BrowserArchitectureMetricsRefreshStatus,
   type BrowserArchitectureReferencePreview,
@@ -118,11 +119,14 @@ export function subscribeAccessToken(listener: () => void): () => void {
   return () => window.removeEventListener("hashchange", listener);
 }
 
+/** 浏览器 API 请求失败时携带的稳定错误码与可选的服务端诊断。 */
 export class BrowserApiError extends Error {
   constructor(
     readonly code: string,
     readonly status: number,
     readonly refresh: boolean,
+    /** 服务端返回的面向用户的诊断；只在响应包含 `message` 时提供。 */
+    readonly detail?: string,
   ) {
     super(code);
     this.name = "BrowserApiError";
@@ -558,22 +562,26 @@ export const browserApi = {
   },
 
   /**
-   * 读取两个已扫描源文件之间第一处相对导入的只读源码预览。
+   * 读取两个已扫描源文件之间第一处依赖的只读源码预览。
    *
    * @remarks
-   * 失败原因是 `BrowserApiError.code`：`reference_not_found` 表示导入已消失，
+   * `kind` 选择要定位的关系；省略时由服务端按源文件语言推断。失败原因是
+   * `BrowserApiError.code`：`reference_not_found` 表示引用已消失，
    * `reference_unavailable` 表示路径不在扫描范围或读取失败。
    *
-   * @param from - 导入方源文件的仓库相对 POSIX 路径。
-   * @param to - 被导入方源文件的仓库相对 POSIX 路径。
+   * @param from - 导入、调用或声明方源文件的仓库相对 POSIX 路径。
+   * @param to - 被导入方、命令所在或模块源文件的仓库相对 POSIX 路径。
    * @param signal - 中止尚未完成的读取。
+   * @param kind - 要定位的边类型；普通导入省略。
    */
   readArchitectureReference(
     from: string,
     to: string,
     signal?: AbortSignal,
+    kind?: BrowserArchitectureDependencyKind,
   ): Promise<BrowserArchitectureReferencePreview> {
     const params = new URLSearchParams({ from, to });
+    if (kind !== undefined) params.set("kind", kind);
     return requestContract(
       `/api/project/architecture/reference?${params.toString()}`,
       browserArchitectureReferencePreviewBinding,
@@ -738,5 +746,6 @@ async function responseError(response: Response): Promise<BrowserApiError> {
     typeof body.error === "string" ? body.error : "request_failed",
     response.status,
     body.refresh === true,
+    typeof body.message === "string" ? body.message : undefined,
   );
 }

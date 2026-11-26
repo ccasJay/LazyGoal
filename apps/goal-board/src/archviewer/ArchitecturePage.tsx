@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
-import { browserApi } from "../api";
+import { browserApi, BrowserApiError } from "../api";
 import { ArchitectureWorkspace } from "./ArchitectureWorkspace";
 import { Button } from "../components/ui/button";
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "error" }
+  | { kind: "error"; detail?: string }
   | {
       kind: "ready";
       graph: BrowserArchitectureGraph;
       refreshing: boolean;
       refreshFailed: boolean;
+      refreshDetail?: string;
     };
 
 /**
@@ -20,7 +21,8 @@ type LoadState =
  *
  * @remarks
  * 首次进入或整页重试时显示加载状态。已有成功结果后的刷新保持画布挂载：成功时替换
- * 图数据，失败时保留上一份成功结果并提示可重试。请求在页面卸载或下一次刷新时中止。
+ * 图数据，失败时保留上一份成功结果并提示可重试。服务端返回的配置诊断随失败结果显示，
+ * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
  *
  * @example
  * ```tsx
@@ -34,7 +36,7 @@ export function ArchitecturePage() {
   useEffect(() => {
     const controller = new AbortController();
     setLoadState((current) => current.kind === "ready"
-      ? { ...current, refreshing: true, refreshFailed: false }
+      ? { ...current, refreshing: true, refreshFailed: false, refreshDetail: undefined }
       : { kind: "loading" });
     browserApi.readArchitecture(controller.signal).then(
       (graph) => {
@@ -46,11 +48,12 @@ export function ArchitecturePage() {
           refreshFailed: false,
         });
       },
-      () => {
+      (error: unknown) => {
         if (controller.signal.aborted) return;
+        const detail = error instanceof BrowserApiError ? error.detail : undefined;
         setLoadState((current) => current.kind === "ready"
-          ? { ...current, refreshing: false, refreshFailed: true }
-          : { kind: "error" });
+          ? { ...current, refreshing: false, refreshFailed: true, refreshDetail: detail }
+          : { kind: "error", ...(detail === undefined ? {} : { detail }) });
       },
     );
     return () => controller.abort();
@@ -66,6 +69,7 @@ export function ArchitecturePage() {
       {loadState.kind === "error" && (
         <div className="ui-empty architecture-status" role="alert">
           <p>Architecture data is unavailable.</p>
+          {loadState.detail !== undefined && <p>{loadState.detail}</p>}
           <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
         </div>
       )}
@@ -78,7 +82,12 @@ export function ArchitecturePage() {
           )}
           {loadState.refreshFailed && (
             <div className="architecture-refresh-status architecture-refresh-error" role="alert">
-              <span>Refresh failed. Showing the last successful scan.</span>
+              <span>
+                Refresh failed. Showing the last successful scan.
+                {loadState.refreshDetail !== undefined && (
+                  <span className="architecture-refresh-detail">{loadState.refreshDetail}</span>
+                )}
+              </span>
               <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
             </div>
           )}

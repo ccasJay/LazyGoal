@@ -141,7 +141,11 @@ async function handleEndpointMode<T>(
       "content-type": "application/json; charset=utf-8",
     });
     // `error` 是浏览器 API 读取的稳定错误码；`code` 保留既有 fixture 约定。
-    res.end(JSON.stringify({ error: code, code }));
+    res.end(JSON.stringify({
+      error: code,
+      code,
+      ...(config?.errorMessage === undefined ? {} : { message: config.errorMessage }),
+    }));
     return;
   }
   if (mode === "empty") {

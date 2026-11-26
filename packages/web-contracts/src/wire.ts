@@ -1929,15 +1929,15 @@ export interface BrowserWorkspaceContext {
 
 /** 工作区架构图中的源码组件。 */
 export interface BrowserArchitectureComponent {
-    /** 组件稳定身份。应用与包使用目录相对路径；根源码组件使用 `src`。
+    /** 组件稳定身份。应用与包使用目录相对路径；根源码组件使用源码根的仓库相对路径。
      * @pattern \S */
     readonly id: string;
-    /** 组件目录名，例如 `goal-board`、`web-contracts` 或 `src`。
+    /** 组件显示名，例如 `goal-board`、`web-contracts` 或配置的源码根路径。
      * @pattern \S */
     readonly name: string;
-    /** 组件所属的源码根目录类别；`workspace` 表示工作区根 `src/`。 */
+    /** 组件所属的源码根目录类别；`workspace` 表示工作区根 `src/` 或配置的自定义源码根。 */
     readonly kind: "app" | "package" | "workspace";
-    /** 组件源码根目录的仓库相对 POSIX 路径，例如 `apps/goal-board/src`、`packages/web-contracts/src` 或 `src`。
+    /** 组件源码根目录的仓库相对 POSIX 路径，例如 `apps/goal-board/src`、`packages/web-contracts/src`、`src` 或配置的自定义根。
      * @pattern \S */
     readonly sourceRoot: string;
     /** 当前范围是否可由网页启动指标采集；只有规则支持的应用与包为 `true`。 */
@@ -1972,6 +1972,23 @@ export interface BrowserArchitectureCrapSummary {
     readonly freshness: BrowserArchitectureCrapFreshness;
 }
 
+/** Rust 源文件中的一个公开函数。
+ *
+ * @example
+ * ```ts
+ * const fn: BrowserArchitecturePublicFunction = { name: "open", line: 12 };
+ * ```
+ */
+export interface BrowserArchitecturePublicFunction {
+    /** 函数名。
+     * @pattern \S */
+    readonly name: string;
+    /** 声明所在行的 1-based 行号。 */
+    readonly line: number;
+    /** 函数是否带 `#[tauri::command]` 注解。 */
+    readonly tauriCommand?: boolean;
+}
+
 /** 单个源文件到所属组件的归属。 */
 export interface BrowserArchitectureFile {
     /** 源文件的仓库相对 POSIX 路径。
@@ -1982,6 +1999,8 @@ export interface BrowserArchitectureFile {
     readonly componentId: string;
     /** 该文件最高 CRAP 的函数摘要；没有有效指标时省略。 */
     readonly crap?: BrowserArchitectureCrapSummary;
+    /** Rust 文件的公开函数；没有公开函数时省略。 */
+    readonly publicFunctions?: readonly BrowserArchitecturePublicFunction[];
 }
 
 /** 架构文件边违反依赖规则时的稳定标识。 */
@@ -1989,36 +2008,78 @@ export type BrowserArchitectureDependencyViolation =
     | "app_dependency_not_allowed"
     | "package_dependency_not_allowed";
 
-/** 一个源文件对另一个源文件的相对导入依赖。 */
+/** 架构文件边的语义；省略时为相对导入。 */
+export type BrowserArchitectureDependencyKind =
+    | "tauri-command"
+    | "rust-module"
+    | "rust-use"
+    | "rust-implements";
+
+/** 一个源文件对另一个源文件的依赖。 */
 export interface BrowserArchitectureDependency {
-    /** 导入方源文件的仓库相对 POSIX 路径。
+    /** 导入、调用或声明方源文件的仓库相对 POSIX 路径。
      * @pattern \S */
     readonly from: string;
-    /** 被导入方源文件的仓库相对 POSIX 路径。
+    /** 被导入方、被调用命令或被声明模块所在源文件的仓库相对 POSIX 路径。
      * @pattern \S */
     readonly to: string;
-    /** 该文件边违反的应用依赖规则；合法边省略。 */
+    /** 边的语义；省略时为相对导入，`tauri-command` 表示前端 `invoke` 与 Rust 命令声明，`rust-module` 表示 `mod` 模块声明，`rust-use` 表示 Rust `use` 路径，`rust-implements` 表示 trait 实现。 */
+    readonly kind?: BrowserArchitectureDependencyKind;
+    /** 该文件边违反的依赖规则；合法边、Tauri 与模块边省略。 */
     readonly violation?: BrowserArchitectureDependencyViolation;
+}
+
+/** 源码实际引用的外部 crate。
+ *
+ * @example
+ * ```ts
+ * const crate: BrowserArchitectureExternalCrate = {
+ *   id: "external:src-tauri/src:wire",
+ *   componentId: "src-tauri/src",
+ *   alias: "wire",
+ *   package: "serde",
+ *   referencedBy: ["src-tauri/src/config.rs"],
+ * };
+ * ```
+ */
+export interface BrowserArchitectureExternalCrate {
+    /** 外部节点的稳定身份。
+     * @pattern \S */
+    readonly id: string;
+    /** 所属 Rust 组件的 `id`。
+     * @pattern \S */
+    readonly componentId: string;
+    /** 源码中使用的 crate 标识，可能是 Cargo 依赖别名。
+     * @pattern \S */
+    readonly alias: string;
+    /** Cargo 依赖对应的实际包名。
+     * @pattern \S */
+    readonly package: string;
+    /** 引用该 crate 的源文件仓库相对路径。 */
+    readonly referencedBy: readonly string[];
 }
 
 /** 当前工作区源码组件、文件归属与相对导入依赖。 */
 export interface BrowserArchitectureGraph {
-    /** 已发现的源码组件；包含根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，不含没有源码根的目录。 */
+    /** 已发现的源码组件；默认包含根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，存在 `archviewer.json` 时改用其 `sources` 清单，不含没有源码根的目录。 */
     readonly components: readonly BrowserArchitectureComponent[];
-    /** 已扫描的 TypeScript / TSX 源文件及其组件归属。 */
+    /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。 */
     readonly files: readonly BrowserArchitectureFile[];
-    /** 已解析到工作区源文件的相对导入；同一文件对只出现一次。 */
+    /** 已解析的相对导入、Tauri 调用、Rust 模块声明、`use` 路径与 trait 实现；同一文件对同一关系只出现一次。 */
     readonly dependencies: readonly BrowserArchitectureDependency[];
+    /** 源码实际引用的外部 crate；未使用或未声明的依赖不出现。 */
+    readonly externalCrates?: readonly BrowserArchitectureExternalCrate[];
     /** 应用依赖规则检查状态；规则已加载时省略。`missing` 表示工作区没有规则文件，`invalid` 表示规则文件无法读取或格式无效。 */
     readonly ruleStatus?: "missing" | "invalid";
 }
 
 /**
- * 两个源文件之间一处相对导入的只读源码预览。
+ * 两个源文件之间一处依赖的只读源码预览。
  *
  * @remarks
- * 行号从 1 开始；`referenceLine` 指向模块路径字面量所在行，`lines` 从 `startLine`
- * 起返回该行附近的有限上下文。片段只用于页面展示，不提供跳转或编辑能力。
+ * 行号从 1 开始；`referenceLine` 指向模块路径字面量或 Tauri `invoke` 调用所在行，
+ * `lines` 从 `startLine` 起返回该行附近的有限上下文。片段只用于页面展示，不提供
+ * 跳转或编辑能力。
  *
  * @example
  * ```ts
@@ -2035,7 +2096,7 @@ export interface BrowserArchitectureReferencePreview {
      * @maximum 9007199254740991
      * @minimum 1 */
     readonly startLine: number;
-    /** 模块路径字面量所在行的 1-based 行号。
+    /** 模块路径字面量或 Tauri 调用所在行的 1-based 行号。
      * @asType integer
      * @maximum 9007199254740991
      * @minimum 1 */

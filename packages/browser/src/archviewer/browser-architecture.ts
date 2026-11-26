@@ -22,30 +22,38 @@ import {
     readArchitectureRules,
     type ArchitectureRulesReadResult,
 } from "./architecture-rules.mjs";
-import { extractModuleReferences, extractModuleSpecifiers } from "./module-specifiers.mjs";
+import { extractModuleAnalysis, extractModuleReferences, extractTauriInvocations } from "./module-specifiers.mjs";
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
 import { isCollectableScope, refreshArchitectureCrap, type CrapRefreshResult } from "./crap-refresh";
 import { readCrapSnapshots } from "./crap-snapshot";
+import { buildRustModuleTree, indexRustModules, resolveRustModuleFile, resolveRustUsePath } from "./rust-modules";
+import type { RustLibraryCrate, RustModuleRecord, RustModuleRoot, RustModuleTree } from "./rust-modules";
+import { readRustPackageInfo, type RustPackageInfo } from "./cargo-manifest";
+import {
+    extractRustModuleDeclarations,
+    extractRustPublicFunctions,
+    extractRustTraitImplementations,
+    extractRustTraitNames,
+    extractRustUseDeclarations,
+    extractTauriCommandNames,
+} from "./rust-source";
+import type { RustTraitImplementation, RustUseDeclaration } from "./rust-source";
 import { hashSource } from "./source-fingerprint";
+import {
+    ArchviewerConfigError,
+    resolveWorkspaceComponents,
+    type ArchviewerLanguage,
+    type DiscoveredComponent,
+} from "./workspace-sources";
 
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);
-const COMPONENT_DIRECTORIES = [
-    { directory: "apps", kind: "app" },
-    { directory: "packages", kind: "package" },
-] as const;
-const WORKSPACE_SOURCE_ROOT = "src";
 const REFERENCE_CONTEXT_LINES = 3;
-
-interface DiscoveredComponent {
-    readonly component: BrowserArchitectureComponent;
-    readonly absoluteSourceRoot: string;
-}
 
 interface WorkspaceSourceIndex {
     readonly root: string;
     readonly components: readonly DiscoveredComponent[];
     readonly files: readonly BrowserArchitectureFile[];
     readonly absolutePathByFile: ReadonlyMap<string, string>;
+    readonly languageByFile: ReadonlyMap<string, ArchviewerLanguage>;
 }
 
 /** 架构扫描读取指标快照所需的工作区数据目录。 */
@@ -64,19 +72,30 @@ export interface ArchitectureRouteOptions extends ArchitectureScanOptions {
  * 扫描当前工作区中的应用与包，建立组件、源文件归属和相对导入依赖。
  *
  * @remarks
- * 只发现工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src` 下的
- * TypeScript / TSX 生产源文件。工作区根先规范化为真实路径；符号链接的源码根入口与
- * 源文件不进入索引，因此指向工作区外部的链接不会出现在图中。相对说明符按源文件目录
- * 解析，支持省略扩展名、目录 `index.ts` / `index.tsx` 入口，以及指向 `.ts` / `.tsx`
- * 的 `./file.js` 形式。只有解析到已扫描文件时才产生依赖；外部包、非相对说明符与
- * 工作区外路径被忽略。结果按路径排序，同一文件对只返回一次。依赖规则只作用于已解析的
- * `app → package` 与 `package → package` 文件边；同包引用豁免。规则文件缺失或无效时只
- * 返回 `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
+ * 默认发现工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src` 下的
+ * TypeScript / TSX 生产源文件；工作区根存在 `archviewer.json` 时，配置的
+ * `sources` 取代约定发现并成为完整扫描清单：`typescript` 扫描 JavaScript 与
+ * TypeScript 源文件（`.ts`、`.tsx`、`.js`、`.jsx`、`.mjs`、`.cjs`），`rust` 扫描
+ * `.rs`，两者都跳过 `node_modules`。显式列出的约定根保留原组件身份，其余根与
+ * Rust 根以工作区相对路径作为工作区组件。工作区根先规范化为真实路径；符号链接的
+ * 源码根入口与源文件不进入索引，因此指向工作区外部的链接不会出现在图中。相对说明符
+ * 按源文件目录解析：明确扩展名的引用只匹配同名文件，`.js` / `.jsx` 先匹配同名文件
+ * 再回退到 `.ts` / `.tsx`；省略扩展名时依次尝试 TS/TSX、JS/JSX 与目录入口。只有
+ * 解析到已扫描文件时才产生依赖；外部包、非相对说明符与工作区外路径被忽略。
+ * TypeScript / JavaScript 源码中来自 `@tauri-apps/api/core` 的 `invoke("命令名")`
+ * 调用与已扫描 Rust 文件中唯一的 `#[tauri::command]` 声明按命令名匹配，产生
+ * `kind: "tauri-command"` 的文件边；动态命令名、缺少声明或同名声明多处时省略。
+ * 每个 Rust 根还从 `lib.rs` / `main.rs` 沿文件级 `mod name;` 声明构建模块树，
+ * 产生 `kind: "rust-module"` 的文件边；`name.rs` 与 `name/mod.rs` 同时存在、都
+ * 不存在或目标不在索引范围时不产生边。结果按路径排序，同一文件对同一关系只返回
+ * 一次。依赖规则只作用于已解析的 `app → package` 与 `package → package` 导入边；
+ * 同包引用豁免，Rust 边与 Tauri 边不参与违规判定。规则文件缺失或无效时只返回
+ * `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
  *
  * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
  * @returns 当前工作区的组件、文件归属与文件级依赖。
- * @throws 读取源文件或解析 TypeScript / TSX 失败时抛出异常。
- *
+ * @throws 读取源文件或解析 TypeScript / TSX 失败时抛出异常；`archviewer.json`
+ * 无效时抛出 {@link ArchviewerConfigError}。
  * @example
  * ```ts
  * const graph = await scanWorkspaceArchitecture("/path/to/workspace");
@@ -97,14 +116,42 @@ export async function scanWorkspaceArchitecture(
 
     const dependencyKeys = new Map<string, BrowserArchitectureDependency>();
     const sourceHashes = new Map<string, string>();
+    const sourceByFile = new Map<string, string>();
+    const publicFunctionsByFile = new Map<string, BrowserArchitectureFile["publicFunctions"]>();
+    const traitNamesByFile = new Map<string, ReadonlySet<string>>();
+    const useDeclarationsByFile = new Map<string, readonly RustUseDeclaration[]>();
+    const rustCommandFiles = new Map<string, string[]>();
+    const tauriCalls: { readonly from: string; readonly command: string }[] = [];
     for (const file of index.files) {
         const absolutePath = index.absolutePathByFile.get(file.path);
         if (absolutePath === undefined) continue;
         const sourceText = await readFile(absolutePath, "utf8");
         sourceHashes.set(file.path, hashSource(sourceText));
-        for (const specifier of extractModuleSpecifiers(sourceText, file.path)) {
-            if (!isRelativeSpecifier(specifier)) continue;
-            const target = resolveRelativeImport(file.path, specifier, index.absolutePathByFile);
+        sourceByFile.set(file.path, sourceText);
+        if (index.languageByFile.get(file.path) === "rust") {
+            const commands = new Set(extractTauriCommandNames(sourceText));
+            for (const command of commands) {
+                const declaringFiles = rustCommandFiles.get(command);
+                if (declaringFiles === undefined) rustCommandFiles.set(command, [file.path]);
+                else declaringFiles.push(file.path);
+            }
+            const publicFunctions = extractRustPublicFunctions(sourceText);
+            if (publicFunctions.length > 0) {
+                publicFunctionsByFile.set(file.path, publicFunctions.map((fn) => ({
+                    name: fn.name,
+                    line: lineNumberAt(sourceText, fn.start),
+                    ...(commands.has(fn.name) ? { tauriCommand: true } : {}),
+                })));
+            }
+            const traitNames = extractRustTraitNames(sourceText);
+            if (traitNames.length > 0) traitNamesByFile.set(file.path, new Set(traitNames));
+            useDeclarationsByFile.set(file.path, extractRustUseDeclarations(sourceText));
+            continue;
+        }
+        const analysis = extractModuleAnalysis(sourceText, file.path);
+        for (const reference of analysis.references) {
+            if (!isRelativeSpecifier(reference.specifier)) continue;
+            const target = resolveRelativeImport(file.path, reference.specifier, index.absolutePathByFile);
             if (target === undefined) continue;
             const violation = dependencyViolation(
                 file.path,
@@ -113,25 +160,133 @@ export async function scanWorkspaceArchitecture(
                 componentById,
                 rules,
             );
-            const key = `${file.path}\u0000${target}`;
+            const key = `${file.path}\u0000${target}\u0000import`;
             dependencyKeys.set(key, {
                 from: file.path,
                 to: target,
                 ...(violation === undefined ? {} : { violation }),
             });
         }
+        for (const invocation of analysis.tauriInvocations) {
+            tauriCalls.push({ from: file.path, command: invocation.command });
+        }
     }
+
+    for (const call of tauriCalls) {
+        const declaringFiles = rustCommandFiles.get(call.command);
+        if (declaringFiles === undefined || declaringFiles.length !== 1) continue;
+        const target = declaringFiles[0];
+        if (target === undefined) continue;
+        const key = `${call.from}\u0000${target}\u0000tauri-command`;
+        if (dependencyKeys.has(key)) continue;
+        dependencyKeys.set(key, { from: call.from, to: target, kind: "tauri-command" });
+    }
+
+    const rustModel = await buildRustWorkspaceModel(index, sourceByFile);
+    const moduleTree = rustModel.tree;
+    for (const edge of moduleTree.edges) {
+        const key = `${edge.from}\u0000${edge.to}\u0000rust-module`;
+        dependencyKeys.set(key, { from: edge.from, to: edge.to, kind: "rust-module" });
+    }
+
+    const modulesByCrate = indexRustModules(moduleTree.records);
+    const recordsByFile = new Map<string, RustModuleRecord[]>();
+    for (const record of moduleTree.records) {
+        const records = recordsByFile.get(record.file);
+        if (records === undefined) recordsByFile.set(record.file, [record]);
+        else records.push(record);
+    }
+    for (const file of index.files) {
+        if (index.languageByFile.get(file.path) !== "rust") continue;
+        const contexts = recordsByFile.get(file.path);
+        const sourceText = sourceByFile.get(file.path);
+        if (contexts === undefined || sourceText === undefined) continue;
+        const component = componentById.get(componentIdByFile.get(file.path) ?? "");
+        const library = component === undefined
+            ? undefined
+            : packageLibrary(rustModel.packages.get(component.sourceRoot));
+        const uses = useDeclarationsByFile.get(file.path) ?? [];
+        for (const declaration of uses) {
+            const targets = new Set<string>();
+            for (const context of contexts) {
+                const target = resolveRustUsePath(declaration.path, context, modulesByCrate, library);
+                if (target !== undefined && target !== file.path) targets.add(target);
+            }
+            if (targets.size !== 1) continue;
+            const [target] = targets;
+            if (target === undefined) continue;
+            const key = `${file.path}\u0000${target}\u0000rust-use`;
+            dependencyKeys.set(key, { from: file.path, to: target, kind: "rust-use" });
+        }
+        for (const implementation of extractRustTraitImplementations(sourceText)) {
+            const target = resolveImplementationTarget(
+                implementation,
+                contexts,
+                modulesByCrate,
+                library,
+                uses,
+                traitNamesByFile,
+                file.path,
+            );
+            if (target === undefined || target === file.path) continue;
+            const key = `${file.path}\u0000${target}\u0000rust-implements`;
+            dependencyKeys.set(key, { from: file.path, to: target, kind: "rust-implements" });
+        }
+    }
+
+    const externalReferences = new Map<string, {
+        readonly componentId: string;
+        readonly alias: string;
+        readonly package: string;
+        readonly files: Set<string>;
+    }>();
+    for (const file of index.files) {
+        if (index.languageByFile.get(file.path) !== "rust") continue;
+        const component = componentById.get(componentIdByFile.get(file.path) ?? "");
+        const packageInfo = component === undefined
+            ? undefined
+            : rustModel.packages.get(component.sourceRoot);
+        if (component === undefined || packageInfo === undefined) continue;
+        for (const declaration of useDeclarationsByFile.get(file.path) ?? []) {
+            const alias = declaration.path[0];
+            if (alias === undefined) continue;
+            const packageName = packageInfo.dependencies.get(alias);
+            if (packageName === undefined) continue;
+            const key = `${component.id}\u0000${alias}`;
+            let reference = externalReferences.get(key);
+            if (reference === undefined) {
+                reference = { componentId: component.id, alias, package: packageName, files: new Set() };
+                externalReferences.set(key, reference);
+            }
+            reference.files.add(file.path);
+        }
+    }
+    const externalCrates = [...externalReferences.values()]
+        .map((reference) => ({
+            id: `external:${reference.componentId}:${reference.alias}`,
+            componentId: reference.componentId,
+            alias: reference.alias,
+            package: reference.package,
+            referencedBy: [...reference.files].sort(compareText),
+        }))
+        .sort((left, right) => compareText(left.componentId, right.componentId)
+            || compareText(left.alias, right.alias));
 
     const dependencies = [...dependencyKeys.values()].sort(
         (left, right) => compareText(left.from, right.from) || compareText(left.to, right.to),
     );
-    const files = await attachCrapMetrics(index.files, options.workspaceDataDirectory, sourceHashes);
+    const files = (await attachCrapMetrics(index.files, options.workspaceDataDirectory, sourceHashes))
+        .map((file) => {
+            const publicFunctions = publicFunctionsByFile.get(file.path);
+            return publicFunctions === undefined ? file : { ...file, publicFunctions };
+        });
 
     return {
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
         components: index.components.map(({ component }) => component),
         files,
         dependencies,
+        ...(externalCrates.length === 0 ? {} : { externalCrates }),
     };
 }
 
@@ -241,35 +396,47 @@ export type ArchitectureReferencePreviewResult =
     | { readonly ok: true; readonly preview: BrowserArchitectureReferencePreview }
     | { readonly ok: false; readonly error: "reference_not_found" | "reference_unavailable" };
 
+/** 文件边关系；省略时按源文件语言推断。 */
+export type ArchitectureReferenceKind =
+    | "tauri-command"
+    | "rust-module"
+    | "rust-use"
+    | "rust-implements";
+
 type ResolvedSourceFile =
     | { readonly ok: true; readonly path: string }
     | { readonly ok: false; readonly error: "reference_not_found" | "reference_unavailable" };
 
 /**
- * 读取两个已扫描源文件之间第一处相对导入的只读预览。
+ * 读取两个已扫描源文件之间第一处依赖的只读预览。
  *
  * @remarks
  * `fromFile` 与 `toFile` 是扫描范围内的仓库相对 POSIX 路径。请求先按真实路径构建
- * 当前工作区源码索引，用同一索引验证两个文件并解析导入方中的相对说明符；目标文件
- * 只用于校验，不读取正文。符号链接的组件 `src` 入口与源文件不在索引中，因此指向
- * 工作区外部的链接不会被读取。候选顺序与扫描一致，导入已消失时返回
- * `reference_not_found`。
+ * 当前工作区源码索引，用同一索引验证两个文件。`kind` 指定要定位的关系；省略时
+ * Rust → Rust 推断为 `rust-module`，TypeScript → Rust 推断为 `tauri-command`，其余
+ * 按相对导入处理。`rust-module` 取导入方第一处解析到目标的文件级 `mod` 声明，
+ * 复用扫描的候选规则；`tauri-command` 取命令名唯一对应目标声明的 `invoke` 调用；
+ * 相对导入取第一处解析到 `toFile` 的说明符。目标文件只用于校验，不读取正文。
+ * 符号链接的源码根入口与源文件不在索引中，因此指向工作区外部的链接不会被读取。
+ * 调用、声明、模块声明或导入已消失时返回 `reference_not_found`。
  *
  * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
- * @param fromFile - 导入方源文件的仓库相对 POSIX 路径。
- * @param toFile - 被导入方源文件的仓库相对 POSIX 路径。
+ * @param fromFile - 导入、调用或声明方源文件的仓库相对 POSIX 路径。
+ * @param toFile - 被导入方、命令所在或模块源文件的仓库相对 POSIX 路径。
+ * @param kind - 要定位的关系；省略时按源文件语言推断。
  * @returns 引用存在时的行号与有限源码片段，或可区分的失败原因。
  * @throws 导入方文件读取或解析失败时抛出异常；文件不存在时返回 `reference_not_found`。
  *
  * @example
  * ```ts
- * const result = await readArchitectureReference(root, "apps/a/src/api.ts", "packages/b/src/index.ts");
+ * const result = await readArchitectureReference(root, "src/main.ts", "src-tauri/src/commands.rs");
  * ```
  */
 export async function readArchitectureReference(
     workspaceRoot: string,
     fromFile: string,
     toFile: string,
+    kind?: ArchitectureReferenceKind,
 ): Promise<ArchitectureReferencePreviewResult> {
     let index: WorkspaceSourceIndex;
     try {
@@ -292,12 +459,30 @@ export async function readArchitectureReference(
         throw error;
     }
 
-    const referenceStart = findReferenceStart(
-        fromFile,
-        sourceText,
-        toFile,
-        index.absolutePathByFile,
+    let referenceStart: number | undefined;
+    const relation = kind ?? inferReferenceKind(
+        index.languageByFile.get(fromFile),
+        index.languageByFile.get(toFile),
     );
+    if (relation === "tauri-command") {
+        referenceStart = await findTauriReferenceStart(index, fromFile, sourceText, toFile);
+    } else if (relation === "rust-module" || relation === "rust-use" || relation === "rust-implements") {
+        const model = await buildRustWorkspaceModel(index);
+        if (relation === "rust-module") {
+            referenceStart = findModuleReferenceStart(index, moduleEntryFiles(model), fromFile, sourceText, toFile);
+        } else if (relation === "rust-use") {
+            referenceStart = findUseReferenceStart(index, model, fromFile, sourceText, toFile);
+        } else {
+            referenceStart = await findImplementsReferenceStart(index, model, fromFile, sourceText, toFile);
+        }
+    } else if (index.languageByFile.get(fromFile) === "typescript") {
+        referenceStart = findReferenceStart(
+            fromFile,
+            sourceText,
+            toFile,
+            index.absolutePathByFile,
+        );
+    }
     if (referenceStart === undefined) return { ok: false, error: "reference_not_found" };
 
     return { ok: true, preview: buildReferencePreview(sourceText, referenceStart) };
@@ -311,8 +496,9 @@ export async function readArchitectureReference(
  * 路由复用工作区绝对路径与扫描结果，外层须挂载 BrowserSessionAccess。架构扫描失败
  * 返回稳定的 503 `architecture_unavailable`，不返回部分图；规则文件缺失或无效时仍在
  * 图中返回 `ruleStatus`，且不产生违规标记。引用预览对扫描范围外的
- * 路径返回 400 `reference_unavailable`，对已消失的文件或导入返回 404
- * `reference_not_found`，读取或解析失败返回 503 `reference_unavailable`。
+ * 路径返回 400 `reference_unavailable`，对已消失的文件、导入、调用或模块声明返回
+ * 404 `reference_not_found`，读取或解析失败返回 503 `reference_unavailable`。
+ * 可选的 `kind` 参数选择 `tauri-command`、`rust-module`、`rust-use` 或 `rust-implements`，省略时按源文件语言推断。
  *
  * @param workspaceRoot - Composition Root 解析后的绝对执行工作目录。
  * @returns 提供架构图与引用预览的路由。
@@ -392,8 +578,10 @@ export function createBrowserArchitectureRoutes(
         try {
             const graph = await scanWorkspaceArchitecture(workspaceRoot, scanOptions);
             return context.json(graph satisfies BrowserArchitectureGraph);
-        } catch {
-            return context.json({ error: "architecture_unavailable" }, 503);
+        } catch (error) {
+            return error instanceof ArchviewerConfigError
+                ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
+                : context.json({ error: "architecture_unavailable" }, 503);
         }
     });
 
@@ -403,8 +591,12 @@ export function createBrowserArchitectureRoutes(
         if (fromFile === undefined || toFile === undefined) {
             return context.json({ error: "reference_unavailable" }, 400);
         }
+        const kind = parseReferenceKind(context.req.query("kind"));
+        if (kind === "invalid") {
+            return context.json({ error: "reference_unavailable" }, 400);
+        }
         try {
-            const result = await readArchitectureReference(workspaceRoot, fromFile, toFile);
+            const result = await readArchitectureReference(workspaceRoot, fromFile, toFile, kind);
             if (!result.ok) {
                 return context.json(
                     { error: result.error },
@@ -449,6 +641,18 @@ async function runMetricsRefresh(
     }
 }
 
+function parseReferenceKind(
+    value: string | undefined,
+): ArchitectureReferenceKind | undefined | "invalid" {
+    if (value === undefined) return undefined;
+    return value === "tauri-command"
+        || value === "rust-module"
+        || value === "rust-use"
+        || value === "rust-implements"
+        ? value
+        : "invalid";
+}
+
 function metricsFailureReason(message: string): string {
     const firstLine = message
         .split("\n")
@@ -459,7 +663,7 @@ function metricsFailureReason(message: string): string {
 
 async function isCollectableComponent(workspaceRoot: string, scope: string): Promise<boolean> {
     const root = await realpath(workspaceRoot);
-    const components = await discoverComponents(root);
+    const components = await resolveWorkspaceComponents(root);
     return components.some(({ component }) => component.id === scope && component.collectable);
 }
 
@@ -477,11 +681,260 @@ function findReferenceStart(
     return undefined;
 }
 
+/** 按源文件语言推断预览关系；返回 `undefined` 时按相对导入处理。 */
+function inferReferenceKind(
+    fromLanguage: ArchviewerLanguage | undefined,
+    toLanguage: ArchviewerLanguage | undefined,
+): ArchitectureReferenceKind | undefined {
+    if (toLanguage !== "rust") return undefined;
+    return fromLanguage === "rust" ? "rust-module" : "tauri-command";
+}
+
+interface RustWorkspaceModel {
+    readonly packages: ReadonlyMap<string, RustPackageInfo>;
+    readonly tree: RustModuleTree;
+}
+
+async function buildRustWorkspaceModel(
+    index: WorkspaceSourceIndex,
+    cache?: Map<string, string>,
+): Promise<RustWorkspaceModel> {
+    const indexedFiles = new Set(index.files.map((file) => file.path));
+    const packages = new Map<string, RustPackageInfo>();
+    const roots: RustModuleRoot[] = [];
+    for (const { component, language } of index.components) {
+        if (language !== "rust") continue;
+        const info = await readRustPackageInfo(index.root, component.sourceRoot, indexedFiles);
+        packages.set(component.sourceRoot, info);
+        roots.push({ root: component.sourceRoot, entryFiles: [...info.entryFiles] });
+    }
+    const tree = await buildRustModuleTree({
+        roots,
+        indexedFiles,
+        readSource: async (filePath) => {
+            const cached = cache?.get(filePath);
+            if (cached !== undefined) return cached;
+            const absolutePath = index.absolutePathByFile.get(filePath);
+            if (absolutePath === undefined) throw new Error(`Unknown Rust module source: ${filePath}`);
+            const sourceText = await readFile(absolutePath, "utf8");
+            cache?.set(filePath, sourceText);
+            return sourceText;
+        },
+    });
+    return { packages, tree };
+}
+
+function packageLibrary(info: RustPackageInfo | undefined): RustLibraryCrate | undefined {
+    return info?.libraryName !== undefined && info.libraryEntry !== undefined
+        ? { name: info.libraryName, entry: info.libraryEntry }
+        : undefined;
+}
+
+function moduleEntryFiles(model: RustWorkspaceModel): ReadonlySet<string> {
+    const entries = new Set<string>();
+    for (const info of model.packages.values()) {
+        for (const entry of info.entryFiles) entries.add(entry);
+    }
+    return entries;
+}
+
+/** 定位导入方中第一处解析到目标文件的 Rust `use` 路径。 */
+function findUseReferenceStart(
+    index: WorkspaceSourceIndex,
+    model: RustWorkspaceModel,
+    fromFile: string,
+    sourceText: string,
+    toFile: string,
+): number | undefined {
+    if (index.languageByFile.get(fromFile) !== "rust") return undefined;
+    const modulesByCrate = indexRustModules(model.tree.records);
+    const contexts = model.tree.records.filter((record) => record.file === fromFile);
+    if (contexts.length === 0) return undefined;
+    const sourceFile = index.files.find((file) => file.path === fromFile);
+    const component = sourceFile === undefined
+        ? undefined
+        : index.components.find(({ component: candidate }) => candidate.id === sourceFile.componentId);
+    const library = packageLibrary(
+        component === undefined ? undefined : model.packages.get(component.component.sourceRoot),
+    );
+    for (const declaration of extractRustUseDeclarations(sourceText)) {
+        const targets = new Set<string>();
+        for (const context of contexts) {
+            const target = resolveRustUsePath(declaration.path, context, modulesByCrate, library);
+            if (target !== undefined && target !== fromFile) targets.add(target);
+        }
+        if (targets.size === 1 && targets.has(toFile)) return declaration.start;
+    }
+    return undefined;
+}
+
+/** 定位导入方中第一处解析到目标文件的文件级 `mod` 声明。 */
+function findModuleReferenceStart(
+    index: WorkspaceSourceIndex,
+    entryFiles: ReadonlySet<string>,
+    fromFile: string,
+    sourceText: string,
+    toFile: string,
+): number | undefined {
+    if (index.languageByFile.get(fromFile) !== "rust") return undefined;
+    const indexedFiles = new Set(index.absolutePathByFile.keys());
+    for (const declaration of extractRustModuleDeclarations(sourceText)) {
+        const resolution = resolveRustModuleFile(fromFile, declaration.name, indexedFiles, entryFiles);
+        if (resolution.ok && resolution.file === toFile) return declaration.start;
+    }
+    return undefined;
+}
+
+/**
+ * 解析一条 trait 实现指向的实际 trait 声明文件。
+ *
+ * @remarks
+ * 完整或 `crate` / `self` / `super` / 库名开头的路径直接按模块树解析；单段路径
+ * 先查找同文件的直接 `use` 绑定，兼容 `as` 别名。目标文件必须声明对应 trait。
+ * 多个 crate 上下文或绑定得到不同目标时视为歧义。
+ */
+function resolveImplementationTarget(
+    implementation: RustTraitImplementation,
+    contexts: readonly RustModuleRecord[],
+    modulesByCrate: ReadonlyMap<string, ReadonlyMap<string, string>>,
+    library: RustLibraryCrate | undefined,
+    uses: readonly RustUseDeclaration[],
+    traitNamesByFile: ReadonlyMap<string, ReadonlySet<string>>,
+    fromFile: string,
+): string | undefined {
+    const candidates: { readonly path: readonly string[]; readonly declaredName: string }[] = [];
+    const first = implementation.path[0];
+    const anchored = implementation.path.length > 1
+        || first === "crate"
+        || first === "self"
+        || first === "super"
+        || (library !== undefined && first === library.name);
+    if (anchored) {
+        candidates.push({ path: implementation.path, declaredName: implementation.traitName });
+    } else {
+        for (const declaration of uses) {
+            if (declaration.localName !== implementation.traitName) continue;
+            const declaredName = localTraitNameOf(declaration.path);
+            if (declaredName !== undefined) {
+                candidates.push({ path: declaration.path, declaredName });
+            }
+        }
+    }
+
+    const targets = new Set<string>();
+    for (const candidate of candidates) {
+        for (const context of contexts) {
+            const resolved = resolveRustUsePath(candidate.path, context, modulesByCrate, library);
+            if (resolved === undefined || resolved === fromFile) continue;
+            if (traitNamesByFile.get(resolved)?.has(candidate.declaredName) === true) {
+                targets.add(resolved);
+            }
+        }
+    }
+    return targets.size === 1 ? [...targets][0] : undefined;
+}
+
+function localTraitNameOf(path: readonly string[]): string | undefined {
+    const last = path[path.length - 1];
+    return last === "self" ? path[path.length - 2] : last;
+}
+
+/** 定位导入方中第一处解析到目标 trait 实现声明。 */
+async function findImplementsReferenceStart(
+    index: WorkspaceSourceIndex,
+    model: RustWorkspaceModel,
+    fromFile: string,
+    sourceText: string,
+    toFile: string,
+): Promise<number | undefined> {
+    if (index.languageByFile.get(fromFile) !== "rust") return undefined;
+    const modulesByCrate = indexRustModules(model.tree.records);
+    const contexts = model.tree.records.filter((record) => record.file === fromFile);
+    if (contexts.length === 0) return undefined;
+    const sourceFile = index.files.find((file) => file.path === fromFile);
+    const component = sourceFile === undefined
+        ? undefined
+        : index.components.find(({ component: candidate }) => candidate.id === sourceFile.componentId);
+    const library = packageLibrary(
+        component === undefined ? undefined : model.packages.get(component.component.sourceRoot),
+    );
+    const uses = extractRustUseDeclarations(sourceText);
+    const traitNamesByFile = await collectRustTraitNames(index);
+    for (const implementation of extractRustTraitImplementations(sourceText)) {
+        const target = resolveImplementationTarget(
+            implementation,
+            contexts,
+            modulesByCrate,
+            library,
+            uses,
+            traitNamesByFile,
+            fromFile,
+        );
+        if (target === toFile) return implementation.start;
+    }
+    return undefined;
+}
+
+async function collectRustTraitNames(
+    index: WorkspaceSourceIndex,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+    const traitNamesByFile = new Map<string, ReadonlySet<string>>();
+    for (const file of index.files) {
+        if (index.languageByFile.get(file.path) !== "rust") continue;
+        const absolutePath = index.absolutePathByFile.get(file.path);
+        if (absolutePath === undefined) continue;
+        const traitNames = extractRustTraitNames(await readFile(absolutePath, "utf8"));
+        if (traitNames.length > 0) traitNamesByFile.set(file.path, new Set(traitNames));
+    }
+    return traitNamesByFile;
+}
+
+/**
+ * 定位导入方中第一处唯一映射到目标 Rust 文件的 Tauri 调用。
+ *
+ * @remarks
+ * 命令声明集合与架构扫描使用同一规则：只统计已配置 Rust 根中的
+ * `#[tauri::command]` 声明，命令名必须恰好对应一处声明且位于 `toFile`。调用方不是
+ * TypeScript / JavaScript 源码或没有匹配调用时返回 `undefined`。
+ */
+async function findTauriReferenceStart(
+    index: WorkspaceSourceIndex,
+    fromFile: string,
+    sourceText: string,
+    toFile: string,
+): Promise<number | undefined> {
+    if (index.languageByFile.get(fromFile) !== "typescript") return undefined;
+    const declarations = await collectRustCommandDeclarations(index);
+    for (const invocation of extractTauriInvocations(sourceText, fromFile)) {
+        const declaringFiles = declarations.get(invocation.command);
+        if (declaringFiles?.length === 1 && declaringFiles[0] === toFile) return invocation.start;
+    }
+    return undefined;
+}
+
+async function collectRustCommandDeclarations(
+    index: WorkspaceSourceIndex,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+    const declarations = new Map<string, string[]>();
+    for (const file of index.files) {
+        if (index.languageByFile.get(file.path) !== "rust") continue;
+        const absolutePath = index.absolutePathByFile.get(file.path);
+        if (absolutePath === undefined) continue;
+        const sourceText = await readFile(absolutePath, "utf8");
+        for (const command of extractTauriCommandNames(sourceText)) {
+            const declaringFiles = declarations.get(command);
+            if (declaringFiles === undefined) declarations.set(command, [file.path]);
+            else declaringFiles.push(file.path);
+        }
+    }
+    return declarations;
+}
+
 async function resolveIndexedSourceFile(
     index: WorkspaceSourceIndex,
     filePath: string,
 ): Promise<ResolvedSourceFile> {
-    if (!isScannedSourcePath(filePath)) {
+    if (!isWithinSourceRoots(filePath, index.components)) {
         return { ok: false, error: "reference_unavailable" };
     }
     const absolutePath = index.absolutePathByFile.get(filePath);
@@ -521,85 +974,40 @@ function lineNumberAt(sourceText: string, offset: number): number {
     return line;
 }
 
-function isScannedSourcePath(filePath: string): boolean {
+function isWithinSourceRoots(
+    filePath: string,
+    components: readonly DiscoveredComponent[],
+): boolean {
     const segments = filePath.split("/");
     if (segments.some((segment) => segment.length === 0 || segment === "." || segment === "..")) return false;
-    if (!SOURCE_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase())) return false;
-    if (segments[0] === WORKSPACE_SOURCE_ROOT) return segments.length >= 2;
-    if (segments.length < 4) return false;
-    if (!COMPONENT_DIRECTORIES.some(({ directory }) => directory === segments[0])) return false;
-    return segments[2] === "src";
-}
-
-async function discoverComponents(workspaceRoot: string): Promise<DiscoveredComponent[]> {
-    const components: DiscoveredComponent[] = [];
-    const workspaceSourceRoot = path.join(workspaceRoot, WORKSPACE_SOURCE_ROOT);
-    const workspaceSourceStat = await lstat(workspaceSourceRoot).catch((error: unknown) => {
-        if (isMissingDirectory(error)) return undefined;
-        throw error;
-    });
-    if (workspaceSourceStat?.isDirectory() === true) {
-        components.push({
-            component: {
-                id: WORKSPACE_SOURCE_ROOT,
-                name: WORKSPACE_SOURCE_ROOT,
-                kind: "workspace",
-                sourceRoot: WORKSPACE_SOURCE_ROOT,
-                collectable: isCollectableScope(WORKSPACE_SOURCE_ROOT),
-            },
-            absoluteSourceRoot: workspaceSourceRoot,
-        });
-    }
-
-    for (const { directory, kind } of COMPONENT_DIRECTORIES) {
-        let entries;
-        try {
-            entries = await readdir(path.join(workspaceRoot, directory), { withFileTypes: true });
-        } catch (error) {
-            if (isMissingDirectory(error)) continue;
-            throw error;
-        }
-        for (const entry of entries) {
-            if (!entry.isDirectory()) continue;
-            const sourceRoot = `${directory}/${entry.name}/src`;
-            const absoluteSourceRoot = path.join(workspaceRoot, directory, entry.name, "src");
-            const sourceStat = await lstat(absoluteSourceRoot).catch((error: unknown) => {
-                if (isMissingDirectory(error)) return undefined;
-                throw error;
-            });
-            if (sourceStat?.isDirectory() !== true) continue;
-            components.push({
-                component: {
-                    id: `${directory}/${entry.name}`,
-                    name: entry.name,
-                    kind,
-                    sourceRoot,
-                    collectable: isCollectableScope(`${directory}/${entry.name}`),
-                },
-                absoluteSourceRoot,
-            });
-        }
-    }
-    return components.sort((left, right) => compareText(left.component.id, right.component.id));
+    const extension = path.posix.extname(filePath).toLowerCase();
+    return components.some(({ component, sourceExtensions }) => sourceExtensions.has(extension)
+        && filePath.startsWith(`${component.sourceRoot}/`));
 }
 
 async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<WorkspaceSourceIndex> {
     const root = await realpath(workspaceRoot);
-    const components = await discoverComponents(root);
+    const components = await resolveWorkspaceComponents(root);
     const files: BrowserArchitectureFile[] = [];
     const absolutePathByFile = new Map<string, string>();
-    for (const { component, absoluteSourceRoot } of components) {
-        for (const absolutePath of await collectSourceFiles(absoluteSourceRoot)) {
+    const languageByFile = new Map<string, ArchviewerLanguage>();
+    for (const { component, absoluteSourceRoot, language, sourceExtensions, skipNodeModules } of components) {
+        for (const absolutePath of await collectSourceFiles(absoluteSourceRoot, sourceExtensions, skipNodeModules)) {
             const relativePath = toPosixPath(path.relative(root, absolutePath));
             files.push({ path: relativePath, componentId: component.id });
             absolutePathByFile.set(relativePath, absolutePath);
+            languageByFile.set(relativePath, language);
         }
     }
     files.sort((left, right) => compareText(left.path, right.path));
-    return { root, components, files, absolutePathByFile };
+    return { root, components, files, absolutePathByFile, languageByFile };
 }
 
-async function collectSourceFiles(directory: string): Promise<string[]> {
+async function collectSourceFiles(
+    directory: string,
+    sourceExtensions: ReadonlySet<string>,
+    skipNodeModules: boolean,
+): Promise<string[]> {
     let entries;
     try {
         entries = await readdir(directory, { withFileTypes: true });
@@ -611,8 +1019,9 @@ async function collectSourceFiles(directory: string): Promise<string[]> {
     for (const entry of entries) {
         const absolutePath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
-            files.push(...await collectSourceFiles(absolutePath));
-        } else if (entry.isFile() && SOURCE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+            if (skipNodeModules && entry.name === "node_modules") continue;
+            files.push(...await collectSourceFiles(absolutePath, sourceExtensions, skipNodeModules));
+        } else if (entry.isFile() && sourceExtensions.has(path.extname(entry.name).toLowerCase())) {
             files.push(absolutePath);
         }
     }
@@ -626,14 +1035,24 @@ function relativeImportCandidates(fromFile: string, specifier: string): readonly
     if (base === ".." || base.startsWith("../") || path.posix.isAbsolute(base)) return [];
 
     const extension = path.posix.extname(base).toLowerCase();
-    if (extension === ".ts" || extension === ".tsx") {
+    if (extension === ".ts" || extension === ".tsx" || extension === ".mjs" || extension === ".cjs") {
         return [base];
     }
     if (extension === ".js" || extension === ".jsx") {
         const withoutExtension = base.slice(0, -extension.length);
-        return [`${withoutExtension}.ts`, `${withoutExtension}.tsx`];
+        return [base, `${withoutExtension}.ts`, `${withoutExtension}.tsx`];
     }
-    return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`];
+    return [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}/index.ts`,
+        `${base}/index.tsx`,
+        `${base}.js`,
+        `${base}.jsx`,
+        `${base}/index.js`,
+        `${base}/index.jsx`,
+    ];
 }
 
 function resolveRelativeImport(

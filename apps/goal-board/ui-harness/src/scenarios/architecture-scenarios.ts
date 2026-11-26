@@ -236,3 +236,179 @@ export const architectureCrapLongLabelScenario: FixtureScenario = {
   description: "Architecture with a long file name and a high CRAP score",
   architecture: { data: LONG_CRAP_GRAPH },
 };
+
+const TAURI_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+    {
+      id: "src-tauri/src",
+      name: "src-tauri/src",
+      kind: "workspace",
+      sourceRoot: "src-tauri/src",
+      collectable: false,
+    },
+  ],
+  files: [
+    { path: "src-tauri/src/commands.rs", componentId: "src-tauri/src" },
+    { path: "src/main.ts", componentId: "src" },
+  ],
+  dependencies: [
+    { from: "src/main.ts", to: "src-tauri/src/commands.rs", kind: "tauri-command" },
+  ],
+};
+
+const TAURI_CALL_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 2,
+  lines: [
+    'import { invoke } from "@tauri-apps/api/core";',
+    'export const run = () => invoke<string>("read_text");',
+  ],
+};
+
+/** 含一条 Tauri 调用边的双根工作区架构场景。 */
+export const architectureTauriScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-tauri",
+  description: "Architecture with a Tauri command invocation",
+  architecture: { data: TAURI_GRAPH },
+  architectureReference: { data: TAURI_CALL_PREVIEW },
+};
+
+const RUST_MODULE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+    {
+      id: "src-tauri/src",
+      name: "src-tauri/src",
+      kind: "workspace",
+      sourceRoot: "src-tauri/src",
+      collectable: false,
+    },
+  ],
+  files: [
+    { path: "src-tauri/src/commands.rs", componentId: "src-tauri/src" },
+    { path: "src-tauri/src/lib.rs", componentId: "src-tauri/src" },
+    { path: "src/main.ts", componentId: "src" },
+  ],
+  dependencies: [
+    { from: "src-tauri/src/lib.rs", to: "src-tauri/src/commands.rs", kind: "rust-module" },
+    { from: "src/main.ts", to: "src-tauri/src/commands.rs", kind: "tauri-command" },
+  ],
+};
+
+const RUST_MODULE_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 1,
+  lines: ["pub mod commands;"],
+};
+
+/** 同时含 Tauri 调用与 Rust 模块声明的双根工作区场景。 */
+export const architectureRustModuleScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-rust-module",
+  description: "Architecture with a Rust module declaration",
+  architecture: { data: RUST_MODULE_GRAPH },
+  architectureReference: { data: RUST_MODULE_PREVIEW },
+};
+
+const RUST_USE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+    {
+      id: "src-tauri/src",
+      name: "src-tauri/src",
+      kind: "workspace",
+      sourceRoot: "src-tauri/src",
+      collectable: false,
+    },
+  ],
+  files: [
+    { path: "src-tauri/src/commands.rs", componentId: "src-tauri/src" },
+    { path: "src-tauri/src/commands/io.rs", componentId: "src-tauri/src" },
+  ],
+  dependencies: [
+    { from: "src-tauri/src/commands.rs", to: "src-tauri/src/commands/io.rs", kind: "rust-module" },
+    { from: "src-tauri/src/commands.rs", to: "src-tauri/src/commands/io.rs", kind: "rust-use" },
+  ],
+};
+
+const RUST_USE_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 1,
+  lines: ["use self::io::read;"],
+};
+
+/** 同一文件对同时含 `mod` 与 `use` 关系的架构场景。 */
+export const architectureRustUseScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-rust-use",
+  description: "Architecture with mod and use relations between the same files",
+  architecture: { data: RUST_USE_GRAPH },
+  architectureReference: { data: RUST_USE_PREVIEW },
+};
+
+const RUST_MEMBERS_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+  ],
+  files: [
+    {
+      path: "src/storage.rs",
+      componentId: "src",
+      publicFunctions: [
+        { name: "open", line: 1 },
+        { name: "read_text", line: 6, tauriCommand: true },
+      ],
+    },
+    { path: "src/store.rs", componentId: "src" },
+  ],
+  dependencies: [
+    { from: "src/storage.rs", to: "src/store.rs", kind: "rust-implements" },
+  ],
+};
+
+const RUST_MEMBERS_PREVIEW: BrowserArchitectureReferencePreview = {
+  startLine: 1,
+  referenceLine: 3,
+  lines: ["pub fn open() {}", "", "impl crate::store::Store for DiskStore {}"],
+};
+
+/** 含公开函数与 trait 实现边的 Rust 架构场景。 */
+export const architectureRustMembersScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-rust-members",
+  description: "Architecture with public functions and a trait implementation",
+  architecture: { data: RUST_MEMBERS_GRAPH },
+  architectureReference: { data: RUST_MEMBERS_PREVIEW },
+};
+
+const RUST_EXTERNAL_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+  ],
+  files: [
+    { path: "src/config.rs", componentId: "src" },
+    { path: "src/lib.rs", componentId: "src" },
+  ],
+  dependencies: [
+    { from: "src/lib.rs", to: "src/config.rs", kind: "rust-module" },
+  ],
+  externalCrates: [
+    {
+      id: "external:src:wire",
+      componentId: "src",
+      alias: "wire",
+      package: "serde",
+      referencedBy: ["src/config.rs"],
+    },
+  ],
+};
+
+/** 含带别名外部依赖的 Rust 架构场景。 */
+export const architectureRustExternalScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-rust-external",
+  description: "Architecture with a renamed external dependency",
+  architecture: { data: RUST_EXTERNAL_GRAPH },
+};

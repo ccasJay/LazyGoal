@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 
 import type {
+  BrowserArchitectureDependency,
+  BrowserArchitectureExternalCrate,
   BrowserArchitectureFile,
   BrowserArchitectureGraph,
 } from "../../../../packages/web-contracts/src/index";
@@ -69,6 +71,9 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
     : undefined;
   const selectedFile = selectedNode?.kind === "file"
     ? graph.files.find((file) => file.path === selectedNode.id)
+    : undefined;
+  const selectedExternal = selectedNode?.kind === "external"
+    ? (graph.externalCrates ?? []).find((crate) => crate.id === selectedNode.id)
     : undefined;
   const activeComponent = level.scopeId === null
     ? undefined
@@ -143,11 +148,13 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
         ? `, ${countLabel(selectedConnection.violationCount, "rule violation")}`
         : ""
     }`
-    : selectedFile === undefined
-      ? "No connection selected"
-      : `${selectedFile.path}${selectedFile.crap === undefined
-        ? ", no CRAP data"
-        : `, ${selectedFile.crap.functionName}, CRAP ${selectedFile.crap.crap}`}`;
+    : selectedExternal !== undefined
+      ? `${selectedExternal.alias}, package ${selectedExternal.package}, ${countLabel(selectedExternal.referencedBy.length, "file")}`
+      : selectedFile === undefined
+        ? "No connection selected"
+        : `${selectedFile.path}${selectedFile.crap === undefined
+          ? ", no CRAP data"
+          : `, ${selectedFile.crap.functionName}, CRAP ${selectedFile.crap.crap}`}`;
 
   return (
     <>
@@ -312,12 +319,16 @@ export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspac
 
         <aside className="architecture-details" aria-labelledby="architecture-details-heading">
           <h2 id="architecture-details-heading">
-            {selectedFile === undefined ? "Connection details" : "File details"}
+            {selectedExternal !== undefined
+              ? "External crate"
+              : selectedFile === undefined ? "Connection details" : "File details"}
           </h2>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
           <div className="architecture-detail-scroll">
             {selectedConnection !== undefined ? (
               <ConnectionDetails connection={selectedConnection} />
+            ) : selectedExternal !== undefined ? (
+              <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
               <FileDetails file={selectedFile} />
             ) : (
@@ -340,6 +351,22 @@ function FileDetails({ file }: FileDetailsProps) {
       <div className="architecture-detail-title">
         <span title={file.path}>{file.path}</span>
       </div>
+      {file.publicFunctions !== undefined && file.publicFunctions.length > 0 && (
+        <div className="architecture-file-functions">
+          <p className="architecture-function-heading">Public functions</p>
+          <ul className="architecture-function-list">
+            {file.publicFunctions.map((fn) => (
+              <li key={`${fn.name}:${fn.line}`} className="architecture-function-item">
+                <code>{fn.name}</code>
+                <span className="architecture-function-line">Line {fn.line}</span>
+                {fn.tauriCommand === true && (
+                  <span className="architecture-detail-kind">Tauri command</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {file.crap === undefined ? (
         <p className="architecture-empty">No CRAP data</p>
       ) : (
@@ -382,6 +409,36 @@ function FileDetails({ file }: FileDetailsProps) {
   );
 }
 
+interface ExternalCrateDetailsProps {
+  readonly crate: BrowserArchitectureExternalCrate;
+}
+
+function ExternalCrateDetails({ crate }: ExternalCrateDetailsProps) {
+  return (
+    <>
+      <div className="architecture-detail-title">
+        <span title={crate.alias}>{crate.alias}</span>
+      </div>
+      <dl className="architecture-file-metrics">
+        <div>
+          <dt>Package</dt>
+          <dd>{crate.package}</dd>
+        </div>
+      </dl>
+      <div className="architecture-file-functions">
+        <p className="architecture-function-heading">Referenced by</p>
+        <ul className="architecture-function-list">
+          {crate.referencedBy.map((file) => (
+            <li key={file} className="architecture-function-item">
+              <code>{file}</code>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 interface ConnectionDetailsProps {
   readonly connection: ArchitectureConnection;
 }
@@ -397,10 +454,16 @@ function ConnectionDetails({ connection }: ConnectionDetailsProps) {
       <p className="architecture-detail-count">{countLabel(connection.files.length, "file")}</p>
       <ul className="architecture-detail-list">
         {connection.files.map((file) => (
-          <li key={`${file.from}\u0000${file.to}`} className="architecture-detail-item">
+          <li
+            key={`${file.from}\u0000${file.to}\u0000${file.kind ?? "import"}`}
+            className="architecture-detail-item"
+          >
             <ArchitectureFilePair file={file} />
             <ArrowRight className="architecture-detail-arrow" size={12} aria-hidden="true" />
             <code>{file.to}</code>
+            {file.kind !== undefined && (
+              <span className="architecture-detail-kind">{dependencyKindLabel(file.kind)}</span>
+            )}
             {file.violation !== undefined && (
               <span className="architecture-detail-violation">
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -412,6 +475,13 @@ function ConnectionDetails({ connection }: ConnectionDetailsProps) {
       </ul>
     </>
   );
+}
+
+function dependencyKindLabel(kind: NonNullable<BrowserArchitectureDependency["kind"]>): string {
+  if (kind === "tauri-command") return "Tauri command";
+  if (kind === "rust-module") return "Rust module";
+  if (kind === "rust-implements") return "Rust implementation";
+  return "Rust use";
 }
 
 function componentNameOf(filePath: string): string {

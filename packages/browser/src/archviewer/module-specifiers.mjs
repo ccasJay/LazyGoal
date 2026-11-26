@@ -14,6 +14,17 @@ const AST_METADATA_KEYS = new Set([
     "tokens",
 ]);
 
+const TAURI_CORE_MODULE = "@tauri-apps/api/core";
+const TAURI_INVOKE_NAME = "invoke";
+const FUNCTION_NODE_TYPES = new Set([
+    "FunctionDeclaration",
+    "FunctionExpression",
+    "ArrowFunctionExpression",
+    "ObjectMethod",
+    "ClassMethod",
+    "ClassPrivateMethod",
+]);
+
 /**
  * 读取字符串字面量引用及其源码位置；动态表达式、模板与变量引用返回 undefined。
  *
@@ -68,8 +79,264 @@ function collectModuleReferenceNodes(node, references) {
     }
 }
 
+/** 从 AST 收集按模块路径位置排序并去重的模块引用。 */
+function collectModuleReferences(ast) {
+    const references = [];
+    collectModuleReferenceNodes(ast, references);
+    references.sort((left, right) => left.start - right.start);
+    const seen = new Set();
+    return references.filter((reference) => {
+        if (seen.has(reference.specifier)) return false;
+        seen.add(reference.specifier);
+        return true;
+    });
+}
+
+/** 把解构模式中的绑定名加入作用域。 */
+function addPatternNames(pattern, names) {
+    if (pattern === null || typeof pattern !== "object") return;
+    switch (pattern.type) {
+        case "Identifier":
+            names.add(pattern.name);
+            return;
+        case "ObjectPattern":
+            for (const property of pattern.properties ?? []) {
+                if (property.type === "RestElement") addPatternNames(property.argument, names);
+                else addPatternNames(property.value, names);
+            }
+            return;
+        case "ArrayPattern":
+            for (const element of pattern.elements ?? []) addPatternNames(element, names);
+            return;
+        case "AssignmentPattern":
+            addPatternNames(pattern.left, names);
+            return;
+        case "RestElement":
+            addPatternNames(pattern.argument, names);
+            return;
+        case "TSParameterProperty":
+            addPatternNames(pattern.parameter, names);
+            return;
+        default:
+            return;
+    }
+}
+
+/** 创建一个以父作用域串联的词法作用域。 */
+function createScope(parent) {
+    return { parent, names: new Set() };
+}
+
+/** 判断名字在作用域链中是否被非导入绑定遮蔽。 */
+function isShadowed(scope, name) {
+    for (let current = scope; current !== null; current = current.parent) {
+        if (current.names.has(name)) return true;
+    }
+    return false;
+}
+
+/** 收集一条语句声明的绑定；`var` 由函数作用域单独收集。 */
+function declareStatementBindings(statement, scope, tauriNames) {
+    if (statement === null || typeof statement !== "object") return;
+    switch (statement.type) {
+        case "FunctionDeclaration":
+        case "ClassDeclaration":
+            if (statement.id?.type === "Identifier") scope.names.add(statement.id.name);
+            return;
+        case "VariableDeclaration":
+            if (statement.kind === "var") return;
+            for (const declarator of statement.declarations ?? []) addPatternNames(declarator.id, scope.names);
+            return;
+        case "ImportDeclaration": {
+            const isTauriImport = statement.source?.value === TAURI_CORE_MODULE;
+            for (const specifier of statement.specifiers ?? []) {
+                if (isTauriImport && tauriNames.has(specifier.local.name)) continue;
+                scope.names.add(specifier.local.name);
+            }
+            return;
+        }
+        case "ExportNamedDeclaration":
+        case "ExportDefaultDeclaration":
+            declareStatementBindings(statement.declaration, scope, tauriNames);
+            return;
+        default:
+            return;
+    }
+}
+
+/** 收集函数作用域内的 `var` 绑定；不进入嵌套函数。 */
+function collectVarBindings(node, scope) {
+    if (Array.isArray(node)) {
+        for (const item of node) collectVarBindings(item, scope);
+        return;
+    }
+    if (node === null || typeof node !== "object" || typeof node.type !== "string") return;
+    if (FUNCTION_NODE_TYPES.has(node.type)) return;
+    if (node.type === "VariableDeclaration" && node.kind === "var") {
+        for (const declarator of node.declarations ?? []) addPatternNames(declarator.id, scope.names);
+    }
+    for (const [key, value] of Object.entries(node)) {
+        if (AST_METADATA_KEYS.has(key)) continue;
+        if (value !== null && typeof value === "object") collectVarBindings(value, scope);
+    }
+}
+
 /**
- * 按文件扩展名选择 TypeScript / TSX 语法解析源文件。
+ * 收集来自 `@tauri-apps/api/core` 的 `invoke` 调用。
+ *
+ * @remarks
+ * 只接受命名导入（含别名）前的直接调用与单一字符串字面量参数；本地函数、参数或
+ * 块级绑定遮蔽同一名字时省略该作用域内的调用。
+ */
+function collectTauriInvocations(ast) {
+    const tauriNames = new Set();
+    for (const statement of ast.program.body) {
+        if (statement.type !== "ImportDeclaration" || statement.source?.value !== TAURI_CORE_MODULE) continue;
+        if (statement.importKind === "type") continue;
+        for (const specifier of statement.specifiers ?? []) {
+            if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") continue;
+            const importedName = specifier.imported?.type === "Identifier"
+                ? specifier.imported.name
+                : specifier.imported?.value;
+            if (importedName === TAURI_INVOKE_NAME) tauriNames.add(specifier.local.name);
+        }
+    }
+    if (tauriNames.size === 0) return [];
+
+    const state = { tauriNames, invocations: [] };
+    walkTauriScope(ast.program, null, state);
+    return state.invocations.sort((left, right) => left.start - right.start);
+}
+
+/** 遍历 AST，在词法作用域内记录未被遮蔽的 `invoke("…")` 调用。 */
+function walkTauriScope(node, scope, state) {
+    if (Array.isArray(node)) {
+        for (const item of node) walkTauriScope(item, scope, state);
+        return;
+    }
+    if (node === null || typeof node !== "object" || typeof node.type !== "string") return;
+
+    switch (node.type) {
+        case "Program": {
+            const programScope = createScope(null);
+            for (const statement of node.body) declareStatementBindings(statement, programScope, state.tauriNames);
+            for (const statement of node.body) walkTauriScope(statement, programScope, state);
+            return;
+        }
+        case "FunctionDeclaration":
+        case "FunctionExpression":
+        case "ArrowFunctionExpression":
+        case "ObjectMethod":
+        case "ClassMethod":
+        case "ClassPrivateMethod": {
+            const functionScope = createScope(scope);
+            if (node.type === "FunctionExpression" && node.id?.type === "Identifier") {
+                functionScope.names.add(node.id.name);
+            }
+            for (const parameter of node.params ?? []) addPatternNames(parameter, functionScope.names);
+            collectVarBindings(node.body, functionScope);
+            walkTauriScope(node.body, functionScope, state);
+            return;
+        }
+        case "BlockStatement": {
+            const blockScope = createScope(scope);
+            for (const statement of node.body) declareStatementBindings(statement, blockScope, state.tauriNames);
+            for (const statement of node.body) walkTauriScope(statement, blockScope, state);
+            return;
+        }
+        case "CatchClause": {
+            const catchScope = createScope(scope);
+            addPatternNames(node.param, catchScope.names);
+            walkTauriScope(node.body, catchScope, state);
+            return;
+        }
+        case "ForStatement":
+        case "ForInStatement":
+        case "ForOfStatement": {
+            const loopScope = createScope(scope);
+            const declaration = node.type === "ForStatement" ? node.init : node.left;
+            if (declaration?.type === "VariableDeclaration" && declaration.kind !== "var") {
+                for (const declarator of declaration.declarations ?? []) {
+                    addPatternNames(declarator.id, loopScope.names);
+                }
+            }
+            walkTauriScope(declaration, loopScope, state);
+            walkTauriScope(node.test, loopScope, state);
+            walkTauriScope(node.update, loopScope, state);
+            walkTauriScope(node.body, loopScope, state);
+            return;
+        }
+        case "SwitchStatement": {
+            const switchScope = createScope(scope);
+            for (const switchCase of node.cases ?? []) {
+                for (const statement of switchCase.consequent ?? []) {
+                    declareStatementBindings(statement, switchScope, state.tauriNames);
+                }
+            }
+            walkTauriScope(node.discriminant, switchScope, state);
+            for (const switchCase of node.cases ?? []) {
+                walkTauriScope(switchCase.test, switchScope, state);
+                for (const statement of switchCase.consequent ?? []) {
+                    walkTauriScope(statement, switchScope, state);
+                }
+            }
+            return;
+        }
+        case "CallExpression":
+        case "OptionalCallExpression": {
+            const callee = node.callee;
+            if (callee?.type === "Identifier" && state.tauriNames.has(callee.name)
+                && !isShadowed(scope, callee.name)) {
+                const firstArgument = node.arguments?.[0];
+                if (node.arguments?.length === 1 && firstArgument?.type === "StringLiteral") {
+                    state.invocations.push({
+                        command: firstArgument.value,
+                        start: node.start ?? firstArgument.start ?? 0,
+                    });
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
+    for (const [key, value] of Object.entries(node)) {
+        if (AST_METADATA_KEYS.has(key) || key === "type") continue;
+        if (value !== null && typeof value === "object") walkTauriScope(value, scope, state);
+    }
+}
+
+/**
+ * 按文件扩展名选择 JavaScript / TypeScript 语法模式。
+ *
+ * @remarks
+ * `.ts` 使用 TypeScript 模块模式并禁用 JSX，`.tsx` 启用 JSX，`.jsx` 只启用 JSX，
+ * `.mjs` 使用模块模式，`.cjs` 使用 CommonJS 模式，其余 `.js` 交给 Babel 自动判别
+ * 脚本或模块。
+ *
+ * @param relativePath - 源文件相对仓库根的 POSIX 路径。
+ * @returns Babel 解析选项。
+ */
+function parseOptionsFor(relativePath) {
+    switch (path.extname(relativePath).toLowerCase()) {
+        case ".ts":
+            return { sourceType: "module", plugins: ["typescript"] };
+        case ".tsx":
+            return { sourceType: "module", plugins: ["typescript", "jsx"] };
+        case ".jsx":
+            return { sourceType: "module", plugins: ["jsx"] };
+        case ".mjs":
+            return { sourceType: "module", plugins: [] };
+        case ".cjs":
+            return { sourceType: "commonjs", plugins: [] };
+        default:
+            return { sourceType: "unambiguous", plugins: [] };
+    }
+}
+
+/**
+ * 按文件扩展名选择 JavaScript / TypeScript 语法解析源文件。
  *
  * @param sourceText - 待解析的源文件内容。
  * @param relativePath - 源文件相对仓库根的 POSIX 路径；用于选择语法模式与报告错误。
@@ -77,10 +344,8 @@ function collectModuleReferenceNodes(node, references) {
  * @throws 源文件不符合所选语法时抛出包含相对路径与解析器消息的 Error。
  */
 function parseModuleAst(sourceText, relativePath) {
-    const plugins = ["typescript"];
-    if (path.extname(relativePath).toLowerCase() === ".tsx") plugins.push("jsx");
     try {
-        return parse(sourceText, { sourceType: "module", plugins });
+        return parse(sourceText, parseOptionsFor(relativePath));
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`无法解析源文件：${relativePath}：${message}`);
@@ -94,13 +359,14 @@ function parseModuleAst(sourceText, relativePath) {
  * 覆盖静态与侧效导入、`import type` / `export type … from`、命名与全部再导出、
  * 类型位置与字面量动态 `import()`、字面量 `require()` 与 `import x = require("…")`。
  * 结果按模块路径字面量的源码位置排序并去重，因此同一说明符只保留首次出现；注释、
- * 字符串、模板、正则与 `import.meta` 不产生引用。`.ts` 禁用 JSX 以接受尖括号类型
- * 断言，`.tsx` 启用 JSX。
+ * 字符串、模板、正则与 `import.meta` 不产生引用。语法模式由扩展名决定：`.ts` 禁用
+ * JSX 以接受尖括号类型断言，`.tsx` 与 `.jsx` 启用 JSX，`.mjs` 使用模块模式，`.cjs`
+ * 使用 CommonJS 模式，普通 `.js` 自动判别脚本或模块。
  *
  * @param sourceText - 待解析的源文件内容。
  * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
  * @returns 按首次出现顺序去重的模块引用；`start` 是模块路径字面量的源码偏移。
- * @throws 源文件无法按 TypeScript/TSX 解析时抛出包含相对路径与解析器消息的 Error。
+ * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
  *
  * @example
  * ```ts
@@ -108,15 +374,57 @@ function parseModuleAst(sourceText, relativePath) {
  * ```
  */
 export function extractModuleReferences(sourceText, relativePath) {
-    const references = [];
-    collectModuleReferenceNodes(parseModuleAst(sourceText, relativePath), references);
-    references.sort((left, right) => left.start - right.start);
-    const seen = new Set();
-    return references.filter((reference) => {
-        if (seen.has(reference.specifier)) return false;
-        seen.add(reference.specifier);
-        return true;
-    });
+    return collectModuleReferences(parseModuleAst(sourceText, relativePath));
+}
+
+/**
+ * 从源码提取来自 `@tauri-apps/api/core` 的 `invoke` 调用。
+ *
+ * @remarks
+ * 只识别命名导入（支持 `invoke as tauriInvoke` 别名）后的直接调用，调用必须携带
+ * 单一字符串字面量命令名。本地函数、参数、`var`/`let`/`const` 或其他块级绑定
+ * 遮蔽同一名字时，对应作用域内的调用被省略；动态命令名不产生结果。
+ *
+ * @param sourceText - 待解析的源文件内容。
+ * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
+ * @returns 按源码顺序排列的调用；`start` 是调用表达式的源码偏移。
+ * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
+ *
+ * @example
+ * ```ts
+ * const calls = extractTauriInvocations(
+ *   'import { invoke } from "@tauri-apps/api/core"; invoke("read_text");',
+ *   "src/main.ts",
+ * );
+ * ```
+ */
+export function extractTauriInvocations(sourceText, relativePath) {
+    return collectTauriInvocations(parseModuleAst(sourceText, relativePath));
+}
+
+/**
+ * 一次解析同时提取相对导入引用与 Tauri 调用。
+ *
+ * @remarks
+ * 供架构扫描在单个源文件上同时收集两类信息，避免重复解析。结果分别与
+ * `extractModuleReferences` 和 `extractTauriInvocations` 一致。
+ *
+ * @param sourceText - 待解析的源文件内容。
+ * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
+ * @returns 去重的模块引用与按源码顺序排列的 Tauri 调用。
+ * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
+ *
+ * @example
+ * ```ts
+ * const { references, tauriInvocations } = extractModuleAnalysis(source, "src/main.ts");
+ * ```
+ */
+export function extractModuleAnalysis(sourceText, relativePath) {
+    const ast = parseModuleAst(sourceText, relativePath);
+    return {
+        references: collectModuleReferences(ast),
+        tauriInvocations: collectTauriInvocations(ast),
+    };
 }
 
 /**
@@ -128,7 +436,7 @@ export function extractModuleReferences(sourceText, relativePath) {
  * @param sourceText - 待解析的源文件内容。
  * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
  * @returns 按首次出现顺序去重的模块说明符。
- * @throws 源文件无法按 TypeScript/TSX 解析时抛出包含相对路径与解析器消息的 Error。
+ * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
  *
  * @example
  * ```ts
