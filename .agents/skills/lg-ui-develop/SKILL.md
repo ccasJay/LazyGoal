@@ -69,7 +69,7 @@ npm run test:ui-visual             # 像素比较
 ## 前置条件与能力边界
 
 - 阶段三依赖 goal-board UI harness 提供的 `npm run ui` 与 `npm run test:ui-visual`。这些脚本不存在时，只执行阶段一和阶段二，并明确说明视觉验收未执行；不得用其他方式宣布验收通过。
-- 当前只有 board、session、trajectory、settings 四个视图，单一 1280×900 桌面视口，浅色模式。窄屏与移动端尚未纳入自动验收，需要时人工核对。
+- 当前只有 architecture、session、trajectory、settings 四个视图，单一 1280×900 桌面视口，浅色模式。窄屏与移动端尚未纳入自动验收，需要时人工核对。
 - fixture 场景是静态快照，不支持运行时状态迁移。审批中、执行中、失败等中间态无法通过 harness 主动推进。
 - `--attach` 模式下 session 与 trajectory 不可用，只能验 board 与 settings。
 - 视图定位目前基于 CSS class。UI 重构导致 class 变化时应同步更新 `VIEW_REGISTRY`，并在交付说明中写出该变化，不要靠放宽就绪条件消除报错。

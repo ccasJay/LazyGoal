@@ -1,10 +1,10 @@
 import { expect, test } from "../src/playwright-fixture";
 
 test.describe("UI Visual Regression Baselines", () => {
-  test("visual: board view", async ({ openView }) => {
-    const env = await openView("board");
+  test("visual: architecture view", async ({ openView }) => {
+    const env = await openView("architecture");
     const masks = env.view.maskSelectors?.map((sel) => env.page.locator(sel)) ?? [];
-    await expect(env.page).toHaveScreenshot("board.png", { mask: masks });
+    await expect(env.page).toHaveScreenshot("architecture.png", { mask: masks });
   });
 
   test("visual: session view", async ({ openView }) => {

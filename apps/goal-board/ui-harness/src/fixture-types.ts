@@ -1,5 +1,7 @@
 import type {
   BrowserActivityPage,
+  BrowserArchitectureGraph,
+  BrowserArchitectureReferencePreview,
   BrowserControlIntentCommand,
   BrowserControlReceipt,
   BrowserGoalEvent,
@@ -82,6 +84,10 @@ export interface FixtureScenario {
   readonly description?: string;
   /** 工作区上下文配置。 */
   readonly workspace?: FixtureEndpointConfig<BrowserWorkspaceContext>;
+  /** 工作区源码架构图配置。 */
+  readonly architecture?: FixtureEndpointConfig<BrowserArchitectureGraph>;
+  /** 源文件导入片段预览配置。 */
+  readonly architectureReference?: FixtureEndpointConfig<BrowserArchitectureReferencePreview>;
   /** 目标列表配置。 */
   readonly goals?: FixtureEndpointConfig<BrowserGoalList>;
   /** 会话完整信封（按 goalId 索引）。 */

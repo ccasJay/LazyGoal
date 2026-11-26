@@ -1,5 +1,7 @@
 import {
   acceptedCommandBinding,
+  browserArchitectureGraphBinding,
+  browserArchitectureReferencePreviewBinding,
   browserActionReviewResultBinding,
   browserActivityPageBinding,
   browserControlReceiptBinding,
@@ -33,6 +35,8 @@ import {
   isRecord,
   sessionMetricsSnapshotBinding,
   type AcceptedCommand,
+  type BrowserArchitectureGraph,
+  type BrowserArchitectureReferencePreview,
   type BrowserActionReviewCommand,
   type BrowserActionReviewResult,
   type BrowserActivityPage,
@@ -510,6 +514,34 @@ export const browserApi = {
 
   readWorkspace(signal?: AbortSignal): Promise<BrowserWorkspaceContext> {
     return requestContract("/api/project/workspace", browserWorkspaceContextBinding, signal);
+  },
+
+  readArchitecture(signal?: AbortSignal): Promise<BrowserArchitectureGraph> {
+    return requestContract("/api/project/architecture", browserArchitectureGraphBinding, signal);
+  },
+
+  /**
+   * 读取两个已扫描源文件之间第一处相对导入的只读源码预览。
+   *
+   * @remarks
+   * 失败原因是 `BrowserApiError.code`：`reference_not_found` 表示导入已消失，
+   * `reference_unavailable` 表示路径不在扫描范围或读取失败。
+   *
+   * @param from - 导入方源文件的仓库相对 POSIX 路径。
+   * @param to - 被导入方源文件的仓库相对 POSIX 路径。
+   * @param signal - 中止尚未完成的读取。
+   */
+  readArchitectureReference(
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserArchitectureReferencePreview> {
+    const params = new URLSearchParams({ from, to });
+    return requestContract(
+      `/api/project/architecture/reference?${params.toString()}`,
+      browserArchitectureReferencePreviewBinding,
+      signal,
+    );
   },
 
   /** 订阅覆盖整个 Goal 的安全事件流；Run 切换不关闭订阅。 */

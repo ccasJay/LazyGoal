@@ -87,7 +87,7 @@ export interface GoalCatalogEntry {
     readonly updatedAt: string;
     /** 当前快照 Run 的已提交序列号边界。 */
     readonly committedThroughSequence?: number;
-    /** Goal 是否从默认看板归档；只影响浏览器展示。 */
+    /** Goal 是否已归档；只影响浏览器列表展示。 */
     readonly archived?: boolean;
 }
 

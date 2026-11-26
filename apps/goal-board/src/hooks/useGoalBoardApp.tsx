@@ -7,7 +7,6 @@ import type {
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
 import { readAccessToken, subscribeAccessToken } from "../api";
-import { GoalBoard } from "../components/GoalBoard";
 import { PermissionControl } from "../components/PermissionControl";
 import type { GoalSessionContextValue } from "../context/GoalSessionContext";
 import type { RunControlContextValue } from "../context/RunControlContext";
@@ -177,38 +176,6 @@ export function useGoalBoardApp() {
     />
   );
 
-  const goalBoardElement = (
-    <GoalBoard
-      goals={goalsManager.goals}
-      unreadableCount={goalsManager.unreadableCount}
-      metricsByGoal={goalsManager.metricsByGoal}
-      reloadingMetrics={goalsManager.reloadingMetrics}
-      onReloadMetrics={goalsManager.reloadMetrics}
-      goalsLoading={goalsManager.goalsLoading}
-      selectedGoalId={sessionManager.selectedGoalId}
-      onSelectGoal={(id) => {
-        modelSelectionManager.setModelPickerTarget(null);
-        sessionManager.selectGoal(id);
-        setSessionTab("Activity");
-      }}
-      onOpenNewGoalDraft={() => {
-        modelSelectionManager.setModelPickerTarget(null);
-        modelSelectionManager.setModelPreferenceRetry(null);
-        sessionManager.openNewGoalDraft();
-        setSessionTab("Activity");
-        commandsManager.setCommandError(null);
-      }}
-      onChangeArchive={goalsManager.changeArchive}
-      onDeleteGoal={handleDeleteGoal}
-      manageBusyId={goalsManager.manageBusyId}
-      manageError={goalsManager.manageError}
-      onClearManageError={() => goalsManager.refreshGoals()}
-      undoArchiveId={goalsManager.undoArchiveId}
-      onRefreshGoals={goalsManager.refreshGoals}
-      sessionError={goalsError}
-    />
-  );
-
   const sessionContextValue: GoalSessionContextValue = {
     selectedGoalId: sessionManager.selectedGoalId,
     session: sessionManager.session,
@@ -315,7 +282,10 @@ export function useGoalBoardApp() {
     manageError: goalsManager.manageError,
     manageBusyId: goalsManager.manageBusyId,
     onClearManageError: () => goalsManager.refreshGoals(),
-    goalBoardElement,
+    unreadableCount: goalsManager.unreadableCount,
+    onChangeArchive: goalsManager.changeArchive,
+    goalsError,
+    refreshGoals: goalsManager.refreshGoals,
     renderPermissionControl,
     revokeExemption,
     onDeleteGoal: handleDeleteGoal,

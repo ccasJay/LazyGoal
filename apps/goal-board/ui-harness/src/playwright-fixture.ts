@@ -21,8 +21,8 @@ export interface HarnessTestFixtures {
  * ```ts
  * import { test, expect } from "./playwright-fixture";
  *
- * test("interact with board", async ({ openView }) => {
- *   const env = await openView("board");
+ * test("interact with the workspace", async ({ openView }) => {
+ *   const env = await openView("architecture");
  *   await env.page.locator(".workspace-search").click();
  *   await expect(env.page.locator("input")).toBeVisible();
  * });

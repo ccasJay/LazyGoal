@@ -50,8 +50,8 @@ export function GoalSession({
   draftText,
   onDraftTextChange,
   onSelectGoal,
-  onViewGoals,
-  boardContent,
+  onViewArchitecture,
+  onChangeArchive,
   renderPermissionControl,
   onRevokeExemption,
   onDeleteGoal,
@@ -62,8 +62,8 @@ export function GoalSession({
   draftText: string;
   onDraftTextChange: React.Dispatch<React.SetStateAction<string>>;
   onSelectGoal: (goalId: string) => void;
-  onViewGoals: () => void;
-  boardContent: ReactNode;
+  onViewArchitecture: () => void;
+  onChangeArchive?: (goal: BrowserGoalListItem, archived: boolean) => Promise<void>;
   renderPermissionControl: (hasGoal: boolean) => ReactNode;
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => Promise<void>;
   onDeleteGoal?: (goal: BrowserGoalListItem) => Promise<void>;
@@ -357,8 +357,12 @@ export function GoalSession({
                 exemptionsError={exemptionsError}
                 revokingExemptionId={revokingExemptionId}
                 onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
+                archived={activeGoal?.archived === true}
+                onArchive={activeGoal && onChangeArchive
+                  ? () => void onChangeArchive(activeGoal, !activeGoal.archived)
+                  : undefined}
                 onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
-                deleteBusy={manageBusyId === fullSession.goalId}
+                recordBusy={manageBusyId === fullSession.goalId}
               />
             )}
           </SheetContent>
@@ -390,7 +394,7 @@ export function GoalSession({
                       onSelectGoal(goal.goalId);
                     }}>{goalDisplayTitle(goal)}</Button>)}
                   {!goals.some(goal => goal.runStatus === "running" && !goal.archived) && <p>No running Goals found in the current list.</p>}
-                  <Button variant="ghost" size="sm" type="button" onClick={() => { setCommandError(null); onViewGoals(); }}>View all Goals</Button>
+                  <Button variant="ghost" size="sm" type="button" onClick={() => { setCommandError(null); onViewArchitecture(); }}>Back to Architecture</Button>
                 </PopoverContent>
               </Popover>}
               <Button variant="ghost" size="sm" aria-label="Dismiss error" onClick={() => setCommandError(null)}>
@@ -479,9 +483,7 @@ export function GoalSession({
               <Button variant="ghost" size="sm" type="button" onClick={() => void refreshSelectedSession()}>Re-read state</Button>
             </div>
           )}
-          {sessionTab === "Board" ? (
-            boardContent
-          ) : sessionTab === "Trajectory" ? (
+          {sessionTab === "Trajectory" ? (
             fullSession === null ? (
               <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
                 <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
@@ -602,7 +604,7 @@ export function GoalSession({
             </>
           )}
 
-          {sessionTab !== "Board" && commandError && (
+          {commandError && (
             <div className="ui-feedback command-error" role="alert">
               <span>{commandError}</span>
               {modelPreferenceRetry !== null && (
@@ -616,7 +618,7 @@ export function GoalSession({
             </div>
           )}
 
-          {sessionTab !== "Board" && sessionTab !== "Trajectory" && (
+          {sessionTab !== "Trajectory" && (
             <div className="composer-area">
               {compacting && (
                 <div className="command-notice compact-status" role="status">

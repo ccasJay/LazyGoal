@@ -46,6 +46,14 @@ test("缺失、不可解析与字段不合法分别报告", () => {
   assert.deepEqual(decodeWorkspacePreferences(wrongWidth), { kind: "invalid", reason: "activity-width" });
 });
 
+test("旧 Board 会话偏好归一为同一 Goal 的 Activity", () => {
+  const legacy = encodeURIComponent(JSON.stringify({ ...layout, view: "Board" }));
+  assert.deepEqual(decodeWorkspacePreferences(legacy), {
+    kind: "valid",
+    value: { ...layout, view: "Activity" },
+  });
+});
+
 test("身份未就绪时不应用已保存位置", () => {
   assert.deepEqual(
     selectWorkspaceRestoreState({ identity: "pending", decode: { kind: "valid", value: layout }, goalAvailable: true }),

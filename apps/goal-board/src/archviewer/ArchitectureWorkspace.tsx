@@ -1,0 +1,295 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minus,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
+
+import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
+import { projectArchitectureLevel, type ArchitectureConnection } from "./architecture-graph";
+import { layoutArchitectureLevel } from "./architecture-layout";
+import { ArchitectureCanvas, type ArchitectureSelection } from "./ArchitectureCanvas";
+import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
+import { Button } from "../components/ui/button";
+
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 2;
+const ZOOM_STEP = 0.1;
+
+/** 架构画布的当前工作区来源与刷新入口。 */
+export interface ArchitectureWorkspaceProps {
+  /** 服务端返回的当前工作区源码架构图。 */
+  readonly graph: BrowserArchitectureGraph;
+  /** 请求上层重新扫描并重建工作区状态。 */
+  readonly onRefresh: () => void;
+}
+
+/**
+ * 承载架构层级导航、画布缩放与右侧连接明细。
+ *
+ * @remarks
+ * 当前层级、连接选择与缩放只保存在页面状态中，进入或返回一层会清除连接选择并
+ * 恢复 100% 缩放；箭头显示切换在同一页面内跨层级保留。画布本身不持有扫描数据；
+ * 层级投影与布局都从同一份 `BrowserArchitectureGraph` 纯派生，刷新由上层重新加载
+ * 工作区快照。
+ *
+ * @example
+ * ```tsx
+ * <ArchitectureWorkspace graph={graph} onRefresh={reload} />
+ * ```
+ */
+export function ArchitectureWorkspace({ graph, onRefresh }: ArchitectureWorkspaceProps) {
+  const [scopeId, setScopeId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<ArchitectureSelection>(null);
+  const [zoom, setZoom] = useState(1);
+  const [showArrows, setShowArrows] = useState(true);
+  const canvasRef = useRef<HTMLDivElement>(null);
+
+  const level = useMemo(() => projectArchitectureLevel(graph, scopeId), [graph, scopeId]);
+  const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
+  const selectedConnection = selection?.kind === "connection"
+    ? level.connections.find((connection) => connection.key === selection.key)
+    : undefined;
+
+  const navigate = useCallback((nextScopeId: string | null) => {
+    setScopeId(nextScopeId);
+    setSelection(null);
+    setZoom(1);
+  }, []);
+
+  useEffect(() => {
+    canvasRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [level.scopeId]);
+
+  const goBack = useCallback(() => {
+    if (level.scopeId !== null) navigate(level.parentScopeId);
+  }, [level.parentScopeId, level.scopeId, navigate]);
+
+  const selectNode = useCallback((nodeId: string) => {
+    setSelection({ kind: "node", nodeId });
+  }, []);
+
+  const selectConnection = useCallback((key: string) => {
+    setSelection({ kind: "connection", key });
+  }, []);
+
+  const fitToCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null || layout.width <= 0 || layout.height <= 0) return;
+    const availableWidth = canvas.clientWidth - 32;
+    const availableHeight = canvas.clientHeight - 32;
+    if (availableWidth <= 0 || availableHeight <= 0) return;
+    setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
+  }, [layout.height, layout.width]);
+
+  const nodeNoun = level.scopeKind === "workspace"
+    ? "group"
+    : level.scopeKind === "group"
+      ? "component"
+      : "item";
+  const selectedSummary = selectedConnection === undefined
+    ? "No connection selected"
+    : `${selectedConnection.from.label} to ${selectedConnection.to.label}, ${countLabel(selectedConnection.files.length, "file")}${
+      selectedConnection.violationCount > 0
+        ? `, ${countLabel(selectedConnection.violationCount, "rule violation")}`
+        : ""
+    }`;
+
+  return (
+    <>
+      <div className="architecture-toolbar">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="architecture-back"
+          type="button"
+          onClick={goBack}
+          disabled={level.scopeId === null}
+          aria-label="Back"
+        >
+          <ChevronLeft size={14} aria-hidden="true" />
+          <span>Back</span>
+        </Button>
+
+        <nav className="architecture-breadcrumb" aria-label="Architecture breadcrumb">
+          {level.breadcrumb.map((entry, index) => {
+            const current = index === level.breadcrumb.length - 1;
+            return (
+              <Fragment key={entry.scopeId ?? "workspace"}>
+                {index > 0 && (
+                  <ChevronRight className="architecture-breadcrumb-separator" size={12} aria-hidden="true" />
+                )}
+                {current ? (
+                  <span className="architecture-breadcrumb-current" aria-current="page" title={entry.label}>
+                    {entry.label}
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="architecture-breadcrumb-link"
+                    type="button"
+                    title={entry.label}
+                    onClick={() => navigate(entry.scopeId)}
+                  >
+                    {entry.label}
+                  </Button>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
+
+        <div className="architecture-counts">
+          <span>{countLabel(level.nodes.length, nodeNoun)}</span>
+          <span>{countLabel(level.connections.length, "connection")}</span>
+        </div>
+
+        <div className="architecture-controls">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="architecture-arrows-toggle"
+            type="button"
+            aria-pressed={showArrows}
+            title={showArrows ? "Hide dependency arrows" : "Show dependency arrows"}
+            onClick={() => setShowArrows((value) => !value)}
+          >
+            <ArrowLeftRight size={14} aria-hidden="true" />
+            <span>Show arrows</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="architecture-icon-button"
+            type="button"
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => setZoom((value) => clampZoom(value - ZOOM_STEP))}
+            disabled={zoom <= MIN_ZOOM}
+          >
+            <Minus size={14} aria-hidden="true" />
+          </Button>
+          <span className="architecture-zoom-value" aria-live="polite">{Math.round(zoom * 100)}%</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="architecture-icon-button"
+            type="button"
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => setZoom((value) => clampZoom(value + ZOOM_STEP))}
+            disabled={zoom >= MAX_ZOOM}
+          >
+            <Plus size={14} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="architecture-icon-button"
+            type="button"
+            aria-label="Fit to canvas"
+            title="Fit to canvas"
+            onClick={fitToCanvas}
+            disabled={level.nodes.length === 0}
+          >
+            <Maximize2 size={14} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="architecture-icon-button"
+            type="button"
+            aria-label="Refresh architecture"
+            title="Refresh architecture"
+            onClick={onRefresh}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+
+      {graph.ruleStatus === "invalid" && (
+        <div className="architecture-rules-warning" role="status">
+          Dependency rules could not be checked.
+        </div>
+      )}
+
+      <div className="architecture-body">
+        <ArchitectureCanvas
+          level={level}
+          layout={layout}
+          zoom={zoom}
+          showArrows={showArrows}
+          canvasRef={canvasRef}
+          selection={selection}
+          onSelectNode={selectNode}
+          onOpenScope={navigate}
+          onSelectConnection={selectConnection}
+        />
+
+        <aside className="architecture-details" aria-labelledby="architecture-details-heading">
+          <h2 id="architecture-details-heading">Connection details</h2>
+          <p className="sr-only" aria-live="polite">{selectedSummary}</p>
+          <div className="architecture-detail-scroll">
+            {selectedConnection === undefined ? (
+              <p className="architecture-empty">Select a connection to inspect its files.</p>
+            ) : (
+              <ConnectionDetails connection={selectedConnection} />
+            )}
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+interface ConnectionDetailsProps {
+  readonly connection: ArchitectureConnection;
+}
+
+function ConnectionDetails({ connection }: ConnectionDetailsProps) {
+  return (
+    <>
+      <div className="architecture-detail-title">
+        <span title={connection.from.id}>{connection.from.label}</span>
+        <ArrowRight size={14} aria-hidden="true" />
+        <span title={connection.to.id}>{connection.to.label}</span>
+      </div>
+      <p className="architecture-detail-count">{countLabel(connection.files.length, "file")}</p>
+      <ul className="architecture-detail-list">
+        {connection.files.map((file) => (
+          <li key={`${file.from}\u0000${file.to}`} className="architecture-detail-item">
+            <ArchitectureFilePair file={file} />
+            <ArrowRight className="architecture-detail-arrow" size={12} aria-hidden="true" />
+            <code>{file.to}</code>
+            {file.violation !== undefined && (
+              <span className="architecture-detail-violation">
+                <AlertTriangle size={12} aria-hidden="true" />
+                {`${componentNameOf(file.from)} cannot depend on ${componentNameOf(file.to)}`}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function componentNameOf(filePath: string): string {
+  return filePath.split("/")[1] ?? filePath;
+}
+
+function clampZoom(value: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(2))));
+}
+
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}

@@ -3,16 +3,18 @@ import type {
   BrowserWorkspaceContext,
 } from "../../../../../packages/web-contracts/src/index";
 import {
+  createDefaultGoalSessionEnvelope,
   createDefaultModelCatalog,
   createDefaultSessionMetricsSnapshot,
+  createDefaultSessionState,
   createDefaultWorkspaceContext,
 } from "../default-fixtures";
 import type { FixtureScenario } from "../fixture-types";
 
-/** 具有丰富状态的 Board 成功列表场景。 */
+/** 具有丰富状态的工作区 Goal 列表场景。 */
 export const boardPopulatedScenario: FixtureScenario = {
   id: "board-populated",
-  description: "Board with multiple active, waiting, and completed goals",
+  description: "Workspace with multiple active, waiting, and completed goals",
   workspace: {
     data: {
       workspaceRoot: "/Users/dev/project/lazygoal",
@@ -121,10 +123,39 @@ export const boardPopulatedScenario: FixtureScenario = {
   },
 };
 
-/** 空目标列表的 Board 场景。 */
+/** 含一个可归档的已完成 Goal，并为归档命令返回成功收据。 */
+export const workspaceArchiveScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "workspace-archive",
+  description: "Workspace with a completed Goal that can be archived and restored",
+  goalSessionEnvelopes: {
+    "goal-dark-mode": {
+      data: {
+        goal: {
+          ...createDefaultGoalSessionEnvelope("goal-dark-mode").goal,
+          intent: "Add dark theme support with custom Radix color palettes",
+          runStatus: "completed",
+        },
+        session: {
+          ...createDefaultSessionState("goal-dark-mode"),
+          runStatus: "completed",
+        },
+      },
+    },
+  },
+  controlReceipt: (command) => command.kind === "goal_archive"
+    ? {
+        intentId: command.intentId,
+        status: "accepted",
+        result: { kind: "goal_archive", result: { ok: true, archived: command.archived } },
+      }
+    : { intentId: command.intentId, status: "unknown" },
+};
+
+/** 空目标列表的工作区场景。 */
 export const boardEmptyScenario: FixtureScenario = {
   id: "board-empty",
-  description: "Board with no created goals",
+  description: "Workspace with no created goals",
   workspace: {
     data: createDefaultWorkspaceContext(),
   },
@@ -139,10 +170,10 @@ export const boardEmptyScenario: FixtureScenario = {
   },
 };
 
-/** 加载中状态的 Board 场景。 */
+/** 加载中状态的工作区场景。 */
 export const boardLoadingScenario: FixtureScenario = {
   id: "board-loading",
-  description: "Board while goals are still loading from backend",
+  description: "Workspace while goals are still loading from backend",
   workspace: {
     data: createDefaultWorkspaceContext(),
   },
@@ -152,10 +183,10 @@ export const boardLoadingScenario: FixtureScenario = {
   },
 };
 
-/** 加载失败状态的 Board 场景。 */
+/** 加载失败状态的工作区场景。 */
 export const boardErrorScenario: FixtureScenario = {
   id: "board-error",
-  description: "Board when goal list fetch fails with 500 error",
+  description: "Workspace when goal list fetch fails with 500 error",
   workspace: {
     data: createDefaultWorkspaceContext(),
   },
@@ -166,7 +197,7 @@ export const boardErrorScenario: FixtureScenario = {
   },
 };
 
-/** 所有 Board 场景的聚合字典。 */
+/** 所有工作区 Goal 列表场景的聚合字典。 */
 export const boardScenarios: Record<string, FixtureScenario> = {
   "board-populated": boardPopulatedScenario,
   "board-empty": boardEmptyScenario,

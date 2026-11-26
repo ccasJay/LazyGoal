@@ -48,18 +48,7 @@ export async function prepareForCapture(page: Page): Promise<void> {
     );
   });
 
-  // 3. 等待卡片指标等异步数据完成加载，防止 Loading 与就绪状态的像素竞态
-  await page
-    .waitForFunction(
-      () => {
-        const loadingNodes = Array.from(document.querySelectorAll(".card-metrics"));
-        return loadingNodes.every((node) => !node.textContent?.includes("Loading metrics…"));
-      },
-      { timeout: 3000 },
-    )
-    .catch(() => {});
-
-  // 4. 连续等待两帧 requestAnimationFrame 确保布局重排与绘制彻底结算
+  // 3. 连续等待两帧 requestAnimationFrame 确保布局重排与绘制彻底结算
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>

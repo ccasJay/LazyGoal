@@ -424,7 +424,7 @@ class TestGoalCatalog implements GoalCatalog {
     }
 }
 
-test("看板列表使用正式 Catalog 摘要并投影白名单字段", async () => {
+test("Goal 列表使用正式 Catalog 摘要并投影白名单字段", async () => {
     const catalog = new TestGoalCatalog([{
         goalId: "goal-real-1",
         runId: "run-real-1",
@@ -455,7 +455,7 @@ test("看板列表使用正式 Catalog 摘要并投影白名单字段", async ()
     assert.equal(JSON.stringify(result).includes("must-not-appear"), false);
 });
 
-test("看板列表上报无法读取的历史 Goal 数量且不隐藏可读条目", async () => {
+test("Goal 列表上报无法读取的历史 Goal 数量且不隐藏可读条目", async () => {
     const catalog = new TestGoalCatalog([{
         goalId: "goal-readable",
         runId: "run-readable",

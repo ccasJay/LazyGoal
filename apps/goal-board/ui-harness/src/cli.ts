@@ -43,7 +43,7 @@ Commands:
   serve     Start a long-running fixture server (for manual debugging or --attach)
 
 Options:
-  --view <name>        View to open: board | session | trajectory | settings
+  --view <name>        View to open: architecture | session | trajectory | settings
   --goal <id>          Override target Goal ID
   --selector <sel>     CSS selector to screenshot specific element
   --out <path>         Output path for screenshot image
@@ -260,7 +260,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       strict: false,
     });
 
-    const viewName = (asString(values.view) ?? "board") as ViewName;
+    const viewName = (asString(values.view) ?? "architecture") as ViewName;
     if (!VIEW_REGISTRY[viewName]) {
       console.error(`Error: Unknown view "${viewName}". Available: ${Object.keys(VIEW_REGISTRY).join(", ")}`);
       return 1;

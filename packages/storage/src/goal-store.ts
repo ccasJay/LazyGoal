@@ -349,7 +349,7 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
      * 设置终态 Goal 的归档标记；快照与运行历史仍可恢复。
      *
      * @param goalId - 正式工作区 Goal 身份。
-     * @param archived - 是否从默认看板移入归档视图。
+     * @param archived - 是否标记为已归档。
      * @returns Goal 不存在或尚未终止时返回 false；否则返回 true。
      * @throws 文件系统读取或写入失败时传播异常。
      * @example

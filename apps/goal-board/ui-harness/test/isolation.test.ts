@@ -13,7 +13,7 @@ test("harness writes nothing into the configured LazyGoal Home", { timeout: 25_0
   process.env.LAZYGOAL_HOME = home;
 
   try {
-    const env = await launchEnvironment({ view: "board" });
+    const env = await launchEnvironment({ view: "architecture" });
     try {
       const entries = await readdir(home);
       assert.deepEqual(entries, [], "The harness must not create files in LazyGoal Home");

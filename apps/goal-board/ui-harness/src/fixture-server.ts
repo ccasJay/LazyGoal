@@ -4,6 +4,8 @@ import { extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers";
 import {
   browserActivityPageBinding,
+  browserArchitectureGraphBinding,
+  browserArchitectureReferencePreviewBinding,
   browserControlReceiptBinding,
   browserGoalEventBinding,
   browserGoalListBinding,
@@ -25,6 +27,8 @@ import {
   browserWorkspaceContextBinding,
   sessionMetricsSnapshotBinding,
   type BrowserActivityPage,
+  type BrowserArchitectureGraph,
+  type BrowserArchitectureReferencePreview,
   type BrowserControlIntentCommand,
   type BrowserControlReceipt,
   type BrowserGoalEvent,
@@ -46,6 +50,8 @@ import {
 } from "../../../../packages/web-contracts/src/index";
 import {
   createDefaultActivityPage,
+  createDefaultArchitectureGraph,
+  createDefaultArchitectureReferencePreview,
   createDefaultGoalList,
   createDefaultGoalSessionEnvelope,
   createDefaultGoalSessionStateEnvelope,
@@ -127,10 +133,12 @@ async function handleEndpointMode<T>(
     await new Promise((resolve) => delay(resolve, wait).unref());
   }
   if (mode === "error") {
+    const code = config?.errorCode ?? "fixture_simulated_error";
     res.writeHead(config?.errorStatus ?? 500, {
       "content-type": "application/json; charset=utf-8",
     });
-    res.end(JSON.stringify({ code: config?.errorCode ?? "fixture_simulated_error" }));
+    // `error` 是浏览器 API 读取的稳定错误码；`code` 保留既有 fixture 约定。
+    res.end(JSON.stringify({ error: code, code }));
     return;
   }
   if (mode === "empty") {
@@ -261,6 +269,28 @@ export async function createFixtureServer(
         scenario.workspace,
         browserWorkspaceContextBinding,
         createDefaultWorkspaceContext,
+      );
+      return;
+    }
+
+    // GET /api/project/architecture
+    if (method === "GET" && path === "/api/project/architecture") {
+      await handleEndpointMode<BrowserArchitectureGraph>(
+        res,
+        scenario.architecture,
+        browserArchitectureGraphBinding,
+        createDefaultArchitectureGraph,
+      );
+      return;
+    }
+
+    // GET /api/project/architecture/reference
+    if (method === "GET" && path === "/api/project/architecture/reference") {
+      await handleEndpointMode<BrowserArchitectureReferencePreview>(
+        res,
+        scenario.architectureReference,
+        browserArchitectureReferencePreviewBinding,
+        createDefaultArchitectureReferencePreview,
       );
       return;
     }

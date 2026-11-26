@@ -20,7 +20,7 @@ import {
   trajectoryScenario,
 } from "./scenarios";
 
-export type ViewName = "board" | "session" | "trajectory" | "settings";
+export type ViewName = "architecture" | "session" | "trajectory" | "settings";
 
 /** 视图定义契约。 */
 export interface ViewDefinition {
@@ -44,22 +44,10 @@ export interface ViewDefinition {
 
 /** 四个核心视图的定义注册表。 */
 export const VIEW_REGISTRY: Record<ViewName, ViewDefinition> = {
-  board: {
-    name: "board",
+  architecture: {
+    name: "architecture",
     defaultScenario: boardPopulatedScenario,
-    readySelector: ".goal-card, .board-shell, main h1",
-    maskSelectors: ["time", ".metric-coverage"],
-    preparePage: async (page: Page) => {
-      await page
-        .waitForFunction(
-          () => {
-            const cards = Array.from(document.querySelectorAll(".card-metrics"));
-            return cards.length === 0 || cards.every((c) => !c.textContent?.includes("Loading metrics…"));
-          },
-          { timeout: 5000 },
-        )
-        .catch(() => {});
-    },
+    readySelector: ".architecture-canvas, .architecture-empty",
   },
   session: {
     name: "session",
@@ -350,19 +338,23 @@ export async function launchEnvironment(options: LaunchOptions): Promise<Harness
     await page.evaluate(() => document.fonts.ready);
 
     // 检查是否发生意外静默回退
-    if (viewDef.name !== "board") {
-      const isSettings = viewDef.name === "settings";
-      const settingsDialogVisible = await page.locator(".settings-dialog").first().isVisible().catch(() => false);
-      const sessionOpenVisible = await page.locator(".session").first().isVisible().catch(() => false);
+    const isSettings = viewDef.name === "settings";
+    const settingsDialogVisible = await page.locator(".settings-dialog").first().isVisible().catch(() => false);
+    const sessionOpenVisible = await page.locator(".session").first().isVisible().catch(() => false);
+    const architectureVisible = await page.locator(".architecture-page").first().isVisible().catch(() => false);
 
-      if (isSettings && !settingsDialogVisible) {
-        throw new Error(`view_fell_back_to_board: Requested settings view, but the Settings dialog did not open.`);
-      }
-      if (!isSettings && !sessionOpenVisible) {
-        throw new Error(
-          `view_fell_back_to_board: Requested ${viewDef.name} view for goal "${targetGoalId}", but UI fell back to Board.`,
-        );
-      }
+    if (isSettings && !settingsDialogVisible) {
+      throw new Error(`view_fell_back_to_workspace: Requested settings view, but the Settings dialog did not open.`);
+    }
+    if (viewDef.name === "architecture" && !architectureVisible) {
+      throw new Error(
+        `view_fell_back_to_session: Requested architecture view, but the Architecture page did not open.`,
+      );
+    }
+    if (!isSettings && viewDef.name !== "architecture" && !sessionOpenVisible) {
+      throw new Error(
+        `view_fell_back_to_workspace: Requested ${viewDef.name} view for goal "${targetGoalId}", but no session opened.`,
+      );
     }
     return {
       page,

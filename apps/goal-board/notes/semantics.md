@@ -12,8 +12,14 @@
 | 历史执行折叠 | Run 默认全部展开；折叠后只保留 Run 标题行，不再保留部分来源。折叠状态按 Run 身份记录，追加内容与结算不覆盖用户选择。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
-| Workspace shell | 当前工作区的紧凑导航、详情、Goal 搜索与可收起最近列表；侧栏可隐藏及拖动调宽，宽度仅保存在页面内。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[ResizableSidebar](../src/components/ResizableSidebar.tsx) |
-| Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，看板显示说明条并保留可读 Goal，不以整页错误替代列表。 | [Goal Board](../README.md) | [GoalBoard](../src/components/GoalBoard.tsx)、[模块说明](./overview.md) |
+| Workspace shell | 当前工作区的紧凑导航、详情、Goal 搜索与可收起最近列表；无会话时显示 Architecture 首页，标志、面包屑与关闭会话都回到该首页。侧栏可隐藏及拖动调宽，折叠状态与活动视图保存在工作区偏好 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[ResizableSidebar](../src/components/ResizableSidebar.tsx) |
+| Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
+| Architecture 画布布局 | 按强连通分量与最长路径分层，层内稳定排序并在超过五列时换行；同层环内边从侧边连接，其余边自上而下带方向箭头；缩放只改变画布表面。 | [Goal Board](../README.md) | [画布布局](../src/archviewer/architecture-layout.ts)、[画布](../src/archviewer/ArchitectureCanvas.tsx) |
+| Architecture 页面 | 工作区无会话时的首页：概览、下钻、点击锁定明细与缩放；双击或 Enter 下钻，Back 与面包屑返回。 | [Goal Board](../README.md) | [页面](../src/archviewer/ArchitecturePage.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
+| Architecture 导入预览 | 从文件明细的导入方打开只读源码片段，突出模块路径所在行；关闭后回到原层级、选择与焦点，导入消失时提示刷新。 | [Goal Board](../README.md) | [导入预览](../src/archviewer/ArchitectureReferenceDialog.tsx)、[模块说明](./overview.md#页面交互) |
+| Architecture 箭头显示 | 默认开启；关闭后隐藏同层箭头，改由来源节点出站、目标节点入站的菜单进入同一连接，明细、计数、布局与选择保持不变。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx) |
+| Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
+| Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
 | Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
 | Activity 宽度 | Standard 按可用空间收窄并限制最大宽度，Wide 填满可用空间；同一偏好作用于活动区和输入区，保存在浏览器 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[模块说明](./overview.md#页面交互) |
 | Wire DTO 消费 | 页面消费 web-contracts 的 DTO 与边界读取器；在线模型列表由生成绑定校验并剥离未知字段，其它响应继续使用 guard。 | [Goal Board](../README.md) | [模块说明](./overview.md)、[Web 传输契约](../../../packages/web-contracts/README.md)、[Provider 模型 API](../src/api.ts) |
@@ -71,7 +77,7 @@
 | 轨迹时间线聚合 | 头部已提交事件总数与类型分布取自服务端 timeline 聚合，不受当前事件页限制；概览轨道仍只覆盖当前事件页。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[轨迹 API](../src/api.ts) |
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
 | 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory-event-inspector.tsx) |
-| 指标重载 | 卡片指标读取失败时可单独重载；旧请求不能覆盖后续实时指标或已删除 Goal。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts)、[Goal 卡片](../src/components/GoalCard.tsx) |
+| 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖，删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
 | 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 页不渲染输入区。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
 | Think activity | 同一 Step 内独立展示的显式思考目标、进行状态及已提交分析；可定位原轨迹。 | [Goal Board](../README.md) | [活动投影](../src/activity-projector.ts)、[轨迹详情](../src/trajectory-event-summary.tsx) |
 | 审批参数编辑与审阅 | 同一工具的 JSON 参数编辑、只读预检与原／最终参数差异确认；再次编辑使旧审阅失效。 | [Goal Board](../README.md) | [交互面板](../src/interaction-panel.tsx) |

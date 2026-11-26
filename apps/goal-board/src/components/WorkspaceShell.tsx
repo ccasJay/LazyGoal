@@ -1,8 +1,7 @@
 import { Button } from "./ui/button";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Folder, LayoutDashboard, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
-import { Modal } from "../modal";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
@@ -17,6 +16,7 @@ import {
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { GoalSession } from "./GoalSession";
+import { ArchitecturePage } from "../archviewer";
 import { GoalSearch } from "./GoalSearch";
 import { SessionStatus, SessionViewTabs } from "./SessionToolbar";
 import { ModelPicker } from "./ModelPicker";
@@ -137,13 +137,14 @@ export function WorkspaceShell() {
   const workspaceName = workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
   const goals = app.goals.filter(goal => !goal.archived);
   const recent = goals.slice(0, 8);
-  const openBoard = () => { setSettingsOpen(false); app.closeSession(); if (mobile) setCollapsed(true); };
+  const sessionVisible = app.sessionVisible;
+  const openArchitecture = () => { setSettingsOpen(false); app.closeSession(); if (mobile) setCollapsed(true); };
   const selectGoal = (goalId: string) => { setSettingsOpen(false); app.selectGoal(goalId); if (mobile) setCollapsed(true); };
 
   const navigation = (
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row">
-              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open Board" onClick={openBoard}>
+              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open Architecture" onClick={openArchitecture}>
                 <picture className="brand-logo"><source media="(max-width: 760px)" srcSet={markOnLight} /><img className="sidebar-full-logo" src={logoOnLight} alt="LazyGoal" width={124} height={30} /></picture>
               </Button>
               <Button variant="ghost" size="sm" className="icon workspace-mobile-close" aria-label="Close sidebar" data-modal-autofocus onClick={() => setCollapsed(true)}><X size={17} /></Button>
@@ -169,8 +170,8 @@ export function WorkspaceShell() {
               </Button>
             </div>
             <nav className="workspace-nav" aria-label="Main navigation">
-              <Button variant="ghost" size="sm" aria-label="All goals" aria-current={settingsOpen || app.draftSessionOpen ? undefined : app.sessionVisible ? "location" : "page"} onClick={openBoard} title="All goals">
-                <LayoutDashboard size={16} /><span>Goals</span><small>{goals.length}</small>
+              <Button variant="ghost" size="sm" aria-label="Architecture" aria-current={!settingsOpen && !sessionVisible ? "page" : undefined} onClick={openArchitecture} title="Architecture">
+                <Network size={16} /><span>Architecture</span>
               </Button>
             </nav>
             <div className="workspace-projects">
@@ -223,30 +224,30 @@ export function WorkspaceShell() {
             )}
             <div className="workspace-canvas">
               <div className="main project-view">
-                <header className={`topbar${app.sessionVisible ? " session-topbar" : ""}`}>
+                <header className={`topbar${sessionVisible ? " session-topbar" : ""}`}>
                   <div className="topbar-identity">
                     <Button variant="ghost" size="sm" ref={sidebarToggle} className="icon workspace-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
                       {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
                     </Button>
-                    {app.sessionVisible ? <Breadcrumb className="breadcrumb"><BreadcrumbList><BreadcrumbItem><Button variant="ghost" size="sm" onClick={app.closeSession}>Goals</Button></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb> : <h1>Goals</h1>}
-                    {app.sessionVisible && <SessionViewTabs />}
+                    {sessionVisible ? <Breadcrumb className="breadcrumb"><BreadcrumbList><BreadcrumbItem><Button variant="ghost" size="sm" onClick={openArchitecture}>Architecture</Button></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb> : <h1>Architecture</h1>}
+                    {sessionVisible && <SessionViewTabs />}
                   </div>
                   <div className="header-actions">
-                    {!settingsOpen && app.sessionVisible && <SessionStatus />}
-                    {!settingsOpen && app.sessionVisible && <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />}
-                    {!settingsOpen && app.isCurrentGoalSelected && <Button variant="ghost" size="sm" className="icon goal-info-toggle" aria-label="Goal information and permissions" title="Goal information and permissions" onClick={() => app.setGoalInfoOpen(true)}><PanelRight size={17} aria-hidden="true" /></Button>}
-                    {!settingsOpen && app.sessionVisible && <Button variant="ghost" size="sm" className="icon" title="Back to goals" aria-label="Close session" onClick={app.closeSession}><X size={17} /></Button>}
-                    {!settingsOpen && !app.sessionVisible && <span className="workspace-heading-location" title={workspacePath}><Folder size={14} />{workspaceName}</span>}
+                    {!settingsOpen && sessionVisible && <SessionStatus />}
+                    {!settingsOpen && sessionVisible && <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />}
+                    {!settingsOpen && sessionVisible && app.isCurrentGoalSelected && <Button variant="ghost" size="sm" className="icon goal-info-toggle" aria-label="Goal information and permissions" title="Goal information and permissions" onClick={() => app.setGoalInfoOpen(true)}><PanelRight size={17} aria-hidden="true" /></Button>}
+                    {!settingsOpen && sessionVisible && <Button variant="ghost" size="sm" className="icon" title="Back to Architecture" aria-label="Close session" onClick={app.closeSession}><X size={17} /></Button>}
+                    {!settingsOpen && !sessionVisible && <span className="workspace-heading-location" title={workspacePath}><Folder size={14} />{workspaceName}</span>}
                   </div>
                 </header>
-                <div className={`content ${app.sessionVisible ? "session-open" : ""}`}>
-                  <SessionBoundary label="Board and session content" onReload={() => window.location.reload()}>
-                  {app.sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
-                  {!app.sessionVisible && app.goalBoardElement}
-                  {app.sessionVisible && (
+                <div className={`content ${sessionVisible ? "session-open" : ""}`}>
+                  <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
+                  {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
+                  {!sessionVisible && <ArchitecturePage />}
+                  {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} draftText={app.draftText} onDraftTextChange={app.setDraftText}
-                        onSelectGoal={selectGoal} onViewGoals={openBoard} boardContent={app.goalBoardElement} renderPermissionControl={app.renderPermissionControl}
+                        onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
                         onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} />
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
@@ -262,7 +263,7 @@ export function WorkspaceShell() {
             </div>
           </main>
           </ResizablePanel>
-          {searchOpen && <GoalSearch goals={app.goals} onSelect={selectGoal} onClose={() => setSearchOpen(false)} />}
+          {searchOpen && <GoalSearch goals={app.goals} unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchOpen(false)} />}
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogContent className="settings-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); settingsButton.current?.focus(); }}>
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>

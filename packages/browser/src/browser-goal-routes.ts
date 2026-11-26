@@ -169,7 +169,7 @@ export interface BrowserGoalApiPort {
     /**
      * 设置终态 Goal 的归档状态；不改变 Snapshot 或 Run 历史。
      * @param goalId - 正式工作区 Goal 身份。
-     * @param archived - true 移入归档视图，false 恢复默认看板。
+     * @param archived - true 标记为已归档，false 取消归档。
      * @returns 成功，或缺失、非终态、服务关闭期间的稳定拒绝码。
      */
     setArchived?(goalId: string, archived: boolean): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs" | "service_shutting_down" }>;

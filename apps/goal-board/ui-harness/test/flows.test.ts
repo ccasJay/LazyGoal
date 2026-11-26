@@ -8,7 +8,7 @@ import { runFlow, observeFlow } from "../src/flows";
 import type { ObservationFrameFacts } from "../src/flows/observe";
 import { sendMessageFlow } from "../src/flows/send-message";
 import type { UiFlow } from "../src/flows/types";
-import { boardPopulatedScenario } from "../src/scenarios";
+import { boardPopulatedScenario, settingsScenario } from "../src/scenarios";
 import { VIEW_REGISTRY } from "../src/view-registry";
 
 test("send-message flow passes with command receipt and event-driven completion", { timeout: 30_000 }, async () => {
@@ -70,7 +70,7 @@ test("failing flow captures a screenshot and reports the failing step", { timeou
   const failingFlow: UiFlow = {
     id: "failing-probe",
     description: "Probe the runner failure path",
-    view: "board",
+    view: "architecture",
     scenario: boardPopulatedScenario,
     steps: [
       { action: "expect", selector: "[data-flow-probe='missing']", text: "never", timeoutMs: 300 },
@@ -102,9 +102,19 @@ test("observe keeps initial and final screenshots when the frame budget runs out
 
 const failingFlow: UiFlow = {
   id: "observation-failure",
-  description: "Open a board and wait for a missing element",
-  view: "board",
+  description: "Open the workspace and wait for a missing element",
+  view: "architecture",
   scenario: boardPopulatedScenario,
+  steps: [
+    { action: "expect", selector: "[data-flow-probe='missing']", visible: true, timeoutMs: 50 },
+  ],
+};
+
+const settingsProbe: UiFlow = {
+  id: "observation-settings-failure",
+  description: "Open settings and force an evidence failure",
+  view: "settings",
+  scenario: settingsScenario,
   steps: [
     { action: "expect", selector: "[data-flow-probe='missing']", visible: true, timeoutMs: 50 },
   ],
@@ -126,10 +136,10 @@ test("observe retains a terminal screenshot when a flow step fails", { timeout: 
 for (const stage of ["screenshot", "facts"] as const) {
   test(`observe preserves evidence and cleans up when ${stage} fails`, { timeout: 15_000 }, async (t) => {
     const outDir = await mkdtemp(join(tmpdir(), `lazygoal-observation-${stage}-`));
-    const preparePage = VIEW_REGISTRY.board.preparePage;
+    const preparePage = VIEW_REGISTRY.settings.preparePage;
     assert.ok(preparePage);
     let observedPage: Page | undefined;
-    t.mock.method(VIEW_REGISTRY.board as { preparePage: typeof preparePage }, "preparePage", async (page: Page) => {
+    t.mock.method(VIEW_REGISTRY.settings as { preparePage: typeof preparePage }, "preparePage", async (page: Page) => {
       await preparePage(page);
       observedPage = page;
       const screenshot = page.screenshot.bind(page);
@@ -144,8 +154,8 @@ for (const stage of ["screenshot", "facts"] as const) {
     });
 
     const report = await observeFlow({
-      ...failingFlow,
-      steps: [{ action: "expect", selector: ".goal-card", visible: true }],
+      ...settingsProbe,
+      steps: [{ action: "expect", selector: ".settings-dialog", visible: true }],
     }, { outDir, maxFrames: 2 });
 
     assert.equal(report.ok, false);

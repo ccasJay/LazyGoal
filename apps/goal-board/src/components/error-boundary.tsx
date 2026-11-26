@@ -8,7 +8,7 @@ import { CircleHelp } from "lucide-react";
  *
  * @remarks
  * 捕获子树渲染异常：错误边界内渲染错误卡（错误摘要与"Reload session"入口），
- * 顶层 shell（顶栏、看板、模型选择器）不受影响；不引入第三方错误上报库。
+ * 顶层 shell（顶栏、工作区、模型选择器）不受影响；不引入第三方错误上报库。
  * 捕获到异常时把 error 与组件栈输出到 `console.error`，保持可诊断性；
  * 边界不承担副作用清理责任，子树既有的 abort/cleanup 行为不因边界存在而改变。
  * 重载入口由调用方注入（会话视图内为快照重载，顶层 shell 内为整页刷新）。

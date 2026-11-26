@@ -4,7 +4,7 @@ import { createDiagnosticsCollector, type DiagnosticsReport } from "../src/diagn
 import { launchEnvironment } from "../src/view-registry";
 
 test("diagnostics collector reports ok: true when page has no errors", { timeout: 20_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
+  const env = await launchEnvironment({ view: "architecture" });
   try {
     const report = env.diagnostics.getReport();
     assert.equal(report.ok, true);
@@ -17,7 +17,7 @@ test("diagnostics collector reports ok: true when page has no errors", { timeout
 });
 
 test("diagnostics collector collects console errors, page errors, and http errors", { timeout: 20_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
+  const env = await launchEnvironment({ view: "architecture" });
   try {
     // 1. 注入 console.error 与 warning
     await env.page.evaluate(() => {
@@ -56,7 +56,7 @@ test("diagnostics collector collects console errors, page errors, and http error
     const jsonStr = env.diagnostics.formatJson();
     const parsed = JSON.parse(jsonStr) as DiagnosticsReport;
     assert.equal(parsed.ok, false);
-    assert.equal(parsed.view, "board");
+    assert.equal(parsed.view, "architecture");
   } finally {
     await env.cleanup();
   }
@@ -64,7 +64,7 @@ test("diagnostics collector collects console errors, page errors, and http error
 
 test("diagnostics collector honors whitelist ignorePatterns", { timeout: 20_000 }, async () => {
   const env = await launchEnvironment({
-    view: "board",
+    view: "architecture",
     ignorePatterns: [/whitelisted-404/, "expected-console-issue"],
   });
   try {

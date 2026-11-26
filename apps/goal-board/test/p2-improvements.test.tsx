@@ -12,56 +12,6 @@ if (typeof globalThis.window === "undefined") {
   };
 }
 
-test("GoalBoard 搜索框包含 id 与 name 属性且在初始状态展示总数", async () => {
-  const React = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { GoalBoard } = await import("../src/components/GoalBoard");
-
-  const dummyGoals = [
-    {
-      goalId: "g1",
-      intent: "Fix login issue",
-      archived: false,
-      status: "completed",
-      createdAt: "2026-01-01T00:00:00Z",
-    },
-    {
-      goalId: "g2",
-      intent: "Implement dark mode",
-      archived: false,
-      status: "pending",
-      createdAt: "2026-01-01T00:00:00Z",
-    },
-  ] as any;
-
-  const html = renderToStaticMarkup(
-    React.createElement(GoalBoard, {
-      goals: dummyGoals,
-      unreadableCount: 0,
-      metricsByGoal: {},
-      reloadingMetrics: new Set(),
-      onReloadMetrics: async () => {},
-      goalsLoading: false,
-      selectedGoalId: null,
-      onSelectGoal: () => {},
-      onOpenNewGoalDraft: () => {},
-      onChangeArchive: async () => {},
-      onDeleteGoal: async () => {},
-      manageBusyId: null,
-      manageError: null,
-      onClearManageError: () => {},
-      undoArchiveId: null,
-      onRefreshGoals: async () => {},
-      sessionError: null,
-    })
-  );
-
-  assert.match(html, /id="goal-board-search"/);
-  assert.match(html, /name="search"/);
-  assert.match(html, /All goals/);
-  assert.match(html, /<span>2<\/span>/);
-});
-
 test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、事实和终态", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");

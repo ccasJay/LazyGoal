@@ -92,7 +92,7 @@ test("composer preserves control positions and renders live text while the selec
 test("the draft composer distinguishes provider defaults from turning thinking off", { timeout: 30_000 }, async () => {
   const catalog = createDefaultModelCatalog();
   const env = await launchEnvironment({
-    view: "board",
+    view: "architecture",
     scenario: {
       id: "draft-thinking-effort",
       models: {

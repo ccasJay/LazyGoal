@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Page } from "@playwright/test";
+import { createDefaultArchitectureGraph } from "../src/default-fixtures";
+import {
+  architecturePackageViolationsScenario,
+  architectureViolationsScenario,
+  boardPopulatedScenario,
+} from "../src/scenarios";
 import {
   VIEW_REGISTRY,
   launchEnvironment,
@@ -7,7 +14,7 @@ import {
 } from "../src/view-registry";
 
 test("view registry contains all 4 required view definitions", () => {
-  const views: ViewName[] = ["board", "session", "trajectory", "settings"];
+  const views: ViewName[] = ["architecture", "session", "trajectory", "settings"];
   for (const v of views) {
     const def = VIEW_REGISTRY[v];
     assert.ok(def, `VIEW_REGISTRY must contain ${v}`);
@@ -20,7 +27,7 @@ test("launchEnvironment fails fast with dist_not_built when index.html is missin
   await assert.rejects(
     async () => {
       await launchEnvironment({
-        view: "board",
+        view: "architecture",
         distDir: "/tmp/non-existent-dist-dir-12345",
       });
     },
@@ -40,13 +47,12 @@ test("launchEnvironment rejects nonexistent goal without silent fallback", async
   );
 });
 
-test("launchEnvironment successfully opens Board view", { timeout: 20_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
+test("launchEnvironment opens the Architecture workspace home", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
   try {
     const heading = await env.page.locator("main h1").innerText();
-    assert.match(heading, /Goals/);
-    const count = await env.page.locator(".goal-card").count();
-    assert.equal(count, 3);
+    assert.equal(heading, "Architecture");
+    assert.equal(await env.page.locator(".architecture-canvas").isVisible(), true);
   } finally {
     await env.cleanup();
   }
@@ -66,6 +72,432 @@ test("launchEnvironment successfully opens Settings view", { timeout: 20_000 }, 
   }
 });
 
+test("architecture drills from overview through a cross-layer port and returns", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    assert.equal(await page.locator("main h1").innerText(), "Architecture");
+    const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await apps.waitFor();
+    await packages.waitFor();
+
+    const overviewEdge = page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]');
+    await overviewEdge.click();
+    const overviewDetail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(overviewDetail, /apps\/goal-board\/src\/api\.ts/);
+    assert.match(overviewDetail, /packages\/web-contracts\/src\/index\.ts/);
+
+    await apps.locator(".architecture-node").dblclick();
+    const goalBoard = page.locator('.architecture-node-shell[data-node-id="apps/goal-board"]');
+    await goalBoard.waitFor();
+    await goalBoard.locator('.architecture-port[data-direction="out"]').click();
+    const targets = page.locator(".architecture-port-target-name");
+    await targets.first().waitFor();
+    assert.deepEqual(await targets.allInnerTexts(), ["web-contracts"]);
+    const target = page.locator(".architecture-port-target").filter({ hasText: "web-contracts" }).first();
+    await target.click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    const portDetail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(portDetail, /apps\/goal-board\/src\/api\.ts/);
+    assert.match(portDetail, /packages\/web-contracts\/src\/index\.ts/);
+
+    const arrowsToggle = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrowsToggle.waitFor({ timeout: 2_000 });
+    await arrowsToggle.click();
+    assert.equal(await page.locator(".architecture-edge-layer").count(), 0);
+
+    const hiddenOutbound = goalBoard.locator('.architecture-port[data-direction="out"]');
+    await hiddenOutbound.click();
+    const hiddenTargets = page.locator(".architecture-port-target-name");
+    await hiddenTargets.first().waitFor();
+    assert.deepEqual(await hiddenTargets.allInnerTexts(), ["web-contracts"]);
+    await page.locator(".architecture-port-target").filter({ hasText: "web-contracts" }).first().click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    const hiddenDetail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(hiddenDetail, /apps\/goal-board\/src\/api\.ts/);
+    assert.match(hiddenDetail, /packages\/web-contracts\/src\/index\.ts/);
+
+    await arrowsToggle.click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await apps.waitFor();
+    const breadcrumb = await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText();
+    assert.equal(breadcrumb, "Workspace");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture hides arrows while keeping dependency menus and selection", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await apps.waitFor();
+    await packages.waitFor();
+
+    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').click();
+    const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
+    const countsBefore = await page.locator(".architecture-counts").innerText();
+    const appsBoxBefore = await apps.boundingBox();
+    const packagesBoxBefore = await packages.boundingBox();
+
+    const arrowsToggle = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrowsToggle.waitFor({ timeout: 2_000 });
+    assert.equal(await arrowsToggle.getAttribute("aria-pressed"), "true");
+    await arrowsToggle.click();
+    assert.equal(await arrowsToggle.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator(".architecture-edge-layer").count(), 0);
+    assert.equal(await page.locator(".architecture-edge-hit").count(), 0);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    assert.equal(await page.locator(".architecture-counts").innerText(), countsBefore);
+
+    const appsOutbound = apps.locator('.architecture-port[data-direction="out"]');
+    await appsOutbound.click();
+    const outboundTargets = page.locator(".architecture-port-target-name");
+    await outboundTargets.first().waitFor();
+    assert.deepEqual(await outboundTargets.allInnerTexts(), ["packages"]);
+    await page.locator(".architecture-port-target").filter({ hasText: "packages" }).first().click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    await assertImportPreview(page, "apps/goal-board/src/api.ts");
+
+    const packagesInbound = packages.locator('.architecture-port[data-direction="in"]');
+    await packagesInbound.click();
+    const inboundTargets = page.locator(".architecture-port-target-name");
+    await inboundTargets.first().waitFor();
+    assert.deepEqual(await inboundTargets.allInnerTexts(), ["apps"]);
+    await page.locator(".architecture-port-target").filter({ hasText: "apps" }).first().click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    await assertImportPreview(page, "apps/goal-board/src/api.ts");
+
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "Workspace",
+    );
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "100%");
+    assert.deepEqual(await apps.boundingBox(), appsBoxBefore);
+    assert.deepEqual(await packages.boundingBox(), packagesBoxBefore);
+
+    await arrowsToggle.click();
+    assert.equal(await arrowsToggle.getAttribute("aria-pressed"), "true");
+    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').waitFor();
+    assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    assert.equal(await page.locator(".architecture-counts").innerText(), countsBefore);
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "Workspace",
+    );
+    assert.equal(await page.locator(".architecture-zoom-value").innerText(), "100%");
+    assert.deepEqual(await apps.boundingBox(), appsBoxBefore);
+    assert.deepEqual(await packages.boundingBox(), packagesBoxBefore);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture marks rule violations in arrows, details, and node menus", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureViolationsScenario,
+  });
+  try {
+    const page = env.page;
+    const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await apps.waitFor();
+    await packages.waitFor();
+
+    const edge = page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]');
+    await edge.waitFor();
+    const badge = page.locator(".architecture-edge-violation");
+    assert.equal(await badge.count(), 1);
+    assert.equal(await badge.getAttribute("title"), "1 rule violation");
+    assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 1);
+
+    await edge.click();
+    const items = page.locator(".architecture-detail-item");
+    assert.equal(await items.count(), 2);
+    const violation = page.locator(".architecture-detail-violation");
+    assert.equal(await violation.count(), 1);
+    assert.equal(await violation.innerText(), "goal-board cannot depend on runtime");
+    const legalItem = items.filter({ hasText: "packages/web-contracts/src/index.ts" }).first();
+    assert.equal(await legalItem.locator(".architecture-detail-violation").count(), 0);
+
+    const violatingItem = items.filter({ hasText: "packages/runtime/src/index.ts" }).first();
+    await violatingItem.locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.match(
+      await dialog.locator(".architecture-reference-paths").innerText(),
+      /packages\/runtime\/src\/index\.ts/,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    const arrowsToggle = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrowsToggle.click();
+    assert.equal(await page.locator(".architecture-edge-layer").count(), 0);
+
+    const appsOutbound = apps.locator('.architecture-port[data-direction="out"]');
+    assert.equal(await appsOutbound.getAttribute("data-violation"), "true");
+    await appsOutbound.click();
+    const outboundTarget = page.locator(".architecture-port-target").filter({ hasText: "packages" }).first();
+    await outboundTarget.waitFor();
+    assert.equal(await outboundTarget.locator(".architecture-port-target-violation").count(), 1);
+    await outboundTarget.click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-violation").innerText(), "goal-board cannot depend on runtime");
+
+    const packagesInbound = packages.locator('.architecture-port[data-direction="in"]');
+    assert.equal(await packagesInbound.getAttribute("data-violation"), "true");
+    await packagesInbound.click();
+    const inboundTarget = page.locator(".architecture-port-target").filter({ hasText: "apps" }).first();
+    await inboundTarget.waitFor();
+    assert.equal(await inboundTarget.locator(".architecture-port-target-violation").count(), 1);
+    await inboundTarget.click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-violation").innerText(), "goal-board cannot depend on runtime");
+
+    const menuViolatingItem = page.locator(".architecture-detail-item").filter({ hasText: "packages/runtime" }).first();
+    await menuViolatingItem.locator(".architecture-detail-file").click();
+    await dialog.waitFor();
+    assert.match(
+      await dialog.locator(".architecture-reference-paths").innerText(),
+      /packages\/runtime\/src\/index\.ts/,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    await arrowsToggle.click();
+    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').waitFor();
+    assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture marks package violations through drill-down and node menus", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architecturePackageViolationsScenario,
+  });
+  try {
+    const page = env.page;
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await packages.waitFor();
+    await packages.locator(".architecture-node").dblclick();
+
+    const webContracts = page.locator('.architecture-node-shell[data-node-id="packages/web-contracts"]');
+    await webContracts.waitFor();
+
+    const edge = page.locator(
+      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/runtime"]',
+    );
+    await edge.waitFor();
+    assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
+    assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 1);
+
+    await edge.click();
+    const items = page.locator(".architecture-detail-item");
+    assert.equal(await items.count(), 1);
+    const violation = page.locator(".architecture-detail-violation");
+    assert.equal(await violation.count(), 1);
+    assert.equal(await violation.innerText(), "web-contracts cannot depend on runtime");
+
+    const violatingItem = items.filter({ hasText: "packages/runtime/src/index.ts" }).first();
+    await violatingItem.locator(".architecture-detail-file").click();
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.match(
+      await dialog.locator(".architecture-reference-paths").innerText(),
+      /packages\/runtime\/src\/index\.ts/,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    await page.locator(
+      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/contracts"]',
+    ).click();
+    assert.equal(await page.locator(".architecture-detail-item").count(), 1);
+    assert.equal(await page.locator(".architecture-detail-violation").count(), 0);
+
+    const arrowsToggle = page.getByRole("button", { name: "Show arrows", exact: true });
+    await arrowsToggle.click();
+    assert.equal(await page.locator(".architecture-edge-layer").count(), 0);
+
+    const outbound = webContracts.locator('.architecture-port[data-direction="out"]');
+    assert.equal(await outbound.getAttribute("data-violation"), "true");
+    await outbound.click();
+    const runtimeTarget = page.locator(".architecture-port-target").filter({ hasText: "runtime" }).first();
+    await runtimeTarget.waitFor();
+    assert.equal(await runtimeTarget.locator(".architecture-port-target-violation").count(), 1);
+    const contractsTarget = page.locator(".architecture-port-target").filter({ hasText: "contracts" }).first();
+    assert.equal(await contractsTarget.locator(".architecture-port-target-violation").count(), 0);
+    await runtimeTarget.click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-violation").innerText(), "web-contracts cannot depend on runtime");
+
+    const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+    const inbound = runtime.locator('.architecture-port[data-direction="in"]');
+    assert.equal(await inbound.getAttribute("data-violation"), "true");
+    await inbound.click();
+    const webContractsTarget = page.locator(".architecture-port-target").filter({ hasText: "web-contracts" }).first();
+    await webContractsTarget.waitFor();
+    assert.equal(await webContractsTarget.locator(".architecture-port-target-violation").count(), 1);
+    await webContractsTarget.click();
+    await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+    assert.equal(await page.locator(".architecture-detail-violation").innerText(), "web-contracts cannot depend on runtime");
+
+    const menuViolatingItem = page.locator(".architecture-detail-item").filter({ hasText: "packages/runtime" }).first();
+    await menuViolatingItem.locator(".architecture-detail-file").click();
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    await arrowsToggle.click();
+    await page.locator(
+      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/runtime"]',
+    ).waitFor();
+    assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
+
+    await webContracts.locator(".architecture-node").dblclick();
+    await page.locator('.architecture-node-shell[data-node-id="packages/web-contracts/src/helper.ts"]').waitFor();
+    await page.locator(
+      '.architecture-edge-hit[data-connection-key="packages/web-contracts/src/index.ts->packages/web-contracts/src/helper.ts"]',
+    ).waitFor();
+    assert.equal(await page.locator(".architecture-edge-violation").count(), 0);
+    assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture reports dependency rules that cannot be checked", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: {
+      ...boardPopulatedScenario,
+      architecture: {
+        data: { ...createDefaultArchitectureGraph(), ruleStatus: "invalid" },
+      },
+    },
+  });
+  try {
+    const page = env.page;
+    const warning = page.locator(".architecture-rules-warning");
+    await warning.waitFor();
+    assert.equal(await warning.innerText(), "Dependency rules could not be checked.");
+    assert.equal(await page.locator(".architecture-edge-violation").count(), 0);
+    assert.equal(await page.locator(".architecture-node-shell").count(), 2);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture keyboard drill-down exposes internal file edges", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    const appsNode = page.locator('.architecture-node-shell[data-node-id="apps"] .architecture-node');
+    await appsNode.focus();
+    await page.keyboard.press("Enter");
+
+    const goalBoard = page.locator('.architecture-node-shell[data-node-id="apps/goal-board"]');
+    await goalBoard.waitFor();
+    const goalBoardNode = goalBoard.locator(".architecture-node");
+    await goalBoardNode.focus();
+    await page.keyboard.press("Enter");
+
+    await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/api.ts"]').waitFor();
+    const internalEdge = page.locator(
+      '.architecture-edge-hit[data-connection-key="apps/goal-board/src/api.ts->apps/goal-board/src/local.ts"]',
+    );
+    await internalEdge.click();
+    const detail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(detail, /apps\/goal-board\/src\/api\.ts/);
+    assert.match(detail, /apps\/goal-board\/src\/local\.ts/);
+
+    const breadcrumb = await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText();
+    assert.equal(breadcrumb, "goal-board");
+
+    await page.locator(".architecture-breadcrumb button").filter({ hasText: "apps" }).click();
+    await goalBoard.waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.locator('.architecture-node-shell[data-node-id="apps"]').waitFor();
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "Workspace",
+    );
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture opens a read-only import preview and restores focus", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const page = env.page;
+    const fileButton = await openWebContractsFilePair(page);
+    await fileButton.click();
+
+    const dialog = page.locator(".architecture-reference-dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 14");
+    const highlighted = dialog.locator('.architecture-reference-code-line[data-highlighted="true"]');
+    assert.equal(await highlighted.count(), 1);
+    assert.match(await highlighted.innerText(), /from "\.\.\/\.\.\/contracts"/);
+    assert.match(
+      await dialog.locator(".architecture-reference-paths").innerText(),
+      /packages\/web-contracts\/src\/index\.ts/,
+    );
+
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(
+      () => document.activeElement?.classList.contains("architecture-detail-file") === true,
+    );
+    assert.equal(await fileButton.evaluate((element) => element === document.activeElement), true);
+    assert.equal(
+      await page.locator('.architecture-breadcrumb [aria-current="page"]').innerText(),
+      "apps",
+    );
+    const detail = await page.locator(".architecture-detail-item").first().innerText();
+    assert.match(detail, /apps\/goal-board\/src\/api\.ts/);
+    assert.match(detail, /packages\/web-contracts\/src\/index\.ts/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture import preview reports an import that disappeared", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: {
+      ...boardPopulatedScenario,
+      architectureReference: {
+        mode: "error",
+        errorStatus: 404,
+        errorCode: "reference_not_found",
+      },
+    },
+  });
+  try {
+    const page = env.page;
+    const fileButton = await openWebContractsFilePair(page);
+    await fileButton.click();
+
+    const error = page.locator(".architecture-reference-dialog .architecture-reference-error");
+    await error.waitFor();
+    assert.match(await error.innerText(), /Refresh the architecture/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("launchEnvironment successfully opens Session view without fallback", { timeout: 20_000 }, async () => {
   const env = await launchEnvironment({ view: "session" });
   try {
@@ -77,6 +509,33 @@ test("launchEnvironment successfully opens Session view without fallback", { tim
     await env.cleanup();
   }
 });
+
+async function assertImportPreview(page: Page, from: string) {
+  const fileButton = page.locator(".architecture-detail-file").filter({ hasText: from }).first();
+  await fileButton.click();
+  const dialog = page.locator(".architecture-reference-dialog");
+  await dialog.waitFor();
+  assert.equal(await dialog.locator(".architecture-reference-line").innerText(), "Line 14");
+  assert.match(
+    await dialog.locator('.architecture-reference-code-line[data-highlighted="true"]').innerText(),
+    /from "\.\.\/\.\.\/contracts"/,
+  );
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+}
+
+async function openWebContractsFilePair(page: Page) {
+  const apps = page.locator('.architecture-node-shell[data-node-id="apps"]');
+  await apps.waitFor();
+  await apps.locator(".architecture-node").dblclick();
+  const goalBoard = page.locator('.architecture-node-shell[data-node-id="apps/goal-board"]');
+  await goalBoard.waitFor();
+  await goalBoard.locator('.architecture-port[data-direction="out"]').click();
+  const target = page.locator(".architecture-port-target").filter({ hasText: "web-contracts" }).first();
+  await target.click();
+  await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
+  return page.locator(".architecture-detail-file").filter({ hasText: "apps/goal-board/src/api.ts" }).first();
+}
 
 test("launchEnvironment successfully opens Trajectory view without fallback", { timeout: 20_000 }, async () => {
   const env = await launchEnvironment({ view: "trajectory" });

@@ -3,7 +3,7 @@ import { Label } from "./components/ui/label";
 import { useState } from "react";
 
 import { SpecDraftsPanel } from "./spec-drafts";
-import { Check, Circle, Clock3, Shield, Trash2, X } from "lucide-react";
+import { Check, Circle, Clock3, Shield, Archive, Trash2, X } from "lucide-react";
 
 import type {
   BrowserGoalSession,
@@ -32,8 +32,10 @@ export function GoalDetails({
   exemptionsError,
   revokingExemptionId,
   onRevokeExemption,
+  archived = false,
+  onArchive,
   onDelete,
-  deleteBusy = false,
+  recordBusy = false,
 }: {
   session: BrowserGoalSession;
   tab: Exclude<SessionTab, "Activity">;
@@ -42,8 +44,10 @@ export function GoalDetails({
   exemptionsError: string | null;
   revokingExemptionId: string | null;
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => void;
+  archived?: boolean;
+  onArchive?: () => void;
   onDelete?: () => void;
-  deleteBusy?: boolean;
+  recordBusy?: boolean;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   if (tab === "Plan") {
@@ -80,6 +84,7 @@ export function GoalDetails({
   }
 
   const currentRun = session.runs.find((run) => run.current);
+  const terminal = session.runStatus === "completed" || session.runStatus === "failed" || session.runStatus === "cancelled";
   return (
     <div className="detail-panel">
       <div className="panel-heading">
@@ -149,9 +154,12 @@ export function GoalDetails({
                 </li>
               ))}</ul>}
       </section>
-      {onDelete && <section className="goal-delete-panel">
-        <div><strong>Local record</strong><p>Remove this Goal and its saved run history from this workspace.</p></div>
-        <Button variant="ghost" size="sm" type="button" className={confirmDelete ? "is-confirming" : ""} disabled={deleteBusy || !(session.runStatus === "completed" || session.runStatus === "failed" || session.runStatus === "cancelled")} onPointerLeave={(event) => { if (event.pointerType === "mouse" && !deleteBusy) setConfirmDelete(false); }} onClick={() => { if (confirmDelete) onDelete(); else setConfirmDelete(true); }}><Trash2 size={14} /> {deleteBusy ? "Deleting…" : confirmDelete ? "Confirm" : "Delete goal"}</Button>
+      {(onArchive || onDelete) && <section className="goal-delete-panel">
+        <div><strong>Local record</strong><p>{archived ? "This Goal is archived. Unarchive it to return it to recent lists." : "Archive keeps this Goal searchable but out of recent lists. Delete removes it from this workspace."}</p></div>
+        <div className="goal-record-actions">
+          {onArchive && <Button variant="ghost" size="sm" type="button" className="goal-archive-action" disabled={recordBusy || !terminal} onClick={onArchive}><Archive size={14} /> {archived ? "Unarchive goal" : "Archive goal"}</Button>}
+          {onDelete && <Button variant="ghost" size="sm" type="button" className={confirmDelete ? "is-confirming" : ""} disabled={recordBusy || !terminal} onPointerLeave={(event) => { if (event.pointerType === "mouse" && !recordBusy) setConfirmDelete(false); }} onClick={() => { if (confirmDelete) onDelete(); else setConfirmDelete(true); }}><Trash2 size={14} /> {recordBusy ? "Deleting…" : confirmDelete ? "Confirm" : "Delete goal"}</Button>}
+        </div>
       </section>}
       {session.historyTruncated && (
         <div className="info-box">Some session content is omitted from this view.</div>

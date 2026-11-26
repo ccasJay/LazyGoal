@@ -31,11 +31,6 @@ test("high-frequency controls extend their hit area to at least 36px", async () 
   const style = await readSource("..", "src", "style.css");
   // 顶栏图标按钮通过负 inset 伪元素扩展热区，不放大可见图标、不改变布局。
   assert.match(style, /\.icon::after\s*\{[^}]*inset:\s*-4px/);
-  // 卡片菜单按钮位于 overflow:hidden 容器内，伪元素扩展会被裁剪，直接扩大盒子。
-  assert.match(style, /\.goal-card-options\s*\{[^}]*width: 36px;/);
-  const card = await readSource("..", "src", "components", "GoalCard.tsx");
-  assert.match(card, /DropdownMenuTrigger asChild/);
-  assert.match(card, /size="icon" className="goal-card-options"/);
   const trajectory = await readSource("..", "src", "trajectory.css");
   // 分页箭头同处 overflow hidden 容器，直接扩大尺寸。
   assert.match(trajectory, /\.tr-page-arrow\{[^}]*width:36px/);

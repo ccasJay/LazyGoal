@@ -1,4 +1,4 @@
-import { Activity, LayoutDashboard, ListTree } from "lucide-react";
+import { Activity, ListTree } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
@@ -6,7 +6,6 @@ import { selectConnectionPresentation } from "../connection-presentation";
 import { sessionStatus, sessionStatusTone, type SessionTab } from "../types";
 
 function SessionTabIcon({ tab }: { tab: SessionTab }) {
-  if (tab === "Board") return <LayoutDashboard size={16} aria-hidden="true" />;
   if (tab === "Trajectory") return <ListTree size={16} aria-hidden="true" />;
   return <Activity size={16} aria-hidden="true" />;
 }
@@ -27,8 +26,8 @@ export function SessionViewTabs() {
   const { session, sessionTab, setSessionTab, setTrajectoryTarget, draftSessionOpen } = useGoalSessionContext();
   if (!draftSessionOpen && session === null) return null;
   const tabs = session?.goalPlan === undefined
-    ? (["Board", "Activity", "Trajectory"] as const)
-    : (["Board", "Activity", "Plan", "Trajectory"] as const);
+    ? (["Activity", "Trajectory"] as const)
+    : (["Activity", "Plan", "Trajectory"] as const);
   const select = (value: string) => {
     setTrajectoryTarget(null);
     setSessionTab(value as SessionTab);

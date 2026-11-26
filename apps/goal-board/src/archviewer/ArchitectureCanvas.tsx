@@ -1,0 +1,450 @@
+import { useMemo, useState, type RefObject } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
+
+import type {
+  ArchitectureConnection,
+  ArchitectureLevel,
+  ArchitectureNode,
+  ArchitecturePort,
+} from "./architecture-graph";
+import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+
+/** 当前架构画布的唯一选择状态。 */
+export type ArchitectureSelection =
+  | { readonly kind: "node"; readonly nodeId: string }
+  | { readonly kind: "connection"; readonly key: string }
+  | null;
+
+/** 架构画布渲染所需的当前层级、布局与选择状态。 */
+export interface ArchitectureCanvasProps {
+  /** 当前层级投影。 */
+  readonly level: ArchitectureLevel;
+  /** 当前层级的纯布局结果。 */
+  readonly layout: ArchitectureLayout;
+  /** 画布表面缩放比例。 */
+  readonly zoom: number;
+  /** 是否渲染同层依赖箭头；关闭时同层边改为节点菜单。 */
+  readonly showArrows: boolean;
+  /** 负责滚动与尺寸测量的画布容器。 */
+  readonly canvasRef: RefObject<HTMLDivElement | null>;
+  /** 当前节点或连线选择。 */
+  readonly selection: ArchitectureSelection;
+  /** 单击节点时更新高亮选择。 */
+  readonly onSelectNode: (nodeId: string) => void;
+  /** 双击或 Enter 进入节点子层。 */
+  readonly onOpenScope: (nodeId: string) => void;
+  /** 点击箭头或入口目标时锁定右侧文件明细。 */
+  readonly onSelectConnection: (key: string) => void;
+}
+
+/**
+ * 渲染当前架构层级的节点、聚合箭头与跨层入口。
+ *
+ * @remarks
+ * 单击节点只高亮与其相连的箭头，双击或 Enter 进入可下钻节点；点击箭头锁定右侧
+ * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
+ * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
+ * 违规计数随连线与入口一起传递，菜单项在箭头隐藏时仍显示相同提示。画布缩放只
+ * 改变画布表面尺寸，不改变投影或布局结果。
+ *
+ * @example
+ * ```tsx
+ * <ArchitectureCanvas level={level} layout={layout} zoom={1} ... />
+ * ```
+ */
+export function ArchitectureCanvas({
+  level,
+  layout,
+  zoom,
+  showArrows,
+  canvasRef,
+  selection,
+  onSelectNode,
+  onOpenScope,
+  onSelectConnection,
+}: ArchitectureCanvasProps) {
+  const portsByNode = useMemo(() => {
+    const grouped = new Map<string, ArchitecturePort[]>();
+    const append = (port: ArchitecturePort) => {
+      const ports = grouped.get(port.nodeId);
+      if (ports === undefined) {
+        grouped.set(port.nodeId, [port]);
+      } else {
+        ports.push(port);
+      }
+    };
+    for (const port of level.ports) append(port);
+    if (!showArrows) {
+      for (const edge of level.edges) {
+        append({
+          direction: "out",
+          nodeId: edge.from.id,
+          key: edge.key,
+          target: edge.to,
+          files: edge.files,
+          violationCount: edge.violationCount,
+        });
+        append({
+          direction: "in",
+          nodeId: edge.to.id,
+          key: edge.key,
+          target: edge.from,
+          files: edge.files,
+          violationCount: edge.violationCount,
+        });
+      }
+    }
+    return grouped;
+  }, [level.edges, level.ports, showArrows]);
+
+  const selectedNodeId = selection?.kind === "node" ? selection.nodeId : undefined;
+  const selectedConnectionKey = selection?.kind === "connection" ? selection.key : undefined;
+  const selectedConnection = selectedConnectionKey === undefined
+    ? undefined
+    : level.connections.find((connection) => connection.key === selectedConnectionKey);
+  const connectedNodeIds = new Set<string>(
+    selectedConnection === undefined ? [] : [selectedConnection.from.id, selectedConnection.to.id],
+  );
+  const hasSelection = selection !== null;
+
+  if (level.nodes.length === 0) {
+    return (
+      <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas">
+        <p className="architecture-empty architecture-canvas-empty">
+          {level.scopeKind === "workspace"
+            ? "No source components found in apps or packages."
+            : "No source files at this level."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas">
+      <div
+        className="architecture-canvas-board"
+        style={{ width: layout.width * zoom, height: layout.height * zoom }}
+      >
+        <div
+          className="architecture-canvas-surface"
+          style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}
+        >
+          {showArrows && (
+            <svg
+              className="architecture-edge-layer"
+              width={layout.width}
+              height={layout.height}
+              role="group"
+              aria-label="Dependency edges"
+            >
+              <defs>
+                <marker
+                  id="architecture-arrow"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="8"
+                  markerHeight="8"
+                  orient="auto"
+                  markerUnits="userSpaceOnUse"
+                >
+                  <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--muted)" />
+                </marker>
+                <marker
+                  id="architecture-arrow-active"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="8"
+                  markerHeight="8"
+                  orient="auto"
+                  markerUnits="userSpaceOnUse"
+                >
+                  <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--accent-ink)" />
+                </marker>
+              </defs>
+              {layout.edges.map(({ connection, path, hitX, hitY }) => {
+                const active = selectedNodeId !== undefined
+                  ? connection.from.id === selectedNodeId || connection.to.id === selectedNodeId
+                  : connection.key === selectedConnectionKey;
+                return (
+                  <ArchitectureEdge
+                    key={connection.key}
+                    connection={connection}
+                    path={path}
+                    hitX={hitX}
+                    hitY={hitY}
+                    active={active}
+                    dimmed={hasSelection && !active}
+                    onSelect={onSelectConnection}
+                  />
+                );
+              })}
+            </svg>
+          )}
+
+          {showArrows && layout.edges
+            .filter(({ connection }) => connection.violationCount > 0)
+            .map(({ connection, hitX, hitY }) => (
+              <span
+                key={connection.key}
+                className="architecture-edge-violation"
+                style={{ left: hitX, top: hitY }}
+                title={countLabel(connection.violationCount, "rule violation")}
+                aria-hidden="true"
+              >
+                <AlertTriangle size={12} aria-hidden="true" />
+                {connection.violationCount}
+              </span>
+            ))}
+
+          {layout.nodes.map((layoutNode) => {
+            const ports = portsByNode.get(layoutNode.node.id) ?? [];
+            const nodeSelected = selectedNodeId === layoutNode.node.id;
+            const nodeActive = nodeSelected || connectedNodeIds.has(layoutNode.node.id);
+            return (
+              <ArchitectureNodeView
+                key={layoutNode.node.id}
+                layoutNode={layoutNode}
+                ports={ports}
+                selected={nodeSelected}
+                active={nodeActive}
+                selectedConnectionKey={selectedConnectionKey}
+                onSelectNode={onSelectNode}
+                onOpenScope={onOpenScope}
+                onSelectConnection={onSelectConnection}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ArchitectureEdgeProps {
+  readonly connection: ArchitectureConnection;
+  readonly path: string;
+  readonly hitX: number;
+  readonly hitY: number;
+  readonly active: boolean;
+  readonly dimmed: boolean;
+  readonly onSelect: (key: string) => void;
+}
+
+function ArchitectureEdge({ connection, path, hitX, hitY, active, dimmed, onSelect }: ArchitectureEdgeProps) {
+  return (
+    <g
+      className="architecture-edge-group"
+      data-active={active ? "true" : undefined}
+      data-dimmed={dimmed ? "true" : undefined}
+      data-violation={connection.violationCount > 0 ? "true" : undefined}
+    >
+      <path
+        className="architecture-edge-pointer"
+        d={path}
+        vectorEffect="non-scaling-stroke"
+        onClick={() => onSelect(connection.key)}
+      />
+      <rect
+        className="architecture-edge-hit"
+        x={hitX - 22}
+        y={hitY - 22}
+        width={44}
+        height={44}
+        rx={6}
+        data-connection-key={connection.key}
+        tabIndex={0}
+        role="button"
+        aria-label={`${connection.from.label} to ${connection.to.label}, ${countLabel(connection.files.length, "file")}${
+          connection.violationCount > 0
+            ? `, ${countLabel(connection.violationCount, "rule violation")}`
+            : ""
+        }`}
+        onClick={() => onSelect(connection.key)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          onSelect(connection.key);
+        }}
+      />
+      <path
+        className="architecture-edge-line"
+        d={path}
+        markerEnd={active ? "url(#architecture-arrow-active)" : "url(#architecture-arrow)"}
+        vectorEffect="non-scaling-stroke"
+        aria-hidden="true"
+      />
+    </g>
+  );
+}
+
+interface ArchitectureNodeViewProps {
+  readonly layoutNode: ArchitectureLayoutNode;
+  readonly ports: readonly ArchitecturePort[];
+  readonly selected: boolean;
+  readonly active: boolean;
+  readonly selectedConnectionKey: string | undefined;
+  readonly onSelectNode: (nodeId: string) => void;
+  readonly onOpenScope: (nodeId: string) => void;
+  readonly onSelectConnection: (key: string) => void;
+}
+
+function ArchitectureNodeView({
+  layoutNode,
+  ports,
+  selected,
+  active,
+  selectedConnectionKey,
+  onSelectNode,
+  onOpenScope,
+  onSelectConnection,
+}: ArchitectureNodeViewProps) {
+  const { node } = layoutNode;
+  const inbound = ports.filter((port) => port.direction === "in");
+  const outbound = ports.filter((port) => port.direction === "out");
+
+  return (
+    <div
+      className="architecture-node-shell"
+      data-node-id={node.id}
+      style={{
+        left: layoutNode.x,
+        top: layoutNode.y,
+        width: layoutNode.width,
+        height: layoutNode.height,
+      }}
+    >
+      <button
+        type="button"
+        className="architecture-node"
+        data-kind={node.kind}
+        data-active={active ? "true" : undefined}
+        aria-pressed={selected}
+        aria-label={nodeAriaLabel(node)}
+        title={node.id}
+        onClick={() => onSelectNode(node.id)}
+        onDoubleClick={() => {
+          if (node.hasChildren) onOpenScope(node.id);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !node.hasChildren) return;
+          event.preventDefault();
+          onOpenScope(node.id);
+        }}
+      >
+        <span className="architecture-node-label">{node.label}</span>
+        <span className="architecture-node-detail">{node.detail}</span>
+        {node.hasChildren && <ChevronRight className="architecture-node-open" size={12} aria-hidden="true" />}
+      </button>
+
+      {inbound.length > 0 && (
+        <ArchitecturePortButton
+          direction="in"
+          nodeLabel={node.label}
+          ports={inbound}
+          selectedConnectionKey={selectedConnectionKey}
+          onSelect={onSelectConnection}
+        />
+      )}
+      {outbound.length > 0 && (
+        <ArchitecturePortButton
+          direction="out"
+          nodeLabel={node.label}
+          ports={outbound}
+          selectedConnectionKey={selectedConnectionKey}
+          onSelect={onSelectConnection}
+        />
+      )}
+    </div>
+  );
+}
+
+interface ArchitecturePortButtonProps {
+  readonly direction: "in" | "out";
+  readonly nodeLabel: string;
+  readonly ports: readonly ArchitecturePort[];
+  readonly selectedConnectionKey: string | undefined;
+  readonly onSelect: (key: string) => void;
+}
+
+function ArchitecturePortButton({
+  direction,
+  nodeLabel,
+  ports,
+  selectedConnectionKey,
+  onSelect,
+}: ArchitecturePortButtonProps) {
+  const [open, setOpen] = useState(false);
+  const active = selectedConnectionKey !== undefined
+    && ports.some((port) => port.key === selectedConnectionKey);
+  const violationCount = ports.reduce((total, port) => total + port.violationCount, 0);
+  const action = direction === "out" ? "outbound" : "inbound";
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="architecture-port"
+          data-direction={direction}
+          data-active={active ? "true" : undefined}
+          data-violation={violationCount > 0 ? "true" : undefined}
+          aria-label={`Show ${action} dependencies for ${nodeLabel}${
+            violationCount > 0 ? `, ${countLabel(violationCount, "rule violation")}` : ""
+          }`}
+        >
+          {direction === "out"
+            ? <ArrowDown size={11} aria-hidden="true" />
+            : <ArrowUp size={11} aria-hidden="true" />}
+          <span>{ports.length} {direction}</span>
+          {violationCount > 0 && <AlertTriangle size={11} aria-hidden="true" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="architecture-port-popover"
+        align="start"
+        side={direction === "out" ? "bottom" : "top"}
+        sideOffset={6}
+      >
+        <p className="architecture-port-title">{direction === "out" ? "Outbound to" : "Inbound from"}</p>
+        <div className="architecture-port-list">
+          {ports.map((port) => (
+            <button
+              key={port.key}
+              type="button"
+              className="architecture-port-target"
+              onClick={() => {
+                onSelect(port.key);
+                setOpen(false);
+              }}
+            >
+              <span className="architecture-port-target-name">{port.target.label}</span>
+              <span className="architecture-port-target-meta">
+                {port.violationCount > 0 && (
+                  <span className="architecture-port-target-violation">
+                    <AlertTriangle size={11} aria-hidden="true" />
+                    Violation
+                  </span>
+                )}
+                <span>{countLabel(port.files.length, "file")}</span>
+              </span>
+              <span className="architecture-port-target-id" title={port.target.id}>{port.target.id}</span>
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function nodeAriaLabel(node: ArchitectureNode): string {
+  const kind = node.kind.charAt(0).toUpperCase() + node.kind.slice(1);
+  const openHint = node.hasChildren ? " Double-click or press Enter to open." : "";
+  return `${kind} ${node.label}. ${node.detail}.${openHint}`;
+}
+
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}

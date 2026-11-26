@@ -100,7 +100,7 @@ interface ActivityRunSnapshot {
 }
 
 /**
- * 将正式 Goal Catalog 摘要投影为看板白名单条目。
+ * 将正式 Goal Catalog 摘要投影为 Goal 列表白名单条目。
  *
  * @param entries - 正式工作区 Catalog 返回的真实摘要；Benchmark 聚合条目不应传入。
  * @returns 与输入顺序一致的安全条目，不保留输入对象引用。
@@ -136,7 +136,7 @@ export function projectBrowserGoalList(
 }
 
 /**
- * 从真实正式工作区 Catalog 读取看板条目。
+ * 从真实正式工作区 Catalog 读取 Goal 列表条目。
  *
  * @param catalog - 仅指向正式 workspace Goals 目录的目录边界。
  * @returns 全部可读取的真实 Goal 与因本地快照不兼容而无法读取的历史 Goal 数量；

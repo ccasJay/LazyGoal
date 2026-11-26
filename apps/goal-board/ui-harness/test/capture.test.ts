@@ -10,7 +10,7 @@ import { launchEnvironment } from "../src/view-registry";
 const TEST_OUT_DIR = resolve("apps/goal-board/ui-harness/.test-artifacts");
 
 test("deterministic screenshot produces identical SHA-256 hashes across consecutive captures", { timeout: 25_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
+  const env = await launchEnvironment({ view: "architecture" });
   const shot1 = join(TEST_OUT_DIR, "hash-test-1.png");
   const shot2 = join(TEST_OUT_DIR, "hash-test-2.png");
 
@@ -44,20 +44,20 @@ test("deterministic screenshot produces identical SHA-256 hashes across consecut
 });
 
 test("element screenshot extracts element bounding box dimensions", { timeout: 25_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
-  const cardShot = join(TEST_OUT_DIR, "element-card.png");
+  const env = await launchEnvironment({ view: "architecture" });
+  const nodeShot = join(TEST_OUT_DIR, "element-node.png");
 
   try {
     const res = await captureScreenshot({
       page: env.page,
-      selector: ".goal-card",
-      outPath: cardShot,
+      selector: ".architecture-node",
+      outPath: nodeShot,
       maskSelectors: env.view.maskSelectors,
     });
 
-    assert.ok(res.width > 150, `Card width must be > 150, got ${res.width}`);
-    assert.ok(res.height > 40, `Card height must be > 40, got ${res.height}`);
-    assert.ok(existsSync(cardShot));
+    assert.ok(res.width > 100, `Node width must be > 100, got ${res.width}`);
+    assert.ok(res.height > 40, `Node height must be > 40, got ${res.height}`);
+    assert.ok(existsSync(nodeShot));
   } finally {
     await env.cleanup();
     await rm(TEST_OUT_DIR, { recursive: true, force: true });
@@ -65,7 +65,7 @@ test("element screenshot extracts element bounding box dimensions", { timeout: 2
 });
 
 test("negative tests: selector_not_found, selector_not_visible, and no empty files written", { timeout: 25_000 }, async () => {
-  const env = await launchEnvironment({ view: "board" });
+  const env = await launchEnvironment({ view: "architecture" });
   const missingShot = join(TEST_OUT_DIR, "missing.png");
   const hiddenShot = join(TEST_OUT_DIR, "hidden.png");
 

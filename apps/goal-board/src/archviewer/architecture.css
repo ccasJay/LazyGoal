@@ -1,0 +1,718 @@
+.architecture-page {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--panel);
+}
+
+.architecture-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.architecture-breadcrumb-link {
+  flex: none;
+  height: 26px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+}
+
+.architecture-breadcrumb-link:hover {
+  color: var(--text);
+}
+
+.architecture-breadcrumb-separator {
+  flex: none;
+  color: var(--subtle);
+}
+
+.architecture-breadcrumb-current {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-counts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.architecture-controls {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+}
+
+.architecture-rules-warning {
+  flex: none;
+  padding: 6px var(--space-3);
+  border-bottom: var(--border-width) solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
+
+.architecture-toolbar .architecture-icon-button {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  color: var(--muted);
+}
+
+.architecture-arrows-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 0;
+  padding-inline: 7px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-arrows-toggle:hover {
+  color: var(--text);
+}
+
+.architecture-arrows-toggle[aria-pressed="true"] {
+  background: var(--accent-selected);
+  color: var(--text);
+}
+
+.architecture-icon-button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.architecture-zoom-value {
+  min-width: 36px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.architecture-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.architecture-canvas {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--surface-wash) 0.5px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.architecture-canvas-board {
+  position: relative;
+  flex: none;
+  margin: auto;
+  box-sizing: border-box;
+}
+
+.architecture-canvas-surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.architecture-canvas-empty {
+  margin: auto;
+  padding: var(--space-6);
+}
+
+.architecture-edge-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  overflow: visible;
+}
+
+.architecture-edge-group {
+  transition: opacity var(--motion-fast);
+}
+
+.architecture-edge-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 0.75;
+  stroke-linecap: round;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.architecture-edge-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.architecture-edge-pointer {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.architecture-edge-hit:focus-visible {
+  outline: none;
+  fill: var(--accent-selected);
+  opacity: 0.6;
+}
+
+.architecture-edge-hit:focus-visible + .architecture-edge-line {
+  stroke: var(--accent-ink);
+  opacity: 1;
+}
+
+.architecture-edge-group:hover .architecture-edge-line {
+  stroke: var(--accent-ink);
+  opacity: 1;
+}
+
+.architecture-edge-group[data-active="true"] .architecture-edge-line {
+  stroke: var(--accent-ink);
+  stroke-width: 1.25;
+  opacity: 1;
+}
+
+.architecture-edge-group[data-violation="true"] .architecture-edge-line {
+  stroke: var(--danger);
+  opacity: 0.85;
+}
+
+.architecture-edge-violation {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  transform: translate(-50%, -140%);
+  border: var(--border-width) solid var(--danger-border);
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.architecture-edge-group[data-dimmed="true"] {
+  opacity: 0.1;
+}
+
+.architecture-node-shell {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+}
+
+.architecture-node {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.architecture-node:hover {
+  border-color: var(--control-border-hover);
+}
+
+.architecture-node[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-selected);
+}
+
+.architecture-node[data-active="true"]:not([aria-pressed="true"]) {
+  border-color: var(--accent-border);
+}
+
+.architecture-node:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.architecture-node-label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-node[data-kind="group"] .architecture-node-label,
+.architecture-node[data-kind="component"] .architecture-node-label {
+  font-weight: 600;
+}
+
+.architecture-node-detail {
+  min-width: 0;
+  padding-right: 12px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-node[data-kind="file"] .architecture-node-detail {
+  display: -webkit-box;
+  padding-right: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.architecture-node-open {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  color: var(--muted);
+}
+
+.architecture-node[aria-pressed="true"] .architecture-node-open,
+.architecture-node:hover .architecture-node-open {
+  color: var(--text-secondary);
+}
+
+.architecture-port {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 5px;
+  border: var(--border-width) solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.architecture-port[data-direction="in"] {
+  top: -9px;
+  left: 8px;
+}
+
+.architecture-port[data-direction="out"] {
+  bottom: -9px;
+  left: 8px;
+}
+
+.architecture-port:hover,
+.architecture-port[data-active="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-selected);
+  color: var(--text);
+}
+
+.architecture-port[data-violation="true"] {
+  color: var(--danger);
+}
+
+.architecture-port:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.architecture-port-popover {
+  width: 280px;
+  max-width: none;
+  padding: 6px;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  box-shadow: var(--shadow-overlay);
+}
+
+.architecture-port-title {
+  margin: 4px 6px 6px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-port-list {
+  display: flex;
+  max-height: 240px;
+  flex-direction: column;
+  gap: 1px;
+  overflow: auto;
+}
+
+.architecture-port-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.architecture-port-target:hover,
+.architecture-port-target:focus-visible {
+  background: var(--surface-hover);
+}
+
+.architecture-port-target:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.architecture-port-target-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-port-target-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.architecture-port-target-violation {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--danger);
+}
+
+.architecture-port-target-id {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: var(--font-size-xs)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-details {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-left: var(--border-width) solid var(--line);
+  background: var(--panel);
+}
+
+.architecture-details h2 {
+  flex: none;
+  margin: 0;
+  padding: 10px var(--space-3);
+  border-bottom: var(--border-width) solid var(--line);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.architecture-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow: auto;
+}
+
+.architecture-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  color: var(--text);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.architecture-detail-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-detail-title svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.architecture-detail-count {
+  margin: 0;
+  padding: 0 8px 10px;
+  border-bottom: var(--border-width) solid var(--line);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-detail-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.architecture-detail-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 8px;
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-detail-item:last-child {
+  border-bottom: 0;
+}
+
+.architecture-detail-item code {
+  max-width: 100%;
+  color: var(--text-secondary);
+  font: var(--font-size-xs)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.architecture-detail-file {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.architecture-detail-file:hover code {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.architecture-detail-file:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.architecture-detail-arrow {
+  color: var(--muted);
+  transform: rotate(90deg);
+}
+
+.architecture-detail-violation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.architecture-reference-dialog {
+  width: min(720px, calc(100vw - var(--space-6) * 2));
+  max-width: none;
+}
+
+.architecture-reference-paths {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.architecture-reference-paths code {
+  min-width: 0;
+  color: var(--text-secondary);
+  font: var(--font-size-xs)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.architecture-reference-paths svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.architecture-reference-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-base);
+}
+
+.architecture-reference-error {
+  color: var(--danger);
+}
+
+.architecture-reference-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-reference-code {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow: auto;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font: var(--font-size-xs)/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.architecture-reference-code-line {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: var(--space-2);
+  min-height: 1.7em;
+  padding: 0 var(--space-3);
+  white-space: pre;
+}
+
+.architecture-reference-code-line[data-highlighted="true"] {
+  background: var(--accent-soft);
+}
+
+.architecture-reference-code-number {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.architecture-reference-code-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.architecture-empty {
+  margin: 0;
+  padding: 20px 12px;
+  color: var(--muted);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-body);
+  text-align: center;
+}
+
+.architecture-status {
+  flex: 1;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  font-size: var(--font-size-base);
+}
+
+.architecture-status p {
+  margin: 0;
+}
+
+@media (max-width: 980px) {
+  .architecture-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(360px, 1fr) minmax(180px, 0.6fr);
+  }
+
+  .architecture-details {
+    border-top: var(--border-width) solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .architecture-counts {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .architecture-toolbar {
+    gap: 6px;
+    padding-inline: var(--space-2);
+  }
+
+  .architecture-zoom-value {
+    display: none;
+  }
+}

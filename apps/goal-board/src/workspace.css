@@ -131,23 +131,6 @@
 .project-view .breadcrumb-current { max-width: min(48vw, 680px); font-size: var(--font-size-base); font-weight: 450; color: var(--muted); }
 .project-view .primary, .project-view .secondary { min-height: 34px; font-size: var(--font-size-xs); box-shadow: none; }
 .project-view .icon { width: 34px; height: 34px; }
-.project-view .toolbar { height: 38px; padding-inline: 12px; gap: 10px; }
-.project-view .board-title { font-size: var(--font-size-xs); font-weight: 600; }
-.project-view .search { min-height: 0; height: 26px; padding: 0 8px; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); }
-.project-view .search:focus-within { outline: var(--border-width) solid var(--focus-ring); outline-offset: 1px; }
-.project-view .search input:focus-visible { outline: none; box-shadow: none; }
-.project-view .search input { width: 168px; font-size: var(--font-size-xs); }
-.project-view .board { display: flex; align-items: stretch; gap: 0; padding: 0; overflow: auto; }
-.project-view .column { min-width: 0; flex: 1 0 236px; padding: 0 10px 20px; border-right: var(--border-width) solid var(--line); border-radius: 0; background: transparent; }
-.project-view .column.is-empty { flex: 0 0 140px; }
-.project-view .column:last-child { border-right: 0; }
-.project-view .column-heading { position: sticky; top: 0; z-index: 1; flex-shrink: 0; height: 36px; margin: 0; padding-inline: 0; gap: 7px; background: var(--panel); }
-.project-view .column-heading h2 { font-size: var(--font-size-xs); font-weight: 600; }
-.project-view .count { margin-left: auto; font-size: var(--font-size-xs); padding-right: 2px; }
-.project-view .cards { flex-shrink: 0; gap: 0; }
-.project-view .card-footer { min-width: 0; }
-.project-view .goal-card-options { top: 0; right: 0; width: 28px; height: 28px; opacity: 1; }
-.project-view .empty-column { padding: var(--space-2) 0; background: transparent; }
 .project-view .topbar.session-topbar { height: 44px; }
 .project-view .topbar.session-topbar .topbar-identity { flex: 1 1 auto; gap: 12px; }
 .project-view .topbar.session-topbar .breadcrumb { flex: 0 1 auto; min-width: 0; }
@@ -208,30 +191,15 @@
   .workspace-canvas { border-radius: 0 0 0 0; border-right: 0; border-bottom: 0; }
   .project-view .topbar { height: 54px; padding-inline: 14px; }
   .project-view .topbar.session-topbar .breadcrumb-current { display: inline-block; max-width: 140px; }
-  .project-view .toolbar { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; height: auto; padding: 10px 14px; }
-  .project-view .search { grid-column: 1 / -1; grid-row: 2; margin-left: 0; padding-right: 38px; }
-  .project-view .search input { width: 100%; }
-  .project-view .toolbar .refresh-button { grid-column: 3; grid-row: 1; }
-  .project-view .toolbar > .icon:not(.refresh-button) { grid-column: 3; grid-row: 2; z-index: 1; }
-  .project-view .view-segmented { justify-self: start; }
-  .project-view .board { gap: 0; padding: 0; }
-  .board-status-filter { display: block; padding: var(--space-2); border-bottom: var(--border-width) solid var(--line); }
-  .project-view .column { display: none; }
-  .project-view .column.is-mobile-selected { display: flex; flex: 1 1 100%; min-width: 0; padding: 0 var(--space-2) 20px; }
   .project-view .breadcrumb-current { display: none; }
 }
 
 @media (pointer: coarse) {
   .windowbar { min-height: 54px; }
-  .windowbar-search, .project-view .toolbar .icon, .project-view .search,
-  .project-view .goal-card-options, .goal-metrics-reload,
-  .board-status-filter select { min-width: 44px; min-height: 44px; }
-  .project-view .toolbar { height: auto; min-height: 54px; }
+  .windowbar-search { min-width: 44px; min-height: 44px; }
   .project-view .topbar.session-topbar { min-height: calc(var(--touch-target-size) + var(--space-1)); }
   .project-view .topbar .session-view-tabs .session-tab-buttons { height: var(--touch-target-size); }
   .project-view .topbar .session-tab-buttons [role="tab"] { width: var(--touch-target-size); }
-  .project-view .goal-card-options { width: 44px; height: 44px; }
-  .project-view .goal-card h3 { padding-right: 50px; }
 }
 
 .settings-notice { margin: 0 0 var(--space-3); padding: var(--space-2) 10px; color: var(--text-secondary); }

@@ -99,7 +99,8 @@ export function encodeWorkspacePreferences(layout: WorkspaceLayout): string {
  *
  * @remarks
  * 这是界面侧唯一的运行时校验边界：cookie 可能缺失、被截断或被修改。任何不满足契约的
- * 内容都返回 `invalid`，不做默认填充，也不尝试部分恢复。
+ * 内容都返回 `invalid`，不做默认填充，也不尝试部分恢复。历史上保存的 `Board` 会话视图
+ * 归一为 `Activity`，因为看板已不再是可恢复的会话视图。
  *
  * @param raw - cookie 原始值；缺失时传 `undefined`。
  * @returns 解码结果。
@@ -127,14 +128,15 @@ export function decodeWorkspacePreferences(raw: string | undefined): PreferenceD
   if (record.selectedGoalId !== null && typeof record.selectedGoalId !== "string") {
     return { kind: "invalid", reason: "selected-goal" };
   }
-  if (!isSessionTab(record.view)) return { kind: "invalid", reason: "view" };
+  const view = decodeSessionTab(record.view);
+  if (view === undefined) return { kind: "invalid", reason: "view" };
   return {
     kind: "valid",
     value: {
       sidebarCollapsed: record.sidebarCollapsed,
       activityWidth: record.activityWidth,
       selectedGoalId: record.selectedGoalId,
-      view: record.view,
+      view,
     },
   };
 }
@@ -182,11 +184,12 @@ export function restoreNotice(state: WorkspaceRestoreState): string | undefined 
   switch (state.reason) {
     case "no-preference": return undefined;
     case "unreadable": return "Saved layout could not be read. Using the default layout.";
-    case "goal-unavailable": return "The last opened Goal is no longer available. Showing Goals.";
+    case "goal-unavailable": return "The last opened Goal is no longer available. Showing Architecture.";
     case "identity-unavailable": return "This workspace could not be identified. Layout will not be restored.";
   }
 }
 
-function isSessionTab(value: unknown): value is SessionTab {
-  return value === "Board" || value === "Activity" || value === "Plan" || value === "Trajectory";
+function decodeSessionTab(value: unknown): SessionTab | undefined {
+  if (value === "Board") return "Activity";
+  return value === "Activity" || value === "Plan" || value === "Trajectory" ? value : undefined;
 }

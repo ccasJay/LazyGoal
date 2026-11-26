@@ -21,7 +21,7 @@ import {
 import { BrowserApiError } from "./api";
 
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
-export type SessionTab = "Board" | "Activity" | "Plan" | "Trajectory";
+export type SessionTab = "Activity" | "Plan" | "Trajectory";
 export type MetricsState = { readonly kind: "ready"; readonly value: SessionMetricsSnapshot } | { readonly kind: "error" };
 export type QueuedInput = { readonly messageId: string; readonly content: string };
 
@@ -185,14 +185,6 @@ export function fromSessionInteractionResponse(
   }
 }
 
-export const statuses: readonly GoalStatus[] = [
-  "Ready",
-  "Running",
-  "Needs input",
-  "Completed",
-  "Stopped",
-];
-
 export const slashCommands = createSlashCommandRegistry<SlashCommandEffect>();
 slashCommands.register(modelCommandDefinition);
 slashCommands.register(compactCommandDefinition);
@@ -224,10 +216,10 @@ export interface StatusPresentation {
 }
 
 /**
- * 计算 Goal 卡片的状态标签与样式类名。
+ * 计算 Goal 列表与详情入口的状态标签与样式类名。
  *
  * @remarks
- * 统一看板卡片与详情状态：异常失败明确标记为 Failed（配合红色样式）；正常或用户终止标记为 Stopped。
+ * 统一列表与详情状态：异常失败明确标记为 Failed（配合红色样式）；正常或用户终止标记为 Stopped。
  */
 export function cardStatusPresentation(status: BrowserGoalListItem["runStatus"]): StatusPresentation {
   switch (status) {
@@ -309,12 +301,6 @@ export function committedStepCount(value: BrowserGoalSession): number {
   return value.runs.reduce((total, run) => total + run.steps.length, 0);
 }
 
-export function formatUpdatedAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Updated";
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
-}
-
 /**
  * 返回 Goal 用于侧栏、卡片与面包屑的展示标题。
  *
@@ -384,7 +370,7 @@ export function errorMessage(error: unknown): string {
     }
   }
   if (error instanceof Error && error.message === "browser_session_token_missing") {
-    return "Open the local link printed by `lazygoal web` to connect this board.";
+    return "Open the local link printed by `lazygoal web` to connect this workspace.";
   }
   if (error instanceof Error && error.message === "Failed to fetch") {
     return "Could not reach the local service. Check that LazyGoal is still running, then retry.";

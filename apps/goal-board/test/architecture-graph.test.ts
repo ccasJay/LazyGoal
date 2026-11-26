@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { projectArchitectureLevel } from "../src/archviewer/architecture-graph";
+import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/src/index";
+
+const GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "apps/goal-board", name: "goal-board", kind: "app" },
+    { id: "apps/other", name: "other", kind: "app" },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+    { id: "packages/other", name: "other-package", kind: "package" },
+  ],
+  files: [
+    { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/local.ts", componentId: "apps/goal-board" },
+    { path: "apps/goal-board/src/components/Button.tsx", componentId: "apps/goal-board" },
+    { path: "apps/other/src/index.ts", componentId: "apps/other" },
+    { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+    { path: "packages/other/src/index.ts", componentId: "packages/other" },
+  ],
+  dependencies: [
+    { from: "apps/goal-board/src/api.ts", to: "apps/goal-board/src/local.ts" },
+    { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+    { from: "packages/web-contracts/src/index.ts", to: "apps/goal-board/src/components/Button.tsx" },
+    { from: "apps/goal-board/src/local.ts", to: "apps/goal-board/src/components/Button.tsx" },
+  ],
+};
+
+test("overview aggregates group edges and defers edges inside one visible node", () => {
+  const level = projectArchitectureLevel(GRAPH, null);
+
+  assert.equal(level.scopeId, null);
+  assert.equal(level.scopeKind, "workspace");
+  assert.equal(level.title, "Workspace");
+  assert.equal(level.parentScopeId, null);
+  assert.deepEqual(level.breadcrumb, [{ scopeId: null, label: "Workspace" }]);
+  assert.deepEqual(level.nodes, [
+    { id: "apps", label: "apps", detail: "2 components", kind: "group", fileCount: 4, hasChildren: true },
+    { id: "packages", label: "packages", detail: "2 components", kind: "group", fileCount: 2, hasChildren: true },
+  ]);
+  assert.deepEqual(level.edges.map(({ key, from, to, files, violationCount }) => ({
+    key,
+    from,
+    to,
+    files,
+    violationCount,
+  })), [
+    {
+      key: "apps->packages",
+      from: { id: "apps", label: "apps", kind: "group" },
+      to: { id: "packages", label: "packages", kind: "group" },
+      files: [{ from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" }],
+      violationCount: 0,
+    },
+    {
+      key: "packages->apps",
+      from: { id: "packages", label: "packages", kind: "group" },
+      to: { id: "apps", label: "apps", kind: "group" },
+      files: [{ from: "packages/web-contracts/src/index.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+  ]);
+  assert.deepEqual(level.ports, []);
+  assert.equal(
+    level.connections.some((connection) => connection.files.some(
+      (file) => file.from === "apps/goal-board/src/api.ts" && file.to === "apps/goal-board/src/local.ts",
+    )),
+    false,
+  );
+});
+
+test("group view turns off-group edges into inbound and outbound ports", () => {
+  const level = projectArchitectureLevel(GRAPH, "apps");
+
+  assert.equal(level.scopeKind, "group");
+  assert.equal(level.parentScopeId, null);
+  assert.deepEqual(level.breadcrumb, [
+    { scopeId: null, label: "Workspace" },
+    { scopeId: "apps", label: "apps" },
+  ]);
+  assert.deepEqual(level.nodes, [
+    { id: "apps/goal-board", label: "goal-board", detail: "3 files", kind: "component", fileCount: 3, hasChildren: true },
+    { id: "apps/other", label: "other", detail: "1 file", kind: "component", fileCount: 1, hasChildren: true },
+  ]);
+  assert.deepEqual(level.edges, []);
+  assert.deepEqual(level.ports, [
+    {
+      direction: "in",
+      nodeId: "apps/goal-board",
+      key: "packages/web-contracts->apps/goal-board",
+      target: { id: "packages/web-contracts", label: "web-contracts", kind: "component" },
+      files: [{ from: "packages/web-contracts/src/index.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+    {
+      direction: "out",
+      nodeId: "apps/goal-board",
+      key: "apps/goal-board->packages/web-contracts",
+      target: { id: "packages/web-contracts", label: "web-contracts", kind: "component" },
+      files: [{ from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" }],
+      violationCount: 0,
+    },
+  ]);
+});
+
+test("component view expands internal edges and keeps off-view edges as ports", () => {
+  const level = projectArchitectureLevel(GRAPH, "apps/goal-board");
+
+  assert.equal(level.scopeKind, "component");
+  assert.equal(level.parentScopeId, "apps");
+  assert.deepEqual(level.breadcrumb, [
+    { scopeId: null, label: "Workspace" },
+    { scopeId: "apps", label: "apps" },
+    { scopeId: "apps/goal-board", label: "goal-board" },
+  ]);
+  assert.deepEqual(level.nodes, [
+    {
+      id: "apps/goal-board/src/components",
+      label: "components",
+      detail: "1 file",
+      kind: "directory",
+      fileCount: 1,
+      hasChildren: true,
+    },
+    {
+      id: "apps/goal-board/src/api.ts",
+      label: "api.ts",
+      detail: "apps/goal-board/src/api.ts",
+      kind: "file",
+      fileCount: 1,
+      hasChildren: false,
+    },
+    {
+      id: "apps/goal-board/src/local.ts",
+      label: "local.ts",
+      detail: "apps/goal-board/src/local.ts",
+      kind: "file",
+      fileCount: 1,
+      hasChildren: false,
+    },
+  ]);
+  assert.deepEqual(level.edges, [
+    {
+      key: "apps/goal-board/src/api.ts->apps/goal-board/src/local.ts",
+      from: { id: "apps/goal-board/src/api.ts", label: "api.ts", kind: "file" },
+      to: { id: "apps/goal-board/src/local.ts", label: "local.ts", kind: "file" },
+      files: [{ from: "apps/goal-board/src/api.ts", to: "apps/goal-board/src/local.ts" }],
+      violationCount: 0,
+    },
+    {
+      key: "apps/goal-board/src/local.ts->apps/goal-board/src/components",
+      from: { id: "apps/goal-board/src/local.ts", label: "local.ts", kind: "file" },
+      to: { id: "apps/goal-board/src/components", label: "components", kind: "directory" },
+      files: [{ from: "apps/goal-board/src/local.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+  ]);
+  assert.deepEqual(level.ports, [
+    {
+      direction: "in",
+      nodeId: "apps/goal-board/src/components",
+      key: "packages/web-contracts->apps/goal-board/src/components",
+      target: { id: "packages/web-contracts", label: "web-contracts", kind: "component" },
+      files: [{ from: "packages/web-contracts/src/index.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+    {
+      direction: "out",
+      nodeId: "apps/goal-board/src/api.ts",
+      key: "apps/goal-board/src/api.ts->packages/web-contracts",
+      target: { id: "packages/web-contracts", label: "web-contracts", kind: "component" },
+      files: [{ from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" }],
+      violationCount: 0,
+    },
+  ]);
+});
+
+test("directory view anchors same-component outside edges on the component-level child", () => {
+  const level = projectArchitectureLevel(GRAPH, "apps/goal-board/src/components");
+
+  assert.equal(level.scopeKind, "directory");
+  assert.equal(level.parentScopeId, "apps/goal-board");
+  assert.deepEqual(level.breadcrumb, [
+    { scopeId: null, label: "Workspace" },
+    { scopeId: "apps", label: "apps" },
+    { scopeId: "apps/goal-board", label: "goal-board" },
+    { scopeId: "apps/goal-board/src/components", label: "components" },
+  ]);
+  assert.deepEqual(level.nodes, [
+    {
+      id: "apps/goal-board/src/components/Button.tsx",
+      label: "Button.tsx",
+      detail: "apps/goal-board/src/components/Button.tsx",
+      kind: "file",
+      fileCount: 1,
+      hasChildren: false,
+    },
+  ]);
+  assert.deepEqual(level.ports, [
+    {
+      direction: "in",
+      nodeId: "apps/goal-board/src/components/Button.tsx",
+      key: "apps/goal-board/src/local.ts->apps/goal-board/src/components/Button.tsx",
+      target: { id: "apps/goal-board/src/local.ts", label: "local.ts", kind: "file" },
+      files: [{ from: "apps/goal-board/src/local.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+    {
+      direction: "in",
+      nodeId: "apps/goal-board/src/components/Button.tsx",
+      key: "packages/web-contracts->apps/goal-board/src/components/Button.tsx",
+      target: { id: "packages/web-contracts", label: "web-contracts", kind: "component" },
+      files: [{ from: "packages/web-contracts/src/index.ts", to: "apps/goal-board/src/components/Button.tsx" }],
+      violationCount: 0,
+    },
+  ]);
+});
+
+const VIOLATION_GRAPH: BrowserArchitectureGraph = {
+  ...GRAPH,
+  dependencies: GRAPH.dependencies.map((dependency) =>
+    dependency.from === "apps/goal-board/src/api.ts"
+      && dependency.to === "packages/web-contracts/src/index.ts"
+      ? { ...dependency, violation: "app_dependency_not_allowed" as const }
+      : dependency),
+};
+
+test("violation counts follow file edges into connections and ports", () => {
+  const overview = projectArchitectureLevel(VIOLATION_GRAPH, null);
+  const outgoing = overview.edges.find((edge) => edge.key === "apps->packages");
+  assert.equal(outgoing?.violationCount, 1);
+  assert.equal(
+    overview.edges.find((edge) => edge.key === "packages->apps")?.violationCount,
+    0,
+  );
+
+  const apps = projectArchitectureLevel(VIOLATION_GRAPH, "apps");
+  const outbound = apps.ports.find((port) => port.key === "apps/goal-board->packages/web-contracts");
+  assert.equal(outbound?.violationCount, 1);
+  assert.equal(
+    apps.connections.find((connection) => connection.key === outbound?.key)?.violationCount,
+    1,
+  );
+
+  const component = projectArchitectureLevel(VIOLATION_GRAPH, "apps/goal-board");
+  const filePort = component.ports.find(
+    (port) => port.key === "apps/goal-board/src/api.ts->packages/web-contracts",
+  );
+  assert.equal(filePort?.violationCount, 1);
+  assert.equal(
+    component.connections.find((connection) => connection.key === filePort?.key)?.violationCount,
+    1,
+  );
+});

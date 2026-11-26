@@ -1,6 +1,6 @@
 # Goal Board UI 验收工具
 
-基于 Playwright 的轻量级、确定性 UI 调试与视觉回归验收工具。在不侵入前端业务代码的前提下，通过独立的 Fixture HTTP/SSE 模拟服务与 View Registry，实现一键打开指定页面视图、生成确定性截图、采集诊断报告并执行像素级视觉回归测试。
+基于 Playwright 的轻量级、确定性 UI 调试与视觉回归验收工具。在不侵入前端业务代码的前提下，通过独立的 Fixture HTTP/SSE 模拟服务与 View Registry，实现一键打开指定页面视图、生成确定性截图、采集诊断报告并执行像素级视觉回归测试。视图注册表包含 Architecture（工作区首页）、Session、Trajectory 与 Settings。
 
 ## 核心设计与保证
 
@@ -15,11 +15,11 @@
 ### 1. 截图与调试 (shot)
 
 ```bash
-# 截取 Board 视图整页视口截图
-npm run ui -- shot --view board
+# 截取 Architecture 工作区首页整页视口截图
+npm run ui -- shot --view architecture
 
-# 截取指定元素（如单张卡片）
-npm run ui -- shot --view board --selector ".goal-card"
+# 截取指定元素（如首个架构节点）
+npm run ui -- shot --view architecture --selector ".architecture-node"
 
 # 截取 Session（问答/审批等待）视图
 npm run ui -- shot --view session
@@ -31,7 +31,7 @@ npm run ui -- shot --view trajectory
 npm run ui -- shot --view settings
 
 # 输出单行 JSON 结果供脚本或 Agent 解析
-npm run ui -- shot --view board --json
+npm run ui -- shot --view architecture --json
 ```
 
 ### 2. 诊断采集 (inspect)
@@ -39,7 +39,7 @@ npm run ui -- shot --view board --json
 自动捕获页面运行期间的 Console Error/Warning、JavaScript 未捕获异常、网络失败与 HTTP 状态码异常（≥400）：
 
 ```bash
-npm run ui -- inspect --view board
+npm run ui -- inspect --view architecture
 npm run ui -- inspect --view session --json
 ```
 
@@ -52,7 +52,7 @@ npm run ui -- inspect --view session --json
 npm run ui -- serve --scenario board-populated
 
 # 连接已启动的真实 LazyGoal Web 服务执行截图与诊断（attach 模式不启动 fixture 服务）
-npm run ui -- shot --view board --attach "http://127.0.0.1:5173/#my-token"
+npm run ui -- shot --view architecture --attach "http://127.0.0.1:5173/#my-token"
 ```
 
 ### 4. 声明式交互流程 (flow)

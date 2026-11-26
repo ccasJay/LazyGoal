@@ -1,5 +1,9 @@
 import type { FixtureScenario } from "../fixture-types";
 import {
+  architecturePackageViolationsScenario,
+  architectureViolationsScenario,
+} from "./architecture-scenarios";
+import {
   boardEmptyScenario,
   boardErrorScenario,
   boardLoadingScenario,
@@ -13,6 +17,7 @@ import { sessionOlderActivityScenario, sessionPagedActivityScenario } from "./se
 import { trajectoryScenario } from "./trajectory-scenarios";
 import { settingsPresetUnconfiguredScenario, settingsScenario } from "./settings-scenarios";
 
+export * from "./architecture-scenarios";
 export * from "./board-scenarios";
 export * from "./session-scenarios";
 export * from "./session-command-scenario";
@@ -24,6 +29,8 @@ export * from "./settings-scenarios";
 
 /** 全部预设场景集合。 */
 export const allScenarios: Record<string, FixtureScenario> = {
+  "architecture-package-violations": architecturePackageViolationsScenario,
+  "architecture-violations": architectureViolationsScenario,
   "board-populated": boardPopulatedScenario,
   "board-empty": boardEmptyScenario,
   "board-loading": boardLoadingScenario,

@@ -4,8 +4,8 @@ import { runCli, resolveUserPath } from "../src/cli";
 import { createFixtureServer } from "../src/fixture-server";
 import { boardPopulatedScenario } from "../src/scenarios/board-scenarios";
 
-test("cli shot command succeeds on Board view and returns code 0", { timeout: 25_000 }, async () => {
-  const code = await runCli(["shot", "--view", "board", "--json"]);
+test("cli shot command succeeds on Architecture view and returns code 0", { timeout: 25_000 }, async () => {
+  const code = await runCli(["shot", "--view", "architecture", "--json"]);
   assert.equal(code, 0);
 });
 
@@ -44,7 +44,7 @@ test("cli attach mode connects to already-running service without starting secon
     const code = await runCli([
       "inspect",
       "--view",
-      "board",
+      "architecture",
       "--attach",
       server.launchUrl,
       "--json",

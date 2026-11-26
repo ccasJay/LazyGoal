@@ -1,5 +1,7 @@
 import type {
   BrowserActivityPage,
+  BrowserArchitectureGraph,
+  BrowserArchitectureReferencePreview,
   BrowserGoalList,
   BrowserGoalSession,
   BrowserGoalSessionEnvelope,
@@ -24,6 +26,40 @@ export function createDefaultWorkspaceContext(): BrowserWorkspaceContext {
     workspaceRoot: "/workspace",
     worktreeRoot: null,
     branch: "main",
+  };
+}
+
+/** 创建符合契约的默认源码架构图，包含内部与跨组件文件依赖。 */
+export function createDefaultArchitectureGraph(): BrowserArchitectureGraph {
+  return {
+    components: [
+      { id: "apps/goal-board", name: "goal-board", kind: "app" },
+      { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+    ],
+    files: [
+      { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+      { path: "apps/goal-board/src/local.ts", componentId: "apps/goal-board" },
+      { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+    ],
+    dependencies: [
+      { from: "apps/goal-board/src/api.ts", to: "apps/goal-board/src/local.ts" },
+      { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+    ],
+  };
+}
+
+/** 创建符合契约的默认导入片段预览；高亮行包含一个相对导入。 */
+export function createDefaultArchitectureReferencePreview(): BrowserArchitectureReferencePreview {
+  return {
+    startLine: 12,
+    referenceLine: 14,
+    lines: [
+      "import {",
+      "  contract,",
+      '} from "../../contracts";',
+      "",
+      "export const value = contract;",
+    ],
   };
 }
 
