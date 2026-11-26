@@ -15,13 +15,20 @@ import {
 } from "./check-dependencies.mjs";
 
 const EXISTING_PACKAGES = ["runtime", "llm-core", "storage", "agent", "tools"];
+const DEFAULT_ARCHITECTURE_RULES = await readFile(
+    fileURLToPath(new URL("../architecture-rules.json", import.meta.url)),
+    "utf8",
+);
 
-async function fixtureProject(files) {
+async function fixtureProject(files, { includeRules = true } = {}) {
     const root = await mkdtemp(path.join(os.tmpdir(), "lazygoal-dependencies-"));
     for (const [relativePath, content] of Object.entries(files)) {
         const target = path.join(root, relativePath);
         await mkdir(path.dirname(target), { recursive: true });
         await writeFile(target, content);
+    }
+    if (includeRules && files["architecture-rules.json"] === undefined) {
+        await writeFile(path.join(root, "architecture-rules.json"), DEFAULT_ARCHITECTURE_RULES);
     }
     return root;
 }
@@ -41,6 +48,39 @@ test("allows existing packages to depend on contracts", async () => {
     const root = await fixtureProject(files);
 
     assert.equal(await checkDependencies(root), EXISTING_PACKAGES.length + 1);
+});
+
+test("fails clearly when package rules are missing instead of skipping package sources", async () => {
+    const root = await fixtureProject({
+        "architecture-rules.json": JSON.stringify({
+            schemaVersion: 1,
+            appDependencies: { "goal-board": ["web-contracts"] },
+        }),
+        "apps/goal-board/src/index.ts": 'export { contracts } from "../../../packages/web-contracts/src/index";\n',
+        "packages/web-contracts/src/index.ts": 'export {} from "../../runtime/src/index";\n',
+        "packages/runtime/src/index.ts": "export {};\n",
+    });
+
+    await assert.rejects(
+        analyzeDependencies(root),
+        /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+    );
+});
+
+test("fails clearly when package rules are empty", async () => {
+    const root = await fixtureProject({
+        "architecture-rules.json": JSON.stringify({
+            schemaVersion: 1,
+            packageDependencies: {},
+        }),
+        "packages/web-contracts/src/index.ts": 'export {} from "../../runtime/src/index";\n',
+        "packages/runtime/src/index.ts": "export {};\n",
+    });
+
+    await assert.rejects(
+        analyzeDependencies(root),
+        /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+    );
 });
 
 test("rejects outbound dependencies from contracts", async () => {
@@ -106,6 +146,28 @@ test("allows apps/goal-board to import web-contracts and rejects backend package
     assert.deepEqual(await analyzeDependencies(root), [
         "禁止依赖方向：apps/goal-board 不得导入 packages/runtime（apps/goal-board/src/invalid.ts 引用 ../../../packages/runtime/src/index）",
     ]);
+});
+
+test("fails clearly when architecture rules are missing", async () => {
+    const root = await fixtureProject({
+        "apps/goal-board/src/index.ts": "export {};\n",
+    }, { includeRules: false });
+
+    await assert.rejects(
+        analyzeDependencies(root),
+        /架构规则无法检查：architecture-rules\.json 不存在/,
+    );
+});
+
+test("fails clearly when architecture rules are malformed", async () => {
+    const root = await fixtureProject({
+        "architecture-rules.json": "{ invalid",
+    });
+
+    await assert.rejects(
+        analyzeDependencies(root),
+        /架构规则无法检查：architecture-rules\.json 格式无效/,
+    );
 });
 
 test("rejects outbound dependencies from web-contracts", async () => {

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@babel/parser": "8.0.8",
     "hono": "^4.13.9"
   }
 }

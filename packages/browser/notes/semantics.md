@@ -48,3 +48,8 @@
 | 轨迹时间线聚合 | 按固定水位分桶返回事件计数与类型分布，不加载事件正文；超出上限返回 `trajectory_timeline_too_large`。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | supervisor 管理命令 | 提升与卸任经 Goal 管理服务串行执行；Run 不在边界、已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码。 | [浏览器服务边界](../README.md) | [管理服务](../src/browser-goal-command-service.ts)、[路由](../src/browser-goal-routes.ts) |
 | 已提交草案读取 | 会话投影 `specDrafts` 摘要；正文路由只服务已提交引用并核对摘要与字节数。 | [浏览器服务边界](../README.md) | [草案路由](../src/browser-run-spec.ts)、[会话投影](../src/browser-projection.ts) |
+| Workspace architecture graph | 当前工作区 `apps` 与 `packages` 源码组件、文件归属与已解析相对导入；只做扫描与边界返回，不聚合组件连线。 | [浏览器服务边界](../README.md) | [源码](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |
+| Architecture reference preview | 从导入方源码取第一处解析到目标文件的相对导入，返回模块路径行号与附近有限源码；读取前按真实路径限制在工作区扫描范围内。 | [浏览器服务边界](../README.md) | [源码](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |
+| Dependency rules | 工作区根 `architecture-rules.json` 的 `appDependencies` 与 `packageDependencies`；缺失映射视为空，未声明的来源不参加判定。CLI 要求 `packageDependencies` 非空，架构图允许仅应用规则。 | [浏览器服务边界](../README.md) | [规则加载](../src/archviewer/architecture-rules.mjs)、[依赖检查](../../../scripts/check-dependencies.mjs) |
+| Package dependency rules | 包间允许列表；同包引用豁免，空列表拒绝所有跨包出站引用，并决定 CLI 包扫描范围。 | [浏览器服务边界](../README.md) | [规则加载](../src/archviewer/architecture-rules.mjs)、[依赖检查](../../../scripts/check-dependencies.mjs) |
+| Architecture dependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；架构扫描不做聚合。 | [浏览器服务边界](../README.md) | [源码架构](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import {
     BrowserGoalCommandService,
+    createBrowserArchitectureRoutes,
     createBrowserGoalRoutes,
     createBrowserModelInputRoutes,
     createBrowserRunSpecRoutes,
@@ -491,6 +492,7 @@ export async function runServerSession(
             },
         });
         root.httpService.mount("/", createBrowserWorkspaceRoutes(root.workspaceRoot));
+        root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot));
         const homePathsForSettings = resolveLazyGoalHomePaths(process.env);
         /**
          * 按连接名读取设置文件中的连接。

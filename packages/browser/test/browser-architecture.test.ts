@@ -1,0 +1,487 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+
+import {
+    createBrowserArchitectureRoutes,
+    createBrowserSessionAccess,
+    type BrowserArchitectureGraph,
+    type BrowserArchitectureReferencePreview,
+} from "../src/index";
+import { createHttpService } from "../../http/src/index";
+
+const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
+const APP_ONLY_RULES = JSON.stringify({
+    schemaVersion: 1,
+    appDependencies: {
+        "goal-board": ["web-contracts"],
+    },
+}, null, 2) + "\n";
+const VIOLATION_RULES = JSON.stringify({
+    schemaVersion: 1,
+    appDependencies: {
+        "goal-board": ["web-contracts"],
+    },
+    packageDependencies: {
+        "web-contracts": [],
+    },
+}, null, 2) + "\n";
+const PACKAGE_VIOLATION_RULES = JSON.stringify({
+    schemaVersion: 1,
+    packageDependencies: {
+        "web-contracts": ["contracts"],
+    },
+}, null, 2) + "\n";
+
+const EXPECTED_GRAPH: BrowserArchitectureGraph = {
+    components: [
+        { id: "apps/goal-board", name: "goal-board", kind: "app" },
+        { id: "packages/unused", name: "unused", kind: "package" },
+        { id: "packages/web-contracts", name: "web-contracts", kind: "package" },
+    ],
+    files: [
+        { path: "apps/goal-board/src/api.ts", componentId: "apps/goal-board" },
+        { path: "apps/goal-board/src/local.ts", componentId: "apps/goal-board" },
+        { path: "packages/unused/src/index.ts", componentId: "packages/unused" },
+        { path: "packages/web-contracts/src/helper.ts", componentId: "packages/web-contracts" },
+        { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+    ],
+    dependencies: [
+        { from: "apps/goal-board/src/api.ts", to: "apps/goal-board/src/local.ts" },
+        { from: "apps/goal-board/src/api.ts", to: "packages/web-contracts/src/index.ts" },
+        { from: "apps/goal-board/src/local.ts", to: "packages/web-contracts/src/index.ts" },
+        { from: "packages/web-contracts/src/index.ts", to: "packages/web-contracts/src/helper.ts" },
+    ],
+};
+
+async function createRulesFixture(rules: string | null = VIOLATION_RULES): Promise<string> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-rules-")));
+    await mkdir(join(root, "apps", "goal-board", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "web-contracts", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+    await writeFile(
+        join(root, "apps", "goal-board", "src", "api.ts"),
+        [
+            'import { contracts } from "../../../packages/web-contracts/src";',
+            'import { runtime } from "../../../packages/runtime/src";',
+            "export const value = contracts + runtime;",
+        ].join("\n"),
+    );
+    await writeFile(
+        join(root, "packages", "web-contracts", "src", "index.ts"),
+        "export const contracts = 1;\n",
+    );
+    await writeFile(
+        join(root, "packages", "runtime", "src", "index.ts"),
+        "export const runtime = 1;\n",
+    );
+    if (rules !== null) {
+        await writeFile(join(root, "architecture-rules.json"), rules);
+    }
+    return root;
+}
+
+async function createPackageRulesFixture(
+    rules: string | null = PACKAGE_VIOLATION_RULES,
+): Promise<string> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-packages-")));
+    await mkdir(join(root, "packages", "web-contracts", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "contracts", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+    await writeFile(
+        join(root, "packages", "web-contracts", "src", "index.ts"),
+        [
+            'export { contract } from "../../contracts/src/index";',
+            'export { runtime } from "../../runtime/src/index";',
+            'export { helper } from "./helper";',
+        ].join("\n"),
+    );
+    await writeFile(
+        join(root, "packages", "web-contracts", "src", "helper.ts"),
+        "export const helper = 1;\n",
+    );
+    await writeFile(
+        join(root, "packages", "contracts", "src", "index.ts"),
+        "export const contract = 1;\n",
+    );
+    await writeFile(
+        join(root, "packages", "runtime", "src", "index.ts"),
+        "export const runtime = 1;\n",
+    );
+    if (rules !== null) {
+        await writeFile(join(root, "architecture-rules.json"), rules);
+    }
+    return root;
+}
+
+async function createEmptyAllowlistFixture(): Promise<string> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-empty-")));
+    await mkdir(join(root, "packages", "contracts", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "runtime", "src"), { recursive: true });
+    await writeFile(
+        join(root, "packages", "contracts", "src", "index.ts"),
+        'export {} from "../../runtime/src/index";\n',
+    );
+    await writeFile(
+        join(root, "packages", "runtime", "src", "index.ts"),
+        "export const runtime = 1;\n",
+    );
+    await writeFile(
+        join(root, "architecture-rules.json"),
+        JSON.stringify({
+            schemaVersion: 1,
+            packageDependencies: { contracts: [] },
+        }, null, 2) + "\n",
+    );
+    return root;
+}
+
+function runDependencyCheck(projectRoot: string): Promise<{ code: number; stdout: string; stderr: string }> {
+    return new Promise((resolveResult) => {
+        execFile(
+            process.execPath,
+            ["scripts/check-dependencies.mjs", projectRoot],
+            { cwd: REPOSITORY_ROOT, encoding: "utf8" },
+            (error, stdout, stderr) => {
+                const errorCode = error === null
+                    ? 0
+                    : (error as { code?: number | string }).code;
+                resolveResult({
+                    code: typeof errorCode === "number" ? errorCode : 1,
+                    stdout,
+                    stderr,
+                });
+            },
+        );
+    });
+}
+
+async function createWorkspaceFixture(): Promise<string> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-")));
+    await mkdir(join(root, "apps", "goal-board", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "web-contracts", "src"), { recursive: true });
+    await mkdir(join(root, "packages", "unused", "src"), { recursive: true });
+    await writeFile(
+        join(root, "apps", "goal-board", "src", "api.ts"),
+        [
+            "import {",
+            "    contract,",
+            '} from "../../../packages/web-contracts/src";',
+            'import { local } from "./local";',
+            "export const value = contract + local;",
+        ].join("\n"),
+    );
+    await writeFile(
+        join(root, "apps", "goal-board", "src", "local.ts"),
+        [
+            'import type { Contract } from "../../../packages/web-contracts/src/index";',
+            "export const local: Contract = 1;",
+        ].join("\n"),
+    );
+    await writeFile(
+        join(root, "packages", "web-contracts", "src", "index.ts"),
+        [
+            'export { helper } from "./helper";',
+            "export type Contract = number;",
+            "export const contract = 1;",
+        ].join("\n"),
+    );
+    await writeFile(
+        join(root, "packages", "web-contracts", "src", "helper.ts"),
+        "export const helper = 1;\n",
+    );
+    await writeFile(
+        join(root, "packages", "unused", "src", "index.ts"),
+        "export const unused = true;\n",
+    );
+    await writeFile(join(root, "architecture-rules.json"), VIOLATION_RULES);
+    return root;
+}
+
+test("workspace architecture resolves relative imports and directory entries in source order", async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), EXPECTED_GRAPH);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture marks only the app dependency that the shared rules reject", async () => {
+    const root = await createRulesFixture();
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const contractsEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/web-contracts/src/index.ts",
+        );
+        const runtimeEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/runtime/src/index.ts",
+        );
+        assert.ok(contractsEdge);
+        assert.ok(runtimeEdge);
+        assert.equal(contractsEdge.violation, undefined);
+        assert.equal(runtimeEdge.violation, "app_dependency_not_allowed");
+        assert.equal(graph.ruleStatus, undefined);
+
+        const cli = await runDependencyCheck(root);
+        assert.equal(cli.code, 1);
+        assert.match(
+            cli.stderr,
+            /禁止依赖方向：apps\/goal-board 不得导入 packages\/runtime/,
+        );
+        assert.doesNotMatch(
+            cli.stderr,
+            /apps\/goal-board 不得导入 packages\/web-contracts/,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture accepts app-only rules while the CLI requires package rules", async () => {
+    const root = await createRulesFixture(APP_ONLY_RULES);
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        assert.equal(graph.ruleStatus, undefined);
+        const contractsEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/web-contracts/src/index.ts",
+        );
+        const runtimeEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/runtime/src/index.ts",
+        );
+        assert.ok(contractsEdge);
+        assert.ok(runtimeEdge);
+        assert.equal(contractsEdge.violation, undefined);
+        assert.equal(runtimeEdge.violation, "app_dependency_not_allowed");
+
+        const cli = await runDependencyCheck(root);
+        assert.equal(cli.code, 1);
+        assert.match(
+            cli.stderr,
+            /架构规则无法检查：architecture-rules\.json 缺少可扫描的 packageDependencies/,
+        );
+        assert.doesNotMatch(cli.stderr, /禁止依赖方向：apps\/goal-board/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture marks disallowed package dependencies while allowing same-package edges", async () => {
+    const root = await createPackageRulesFixture();
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const contractsEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/contracts/src/index.ts",
+        );
+        const runtimeEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/runtime/src/index.ts",
+        );
+        const internalEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/web-contracts/src/helper.ts",
+        );
+        assert.ok(contractsEdge);
+        assert.ok(runtimeEdge);
+        assert.ok(internalEdge);
+        assert.equal(contractsEdge.violation, undefined);
+        assert.equal(runtimeEdge.violation, "package_dependency_not_allowed");
+        assert.equal(internalEdge.violation, undefined);
+
+        const cli = await runDependencyCheck(root);
+        assert.equal(cli.code, 1);
+        assert.match(
+            cli.stderr,
+            /禁止依赖方向：packages\/web-contracts 不得导入 packages\/runtime/,
+        );
+        assert.doesNotMatch(
+            cli.stderr,
+            /packages\/web-contracts 不得导入 packages\/contracts/,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("empty package allowlist rejects every cross-package import", async () => {
+    const root = await createEmptyAllowlistFixture();
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const runtimeEdge = graph.dependencies.find(
+            (dependency) => dependency.to === "packages/runtime/src/index.ts",
+        );
+        assert.ok(runtimeEdge);
+        assert.equal(runtimeEdge.violation, "package_dependency_not_allowed");
+
+        const cli = await runDependencyCheck(root);
+        assert.equal(cli.code, 1);
+        assert.match(
+            cli.stderr,
+            /禁止依赖方向：packages\/contracts 不得导入 packages\/runtime/,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture shows the graph without violation markers when rules are missing", async () => {
+    const root = await createRulesFixture(null);
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        assert.equal(graph.ruleStatus, "missing");
+        assert.ok(graph.dependencies.every((dependency) => dependency.violation === undefined));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture reports malformed rules without rejecting the graph", async () => {
+    const root = await createRulesFixture("{ invalid");
+    try {
+        const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        assert.equal(graph.ruleStatus, "invalid");
+        assert.ok(graph.dependencies.every((dependency) => dependency.violation === undefined));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture route requires the browser session token", async () => {
+    const root = await createWorkspaceFixture();
+    const access = createBrowserSessionAccess();
+    const service = createHttpService({ middleware: access.middleware });
+    service.mount("/", createBrowserArchitectureRoutes(root));
+    const address = await service.start(0);
+    access.bindOrigin(address.origin);
+    const token = new URL(access.createLaunchUrl(address.origin)).hash.slice(1);
+    const referenceQuery = "?from=apps%2Fgoal-board%2Fsrc%2Fapi.ts"
+        + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts";
+    try {
+        const denied = await fetch(`${address.origin}/api/project/architecture`);
+        assert.equal(denied.status, 401);
+        const deniedReference = await fetch(`${address.origin}/api/project/architecture/reference${referenceQuery}`);
+        assert.equal(deniedReference.status, 401);
+        const allowed = await fetch(`${address.origin}/api/project/architecture`, {
+            headers: { authorization: `Bearer ${token}` },
+        });
+        assert.equal(allowed.status, 200);
+        assert.deepEqual(await allowed.json(), EXPECTED_GRAPH);
+        const allowedReference = await fetch(
+            `${address.origin}/api/project/architecture/reference${referenceQuery}`,
+            { headers: { authorization: `Bearer ${token}` } },
+        );
+        assert.equal(allowedReference.status, 200);
+    } finally {
+        await service.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture reference preview locates the first import in source order", async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fgoal-board%2Fsrc%2Fapi.ts"
+            + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+        );
+        assert.equal(response.status, 200);
+        const preview = await response.json() as BrowserArchitectureReferencePreview;
+        assert.equal(preview.startLine, 1);
+        assert.equal(preview.referenceLine, 3);
+        assert.deepEqual(preview.lines, [
+            "import {",
+            "    contract,",
+            '} from "../../../packages/web-contracts/src";',
+            'import { local } from "./local";',
+            "export const value = contract + local;",
+        ]);
+
+        const localResponse = await routes.request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fgoal-board%2Fsrc%2Fapi.ts"
+            + "&to=apps%2Fgoal-board%2Fsrc%2Flocal.ts",
+        );
+        assert.equal(localResponse.status, 200);
+        const localPreview = await localResponse.json() as BrowserArchitectureReferencePreview;
+        assert.equal(localPreview.referenceLine, 4);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture reference preview reports an import that disappeared", async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        await writeFile(
+            join(root, "apps", "goal-board", "src", "api.ts"),
+            'import { local } from "./local";\nexport const value = local;\n',
+        );
+        const response = await createBrowserArchitectureRoutes(root).request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fgoal-board%2Fsrc%2Fapi.ts"
+            + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+        );
+        assert.equal(response.status, 404);
+        assert.deepEqual(await response.json(), { error: "reference_not_found" });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture reference preview rejects paths outside the scanned sources", async () => {
+    const root = await createWorkspaceFixture();
+    try {
+        const routes = createBrowserArchitectureRoutes(root);
+        const queries = [
+            "from=..%2Foutside.ts&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+            "from=scripts%2Ftool.ts&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+            "from=apps%2Fgoal-board%2Fsrc%2Fapi.ts&to=README.md",
+        ];
+        for (const query of queries) {
+            const response = await routes.request(`/api/project/architecture/reference?${query}`);
+            assert.equal(response.status, 400, query);
+            assert.deepEqual(await response.json(), { error: "reference_unavailable" });
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture reference preview does not follow symlinks outside the workspace", async () => {
+    const root = await createWorkspaceFixture();
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-outside-")));
+    try {
+        await writeFile(join(outside, "secret.ts"), "export const secret = 1;\n");
+        await symlink(
+            join(outside, "secret.ts"),
+            join(root, "apps", "goal-board", "src", "linked.ts"),
+        );
+        const response = await createBrowserArchitectureRoutes(root).request(
+            "/api/project/architecture/reference"
+            + "?from=apps%2Fgoal-board%2Fsrc%2Flinked.ts"
+            + "&to=packages%2Fweb-contracts%2Fsrc%2Findex.ts",
+        );
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), { error: "reference_unavailable" });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+    }
+});

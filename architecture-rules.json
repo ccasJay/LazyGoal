@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "appDependencies": {
+    "goal-board": [
+      "web-contracts",
+      "slash-command"
+    ],
+    "goal-server": [
+      "runtime",
+      "storage",
+      "agent",
+      "llm",
+      "llm-core",
+      "llm-adapters",
+      "model-contracts",
+      "model-catalog",
+      "config",
+      "tools",
+      "contracts",
+      "slash-command",
+      "execution-stream",
+      "session-metrics",
+      "http",
+      "browser",
+      "permission",
+      "sandbox",
+      "context-retrieval",
+      "web-contracts",
+      "tool-core",
+      "working-memory",
+      "process-runtime",
+      "context-budget",
+      "model-view",
+      "model-context",
+      "prompt-renderer",
+      "prompt-bundle",
+      "model-request",
+      "model-response",
+      "model-call",
+      "model-execution",
+      "spec-writing"
+    ]
+  },
+  "packageDependencies": {
+    "contracts": [],
+    "contract-binding": [
+      "contracts"
+    ],
+    "context-budget": [
+      "contracts"
+    ],
+    "model-view": [
+      "context-budget",
+      "model-contracts",
+      "context-retrieval",
+      "contracts"
+    ],
+    "spec-writing": [],
+    "model-context": [
+      "context-budget",
+      "model-view",
+      "runtime",
+      "contracts",
+      "model-contracts",
+      "tool-core",
+      "working-memory",
+      "context-retrieval",
+      "execution-control"
+    ],
+    "prompt-renderer": [
+      "model-view",
+      "context-budget"
+    ],
+    "prompt-bundle": [
+      "prompt-renderer",
+      "model-view",
+      "runtime",
+      "working-memory"
+    ],
+    "model-request": [
+      "context-budget",
+      "model-view",
+      "model-context",
+      "prompt-renderer",
+      "llm-core",
+      "runtime",
+      "config",
+      "model-contracts",
+      "tool-core",
+      "working-memory",
+      "spec-writing"
+    ],
+    "model-response": [
+      "llm-core",
+      "contracts",
+      "model-contracts"
+    ],
+    "model-call": [
+      "llm-core",
+      "runtime",
+      "model-response",
+      "execution-control",
+      "execution-stream",
+      "contracts"
+    ],
+    "model-execution": [
+      "context-budget",
+      "model-view",
+      "model-context",
+      "prompt-renderer",
+      "model-request",
+      "model-response",
+      "model-call",
+      "llm-core",
+      "runtime",
+      "model-contracts",
+      "execution-control"
+    ],
+    "model-contracts": [
+      "contracts",
+      "contract-binding"
+    ],
+    "execution-stream": [],
+    "execution-control": [],
+    "context-retrieval": [
+      "contracts",
+      "model-contracts"
+    ],
+    "http": [],
+    "slash-command": [],
+    "acp": [],
+    "sandbox": [],
+    "permission": [
+      "contracts",
+      "sandbox"
+    ],
+    "tool-core": [
+      "contracts",
+      "contract-binding",
+      "execution-control",
+      "sandbox"
+    ],
+    "working-memory": [
+      "contracts",
+      "model-contracts"
+    ],
+    "llm-core": [
+      "contracts",
+      "model-contracts",
+      "execution-control"
+    ],
+    "wire-chat-completions": [
+      "llm-core",
+      "execution-control"
+    ],
+    "wire-anthropic-messages": [
+      "llm-core",
+      "execution-control"
+    ],
+    "llm-google": [
+      "llm-core",
+      "wire-google-generate-content",
+      "execution-control"
+    ],
+    "model-catalog": [
+      "llm-core"
+    ],
+    "llm-adapters": [
+      "llm-core",
+      "wire-chat-completions",
+      "wire-anthropic-messages",
+      "wire-google-generate-content",
+      "llm-google",
+      "execution-control"
+    ],
+    "config": [
+      "llm-core"
+    ],
+    "runtime": [
+      "contracts",
+      "model-contracts",
+      "execution-stream",
+      "sandbox",
+      "permission",
+      "context-retrieval",
+      "execution-control",
+      "tool-core",
+      "working-memory"
+    ],
+    "llm": [
+      "llm-core",
+      "llm-adapters",
+      "llm-google"
+    ],
+    "storage": [
+      "runtime",
+      "contracts",
+      "model-contracts",
+      "permission",
+      "context-retrieval",
+      "contract-binding"
+    ],
+    "agent": [
+      "runtime",
+      "llm",
+      "config",
+      "contracts",
+      "model-contracts",
+      "execution-stream",
+      "execution-control",
+      "tool-core",
+      "working-memory",
+      "context-budget",
+      "model-view",
+      "model-context",
+      "prompt-renderer",
+      "prompt-bundle",
+      "model-request",
+      "model-response",
+      "model-call",
+      "model-execution"
+    ],
+    "session-metrics": [
+      "runtime",
+      "http",
+      "web-contracts"
+    ],
+    "tools": [
+      "runtime",
+      "contracts",
+      "contract-binding",
+      "execution-stream",
+      "sandbox",
+      "execution-control",
+      "tool-core",
+      "process-runtime"
+    ],
+    "process-runtime": [
+      "runtime",
+      "sandbox"
+    ],
+    "browser": [
+      "http",
+      "runtime",
+      "permission",
+      "web-contracts",
+      "execution-control"
+    ],
+    "web-contracts": [
+      "contracts",
+      "contract-binding"
+    ]
+  }
+}

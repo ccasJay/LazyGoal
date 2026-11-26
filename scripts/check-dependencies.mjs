@@ -3,7 +3,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { parse } from "@babel/parser";
+import {
+    isAppDependencyAllowed,
+    isPackageDependencyAllowed,
+    readArchitectureRules,
+} from "../packages/browser/src/archviewer/architecture-rules.mjs";
+import { extractModuleSpecifiers } from "../packages/browser/src/archviewer/module-specifiers.mjs";
+
+export { extractModuleSpecifiers };
 
 /**
  * 依赖与边界检查。
@@ -17,13 +24,19 @@ import { parse } from "@babel/parser";
  *   5. 相对引用不得落入项目构建产物目录（第三方依赖自身产物不在此限）；
  *   6. 组件目录不得反向依赖宿主实现或注册进程信号。
  *
+ * 应用与包的依赖允许列表只从仓库根 `architecture-rules.json` 读取；规则文件缺失或格式
+ * 无效时明确失败，不静默跳过方向检查。CLI 还要求 `packageDependencies` 非空，避免包
+ * 扫描范围为空时漏检；只有 `appDependencies` 的文件仅供架构图使用。包扫描范围由
+ * `packageDependencies` 的键派生，架构扫描复用同一加载与判定逻辑。
+ *
  * 模块引用由 `@babel/parser` 的 AST 提取：覆盖普通/类型 import/export、侧效导入、
  * import 类型表达式、字面量 dynamic import、字面量 require 与 import = require。
  * 注释、普通字符串、模板字符串与正则中的伪引用不产生模块引用；解析失败直接报告文件并中止检查。
  */
 
-/**
- * 每个 package 允许的出站目标（from -> allowed target packages）。
+/*
+ * `architecture-rules.json` 的 `packageDependencies` 定义每个 package 允许的出站目标
+ * （from -> allowed target packages），并决定 CLI 的包扫描范围。
  *
  * contract-binding 是数据边界读取的基础包，只依赖共享诊断词汇所在的 contracts；
  * contracts、execution-stream 与 execution-control 是无出站依赖的基础包；其它 package 可以单向依赖它们。
@@ -50,50 +63,6 @@ import { parse } from "@babel/parser";
  * - 源码不得导入项目 `dist/lib/build` 派生产物；
  * - `packages/agent` 公共入口只转发默认装配。
  */
-const ALLOWED_PACKAGE_DEPENDENCIES = {
-    contracts: [],
-    "contract-binding": ["contracts"],
-    "context-budget": ["contracts"],
-    "model-view": ["context-budget", "model-contracts", "context-retrieval", "contracts"],
-    "spec-writing": [],
-    "model-context": ["context-budget", "model-view", "runtime", "contracts", "model-contracts", "tool-core", "working-memory", "context-retrieval", "execution-control"],
-    "prompt-renderer": ["model-view", "context-budget"],
-    "prompt-bundle": ["prompt-renderer", "model-view", "runtime", "working-memory"],
-    "model-request": ["context-budget", "model-view", "model-context", "prompt-renderer", "llm-core", "runtime", "config", "model-contracts", "tool-core", "working-memory", "spec-writing"],
-    "model-response": ["llm-core", "contracts", "model-contracts"],
-    "model-call": ["llm-core", "runtime", "model-response", "execution-control", "execution-stream", "contracts"],
-    "model-execution": ["context-budget", "model-view", "model-context", "prompt-renderer", "model-request", "model-response", "model-call", "llm-core", "runtime", "model-contracts", "execution-control"],
-    "model-contracts": ["contracts", "contract-binding"],
-    "execution-stream": [],
-    "execution-control": [],
-    "context-retrieval": ["contracts", "model-contracts"],
-    http: [],
-    "slash-command": [],
-    acp: [],
-    sandbox: [],
-    permission: ["contracts", "sandbox"],
-    "tool-core": ["contracts", "contract-binding", "execution-control", "sandbox"],
-    "working-memory": ["contracts", "model-contracts"],
-    "llm-core": ["contracts", "model-contracts", "execution-control"],
-    "wire-chat-completions": ["llm-core", "execution-control"],
-    "wire-anthropic-messages": ["llm-core", "execution-control"],
-    "llm-google": ["llm-core", "wire-google-generate-content", "execution-control"],
-    "model-catalog": ["llm-core"],
-    "llm-adapters": ["llm-core", "wire-chat-completions", "wire-anthropic-messages", "wire-google-generate-content", "llm-google", "execution-control"],
-    config: ["llm-core"],
-    runtime: ["contracts", "model-contracts", "execution-stream", "sandbox", "permission", "context-retrieval", "execution-control", "tool-core", "working-memory"],
-    llm: ["llm-core", "llm-adapters", "llm-google"],
-    storage: ["runtime", "contracts", "model-contracts", "permission", "context-retrieval", "contract-binding"],
-    agent: ["runtime", "llm", "config", "contracts", "model-contracts", "execution-stream", "execution-control", "tool-core", "working-memory", "context-budget", "model-view", "model-context", "prompt-renderer", "prompt-bundle", "model-request", "model-response", "model-call", "model-execution"],
-    "session-metrics": ["runtime", "http", "web-contracts"],
-    tools: ["runtime", "contracts", "contract-binding", "execution-stream", "sandbox", "execution-control", "tool-core", "process-runtime"],
-    "process-runtime": ["runtime", "sandbox"],
-    browser: ["http", "runtime", "permission", "web-contracts", "execution-control"],
-    "web-contracts": ["contracts", "contract-binding"],
-};
-
-const PACKAGES = Object.keys(ALLOWED_PACKAGE_DEPENDENCIES);
-
 /** 需要强制公共入口的组件包；跨包消费必须经过其 `src/index.ts`。 */
 const COMPONENT_PACKAGES = [
     "context-budget",
@@ -110,13 +79,6 @@ const COMPONENT_PACKAGES = [
 /** Agent 公共入口只允许转发默认装配实现。 */
 const AGENT_ENTRY_EXPORT_SOURCES = ["./create-agent-executor"];
 
-/** 每个 app 允许的出站目标 package。 */
-const ALLOWED_APP_DEPENDENCIES = {
-    "goal-board": ["web-contracts", "slash-command"],
-    "goal-server": ["runtime", "storage", "agent", "llm", "llm-core", "llm-adapters", "model-contracts", "model-catalog", "config", "tools", "contracts", "slash-command", "execution-stream", "session-metrics", "http", "browser", "permission", "sandbox", "context-retrieval", "web-contracts", "tool-core", "working-memory", "process-runtime", "context-budget", "model-view", "model-context", "prompt-renderer", "prompt-bundle", "model-request", "model-response", "model-call", "model-execution", "spec-writing"],
-};
-
-const APPS = Object.keys(ALLOWED_APP_DEPENDENCIES);
 
 /** Benchmark 目录之间只允许通过 `benchmarks/src/` 共享层通信。 */
 const BENCHMARKS = ["alfworld", "swebench", "gaia", "tua-bench", "context"];
@@ -305,105 +267,6 @@ function appNameOf(filePath) {
     return match === null ? null : match[1];
 }
 
-/** AST 节点中不承载子节点的元数据字段；递归遍历时跳过位置、注释与原文信息。 */
-const AST_METADATA_KEYS = new Set([
-    "loc",
-    "extra",
-    "comments",
-    "leadingComments",
-    "trailingComments",
-    "innerComments",
-    "errors",
-    "tokens",
-]);
-
-/** 读取字符串字面量的值；动态表达式、模板与变量引用返回 undefined。 */
-function stringLiteralValue(node) {
-    return node !== null && typeof node === "object" && node.type === "StringLiteral"
-        ? node.value
-        : undefined;
-}
-
-/** 返回单个 AST 节点声明的模块说明符；非引用节点返回 undefined。 */
-function specifierOfAstNode(node) {
-    switch (node.type) {
-        case "ImportDeclaration":
-        case "ExportNamedDeclaration":
-        case "ExportAllDeclaration":
-        case "TSImportType":
-            return stringLiteralValue(node.source);
-        case "TSExternalModuleReference":
-            return stringLiteralValue(node.expression);
-        case "ImportExpression":
-            return stringLiteralValue(node.source);
-        case "CallExpression":
-            return node.callee?.type === "Identifier"
-                && node.callee.name === "require"
-                && node.arguments.length === 1
-                ? stringLiteralValue(node.arguments[0])
-                : undefined;
-        default:
-            return undefined;
-    }
-}
-
-/** 递归收集 AST 中的模块引用节点及其源码起始位置。 */
-function collectModuleReferenceNodes(node, references) {
-    if (Array.isArray(node)) {
-        for (const item of node) collectModuleReferenceNodes(item, references);
-        return;
-    }
-    if (node === null || typeof node !== "object") return;
-
-    const specifier = specifierOfAstNode(node);
-    if (specifier !== undefined) references.push({ start: node.start ?? 0, specifier });
-
-    for (const [key, value] of Object.entries(node)) {
-        if (AST_METADATA_KEYS.has(key)) continue;
-        if (value !== null && typeof value === "object") collectModuleReferenceNodes(value, references);
-    }
-}
-
-/**
- * 按文件扩展名选择 TypeScript / TSX 语法解析源文件。
- *
- * @param sourceText - 待解析的源文件内容。
- * @param relativePath - 源文件相对仓库根的 POSIX 路径；用于选择语法模式与报告错误。
- * @returns Babel 文件 AST。
- * @throws 源文件不符合所选语法时抛出包含相对路径与解析器消息的 Error。
- */
-function parseModuleAst(sourceText, relativePath) {
-    const plugins = ["typescript"];
-    if (path.extname(relativePath).toLowerCase() === ".tsx") plugins.push("jsx");
-    try {
-        return parse(sourceText, { sourceType: "module", plugins });
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`无法解析源文件：${relativePath}：${message}`);
-    }
-}
-
-/**
- * 从源码 AST 提取模块说明符。
- *
- * @remarks
- * 覆盖静态与侧效导入、`import type` / `export type … from`、命名与全部再导出、
- * 类型位置与字面量动态 `import()`、字面量 `require()` 与 `import x = require("…")`。
- * 结果按源码首次出现位置排序并去重，因此同一说明符只返回一次；注释、字符串、
- * 模板、正则与 `import.meta` 不产生引用。`.ts` 禁用 JSX 以接受尖括号类型断言，
- * `.tsx` 启用 JSX。
- *
- * @param sourceText - 待解析的源文件内容。
- * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
- * @returns 按首次出现顺序去重的模块说明符。
- * @throws 源文件无法按 TypeScript/TSX 解析时抛出包含相对路径与解析器消息的 Error。
- */
-export function extractModuleSpecifiers(sourceText, relativePath) {
-    const references = [];
-    collectModuleReferenceNodes(parseModuleAst(sourceText, relativePath), references);
-    references.sort((left, right) => left.start - right.start);
-    return [...new Set(references.map((reference) => reference.specifier))];
-}
 
 /**
  * 创建一次依赖分析使用的源文件读取与解析缓存。
@@ -559,7 +422,7 @@ function referenceBoundaryViolation(projectRoot, file, relativePath, sourcePacka
     return null;
 }
 
-/** 递归收集 packages 下 src 目录内的 .ts/.tsx 文件；缺失目录按空处理。 */
+/** 递归收集源码目录内的 .ts/.tsx 文件；缺失目录按空处理。 */
 async function walkSourceFiles(dir, out) {
     let entries;
     try {
@@ -581,9 +444,10 @@ async function walkSourceFiles(dir, out) {
     }
 }
 
-async function collectSourceFiles(projectRoot) {
+/** 递归收集规则声明包下 src 目录内的源文件；缺失目录按空处理。 */
+async function collectSourceFiles(projectRoot, packageNames) {
     const files = [];
-    for (const packageName of PACKAGES) {
+    for (const packageName of packageNames) {
         await walkSourceFiles(
             path.join(projectRoot, "packages", packageName, "src"),
             files,
@@ -592,14 +456,19 @@ async function collectSourceFiles(projectRoot) {
     return files.sort();
 }
 
-/** 递归收集 app 自己的 TypeScript/TSX 源文件。 */
+/** 递归收集 apps/<name>/src 下的 TypeScript/TSX 源文件；缺失目录按空处理。 */
 async function collectAppSourceFiles(projectRoot) {
     const files = [];
-    for (const appName of APPS) {
-        await walkSourceFiles(
-            path.join(projectRoot, "apps", appName, "src"),
-            files,
-        );
+    let entries;
+    try {
+        entries = await readdir(path.join(projectRoot, "apps"), { withFileTypes: true });
+    } catch (error) {
+        if (error?.code === "ENOENT") return files;
+        throw error;
+    }
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        await walkSourceFiles(path.join(projectRoot, "apps", entry.name, "src"), files);
     }
     return files.sort();
 }
@@ -639,9 +508,9 @@ async function collectComponentBoundaryFiles(projectRoot) {
 }
 
 /** 收集入口规则扫描的全部生产源文件与消费型测试；跨包消费者同样受入口约束。 */
-async function collectEntryScanFiles(projectRoot) {
+async function collectEntryScanFiles(projectRoot, packageNames) {
     const files = [];
-    files.push(...await collectSourceFiles(projectRoot));
+    files.push(...await collectSourceFiles(projectRoot, packageNames));
     files.push(...await collectAppSourceFiles(projectRoot));
     for (const root of COMPONENT_ARTIFACT_TEST_ROOTS) {
         await walkSourceFiles(path.join(projectRoot, root), files);
@@ -762,12 +631,13 @@ async function analyzeComponentBoundaries(projectRoot, scanner) {
  *
  * @param projectRoot - 仓库根目录。
  * @param scanner - 本次分析共享的读取与解析缓存。
+ * @param packageNames - 由规则文件派生、需要扫描的包名。
  * @returns 每条违规对应的稳定中文描述；无违规时返回空数组。
  */
-async function analyzeEntryBoundaries(projectRoot, scanner) {
+async function analyzeEntryBoundaries(projectRoot, scanner, packageNames) {
     const violations = [];
 
-    for (const file of await collectEntryScanFiles(projectRoot)) {
+    for (const file of await collectEntryScanFiles(projectRoot, packageNames)) {
         const relativePath = toProjectRelativePath(projectRoot, file);
         for (const specifier of await scanner.specifiers(file)) {
             if (!isRelativeSpecifier(specifier)) continue;
@@ -816,6 +686,29 @@ async function analyzeAgentEntryBoundary(projectRoot, scanner) {
 }
 
 /**
+ * 读取依赖规则，并在缺失、格式无效或缺少包规则时中止分析。
+ *
+ * @remarks
+ * CLI 的包扫描范围完全由 `packageDependencies` 的键派生；空映射会让所有包目录静默
+ * 跳过，因此这里要求至少声明一个包。架构图不经过本函数，仍支持只有应用规则的工作区。
+ */
+async function loadRulesOrFail(projectRoot) {
+    const rules = await readArchitectureRules(projectRoot);
+    if (rules.state !== "loaded") {
+        fail(
+            `架构规则无法检查：${rules.state === "missing"
+                ? "architecture-rules.json 不存在"
+                : "architecture-rules.json 格式无效"}`,
+        );
+    }
+    const packageNames = Object.keys(rules.packageDependencies);
+    if (packageNames.length === 0) {
+        fail("架构规则无法检查：architecture-rules.json 缺少可扫描的 packageDependencies");
+    }
+    return { rules, packageNames };
+}
+
+/**
  * 分析源码依赖方向并返回违反边界的情况列表。
  *
  * @remarks
@@ -834,13 +727,17 @@ export async function analyzeDependencies(projectRoot) {
  * @remarks
  * 生产入口 `analyzeDependencies` 会创建调用级 scanner；需要统计读取/解析次数时，
  * 可由测试传入 `createSourceScanner` 构造的 scanner。scanner 必须属于同一 projectRoot。
+ * 应用与包的允许列表从 projectRoot 的 `architecture-rules.json` 读取；规则文件缺失或
+ * 格式无效时直接抛错，不静默跳过方向检查。包扫描范围由 `packageDependencies` 的键派生。
  *
  * @param projectRoot - 仓库根目录。
  * @param scanner - 本次分析共享的读取与解析缓存。
  * @returns 每次违规对应的稳定中文描述；无违规时返回空数组。
+ * @throws 规则文件缺失、无法读取或格式无效时抛出异常。
  */
 export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
-    const files = await collectSourceFiles(projectRoot);
+    const { rules, packageNames } = await loadRulesOrFail(projectRoot);
+    const files = await collectSourceFiles(projectRoot, packageNames);
     const violations = [];
 
     for (const removed of REMOVED_LLM_PATHS) {
@@ -853,7 +750,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
         const sourcePackage = packageNameOf(file);
         const relativePath = path.relative(projectRoot, file).split(path.sep).join("/");
 
-        if (sourcePackage === null || !ALLOWED_PACKAGE_DEPENDENCIES[sourcePackage]) {
+        if (sourcePackage === null || rules.packageDependencies[sourcePackage] === undefined) {
             continue;
         }
 
@@ -875,7 +772,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
 
             const targetPackage = targetPackageOf(projectRoot, file, specifier);
             if (targetPackage !== null && targetPackage !== sourcePackage
-                && !ALLOWED_PACKAGE_DEPENDENCIES[sourcePackage].includes(targetPackage)) {
+                && !isPackageDependencyAllowed(rules.packageDependencies, sourcePackage, targetPackage)) {
                 violations.push(
                     `禁止依赖方向：packages/${sourcePackage} 不得导入 packages/${targetPackage}（${relativePath} 引用 ${specifier}）`,
                 );
@@ -953,7 +850,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
 
     for (const file of await collectAppSourceFiles(projectRoot)) {
         const sourceApp = appNameOf(file);
-        if (sourceApp === null || !ALLOWED_APP_DEPENDENCIES[sourceApp]) continue;
+        if (sourceApp === null || rules.appDependencies[sourceApp] === undefined) continue;
         const relativePath = path.relative(projectRoot, file).split(path.sep).join("/");
         for (const specifier of await scanner.specifiers(file)) {
             if (isRelativeSpecifier(specifier)) {
@@ -963,7 +860,8 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
                 }
             }
             const targetPackage = targetPackageOf(projectRoot, file, specifier);
-            if (targetPackage !== null && !ALLOWED_APP_DEPENDENCIES[sourceApp].includes(targetPackage)) {
+            if (targetPackage !== null
+                && !isAppDependencyAllowed(rules.appDependencies, sourceApp, targetPackage)) {
                 violations.push(
                     `禁止依赖方向：apps/${sourceApp} 不得导入 packages/${targetPackage}（${relativePath} 引用 ${specifier}）`,
                 );
@@ -992,7 +890,7 @@ export async function analyzeDependenciesWithScanner(projectRoot, scanner) {
     }
 
     violations.push(...await analyzeComponentBoundaries(projectRoot, scanner));
-    violations.push(...await analyzeEntryBoundaries(projectRoot, scanner));
+    violations.push(...await analyzeEntryBoundaries(projectRoot, scanner, packageNames));
     violations.push(...await analyzeAgentEntryBoundary(projectRoot, scanner));
 
     return violations.sort();
@@ -1012,7 +910,8 @@ export async function checkDependencies(projectRoot) {
         fail(`依赖边界校验失败：\n${violations.join("\n")}`);
     }
 
-    return (await collectSourceFiles(projectRoot)).length;
+    const { packageNames } = await loadRulesOrFail(projectRoot);
+    return (await collectSourceFiles(projectRoot, packageNames)).length;
 }
 
 async function main() {

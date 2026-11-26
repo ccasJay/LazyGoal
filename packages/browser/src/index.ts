@@ -12,6 +12,12 @@ export {
 } from "./browser-goal-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
+    createBrowserArchitectureRoutes,
+    readArchitectureReference,
+    scanWorkspaceArchitecture,
+    type ArchitectureReferencePreviewResult,
+} from "./archviewer/browser-architecture";
+export {
     projectBrowserModelCatalog,
     resolveBrowserDraftModelCatalog,
     type BrowserModelCatalog,
@@ -36,6 +42,13 @@ export {
     type BrowserPermissionProfileResult,
 } from "./browser-goal-command-service";
 export type { BrowserGoalEvent } from "../../web-contracts/src/index";
+export type {
+    BrowserArchitectureComponent,
+    BrowserArchitectureDependency,
+    BrowserArchitectureFile,
+    BrowserArchitectureGraph,
+    BrowserArchitectureReferencePreview,
+} from "../../web-contracts/src/index";
 export {
     createBrowserGoalSessionPort,
     createBrowserSessionFeed,
