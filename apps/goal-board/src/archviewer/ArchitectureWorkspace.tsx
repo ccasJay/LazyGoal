@@ -55,6 +55,8 @@ export interface ArchitectureWorkspaceProps {
  * `onRefresh` 重新读取图数据，失败与状态查询失败分别提示。
  * 工作区身份就绪后，画布按工作区从独立 Cookie 恢复并回写层级、选择、缩放、箭头
  * 开关与滚动偏移；用户已主动操作时以本次操作为准，身份未就绪时不读写记录。
+ * 只有产生过新操作的标签页才回写记录：恢复和程序化滚动不会让未操作的标签页
+ * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
@@ -81,6 +83,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const workspaceRootRef = useRef<string | undefined>(workspaceRoot);
   const latestStateRef = useRef<Omit<ArchitectureViewState, "scrollLeft" | "scrollTop"> | null>(null);
   const persistTimerRef = useRef<number | null>(null);
+  const dirtyRef = useRef(false);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
@@ -135,7 +138,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       window.clearTimeout(persistTimerRef.current);
       persistTimerRef.current = null;
     }
-    if (!persistReadyRef.current) return;
+    if (!persistReadyRef.current || !dirtyRef.current) return;
     const root = workspaceRootRef.current;
     const state = latestStateRef.current;
     if (root === undefined || state === null) return;
@@ -144,10 +147,14 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       scrollLeft: scrollRef.current.left,
       scrollTop: scrollRef.current.top,
     };
+    const cookieName = architectureViewPreferenceCookieName(root);
+    const encoded = encodeArchitectureViewState(record);
     try {
-      document.cookie = `${architectureViewPreferenceCookieName(root)}=${encodeArchitectureViewState(record)}; path=/; max-age=31536000; samesite=strict`;
+      document.cookie = `${cookieName}=${encoded}; path=/; max-age=31536000; samesite=strict`;
+      if (readWorkspaceCookie(cookieName) !== encoded) throw new Error("Preference cookie was not saved");
+      dirtyRef.current = false;
     } catch {
-      // 保存失败不阻断浏览；下一次状态变化或离开页面时会再次尝试。
+      // 保存失败不阻断浏览；保持待写状态，下一次操作或离开页面时重试。
     }
   }, []);
 
@@ -158,6 +165,16 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       writePreference();
     }, 100);
   }, [writePreference]);
+
+  const markDirty = useCallback(() => {
+    dirtyRef.current = true;
+    schedulePersist();
+  }, [schedulePersist]);
+
+  const noteUserAction = useCallback(() => {
+    userActedRef.current = true;
+    markDirty();
+  }, [markDirty]);
 
   useEffect(() => {
     workspaceRootRef.current = workspaceRoot;
@@ -207,20 +224,21 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
 
   useEffect(() => {
     latestStateRef.current = { scopeId: activeScopeId, selection, zoom, showArrows };
-    if (persistReady) schedulePersist();
+    if (persistReady && dirtyRef.current) schedulePersist();
   }, [activeScopeId, selection, zoom, showArrows, persistReady, schedulePersist]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const onScroll = () => {
-      userActedRef.current = true;
-      scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
-      schedulePersist();
+      const next = { left: canvas.scrollLeft, top: canvas.scrollTop };
+      if (next.left === scrollRef.current.left && next.top === scrollRef.current.top) return;
+      scrollRef.current = next;
+      noteUserAction();
     };
     canvas.addEventListener("scroll", onScroll, { passive: true });
     return () => canvas.removeEventListener("scroll", onScroll);
-  }, [schedulePersist]);
+  }, [noteUserAction]);
 
   useEffect(() => {
     const flush = () => writePreference();
@@ -232,37 +250,37 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   }, [writePreference]);
 
   const navigate = useCallback((nextScopeId: string | null) => {
-    userActedRef.current = true;
+    noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
     setZoom(1);
     canvasRef.current?.scrollTo({ top: 0, left: 0 });
     scrollRef.current = { left: 0, top: 0 };
-  }, []);
+  }, [noteUserAction]);
 
   const goBack = useCallback(() => {
     if (level.scopeId !== null) navigate(level.parentScopeId);
   }, [level.parentScopeId, level.scopeId, navigate]);
 
   const selectNode = useCallback((nodeId: string) => {
-    userActedRef.current = true;
+    noteUserAction();
     setSelection({ kind: "node", nodeId });
-  }, []);
+  }, [noteUserAction]);
 
   const selectConnection = useCallback((key: string) => {
-    userActedRef.current = true;
+    noteUserAction();
     setSelection({ kind: "connection", key });
-  }, []);
+  }, [noteUserAction]);
 
   const changeZoom = useCallback((delta: number) => {
-    userActedRef.current = true;
+    noteUserAction();
     setZoom((value) => clampZoom(value + delta));
-  }, []);
+  }, [noteUserAction]);
 
   const toggleArrows = useCallback(() => {
-    userActedRef.current = true;
+    noteUserAction();
     setShowArrows((value) => !value);
-  }, []);
+  }, [noteUserAction]);
 
   const fitToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -270,9 +288,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     const availableWidth = canvas.clientWidth - 32;
     const availableHeight = canvas.clientHeight - 32;
     if (availableWidth <= 0 || availableHeight <= 0) return;
-    userActedRef.current = true;
+    noteUserAction();
     setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
-  }, [layout.height, layout.width]);
+  }, [layout.height, layout.width, noteUserAction]);
 
   const workspaceHasOnlyGroups = level.nodes.every((node) => node.kind === "group");
   const nodeNoun = level.scopeKind === "workspace"

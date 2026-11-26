@@ -197,6 +197,35 @@ test("a failed first scan keeps the browsing record for the next successful load
   }
 });
 
+test("an untouched tab does not overwrite a newer record from another tab", { timeout: 60_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
+  const otherTab = await env.context.newPage();
+  try {
+    const untouched = env.page;
+    const active = otherTab;
+    untouched.setDefaultTimeout(5_000);
+    active.setDefaultTimeout(5_000);
+
+    await active.goto(untouched.url(), { waitUntil: "domcontentloaded" });
+    await active.locator(".architecture-canvas").waitFor();
+    assert.equal(await untouched.locator(".architecture-breadcrumb-current").innerText(), "Workspace");
+    assert.equal(await untouched.locator(".architecture-zoom-value").innerText(), "100%");
+
+    await openRuntimeFiles(active);
+    await active.getByRole("button", { name: "Zoom in" }).click();
+    assert.equal(await active.locator(".architecture-zoom-value").innerText(), "110%");
+    await waitForPersistedZoom(env, "packages/runtime", 1.1);
+
+    // 未操作过的标签页重载时只读取最新记录，不把自己 100% 的旧现场写回。
+    await untouched.reload({ waitUntil: "domcontentloaded" });
+    await waitForLevel(untouched, "runtime");
+    assert.equal(await untouched.locator(".architecture-zoom-value").innerText(), "110%");
+  } finally {
+    await otherTab.close();
+    await env.cleanup();
+  }
+});
+
 function withArchitecture(scenario: FixtureScenario, graph: BrowserArchitectureGraph): FixtureScenario {
   return { ...scenario, architecture: { data: graph } };
 }
@@ -320,6 +349,31 @@ async function waitForPersistedScope(env: HarnessEnvironment, scopeId: string): 
       }
     },
     { cookieName, scopeId },
+    { timeout: 5_000 },
+  );
+}
+
+async function waitForPersistedZoom(env: HarnessEnvironment, scopeId: string, zoom: number): Promise<void> {
+  const cookieName = architectureViewPreferenceCookieName(requireWorkspaceRoot(env));
+  await env.page.waitForFunction(
+    (expected) => {
+      const prefix = `${expected.cookieName}=`;
+      const raw = document.cookie
+        .split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(prefix))
+        ?.slice(prefix.length);
+      if (raw === undefined) return false;
+      try {
+        const record = JSON.parse(decodeURIComponent(raw)) as { scopeId?: unknown; zoom?: unknown };
+        return record.scopeId === expected.scopeId
+          && typeof record.zoom === "number"
+          && Math.abs(record.zoom - expected.zoom) <= 0.001;
+      } catch {
+        return false;
+      }
+    },
+    { cookieName, scopeId, zoom },
     { timeout: 5_000 },
   );
 }
