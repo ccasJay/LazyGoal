@@ -5,40 +5,53 @@ import { browserApi } from "../api";
 /** 两次源码版本检查之间的间隔。 */
 const CHECK_INTERVAL_MS = 5_000;
 
-/** 源码更新检查的当前图版本与刷新状态。 */
+/** 源码更新检查的当前图版本、加载标识与刷新状态。 */
 export interface ArchitectureSourceUpdatesOptions {
   /** 当前显示图的源码版本；尚无成功扫描结果时为 `undefined`。 */
   readonly graphRevision?: string;
+  /** 当前成功图对应的加载标识；尚无成功结果时为 `undefined`。 */
+  readonly loadId?: number;
   /** 是否正在重新扫描图；刷新期间暂停检查并取消在途请求。 */
   readonly refreshing: boolean;
+}
+
+interface SourceRevisionCheck {
+  /** 发起检查时的成功加载标识。 */
+  readonly loadId: number;
+  readonly sourceRevision: string;
 }
 
 /**
  * 周期性检查扫描范围的源码版本，判断当前图上是否有待应用的源码修改。
  *
  * @remarks
- * 只在已有成功图且未在刷新时检查，同一时刻最多一个请求。检查结果与当前图的
- * `sourceRevision` 不同即返回 `true` 并暂停后续检查；刷新成功后当前图版本更新，
- * 提示随之消失并立即检查一次。切回可见页面、窗口重新聚焦或刷新成功后立即检查；
- * 检查失败忽略本次结果，保留当前图并在下一次间隔重试。页面卸载或刷新开始时
- * 中止在途请求，旧响应不会覆盖新的比较基准。
+ * 只在已有成功图且未在刷新时检查，同一时刻最多一个请求。每次检查结果绑定到发起
+ * 检查时的加载标识：只有当前加载对应的结果参与比较，新图加载后旧结果立即失效并
+ * 立即检查一次。结果与当前图的 `sourceRevision` 不同即返回 `true` 并暂停后续检查。
+ * 切回可见页面、窗口重新聚焦或刷新成功后立即检查；检查失败忽略本次结果，保留
+ * 当前图并在下一次间隔重试。页面卸载或刷新开始时中止在途请求，迟到的旧响应不会
+ * 影响新的比较基准。
  *
- * @param options - 当前图版本与刷新状态。
+ * @param options - 当前图版本、加载标识与刷新状态。
  * @returns 当前显示的图是否需要重新扫描。
  *
  * @example
  * ```ts
- * const updateAvailable = useArchitectureSourceUpdates({ graphRevision, refreshing });
+ * const updateAvailable = useArchitectureSourceUpdates({ graphRevision, loadId, refreshing });
  * ```
  */
 export function useArchitectureSourceUpdates(options: ArchitectureSourceUpdatesOptions): boolean {
-  const [latestRevision, setLatestRevision] = useState<string | undefined>(undefined);
-  const updateAvailable = options.graphRevision !== undefined
-    && latestRevision !== undefined
-    && latestRevision !== options.graphRevision;
+  const [checkResult, setCheckResult] = useState<SourceRevisionCheck | undefined>(undefined);
+  const updateAvailable = options.loadId !== undefined
+    && options.graphRevision !== undefined
+    && checkResult !== undefined
+    && checkResult.loadId === options.loadId
+    && checkResult.sourceRevision !== options.graphRevision;
 
   useEffect(() => {
-    if (options.graphRevision === undefined || options.refreshing || updateAvailable) return;
+    if (options.loadId === undefined || options.graphRevision === undefined || options.refreshing) return;
+    if (updateAvailable) return;
+    const loadId = options.loadId;
     let disposed = false;
     let timer: number | undefined;
     let inFlight: AbortController | undefined;
@@ -49,7 +62,9 @@ export function useArchitectureSourceUpdates(options: ArchitectureSourceUpdatesO
       inFlight = controller;
       try {
         const result = await browserApi.readArchitectureSourceRevision(controller.signal);
-        if (!disposed && !controller.signal.aborted) setLatestRevision(result.sourceRevision);
+        if (!disposed && !controller.signal.aborted) {
+          setCheckResult({ loadId, sourceRevision: result.sourceRevision });
+        }
       } catch {
         // 检查失败保留当前图，下一次间隔继续重试。
       } finally {
@@ -84,7 +99,7 @@ export function useArchitectureSourceUpdates(options: ArchitectureSourceUpdatesO
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onFocus);
     };
-  }, [options.graphRevision, options.refreshing, updateAvailable]);
+  }, [options.graphRevision, options.loadId, options.refreshing, updateAvailable]);
 
   return updateAvailable;
 }

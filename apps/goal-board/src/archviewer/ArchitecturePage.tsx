@@ -12,6 +12,8 @@ type LoadState =
   | {
       kind: "ready";
       graph: BrowserArchitectureGraph;
+      /** 产生当前图的成功加载标识；同一 `reloadToken` 只对应一次成功结果。 */
+      loadId: number;
       refreshing: boolean;
       refreshFailed: boolean;
       refreshDetail?: string;
@@ -32,7 +34,8 @@ export interface ArchitecturePageProps {
  * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
  * `workspaceRoot` 只用于按工作区保存与恢复画布浏览现场；未就绪时仍可正常浏览。
  * 已有成功结果后，页面定时检查扫描范围的源码版本；版本与当前图不同时显示
- * **Architecture update available**，用户点击后才重新扫描。刷新期间与提示出现后
+ * **Architecture update available**，用户点击后才重新扫描。检查结果绑定到发起
+ * 检查时的成功加载：新图加载后旧结果立即失效并重新检查；刷新期间与提示出现后
  * 暂停检查；刷新失败保留旧图与提示，检查失败静默重试。
  *
  * @example
@@ -45,11 +48,13 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
   const [reloadToken, setReloadToken] = useState(0);
   const sourceUpdateAvailable = useArchitectureSourceUpdates({
     graphRevision: loadState.kind === "ready" ? loadState.graph.sourceRevision : undefined,
+    loadId: loadState.kind === "ready" ? loadState.loadId : undefined,
     refreshing: loadState.kind === "ready" && loadState.refreshing,
   });
 
   useEffect(() => {
     const controller = new AbortController();
+    const loadId = reloadToken;
     setLoadState((current) => current.kind === "ready"
       ? { ...current, refreshing: true, refreshFailed: false, refreshDetail: undefined }
       : { kind: "loading" });
@@ -59,6 +64,7 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
         setLoadState({
           kind: "ready",
           graph,
+          loadId,
           refreshing: false,
           refreshFailed: false,
         });

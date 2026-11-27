@@ -12,6 +12,7 @@ const C_ID = "packages/runtime/src/c1.ts";
 const A_TO_B = `${A_ID}->${B_ID}`;
 const A_TO_C = `${A_ID}->${C_ID}`;
 const NEW_REVISION = "fixture-source-2";
+const R3_REVISION = "fixture-source-3";
 
 const REFRESHED_GRAPH: BrowserArchitectureGraph = {
   ...ARCHITECTURE_VIEW_STATE_GRAPH,
@@ -20,6 +21,11 @@ const REFRESHED_GRAPH: BrowserArchitectureGraph = {
     ...ARCHITECTURE_VIEW_STATE_GRAPH.dependencies,
     { from: A_ID, to: C_ID },
   ],
+};
+
+const R3_GRAPH: BrowserArchitectureGraph = {
+  ...REFRESHED_GRAPH,
+  sourceRevision: R3_REVISION,
 };
 
 test("a source edit shows an update prompt and only refreshes on demand", { timeout: 40_000 }, async () => {
@@ -62,6 +68,49 @@ test("a source edit shows an update prompt and only refreshes on demand", { time
     assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
     assert.deepEqual(await readCanvasScroll(page), viewBefore.scroll);
     assert.equal(graphRequests, requestsBefore + 1);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a refresh that loads a newer revision drops the stale prompt and checks again", { timeout: 40_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
+  try {
+    const page = env.page;
+    page.setDefaultTimeout(5_000);
+    let finishedChecks = 0;
+    page.on("requestfinished", (request) => {
+      if (new URL(request.url()).pathname === "/api/project/architecture/source-revision") {
+        finishedChecks += 1;
+      }
+    });
+
+    await openRuntimeFiles(page);
+    await selectEdge(page, A_TO_B);
+    const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
+
+    // R1 已显示，检查发现 R2 后提示刷新。
+    requireServer(env).updateScenario(withRevision(architectureViewStateScenario));
+    await triggerSourceCheck(page);
+    await page.locator(".architecture-update-available").waitFor();
+
+    // 用户再次保存；刷新直接加载 R3，图接口与版本接口都返回 R3。
+    requireServer(env).updateScenario({
+      ...architectureViewStateScenario,
+      architecture: { data: R3_GRAPH },
+      architectureRevision: { data: { sourceRevision: R3_REVISION } },
+    });
+    const checksBefore = finishedChecks;
+    await page.locator(".architecture-update-available").getByRole("button", { name: "Refresh architecture" }).click();
+    await page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_C}"]`).waitFor();
+
+    await page.locator(".architecture-update-available").waitFor({ state: "hidden" });
+    await waitForCondition(() => finishedChecks > checksBefore, 5_000);
+    await page.waitForTimeout(100);
+
+    assert.equal(await page.locator(".architecture-update-available").count(), 0);
+    assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "runtime");
   } finally {
     await env.cleanup();
   }
@@ -189,4 +238,13 @@ async function readCanvasScroll(page: Page): Promise<{ readonly left: number; re
 
 async function edgeCount(page: Page, key: string): Promise<number> {
   return page.locator(`.architecture-edge-hit[data-connection-key="${key}"]`).count();
+}
+
+async function waitForCondition(predicate: () => boolean, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail("condition not met within timeout");
 }
