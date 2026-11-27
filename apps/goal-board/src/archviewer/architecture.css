@@ -177,9 +177,15 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  cursor: grab;
   background-color: var(--surface);
   background-image: radial-gradient(var(--surface-wash) 0.5px, transparent 0);
   background-size: 18px 18px;
+}
+
+.architecture-canvas[data-panning] {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .architecture-canvas-board {
@@ -191,8 +197,8 @@
 
 .architecture-canvas-surface {
   position: absolute;
-  top: 0;
-  left: 0;
+  top: 200px;
+  left: 200px;
   transform-origin: top left;
 }
 

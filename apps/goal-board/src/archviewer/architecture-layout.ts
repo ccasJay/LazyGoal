@@ -43,10 +43,8 @@ export interface ArchitectureLayout {
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 68;
 const COLUMN_GAP = 24;
-const ROW_GAP = 16;
 const LEVEL_GAP = 88;
 const PADDING = 32;
-const MAX_COLUMNS = 5;
 const EMPTY_WIDTH = 640;
 const EMPTY_HEIGHT = 320;
 const DEFAULT_HIT_SIZE = 44;
@@ -58,7 +56,7 @@ const HIT_GAP_MARGIN = 8;
  *
  * @remarks
  * 依赖图先按强连通分量压缩，再按缩点 DAG 的最长路径分配层级，使依赖目标位于
- * 来源下方；环内节点共享层级。每层按节点类型、名称与 `id` 排序，超过五列时换行。
+ * 来源下方；环内节点共享层级。每个依赖层按投影顺序横向排列成一行。
  * 同一行的相邻节点继续从侧边直连；若直连段被中间节点遮挡，则从两端侧边进入列间
  * 空隙，沿行上方或下方的空隙绕行，再进入目标侧边。同一行存在反向长边时，左向右
  * 走行上方、右向左走行下方，两个方向各自计算通道、命中点与命中尺寸；其余单行长边
@@ -114,19 +112,16 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
     for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
       const node = nodes[nodeIndex];
       if (node === undefined) continue;
-      const column = nodeIndex % MAX_COLUMNS;
-      const row = Math.floor(nodeIndex / MAX_COLUMNS);
       positionedNodes.push({
         node,
         level: levelIndex,
-        x: offsetX + column * (NODE_WIDTH + COLUMN_GAP),
-        y: currentTop + row * (NODE_HEIGHT + ROW_GAP),
+        x: offsetX + nodeIndex * (NODE_WIDTH + COLUMN_GAP),
+        y: currentTop,
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
       });
     }
-    const rows = Math.max(1, Math.ceil(nodes.length / MAX_COLUMNS));
-    currentTop += rows * NODE_HEIGHT + (rows - 1) * ROW_GAP + LEVEL_GAP;
+    currentTop += NODE_HEIGHT + LEVEL_GAP;
   }
 
   const height = currentTop - LEVEL_GAP + PADDING;
@@ -366,8 +361,7 @@ function computeComponentLevels(
 }
 
 function rowWidth(nodeCount: number): number {
-  const columns = Math.min(nodeCount, MAX_COLUMNS);
-  return columns === 0 ? 0 : columns * NODE_WIDTH + (columns - 1) * COLUMN_GAP;
+  return nodeCount === 0 ? 0 : nodeCount * NODE_WIDTH + (nodeCount - 1) * COLUMN_GAP;
 }
 
 function edgePath(

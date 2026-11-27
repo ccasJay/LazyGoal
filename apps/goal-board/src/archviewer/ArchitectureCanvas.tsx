@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from "react";
+import { memo, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 
 import type {
@@ -11,6 +11,8 @@ import type {
 import { formatCrapScore } from "./architecture-graph";
 import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+
+const EMPTY_PORTS: readonly ArchitecturePort[] = [];
 
 /** 架构画布渲染所需的当前层级、布局与选择状态。 */
 export interface ArchitectureCanvasProps {
@@ -70,6 +72,30 @@ export function ArchitectureCanvas({
   onOpenScope,
   onSelectConnection,
 }: ArchitectureCanvasProps) {
+  const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  function startPan(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    if (event.target.closest("button, [role='button'], .architecture-edge-pointer")) return;
+    const canvas = event.currentTarget;
+    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: canvas.scrollLeft, top: canvas.scrollTop };
+    canvas.setPointerCapture(event.pointerId);
+    setPanning(true);
+  }
+
+  function movePan(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (current === null || current.pointerId !== event.pointerId) return;
+    event.currentTarget.scrollTo({ left: current.left - (event.clientX - current.x), top: current.top - (event.clientY - current.y) });
+  }
+
+  function endPan(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setPanning(false);
+  }
+
   const visibleConnectionKeys = useMemo(() => {
     if (focusedNodeId === undefined || focusedNodeId === null) return null;
     const keys = new Set<string>();
@@ -157,10 +183,12 @@ export function ArchitectureCanvas({
   }
 
   return (
-    <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas">
+    <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas"
+      data-panning={panning || undefined} onPointerDown={startPan} onPointerMove={movePan}
+      onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}>
       <div
         className="architecture-canvas-board"
-        style={{ width: layout.width * zoom, height: layout.height * zoom }}
+        style={{ width: `calc(max(100%, ${layout.width * zoom}px) + 400px)`, height: `calc(max(100%, ${layout.height * zoom}px) + 400px)` }}
       >
         <div
           className="architecture-canvas-surface"
@@ -258,7 +286,7 @@ export function ArchitectureCanvas({
             ))}
 
           {layout.nodes.map((layoutNode) => {
-            const ports = portsByNode.get(layoutNode.node.id) ?? [];
+            const ports = portsByNode.get(layoutNode.node.id) ?? EMPTY_PORTS;
             const nodeSelected = selectedNodeId === layoutNode.node.id;
             const nodeActive = nodeSelected || connectedNodeIds.has(layoutNode.node.id);
             return (
@@ -289,7 +317,7 @@ interface ArchitectureEdgeProps {
   readonly onSelect: (key: string) => void;
 }
 
-function ArchitectureEdge({ connection, path, active, dimmed, onSelect }: ArchitectureEdgeProps) {
+const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, dimmed, onSelect }: ArchitectureEdgeProps) {
   return (
     <g
       className="architecture-edge-group"
@@ -313,7 +341,7 @@ function ArchitectureEdge({ connection, path, active, dimmed, onSelect }: Archit
       />
     </g>
   );
-}
+});
 
 function edgeAriaLabel(connection: ArchitectureConnection): string {
   const files = countLabel(connection.files.length, "file");
@@ -333,7 +361,7 @@ interface ArchitectureNodeViewProps {
   readonly onSelectConnection: (key: string) => void;
 }
 
-function ArchitectureNodeView({
+const ArchitectureNodeView = memo(function ArchitectureNodeView({
   layoutNode,
   ports,
   selected,
@@ -411,7 +439,7 @@ function ArchitectureNodeView({
       )}
     </div>
   );
-}
+});
 
 interface ArchitecturePortButtonProps {
   readonly direction: "in" | "out";

@@ -55,15 +55,19 @@ test("layout puts targets below sources and is deterministic", () => {
   );
 });
 
-test("layout wraps large levels into stable rows", () => {
+test("layout places all nodes in a dependency level on one row", () => {
   const nodes = Array.from({ length: 7 }, (_, index) => groupNode(`group-${index}`, `group-${index}`));
   const layout = layoutArchitectureLevel(level(nodes, []));
 
   assert.equal(layout.nodes.length, 7);
-  assert.equal(layout.nodes[4]?.y, layout.nodes[0]?.y);
-  assert.ok((layout.nodes[5]?.y ?? 0) > (layout.nodes[0]?.y ?? 0));
-  assert.equal(layout.nodes[5]?.x, layout.nodes[0]?.x);
-  assert.ok(layout.width >= 5 * (layout.nodes[0]?.width ?? 0));
+  assert.equal(new Set(layout.nodes.map((node) => node.y)).size, 1);
+  assert.deepEqual(layout.nodes.map(({ node }) => node.id), nodes.map(({ id }) => id));
+  for (let index = 1; index < layout.nodes.length; index += 1) {
+    const previous = layout.nodes[index - 1]!;
+    assert.ok(layout.nodes[index]!.x > previous.x + previous.width);
+  }
+  const last = layout.nodes.at(-1)!;
+  assert.ok(layout.width > last.x + last.width);
 });
 
 test("a same-row edge with a blocking node routes above or below the row", () => {
@@ -112,12 +116,13 @@ test("a same-row edge with a blocking node routes above or below the row", () =>
   );
 });
 
-test("routed edges use the gap of the wrapped row they belong to", () => {
+test("routed edges use the gap between dependency levels", () => {
   const nodes = Array.from({ length: 8 }, (_, index) => groupNode(`group-${index}`, `group-${index}`));
   const edges = [
     ...nodes.slice(0, -1).map((node, index) => connection(node, nodes[index + 1]!)),
-    connection(nodes[7]!, nodes[0]!),
-    connection(nodes[0]!, nodes[4]!),
+    connection(nodes[3]!, nodes[0]!),
+    connection(nodes[7]!, nodes[4]!),
+    connection(nodes[0]!, nodes[2]!),
     connection(nodes[5]!, nodes[7]!),
   ];
   const layout = layoutArchitectureLevel(level(nodes, edges));
@@ -126,14 +131,13 @@ test("routed edges use the gap of the wrapped row they belong to", () => {
   const secondRow = projected.layout["group-5"]!;
   assert.ok(secondRow.y > firstRow.y);
 
-  const topEdge = requireEdge(layout, "group-0->group-4");
+  const topEdge = requireEdge(layout, "group-0->group-2");
   const bottomEdge = requireEdge(layout, "group-5->group-7");
   assert.equal(topEdge.hitPlacement, "lane");
   assert.equal(bottomEdge.hitPlacement, "lane");
-  assert.ok(topEdge.hitY < firstRow.y);
-  assert.ok(bottomEdge.hitY > secondRow.y + secondRow.height);
-
   for (const edge of [topEdge, bottomEdge]) {
+    assert.ok(edge.hitY > firstRow.y + firstRow.height);
+    assert.ok(edge.hitY < secondRow.y);
     for (const node of projected.nodes) {
       assert.equal(hitSquareTouchesNode(node, edge), false);
     }
@@ -181,7 +185,7 @@ test("bidirectional long edges take opposite lanes", () => {
   assert.deepEqual(edgeSignature(reordered, "c->a"), edgeSignature(layout, "c->a"));
 });
 
-test("bidirectional long edges in a wrapped middle row use both narrow gaps", () => {
+test("bidirectional long edges in a wide single row fit within the canvas padding", () => {
   const nodes = Array.from({ length: 12 }, (_, index) => groupNode(`group-${index}`, `group-${index}`));
   const edges = [
     ...nodes.slice(0, -1).map((node, index) => connection(node, nodes[index + 1]!)),
@@ -199,8 +203,8 @@ test("bidirectional long edges in a wrapped middle row use both narrow gaps", ()
   const rightToLeft = requireEdge(layout, "group-7->group-5");
   assert.ok(leftToRight.hitY < rowTop);
   assert.ok(rightToLeft.hitY > rowBottom);
-  assert.equal(leftToRight.hitSize, 16);
-  assert.equal(rightToLeft.hitSize, 16);
+  assert.equal(leftToRight.hitSize, 24);
+  assert.equal(rightToLeft.hitSize, 24);
 
   for (const edge of [leftToRight, rightToLeft]) {
     for (const node of projected.nodes) {

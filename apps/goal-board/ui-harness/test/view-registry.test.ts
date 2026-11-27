@@ -35,6 +35,52 @@ const REFRESHED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
   ],
 };
 
+test("architecture canvas pans in both directions by dragging its background", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const canvas = env.page.locator(".architecture-canvas");
+    const bounds = await canvas.boundingBox();
+    assert.ok(bounds);
+    const x = bounds.x + bounds.width - 30;
+    const y = bounds.y + bounds.height - 30;
+    const before = await canvas.evaluate((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
+    await env.page.mouse.move(x, y);
+    await env.page.mouse.down();
+    await env.page.mouse.move(x - 120, y - 120, { steps: 5 });
+    await env.page.mouse.up();
+    const scroll = await canvas.evaluate((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
+    assert.ok(scroll.left > before.left);
+    assert.ok(scroll.top > before.top);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture canvas wheel zooms around the pointer without a modifier", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture" });
+  try {
+    const canvas = env.page.locator(".architecture-canvas");
+    const bounds = await canvas.boundingBox();
+    assert.ok(bounds);
+    const surface = env.page.locator(".architecture-canvas-surface");
+    const before = await surface.boundingBox();
+    assert.ok(before);
+    const cursorX = bounds.x + bounds.width - 30;
+    const cursorY = bounds.y + bounds.height - 30;
+    await env.page.mouse.move(cursorX, cursorY);
+    await env.page.mouse.wheel(0, -100);
+    await env.page.getByText("110%", { exact: true }).waitFor();
+    const after = await surface.boundingBox();
+    assert.ok(after);
+    assert.ok(Math.abs((cursorX - before.x) - (cursorX - after.x) / 1.1) < 2);
+    assert.ok(Math.abs((cursorY - before.y) - (cursorY - after.y) / 1.1) < 2);
+    await env.page.mouse.wheel(0, 100);
+    await env.page.getByText("100%", { exact: true }).waitFor();
+  } finally {
+    await env.cleanup();
+  }
+});
+
 const NESTED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
   ...DEFAULT_ARCHITECTURE_GRAPH,
   files: [

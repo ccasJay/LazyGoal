@@ -76,6 +76,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
+  const wheelZoomRef = useRef(zoom);
+  wheelZoomRef.current = zoom;
   const [showArrows, setShowArrows] = useState(true);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const [persistReady, setPersistReady] = useState(false);
@@ -268,8 +270,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     setSelection(null);
     setFocusedNodeId(null);
     setZoom(1);
-    canvasRef.current?.scrollTo({ top: 0, left: 0 });
-    scrollRef.current = { left: 0, top: 0 };
+    canvasRef.current?.scrollTo({ top: 200, left: 200 });
+    scrollRef.current = { left: 200, top: 200 };
   }, [noteUserAction]);
 
   const goBack = useCallback(() => {
@@ -290,6 +292,32 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     noteUserAction();
     setZoom((value) => clampZoom(value + delta));
   }, [noteUserAction]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      const nextZoom = clampZoom(wheelZoomRef.current + (event.deltaY < 0 ? ARCHITECTURE_ZOOM_STEP : -ARCHITECTURE_ZOOM_STEP));
+      if (nextZoom === wheelZoomRef.current) return;
+      wheelZoomRef.current = nextZoom;
+      const surface = canvas.querySelector<HTMLElement>(".architecture-canvas-surface");
+      if (surface !== null && nextZoom !== zoom) {
+        const bounds = surface.getBoundingClientRect();
+        const ratio = nextZoom / zoom - 1;
+        pendingScrollRef.current = {
+          left: canvas.scrollLeft + (event.clientX - bounds.left) * ratio,
+          top: canvas.scrollTop + (event.clientY - bounds.top) * ratio,
+        };
+      }
+      if (nextZoom === zoom) pendingScrollRef.current = null;
+      noteUserAction();
+      setZoom(nextZoom);
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, [zoom, noteUserAction, level.nodes.length === 0]);
 
   const toggleArrows = useCallback(() => {
     noteUserAction();
@@ -312,6 +340,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     if (availableWidth <= 0 || availableHeight <= 0) return;
     noteUserAction();
     setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
+    canvas.scrollTo({ left: 200, top: 200 });
   }, [layout.height, layout.width, noteUserAction]);
 
   const workspaceHasOnlyGroups = level.nodes.every((node) => node.kind === "group");
