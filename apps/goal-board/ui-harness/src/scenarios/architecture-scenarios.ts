@@ -413,6 +413,29 @@ export const ARCHITECTURE_FOCUS_WITHOUT_A_GRAPH: BrowserArchitectureGraph = {
 };
 
 /**
+ * 三节点环加上反向长边 `a → c`，用于验证双向绕行通道分离。
+ *
+ * @remarks
+ * `a → c` 与 `c → a` 同排跨过 `b`；按方向分别走行上方与下方通道，
+ * 点击两个通道应分别得到自己的文件对方向。
+ */
+export const ARCHITECTURE_BIDIRECTIONAL_GRAPH: BrowserArchitectureGraph = {
+  ...ARCHITECTURE_FOCUS_GRAPH,
+  dependencies: [
+    ...ARCHITECTURE_FOCUS_GRAPH.dependencies,
+    { from: "packages/runtime/src/a.ts", to: "packages/runtime/src/c.ts" },
+  ],
+};
+
+/** 含双向长边的三节点架构场景。 */
+export const architectureBidirectionalScenario: FixtureScenario = {
+  ...architectureFocusScenario,
+  id: "architecture-bidirectional",
+  description: "Three files in one row with bidirectional long edges",
+  architecture: { data: ARCHITECTURE_BIDIRECTIONAL_GRAPH },
+};
+
+/**
  * 三个同级组件同排成环，其中一条长边带违规。
  *
  * @remarks

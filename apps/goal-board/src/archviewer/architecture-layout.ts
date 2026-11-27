@@ -60,10 +60,11 @@ const HIT_GAP_MARGIN = 8;
  * 依赖图先按强连通分量压缩，再按缩点 DAG 的最长路径分配层级，使依赖目标位于
  * 来源下方；环内节点共享层级。每层按节点类型、名称与 `id` 排序，超过五列时换行。
  * 同一行的相邻节点继续从侧边直连；若直连段被中间节点遮挡，则从两端侧边进入列间
- * 空隙，沿行上方或下方的空隙绕行，再进入目标侧边。绕行通道取两侧可用空隙中较大的
- * 一侧，命中点放在通道中点的空白位置，并按空隙收缩命中区域；直线边保持原有中点。
- * 同一行的环内边从侧边连接，其余边从来源底部连到目标顶部。相同输入始终得到相同
- * 位置与路径。
+ * 空隙，沿行上方或下方的空隙绕行，再进入目标侧边。同一行存在反向长边时，左向右
+ * 走行上方、右向左走行下方，两个方向各自计算通道、命中点与命中尺寸；其余单行长边
+ * 取两侧可用空隙中较大的一侧。命中点放在通道中点的空白位置，并按空隙收缩命中
+ * 区域；直线边保持原有中点。同一行的环内边从侧边连接，其余边从来源底部连到目标
+ * 顶部。相同输入始终得到相同位置与路径。
  *
  * @param level - 当前层级的节点、聚合边与跨层入口。
  * @returns 画布尺寸、节点矩形和带箭头终点的 SVG 边路径。
@@ -130,38 +131,43 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
 
   const height = currentTop - LEVEL_GAP + PADDING;
   const positionById = new Map(positionedNodes.map((node) => [node.node.id, node]));
+  const blockedKeys = new Set<string>();
+  for (const connection of level.edges) {
+    const from = positionById.get(connection.from.id);
+    const to = positionById.get(connection.to.id);
+    if (from === undefined || to === undefined) continue;
+    if (isBlockedSameRow(from, to, positionedNodes)) blockedKeys.add(connection.key);
+  }
+
   const edges = level.edges
     .map((connection) => {
       const from = positionById.get(connection.from.id);
       const to = positionById.get(connection.to.id);
       if (from === undefined || to === undefined) return undefined;
-      return { connection, ...edgeGeometry(from, to, positionedNodes, height) };
+      const blocked = blockedKeys.has(connection.key);
+      const bidirectional = blocked && blockedKeys.has(`${connection.to.id}->${connection.from.id}`);
+      const side: DetourSide = bidirectional ? (from.x < to.x ? "above" : "below") : "auto";
+      return { connection, ...edgeGeometry(from, to, positionedNodes, height, blocked, side) };
     })
     .filter((edge): edge is ArchitectureLayoutEdge => edge !== undefined);
 
   return { width, height, nodes: positionedNodes, edges };
 }
 
+type DetourSide = "auto" | "above" | "below";
+
 function edgeGeometry(
   from: ArchitectureLayoutNode,
   to: ArchitectureLayoutNode,
   nodes: readonly ArchitectureLayoutNode[],
   layoutHeight: number,
+  blocked: boolean,
+  side: DetourSide,
 ): Omit<ArchitectureLayoutEdge, "connection"> {
-  if (from.level === to.level && Math.abs(from.y - to.y) < 0.5) {
-    const leftToRight = from.x <= to.x;
-    const startX = leftToRight ? from.x + from.width : from.x;
-    const endX = leftToRight ? to.x : to.x + to.width;
+  if (isSameRow(from, to)) {
+    const startX = from.x <= to.x ? from.x + from.width : from.x;
+    const endX = from.x <= to.x ? to.x : to.x + to.width;
     const centerY = from.y + from.height / 2;
-    const segmentLeft = Math.min(startX, endX);
-    const segmentRight = Math.max(startX, endX);
-    const blocked = nodes.some((node) =>
-      node !== from
-      && node !== to
-      && node.y < centerY
-      && node.y + node.height > centerY
-      && node.x < segmentRight
-      && node.x + node.width > segmentLeft);
     if (!blocked) {
       return {
         path: edgePath(from, to),
@@ -171,7 +177,7 @@ function edgeGeometry(
         hitPlacement: "line",
       };
     }
-    return detourGeometry(from, to, nodes, layoutHeight);
+    return detourGeometry(from, to, nodes, layoutHeight, side);
   }
 
   return {
@@ -183,11 +189,36 @@ function edgeGeometry(
   };
 }
 
+function isSameRow(from: ArchitectureLayoutNode, to: ArchitectureLayoutNode): boolean {
+  return from.level === to.level && Math.abs(from.y - to.y) < 0.5;
+}
+
+function isBlockedSameRow(
+  from: ArchitectureLayoutNode,
+  to: ArchitectureLayoutNode,
+  nodes: readonly ArchitectureLayoutNode[],
+): boolean {
+  if (!isSameRow(from, to)) return false;
+  const startX = from.x <= to.x ? from.x + from.width : from.x;
+  const endX = from.x <= to.x ? to.x : to.x + to.width;
+  const centerY = from.y + from.height / 2;
+  const segmentLeft = Math.min(startX, endX);
+  const segmentRight = Math.max(startX, endX);
+  return nodes.some((node) =>
+    node !== from
+    && node !== to
+    && node.y < centerY
+    && node.y + node.height > centerY
+    && node.x < segmentRight
+    && node.x + node.width > segmentLeft);
+}
+
 function detourGeometry(
   from: ArchitectureLayoutNode,
   to: ArchitectureLayoutNode,
   nodes: readonly ArchitectureLayoutNode[],
   layoutHeight: number,
+  side: DetourSide,
 ): Omit<ArchitectureLayoutEdge, "connection"> {
   const rowTop = from.y;
   const rowBottom = from.y + from.height;
@@ -210,7 +241,7 @@ function detourGeometry(
 
   const aboveGap = rowTop - aboveLimit;
   const belowGap = belowLimit - rowBottom;
-  const useAbove = aboveGap >= belowGap;
+  const useAbove = side === "above" ? true : side === "below" ? false : aboveGap >= belowGap;
   const laneY = useAbove ? (aboveLimit + rowTop) / 2 : (rowBottom + belowLimit) / 2;
   const gap = Math.max(0, useAbove ? aboveGap : belowGap);
   const hitSize = Math.min(DEFAULT_HIT_SIZE, Math.max(MIN_HIT_SIZE, gap - HIT_GAP_MARGIN));

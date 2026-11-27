@@ -242,9 +242,9 @@
   opacity: 0.6;
 }
 
-.architecture-edge-hit:focus-visible + .architecture-edge-line {
-  stroke: var(--accent-ink);
-  opacity: 1;
+.architecture-edge-hit:hover {
+  fill: var(--accent-selected);
+  opacity: 0.35;
 }
 
 .architecture-edge-group:hover .architecture-edge-line {

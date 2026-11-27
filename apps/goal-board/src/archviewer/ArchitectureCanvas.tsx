@@ -50,7 +50,8 @@ export interface ArchitectureCanvasProps {
  * 节点本身与布局位置保持不变，隐藏箭头后的菜单也使用同一批连接键。
  * 同排长边按布局的绕行路径绘制，命中矩形与违规徽标直接使用布局返回的位置和尺寸。
  * 绕行边先于直线边绘制：两者在列间空隙交叉时，短边的指针区在上层，交点处的
- * 点击归属相邻短边，长边仍可从自己的绕行通道选中。
+ * 点击归属相邻短边，长边仍可从自己的绕行通道选中。命中矩形统一绘制在所有指针
+ * 路径之上，锚点不会被其他边的透明点击区覆盖；Tab、Enter 与 Space 仍以矩形为准。
  *
  * @example
  * ```tsx
@@ -199,7 +200,7 @@ export function ArchitectureCanvas({
                   <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--accent-ink)" />
                 </marker>
               </defs>
-              {edgesInPaintOrder.map(({ connection, path, hitX, hitY, hitSize }) => {
+              {edgesInPaintOrder.map(({ connection, path }) => {
                 const active = selectedNodeId !== undefined
                   ? connection.from.id === selectedNodeId || connection.to.id === selectedNodeId
                   : connection.key === selectedConnectionKey;
@@ -208,15 +209,35 @@ export function ArchitectureCanvas({
                     key={connection.key}
                     connection={connection}
                     path={path}
-                    hitX={hitX}
-                    hitY={hitY}
-                    hitSize={hitSize}
                     active={active}
                     dimmed={hasSelection && !active}
                     onSelect={onSelectConnection}
                   />
                 );
               })}
+              <g className="architecture-edge-hit-layer">
+                {edgesInPaintOrder.map(({ connection, hitX, hitY, hitSize }) => (
+                  <rect
+                    key={connection.key}
+                    className="architecture-edge-hit"
+                    x={hitX - hitSize / 2}
+                    y={hitY - hitSize / 2}
+                    width={hitSize}
+                    height={hitSize}
+                    rx={6}
+                    data-connection-key={connection.key}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={edgeAriaLabel(connection)}
+                    onClick={() => onSelectConnection(connection.key)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onSelectConnection(connection.key);
+                    }}
+                  />
+                ))}
+              </g>
             </svg>
           )}
 
@@ -263,18 +284,16 @@ export function ArchitectureCanvas({
 interface ArchitectureEdgeProps {
   readonly connection: ArchitectureConnection;
   readonly path: string;
-  readonly hitX: number;
-  readonly hitY: number;
-  readonly hitSize: number;
   readonly active: boolean;
   readonly dimmed: boolean;
   readonly onSelect: (key: string) => void;
 }
 
-function ArchitectureEdge({ connection, path, hitX, hitY, hitSize, active, dimmed, onSelect }: ArchitectureEdgeProps) {
+function ArchitectureEdge({ connection, path, active, dimmed, onSelect }: ArchitectureEdgeProps) {
   return (
     <g
       className="architecture-edge-group"
+      data-connection-key={connection.key}
       data-active={active ? "true" : undefined}
       data-dimmed={dimmed ? "true" : undefined}
       data-violation={connection.violationCount > 0 ? "true" : undefined}
@@ -285,28 +304,6 @@ function ArchitectureEdge({ connection, path, hitX, hitY, hitSize, active, dimme
         vectorEffect="non-scaling-stroke"
         onClick={() => onSelect(connection.key)}
       />
-      <rect
-        className="architecture-edge-hit"
-        x={hitX - hitSize / 2}
-        y={hitY - hitSize / 2}
-        width={hitSize}
-        height={hitSize}
-        rx={6}
-        data-connection-key={connection.key}
-        tabIndex={0}
-        role="button"
-        aria-label={`${connection.from.label} to ${connection.to.label}, ${countLabel(connection.files.length, "file")}${
-          connection.violationCount > 0
-            ? `, ${countLabel(connection.violationCount, "rule violation")}`
-            : ""
-        }`}
-        onClick={() => onSelect(connection.key)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          onSelect(connection.key);
-        }}
-      />
       <path
         className="architecture-edge-line"
         d={path}
@@ -316,6 +313,13 @@ function ArchitectureEdge({ connection, path, hitX, hitY, hitSize, active, dimme
       />
     </g>
   );
+}
+
+function edgeAriaLabel(connection: ArchitectureConnection): string {
+  const files = countLabel(connection.files.length, "file");
+  return connection.violationCount > 0
+    ? `${connection.from.label} to ${connection.to.label}, ${files}, ${countLabel(connection.violationCount, "rule violation")}`
+    : `${connection.from.label} to ${connection.to.label}, ${files}`;
 }
 
 interface ArchitectureNodeViewProps {

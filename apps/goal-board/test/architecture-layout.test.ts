@@ -143,6 +143,75 @@ test("routed edges use the gap of the wrapped row they belong to", () => {
   }
 });
 
+test("bidirectional long edges take opposite lanes", () => {
+  const a = groupNode("a", "a");
+  const b = groupNode("b", "b");
+  const c = groupNode("c", "c");
+  const edges = [connection(a, b), connection(b, c), connection(c, a), connection(a, c)];
+  const layout = layoutArchitectureLevel(level([a, b, c], edges));
+  const projected = requireProjected(layout, ["a", "b", "c"]);
+  const rowTop = projected.layout.a!.y;
+  const rowCenter = rowTop + projected.layout.a!.height / 2;
+  const rowBottom = rowTop + projected.layout.a!.height;
+
+  const leftToRight = requireEdge(layout, "a->c");
+  const rightToLeft = requireEdge(layout, "c->a");
+  assert.ok(leftToRight.hitY < rowTop, "left-to-right long edge uses the upper lane");
+  assert.ok(rightToLeft.hitY > rowBottom, "right-to-left long edge uses the lower lane");
+
+  for (const edge of [leftToRight, rightToLeft]) {
+    assert.equal(edge.hitPlacement, "lane");
+    for (const node of projected.nodes) {
+      assert.equal(hitSquareTouchesNode(node, edge), false);
+    }
+    for (const point of pathPoints(edge.path)) {
+      assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
+    }
+  }
+
+  const forwardPoints = pathPoints(leftToRight.path);
+  assert.deepEqual(forwardPoints[0], { x: projected.layout.a!.x + projected.layout.a!.width, y: rowCenter });
+  assert.deepEqual(forwardPoints.at(-1), { x: projected.layout.c!.x, y: rowCenter });
+  const backwardPoints = pathPoints(rightToLeft.path);
+  assert.deepEqual(backwardPoints[0], { x: projected.layout.c!.x, y: rowCenter });
+  assert.deepEqual(backwardPoints.at(-1), { x: projected.layout.a!.x + projected.layout.a!.width, y: rowCenter });
+
+  const reordered = layoutArchitectureLevel(level([a, b, c], [rightToLeft.connection, leftToRight.connection, edges[1]!, edges[0]!]));
+  assert.deepEqual(edgeSignature(reordered, "a->c"), edgeSignature(layout, "a->c"));
+  assert.deepEqual(edgeSignature(reordered, "c->a"), edgeSignature(layout, "c->a"));
+});
+
+test("bidirectional long edges in a wrapped middle row use both narrow gaps", () => {
+  const nodes = Array.from({ length: 12 }, (_, index) => groupNode(`group-${index}`, `group-${index}`));
+  const edges = [
+    ...nodes.slice(0, -1).map((node, index) => connection(node, nodes[index + 1]!)),
+    connection(nodes[11]!, nodes[0]!),
+    connection(nodes[5]!, nodes[7]!),
+    connection(nodes[7]!, nodes[5]!),
+  ];
+  const layout = layoutArchitectureLevel(level(nodes, edges));
+  const projected = requireProjected(layout, nodes.map((node) => node.id));
+  const row = projected.layout["group-5"]!;
+  const rowTop = row.y;
+  const rowBottom = row.y + row.height;
+
+  const leftToRight = requireEdge(layout, "group-5->group-7");
+  const rightToLeft = requireEdge(layout, "group-7->group-5");
+  assert.ok(leftToRight.hitY < rowTop);
+  assert.ok(rightToLeft.hitY > rowBottom);
+  assert.equal(leftToRight.hitSize, 16);
+  assert.equal(rightToLeft.hitSize, 16);
+
+  for (const edge of [leftToRight, rightToLeft]) {
+    for (const node of projected.nodes) {
+      assert.equal(hitSquareTouchesNode(node, edge), false);
+    }
+    for (const point of pathPoints(edge.path)) {
+      assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
+    }
+  }
+});
+
 function requireProjected(
   layout: ReturnType<typeof layoutArchitectureLevel>,
   ids: readonly string[],
