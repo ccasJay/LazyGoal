@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
 
@@ -11,6 +11,7 @@ import type {
     BrowserArchitectureGraph,
     BrowserArchitectureMetricsRefreshStatus,
     BrowserArchitectureReferencePreview,
+    BrowserArchitectureSourceRevision,
 } from "../../../web-contracts/src/index";
 import { browserArchitectureMetricsRefreshRequestBinding } from "../../../web-contracts/src/index";
 
@@ -106,6 +107,7 @@ export async function scanWorkspaceArchitecture(
     options: ArchitectureScanOptions = {},
 ): Promise<BrowserArchitectureGraph> {
     const index = await buildWorkspaceSourceIndex(workspaceRoot);
+    const sourceRevision = await sourceRevisionOfIndex(index);
     const rules = await readArchitectureRules(index.root);
     const componentById = new Map(
         index.components.map(({ component }) => [component.id, component]),
@@ -283,6 +285,7 @@ export async function scanWorkspaceArchitecture(
 
     return {
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
+        sourceRevision,
         components: index.components.map(({ component }) => component),
         files,
         dependencies,
@@ -492,10 +495,12 @@ export async function readArchitectureReference(
  * 创建当前工作区源码架构图与引用预览的只读路由。
  *
  * @remarks
- * 提供 `GET /api/project/architecture` 与 `GET /api/project/architecture/reference`。
+ * 提供 `GET /api/project/architecture`、`GET /api/project/architecture/source-revision`
+ * 与 `GET /api/project/architecture/reference`。
  * 路由复用工作区绝对路径与扫描结果，外层须挂载 BrowserSessionAccess。架构扫描失败
  * 返回稳定的 503 `architecture_unavailable`，不返回部分图；规则文件缺失或无效时仍在
- * 图中返回 `ruleStatus`，且不产生违规标记。引用预览对扫描范围外的
+ * 图中返回 `ruleStatus`，且不产生违规标记。源码版本检查只枚举扫描范围并读取文件
+ * 元数据，不解析源码、不读取规则或指标快照；失败同样返回 503，由页面下次重试。引用预览对扫描范围外的
  * 路径返回 400 `reference_unavailable`，对已消失的文件、导入、调用或模块声明返回
  * 404 `reference_not_found`，读取或解析失败返回 503 `reference_unavailable`。
  * 可选的 `kind` 参数选择 `tauri-command`、`rust-module`、`rust-use` 或 `rust-implements`，省略时按源文件语言推断。
@@ -582,6 +587,15 @@ export function createBrowserArchitectureRoutes(
             return error instanceof ArchviewerConfigError
                 ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
                 : context.json({ error: "architecture_unavailable" }, 503);
+        }
+    });
+
+    routes.get("/api/project/architecture/source-revision", async (context) => {
+        try {
+            const sourceRevision = await readWorkspaceSourceRevision(workspaceRoot);
+            return context.json({ sourceRevision } satisfies BrowserArchitectureSourceRevision);
+        } catch {
+            return context.json({ error: "architecture_unavailable" }, 503);
         }
     });
 
@@ -983,6 +997,45 @@ function isWithinSourceRoots(
     const extension = path.posix.extname(filePath).toLowerCase();
     return components.some(({ component, sourceExtensions }) => sourceExtensions.has(extension)
         && filePath.startsWith(`${component.sourceRoot}/`));
+}
+
+/**
+ * 计算当前扫描范围的源码版本。
+ *
+ * @remarks
+ * 只枚举已配置或约定发现的源码根并读取文件元数据，不解析源码、不读取规则文件
+ * 或指标快照，供页面轮询使用。摘要由排序后的工作区相对路径、文件大小、修改时间
+ * 与状态变更时间派生；同长度编辑和编辑器的原子替换都会改变摘要。扫描范围外的
+ * 文件不进入摘要。
+ *
+ * @param workspaceRoot - 服务端解析后的工作区根目录。
+ * @returns 小写十六进制 SHA-256 摘要。
+ * @throws 组件配置无效或文件元数据读取失败时抛出异常。
+ *
+ * @example
+ * ```ts
+ * const sourceRevision = await readWorkspaceSourceRevision(root);
+ * ```
+ */
+export async function readWorkspaceSourceRevision(workspaceRoot: string): Promise<string> {
+    return sourceRevisionOfIndex(await buildWorkspaceSourceIndex(workspaceRoot));
+}
+
+async function sourceRevisionOfIndex(index: WorkspaceSourceIndex): Promise<string> {
+    const entries: string[] = [];
+    for (const file of index.files) {
+        const absolutePath = index.absolutePathByFile.get(file.path);
+        if (absolutePath === undefined) continue;
+        let stats;
+        try {
+            stats = await stat(absolutePath);
+        } catch (error) {
+            if (isMissingDirectory(error)) continue;
+            throw error;
+        }
+        entries.push(`${file.path}\u0000${stats.size}\u0000${stats.mtimeMs}\u0000${stats.ctimeMs}`);
+    }
+    return hashSource(entries.join("\n"));
 }
 
 async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<WorkspaceSourceIndex> {

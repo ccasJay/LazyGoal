@@ -3,9 +3,11 @@ import type {
   BrowserArchitectureReferencePreview,
 } from "../../../../../packages/web-contracts/src/index";
 import type { FixtureScenario } from "../fixture-types";
+import { FIXTURE_SOURCE_REVISION } from "../default-fixtures";
 import { boardPopulatedScenario } from "./board-scenarios";
 
 const VIOLATION_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
     { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
@@ -37,6 +39,7 @@ export const architectureViolationsScenario: FixtureScenario = {
 };
 
 const PACKAGE_VIOLATION_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src", collectable: true },
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
@@ -68,6 +71,7 @@ export const architecturePackageViolationsScenario: FixtureScenario = {
 };
 
 const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
     { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
@@ -106,6 +110,7 @@ export const architectureWorkspaceSourceScenario: FixtureScenario = {
 };
 
 const CRAP_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
@@ -131,6 +136,7 @@ const CRAP_GRAPH: BrowserArchitectureGraph = {
 
 /** 含 stale 与 unknown 新鲜度的架构图。 */
 export const STALE_CRAP_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
@@ -207,6 +213,7 @@ export const UPDATED_CRAP_GRAPH: BrowserArchitectureGraph = {
 };
 
 const LONG_CRAP_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
@@ -245,6 +252,7 @@ export const architectureCrapLongLabelScenario: FixtureScenario = {
  * 进入 `packages/runtime` 组件层级即可看到全部节点。
  */
 export const ARCHITECTURE_VIEW_STATE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
   ],
@@ -304,6 +312,7 @@ export const architectureViewStateOtherWorkspaceScenario: FixtureScenario = {
  * 移除这些文件后该目录不再存在，恢复时应回到 `goal-board` 组件层级。
  */
 export const ARCHITECTURE_NESTED_VIEW_STATE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
   ],
@@ -355,6 +364,7 @@ export const architectureNestedViewStateScenario: FixtureScenario = {
  * 用于验证聚焦时只保留被聚焦节点的一跳依赖。
  */
 export const ARCHITECTURE_FOCUS_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: true },
     { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },
@@ -443,6 +453,7 @@ export const architectureBidirectionalScenario: FixtureScenario = {
  * `web-contracts → contracts` 跨过中间的 runtime，用于验证绕行与违规徽标。
  */
 export const ARCHITECTURE_COMPONENT_CYCLE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src", collectable: false },
     { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: false },
@@ -473,6 +484,7 @@ export const architectureComponentCycleScenario: FixtureScenario = {
 };
 
 const TAURI_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
     {
@@ -511,6 +523,7 @@ export const architectureTauriScenario: FixtureScenario = {
 };
 
 const RUST_MODULE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
     {
@@ -548,6 +561,7 @@ export const architectureRustModuleScenario: FixtureScenario = {
 };
 
 const RUST_USE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
     {
@@ -584,6 +598,7 @@ export const architectureRustUseScenario: FixtureScenario = {
 };
 
 const RUST_MEMBERS_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
   ],
@@ -619,6 +634,7 @@ export const architectureRustMembersScenario: FixtureScenario = {
 };
 
 const RUST_EXTERNAL_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
   ],

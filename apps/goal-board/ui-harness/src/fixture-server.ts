@@ -7,6 +7,7 @@ import {
   browserArchitectureGraphBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
+  browserArchitectureSourceRevisionBinding,
   browserControlReceiptBinding,
   browserGoalEventBinding,
   browserGoalListBinding,
@@ -31,7 +32,8 @@ import {
   type BrowserArchitectureGraph,
   type BrowserArchitectureMetricsRefreshStatus,
   type BrowserArchitectureReferencePreview,
-  type BrowserControlIntentCommand,
+  type BrowserArchitectureSourceRevision,
+  BrowserControlIntentCommand,
   type BrowserControlReceipt,
   type BrowserGoalEvent,
   type BrowserGoalList,
@@ -68,6 +70,7 @@ import {
   createDefaultTrajectoryTimeline,
   createDefaultWorkspaceContext,
   createDefaultSessionMetricsSnapshot,
+  FIXTURE_SOURCE_REVISION,
 } from "./default-fixtures";
 import type {
   FixtureEndpointConfig,
@@ -287,6 +290,19 @@ export async function createFixtureServer(
         scenario.architecture,
         browserArchitectureGraphBinding,
         createDefaultArchitectureGraph,
+      );
+      return;
+    }
+
+    // GET /api/project/architecture/source-revision
+    if (method === "GET" && path === "/api/project/architecture/source-revision") {
+      await handleEndpointMode<BrowserArchitectureSourceRevision>(
+        res,
+        scenario.architectureRevision,
+        browserArchitectureSourceRevisionBinding,
+        () => ({
+          sourceRevision: scenario.architecture?.data?.sourceRevision ?? FIXTURE_SOURCE_REVISION,
+        }),
       );
       return;
     }

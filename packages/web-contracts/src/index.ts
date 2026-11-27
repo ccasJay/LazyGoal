@@ -71,6 +71,7 @@ export {
     type BrowserArchitectureMetricsRefreshRequest,
     type BrowserArchitectureMetricsRefreshStatus,
     type BrowserArchitectureReferencePreview,
+    type BrowserArchitectureSourceRevision,
     type BrowserGoalSupervisorCommand,
     type BrowserGoalSupervisorResult,
     type BrowserModelSelectionCommand,

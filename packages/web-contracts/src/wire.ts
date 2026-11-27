@@ -2063,6 +2063,8 @@ export interface BrowserArchitectureExternalCrate {
 export interface BrowserArchitectureGraph {
     /** 已发现的源码组件；默认包含根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，存在 `archviewer.json` 时改用其 `sources` 清单，不含没有源码根的目录。 */
     readonly components: readonly BrowserArchitectureComponent[];
+    /** 本次扫描开始时源码索引的版本；用于比较显示期间源码是否发生变化。 */
+    readonly sourceRevision: string;
     /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。 */
     readonly files: readonly BrowserArchitectureFile[];
     /** 已解析的相对导入、Tauri 调用、Rust 模块声明、`use` 路径与 trait 实现；同一文件对同一关系只出现一次。 */
@@ -2071,6 +2073,23 @@ export interface BrowserArchitectureGraph {
     readonly externalCrates?: readonly BrowserArchitectureExternalCrate[];
     /** 应用依赖规则检查状态；规则已加载时省略。`missing` 表示工作区没有规则文件，`invalid` 表示规则文件无法读取或格式无效。 */
     readonly ruleStatus?: "missing" | "invalid";
+}
+
+/**
+ * 当前扫描范围的源码版本。
+ *
+ * @remarks
+ * 摘要只覆盖扫描范围内的文件路径与元数据，不读取源码正文；修改扫描范围外的文件
+ * 不会改变版本。页面用它与当前显示的架构图版本比较，判断是否需要重新扫描。
+ *
+ * @example
+ * ```ts
+ * const { sourceRevision } = await readSourceRevision();
+ * ```
+ */
+export interface BrowserArchitectureSourceRevision {
+    /** 由排序后的工作区相对路径与文件大小、修改时间和状态变更时间派生的稳定摘要。 */
+    readonly sourceRevision: string;
 }
 
 /**

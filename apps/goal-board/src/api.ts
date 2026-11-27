@@ -3,6 +3,7 @@ import {
   browserArchitectureGraphBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
+  browserArchitectureSourceRevisionBinding,
   browserActionReviewResultBinding,
   browserActivityPageBinding,
   browserControlReceiptBinding,
@@ -38,6 +39,7 @@ import {
   type AcceptedCommand,
   type BrowserArchitectureDependencyKind,
   type BrowserArchitectureGraph,
+  type BrowserArchitectureSourceRevision,
   type BrowserArchitectureMetricsRefreshStatus,
   type BrowserArchitectureReferencePreview,
   type BrowserActionReviewCommand,
@@ -524,6 +526,14 @@ export const browserApi = {
 
   readArchitecture(signal?: AbortSignal): Promise<BrowserArchitectureGraph> {
     return requestContract("/api/project/architecture", browserArchitectureGraphBinding, signal);
+  },
+
+  readArchitectureSourceRevision(signal?: AbortSignal): Promise<BrowserArchitectureSourceRevision> {
+    return requestContract(
+      "/api/project/architecture/source-revision",
+      browserArchitectureSourceRevisionBinding,
+      signal,
+    );
   },
 
   /**

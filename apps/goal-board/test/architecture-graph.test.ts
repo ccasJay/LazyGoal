@@ -5,6 +5,7 @@ import { projectArchitectureLevel } from "../src/archviewer/architecture-graph";
 import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/src/index";
 
 const GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: "fixture-source-1",
   components: [
     { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
     { id: "apps/other", name: "other", kind: "app", sourceRoot: "apps/other/src", collectable: false },
@@ -71,6 +72,7 @@ test("overview aggregates group edges and defers edges inside one visible node",
 });
 
 const WORKSPACE_SOURCE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: "fixture-source-1",
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
     { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
@@ -283,6 +285,7 @@ test("directory view anchors same-component outside edges on the component-level
 });
 
 const VIOLATION_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: "fixture-source-1",
   ...GRAPH,
   dependencies: GRAPH.dependencies.map((dependency) =>
     dependency.from === "apps/goal-board/src/api.ts"

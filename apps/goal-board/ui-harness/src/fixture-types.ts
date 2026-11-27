@@ -3,6 +3,7 @@ import type {
   BrowserArchitectureGraph,
   BrowserArchitectureMetricsRefreshStatus,
   BrowserArchitectureReferencePreview,
+  BrowserArchitectureSourceRevision,
   BrowserControlIntentCommand,
   BrowserControlReceipt,
   BrowserGoalEvent,
@@ -89,6 +90,8 @@ export interface FixtureScenario {
   readonly workspace?: FixtureEndpointConfig<BrowserWorkspaceContext>;
   /** 工作区源码架构图配置。 */
   readonly architecture?: FixtureEndpointConfig<BrowserArchitectureGraph>;
+  /** 源码版本检查配置；省略时使用图数据自身的 `sourceRevision`。 */
+  readonly architectureRevision?: FixtureEndpointConfig<BrowserArchitectureSourceRevision>;
   /** 指标采集状态配置。 */
   readonly architectureMetricsRefresh?: FixtureEndpointConfig<BrowserArchitectureMetricsRefreshStatus>;
   /** 源文件导入片段预览配置。 */

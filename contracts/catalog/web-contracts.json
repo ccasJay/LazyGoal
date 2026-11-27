@@ -2427,6 +2427,68 @@
       "role": "boundary-root"
     },
     {
+      "key": "web-contracts/src/wire#BrowserArchitectureSourceRevision",
+      "declaration": "BrowserArchitectureSourceRevision",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 2090
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/archviewer/browser-architecture.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.architecture.source-revision"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserArchitectureSourceRevision",
+        "declaredTypes": [
+          "BrowserArchitectureSourceRevision"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "architecture-source-revision-schema.ts",
+          "validator": "architecture-source-revision-validator.mjs",
+          "validatorTypes": "architecture-source-revision-validator.d.mts",
+          "manifest": "architecture-source-revision-manifest.json",
+          "binding": "architecture-source-revision-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserArchitectureSourceRevision",
+          "dataTypeModule": "../wire",
+          "exportName": "browserArchitectureSourceRevisionBinding",
+          "names": {
+            "schema": "browserArchitectureSourceRevisionSchema",
+            "metadata": "browserArchitectureSourceRevisionMetadata",
+            "validator": "browserArchitectureSourceRevisionValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "web-contracts/src/wire#BrowserActionReviewCommand",
       "declaration": "BrowserActionReviewCommand",
       "source": {

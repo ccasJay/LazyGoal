@@ -20,6 +20,7 @@ export type {
     BrowserArchitectureMetricsRefreshRequest,
     BrowserArchitectureMetricsRefreshStatus,
     BrowserArchitectureReferencePreview,
+    BrowserArchitectureSourceRevision,
     BrowserGoalArchiveCommand,
     BrowserGoalArchiveResult,
     BrowserGoalDeleteResult,

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import { browserApi, BrowserApiError } from "../api";
 import { ArchitectureWorkspace } from "./ArchitectureWorkspace";
+import { useArchitectureSourceUpdates } from "./architecture-source-updates";
 import { Button } from "../components/ui/button";
 
 type LoadState =
@@ -30,6 +31,9 @@ export interface ArchitecturePageProps {
  * 图数据，失败时保留上一份成功结果并提示可重试。服务端返回的配置诊断随失败结果显示，
  * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
  * `workspaceRoot` 只用于按工作区保存与恢复画布浏览现场；未就绪时仍可正常浏览。
+ * 已有成功结果后，页面定时检查扫描范围的源码版本；版本与当前图不同时显示
+ * **Architecture update available**，用户点击后才重新扫描。刷新期间与提示出现后
+ * 暂停检查；刷新失败保留旧图与提示，检查失败静默重试。
  *
  * @example
  * ```tsx
@@ -39,6 +43,10 @@ export interface ArchitecturePageProps {
 export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
+  const sourceUpdateAvailable = useArchitectureSourceUpdates({
+    graphRevision: loadState.kind === "ready" ? loadState.graph.sourceRevision : undefined,
+    refreshing: loadState.kind === "ready" && loadState.refreshing,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,6 +90,12 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
       )}
       {loadState.kind === "ready" && (
         <>
+          {sourceUpdateAvailable && (
+            <div className="architecture-refresh-status architecture-update-available" role="status">
+              <span>Architecture update available.</span>
+              <Button variant="outline" size="sm" type="button" onClick={reload}>Refresh architecture</Button>
+            </div>
+          )}
           {loadState.refreshing && (
             <div className="architecture-refresh-status" role="status">
               <span>Refreshing workspace sources.</span>

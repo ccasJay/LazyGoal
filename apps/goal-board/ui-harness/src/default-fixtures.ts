@@ -21,6 +21,9 @@ import type {
   SessionMetricsSnapshot,
 } from "../../../../packages/web-contracts/src/index";
 
+/** 固定 fixture 架构图默认使用的源码版本。 */
+export const FIXTURE_SOURCE_REVISION = "fixture-source-1";
+
 /** 创建符合契约的默认工作区上下文。 */
 export function createDefaultWorkspaceContext(): BrowserWorkspaceContext {
   return {
@@ -33,6 +36,7 @@ export function createDefaultWorkspaceContext(): BrowserWorkspaceContext {
 /** 创建符合契约的默认源码架构图，包含内部与跨组件文件依赖。 */
 export function createDefaultArchitectureGraph(): BrowserArchitectureGraph {
   return {
+    sourceRevision: FIXTURE_SOURCE_REVISION,
     components: [
       { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
       { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: true },

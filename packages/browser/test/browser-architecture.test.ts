@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -44,7 +44,7 @@ const PACKAGE_VIOLATION_RULES = JSON.stringify({
     },
 }, null, 2) + "\n";
 
-const EXPECTED_GRAPH: BrowserArchitectureGraph = {
+const EXPECTED_GRAPH: Omit<BrowserArchitectureGraph, "sourceRevision"> = {
     components: [
         { id: "apps/goal-board", name: "goal-board", kind: "app", sourceRoot: "apps/goal-board/src", collectable: true },
         { id: "packages/unused", name: "unused", kind: "package", sourceRoot: "packages/unused/src", collectable: true },
@@ -64,6 +64,12 @@ const EXPECTED_GRAPH: BrowserArchitectureGraph = {
         { from: "packages/web-contracts/src/index.ts", to: "packages/web-contracts/src/helper.ts" },
     ],
 };
+
+function assertGraphWithoutRevision(body: unknown): void {
+    const { sourceRevision, ...rest } = body as BrowserArchitectureGraph;
+    assert.match(sourceRevision, /^[0-9a-f]{64}$/);
+    assert.deepEqual(rest, EXPECTED_GRAPH);
+}
 
 async function createRulesFixture(rules: string | null = VIOLATION_RULES): Promise<string> {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-rules-")));
@@ -214,7 +220,7 @@ test("workspace architecture resolves relative imports and directory entries in 
     try {
         const response = await createBrowserArchitectureRoutes(root).request("/api/project/architecture");
         assert.equal(response.status, 200);
-        assert.deepEqual(await response.json(), EXPECTED_GRAPH);
+        assertGraphWithoutRevision(await response.json());
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -541,7 +547,7 @@ test("workspace architecture route requires the browser session token", async ()
             headers: { authorization: `Bearer ${token}` },
         });
         assert.equal(allowed.status, 200);
-        assert.deepEqual(await allowed.json(), EXPECTED_GRAPH);
+        assertGraphWithoutRevision(await allowed.json());
         const allowedReference = await fetch(
             `${address.origin}/api/project/architecture/reference${referenceQuery}`,
             { headers: { authorization: `Bearer ${token}` } },
@@ -2485,3 +2491,78 @@ test("architecture shows external crates referenced by Rust source", async () =>
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("source revision tracks indexed files without rescanning the graph response", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-revision-")));
+    try {
+        await mkdir(join(root, "src"), { recursive: true });
+        await writeFile(join(root, "src", "value.ts"), "export const value = 1;\n");
+        await writeFile(
+            join(root, "src", "main.ts"),
+            [
+                'import { value } from "./value.js";',
+                "const first = 0;",
+                "export const main = first + value;",
+            ].join("\n"),
+        );
+        await writeFile(join(root, "notes.txt"), "outside the scan scope\n");
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const graphResponse = await routes.request("/api/project/architecture");
+        assert.equal(graphResponse.status, 200);
+        const graph = await graphResponse.json() as BrowserArchitectureGraph;
+        assert.match(graph.sourceRevision, /^[0-9a-f]{64}$/);
+
+        const firstRevision = await readSourceRevision(routes);
+        assert.equal(firstRevision, graph.sourceRevision);
+
+        await delay(25);
+        await writeFile(
+            join(root, "src", "main.ts"),
+            [
+                'import { value } from "./value.js";',
+                "const first = 1;",
+                "export const main = first + value;",
+            ].join("\n"),
+        );
+        const sameLengthRevision = await readSourceRevision(routes);
+        assert.notEqual(sameLengthRevision, firstRevision);
+        assert.equal(graph.sourceRevision, firstRevision);
+
+        await delay(25);
+        await writeFile(join(root, "src", "extra.ts"), "export const extra = 1;\n");
+        const addedRevision = await readSourceRevision(routes);
+        assert.notEqual(addedRevision, sameLengthRevision);
+
+        await delay(25);
+        await rm(join(root, "src", "extra.ts"));
+        const removedRevision = await readSourceRevision(routes);
+        assert.notEqual(removedRevision, addedRevision);
+
+        await delay(25);
+        await rename(join(root, "src", "value.ts"), join(root, "src", "values.ts"));
+        const renamedRevision = await readSourceRevision(routes);
+        assert.notEqual(renamedRevision, removedRevision);
+
+        await delay(25);
+        await writeFile(join(root, "notes.txt"), "outside the scan scope, edited\n");
+        assert.equal(await readSourceRevision(routes), renamedRevision);
+
+        await writeFile(join(root, "archviewer.json"), "{broken");
+        const invalid = await routes.request("/api/project/architecture/source-revision");
+        assert.equal(invalid.status, 503);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+async function readSourceRevision(routes: ReturnType<typeof createBrowserArchitectureRoutes>): Promise<string> {
+    const response = await routes.request("/api/project/architecture/source-revision");
+    assert.equal(response.status, 200);
+    const body = await response.json() as { readonly sourceRevision: string };
+    return body.sourceRevision;
+}
+
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}

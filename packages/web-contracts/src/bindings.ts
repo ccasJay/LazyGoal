@@ -38,6 +38,7 @@ export { browserActionDetailsResultBinding } from "./generated/action-details-bi
 export { browserGoalArchiveCommandBinding } from "./generated/goal-archive-command-binding";
 export { browserWorkspaceContextBinding } from "./generated/workspace-context-binding";
 export { browserArchitectureGraphBinding } from "./generated/architecture-graph-binding";
+export { browserArchitectureSourceRevisionBinding } from "./generated/architecture-source-revision-binding";
 export { browserArchitectureMetricsRefreshRequestBinding } from "./generated/architecture-metrics-refresh-request-binding";
 export { browserArchitectureMetricsRefreshStatusBinding } from "./generated/architecture-metrics-refresh-status-binding";
 export { browserArchitectureReferencePreviewBinding } from "./generated/architecture-reference-preview-binding";
