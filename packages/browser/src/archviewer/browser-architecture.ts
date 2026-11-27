@@ -83,6 +83,9 @@ export interface ArchitectureRouteOptions extends ArchitectureScanOptions {
  * 按源文件目录解析：明确扩展名的引用只匹配同名文件，`.js` / `.jsx` 先匹配同名文件
  * 再回退到 `.ts` / `.tsx`；省略扩展名时依次尝试 TS/TSX、JS/JSX 与目录入口。只有
  * 解析到已扫描文件时才产生依赖；外部包、非相对说明符与工作区外路径被忽略。
+ * 同一解析还为每个 TypeScript / JavaScript 文件提取顶层函数、函数型变量、类（含
+ * 构造函数与方法）、接口与类型别名的声明名、类别、行号与导出名，以及
+ * `export … from` 转导出；两类条目都为空时省略 `members`。
  * TypeScript / JavaScript 源码中来自 `@tauri-apps/api/core` 的 `invoke("命令名")`
  * 调用与已扫描 Rust 文件中唯一的 `#[tauri::command]` 声明按命令名匹配，产生
  * `kind: "tauri-command"` 的文件边；动态命令名、缺少声明或同名声明多处时省略。
@@ -94,7 +97,7 @@ export interface ArchitectureRouteOptions extends ArchitectureScanOptions {
  * `ruleStatus`，不产生违规标记。读取或解析失败直接抛错，不返回部分图。
  *
  * @param workspaceRoot - 服务端解析后的工作区绝对路径；读取前规范化为真实路径。
- * @returns 当前工作区的组件、文件归属与文件级依赖。
+ * @returns 当前工作区的组件、文件归属、成员摘要与文件级依赖。
  * @throws 读取源文件或解析 TypeScript / TSX 失败时抛出异常；`archviewer.json`
  * 无效时抛出 {@link ArchviewerConfigError}。
  * @example
@@ -120,6 +123,7 @@ export async function scanWorkspaceArchitecture(
     const sourceHashes = new Map<string, string>();
     const sourceByFile = new Map<string, string>();
     const publicFunctionsByFile = new Map<string, BrowserArchitectureFile["publicFunctions"]>();
+    const membersByFile = new Map<string, BrowserArchitectureFile["members"]>();
     const traitNamesByFile = new Map<string, ReadonlySet<string>>();
     const useDeclarationsByFile = new Map<string, readonly RustUseDeclaration[]>();
     const rustCommandFiles = new Map<string, string[]>();
@@ -151,6 +155,10 @@ export async function scanWorkspaceArchitecture(
             continue;
         }
         const analysis = extractModuleAnalysis(sourceText, file.path);
+        const { declarations, reExports } = analysis.members;
+        if (declarations.length > 0 || reExports.length > 0) {
+            membersByFile.set(file.path, { declarations, reExports });
+        }
         for (const reference of analysis.references) {
             if (!isRelativeSpecifier(reference.specifier)) continue;
             const target = resolveRelativeImport(file.path, reference.specifier, index.absolutePathByFile);
@@ -280,7 +288,13 @@ export async function scanWorkspaceArchitecture(
     const files = (await attachCrapMetrics(index.files, options.workspaceDataDirectory, sourceHashes))
         .map((file) => {
             const publicFunctions = publicFunctionsByFile.get(file.path);
-            return publicFunctions === undefined ? file : { ...file, publicFunctions };
+            const members = membersByFile.get(file.path);
+            if (publicFunctions === undefined && members === undefined) return file;
+            return {
+                ...file,
+                ...(publicFunctions === undefined ? {} : { publicFunctions }),
+                ...(members === undefined ? {} : { members }),
+            };
         });
 
     return {

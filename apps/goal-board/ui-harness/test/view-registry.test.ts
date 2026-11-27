@@ -7,8 +7,10 @@ import type { FixtureEndpointConfig, FixtureScenario, FixtureServerInstance } fr
 import {
   architectureCrapLongLabelScenario,
   architectureCrapScenario,
+  architectureMembersScenario,
   architecturePackageViolationsScenario,
   architectureRustExternalScenario,
+  architectureRustMemberPanelScenario,
   architectureRustMembersScenario,
   architectureRustModuleScenario,
   architectureRustUseScenario,
@@ -157,6 +159,107 @@ test("launchEnvironment successfully opens Settings view", { timeout: 20_000 }, 
     assert.equal(title, "Settings");
     const settingsVisible = await env.page.locator(".settings-page").isVisible();
     assert.equal(settingsVisible, true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture file details list declarations, class members and re-exports", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureMembersScenario,
+  });
+  try {
+    const page = env.page;
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await packages.waitFor();
+    await packages.locator(".architecture-node").dblclick();
+    const catalog = page.locator('.architecture-node-shell[data-node-id="packages/model-catalog"]');
+    await catalog.waitFor();
+    await catalog.locator(".architecture-node").dblclick();
+
+    const details = page.locator(".architecture-details");
+    const entry = page.locator(
+      '.architecture-node-shell[data-node-id="packages/model-catalog/src/index.ts"]',
+    );
+    await entry.waitFor();
+    await entry.locator(".architecture-node").click();
+    assert.equal(await details.locator("h2").innerText(), "File details");
+    assert.deepEqual(await details.locator(".architecture-member-heading").allInnerTexts(), ["Re-exports"]);
+    const reExports = details.locator(".architecture-file-members .architecture-member");
+    assert.equal(await reExports.count(), 3);
+    const catalogReExport = await reExports.nth(0).innerText();
+    assert.match(catalogReExport, /DefaultLlmModelCatalog/);
+    assert.match(catalogReExport, /\.\/model-catalog/);
+    assert.match(catalogReExport, /Line 1/);
+    const typeReExport = await reExports.nth(2).innerText();
+    assert.match(typeReExport, /LlmModelCatalog/);
+    assert.match(typeReExport, /Line 6/);
+    assert.match(typeReExport, /Type only/);
+    assert.match(await details.locator(".architecture-empty").innerText(), /No CRAP data/);
+
+    const implementation = page.locator(
+      '.architecture-node-shell[data-node-id="packages/model-catalog/src/model-catalog.ts"]',
+    );
+    await implementation.locator(".architecture-node").click();
+    assert.equal(await details.locator("h2").innerText(), "File details");
+    assert.deepEqual(await details.locator(".architecture-member-heading").allInnerTexts(), ["Declarations"]);
+    const declarations = details.locator(
+      ".architecture-file-members > .architecture-member-list > .architecture-member",
+    );
+    assert.equal(await declarations.count(), 3);
+    const classDeclaration = await declarations.nth(0).innerText();
+    assert.match(classDeclaration, /DefaultLlmModelCatalog/);
+    assert.match(classDeclaration, /Line 341/);
+    const classMembers = details.locator(
+      ".architecture-member-children > .architecture-member",
+    );
+    assert.equal(await classMembers.count(), 3);
+    const memberTexts = await classMembers.allInnerTexts();
+    assert.match(memberTexts[0] ?? "", /constructor/);
+    assert.match(memberTexts[0] ?? "", /Line 344/);
+    assert.match(memberTexts[1] ?? "", /list/);
+    assert.match(memberTexts[1] ?? "", /Line 349/);
+    assert.match(memberTexts[2] ?? "", /shouldDegrade/);
+    assert.match(memberTexts[2] ?? "", /Line 409/);
+    assert.equal(
+      await details.locator(".architecture-detail-kind").innerText(),
+      "Exported as legacyCatalogFactory",
+    );
+    assert.match(await details.locator(".architecture-empty").innerText(), /No CRAP data/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("architecture renders Rust declarations through the shared member list", { timeout: 20_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: architectureRustMemberPanelScenario,
+  });
+  try {
+    const page = env.page;
+    const rustRoot = page.locator('.architecture-node-shell[data-node-id="src"]');
+    await rustRoot.waitFor();
+    await rustRoot.locator(".architecture-node").dblclick();
+    const storage = page.locator('.architecture-node-shell[data-node-id="src/storage.rs"]');
+    await storage.waitFor();
+    await storage.locator(".architecture-node").click();
+
+    const details = page.locator(".architecture-details");
+    assert.equal(await details.locator("h2").innerText(), "File details");
+    assert.deepEqual(await details.locator(".architecture-member-heading").allInnerTexts(), ["Declarations"]);
+    const declarations = details.locator(
+      ".architecture-file-members > .architecture-member-list > .architecture-member",
+    );
+    assert.equal(await declarations.count(), 2);
+    const texts = await declarations.allInnerTexts();
+    assert.match(texts[0] ?? "", /open/);
+    assert.match(texts[0] ?? "", /Line 12/);
+    assert.match(texts[1] ?? "", /read_text/);
+    assert.match(texts[1] ?? "", /Line 30/);
+    assert.equal(await details.locator(".architecture-file-functions").count(), 0);
+    assert.match(await details.locator(".architecture-empty").innerText(), /No CRAP data/);
   } finally {
     await env.cleanup();
   }

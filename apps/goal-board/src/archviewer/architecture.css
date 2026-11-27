@@ -703,18 +703,21 @@
   line-height: 1.5;
 }
 
-.architecture-file-functions {
+.architecture-file-functions,
+.architecture-file-members {
   padding: 0 8px 10px;
   border-bottom: var(--border-width) solid var(--line);
 }
 
-.architecture-function-heading {
+.architecture-function-heading,
+.architecture-member-heading {
   margin: 0 0 6px;
   color: var(--muted);
   font-size: var(--font-size-xs);
 }
 
-.architecture-function-list {
+.architecture-function-list,
+.architecture-member-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -723,12 +726,30 @@
   list-style: none;
 }
 
-.architecture-function-item {
+.architecture-function-item,
+.architecture-member-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: var(--font-size-xs);
+}
+
+.architecture-member {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.architecture-member-children {
+  padding-left: 14px;
+}
+
+.architecture-member-source {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
 }
 
 .architecture-function-line {

@@ -212,6 +212,74 @@ export const UPDATED_CRAP_GRAPH: BrowserArchitectureGraph = {
   ],
 };
 
+const MEMBERS_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
+  components: [
+    {
+      id: "packages/model-catalog",
+      name: "model-catalog",
+      kind: "package",
+      sourceRoot: "packages/model-catalog/src",
+      collectable: true,
+    },
+  ],
+  files: [
+    {
+      path: "packages/model-catalog/src/index.ts",
+      componentId: "packages/model-catalog",
+      members: {
+        declarations: [],
+        reExports: [
+          { name: "DefaultLlmModelCatalog", from: "./model-catalog", line: 1 },
+          { name: "createLlmModelCatalog", from: "./model-catalog", line: 2 },
+          { name: "LlmModelCatalog", from: "./model-catalog", line: 6, typeOnly: true },
+        ],
+      },
+    },
+    {
+      path: "packages/model-catalog/src/model-catalog.ts",
+      componentId: "packages/model-catalog",
+      members: {
+        declarations: [
+          {
+            name: "DefaultLlmModelCatalog",
+            kind: "class",
+            line: 341,
+            exportName: "DefaultLlmModelCatalog",
+            members: [
+              { name: "constructor", kind: "constructor", line: 344 },
+              { name: "list", kind: "method", line: 349 },
+              { name: "shouldDegrade", kind: "method", line: 409 },
+            ],
+          },
+          {
+            name: "createLlmModelCatalog",
+            kind: "function",
+            line: 556,
+            exportName: "createLlmModelCatalog",
+          },
+          {
+            name: "legacyCatalog",
+            kind: "function",
+            line: 570,
+            exportName: "legacyCatalogFactory",
+          },
+        ],
+        reExports: [],
+      },
+    },
+  ],
+  dependencies: [],
+};
+
+/** 同时含转导出与本地声明（含类方法）的 TypeScript 架构场景。 */
+export const architectureMembersScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-members",
+  description: "Architecture with TypeScript re-exports and class members",
+  architecture: { data: MEMBERS_GRAPH },
+};
+
 const LONG_CRAP_GRAPH: BrowserArchitectureGraph = {
   sourceRevision: FIXTURE_SOURCE_REVISION,
   components: [
@@ -631,6 +699,35 @@ export const architectureRustMembersScenario: FixtureScenario = {
   description: "Architecture with public functions and a trait implementation",
   architecture: { data: RUST_MEMBERS_GRAPH },
   architectureReference: { data: RUST_MEMBERS_PREVIEW },
+};
+
+const RUST_MEMBER_PANEL_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
+  components: [
+    { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },
+  ],
+  files: [
+    {
+      path: "src/storage.rs",
+      componentId: "src",
+      members: {
+        declarations: [
+          { name: "open", kind: "function", line: 12, exportName: "open" },
+          { name: "read_text", kind: "function", line: 30, exportName: "read_text" },
+        ],
+        reExports: [],
+      },
+    },
+  ],
+  dependencies: [],
+};
+
+/** 用共享成员列表渲染 Rust 声明的架构场景。 */
+export const architectureRustMemberPanelScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-rust-member-panel",
+  description: "Architecture with Rust declarations rendered through the shared member list",
+  architecture: { data: RUST_MEMBER_PANEL_GRAPH },
 };
 
 const RUST_EXTERNAL_GRAPH: BrowserArchitectureGraph = {

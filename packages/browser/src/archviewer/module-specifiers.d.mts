@@ -24,12 +24,58 @@ export interface TauriInvocation {
     readonly start: number;
 }
 
-/** 一次解析得到的模块引用与 Tauri 调用。 */
+/** 类中的一个构造函数或方法。 */
+export interface ModuleClassMember {
+    /** 成员名；构造函数固定为 `constructor`。 */
+    readonly name: string;
+    /** 成员类别。 */
+    readonly kind: "constructor" | "method";
+    /** 声明所在行的 1-based 行号。 */
+    readonly line: number;
+}
+
+/** 文件中的一个顶层声明。 */
+export interface ModuleDeclaration {
+    /** 绑定作用域中的声明名。 */
+    readonly name: string;
+    /** 声明类别。 */
+    readonly kind: "function" | "class" | "interface" | "type";
+    /** 声明所在行的 1-based 行号。 */
+    readonly line: number;
+    /** 对外导出名；未导出时省略。 */
+    readonly exportName?: string;
+    /** 类的方法与构造函数，按源码顺序；非类声明省略。 */
+    readonly members?: readonly ModuleClassMember[];
+}
+
+/** 文件中的一条 `export … from` 转导出。 */
+export interface ModuleReExport {
+    /** 对外可见的导出名；通配转导出为 `*`。 */
+    readonly name: string;
+    /** 被转出模块的源码说明符。 */
+    readonly from: string;
+    /** 导出所在行的 1-based 行号。 */
+    readonly line: number;
+    /** 该导出是否只能作为类型使用。 */
+    readonly typeOnly?: boolean;
+}
+
+/** 文件的顶层声明与转导出摘要。 */
+export interface ModuleMembers {
+    /** 本地声明，按源码顺序。 */
+    readonly declarations: readonly ModuleDeclaration[];
+    /** 转导出，按源码顺序。 */
+    readonly reExports: readonly ModuleReExport[];
+}
+
+/** 一次解析得到的模块引用、Tauri 调用与成员摘要。 */
 export interface ModuleAnalysis {
     /** 按源码首次出现顺序去重的模块引用。 */
     readonly references: readonly ModuleReference[];
     /** 按源码顺序排列的 Tauri `invoke` 调用。 */
     readonly tauriInvocations: readonly TauriInvocation[];
+    /** 顶层声明与转导出，按源码行号排序。 */
+    readonly members: ModuleMembers;
 }
 
 /**
@@ -98,20 +144,22 @@ export function extractModuleSpecifiers(sourceText: string, relativePath: string
 export function extractTauriInvocations(sourceText: string, relativePath: string): TauriInvocation[];
 
 /**
- * 一次解析同时提取模块引用与 Tauri 调用。
+ * 一次解析同时提取模块引用、Tauri 调用与顶层成员。
  *
  * @remarks
- * 供架构扫描避免对同一文件重复解析；结果分别与 `extractModuleReferences` 和
- * `extractTauriInvocations` 一致。
+ * 供架构扫描避免对同一文件重复解析；`references` 与 `tauriInvocations` 分别与
+ * `extractModuleReferences` 和 `extractTauriInvocations` 一致。`members` 只覆盖
+ * 模块顶层的函数、函数型变量、类（含构造函数与方法）、接口、类型别名，以及
+ * `export … from "…"` 转导出；名字或模块说明符不含非空白字符时不产生条目。
  *
  * @param sourceText - 待解析的源文件内容。
  * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
- * @returns 去重的模块引用与按源码顺序排列的 Tauri 调用。
+ * @returns 去重的模块引用、按源码顺序排列的 Tauri 调用，以及按行号排序的成员摘要。
  * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
  *
  * @example
  * ```ts
- * const { references, tauriInvocations } = extractModuleAnalysis(source, "src/main.ts");
+ * const { references, tauriInvocations, members } = extractModuleAnalysis(source, "src/main.ts");
  * ```
  */
 export function extractModuleAnalysis(sourceText: string, relativePath: string): ModuleAnalysis;

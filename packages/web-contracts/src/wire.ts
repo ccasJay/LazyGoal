@@ -1989,6 +1989,113 @@ export interface BrowserArchitecturePublicFunction {
     readonly tauriCommand?: boolean;
 }
 
+/** TypeScript 本地声明的类别。 */
+export type BrowserArchitectureDeclarationKind = "function" | "class" | "interface" | "type";
+
+/** 类成员类别。 */
+export type BrowserArchitectureClassMemberKind = "constructor" | "method";
+
+/** 类中的一个构造函数或方法。
+ *
+ * @example
+ * ```ts
+ * const member: BrowserArchitectureClassMember = { name: "list", kind: "method", line: 342 };
+ * ```
+ */
+export interface BrowserArchitectureClassMember {
+    /** 成员名；构造函数固定为 `constructor`。
+     * @pattern \S */
+    readonly name: string;
+    /** 成员类别。 */
+    readonly kind: BrowserArchitectureClassMemberKind;
+    /** 声明所在行的 1-based 行号。 */
+    readonly line: number;
+}
+
+/** 文件中的一个本地声明。
+ *
+ * @remarks
+ * `name` 是声明写入绑定作用域的名字，`exportName` 是该声明对外导出的名字，两者在
+ * `export { local as alias }` 下不同；未导出时省略 `exportName`。类的方法与构造函数
+ * 按源码顺序放在 `members`，其他类别省略。
+ *
+ * @example
+ * ```ts
+ * const declaration: BrowserArchitectureDeclaration = {
+ *   name: "DefaultLlmModelCatalog",
+ *   kind: "class",
+ *   line: 341,
+ *   exportName: "DefaultLlmModelCatalog",
+ *   members: [{ name: "list", kind: "method", line: 349 }],
+ * };
+ * ```
+ */
+export interface BrowserArchitectureDeclaration {
+    /** 绑定作用域中的声明名。
+     * @pattern \S */
+    readonly name: string;
+    /** 声明类别。 */
+    readonly kind: BrowserArchitectureDeclarationKind;
+    /** 声明所在行的 1-based 行号。 */
+    readonly line: number;
+    /** 对外导出名；未导出时省略，`export { local as alias }` 使用 `alias`。
+     * @pattern \S */
+    readonly exportName?: string;
+    /** 类的方法与构造函数，按源码顺序；非类声明省略。 */
+    readonly members?: readonly BrowserArchitectureClassMember[];
+}
+
+/** 文件中的一条转导出。
+ *
+ * @remarks
+ * 对应 `export … from "…"` 的每个导出名；通配转导出使用 `name: "*"`，
+ * `export * as ns from "…"` 使用 `ns`。`typeOnly` 表示该名字只能作为类型使用。
+ *
+ * @example
+ * ```ts
+ * const reExport: BrowserArchitectureReExport = {
+ *   name: "CatalogOptions",
+ *   from: "./model-catalog",
+ *   line: 6,
+ *   typeOnly: true,
+ * };
+ * ```
+ */
+export interface BrowserArchitectureReExport {
+    /** 对外可见的导出名；通配转导出为 `*`。
+     * @pattern \S */
+    readonly name: string;
+    /** 被转出模块的源码说明符，例如 `./model-catalog`。
+     * @pattern \S */
+    readonly from: string;
+    /** 导出所在行的 1-based 行号。 */
+    readonly line: number;
+    /** 该导出是否只能作为类型使用。 */
+    readonly typeOnly?: boolean;
+}
+
+/** 单个 TypeScript 文件的声明与转导出摘要。
+ *
+ * @remarks
+ * 两类条目分别按源码行号排序；声明与转导出互不重叠，`export { local as alias }`
+ * 只修饰本地声明，不产生转导出。名字或模块说明符不含非空白字符的条目省略，以保持
+ * 契约的非空文本约束。
+ *
+ * @example
+ * ```ts
+ * const members: BrowserArchitectureFileMembers = {
+ *   declarations: [],
+ *   reExports: [{ name: "createLlmModelCatalog", from: "./model-catalog", line: 2 }],
+ * };
+ * ```
+ */
+export interface BrowserArchitectureFileMembers {
+    /** 本文件的本地声明，按源码顺序。 */
+    readonly declarations: readonly BrowserArchitectureDeclaration[];
+    /** 本文件的转导出，按源码顺序。 */
+    readonly reExports: readonly BrowserArchitectureReExport[];
+}
+
 /** 单个源文件到所属组件的归属。 */
 export interface BrowserArchitectureFile {
     /** 源文件的仓库相对 POSIX 路径。
@@ -2001,6 +2108,8 @@ export interface BrowserArchitectureFile {
     readonly crap?: BrowserArchitectureCrapSummary;
     /** Rust 文件的公开函数；没有公开函数时省略。 */
     readonly publicFunctions?: readonly BrowserArchitecturePublicFunction[];
+    /** TypeScript 文件的本地声明与转导出；两类条目都为空时省略。 */
+    readonly members?: BrowserArchitectureFileMembers;
 }
 
 /** 架构文件边违反依赖规则时的稳定标识。 */
@@ -2065,7 +2174,7 @@ export interface BrowserArchitectureGraph {
     readonly components: readonly BrowserArchitectureComponent[];
     /** 本次扫描开始时源码索引的版本；用于比较显示期间源码是否发生变化。 */
     readonly sourceRevision: string;
-    /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。 */
+    /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。TypeScript 文件可带本地声明与转导出摘要。 */
     readonly files: readonly BrowserArchitectureFile[];
     /** 已解析的相对导入、Tauri 调用、Rust 模块声明、`use` 路径与 trait 实现；同一文件对同一关系只出现一次。 */
     readonly dependencies: readonly BrowserArchitectureDependency[];

@@ -597,6 +597,67 @@ function FileDetails({ file }: FileDetailsProps) {
           </ul>
         </div>
       )}
+      {file.members !== undefined && file.members.declarations.length > 0 && (
+        <div className="architecture-file-members">
+          <p className="architecture-member-heading">Declarations</p>
+          <ul className="architecture-member-list">
+            {file.members.declarations.map((declaration) => (
+              <li
+                key={`${declaration.kind}:${declaration.name}:${declaration.line}`}
+                className="architecture-member"
+              >
+                <div className="architecture-member-row">
+                  <code>{declaration.name}</code>
+                  <span className="architecture-function-line">Line {declaration.line}</span>
+                  {declaration.exportName !== undefined
+                    && declaration.exportName !== declaration.name && (
+                    <span className="architecture-detail-kind">
+                      {`Exported as ${declaration.exportName}`}
+                    </span>
+                  )}
+                </div>
+                {declaration.members !== undefined && declaration.members.length > 0 && (
+                  <ul className="architecture-member-list architecture-member-children">
+                    {declaration.members.map((member) => (
+                      <li
+                        key={`${member.kind}:${member.name}:${member.line}`}
+                        className="architecture-member"
+                      >
+                        <div className="architecture-member-row">
+                          <code>{member.name}</code>
+                          <span className="architecture-function-line">Line {member.line}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {file.members !== undefined && file.members.reExports.length > 0 && (
+        <div className="architecture-file-members">
+          <p className="architecture-member-heading">Re-exports</p>
+          <ul className="architecture-member-list">
+            {file.members.reExports.map((reExport) => (
+              <li
+                key={`${reExport.from}:${reExport.name}:${reExport.line}`}
+                className="architecture-member"
+              >
+                <div className="architecture-member-row">
+                  <code>{reExport.name}</code>
+                  <code className="architecture-member-source">{reExport.from}</code>
+                  <span className="architecture-function-line">Line {reExport.line}</span>
+                  {reExport.typeOnly === true && (
+                    <span className="architecture-detail-kind">Type only</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {file.crap === undefined ? (
         <p className="architecture-empty">No CRAP data</p>
       ) : (

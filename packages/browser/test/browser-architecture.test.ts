@@ -11,6 +11,7 @@ import {
     type BrowserArchitectureGraph,
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
+import browserArchitectureGraphValidator from "../../web-contracts/src/generated/architecture-graph-validator.mjs";
 import type { CrapRefreshResult } from "../src/archviewer/crap-refresh";
 import { writeCrapSnapshot, readCrapSnapshots, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
 import { hashSource } from "../src/archviewer/source-fingerprint";
@@ -55,7 +56,18 @@ const EXPECTED_GRAPH: Omit<BrowserArchitectureGraph, "sourceRevision"> = {
         { path: "apps/goal-board/src/local.ts", componentId: "apps/goal-board" },
         { path: "packages/unused/src/index.ts", componentId: "packages/unused" },
         { path: "packages/web-contracts/src/helper.ts", componentId: "packages/web-contracts" },
-        { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+        {
+            path: "packages/web-contracts/src/index.ts",
+            componentId: "packages/web-contracts",
+            members: {
+                declarations: [
+                    { name: "Contract", kind: "type", line: 2, exportName: "Contract" },
+                ],
+                reExports: [
+                    { name: "helper", from: "./helper", line: 1 },
+                ],
+            },
+        },
     ],
     dependencies: [
         { from: "apps/goal-board/src/api.ts", to: "apps/goal-board/src/local.ts" },
@@ -333,6 +345,158 @@ test("workspace architecture keeps root src alongside apps and packages", async 
         const preview = await previewResponse.json() as BrowserArchitectureReferencePreview;
         assert.equal(preview.referenceLine, 2);
         assert.match(preview.lines.join("\n"), /from "\.\.\/apps\/goal-board\/src\/api"/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("workspace architecture reports declarations and re-exports per TypeScript file", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-members-")));
+    try {
+        await mkdir(join(root, "packages", "model-catalog", "src"), { recursive: true });
+        await writeFile(
+            join(root, "packages", "model-catalog", "src", "index.ts"),
+            [
+                "export {",
+                "    DefaultLlmModelCatalog as Catalog,",
+                "    createLlmModelCatalog,",
+                '} from "./model-catalog";',
+                'export * from "./types";',
+                'export type { CatalogOptions } from "./types";',
+            ].join("\n"),
+        );
+        await writeFile(
+            join(root, "packages", "model-catalog", "src", "model-catalog.ts"),
+            [
+                "export class DefaultLlmModelCatalog {",
+                "    constructor() {}",
+                "    async list() {}",
+                "    private shouldDegrade() {}",
+                "}",
+                "export function createLlmModelCatalog() {}",
+                "const helper = () => 1;",
+                "export { helper as helperFn };",
+                "export interface CatalogOptions {}",
+                "export type CatalogId = string;",
+            ].join("\n"),
+        );
+        await writeFile(
+            join(root, "packages", "model-catalog", "src", "types.ts"),
+            "export const options = 1;\n",
+        );
+
+        const routes = createBrowserArchitectureRoutes(root);
+        const response = await routes.request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const graph = await response.json() as BrowserArchitectureGraph;
+        const membersOf = (filePath: string) => graph.files.find((file) => file.path === filePath)?.members;
+
+        assert.deepEqual(membersOf("packages/model-catalog/src/index.ts"), {
+            declarations: [],
+            reExports: [
+                { name: "Catalog", from: "./model-catalog", line: 2 },
+                { name: "createLlmModelCatalog", from: "./model-catalog", line: 3 },
+                { name: "*", from: "./types", line: 5 },
+                { name: "CatalogOptions", from: "./types", line: 6, typeOnly: true },
+            ],
+        });
+        assert.deepEqual(membersOf("packages/model-catalog/src/model-catalog.ts"), {
+            declarations: [
+                {
+                    name: "DefaultLlmModelCatalog",
+                    kind: "class",
+                    line: 1,
+                    exportName: "DefaultLlmModelCatalog",
+                    members: [
+                        { name: "constructor", kind: "constructor", line: 2 },
+                        { name: "list", kind: "method", line: 3 },
+                        { name: "shouldDegrade", kind: "method", line: 4 },
+                    ],
+                },
+                {
+                    name: "createLlmModelCatalog",
+                    kind: "function",
+                    line: 6,
+                    exportName: "createLlmModelCatalog",
+                },
+                {
+                    name: "helper",
+                    kind: "function",
+                    line: 7,
+                    exportName: "helperFn",
+                },
+                {
+                    name: "CatalogOptions",
+                    kind: "interface",
+                    line: 9,
+                    exportName: "CatalogOptions",
+                },
+                {
+                    name: "CatalogId",
+                    kind: "type",
+                    line: 10,
+                    exportName: "CatalogId",
+                },
+            ],
+            reExports: [],
+        });
+        assert.deepEqual(membersOf("packages/model-catalog/src/types.ts"), undefined);
+        assert.deepEqual(graph.dependencies, [
+            { from: "packages/model-catalog/src/index.ts", to: "packages/model-catalog/src/model-catalog.ts" },
+            { from: "packages/model-catalog/src/index.ts", to: "packages/model-catalog/src/types.ts" },
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("architecture members keep namespace re-exports and contract-safe names", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lazygoal-architecture-member-names-")));
+    try {
+        await mkdir(join(root, "packages", "demo", "src"), { recursive: true });
+        await writeFile(
+            join(root, "packages", "demo", "src", "index.ts"),
+            [
+                'export * as catalog from "./catalog";',
+                'export { value as "" } from "./catalog";',
+                'export * from "";',
+                "export class Valid {",
+                '    ""() {}',
+                '    " "() {}',
+                "    named() {}",
+                "}",
+            ].join("\n"),
+        );
+        await writeFile(
+            join(root, "packages", "demo", "src", "catalog.ts"),
+            "export const value = 1;\n",
+        );
+
+        const response = await createBrowserArchitectureRoutes(root)
+            .request("/api/project/architecture");
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.equal(browserArchitectureGraphValidator(body), true);
+        const graph = body as BrowserArchitectureGraph;
+        assert.deepEqual(graph.files.find((file) => file.path === "packages/demo/src/index.ts")?.members, {
+            declarations: [
+                {
+                    name: "Valid",
+                    kind: "class",
+                    line: 4,
+                    exportName: "Valid",
+                    members: [{ name: "named", kind: "method", line: 7 }],
+                },
+            ],
+            reExports: [{ name: "catalog", from: "./catalog", line: 1 }],
+        });
+        assert.equal(
+            graph.files.find((file) => file.path === "packages/demo/src/catalog.ts")?.members,
+            undefined,
+        );
+        assert.deepEqual(graph.dependencies, [
+            { from: "packages/demo/src/index.ts", to: "packages/demo/src/catalog.ts" },
+        ]);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -1676,7 +1840,14 @@ test("architecture links Tauri invocations to annotated Rust commands and previe
                 componentId: "src-tauri/src",
                 publicFunctions: [{ name: "read_text", line: 2, tauriCommand: true }],
             },
-            { path: "src/main.ts", componentId: "src" },
+            {
+                path: "src/main.ts",
+                componentId: "src",
+                members: {
+                    declarations: [{ name: "run", kind: "function", line: 2, exportName: "run" }],
+                    reExports: [],
+                },
+            },
         ]);
         assert.deepEqual(graph.dependencies, [
             {
@@ -1842,7 +2013,14 @@ test("architecture extracts Rust commands lexically and ignores commented or quo
         assert.deepEqual(graph.files, [
             { path: "src-tauri/src/commands.rs", componentId: "src-tauri/src" },
             { path: "src-tauri/src/fake.rs", componentId: "src-tauri/src" },
-            { path: "src/main.ts", componentId: "src" },
+            {
+                path: "src/main.ts",
+                componentId: "src",
+                members: {
+                    declarations: [{ name: "run", kind: "function", line: 2, exportName: "run" }],
+                    reExports: [],
+                },
+            },
         ]);
         assert.deepEqual(graph.dependencies, [
             { from: "src/main.ts", to: "src-tauri/src/commands.rs", kind: "tauri-command" },

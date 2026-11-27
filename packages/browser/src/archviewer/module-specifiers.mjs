@@ -16,6 +16,10 @@ const AST_METADATA_KEYS = new Set([
 
 const TAURI_CORE_MODULE = "@tauri-apps/api/core";
 const TAURI_INVOKE_NAME = "invoke";
+const FUNCTION_VALUE_NODE_TYPES = new Set([
+    "ArrowFunctionExpression",
+    "FunctionExpression",
+]);
 const FUNCTION_NODE_TYPES = new Set([
     "FunctionDeclaration",
     "FunctionExpression",
@@ -307,6 +311,239 @@ function walkTauriScope(node, scope, state) {
     }
 }
 
+/** 读取节的 1-based 起始行号；缺少位置时回退到 1。 */
+function startLineOf(node) {
+    const line = node?.loc?.start?.line;
+    return typeof line === "number" ? line : 1;
+}
+
+/** 判断名字或模块说明符是否包含非空白字符；契约要求非空文本。 */
+function hasVisibleText(value) {
+    return typeof value === "string" && /\S/.test(value);
+}
+
+/** 读取标识符、字面量或私有名的属性名；其他形式（如计算属性）返回 undefined。 */
+function memberKeyName(key) {
+    switch (key?.type) {
+        case "Identifier":
+            return key.name;
+        case "StringLiteral":
+            return key.value;
+        case "NumericLiteral":
+            return String(key.value);
+        case "PrivateName":
+            return key.id?.type === "Identifier" ? `#${key.id.name}` : undefined;
+        default:
+            return undefined;
+    }
+}
+
+/** 收集类声明中的构造函数与方法；其他成员与抽象签名不产生条目。 */
+function collectClassMembers(node) {
+    const members = [];
+    for (const member of node.body?.body ?? []) {
+        if (member.type !== "ClassMethod" && member.type !== "ClassPrivateMethod") continue;
+        if (member.kind === "constructor") {
+            members.push({ name: "constructor", kind: "constructor", line: startLineOf(member) });
+            continue;
+        }
+        const name = memberKeyName(member.key);
+        if (!hasVisibleText(name)) continue;
+        members.push({ name, kind: "method", line: startLineOf(member) });
+    }
+    return members;
+}
+
+/** 读取函数或类声明（含 `export default class Foo`）的声明名。 */
+function declarationNameOf(node) {
+    return node?.id?.type === "Identifier" ? node.id.name : undefined;
+}
+
+/** 把一个本地声明加入结果；`exportName` 由调用方按导出形式求值。 */
+function addDeclaration(declarations, node, name, kind, exportName) {
+    if (!hasVisibleText(name)) return;
+    declarations.push({
+        name,
+        kind,
+        line: startLineOf(node),
+        ...(hasVisibleText(exportName) ? { exportName } : {}),
+        ...(kind === "class" ? { members: collectClassMembers(node) } : {}),
+    });
+}
+
+/**
+ * 收集顶层声明与转导出。
+ *
+ * @remarks
+ * 只处理模块顶层的函数、函数型变量、类、接口与类型别名。导出名合并两类来源：
+ * 声明自身的 `export` 修饰，以及文件内的 `export { local as alias }` 与
+ * `export default local`；后者优先，使别名出现在 `exportName`。转导出包括命名、
+ * 通配与 `export * as ns from` 三种形式；名字或模块说明符不含非空白字符时省略，
+ * 以满足契约的非空文本约束。
+ */
+function collectSourceMembers(ast) {
+    const exportNames = new Map();
+    for (const statement of ast.program.body) {
+        if (statement.type === "ExportNamedDeclaration" && statement.source === null) {
+            for (const specifier of statement.specifiers ?? []) {
+                if (specifier.type !== "ExportSpecifier") continue;
+                const localName = specifier.local?.type === "Identifier" ? specifier.local.name : undefined;
+                const exportName = specifier.exported?.type === "Identifier"
+                    ? specifier.exported.name
+                    : specifier.exported?.value;
+                if (localName === undefined || !hasVisibleText(exportName) || exportNames.has(localName)) continue;
+                exportNames.set(localName, exportName);
+            }
+            continue;
+        }
+        if (statement.type === "ExportDefaultDeclaration") {
+            const localName = statement.declaration?.type === "Identifier"
+                ? statement.declaration.name
+                : undefined;
+            if (localName !== undefined && !exportNames.has(localName)) {
+                exportNames.set(localName, "default");
+            }
+        }
+    }
+
+    const declarations = [];
+    const reExports = [];
+    const exportedAs = (name, inlineExportName) => exportNames.get(name) ?? inlineExportName;
+
+    for (const statement of ast.program.body) {
+        switch (statement.type) {
+            case "FunctionDeclaration": {
+                const name = declarationNameOf(statement);
+                addDeclaration(declarations, statement, name, "function", exportedAs(name, undefined));
+                break;
+            }
+            case "ClassDeclaration": {
+                const name = declarationNameOf(statement);
+                addDeclaration(declarations, statement, name, "class", exportedAs(name, undefined));
+                break;
+            }
+            case "TSInterfaceDeclaration": {
+                const name = declarationNameOf(statement);
+                addDeclaration(declarations, statement, name, "interface", exportedAs(name, undefined));
+                break;
+            }
+            case "TSTypeAliasDeclaration": {
+                const name = declarationNameOf(statement);
+                addDeclaration(declarations, statement, name, "type", exportedAs(name, undefined));
+                break;
+            }
+            case "VariableDeclaration": {
+                for (const declarator of statement.declarations ?? []) {
+                    if (declarator.id?.type !== "Identifier") continue;
+                    if (!FUNCTION_VALUE_NODE_TYPES.has(declarator.init?.type)) continue;
+                    const name = declarator.id.name;
+                    addDeclaration(declarations, declarator, name, "function", exportedAs(name, undefined));
+                }
+                break;
+            }
+            case "ExportNamedDeclaration": {
+                if (statement.source !== null) {
+                    const from = statement.source.value;
+                    if (!hasVisibleText(from)) break;
+                    const typeOnlyStatement = statement.exportKind === "type";
+                    for (const specifier of statement.specifiers ?? []) {
+                        const name = specifier.type === "ExportNamespaceSpecifier"
+                            ? memberKeyName(specifier.exported)
+                            : specifier.type === "ExportSpecifier"
+                                ? specifier.exported?.type === "Identifier"
+                                    ? specifier.exported.name
+                                    : specifier.exported?.value
+                                : undefined;
+                        if (!hasVisibleText(name)) continue;
+                        reExports.push({
+                            name,
+                            from,
+                            line: startLineOf(specifier),
+                            ...(typeOnlyStatement || specifier.exportKind === "type" ? { typeOnly: true } : {}),
+                        });
+                    }
+                    break;
+                }
+                const declaration = statement.declaration;
+                if (declaration === null) break;
+                collectExportedDeclaration(declaration, declarations, exportedAs);
+                break;
+            }
+            case "ExportDefaultDeclaration": {
+                const declaration = statement.declaration;
+                if (declaration?.type !== "FunctionDeclaration" && declaration?.type !== "ClassDeclaration") break;
+                const name = declarationNameOf(declaration);
+                addDeclaration(
+                    declarations,
+                    declaration,
+                    name,
+                    declaration.type === "ClassDeclaration" ? "class" : "function",
+                    name === undefined ? undefined : exportedAs(name, "default"),
+                );
+                break;
+            }
+            case "ExportAllDeclaration": {
+                const from = statement.source.value;
+                const name = memberKeyName(statement.exported) ?? "*";
+                if (!hasVisibleText(from) || !hasVisibleText(name)) break;
+                reExports.push({
+                    name,
+                    from,
+                    line: startLineOf(statement),
+                    ...(statement.exportKind === "type" ? { typeOnly: true } : {}),
+                });
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    declarations.sort((left, right) => left.line - right.line);
+    reExports.sort((left, right) => left.line - right.line);
+    return { declarations, reExports };
+}
+
+/** 处理 `export` 修饰的声明；导出名取声明名，别名由 `exportNames` 修正。 */
+function collectExportedDeclaration(declaration, declarations, exportedAs) {
+    switch (declaration.type) {
+        case "FunctionDeclaration":
+        case "ClassDeclaration": {
+            const name = declarationNameOf(declaration);
+            addDeclaration(
+                declarations,
+                declaration,
+                name,
+                declaration.type === "ClassDeclaration" ? "class" : "function",
+                name === undefined ? undefined : exportedAs(name, name),
+            );
+            return;
+        }
+        case "TSInterfaceDeclaration":
+        case "TSTypeAliasDeclaration": {
+            const name = declarationNameOf(declaration);
+            addDeclaration(
+                declarations,
+                declaration,
+                name,
+                declaration.type === "TSInterfaceDeclaration" ? "interface" : "type",
+                name === undefined ? undefined : exportedAs(name, name),
+            );
+            return;
+        }
+        case "VariableDeclaration":
+            for (const declarator of declaration.declarations ?? []) {
+                if (declarator.id?.type !== "Identifier") continue;
+                if (!FUNCTION_VALUE_NODE_TYPES.has(declarator.init?.type)) continue;
+                const name = declarator.id.name;
+                addDeclaration(declarations, declarator, name, "function", exportedAs(name, name));
+            }
+            return;
+        default:
+            return;
+    }
+}
+
 /**
  * 按文件扩展名选择 JavaScript / TypeScript 语法模式。
  *
@@ -403,20 +640,22 @@ export function extractTauriInvocations(sourceText, relativePath) {
 }
 
 /**
- * 一次解析同时提取相对导入引用与 Tauri 调用。
+ * 一次解析同时提取相对导入引用、Tauri 调用与顶层成员。
  *
  * @remarks
- * 供架构扫描在单个源文件上同时收集两类信息，避免重复解析。结果分别与
- * `extractModuleReferences` 和 `extractTauriInvocations` 一致。
+ * 供架构扫描在单个源文件上同时收集三类信息，避免重复解析。结果分别与
+ * `extractModuleReferences`、`extractTauriInvocations` 一致；`members` 只覆盖
+ * 模块顶层的函数、函数型变量、类（含构造函数与方法）、接口、类型别名，以及
+ * `export … from "…"` 转导出。
  *
  * @param sourceText - 待解析的源文件内容。
  * @param relativePath - 源文件相对仓库根的 POSIX 路径；决定语法模式并出现在解析错误中。
- * @returns 去重的模块引用与按源码顺序排列的 Tauri 调用。
+ * @returns 去重的模块引用、按源码顺序排列的 Tauri 调用，以及按行号排序的声明与转导出。
  * @throws 源文件无法按所选 JavaScript / TypeScript 语法解析时抛出包含相对路径与解析器消息的 Error。
  *
  * @example
  * ```ts
- * const { references, tauriInvocations } = extractModuleAnalysis(source, "src/main.ts");
+ * const { references, tauriInvocations, members } = extractModuleAnalysis(source, "src/main.ts");
  * ```
  */
 export function extractModuleAnalysis(sourceText, relativePath) {
@@ -424,6 +663,7 @@ export function extractModuleAnalysis(sourceText, relativePath) {
     return {
         references: collectModuleReferences(ast),
         tauriInvocations: collectTauriInvocations(ast),
+        members: collectSourceMembers(ast),
     };
 }
 
