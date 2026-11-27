@@ -412,6 +412,43 @@ export const ARCHITECTURE_FOCUS_WITHOUT_A_GRAPH: BrowserArchitectureGraph = {
   ),
 };
 
+/**
+ * 三个同级组件同排成环，其中一条长边带违规。
+ *
+ * @remarks
+ * `packages` 分组下的组件按名称排为 contracts、runtime、web-contracts；
+ * `web-contracts → contracts` 跨过中间的 runtime，用于验证绕行与违规徽标。
+ */
+export const ARCHITECTURE_COMPONENT_CYCLE_GRAPH: BrowserArchitectureGraph = {
+  components: [
+    { id: "packages/contracts", name: "contracts", kind: "package", sourceRoot: "packages/contracts/src", collectable: false },
+    { id: "packages/runtime", name: "runtime", kind: "package", sourceRoot: "packages/runtime/src", collectable: false },
+    { id: "packages/web-contracts", name: "web-contracts", kind: "package", sourceRoot: "packages/web-contracts/src", collectable: false },
+  ],
+  files: [
+    { path: "packages/contracts/src/index.ts", componentId: "packages/contracts" },
+    { path: "packages/runtime/src/index.ts", componentId: "packages/runtime" },
+    { path: "packages/web-contracts/src/index.ts", componentId: "packages/web-contracts" },
+  ],
+  dependencies: [
+    { from: "packages/runtime/src/index.ts", to: "packages/web-contracts/src/index.ts" },
+    {
+      from: "packages/web-contracts/src/index.ts",
+      to: "packages/contracts/src/index.ts",
+      violation: "package_dependency_not_allowed",
+    },
+    { from: "packages/contracts/src/index.ts", to: "packages/runtime/src/index.ts" },
+  ],
+};
+
+/** 含同排长边与违规标记的组件环架构场景。 */
+export const architectureComponentCycleScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-component-cycle",
+  description: "Three sibling components in one row with a violating long edge",
+  architecture: { data: ARCHITECTURE_COMPONENT_CYCLE_GRAPH },
+};
+
 const TAURI_GRAPH: BrowserArchitectureGraph = {
   components: [
     { id: "src", name: "src", kind: "workspace", sourceRoot: "src", collectable: false },

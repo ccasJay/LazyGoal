@@ -65,3 +65,150 @@ test("layout wraps large levels into stable rows", () => {
   assert.equal(layout.nodes[5]?.x, layout.nodes[0]?.x);
   assert.ok(layout.width >= 5 * (layout.nodes[0]?.width ?? 0));
 });
+
+test("a same-row edge with a blocking node routes above or below the row", () => {
+  const a = groupNode("a", "a");
+  const b = groupNode("b", "b");
+  const c = groupNode("c", "c");
+  const edges = [connection(a, b), connection(b, c), connection(c, a)];
+  const layout = layoutArchitectureLevel(level([a, b, c], edges));
+  const first = requireProjected(layout, ["a", "b", "c"]);
+
+  assert.equal(first.layout.a.y, first.layout.b.y);
+  assert.equal(first.layout.b.y, first.layout.c.y);
+
+  const shortEdge = requireEdge(layout, "a->b");
+  const secondShortEdge = requireEdge(layout, "b->c");
+  const longEdge = requireEdge(layout, "c->a");
+  const rowCenter = first.layout.a.y + first.layout.a.height / 2;
+
+  assert.equal(shortEdge.hitPlacement, "line");
+  assert.equal(shortEdge.hitSize, 44);
+  assert.equal(shortEdge.hitY, rowCenter);
+  assert.ok(shortEdge.hitX > first.layout.a.x + first.layout.a.width);
+  assert.ok(shortEdge.hitX < first.layout.b.x);
+  assert.equal(secondShortEdge.hitPlacement, "line");
+
+  assert.equal(longEdge.hitPlacement, "lane");
+  assert.ok(longEdge.hitY < first.layout.a.y, "long edge routes outside the row");
+  for (const node of first.nodes) {
+    assert.equal(insideNode(node, longEdge.hitX, longEdge.hitY), false);
+    assert.equal(hitSquareTouchesNode(node, longEdge), false);
+  }
+  for (const point of pathPoints(longEdge.path)) {
+    assert.equal(first.nodes.some((node) => insideNode(node, point.x, point.y)), false);
+  }
+
+  const start = pathPoints(longEdge.path)[0];
+  const end = pathPoints(longEdge.path).at(-1);
+  assert.deepEqual(start, { x: first.layout.c.x, y: rowCenter });
+  assert.deepEqual(end, { x: first.layout.a.x + first.layout.a.width, y: rowCenter });
+
+  const again = layoutArchitectureLevel(level([a, b, c], edges));
+  assert.deepEqual(edgeSignature(again, "c->a"), edgeSignature(layout, "c->a"));
+  assert.deepEqual(
+    again.nodes.map((node) => ({ id: node.node.id, x: node.x, y: node.y })),
+    layout.nodes.map((node) => ({ id: node.node.id, x: node.x, y: node.y })),
+  );
+});
+
+test("routed edges use the gap of the wrapped row they belong to", () => {
+  const nodes = Array.from({ length: 8 }, (_, index) => groupNode(`group-${index}`, `group-${index}`));
+  const edges = [
+    ...nodes.slice(0, -1).map((node, index) => connection(node, nodes[index + 1]!)),
+    connection(nodes[7]!, nodes[0]!),
+    connection(nodes[0]!, nodes[4]!),
+    connection(nodes[5]!, nodes[7]!),
+  ];
+  const layout = layoutArchitectureLevel(level(nodes, edges));
+  const projected = requireProjected(layout, nodes.map((node) => node.id));
+  const firstRow = projected.layout["group-0"]!;
+  const secondRow = projected.layout["group-5"]!;
+  assert.ok(secondRow.y > firstRow.y);
+
+  const topEdge = requireEdge(layout, "group-0->group-4");
+  const bottomEdge = requireEdge(layout, "group-5->group-7");
+  assert.equal(topEdge.hitPlacement, "lane");
+  assert.equal(bottomEdge.hitPlacement, "lane");
+  assert.ok(topEdge.hitY < firstRow.y);
+  assert.ok(bottomEdge.hitY > secondRow.y + secondRow.height);
+
+  for (const edge of [topEdge, bottomEdge]) {
+    for (const node of projected.nodes) {
+      assert.equal(hitSquareTouchesNode(node, edge), false);
+    }
+    for (const point of pathPoints(edge.path)) {
+      assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
+    }
+  }
+});
+
+function requireProjected(
+  layout: ReturnType<typeof layoutArchitectureLevel>,
+  ids: readonly string[],
+): {
+  readonly nodes: ReturnType<typeof layoutArchitectureLevel>["nodes"];
+  readonly layout: Record<string, ReturnType<typeof layoutArchitectureLevel>["nodes"][number]>;
+} {
+  const map: Record<string, ReturnType<typeof layoutArchitectureLevel>["nodes"][number]> = {};
+  for (const id of ids) {
+    const node = layout.nodes.find((candidate) => candidate.node.id === id);
+    assert.ok(node !== undefined, `node ${id} is laid out`);
+    map[id] = node;
+  }
+  return { nodes: layout.nodes, layout: map };
+}
+
+function requireEdge(
+  layout: ReturnType<typeof layoutArchitectureLevel>,
+  key: string,
+): ReturnType<typeof layoutArchitectureLevel>["edges"][number] {
+  const edge = layout.edges.find((candidate) => candidate.connection.key === key);
+  assert.ok(edge !== undefined, `edge ${key} is laid out`);
+  return edge;
+}
+
+function insideNode(
+  node: ReturnType<typeof layoutArchitectureLevel>["nodes"][number],
+  x: number,
+  y: number,
+): boolean {
+  return x > node.x && x < node.x + node.width && y > node.y && y < node.y + node.height;
+}
+
+function hitSquareTouchesNode(
+  node: ReturnType<typeof layoutArchitectureLevel>["nodes"][number],
+  edge: ReturnType<typeof layoutArchitectureLevel>["edges"][number],
+): boolean {
+  const left = edge.hitX - edge.hitSize / 2;
+  const right = edge.hitX + edge.hitSize / 2;
+  const top = edge.hitY - edge.hitSize / 2;
+  const bottom = edge.hitY + edge.hitSize / 2;
+  return left < node.x + node.width
+    && right > node.x
+    && top < node.y + node.height
+    && bottom > node.y;
+}
+
+function pathPoints(path: string): { readonly x: number; readonly y: number }[] {
+  const numbers = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+  const points: { x: number; y: number }[] = [];
+  for (let index = 0; index + 1 < numbers.length; index += 2) {
+    points.push({ x: numbers[index]!, y: numbers[index + 1]! });
+  }
+  return points;
+}
+
+function edgeSignature(
+  layout: ReturnType<typeof layoutArchitectureLevel>,
+  key: string,
+): { path: string; hitX: number; hitY: number; hitSize: number; hitPlacement: string } {
+  const edge = requireEdge(layout, key);
+  return {
+    path: edge.path,
+    hitX: edge.hitX,
+    hitY: edge.hitY,
+    hitSize: edge.hitSize,
+    hitPlacement: edge.hitPlacement,
+  };
+}

@@ -48,6 +48,9 @@ export interface ArchitectureCanvasProps {
  * 仍显示相同提示。画布缩放只改变画布表面尺寸，不改变投影或布局结果。
  * 聚焦某个可见节点时，只保留连接键一端为该节点的同层边、违规徽标与跨层入口；
  * 节点本身与布局位置保持不变，隐藏箭头后的菜单也使用同一批连接键。
+ * 同排长边按布局的绕行路径绘制，命中矩形与违规徽标直接使用布局返回的位置和尺寸。
+ * 绕行边先于直线边绘制：两者在列间空隙交叉时，短边的指针区在上层，交点处的
+ * 点击归属相邻短边，长边仍可从自己的绕行通道选中。
  *
  * @example
  * ```tsx
@@ -82,6 +85,14 @@ export function ArchitectureCanvas({
       ? layout.edges
       : layout.edges.filter(({ connection }) => visibleConnectionKeys.has(connection.key)),
     [layout.edges, visibleConnectionKeys],
+  );
+
+  const edgesInPaintOrder = useMemo(
+    () => [...visibleEdges].sort((left, right) => {
+      if (left.hitPlacement === right.hitPlacement) return 0;
+      return left.hitPlacement === "lane" ? -1 : 1;
+    }),
+    [visibleEdges],
   );
 
   const portsByNode = useMemo(() => {
@@ -188,7 +199,7 @@ export function ArchitectureCanvas({
                   <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--accent-ink)" />
                 </marker>
               </defs>
-              {visibleEdges.map(({ connection, path, hitX, hitY }) => {
+              {edgesInPaintOrder.map(({ connection, path, hitX, hitY, hitSize }) => {
                 const active = selectedNodeId !== undefined
                   ? connection.from.id === selectedNodeId || connection.to.id === selectedNodeId
                   : connection.key === selectedConnectionKey;
@@ -199,6 +210,7 @@ export function ArchitectureCanvas({
                     path={path}
                     hitX={hitX}
                     hitY={hitY}
+                    hitSize={hitSize}
                     active={active}
                     dimmed={hasSelection && !active}
                     onSelect={onSelectConnection}
@@ -208,12 +220,13 @@ export function ArchitectureCanvas({
             </svg>
           )}
 
-          {showArrows && visibleEdges
+          {showArrows && edgesInPaintOrder
             .filter(({ connection }) => connection.violationCount > 0)
-            .map(({ connection, hitX, hitY }) => (
+            .map(({ connection, hitX, hitY, hitPlacement }) => (
               <span
                 key={connection.key}
                 className="architecture-edge-violation"
+                data-placement={hitPlacement}
                 style={{ left: hitX, top: hitY }}
                 title={countLabel(connection.violationCount, "rule violation")}
                 aria-hidden="true"
@@ -252,12 +265,13 @@ interface ArchitectureEdgeProps {
   readonly path: string;
   readonly hitX: number;
   readonly hitY: number;
+  readonly hitSize: number;
   readonly active: boolean;
   readonly dimmed: boolean;
   readonly onSelect: (key: string) => void;
 }
 
-function ArchitectureEdge({ connection, path, hitX, hitY, active, dimmed, onSelect }: ArchitectureEdgeProps) {
+function ArchitectureEdge({ connection, path, hitX, hitY, hitSize, active, dimmed, onSelect }: ArchitectureEdgeProps) {
   return (
     <g
       className="architecture-edge-group"
@@ -273,10 +287,10 @@ function ArchitectureEdge({ connection, path, hitX, hitY, active, dimmed, onSele
       />
       <rect
         className="architecture-edge-hit"
-        x={hitX - 22}
-        y={hitY - 22}
-        width={44}
-        height={44}
+        x={hitX - hitSize / 2}
+        y={hitY - hitSize / 2}
+        width={hitSize}
+        height={hitSize}
         rx={6}
         data-connection-key={connection.key}
         tabIndex={0}

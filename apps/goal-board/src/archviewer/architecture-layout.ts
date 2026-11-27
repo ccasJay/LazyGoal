@@ -24,6 +24,10 @@ export interface ArchitectureLayoutEdge {
   /** 连线中点，用于放置键盘与触屏可点击的命中区域。 */
   readonly hitX: number;
   readonly hitY: number;
+  /** 命中区域边长；绕行时按通道空隙收缩，直线边保持默认大小。 */
+  readonly hitSize: number;
+  /** 命中点位置：`line` 为同层直连的中点，`lane` 为绕行通道上的空白位置。 */
+  readonly hitPlacement: "line" | "lane";
 }
 
 /** 当前层级的完整画布布局。 */
@@ -45,6 +49,9 @@ const PADDING = 32;
 const MAX_COLUMNS = 5;
 const EMPTY_WIDTH = 640;
 const EMPTY_HEIGHT = 320;
+const DEFAULT_HIT_SIZE = 44;
+const MIN_HIT_SIZE = 16;
+const HIT_GAP_MARGIN = 8;
 
 /**
  * 把当前层级投影排列为稳定、自上而下的画布布局。
@@ -52,8 +59,11 @@ const EMPTY_HEIGHT = 320;
  * @remarks
  * 依赖图先按强连通分量压缩，再按缩点 DAG 的最长路径分配层级，使依赖目标位于
  * 来源下方；环内节点共享层级。每层按节点类型、名称与 `id` 排序，超过五列时换行。
- * 同一行的环内边从侧边连接，其余边从来源底部连到目标顶部。相同输入始终得到
- * 相同位置与路径。
+ * 同一行的相邻节点继续从侧边直连；若直连段被中间节点遮挡，则从两端侧边进入列间
+ * 空隙，沿行上方或下方的空隙绕行，再进入目标侧边。绕行通道取两侧可用空隙中较大的
+ * 一侧，命中点放在通道中点的空白位置，并按空隙收缩命中区域；直线边保持原有中点。
+ * 同一行的环内边从侧边连接，其余边从来源底部连到目标顶部。相同输入始终得到相同
+ * 位置与路径。
  *
  * @param level - 当前层级的节点、聚合边与跨层入口。
  * @returns 画布尺寸、节点矩形和带箭头终点的 SVG 边路径。
@@ -125,16 +135,102 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
       const from = positionById.get(connection.from.id);
       const to = positionById.get(connection.to.id);
       if (from === undefined || to === undefined) return undefined;
-      return {
-        connection,
-        path: edgePath(from, to),
-        hitX: Number(((from.x + from.width / 2 + to.x + to.width / 2) / 2).toFixed(1)),
-        hitY: Number(((from.y + from.height / 2 + to.y + to.height / 2) / 2).toFixed(1)),
-      };
+      return { connection, ...edgeGeometry(from, to, positionedNodes, height) };
     })
     .filter((edge): edge is ArchitectureLayoutEdge => edge !== undefined);
 
   return { width, height, nodes: positionedNodes, edges };
+}
+
+function edgeGeometry(
+  from: ArchitectureLayoutNode,
+  to: ArchitectureLayoutNode,
+  nodes: readonly ArchitectureLayoutNode[],
+  layoutHeight: number,
+): Omit<ArchitectureLayoutEdge, "connection"> {
+  if (from.level === to.level && Math.abs(from.y - to.y) < 0.5) {
+    const leftToRight = from.x <= to.x;
+    const startX = leftToRight ? from.x + from.width : from.x;
+    const endX = leftToRight ? to.x : to.x + to.width;
+    const centerY = from.y + from.height / 2;
+    const segmentLeft = Math.min(startX, endX);
+    const segmentRight = Math.max(startX, endX);
+    const blocked = nodes.some((node) =>
+      node !== from
+      && node !== to
+      && node.y < centerY
+      && node.y + node.height > centerY
+      && node.x < segmentRight
+      && node.x + node.width > segmentLeft);
+    if (!blocked) {
+      return {
+        path: edgePath(from, to),
+        hitX: (startX + endX) / 2,
+        hitY: centerY,
+        hitSize: DEFAULT_HIT_SIZE,
+        hitPlacement: "line",
+      };
+    }
+    return detourGeometry(from, to, nodes, layoutHeight);
+  }
+
+  return {
+    path: edgePath(from, to),
+    hitX: Number(((from.x + from.width / 2 + to.x + to.width / 2) / 2).toFixed(1)),
+    hitY: Number(((from.y + from.height / 2 + to.y + to.height / 2) / 2).toFixed(1)),
+    hitSize: DEFAULT_HIT_SIZE,
+    hitPlacement: "line",
+  };
+}
+
+function detourGeometry(
+  from: ArchitectureLayoutNode,
+  to: ArchitectureLayoutNode,
+  nodes: readonly ArchitectureLayoutNode[],
+  layoutHeight: number,
+): Omit<ArchitectureLayoutEdge, "connection"> {
+  const rowTop = from.y;
+  const rowBottom = from.y + from.height;
+  const centerY = from.y + from.height / 2;
+  const direction = to.x >= from.x ? 1 : -1;
+  const startX = direction > 0 ? from.x + from.width : from.x;
+  const endX = direction > 0 ? to.x : to.x + to.width;
+
+  let aboveLimit = 0;
+  let belowLimit = layoutHeight;
+  for (const node of nodes) {
+    if (node === from || node === to) continue;
+    if (node.y + node.height <= rowTop) {
+      aboveLimit = Math.max(aboveLimit, node.y + node.height);
+    }
+    if (node.y >= rowBottom) {
+      belowLimit = Math.min(belowLimit, node.y);
+    }
+  }
+
+  const aboveGap = rowTop - aboveLimit;
+  const belowGap = belowLimit - rowBottom;
+  const useAbove = aboveGap >= belowGap;
+  const laneY = useAbove ? (aboveLimit + rowTop) / 2 : (rowBottom + belowLimit) / 2;
+  const gap = Math.max(0, useAbove ? aboveGap : belowGap);
+  const hitSize = Math.min(DEFAULT_HIT_SIZE, Math.max(MIN_HIT_SIZE, gap - HIT_GAP_MARGIN));
+  const channelX = startX + direction * (COLUMN_GAP / 2);
+  const approachX = endX - direction * (COLUMN_GAP / 2);
+
+  return {
+    path: [
+      `M ${format(startX)} ${format(centerY)}`,
+      `L ${format(channelX)} ${format(centerY)}`,
+      `L ${format(channelX)} ${format(laneY)}`,
+      `L ${format(approachX)} ${format(laneY)}`,
+      `L ${format(approachX)} ${format(centerY)}`,
+      `L ${format(endX)} ${format(centerY)}`,
+    ].join(" "),
+    hitX: Number(((channelX + approachX) / 2).toFixed(1)),
+    hitY: Number(laneY.toFixed(1)),
+    hitSize,
+    hitPlacement: "lane",
+  };
 }
 
 function buildAdjacency(
