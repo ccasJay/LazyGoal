@@ -37,9 +37,16 @@ export class ProcessExitPort implements ExitPort {
     }
 }
 
+/** 宿主退出所需的项目和应用关闭入口。
+ *
+ * @example
+ * ```ts
+ * const dependencies: HostShutdownCoordinatorDependencies = { lifecycle: { close: closeProject }, exitPort };
+ * ```
+ */
 export interface HostShutdownCoordinatorDependencies {
-    /** 已交付给宿主协调的实例生命周期；其关闭包含写入冻结、中止与资源结算。 */
-    readonly lifecycle: RuntimeLifecycle;
+    /** 已交付给宿主协调的项目关闭入口。 */
+    readonly lifecycle: Pick<RuntimeLifecycle, "close">;
     /** 关闭结算后请求宿主进程退出的实现。 */
     readonly exitPort: ExitPort;
     /**
@@ -57,9 +64,8 @@ export interface HostShutdownCoordinatorDependencies {
  *
  * @remarks
  * 首次 `shutdown()` 并发执行 `lifecycle.close()` 与应用自有资源清理，并在两者完成后
- * 请求一次退出码 130，使 SIGINT 路径与普通退出路径共享同一实例关闭能力。实例关闭
- * 不完整时 `shutdown()` 以 `RuntimeLifecycleIncompleteError` 拒绝；应用资源清理失败
- * 也会拒绝，但退出请求始终已发出。重复调用返回同一个 Promise。
+ * 请求一次退出码 130，使 SIGINT 路径与普通退出路径共享同一实例关闭能力。
+ * 关闭失败时 `shutdown()` 传播原始错误，退出请求仍会发出。重复调用返回同一个 Promise。
  *
  * @example
  * ```ts
@@ -68,7 +74,7 @@ export interface HostShutdownCoordinatorDependencies {
  * ```
  */
 export class HostShutdownCoordinator {
-    private readonly lifecycle: RuntimeLifecycle;
+    private readonly lifecycle: Pick<RuntimeLifecycle, "close">;
     private readonly exitPort: ExitPort;
     private readonly closeAppResources: (() => Promise<void>) | undefined;
     private shutdownPromise: Promise<void> | undefined;
@@ -89,8 +95,7 @@ export class HostShutdownCoordinator {
      * 幂等地启动宿主关闭流程。
      *
      * @returns 实例关闭与应用资源清理完成后完成。
-     * @throws RuntimeLifecycleIncompleteError 当实例关闭未完整结算；应用资源清理
-     * 失败时传播其原始错误。两种情况下退出请求均已发出，原因不会因为退出而丢失。
+     * @throws 项目关闭或应用资源清理失败时传播原始错误。两种情况下退出请求均已发出。
      */
     shutdown(): Promise<void> {
         if (this.shutdownPromise !== undefined) {

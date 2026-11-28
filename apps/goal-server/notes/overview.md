@@ -53,6 +53,18 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 注册、读取与预检都不触发历史任务执行，也不创建任何授权。
 
+## 本地项目宿主
+
+`LocalHost.openProject(directory)` 按工作区身份装配项目。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。
+
+本地宿主与 HTTP 入口使用同一项目装配和关闭流程。关闭项目先停止受理调用，已受理调用和 Worker 分离在结算期限内完成。超时会报告关闭不完整，锁随后台资源结算释放。直接关闭项目实例与通过宿主关闭使用同一结果，确认关闭后可以重新打开。宿主结算其他项目后汇总关闭错误，进程退出由应用入口决定。
+
+[本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
+
+`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。
+
+`subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
+
 ## Web Worker 装配与主流程
 
 
@@ -108,7 +120,7 @@ Home 与数据目录上装配模型、存储、工具与上下文默认实现，
 同一关闭结算边界。装配同时注入工作区权限档位存储与边界豁免账本，供 Runner 在每个 Action 决策期读取当前档位、Coordinator 暂存与撤销边界豁免；并注入沙箱计划解析器：仅从已核准的 `effectiveScope` 为当前工作区和 Action 重建进程内执行计划，服务重建后的审批恢复使用同一路径，不重新授权或扩大范围。借用依赖不被接管，装配失败时只结算本层自有的受管资源并保留初始故障。
 
 `composition-root.ts` 是无界面装配之上的 HTTP 宿主：创建 HTTP 服务、挂载指标路由与
-浏览器访问控制、追加关闭准入中间件，并构造宿主退出协调器。
+浏览器访问控制、追加关闭准入中间件，并构造宿主退出协调器。Web 会话通过共享项目入口装配调度、恢复和关闭。
 
 恢复接线沿用既有 RecoveryReader、Coordinator、Tool replay policy 与模型绑定规则：
 重建实例后 `restore` 只读不推进，`resume` 必须匹配 Goal、Run、requestId 与 actionId；

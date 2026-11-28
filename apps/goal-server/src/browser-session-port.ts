@@ -3,7 +3,6 @@ import type { JsonValue } from "../../../packages/contracts/src/index";
 import {
     queryGoalMessages,
     readGoalMessageBody,
-    projectInteractionView,
     type Goal,
     type GoalModelSelection,
     type SessionMessageQuery,
@@ -12,14 +11,10 @@ import {
 import {
     WorkerExecutionUnavailableError,
     WorkerScheduler,
-    allocateGoalWorkspace,
-    admitTrigger,
-    summarizeTriggerName,
-    type CommittedAnswerPush,
     type RuntimeComposition,
 } from "./runtime/index";
-import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
+import type { ProjectGoalEvent, ProjectGoalSubscription, ProjectInstance } from "./project-instance";
 import {
     projectSessionInputReceipt,
     readBrowserControlSnapshot,
@@ -28,8 +23,8 @@ import {
     type BrowserGoalSessionPort,
     type BrowserSessionEventsResult,
 } from "../../../packages/browser/src/index";
-import { isLiveEvent } from "../../../packages/web-contracts/src/index";
 import type {
+    BrowserControlScope,
     BrowserControlSnapshot,
     BrowserCreateSessionCommand,
     BrowserCreateSessionResult,
@@ -44,9 +39,7 @@ import type {
 } from "../../../packages/web-contracts/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
-import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 
-const EVENT_POLL_INTERVAL_MS = 250;
 const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
 
 /**
@@ -56,21 +49,21 @@ const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
  * Trigger 持久化；运行中的 Steer 经 Worker IPC 实时写入 Runtime 并在下个检查点注入；
  * 队列控制明确返回不支持。读取从 Supervisor 持有的 Goal 快照与已提交消息构造。
  * 事件流轮询提交修订，另转发 Worker 的公开生成活动。
- * @param dependencies - 当前宿主的认证外部 Actor ID、模型选择器、Goal Store、Trigger Store、所有权与调度器。
+ * @param dependencies - 当前宿主的认证外部 Actor ID、模型选择器、项目实例、Goal Store、Trigger Store 与调度器。
  * @returns 可交给浏览器路由的 Trigger 驱动端口。
  * @example
  * ```ts
- * const session = createTriggerBrowserSessionPort({ externalId: access.externalId, root, owner, triggers, scheduler, goals, resolveModelSelection });
+ * const session = createTriggerBrowserSessionPort({ externalId: access.externalId, root, project, triggers, scheduler, goals, resolveModelSelection });
  * ```
  */
 export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSessionPortDependencies): BrowserGoalSessionPort & {
     /** 从同一提交读取当前 Goal 控制状态，Goal 不存在时返回 undefined。 */
     readControlSnapshot(goalId: string): Promise<BrowserControlSnapshot | undefined>;
 } {
-    const { root, owner, triggers, scheduler, goals } = dependencies;
+    const { root, project, triggers, scheduler, goals } = dependencies;
     const browserActor = { role: "external" as const, externalId: dependencies.externalId };
     const browserPrincipal = { role: "user" as const, externalId: dependencies.externalId, mayCreateGoal: true, goalIds: [] as readonly string[] };
-    const isShuttingDown = (): boolean => root.abortController.signal.aborted;
+    const isShuttingDown = (): boolean => project.isClosing || root.abortController.signal.aborted;
     const executionOwner = (goalId: string): boolean => scheduler.assignments().some((assignment) => assignment.goalId === goalId);
     const executionState = (goalId: string): BrowserExecutionState => {
         if (triggers.workerRecovery(goalId)?.status === "pending") return "recoverable";
@@ -199,71 +192,37 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
             const answer = toGoalUserAction(input.response, input.requestId, input.inputId);
-
-            const interaction = projectInteractionView(goal);
-            const queue = triggers.queueRecord(goalId);
-            if (goal.state.run.status !== "waiting" || goal.state.run.id !== input.runId
-                || interaction === undefined || !sameInteractionTarget(goal, input.requestId)
-                || queue?.workerId === undefined || queue.generation === undefined) {
-                return { ok: false, error: "INTERACTION_MISMATCH" };
-            }
             const commitRevision = goal.state.commitRevision ?? 0;
-            const pendingActionId = goal.state.run.pendingAction?.action.actionId;
-            const permissionRequest = pendingActionId === undefined ? undefined
-                : scheduler.actionPermissionStatuses(goalId).find((item) => item.pending && item.request.actionId === pendingActionId);
-            const replyTo = permissionRequest?.request.requestId ?? goal.definition.triggerContext?.triggerId;
-            if (replyTo === undefined) return { ok: false, error: "INTERACTION_MISMATCH" };
-            const trigger: Trigger = {
-                id: input.inputId,
-                name: "Answer Goal interaction",
-                type: "interaction",
-                source: browserActor,
-                target: "worker",
-                goalId,
-                replyTo,
-                payload: { action: "answered", answer },
-                sentAt: triggerSentAt(triggers, input.inputId),
-            };
             try {
-                await scheduler.handleInteractionTrigger(trigger, { ...browserPrincipal, goalIds: [goalId] });
+                await project.respond({
+                    goalId,
+                    runId: input.runId,
+                    requestId: input.requestId,
+                    inputId: input.inputId,
+                    action: answer,
+                });
             } catch (error) {
                 if (isTriggerIdentityConflict(error)) return { ok: false, error: "INPUT_CONFLICT" };
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "INTERACTION_MISMATCH" };
             }
             const saved = triggers.read(input.inputId);
             if (saved === undefined) return { ok: false, error: "input_admission_failed" };
-            if (triggers.routeStatus(saved.id) === "unrouted") return { ok: false, error: "INTERACTION_MISMATCH" };
             const current = await goals.restore(goalId);
-            return { ok: true, existing: false, receipt: toReceipt(saved, triggers, goalId, kind,
+            return { ok: true, existing: false, receipt: toReceipt(saved, triggers, goalId, "respond",
                 requiredTriggerSequence(triggers, input.inputId), commitRevision, input.runId, current?.state.run.id) };
         }
 
         if (input.kind === "resume") {
             const goal = await goals.restore(goalId);
-            const recovery = triggers.workerRecovery(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
-            if (recovery === undefined || goal.state.run.id !== input.runId
-                || (goal.state.commitRevision ?? 0) !== input.commitRevision) {
-                return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
-            }
-            const lifecycle = triggers.read(recovery.lifecycleTriggerId);
-            if (lifecycle === undefined) return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
-            const trigger: Trigger = {
-                id: input.inputId,
-                name: "Resume Goal checkpoint",
-                type: "instruction",
-                source: browserActor,
-                target: "supervisor",
-                goalId,
-                replyTo: lifecycle.id,
-                payload: { action: "resume", runId: input.runId, acknowledgeUnknownEffects: input.acknowledgeUnknownEffects === true },
-                sentAt: triggerSentAt(triggers, input.inputId),
-            };
-
-            if (recovery.status !== "pending") return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
             try {
-                await scheduler.handleWorkerRecoveryTrigger(trigger, { ...browserPrincipal, goalIds: [goalId] });
-                await scheduler.pump();
+                await project.resume({
+                    goalId,
+                    runId: input.runId,
+                    commitRevision: input.commitRevision,
+                    inputId: input.inputId,
+                    acknowledgeUnknownEffects: input.acknowledgeUnknownEffects === true,
+                });
             } catch (error) {
                 if (isTriggerIdentityConflict(error)) return { ok: false, error: "INPUT_CONFLICT" };
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE" };
@@ -474,140 +433,182 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const modelSelection = command.reasoningEffort === undefined
                 ? resolved.selection
                 : { ...resolved.selection, reasoningEffort: command.reasoningEffort };
-            let admission;
             try {
-                const summaryAdapter = root.createSummaryAdapterForSelection(resolved.selection);
-                const name = await summarizeTriggerName(summaryAdapter, command.intent, command.goalId, {
-                    ...(resolved.selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: resolved.selection.maxOutputTokens }),
+                const goal = await project.createGoal({
+                    goalId: command.goalId,
+                    inputId: command.inputId,
+                    intent: command.intent,
+                    modelSelection,
                 });
-                const trigger: Trigger = {
-                    id: command.inputId,
-                    name,
-                    type: "work",
-                    source: browserActor,
-                    target: "supervisor",
-                    payload: { action: "submitted", material: { kind: "text", text: command.intent } },
-                    sentAt: triggerSentAt(triggers, command.inputId),
+                const saved = triggers.read(command.inputId);
+                if (saved === undefined) return { ok: false, error: "create_failed" };
+                return {
+                    ok: true,
+                    existing: false,
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    receipt: toReceipt(saved, triggers, goal.id, "message",
+                        requiredTriggerSequence(triggers, command.inputId), 0, goal.state.run.id, goal.state.run.id),
                 };
-                admission = await admitTrigger(owner, triggers, goals, root.adapter, trigger, browserPrincipal, async (intent, reservedGoalId, workspaceMode) => {
-                    const id = reservedGoalId ?? command.goalId;
-                    const workspace = await allocateGoalWorkspace(root.workspaceRoot, root.dataDirectory, id, workspaceMode);
-                    const goal = await scheduler.createGoal({
-                        goalId: id,
-                        intent,
-                        modelSelection,
-                    }, workspace);
-                    const authorization: GoalTriggerContext["authorization"] = {
-                        workspace,
-                        toolIds: goal.definition.profile.toolIds.filter((toolId) => root.toolRegistry.get(toolId) !== undefined),
-                    };
-                    return { goal, authorization };
-                });
-                if (admission.kind === "rejected") return { ok: false, error: "goal_id_conflict" };
-                if (admission.kind !== "accepted") return { ok: false, error: "create_failed" };
-                await scheduler.pump();
             } catch (error) {
                 if (isTriggerIdentityConflict(error)) return { ok: false, error: "input_conflict" };
                 if (error instanceof WorkerExecutionUnavailableError) {
                     reportExecutionUnavailable(error);
                     return { ok: false, error: "execution_unavailable" };
                 }
-                return { ok: false, error: isShuttingDown() ? "service_shutting_down" : "create_failed" };
+                if (isShuttingDown()) return { ok: false, error: "service_shutting_down" };
+                if (error instanceof Error && error.message.includes("Input ID already exists")) {
+                    return { ok: false, error: "input_conflict" };
+                }
+                if (error instanceof Error && error.message.includes("Goal ID conflicts")) {
+                    return { ok: false, error: "goal_id_conflict" };
+                }
+                return { ok: false, error: "create_failed" };
             }
-            const goal = await goals.restore(admission.goalId);
-            const saved = triggers.read(command.inputId);
-            if (goal === undefined || saved === undefined) return { ok: false, error: "create_failed" };
-            const receipt = toReceipt(saved, triggers, admission.goalId, "message", requiredTriggerSequence(triggers, command.inputId), 0, goal.state.run.id, goal.state.run.id);
-            return { ok: true, existing: false, goalId: admission.goalId, runId: goal.state.run.id, receipt };
         },
         submit,
         readInput: async (goalId: string, inputId: string): Promise<BrowserSessionInputQueryResult> => {
-            const trigger = triggers.read(inputId);
-            if (trigger === undefined) {
-                const queried = await root.sessions.querySessionInput(goalId, inputId);
-                if (queried.ok) {
-                    return queried.found
-                        ? { ok: true, found: true, receipt: projectSessionInputReceipt(queried.receipt) }
-                        : { ok: true, found: false };
-                }
-                return { ok: false, error: queried.code === "GOAL_NOT_FOUND" ? "GOAL_NOT_FOUND" : "input_read_failed" };
-            }
-            const ownedGoalId = triggerGoalId(trigger) ?? triggers.reservedGoal(inputId) ?? triggers.queuedGoalForTrigger(inputId);
-            if (ownedGoalId !== goalId) return { ok: true, found: false };
-            const goal = await goals.restore(goalId);
-            const kind = browserInputKind(trigger);
-            return {
-                ok: true,
-                found: true,
-                receipt: toReceipt(trigger, triggers, goalId, kind, requiredTriggerSequence(triggers, inputId), triggerCommitRevision(trigger),
-                    triggerRunId(trigger), triggers.routeStatus(trigger.id) === "routed" ? goal?.state.run.id : undefined),
-            };
+            const result = await project.readInput(goalId, inputId);
+            if (!result.ok || !result.found) return result;
+            return { ok: true, found: true, receipt: projectSessionInputReceipt(result.receipt) };
         },
         readState: async (goalId) => (await readSnapshot(goalId))?.session,
         readControlSnapshot: readSnapshot,
         openEvents: async (goalId: string, signal?: AbortSignal): Promise<BrowserSessionEventsResult> => {
-            const initial = await readSnapshot(goalId);
-            if (initial === undefined) return { ok: false, error: "goal_not_found" };
+            let subscription: ProjectGoalSubscription | undefined;
+            try {
+                subscription = await project.subscribeGoal(goalId);
+            } catch {
+                return { ok: false, error: "goal_unreadable" };
+            }
+            if (subscription === undefined) return { ok: false, error: "goal_not_found" };
+            let initial: BrowserControlSnapshot | undefined;
+            try {
+                initial = await readSnapshot(goalId);
+            } catch {
+                subscription.close();
+                return { ok: false, error: "goal_unreadable" };
+            }
+            if (initial === undefined) {
+                subscription.close();
+                return { ok: false, error: "goal_not_found" };
+            }
             const events = new LiveEventQueue();
             const lifetime = new AbortController();
             const pending: Extract<BrowserGoalEvent, { type: "activity" }>[] = [];
             let currentRunId = initial.session.runId;
-            let unsubscribe: (() => void) | undefined;
+            let previousSnapshot = initial;
+            let closed = false;
             function close(): void {
+                if (closed) return;
+                closed = true;
                 events.close();
                 lifetime.abort();
-                unsubscribe?.();
+                subscription?.close();
                 signal?.removeEventListener("abort", close);
             }
             const push = (event: BrowserGoalEvent): void => {
+                if (closed) return;
                 if (!events.push(event)) close();
+            };
+            const syncFromSnapshot = async (): Promise<void> => {
+                let current: BrowserControlSnapshot | undefined;
+                try {
+                    current = await readSnapshot(goalId);
+                } catch {
+                    push({ type: "stream_fault", goalId, code: "read_failed", resync: ["session"] });
+                    return;
+                }
+                if (current === undefined) {
+                    push({ type: "stream_fault", goalId, code: "read_failed", resync: ["session"] });
+                    return;
+                }
+                if (JSON.stringify(current) === JSON.stringify(previousSnapshot)) return;
+                if (current.session.commitRevision !== previousSnapshot.session.commitRevision) {
+                    push({
+                        type: "state_committed",
+                        goalId,
+                        runId: current.session.runId,
+                        commitRevision: current.session.commitRevision,
+                        changed: ["session", "activity", "trajectory", "metrics"],
+                    });
+                }
+                push({ type: "state_sync", goalId, state: current.session, snapshot: current });
+                previousSnapshot = current;
+                if (currentRunId === current.session.runId) return;
+                currentRunId = current.session.runId;
+                for (const activity of pending.splice(0)) {
+                    if (activity.runId === currentRunId) push(activity);
+                }
+            };
+            const onWorkerEvent = (event: BrowserGoalEvent): void => {
+                if (event.goalId !== goalId) return;
+                if (event.type === "stream_fault") {
+                    if (event.code === "backpressure") {
+                        push(event);
+                        close();
+                    }
+                    return;
+                }
+                if (event.type !== "activity") return;
+                if (event.runId === currentRunId) {
+                    push(event);
+                } else if (pending.length < MAX_UNSYNCED_ACTIVITY_EVENTS) {
+                    pending.push(event);
+                } else {
+                    push({ type: "stream_fault", goalId, code: "backpressure", resync: ["session"] });
+                    close();
+                }
+            };
+            const onProjectEvent = async (event: ProjectGoalEvent): Promise<void> => {
+                switch (event.type) {
+                    case "state_sync":
+                        await syncFromSnapshot();
+                        return;
+                    case "worker":
+                        onWorkerEvent(event.event);
+                        return;
+                    case "committed_answer":
+                        push({
+                            type: "message_committed",
+                            goalId,
+                            runId: event.push.runId,
+                            message: event.push.message,
+                        });
+                        return;
+                    case "session":
+                        if (event.event.type !== "generation_event" && event.event.type !== "tool_activity") {
+                            await syncFromSnapshot();
+                        }
+                        return;
+                    case "stream_fault":
+                        push({
+                            type: "stream_fault",
+                            goalId,
+                            code: event.code,
+                            resync: event.resync as readonly BrowserControlScope[],
+                        });
+                        if (event.code === "backpressure") close();
+                        return;
+                    case "closed":
+                        push({ type: "closed", goalId, reason: event.reason });
+                        close();
+                        return;
+                }
             };
             if (signal?.aborted === true) close();
             else signal?.addEventListener("abort", close, { once: true });
             push({ type: "state_sync", goalId, state: initial.session, snapshot: initial });
             void (async () => {
                 try {
-                    for await (const event of pollGoalEvents(goalId, () => readSnapshot(goalId), initial, lifetime.signal)) {
-                        push(event);
-                        if (event.type !== "state_sync") continue;
-                        if (currentRunId === event.state.runId) continue;
-                        currentRunId = event.state.runId;
-                        for (const activity of pending.splice(0)) {
-                            if (activity.runId === currentRunId) push(activity);
-                        }
+                    for await (const event of subscription.events) {
+                        if (lifetime.signal.aborted) return;
+                        await onProjectEvent(event);
                     }
                 } finally {
-                    close();
+                    if (!closed) close();
                 }
             })();
-            if (!lifetime.signal.aborted) {
-                unsubscribe = scheduler.subscribeLiveActivity(goalId, ({ payload: event }) => {
-                    // Supervisor 成功保存后的最终答复：内部载荷在此处投影为 wire 事件。
-                    if (isCommittedAnswerPush(event)) {
-                        push({
-                            type: "message_committed",
-                            goalId,
-                            runId: event.runId,
-                            message: event.message,
-                        });
-                        return;
-                    }
-                    if (!isLiveEvent(event) || event.goalId !== goalId) return;
-                    if (event.type === "stream_fault") {
-                        if (event.code === "backpressure") push(event);
-                        return;
-                    }
-                    if (event.type !== "activity") return;
-                    if (event.runId === currentRunId) {
-                        push(event);
-                    } else if (pending.length < MAX_UNSYNCED_ACTIVITY_EVENTS) {
-                        pending.push(event);
-                    } else {
-                        push({ type: "stream_fault", goalId, code: "backpressure", resync: ["session"] });
-                        close();
-                    }
-                });
-            }
             const feed: BrowserGoalLiveFeed = { events, close };
             return { ok: true, feed };
         },
@@ -667,10 +668,11 @@ function requiredTriggerSequence(triggers: TriggerStore, triggerId: string): num
 interface TriggerBrowserSessionPortDependencies {
     readonly externalId: string;
     readonly root: RuntimeComposition;
-    readonly owner: SupervisorOwnership;
     readonly triggers: TriggerStore;
     readonly scheduler: WorkerScheduler;
     readonly goals: JsonFileGoalStore;
+    /** 与本地宿主共享的 Goal 创建与人工回复入口。 */
+    readonly project: ProjectInstance;
     /** 启动 Spec Run 前检查固定上游校验依赖；省略时拒绝 spec 输入。 */
     readonly assertSpecWritingAvailable?: (() => Promise<void>) | undefined;
     readonly resolveModelSelection: (command: BrowserCreateSessionCommand) => Promise<
@@ -708,92 +710,7 @@ function toGoalUserAction(
     }
 }
 
-async function* pollGoalEvents(
-    goalId: string,
-    read: () => Promise<BrowserControlSnapshot | undefined>,
-    initial: BrowserControlSnapshot,
-    signal: AbortSignal,
-): AsyncGenerator<BrowserGoalEvent> {
-    let previous = initial;
-    while (!signal.aborted) {
-        await waitForNextPoll(signal);
-        if (signal.aborted) return;
-        let current: typeof initial | undefined;
-        try {
-            current = await read();
-        } catch {
-            yield { type: "stream_fault", goalId, code: "read_failed", resync: ["session"] };
-            return;
-        }
-        if (current === undefined) {
-            yield { type: "stream_fault", goalId, code: "read_failed", resync: ["session"] };
-            return;
-        }
-        if (JSON.stringify(current) === JSON.stringify(previous)) continue;
-        if (current.session.commitRevision !== previous.session.commitRevision) {
-            yield {
-                type: "state_committed",
-                goalId,
-                runId: current.session.runId,
-                commitRevision: current.session.commitRevision,
-                changed: ["session", "activity", "trajectory", "metrics"],
-            };
-        }
-        yield { type: "state_sync", goalId, state: current.session, snapshot: current };
-        previous = current;
-    }
-}
 
-function waitForNextPoll(signal: AbortSignal): Promise<void> {
-    if (signal.aborted) return Promise.resolve();
-    return new Promise((resolve) => {
-        const timer = setTimeout(done, EVENT_POLL_INTERVAL_MS);
-        function done(): void {
-            clearTimeout(timer);
-            signal?.removeEventListener("abort", done);
-            resolve();
-        }
-        signal?.addEventListener("abort", done, { once: true });
-    });
-}
-
-/**
- * 判断实时载荷是否为 Supervisor 成功保存后的最终答复推送。
- *
- * @param value - 订阅收到的未校验载荷。
- * @returns 是内部答复载荷时为 `true`。
- */
-function isCommittedAnswerPush(value: unknown): value is CommittedAnswerPush {
-    return typeof value === "object" && value !== null
-        && (value as { readonly kind?: unknown }).kind === "committed_answer";
-}
-
-function sameInteractionTarget(goal: Goal, requestId: string): boolean {
-    const actionId = goal.state.run.pendingAction?.action.actionId;
-    const interactionRequestId = goal.state.run.pendingInteraction?.requestId;
-    return actionId === requestId || interactionRequestId === requestId;
-}
-
-function triggerGoalId(trigger: Trigger): string | undefined {
-    return "goalId" in trigger ? trigger.goalId : undefined;
-}
-
-function triggerCommitRevision(_trigger: Trigger): number {
-    return 0;
-}
-
-function triggerRunId(trigger: Trigger): string | undefined {
-    if (trigger.type === "instruction") return trigger.payload.runId;
-    if (trigger.type === "response" && trigger.payload.action !== "goal_created") return trigger.payload.runId;
-    return undefined;
-}
-
-function browserInputKind(trigger: Trigger): BrowserSessionInputReceipt["kind"] {
-    if (trigger.type === "instruction" && trigger.payload.action === "cancel") return "interrupt";
-    if (trigger.type === "interaction" && trigger.payload.action === "answered") return "respond";
-    if (trigger.type === "instruction" && trigger.payload.action === "resume") return "resume";
-    return "message";
-}
 
 function triggerSentAt(triggers: TriggerStore, triggerId: string): string {
     return triggers.read(triggerId)?.sentAt ?? new Date().toISOString();

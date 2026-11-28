@@ -1170,7 +1170,8 @@ function toRuntimeInteractionResponse(
     return { ...response, input: response.input };
 }
 
-export function projectSessionInputReceipt(receipt: SessionInputReceipt): BrowserSessionInputReceipt {
+/** 将已持久化的输入收据投影为 Web 协议，省略未给出的可选字段。 */
+export function projectSessionInputReceipt(receipt: Omit<SessionInputReceipt, "digest">): BrowserSessionInputReceipt {
     return {
         goalId: receipt.goalId,
         inputId: receipt.inputId,

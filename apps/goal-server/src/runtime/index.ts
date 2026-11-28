@@ -3,6 +3,7 @@ export {
     createRuntimeComposition,
     resolveWorkspaceRoot,
 } from "./composition";
+export { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 export type {
     RuntimeComposition,
     RuntimeCompositionOptions,

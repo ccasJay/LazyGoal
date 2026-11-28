@@ -1,0 +1,1248 @@
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+    ensureSecureConfigFile,
+    ensureSecureHomeDirectories,
+    ensureSecureWorkspaceDirectories,
+    ensureWorkspaceManifest,
+    resolveLazyGoalHomePaths,
+    resolveWorkspaceHomePaths,
+} from "../../../packages/config/src/index";
+import type {
+    ActionApprovalReviewResult,
+    ActionApprovalScope,
+    Goal,
+    GoalCatalogScan,
+    GoalInteractionView,
+    GoalModelSelection,
+    GoalSessionState,
+    GoalUserAction,
+    InteractionDetail,
+    InteractionDetailResult,
+    InteractionViewRef,
+    JsonValue,
+    SessionInputKind,
+    SessionInputReceipt,
+    SessionMessageListResult,
+    SessionMessageQuery,
+    SessionOutputEvent,
+} from "../../../packages/runtime/src/index";
+import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS } from "../../../packages/runtime/src/index";
+import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
+import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
+import type { Trigger } from "../../../packages/runtime/src/trigger";
+import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
+import type { TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
+import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import {
+    WorkerScheduler,
+    allocateGoalWorkspace,
+    admitTrigger,
+    createRuntimeComposition,
+    resolveWorkspaceIdentityRoot,
+    resolveWorkspaceRoot,
+    resumeUnroutedWorkTriggers,
+    summarizeTriggerName,
+    type CommittedAnswerPush,
+    type RuntimeComposition,
+} from "./runtime/index";
+
+/** `LocalHost.openProject` 使用的项目身份与存储位置。
+ *
+ * @example
+ * ```ts
+ * const identity = await resolveLocalProjectIdentity("/workspace/project", process.env);
+ * ```
+ */
+export interface LocalProjectIdentity {
+    /** 规范化后的执行根目录。 */
+    readonly workspaceRoot: string;
+    /** 用于工作区数据隔离的稳定身份根。 */
+    readonly workspaceIdentityRoot: string;
+    /** 与现有工作区计算一致的稳定标识。 */
+    readonly workspaceId: string;
+    /** 该项目的 Trigger、锁与 Goal 数据目录。 */
+    readonly dataDirectory: string;
+}
+
+/** 创建 Goal 的输入；`goalId` 省略时由 Runtime 生成。
+ *
+ * @example
+ * ```ts
+ * const request: CreateGoalRequest = { inputId: "input-1", intent: "Inspect the repository" };
+ * ```
+ */
+export interface CreateGoalRequest {
+    readonly goalId?: string;
+    /** 调用方持有的稳定输入标识，用于持久化 Trigger 身份。 */
+    readonly inputId: string;
+    readonly intent: string;
+    /** 已在宿主边界解析的模型选择；省略时使用实例默认选择。 */
+    readonly modelSelection?: GoalModelSelection;
+}
+
+/** 提交结构化人工回复所需的目标与输入。
+ *
+ * @example
+ * ```ts
+ * const request: RespondToGoalRequest = { goalId, runId, requestId, inputId: "answer-1", action };
+ * ```
+ */
+export interface RespondToGoalRequest {
+    readonly goalId: string;
+    readonly runId: string;
+    /** 当前等待的请求或 Action 标识。 */
+    readonly requestId: string;
+    /** 调用方持有的稳定输入标识，用于持久化 Trigger 身份。 */
+    readonly inputId: string;
+    /** 直接复用 Runtime 已定义的 Goal 用户动作。 */
+    readonly action: GoalUserAction;
+}
+
+/** 一次已受理并完成路由的人工回复。
+ *
+ * @example
+ * ```ts
+ * const result: RespondToGoalResult = { goalId, runId, inputId: "answer-1" };
+ * ```
+ */
+export interface RespondToGoalResult {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly inputId: string;
+}
+
+/** 当前等待的交互视图与完整审阅内容。
+ *
+ * @remarks
+ * `view` 用于识别等待种类与允许的决定；`detail` 提供问题正文或待审 Action 的
+ * canonical 输入。两者来自同一次已提交快照，不会与其他等待拼接。
+ *
+ * @example
+ * ```ts
+ * const interaction = await project.readInteraction(goalId);
+ * if (interaction?.view.kind === "question") console.log(interaction.detail);
+ * ```
+ */
+export interface ProjectInteraction {
+    /** 当前可决定的等待视图。 */
+    readonly view: GoalInteractionView;
+    /** 与视图身份一致的完整审阅内容。 */
+    readonly detail: InteractionDetail;
+}
+
+/** 审批预检的 Goal、Run、Action 与拟修订范围。
+ *
+ * @remarks
+ * 预检只读，不保存批准、不激活授权、不解除等待；调用方应在提交修订时原样带回
+ * 返回的 `reviewRef`。
+ *
+ * @example
+ * ```ts
+ * const review = await project.reviewActionApproval(goalId, { runId, actionId, scope: "action" });
+ * ```
+ */
+export interface ReviewActionApprovalRequest {
+    /** 等待所属的 Run 身份。 */
+    readonly runId: string;
+    /** 当前待审批 Action 的稳定标识。 */
+    readonly actionId: string;
+    /** 拟审阅的最终参数；省略表示按原请求审阅。 */
+    readonly input?: JsonValue | undefined;
+    /** 拟申请的授权期限；省略表示单次放行。 */
+    readonly scope?: ActionApprovalScope | undefined;
+}
+
+/** 从已确认退出的 Worker 检查点恢复原 Run。
+ *
+ * @remarks
+ * `commitRevision` 必须与当前快照一致；运行中的 Goal 可能已产生外部副作用，
+ * 只有显式确认未知副作用后才能恢复。恢复继续原 Run，不创建新的 Goal。
+ *
+ * @example
+ * ```ts
+ * await project.resume({ goalId, runId, commitRevision: 4, inputId: "resume-1" });
+ * ```
+ */
+export interface ResumeGoalRequest {
+    /** 目标 Goal 的稳定标识。 */
+    readonly goalId: string;
+    /** 要恢复的原 Run 身份。 */
+    readonly runId: string;
+    /** 调用方读取到的当前提交修订。 */
+    readonly commitRevision: number;
+    /** 调用方持有的稳定输入标识。 */
+    readonly inputId: string;
+    /** 运行中 Goal 可能已产生外部副作用时的显式确认。 */
+    readonly acknowledgeUnknownEffects?: boolean | undefined;
+}
+
+/** 已受理恢复请求的稳定引用。
+ *
+ * @example
+ * ```ts
+ * const result: ResumeGoalResult = { goalId, runId, inputId: "resume-1" };
+ * ```
+ */
+export interface ResumeGoalResult {
+    /** 被恢复的 Goal。 */
+    readonly goalId: string;
+    /** 继续执行的原 Run。 */
+    readonly runId: string;
+    /** 本次恢复的输入身份。 */
+    readonly inputId: string;
+}
+
+/** 一条已持久化输入的项目级收据。
+ *
+ * @remarks
+ * 统一覆盖 Worker Trigger 与 Runtime 输入账本，省略 Runtime 内部摘要字段；调用方
+ * 以 `inputId` 判断输入是否已受理、是否仍待处理或已应用。
+ *
+ * @example
+ * ```ts
+ * const receipt: ProjectInputReceipt = {
+ *     goalId: "goal-1", inputId: "input-1", kind: "message", sequence: 1,
+ *     status: "applied", admittedAtRevision: 2,
+ * };
+ * ```
+ */
+export interface ProjectInputReceipt {
+    readonly goalId: string;
+    readonly inputId: string;
+    readonly kind: SessionInputKind;
+    readonly sequence: number;
+    readonly status: "pending" | "applied" | "cleared";
+    readonly admittedAtRevision: number;
+    readonly targetRunId?: string | undefined;
+    readonly appliedRunId?: string | undefined;
+    readonly messageIndex?: number | undefined;
+}
+
+/** 按输入身份查询项目收据的结果。 */
+export type ProjectInputQueryResult =
+    | { readonly ok: true; readonly found: false }
+    | { readonly ok: true; readonly found: true; readonly receipt: ProjectInputReceipt }
+    | { readonly ok: false; readonly error: "GOAL_NOT_FOUND" | "input_read_failed" };
+
+/** 项目事件源中的 Worker 公开活动。
+ *
+ * @remarks
+ * Worker 在独立进程中产生活动，经 Scheduler 进入项目事件源；本地宿主与 Web
+ * 适配器消费同一份来源，不自行订阅 Worker 通道。
+ *
+ * @example
+ * ```ts
+ * const event: ProjectWorkerActivity = { type: "activity", goalId, runId, activity };
+ * ```
+ */
+export type ProjectWorkerActivity = Extract<BrowserGoalEvent, { readonly type: "activity" }>;
+
+/**
+ * 项目级 Goal 事件。
+ *
+ * @remarks
+ * `state_sync` 是可直接应用的已提交状态；`session` 携带 Runtime 会话的其余公开
+ * 输出；`worker` 携带独立 Worker 的公开生成活动；`committed_answer` 是 Supervisor
+ * 成功保存后推送的正式答复。恢复记录或执行归属变化会在没有新快照时也重发
+ * `state_sync`。消费者按 `type` 分派，HTTP 与桌面各自编码传输格式。
+ *
+ * @example
+ * ```ts
+ * for await (const event of subscription.events) {
+ *     if (event.type === "worker") console.log(event.event.activity.kind);
+ * }
+ * ```
+ */
+export type ProjectGoalEvent =
+    | { readonly type: "state_sync"; readonly state: GoalSessionState }
+    | {
+        readonly type: "session";
+        readonly event: Exclude<SessionOutputEvent, { readonly type: "state_sync" | "stream_fault" | "closed" }>;
+    }
+    | { readonly type: "worker"; readonly event: ProjectWorkerActivity }
+    | { readonly type: "committed_answer"; readonly push: CommittedAnswerPush }
+    | {
+        readonly type: "stream_fault";
+        readonly code: "gap" | "read_failed" | "backpressure" | "publisher_closed";
+        readonly resync: readonly string[];
+    }
+    | {
+        readonly type: "closed";
+        readonly reason: "backpressure" | "closed" | "publisher_closed";
+    };
+
+/**
+ * 一个 Goal 的已提交状态与后续项目事件。
+ *
+ * @remarks
+ * 建立订阅时先产生一次 `state_sync`，随后合并 Runtime 输出、独立 Worker 的实时
+ * 活动、正式答复推送与恢复状态变化。订阅独立于执行所有权；关闭只释放本订阅资源，
+ * 不取消 Run。
+ *
+ * @example
+ * ```ts
+ * const subscription = await project.subscribeGoal(goalId);
+ * if (subscription !== undefined) {
+ *     for await (const event of subscription.events) console.log(event.type);
+ * }
+ * ```
+ */
+export interface ProjectGoalSubscription {
+    /** 订阅的 Goal 稳定标识。 */
+    readonly goalId: string;
+    /** 建立订阅时读取到的最新已提交会话状态。 */
+    readonly state: GoalSessionState;
+    /** 以 `state_sync` 开头的单消费者项目事件流。提前结束迭代会释放订阅。 */
+    readonly events: AsyncIterable<ProjectGoalEvent>;
+    /** 幂等释放本订阅的队列、监听与会话句柄；不改变 Goal 执行。 */
+    close(): void;
+}
+
+/**
+ * 解析项目目录对应的稳定身份与数据目录。
+ *
+ * @param directory - 项目执行目录。
+ * @param env - 解析 `LAZYGOAL_HOME` 与工作区身份的进程环境。
+ * @returns 规范化执行根、身份根、workspaceId 与数据目录。
+ * @throws 目录不存在、配置无效或工作区清单与目录不一致时抛出。
+ * @example
+ * ```ts
+ * const identity = await resolveLocalProjectIdentity("/workspace/project", process.env);
+ * ```
+ */
+export async function resolveLocalProjectIdentity(
+    directory: string,
+    env: NodeJS.ProcessEnv,
+): Promise<LocalProjectIdentity> {
+    const workspaceRoot = await resolveWorkspaceRoot(directory);
+    const workspaceIdentityRoot = await resolveWorkspaceIdentityRoot(workspaceRoot);
+    const homePaths = resolveLazyGoalHomePaths(env);
+    const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspaceIdentityRoot);
+    return {
+        workspaceRoot,
+        workspaceIdentityRoot,
+        workspaceId: workspacePaths.workspaceId,
+        dataDirectory: workspacePaths.workspaceDirectory,
+    };
+}
+
+/**
+ * 单个项目的 Runtime、Trigger Store、Supervisor 锁与 Worker 调度器。
+ *
+ * @remarks
+ * 实例由 {@link LocalHost.openProject} 创建，调用方不应自行装配。创建与回复都通过
+ * 持久化 Trigger 和真实 Worker 执行；关闭开始时停止受理新调用，等待已受理调用结算，
+ * 然后依次分离 Worker、关闭 Runtime 与项目存储、释放 Supervisor 锁。
+ * 关闭未完整完成时实例保持关闭状态，调用方应丢弃它并保留原项目目录，不能提前创建
+ * 第二个实例。
+ *
+ * @example
+ * ```ts
+ * const created = await project.createGoal({ inputId: "input-1", intent: "Inspect the repository" });
+ * const state = await project.readGoalState(created.id);
+ * ```
+ */
+export class ProjectInstance {
+    private readonly runtime: RuntimeComposition;
+    private readonly owner: SupervisorOwnership;
+    private readonly triggers: TriggerStore;
+    private readonly goals: JsonFileGoalStore;
+    private readonly scheduler: WorkerScheduler;
+    private readonly externalId: string;
+    private readonly activeOperations = new Set<Promise<unknown>>();
+    private readonly subscriptions = new Set<ProjectGoalSubscription>();
+    private readonly gracePeriodMs: number;
+    private closePromise: Promise<void> | undefined;
+
+    /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
+    constructor(dependencies: {
+        readonly runtime: RuntimeComposition;
+        readonly owner: SupervisorOwnership;
+        readonly triggers: TriggerStore;
+        readonly goals: JsonFileGoalStore;
+        readonly scheduler: WorkerScheduler;
+        readonly externalId: string;
+        readonly gracePeriodMs?: number | undefined;
+    }) {
+        this.runtime = dependencies.runtime;
+        this.owner = dependencies.owner;
+        this.triggers = dependencies.triggers;
+        this.goals = dependencies.goals;
+        this.scheduler = dependencies.scheduler;
+        this.externalId = dependencies.externalId;
+        this.gracePeriodMs = dependencies.gracePeriodMs ?? DEFAULT_LIFECYCLE_GRACE_PERIOD_MS;
+    }
+
+    /** 当前项目与现有工作区计算一致的稳定标识。 */
+    get workspaceId(): string {
+        return this.runtime.workspaceId;
+    }
+
+    /** 当前项目的规范化执行根目录。 */
+    get workspaceRoot(): string {
+        return this.runtime.workspaceRoot;
+    }
+
+    /** 当前项目的 Trigger、锁与 Goal 数据目录。 */
+    get dataDirectory(): string {
+        return this.runtime.dataDirectory;
+    }
+
+    /** 项目是否已停止受理调用。 */
+    get isClosing(): boolean {
+        return this.closePromise !== undefined;
+    }
+
+    /**
+     * 通过正常准入、持久化 Trigger 和真实 Worker 创建一个 Goal。
+     *
+     * @param request - Goal ID、输入 ID、意图与可选模型选择。
+     * @returns 已保存的 Goal 快照；Worker 可能仍在推进首个 Run。
+     * @throws 输入 ID 已存在、Goal ID 冲突、准入失败或存储/Worker 启动失败时抛出。
+     * @remarks 调用返回时 Goal 与创建 Trigger 已持久化；等待问卷等后续状态应读取快照。
+     * @example
+     * ```ts
+     * const goal = await project.createGoal({ inputId: "create-1", intent: "Fix the failing test" });
+     * ```
+     */
+    createGoal(request: CreateGoalRequest): Promise<Goal> {
+        return this.runAccepted(async () => {
+            const inputId = request.inputId;
+            if (this.triggers.read(inputId) !== undefined) throw new Error("Input ID already exists");
+            if (request.intent.trim().length === 0) throw new Error("Goal intent must not be empty");
+            const goalId = request.goalId ?? this.runtime.goalIdGenerator();
+            const modelSelection = request.modelSelection ?? this.runtime.defaultModelSelection;
+            const summaryAdapter = this.runtime.createSummaryAdapterForSelection(modelSelection);
+            const name = await summarizeTriggerName(summaryAdapter, request.intent, goalId, {
+                ...(modelSelection.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelSelection.maxOutputTokens }),
+            });
+            const trigger: Trigger = {
+                id: inputId,
+                name,
+                type: "work",
+                source: { role: "external", externalId: this.externalId },
+                target: "supervisor",
+                payload: { action: "submitted", material: { kind: "text", text: request.intent } },
+                sentAt: new Date().toISOString(),
+            };
+            const admission = await admitTrigger(
+                this.owner,
+                this.triggers,
+                this.goals,
+                this.runtime.adapter,
+                trigger,
+                this.userPrincipal(true),
+                async (intent, reservedGoalId, workspaceMode) => {
+                    const id = reservedGoalId ?? goalId;
+                    return createGoalThroughWorker(this.runtime, this.scheduler, id, intent, modelSelection, workspaceMode);
+                },
+            );
+            if (admission.kind === "rejected") throw new Error("Goal ID conflicts with an existing Goal");
+            if (admission.kind !== "accepted") throw new Error(`Goal admission was ${admission.kind}`);
+            await this.scheduler.pump();
+            const goal = await this.goals.restore(admission.goalId);
+            if (goal === undefined) throw new Error("Created Goal snapshot is missing");
+            return goal;
+        });
+    }
+
+    /**
+     * 读取当前项目的 Goal 快照。
+     *
+     * @param goalId - Goal 的稳定标识。
+     * @returns 最新快照；Goal 不存在时返回 `undefined`。
+     * @throws 项目已开始关闭或存储读取失败时抛出。
+     * @example
+     * ```ts
+     * const goal = await project.readGoalState("goal-1");
+     * ```
+     */
+    readGoalState(goalId: string): Promise<Goal | undefined> {
+        return this.runAccepted(() => this.goals.restore(goalId));
+    }
+
+    /**
+     * 读取当前项目可展示的 Goal 目录。
+     *
+     * @returns 按最近更新时间倒序排列的 Goal 摘要与不可读条目计数。
+     * @throws 项目已开始关闭、目录读取失败或快照损坏且无法容忍时抛出。
+     * @remarks 使用正式 Goal Store 的完整历史目录，进程重启后可重新发现已有 Goal。
+     * @example
+     * ```ts
+     * const goals = await project.listGoals();
+     * ```
+     */
+    listGoals(): Promise<GoalCatalogScan> {
+        return this.runAccepted(async () => {
+            const history = this.goals.listHistory;
+            if (history !== undefined) return history.call(this.goals);
+            return { entries: await this.goals.listResumable(), unreadableCount: 0 };
+        });
+    }
+
+    /**
+     * 读取一个 Goal 的最新安全会话状态。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @returns 可展示的会话投影；Goal 不存在时返回 `undefined`。
+     * @throws 项目已开始关闭或快照读取失败时抛出。
+     * @remarks 执行归属来自 Worker 调度器，未知退出等待来自持久化恢复记录。
+     * @example
+     * ```ts
+     * const state = await project.readState(goalId);
+     * ```
+     */
+    readState(goalId: string): Promise<GoalSessionState | undefined> {
+        return this.runAccepted(async () => {
+            const state = await this.runtime.sessions.readSessionState(goalId);
+            return state === undefined ? undefined : this.withProjectExecutionState(goalId, state);
+        });
+    }
+
+    /**
+     * 按稳定身份读取有界消息列表。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @param query - 追加起点、区间末尾与页大小。
+     * @returns 消息列表，或明确的范围错误。
+     * @throws 项目已开始关闭或快照读取失败时抛出。
+     * @remarks 读取只作用于最近已提交快照，不推进执行。
+     * @example
+     * ```ts
+     * const page = await project.readMessages(goalId, { limit: 50 });
+     * ```
+     */
+    readMessages(goalId: string, query: SessionMessageQuery = {}): Promise<SessionMessageListResult> {
+        return this.runAccepted(() => this.runtime.sessions.readSessionMessages(goalId, query));
+    }
+
+    /**
+     * 读取当前等待的类型化视图与完整审阅内容。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @returns 当前等待；没有可决定等待或 Goal 不存在时返回 `undefined`。
+     * @throws 项目已开始关闭、快照读取失败或等待在读取期间变化时抛出。
+     * @remarks 读取不推进等待，也不返回其他 Action 的输入。
+     * @example
+     * ```ts
+     * const interaction = await project.readInteraction(goalId);
+     * ```
+     */
+    readInteraction(goalId: string): Promise<ProjectInteraction | undefined> {
+        return this.runAccepted(async () => {
+            const view = await this.runtime.sessions.readSessionInteraction(goalId);
+            if (view === undefined) return undefined;
+            const result = await this.runtime.sessions.readSessionInteractionDetail(goalId, {
+                runId: view.runId,
+                interactionId: view.interactionId,
+            });
+            if (!result.ok) throw new Error(result.message);
+            return { view, detail: result.detail };
+        });
+    }
+
+    /**
+     * 按调用方保存的稳定引用读取当前交互内容。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @param ref - 调用方保存的 Run 与交互引用。
+     * @returns 完整内容或引用过期、等待不匹配的稳定拒绝。
+     * @throws 项目已开始关闭或快照读取失败时抛出。
+     * @remarks 读取不推进等待；引用必须匹配当前 Run 与当前等待。
+     * @example
+     * ```ts
+     * const detail = await project.readInteractionDetail(goalId, { runId, interactionId });
+     * ```
+     */
+    readInteractionDetail(goalId: string, ref: InteractionViewRef): Promise<InteractionDetailResult> {
+        return this.runAccepted(() => this.runtime.sessions.readSessionInteractionDetail(goalId, ref));
+    }
+
+    /**
+     * 按输入身份查询已持久化的收据。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @param inputId - 创建、回复或控制命令携带的稳定输入标识。
+     * @returns 未找到、统一收据或稳定读取失败。
+     * @throws 项目已开始关闭或存储读取失败时抛出。
+     * @remarks
+     * 查询同时覆盖 Worker Trigger 与 Runtime 输入账本；同身份重试时调用方据此
+     * 判断输入是否已受理，而不生成新的输入身份。
+     * @example
+     * ```ts
+     * const queried = await project.readInput(goalId, "answer-1");
+     * ```
+     */
+    readInput(goalId: string, inputId: string): Promise<ProjectInputQueryResult> {
+        return this.runAccepted(async () => {
+            const trigger = this.triggers.read(inputId);
+            if (trigger === undefined) {
+                const queried = await this.runtime.sessions.querySessionInput(goalId, inputId);
+                if (queried.ok) {
+                    return queried.found
+                        ? { ok: true, found: true, receipt: projectSessionInputReceipt(queried.receipt) }
+                        : { ok: true, found: false };
+                }
+                return {
+                    ok: false,
+                    error: queried.code === "GOAL_NOT_FOUND" ? "GOAL_NOT_FOUND" : "input_read_failed",
+                };
+            }
+            const ownedGoalId = triggerGoalId(trigger)
+                ?? this.triggers.reservedGoal(inputId)
+                ?? this.triggers.queuedGoalForTrigger(inputId);
+            if (ownedGoalId !== goalId) return { ok: true, found: false };
+            const routeStatus = this.triggers.routeStatus(inputId);
+            const sequence = this.triggers.sequence(inputId);
+            if (routeStatus === undefined || sequence === undefined) {
+                throw new Error("Stored Trigger state is unavailable");
+            }
+            const goal = await this.goals.restore(goalId);
+            const kind = projectInputKind(trigger);
+            const targetRunId = triggerRunId(trigger);
+            return {
+                ok: true,
+                found: true,
+                receipt: {
+                    goalId,
+                    inputId,
+                    kind,
+                    sequence,
+                    status: routeStatus === "unrouted" ? "pending"
+                        : kind === "message" && this.triggers.queuedGoalForTrigger(inputId) === undefined ? "cleared"
+                            : "applied",
+                    admittedAtRevision: 0,
+                    ...(targetRunId === undefined ? {} : { targetRunId }),
+                    ...(routeStatus === "routed" && goal !== undefined
+                        ? { appliedRunId: goal.state.run.id }
+                        : {}),
+                },
+            };
+        });
+    }
+
+    /**
+     * 只读预检一次 Action 审批的最终参数与权限范围。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @param request - 当前 Run、Action、拟修订参数与拟授权期限。
+     * @returns 可审阅结果，或稳定拒绝。
+     * @throws 项目已开始关闭或快照读取失败时抛出。
+     * @remarks 预检不保存批准、不激活授权、不解除等待，也不执行 Action。
+     * @example
+     * ```ts
+     * const review = await project.reviewActionApproval(goalId, { runId, actionId });
+     * ```
+     */
+    reviewActionApproval(
+        goalId: string,
+        request: ReviewActionApprovalRequest,
+    ): Promise<ActionApprovalReviewResult> {
+        return this.runAccepted(() => this.runtime.sessions.reviewActionApproval(goalId, request));
+    }
+
+    /**
+     * 从已确认退出的 Worker 检查点恢复原 Run。
+     *
+     * @param request - 目标 Goal、原 Run、提交修订、输入身份与未知副作用确认。
+     * @returns 已受理恢复请求的稳定引用。
+     * @throws 输入身份冲突、恢复记录不存在、修订或 Run 过期、缺少未知副作用确认，
+     * 或 Worker/存储失败时抛出。
+     * @remarks 恢复只接受本 Supervisor 观察并持久化的退出证据；运行中的 Goal 必须显式
+     * 确认可能的外部副作用。恢复继续原 Run，不创建新 Goal。
+     * @example
+     * ```ts
+     * await project.resume({ goalId, runId, commitRevision, inputId: "resume-1" });
+     * ```
+     */
+    resume(request: ResumeGoalRequest): Promise<ResumeGoalResult> {
+        return this.runAccepted(async () => {
+            if (this.triggers.read(request.inputId) !== undefined) throw new Error("Input ID already exists");
+            const goal = await this.goals.restore(request.goalId);
+            if (goal === undefined) throw new Error("Goal was not found");
+            const recovery = this.triggers.workerRecovery(request.goalId);
+            if (recovery === undefined || goal.state.run.id !== request.runId
+                || (goal.state.commitRevision ?? 0) !== request.commitRevision) {
+                throw new Error("Goal recovery target does not match the current checkpoint");
+            }
+            if (recovery.status !== "pending") {
+                throw new Error("Goal has no pending Worker recovery checkpoint");
+            }
+            const lifecycle = this.triggers.read(recovery.lifecycleTriggerId);
+            if (lifecycle === undefined) throw new Error("Goal recovery checkpoint has no exit evidence");
+            const trigger: Trigger = {
+                id: request.inputId,
+                name: "Resume Goal checkpoint",
+                type: "instruction",
+                source: { role: "external", externalId: this.externalId },
+                target: "supervisor",
+                goalId: request.goalId,
+                replyTo: lifecycle.id,
+                payload: {
+                    action: "resume",
+                    runId: request.runId,
+                    acknowledgeUnknownEffects: request.acknowledgeUnknownEffects === true,
+                },
+                sentAt: this.triggers.read(request.inputId)?.sentAt ?? new Date().toISOString(),
+            };
+            await this.scheduler.handleWorkerRecoveryTrigger(
+                trigger,
+                this.userPrincipal(false, request.goalId),
+            );
+            await this.scheduler.pump();
+            if (this.triggers.read(request.inputId) === undefined) {
+                throw new Error("Goal recovery input was not persisted");
+            }
+            return { goalId: request.goalId, runId: request.runId, inputId: request.inputId };
+        });
+    }
+
+    /**
+     * 建立 Goal 的已提交状态与后续输出订阅。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @returns 以 `state_sync` 开头的订阅；Goal 不存在时返回 `undefined`。
+     * @throws 项目已开始关闭、Goal 不可读或订阅资源建立失败时抛出。
+     * @remarks
+     * 订阅创建即注册缓冲并读取一致快照，重连、背压或进程重启后可再次建立并从持久
+     * 状态补齐。关闭订阅不取消执行，也不影响其他订阅。
+     * @example
+     * ```ts
+     * const subscription = await project.subscribeGoal(goalId);
+     * ```
+     */
+    subscribeGoal(goalId: string): Promise<ProjectGoalSubscription | undefined> {
+        return this.runAccepted(async () => {
+            const opened = await this.runtime.sessions.open(goalId);
+            if (!opened.ok) {
+                if (opened.error.code === "GOAL_NOT_FOUND") return undefined;
+                throw new Error(opened.error.message);
+            }
+            const session = opened.session;
+            const stream = session.events();
+            let subscription: ProjectGoalSubscription | undefined;
+            let closed = false;
+            let recoveryTimer: ReturnType<typeof setInterval> | undefined;
+            let unsubscribeLiveActivity: (() => void) | undefined;
+            let recoveryCheckActive = false;
+            let lastStateJson = "";
+            let lastRecoverySignature = this.recoverySignature(goalId);
+
+            const close = (): void => {
+                if (closed) return;
+                closed = true;
+                if (recoveryTimer !== undefined) clearInterval(recoveryTimer);
+                unsubscribeLiveActivity?.();
+                stream.close();
+                session.detach();
+                queue.close();
+                if (subscription !== undefined) this.subscriptions.delete(subscription);
+            };
+            const queue = new ProjectGoalEventQueue(close);
+            const push = (event: ProjectGoalEvent): void => {
+                if (closed) return;
+                if (!queue.push(event)) close();
+            };
+            const pushState = (state: GoalSessionState): void => {
+                const projected = this.withProjectExecutionState(goalId, state);
+                const serialized = JSON.stringify(projected);
+                if (serialized === lastStateJson) return;
+                lastStateJson = serialized;
+                push({ type: "state_sync", state: projected });
+            };
+            const pushFault = (
+                code: "gap" | "read_failed" | "backpressure" | "publisher_closed",
+                resync: readonly string[],
+            ): void => {
+                push({ type: "stream_fault", code, resync });
+            };
+            const checkRecovery = (): void => {
+                if (closed || recoveryCheckActive) return;
+                const signature = this.recoverySignature(goalId);
+                if (signature === lastRecoverySignature) return;
+                recoveryCheckActive = true;
+                void this.runtime.sessions.readSessionState(goalId).then((state) => {
+                    if (state === undefined) {
+                        pushFault("read_failed", ["session"]);
+                        return;
+                    }
+                    lastRecoverySignature = signature;
+                    pushState(state);
+                }, () => {
+                    pushFault("read_failed", ["session"]);
+                }).finally(() => {
+                    recoveryCheckActive = false;
+                });
+            };
+
+            unsubscribeLiveActivity = this.scheduler.subscribeLiveActivity(goalId, ({ payload }) => {
+                if (closed) return;
+                if (isCommittedAnswerPush(payload)) {
+                    push({ type: "committed_answer", push: payload });
+                    return;
+                }
+                if (!isLiveEvent(payload) || payload.goalId !== goalId) return;
+                if (payload.type === "activity") {
+                    push({ type: "worker", event: payload });
+                    return;
+                }
+                if (payload.type === "stream_fault") {
+                    pushFault(payload.code, payload.resync);
+                    if (payload.code === "backpressure") close();
+                }
+            });
+            recoveryTimer = setInterval(checkRecovery, PROJECT_RECOVERY_POLL_INTERVAL_MS);
+            recoveryTimer.unref?.();
+
+            const initialState = this.withProjectExecutionState(goalId, opened.state);
+            lastStateJson = JSON.stringify(initialState);
+            push({ type: "state_sync", state: initialState });
+
+            void (async () => {
+                try {
+                    for await (const event of stream) {
+                        if (closed) return;
+                        if (event.type === "state_sync") {
+                            pushState(event.state);
+                            continue;
+                        }
+                        if (event.type === "stream_fault") {
+                            pushFault(event.event.kind === "gap" ? "gap" : "read_failed", ["session"]);
+                            continue;
+                        }
+                        if (event.type === "closed") {
+                            push({ type: "closed", reason: event.reason });
+                            close();
+                            continue;
+                        }
+                        push({ type: "session", event });
+                    }
+                    if (!closed) {
+                        push({ type: "closed", reason: stream.closeReason ?? "publisher_closed" });
+                        close();
+                    }
+                } catch {
+                    if (!closed) {
+                        pushFault("read_failed", ["session"]);
+                        close();
+                    }
+                }
+            })();
+
+            subscription = {
+                goalId: opened.state.goalId,
+                state: initialState,
+                events: queue,
+                close,
+            };
+            this.subscriptions.add(subscription);
+            return subscription;
+        });
+    }
+
+    /**
+     * 将人工回复路由到当前 Goal 的等待。
+     *
+     * @remarks
+     * 回复按 `goalId`、`runId` 与 `requestId` 定位当前等待，并复用 Worker 的交互路由。
+     * 返回时回复已由 Worker 应用并完成持久化路由。
+     *
+     * @param request - 目标 Goal、Run、等待请求、输入 ID 与用户动作。
+     * @returns 已受理回复的稳定引用。
+     * @throws Goal、Run 或等待不匹配，Worker 未接管，或存储/IPC 失败时抛出。
+     * @example
+     * ```ts
+     * await project.respond({ goalId, runId, requestId, inputId: "answer-1", action });
+     * ```
+     */
+    respond(request: RespondToGoalRequest): Promise<RespondToGoalResult> {
+        return this.runAccepted(async () => {
+            if (this.triggers.read(request.inputId) !== undefined) throw new Error("Input ID already exists");
+            const goal = await this.goals.restore(request.goalId);
+            if (goal === undefined) throw new Error("Goal was not found");
+            const pending = goal.state.run.pendingInteraction;
+            const pendingActionId = goal.state.run.pendingAction?.action.actionId;
+            if (goal.state.run.id !== request.runId
+                || goal.state.run.status !== "waiting"
+                || (pending?.requestId !== request.requestId && pendingActionId !== request.requestId)) {
+                throw new Error("Interaction target does not match the current Goal wait");
+            }
+            await this.awaitRoutableWait(request.goalId);
+            const queue = this.triggers.queueRecord(request.goalId);
+            if (queue?.workerId === undefined || queue.generation === undefined) {
+                throw new Error("Interaction target has no attached Worker");
+            }
+            const permissionRequest = pendingActionId === undefined
+                ? undefined
+                : this.scheduler.actionPermissionStatuses(request.goalId)
+                    .find((item) => item.pending && item.request.actionId === pendingActionId);
+            const replyTo = permissionRequest?.request.requestId ?? goal.definition.triggerContext?.triggerId;
+            if (replyTo === undefined) throw new Error("Interaction target has no reply trigger");
+            const trigger: Trigger = {
+                id: request.inputId,
+                name: "Answer Goal interaction",
+                type: "interaction",
+                source: { role: "external", externalId: this.externalId },
+                target: "worker",
+                goalId: request.goalId,
+                replyTo,
+                payload: { action: "answered", answer: request.action },
+                sentAt: new Date().toISOString(),
+            };
+            const result = await this.scheduler.handleInteractionTrigger(trigger, this.userPrincipal(false, request.goalId));
+            if (result.progress.kind === "rejected" || this.triggers.routeStatus(request.inputId) !== "routed") {
+                throw new Error("Interaction response was not applied");
+            }
+            return { goalId: request.goalId, runId: request.runId, inputId: request.inputId };
+        });
+    }
+
+    /**
+     * 停止受理新调用并结算项目自有资源。
+     *
+     * @returns 已受理调用、Worker、Runtime、存储与 Supervisor 锁都完成结算后完成。
+     * @throws 任一资源未确认关闭时抛出；失败结果会被后续调用复用。
+     * @remarks 关闭先停止新调用，再等待已受理调用和 Worker 分离。超过结算期限时报告失败；
+     * 资源结算仍按原顺序推进，锁随资源结算释放。关闭成功后可重新打开并接管保留的 Worker。
+     * @example
+     * ```ts
+     * await project.close();
+     * ```
+     */
+    close(): Promise<void> {
+        if (this.closePromise !== undefined) return this.closePromise;
+        this.closePromise = this.dispose();
+        return this.closePromise;
+    }
+
+    private runAccepted<T>(operation: () => Promise<T>): Promise<T> {
+        if (this.isClosing) return Promise.reject(new Error("Project instance is closed"));
+        const promise = operation();
+        this.activeOperations.add(promise);
+        void promise.finally(() => this.activeOperations.delete(promise)).catch(() => undefined);
+        return promise;
+    }
+
+    private async dispose(): Promise<void> {
+        for (const subscription of [...this.subscriptions]) subscription.close();
+        const detach = Promise.allSettled([...this.activeOperations])
+            .then(() => {
+                for (const subscription of [...this.subscriptions]) subscription.close();
+                return this.scheduler.detachAll();
+            })
+            .then((): unknown[] => [], (error: unknown) => [error]);
+        const settlement = detach.then(async (failures) => {
+            const resources = { runtime: this.runtime, triggers: this.triggers, owner: this.owner };
+            return [...failures, ...await settleProjectResources(resources)];
+        });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([detach, new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("Project operations or Worker detachment did not settle within the grace period")), this.gracePeriodMs);
+            })]);
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
+        }
+        const failures = await settlement;
+        if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+    }
+
+    private recoverySignature(goalId: string): string {
+        const recovery = this.triggers.workerRecovery(goalId);
+        const queue = this.triggers.queueRecord(goalId);
+        const executionOwner = this.scheduler.assignments()
+            .some((assignment) => assignment.goalId === goalId);
+        return JSON.stringify([
+            recovery?.status,
+            recovery?.workerId,
+            recovery?.generation,
+            queue?.status,
+            queue?.workerId,
+            queue?.generation,
+            executionOwner,
+        ]);
+    }
+
+    private withProjectExecutionState(goalId: string, state: GoalSessionState): GoalSessionState {
+        const executionOwner = state.executionOwner
+            || this.scheduler.assignments().some((assignment) => assignment.goalId === goalId);
+        const recoveryPending = this.triggers.workerRecovery(goalId)?.status === "pending";
+        const interruptionActive = state.interruption !== undefined && state.interruption.status !== "finished";
+        return {
+            ...state,
+            executionOwner,
+            needsRecovery: recoveryPending || (!executionOwner
+                && (state.runStatus === "created" || state.runStatus === "running" || interruptionActive)),
+        };
+    }
+
+    private async awaitRoutableWait(goalId: string): Promise<void> {
+        const deadline = Date.now() + 5_000;
+        for (;;) {
+            const queue = this.triggers.queueRecord(goalId);
+            if (queue?.status === "waiting" && queue.workerId !== undefined && queue.generation !== undefined) return;
+            if (Date.now() >= deadline) throw new Error("Goal wait is not routable to its Worker yet");
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+    }
+
+    private userPrincipal(mayCreateGoal: boolean, goalId?: string): TriggerIngressPrincipal {
+        return {
+            role: "user",
+            externalId: this.externalId,
+            mayCreateGoal,
+            goalIds: goalId === undefined ? [] : [goalId],
+        };
+    }
+}
+
+/**
+ * 装配一个完整的本地项目实例。
+ *
+ * @param options - 已解析身份、宿主环境与外部身份。
+ * @returns 已取得锁、完成 Runtime/Trigger/Scheduler 装配并接管 Worker 的实例。
+ * @throws 任一装配或恢复步骤失败时抛出；已取得资源会先结算。
+ * @example
+ * ```ts
+ * const identity = await resolveLocalProjectIdentity("/workspace/project", env);
+ * const project = await openProjectInstance({ identity, env, externalId: "local" });
+ * ```
+ */
+export async function openProjectInstance(options: {
+    readonly identity: LocalProjectIdentity;
+    readonly env: NodeJS.ProcessEnv;
+    readonly externalId: string;
+}): Promise<ProjectInstance> {
+    const { identity, env, externalId } = options;
+    const homePaths = resolveLazyGoalHomePaths(env);
+    const workspacePaths = await resolveWorkspaceHomePaths(homePaths, identity.workspaceIdentityRoot);
+    await ensureSecureHomeDirectories(homePaths);
+    if (existsSync(homePaths.settingsFile)) await ensureSecureConfigFile(homePaths.settingsFile);
+    await ensureWorkspaceManifest(workspacePaths, identity.workspaceIdentityRoot);
+    await ensureSecureWorkspaceDirectories(workspacePaths);
+    const { project } = await startProject({
+        dataDirectory: identity.dataDirectory,
+        env,
+        externalId,
+        createRuntime: () => createRuntimeComposition({
+            cwd: identity.workspaceRoot,
+            workspaceIdentityRoot: identity.workspaceIdentityRoot,
+            dataDirectory: identity.dataDirectory,
+            env,
+        }),
+    });
+    return project;
+}
+
+/** @internal 为已由宿主装配的 Runtime 启动同一套项目服务。 */
+export async function startProject(options: {
+    readonly dataDirectory: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly externalId: string;
+    readonly createRuntime: () => Promise<RuntimeComposition>;
+    readonly gracePeriodMs?: number | undefined;
+}): Promise<{
+    readonly project: ProjectInstance;
+    readonly triggers: TriggerStore;
+    readonly goals: JsonFileGoalStore;
+    readonly scheduler: WorkerScheduler;
+}> {
+
+    const { dataDirectory, env, externalId, createRuntime, gracePeriodMs } = options;
+    await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+    const owner = new SupervisorOwnership(join(dataDirectory, "supervisor-owner.db"));
+    let runtime: RuntimeComposition | undefined;
+    let triggers: TriggerStore | undefined;
+    let scheduler: WorkerScheduler | undefined;
+    try {
+        const projectRuntime = await createRuntime();
+        runtime = projectRuntime;
+        triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
+        const goals = new JsonFileGoalStore(projectRuntime.goalsDirectory);
+        const workerScheduler = new WorkerScheduler({
+            owner,
+            triggers,
+            goals,
+            cwd: projectRuntime.workspaceRoot,
+            dataDirectory,
+            env,
+            notifyGoalSaved: (goalId) => projectRuntime.sessionMetricsService.notifyGoalSaved(goalId),
+            notifyModelCallMetric: (event) => {
+                if (event.phase === "started") {
+                    projectRuntime.sessionMetricsService.notifyModelCallStarted(event.goalId, event.runId, event.callId);
+                } else {
+                    projectRuntime.sessionMetricsService.notifyModelCallFinished(event.goalId, event.runId, event.callId);
+                }
+            },
+            clearModelCallMetrics: (goalId) => projectRuntime.sessionMetricsService.clearExternalActiveCalls(goalId),
+            readPermissionProfile: () => projectRuntime.permissionProfileStore.get(projectRuntime.workspaceId),
+            readToolReplayPolicy: (toolId) => projectRuntime.toolRegistry.get(toolId)?.replayPolicy,
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose }) =>
+                projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose),
+        });
+        scheduler = workerScheduler;
+        for (const queued of triggers.goalQueueRecords()) {
+            await goals.releaseCreationIntent(queued.triggerId);
+        }
+        await resumeUnroutedWorkTriggers(owner, triggers, goals, projectRuntime.adapter,
+            (intent, reservedGoalId, workspaceMode) => createGoalThroughWorker(
+                projectRuntime, workerScheduler, reservedGoalId ?? projectRuntime.goalIdGenerator(),
+                intent, projectRuntime.defaultModelSelection, workspaceMode,
+            ));
+        await workerScheduler.pump();
+        const project = new ProjectInstance({ runtime: projectRuntime, owner, triggers, goals,
+            scheduler: workerScheduler, externalId, gracePeriodMs });
+        return { project, triggers, goals, scheduler: workerScheduler };
+    } catch (error) {
+        const cleanupFailures = await settleProjectResources({ scheduler, triggers, runtime, owner });
+        if (cleanupFailures.length > 0) {
+            throw Object.assign(
+                new AggregateError([error, ...cleanupFailures], "Project startup failed and cleanup was incomplete"),
+                { cleanupIncomplete: true as const },
+            );
+        }
+        throw error;
+    }
+}
+
+async function createGoalThroughWorker(
+    runtime: RuntimeComposition,
+    scheduler: WorkerScheduler,
+    goalId: string,
+    intent: string,
+    modelSelection: GoalModelSelection,
+    workspaceMode: "shared" | "worktree",
+): Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }> {
+    const workspace = await allocateGoalWorkspace(runtime.workspaceRoot, runtime.dataDirectory, goalId, workspaceMode);
+    const goal = await scheduler.createGoal({ goalId, intent, modelSelection }, workspace);
+    return {
+        goal,
+        authorization: {
+            workspace,
+            toolIds: goal.definition.profile.toolIds.filter((toolId) => runtime.toolRegistry.get(toolId) !== undefined),
+        },
+    };
+}
+
+const PROJECT_RECOVERY_POLL_INTERVAL_MS = 250;
+const MAX_PROJECT_EVENT_BACKLOG = 256;
+
+function projectSessionInputReceipt(receipt: SessionInputReceipt): ProjectInputReceipt {
+    return {
+        goalId: receipt.goalId,
+        inputId: receipt.inputId,
+        kind: receipt.kind,
+        sequence: receipt.sequence,
+        status: receipt.status,
+        admittedAtRevision: receipt.admittedAtRevision,
+        ...(receipt.targetRunId === undefined ? {} : { targetRunId: receipt.targetRunId }),
+        ...(receipt.appliedRunId === undefined ? {} : { appliedRunId: receipt.appliedRunId }),
+        ...(receipt.messageIndex === undefined ? {} : { messageIndex: receipt.messageIndex }),
+    };
+}
+
+function triggerGoalId(trigger: Trigger): string | undefined {
+    return "goalId" in trigger ? trigger.goalId : undefined;
+}
+
+function triggerRunId(trigger: Trigger): string | undefined {
+    if (trigger.type === "instruction") return trigger.payload.runId;
+    if (trigger.type === "response" && trigger.payload.action !== "goal_created") return trigger.payload.runId;
+    return undefined;
+}
+
+function projectInputKind(trigger: Trigger): SessionInputKind {
+    if (trigger.type === "instruction" && trigger.payload.action === "cancel") return "interrupt";
+    if (trigger.type === "interaction" && trigger.payload.action === "answered") return "respond";
+    if (trigger.type === "instruction" && trigger.payload.action === "resume") return "resume";
+    return "message";
+}
+
+function isCommittedAnswerPush(value: unknown): value is CommittedAnswerPush {
+    return typeof value === "object" && value !== null
+        && (value as { readonly kind?: unknown }).kind === "committed_answer";
+}
+
+class ProjectGoalEventQueue implements AsyncIterable<ProjectGoalEvent>, AsyncIterator<ProjectGoalEvent> {
+    private readonly events: ProjectGoalEvent[] = [];
+    private readonly waiters: Array<(result: IteratorResult<ProjectGoalEvent>) => void> = [];
+    private closed = false;
+
+    constructor(private readonly onReturn: () => void) {}
+
+    push(event: ProjectGoalEvent): boolean {
+        if (this.closed) return false;
+        const waiter = this.waiters.shift();
+        if (waiter !== undefined) {
+            waiter({ value: event, done: false });
+            return true;
+        }
+        if (this.events.length >= MAX_PROJECT_EVENT_BACKLOG) {
+            this.events.length = 0;
+            this.events.push({ type: "stream_fault", code: "backpressure", resync: ["session"] });
+            this.closed = true;
+            return false;
+        }
+        this.events.push(event);
+        return true;
+    }
+
+    close(): void {
+        if (this.closed) return;
+        this.closed = true;
+        for (const waiter of this.waiters.splice(0)) {
+            waiter({ value: undefined, done: true });
+        }
+    }
+
+    next(): Promise<IteratorResult<ProjectGoalEvent>> {
+        const event = this.events.shift();
+        if (event !== undefined) return Promise.resolve({ value: event, done: false });
+        if (this.closed) return Promise.resolve({ value: undefined, done: true });
+        return new Promise((resolve) => this.waiters.push(resolve));
+    }
+
+    return(): Promise<IteratorResult<ProjectGoalEvent>> {
+        this.events.length = 0;
+        this.onReturn();
+        return Promise.resolve({ value: undefined, done: true });
+    }
+
+    [Symbol.asyncIterator](): AsyncIterator<ProjectGoalEvent> {
+        return this;
+    }
+}
+
+async function settleProjectResources(resources: {
+    readonly scheduler?: WorkerScheduler | undefined;
+    readonly triggers: TriggerStore | undefined;
+    readonly runtime: RuntimeComposition | undefined;
+    readonly owner: SupervisorOwnership | undefined;
+}): Promise<readonly unknown[]> {
+    const failures: unknown[] = [];
+    try {
+        await resources.scheduler?.detachAll();
+    } catch (error) {
+        failures.push(error);
+    }
+    try {
+        await resources.runtime?.lifecycle.close();
+    } catch (error) {
+        failures.push(error);
+    }
+    try {
+        resources.triggers?.close();
+    } catch (error) {
+        failures.push(error);
+    }
+    try {
+        await resources.owner?.close();
+    } catch (error) {
+        failures.push(error);
+    }
+    return failures;
+}

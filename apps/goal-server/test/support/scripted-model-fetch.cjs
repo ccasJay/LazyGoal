@@ -1,0 +1,153 @@
+"use strict";
+
+/**
+ * 测试专用的模型响应 preload。
+ *
+ * Worker 以独立进程启动，父进程的 fetch 替身不会自动传入；测试通过
+ * `NODE_OPTIONS=--require <本文件>` 让父进程与 Worker 共用同一套脚本化响应，
+ * 不监听 HTTP 端口。
+ */
+
+const fs = require("node:fs");
+
+const state = { runCalls: 0, approvalCalls: 0 };
+
+function chatChunk(delta, finishReason = null) {
+    return {
+        id: "scripted-model",
+        object: "chat.completion.chunk",
+        created: 0,
+        model: "scripted-model",
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+    };
+}
+
+function textFrames(text) {
+    return [
+        `data: ${JSON.stringify(chatChunk({ content: text }))}\n\n`,
+        `data: ${JSON.stringify(chatChunk({}, "stop"))}\n\n`,
+        "data: [DONE]\n\n",
+    ].join("");
+}
+
+function toolFrames(toolId, args, callId) {
+    return [
+        {
+            tool_calls: [{
+                index: 0,
+                id: callId,
+                type: "function",
+                function: { name: toolId, arguments: JSON.stringify(args) },
+            }],
+        },
+        {},
+    ].map((delta, index) =>
+        `data: ${JSON.stringify(chatChunk(delta, index === 1 ? "tool_calls" : null))}\n\n`,
+    ).join("") + "data: [DONE]\n\n";
+}
+
+function completionResponse(body) {
+    const tools = Array.isArray(body.tools) ? body.tools : [];
+    const toolNames = tools.flatMap((tool) =>
+        typeof tool === "object" && tool !== null && "function" in tool
+            && typeof tool.function === "object" && tool.function !== null
+            && "name" in tool.function && typeof tool.function.name === "string"
+            ? [tool.function.name]
+            : []);
+    if (toolNames.length === 0) {
+        return new Response(textFrames("Scripted goal"), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+        });
+    }
+    if (shouldHangRun(body) && !fs.existsSync(process.env.SCRIPTED_MODEL_HANG_MARKER)) {
+        fs.writeFileSync(process.env.SCRIPTED_MODEL_HANG_MARKER, "hung");
+        return new Response(new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode(": waiting for worker exit\n\n"));
+            },
+        }), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+        });
+    }
+    if (toolNames.includes("system_review_completion")) {
+        return new Response(
+            toolFrames("system_review_completion", { result: { kind: "accept" } }, "scripted-review"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+    }
+
+    if (JSON.stringify(body.messages).includes("Run the approval fixture")) {
+        state.approvalCalls += 1;
+        const step = [
+            ["system_start_run_stage", { target: "Write the fixture marker", acceptanceCriteria: ["The marker exists"] }],
+            ["system_find_tools", { query: "bash" }],
+            ["bash", {
+                command: "printf approved > approved.txt",
+                sandboxAccess: { network: { targets: ["127.0.0.1:9"], purpose: "Request an explicit permission decision" } },
+            }],
+        ][state.approvalCalls - 1];
+        if (step !== undefined) {
+            return new Response(toolFrames(step[0], step[1], `approval-${state.approvalCalls}`), {
+                status: 200, headers: { "content-type": "text/event-stream" },
+            });
+        }
+        if (state.approvalCalls === 4) {
+            return completed(body, "The marker was written.", "approval-stage-complete", "system_complete_run_stage");
+        }
+        return completed(body, "The marker was written.", `approval-complete-${state.approvalCalls}`);
+    }
+
+    state.runCalls += 1;
+    if (state.runCalls === 1) {
+        return new Response(toolFrames("ask_user", {
+            questions: [{
+                header: "Choice",
+                question: "Which option should I use?",
+                options: [{ label: "Option A" }, { label: "Option B" }],
+                multiSelect: false,
+            }],
+        }, "scripted-question"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (state.runCalls === 2) return completed(body, "I will use Option A.", "scripted-complete");
+    return new Response("The scripted model has no further response", { status: 500 });
+}
+
+function shouldHangRun(body) {
+    const intent = process.env.SCRIPTED_MODEL_HANG_INTENT;
+    const marker = process.env.SCRIPTED_MODEL_HANG_MARKER;
+    return typeof intent === "string" && intent.length > 0
+        && typeof marker === "string" && marker.length > 0
+        && JSON.stringify(body.messages).includes(intent);
+}
+
+function completed(body, summary, callId, toolId = "system_complete_task") {
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const matches = [...JSON.stringify(messages).matchAll(/Valid committed evidence sequences: ([0-9, ]+)/g)];
+    const evidenceSequences = matches.at(-1)?.[1]?.split(",").map((value) => Number(value.trim()))
+        .filter(Number.isSafeInteger) ?? [];
+    const streamText = process.env.SCRIPTED_MODEL_STREAM_TEXT;
+    const textFrame = typeof streamText === "string" && streamText.length > 0
+        ? `data: ${JSON.stringify(chatChunk({ content: streamText }))}\n\n`
+        : "";
+    return new Response(textFrame + toolFrames(toolId, { summary, evidenceSequences }, callId), {
+        status: 200, headers: { "content-type": "text/event-stream" },
+    });
+}
+
+function install() {
+    if (globalThis.fetch?.scriptedModel === true) return;
+    const originalFetch = globalThis.fetch.bind(globalThis);
+    const scriptedFetch = async (input, init) => {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (typeof body?.model !== "string") return originalFetch(input, init);
+        return completionResponse(body);
+    };
+    scriptedFetch.scriptedModel = true;
+    globalThis.fetch = scriptedFetch;
+}
+
+install();
+
+module.exports = { install };

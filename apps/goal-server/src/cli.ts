@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,10 +38,6 @@ import {
     type ModelPreference,
     type ModelPreferenceStore,
 } from "../../../packages/runtime/src/index";
-import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
-import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
-import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
-import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import {
     isAcceptableBaseUrl,
@@ -53,9 +48,7 @@ import {
     resolveLazyGoalHomePaths,
     resolveWorkspaceHomePaths,
     SettingsConfigurationError,
-    SettingsFileConflictError,
     SettingsFileError,
-    updateSettingsFile,
 } from "../../../packages/config/src/index";
 import type {
     BrowserExecutionState,
@@ -69,7 +62,6 @@ import {
     type CompositionRoot,
     type CompositionRootOptions,
 } from "./composition-root";
-import { allocateGoalWorkspace, resumeUnroutedWorkTriggers, WorkerScheduler } from "./runtime/index";
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
 
 /** 把目录领域描述映射为 Web 投影允许接收的非敏感字段。 */
@@ -187,61 +179,8 @@ export async function runServerSession(
 
     process.on("SIGINT", onSigint);
     try {
-        await mkdir(root.dataDirectory, { recursive: true, mode: 0o700 });
-        const triggerOwner = new SupervisorOwnership(join(root.dataDirectory, "supervisor-owner.db"));
-        const triggerStore = new TriggerStore(join(root.dataDirectory, "triggers.db"));
-        const supervisorGoals = new JsonFileGoalStore(root.goalsDirectory);
-        const workerScheduler = new WorkerScheduler({
-            owner: triggerOwner,
-            triggers: triggerStore,
-            goals: supervisorGoals,
-            cwd: root.workspaceRoot,
-            dataDirectory: root.dataDirectory,
-            env: process.env,
-            notifyGoalSaved: (goalId) => root.sessionMetricsService.notifyGoalSaved(goalId),
-            notifyModelCallMetric: (event) => {
-                if (event.phase === "started") {
-                    root.sessionMetricsService.notifyModelCallStarted(event.goalId, event.runId, event.callId);
-                } else {
-                    root.sessionMetricsService.notifyModelCallFinished(event.goalId, event.runId, event.callId);
-                }
-            },
-            clearModelCallMetrics: (goalId) => root.sessionMetricsService.clearExternalActiveCalls(goalId),
-            readPermissionProfile: () => root.permissionProfileStore.get(root.workspaceId),
-            readToolReplayPolicy: (toolId) => root.toolRegistry.get(toolId)?.replayPolicy,
-            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose }) =>
-                root.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose),
-        });
-        root.resources.register({ close: async () => {
-            try { await workerScheduler.detachAll(); }
-            finally {
-                triggerStore.close();
-                await triggerOwner.close();
-            }
-        } });
-        const createRecoveredGoal = async (
-            intent: string,
-            reservedGoalId: string | undefined,
-            workspaceMode: "shared" | "worktree",
-        ) => {
-            const goalId = reservedGoalId ?? root.goalIdGenerator();
-            const workspace = await allocateGoalWorkspace(root.workspaceRoot, root.dataDirectory, goalId, workspaceMode);
-            const goal = await workerScheduler.createGoal({
-                goalId,
-                intent,
-                modelSelection: root.defaultModelSelection,
-            }, workspace);
-            const authorization: GoalTriggerContext["authorization"] = {
-                workspace,
-                toolIds: goal.definition.profile.toolIds.filter((toolId) => root.toolRegistry.get(toolId) !== undefined),
-            };
-            return { goal, authorization };
-        };
-        for (const queued of triggerStore.goalQueueRecords()) {
-            await supervisorGoals.releaseCreationIntent(queued.triggerId);
-        }
-        await resumeUnroutedWorkTriggers(triggerOwner, triggerStore, supervisorGoals, root.adapter, createRecoveredGoal);
-        await workerScheduler.pump();
+        const { project: browserProject, triggers: triggerStore,
+            goals: supervisorGoals, scheduler: workerScheduler } = await root.openProject(access.externalId);
         const staticDirectory = process.env.LAZYGOAL_STATIC_DIR
             ? resolve(process.env.LAZYGOAL_STATIC_DIR)
             : resolve(dirname(fileURLToPath(import.meta.url)), "../../goal-board/dist");
@@ -478,10 +417,10 @@ export async function runServerSession(
             assertSpecWritingAvailable: () => root.checkSpecWritingAvailable(),
             externalId: access.externalId,
             root,
-            owner: triggerOwner,
             triggers: triggerStore,
             scheduler: workerScheduler,
             goals: supervisorGoals,
+            project: browserProject,
             resolveModelSelection: async (command) => {
                 try {
                     const { selection } = await readDraftModel();
@@ -498,7 +437,7 @@ export async function runServerSession(
             },
         });
         root.httpService.mount("/", createBrowserWorkspaceRoutes(root.workspaceRoot));
-        const homePathsForSettings = resolveLazyGoalHomePaths(process.env);
+        const homePathsForSettings = resolveLazyGoalHomePaths(root.env);
         const workspaceHomePathsForMetrics = await resolveWorkspaceHomePaths(homePathsForSettings, root.workspaceRoot);
         root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot, {
             workspaceDataDirectory: workspaceHomePathsForMetrics.workspaceDirectory,
@@ -630,27 +569,22 @@ export async function runServerSession(
                     if (input.edits.some(edit => edit.path[0] !== "providers")) {
                         return { ok: false as const, error: "settings_path_not_writable" as const };
                     }
-                    try {
-                        const version = await updateSettingsFile(
-                            homePathsForSettings.settingsFile,
-                            input.expected,
-                            input.edits.map(edit => ({ path: edit.path, value: edit.value })),
-                        );
-                        return { ok: true as const, version };
-                    } catch (error) {
-                        if (error instanceof SettingsFileConflictError) return { ok: false as const, error: "settings_conflict" as const };
-                        if (error instanceof SettingsFileError) {
-                            return {
-                                ok: false as const,
-                                error: "settings_invalid" as const,
-                                diagnostics: error.diagnostics.map(item => ({
-                                    path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."),
-                                    message: item.message,
-                                })),
-                            };
-                        }
-                        throw error;
+                    const result = await root.writeSettings({
+                        expected: input.expected,
+                        edits: input.edits.map(edit => ({ path: edit.path, value: edit.value })),
+                    });
+                    if (result.ok) return { ok: true as const, version: result.version };
+                    if (result.error === "settings_conflict") {
+                        return { ok: false as const, error: "settings_conflict" as const };
                     }
+                    return {
+                        ok: false as const,
+                        error: "settings_invalid" as const,
+                        diagnostics: result.diagnostics.map(item => ({
+                            path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."),
+                            message: item.message,
+                        })),
+                    };
                 },
             },
             providerActions: {
@@ -867,7 +801,7 @@ export async function runServerSession(
             await root.httpService.close().catch((error: unknown) => {
                 process.stderr.write(`HTTP shutdown incomplete: ${error instanceof Error ? error.message : String(error)}\n`);
             });
-            await root.lifecycle.close().catch((error: unknown) => {
+            await root.closeProject().catch((error: unknown) => {
                 process.stderr.write(`Runtime shutdown incomplete: ${error instanceof Error ? error.message : String(error)}\n`);
             });
         }

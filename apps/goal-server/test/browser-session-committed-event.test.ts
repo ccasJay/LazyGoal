@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { LLMAdapter } from "../../../packages/llm-core/src/index";
-import { createGoal } from "../../../packages/runtime/src/index";
+import {
+    createGoal,
+    projectGoalSessionState,
+    type Session,
+    type SessionOutputEvent,
+    type SessionOutputStream,
+} from "../../../packages/runtime/src/index";
 import type { Goal } from "../../../packages/runtime/src/domain";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -16,6 +22,7 @@ import type { RuntimeComposition } from "../src/runtime";
 import type { WorkerScheduler } from "../src/runtime/worker-scheduler";
 import type { BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
 import { createTriggerBrowserSessionPort } from "../src/browser-session-port";
+import { ProjectInstance } from "../src/project-instance";
 import { committedAnswerPush } from "../src/runtime/worker-scheduler";
 
 const profile = {
@@ -44,7 +51,7 @@ test("已保存快照的最终答复投影携带身份、位置、修订与有�
         content,
         runId: "run-projection",
         purpose: "answer" as const,
-        profileId: "profile-1",
+        assistant: { profileId: "profile-1" },
         source: { kind: "completion_candidate" as const, candidateId: "call-answer" },
         position: { afterSequence: 7, order: 0 },
     });
@@ -114,17 +121,48 @@ test("Goal 订阅转发 Supervisor 成功保存后的正式答复推送", async 
         assignments() { return []; },
         actionPermissionStatuses() { return []; },
     } as unknown as WorkerScheduler;
+    const sessionState = projectGoalSessionState({ goal, executionOwner: true });
+    let detached = false;
+    const session = {
+        events(): SessionOutputStream {
+            const closed = Promise.withResolvers<IteratorResult<SessionOutputEvent>>();
+            let isClosed = false;
+            return {
+                get closed() { return isClosed; },
+                get closeReason() { return isClosed ? "closed" : undefined; },
+                close() {
+                    isClosed = true;
+                    closed.resolve({ done: true, value: undefined });
+                },
+                [Symbol.asyncIterator]() { return { next: () => closed.promise }; },
+            };
+        },
+        detach() { detached = true; },
+    } as unknown as Session;
+    const sessions = {
+        open: async () => ({ ok: true as const, state: sessionState, session }),
+        readSessionState: async () => sessionState,
+    } as unknown as RuntimeComposition["sessions"];
     const root = {
         abortController: new AbortController(),
         adapter: { async generate() { throw new Error("Model calls are outside this test's boundary."); } } satisfies LLMAdapter,
         workspaceRoot,
         dataDirectory,
         toolRegistry: new InMemoryToolRegistry(),
+        sessions,
     } as unknown as RuntimeComposition;
+    const project = new ProjectInstance({
+        runtime: root,
+        owner,
+        triggers,
+        goals,
+        scheduler,
+        externalId: "browser-owner",
+    });
     const port = createTriggerBrowserSessionPort({
         externalId: "browser-owner",
         root,
-        owner,
+        project,
         triggers,
         scheduler,
         goals,
@@ -142,6 +180,20 @@ test("Goal 订阅转发 Supervisor 成功保存后的正式答复推送", async 
     });
 
     try {
+        const subscription = await project.subscribeGoal(goal.id);
+        assert.ok(subscription !== undefined);
+        try {
+            for await (const event of subscription.events) {
+                assert.equal(event.type, "state_sync");
+                assert.equal(listeners.size, 1);
+                break;
+            }
+            assert.equal(listeners.size, 0);
+            assert.equal(detached, true);
+        } finally {
+            subscription.close();
+        }
+
         const opened = await port.openEvents(goal.id);
         assert.equal(opened.ok, true);
         if (!opened.ok) return;
@@ -161,7 +213,7 @@ test("Goal 订阅转发 Supervisor 成功保存后的正式答复推送", async 
                     content: "已保存的正式答复",
                     runId: "run-committed",
                     purpose: "answer" as const,
-                    profileId: profile.id,
+                    assistant: { profileId: profile.id },
                     source: { kind: "completion_candidate" as const, candidateId: "call-committed" },
                     position: { afterSequence: 3, order: 0 },
                 }],

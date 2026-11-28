@@ -11,6 +11,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { createTriggerBrowserSessionPort } from "../src/browser-session-port";
+import { ProjectInstance } from "../src/project-instance";
 import type { RuntimeComposition } from "../src/runtime/index";
 import {
     DEFAULT_TRIGGER_NAME_TIMEOUT_MS,
@@ -99,7 +100,14 @@ async function createHarness(summaryAdapter: LLMAdapter): Promise<CreationHarnes
     const port = createTriggerBrowserSessionPort({
         externalId: "browser-owner",
         root,
-        owner,
+        project: new ProjectInstance({
+            runtime: root,
+            owner,
+            triggers,
+            goals,
+            scheduler,
+            externalId: "browser-owner",
+        }),
         triggers,
         scheduler,
         goals,
