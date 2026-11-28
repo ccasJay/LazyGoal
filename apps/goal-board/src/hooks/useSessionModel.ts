@@ -4,6 +4,11 @@ import type {
   BrowserModelCatalog,
   BrowserReasoningEffort,
 } from "../../../../packages/web-contracts/src/index";
+import {
+  clearGoalEffortPreference,
+  readGoalEffortPreference,
+  writeGoalEffortPreference,
+} from "../goal-effort-preference";
 
 /**
  * 当前输入框使用的模型上下文。
@@ -288,9 +293,11 @@ export function selectCurrentModelName(
  * 模型显示只在同一个 Goal 仍在运行且目录暂缺时回退到最后可用的标签与目录；切到另一个
  * Goal 时丢弃。推理偏好随草稿或 Goal、供应商、连接名与模型 ID 变化而重置，同一 Goal 内
  * 续发消息产生新 Run、目录短暂刷新或由草稿创建同模型 Goal 时保持原选择；模型不再声明原档位时
- * 回到 Default。`onChange` 记录的选择与渲染的 `value` 是同一份结果，提交方直接使用该 `value`。
+ * 回到 Default。非草稿 Goal 的选择按工作区与 Goal 写入当前浏览器存储，重开或重载后
+ * 在模型身份匹配且仍支持该档位时恢复；选回 Default 时删除记录。`onChange` 记录的选择
+ * 与渲染的 `value` 是同一份结果，提交方直接使用该 `value`。
  *
- * @param options - 当前会话、草稿与会话目录、模型名称、在途命令与状态过期标记。
+ * @param options - 当前会话、草稿与会话目录、模型名称、工作区根、在途命令与状态过期标记。
  * @returns 运行中会话使用的模型标签，以及推理控件的档位、值、禁用态与选择入口。
  * @example
  * ```ts
@@ -299,6 +306,7 @@ export function selectCurrentModelName(
  */
 export function useSessionModel({
   session,
+  workspaceRoot,
   draftSessionOpen,
   draftModelCatalog,
   draftModelId,
@@ -308,6 +316,8 @@ export function useSessionModel({
   stateStale,
 }: {
   readonly session: BrowserGoalSessionState | null;
+  /** 服务端报告的工作区根目录；用于隔离当前浏览器的 Goal 级偏好。 */
+  readonly workspaceRoot: string | undefined;
   readonly draftSessionOpen: boolean;
   readonly draftModelCatalog: BrowserModelCatalog | null;
   readonly draftModelId: string | null;
@@ -388,13 +398,67 @@ export function useSessionModel({
       wasDraftRef.current = false;
     }
   }, [draftSessionOpen, goalId, running, catalogLoading, currentModelCatalog, context.provider, context.connectionName, context.modelId]);
+  const effortsKey = context.reasoningEfforts.join("|");
+  useEffect(() => {
+    if (draftSessionOpen || goalId === undefined || workspaceRoot === undefined) return;
+    if (context.modelId === undefined) return;
+    const root = workspaceRoot;
+    const targetGoalId = goalId;
+    setPreference((current) => {
+      if (current?.key === identity) return current;
+      const stored = readGoalEffortPreference(root, targetGoalId);
+      if (stored === undefined) return current;
+      if (stored.provider !== context.provider) return current;
+      if (stored.connectionName !== (context.connectionName ?? null)) return current;
+      if (stored.modelId !== context.modelId) return current;
+      const effort = context.reasoningEfforts.find((option) => option === stored.effort);
+      if (effort === undefined) return current;
+      return { key: identity, modelKey, value: effort };
+    });
+  }, [
+    draftSessionOpen,
+    goalId,
+    workspaceRoot,
+    identity,
+    modelKey,
+    context.provider,
+    context.connectionName,
+    context.modelId,
+    effortsKey,
+  ]);
+  useEffect(() => {
+    if (draftSessionOpen || goalId === undefined || workspaceRoot === undefined) return;
+    if (preference === undefined || preference.key !== identity) return;
+    if (preference.value === undefined) return;
+    if (context.provider === undefined || context.modelId === undefined) return;
+    writeGoalEffortPreference(workspaceRoot, goalId, {
+      provider: context.provider,
+      connectionName: context.connectionName ?? null,
+      modelId: context.modelId,
+      effort: preference.value,
+    });
+  }, [
+    draftSessionOpen,
+    goalId,
+    workspaceRoot,
+    identity,
+    preference,
+    context.provider,
+    context.connectionName,
+    context.modelId,
+  ]);
   return {
     retainedModelLabel: retained?.label ?? currentModelName,
     thinkingEffort: {
       options: context.reasoningEfforts,
       value: resolveEffort(context.reasoningEfforts, reconciled, identity),
       disabled: thinkingEffortDisabled(commandBusy, draftSessionOpen, stateStale, running),
-      onChange: (value) => setPreference({ key: identity, modelKey, value }),
+      onChange: (value) => {
+        setPreference({ key: identity, modelKey, value });
+        if (value === undefined && !draftSessionOpen && goalId !== undefined && workspaceRoot !== undefined) {
+          clearGoalEffortPreference(workspaceRoot, goalId);
+        }
+      },
     },
   };
 }

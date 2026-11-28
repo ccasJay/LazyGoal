@@ -85,6 +85,12 @@ async function pickHigh(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
 }
 
+async function pickEffort(page: Page, label: "Default" | "Low"): Promise<void> {
+  await page.getByRole("button", { name: /^Thinking effort: / }).click();
+  await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+  await page.getByRole("button", { name: `Thinking effort: ${label}`, exact: true }).waitFor();
+}
+
 test("a running Goal keeps its model display when the directory is not loaded", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({
     view: "session",
@@ -190,6 +196,126 @@ test("thinking effort survives a same-goal refresh or new Run and resets when sw
     });
     await waitFor(() => runReads() > beforeRun, "the new Run model directory is read");
     await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("thinking effort is saved per Goal and restored after reopening and reloading", { timeout: 60_000 }, async () => {
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    scenario: createSessionModelScenario({ terminal: true }),
+  });
+  try {
+    const { page } = env;
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await pickHigh(page);
+
+    await page.getByRole("navigation", { name: "Recent goals" })
+      .getByRole("button", { name: SESSION_MODEL_BETA.intent }).click();
+    await page.getByRole("button", { name: /^Current model: Test Model/ }).waitFor();
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await pickEffort(page, "Low");
+
+    await page.getByRole("navigation", { name: "Recent goals" })
+      .getByRole("button", { name: SESSION_MODEL_ALPHA.intent }).click();
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Close session" }).click();
+    await page.getByRole("heading", { name: "Architecture" }).waitFor();
+    await page.getByRole("navigation", { name: "Recent goals" })
+      .getByRole("button", { name: SESSION_MODEL_ALPHA.intent }).click();
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+
+    await page.reload();
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("Default clears the saved thinking effort and model switches stay at Default", { timeout: 60_000 }, async () => {
+  const catalog = sessionCommandScenario.models?.data;
+  assert.ok(catalog);
+  const scenario: FixtureScenario = {
+    ...sessionCommandScenario,
+    models: { data: withEfforts(catalog, ["high", "low"]) },
+  };
+  const env = await launchEnvironment({ view: "session", goalId: COMMAND_GOAL, scenario });
+  try {
+    const { page, server } = env;
+    assert.ok(server);
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await pickHigh(page);
+    await page.reload();
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+
+    await pickEffort(page, "Default");
+    await page.reload();
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+
+    await pickHigh(page);
+    await page.getByRole("button", { name: /^Current model: Test Model/ }).click();
+    const picker = page.getByRole("dialog", { name: "Choose model" });
+    await picker.waitFor();
+    await picker.getByRole("option", { name: /Alternate Model/ }).click();
+    await page.getByRole("button", { name: /^Current model: Alternate Model/ }).waitFor();
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: /^Current model: Alternate Model/ }).waitFor();
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+
+    await pickHigh(page);
+    const current = server.getScenario().models?.data;
+    assert.ok(current);
+    server.updateScenario({ ...server.getScenario(), models: { data: withEfforts(current, ["low"]) } });
+    const reads = countModelReads(page);
+    const before = reads();
+    server.pushEvent(COMMAND_GOAL, {
+      type: "state_committed",
+      goalId: COMMAND_GOAL,
+      commitRevision: 5,
+      changed: ["model"],
+    });
+    await waitFor(() => reads() > before, "the model directory is re-read");
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a restored thinking effort is sent with the continuation message", { timeout: 60_000 }, async () => {
+  const catalog = sessionCommandScenario.models?.data;
+  assert.ok(catalog);
+  const scenario: FixtureScenario = {
+    ...sessionCommandScenario,
+    models: { data: withEfforts(catalog, ["high", "low"]) },
+  };
+  const env = await launchEnvironment({ view: "session", goalId: COMMAND_GOAL, scenario });
+  try {
+    const { page, server } = env;
+    assert.ok(server);
+    await page.getByRole("button", { name: "Thinking effort: Default", exact: true }).waitFor();
+    await pickHigh(page);
+    await page.reload();
+    await page.getByRole("button", { name: "Thinking effort: High", exact: true }).waitFor();
+
+    await page.getByRole("textbox", { name: "Continue this Goal" }).fill("Send with the restored effort");
+    await page.locator(".composer button.send").click();
+    await waitFor(
+      () => server.getReceivedIntents().some(
+        (command) => command.kind === "session_input" && command.input.kind === "message",
+      ),
+      "the continuation message is submitted",
+    );
+    const message = server.getReceivedIntents().find(
+      (command) => command.kind === "session_input" && command.input.kind === "message",
+    );
+    assert.ok(message !== undefined && message.kind === "session_input" && message.input.kind === "message");
+    assert.equal(message.input.reasoningEffort, "high");
   } finally {
     await env.cleanup();
   }

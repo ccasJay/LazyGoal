@@ -39,6 +39,8 @@ export interface SessionModelScenarioOptions {
   readonly alphaRevision?: number;
   /** Alpha 的执行状态；`recoverable` 表示 Worker 中断后等待恢复。 */
   readonly alphaExecution?: "active" | "recoverable";
+  /** 两个 Goal 是否已结算；终态 Goal 可切换推理档位与续发消息。 */
+  readonly terminal?: boolean;
 }
 
 /**
@@ -67,11 +69,12 @@ function sessionState(
   runId: string,
   revision: number,
   executionOwner: boolean,
+  terminal: boolean,
 ): BrowserSessionState {
   return {
     goalId: goal.goalId,
     runId,
-    runStatus: "running",
+    runStatus: terminal ? "completed" : "running",
     commitRevision: revision,
     queueRevision: 1,
     queuePaused: false,
@@ -87,15 +90,16 @@ function goalState(
   goal: GoalDescriptor,
   runId: string,
   execution: "active" | "recoverable",
+  terminal: boolean,
 ): BrowserGoalSessionState {
   return {
     goalId: goal.goalId,
     intent: goal.intent,
     currentRunId: runId,
-    runStatus: "running",
+    runStatus: terminal ? "completed" : "running",
     currentRunStepCount: 1,
-    execution: { state: execution, committedThroughSequence: 2 },
-    continuation: { available: false, reason: "run_not_terminal" },
+    execution: { state: terminal ? "inactive" : execution, committedThroughSequence: 2 },
+    continuation: terminal ? { available: true } : { available: false, reason: "run_not_terminal" },
     history: {
       messages: { included: false, source: "activity" },
       steps: { included: false, source: "activity" },
@@ -109,13 +113,14 @@ function sessionEnvelope(
   runId: string,
   execution: "active" | "recoverable",
   session: BrowserSessionState,
+  terminal: boolean,
 ): BrowserGoalSessionEnvelope {
   const projected: BrowserGoalSession = {
     goalId: goal.goalId,
     intent: goal.intent,
     currentRunId: runId,
-    runStatus: "running",
-    execution: { state: execution, committedThroughSequence: 2 },
+    runStatus: terminal ? "completed" : "running",
+    execution: { state: terminal ? "inactive" : execution, committedThroughSequence: 2 },
     messages: [
       {
         messageId: `msg-${goal.goalId}`,
@@ -125,13 +130,13 @@ function sessionEnvelope(
         content: goal.intent,
       },
     ],
-    runs: [{ runId, status: "running", stepCount: 1, steps: [], current: true }],
+    runs: [{ runId, status: terminal ? "completed" : "running", stepCount: 1, steps: [], current: true }],
     historyTruncated: false,
   };
   return { goal: projected, session };
 }
 
-function activityPage(goal: GoalDescriptor, runId: string): BrowserActivityPage {
+function activityPage(goal: GoalDescriptor, runId: string, terminal: boolean): BrowserActivityPage {
   return {
     goalId: goal.goalId,
     limit: 50,
@@ -157,7 +162,7 @@ function activityPage(goal: GoalDescriptor, runId: string): BrowserActivityPage 
         title: "Run started",
       },
     ],
-    runs: [{ runId, status: "running", current: true, runOrder: 0, committedThroughSequence: 2 }],
+    runs: [{ runId, status: terminal ? "completed" : "running", current: true, runOrder: 0, committedThroughSequence: 2 }],
     window: [],
     gaps: [],
     range: { olderAvailable: false, newerAvailable: false },
@@ -184,8 +189,9 @@ export function createSessionModelScenario(options: SessionModelScenarioOptions 
   const alphaRunId = options.alphaRunId ?? SESSION_MODEL_ALPHA.runId;
   const alphaRevision = options.alphaRevision ?? 2;
   const alphaExecution = options.alphaExecution ?? "active";
-  const alphaSession = sessionState(SESSION_MODEL_ALPHA, alphaRunId, alphaRevision, alphaExecution === "active");
-  const betaSession = sessionState(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, 2, true);
+  const terminal = options.terminal ?? false;
+  const alphaSession = sessionState(SESSION_MODEL_ALPHA, alphaRunId, alphaRevision, alphaExecution === "active", terminal);
+  const betaSession = sessionState(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, 2, true, terminal);
   return {
     id: "session-model",
     description: "Two running Goals for model directory display and effort identity",
@@ -200,8 +206,8 @@ export function createSessionModelScenario(options: SessionModelScenarioOptions 
             goalId: SESSION_MODEL_ALPHA.goalId,
             runId: alphaRunId,
             intent: SESSION_MODEL_ALPHA.intent,
-            workflowPhase: "executing",
-            runStatus: "running",
+            workflowPhase: terminal ? "delivered" : "executing",
+            runStatus: terminal ? "completed" : "running",
             updatedAt: FIXED_TIME,
             archived: false,
           },
@@ -209,8 +215,8 @@ export function createSessionModelScenario(options: SessionModelScenarioOptions 
             goalId: SESSION_MODEL_BETA.goalId,
             runId: SESSION_MODEL_BETA.runId,
             intent: SESSION_MODEL_BETA.intent,
-            workflowPhase: "executing",
-            runStatus: "running",
+            workflowPhase: terminal ? "delivered" : "executing",
+            runStatus: terminal ? "completed" : "running",
             updatedAt: FIXED_TIME,
             archived: false,
           },
@@ -218,20 +224,20 @@ export function createSessionModelScenario(options: SessionModelScenarioOptions 
       },
     },
     goalSessionEnvelopes: {
-      [SESSION_MODEL_ALPHA.goalId]: { data: sessionEnvelope(SESSION_MODEL_ALPHA, alphaRunId, alphaExecution, alphaSession) },
+      [SESSION_MODEL_ALPHA.goalId]: { data: sessionEnvelope(SESSION_MODEL_ALPHA, alphaRunId, alphaExecution, alphaSession, terminal) },
       [SESSION_MODEL_BETA.goalId]: {
-        data: sessionEnvelope(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, "active", betaSession),
+        data: sessionEnvelope(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, "active", betaSession, terminal),
       },
     },
     goalSessionStateEnvelopes: {
-      [SESSION_MODEL_ALPHA.goalId]: { data: { goal: goalState(SESSION_MODEL_ALPHA, alphaRunId, alphaExecution), session: alphaSession } },
+      [SESSION_MODEL_ALPHA.goalId]: { data: { goal: goalState(SESSION_MODEL_ALPHA, alphaRunId, alphaExecution, terminal), session: alphaSession } },
       [SESSION_MODEL_BETA.goalId]: {
-        data: { goal: goalState(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, "active"), session: betaSession },
+        data: { goal: goalState(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, "active", terminal), session: betaSession },
       },
     },
     activities: {
-      [SESSION_MODEL_ALPHA.goalId]: { data: activityPage(SESSION_MODEL_ALPHA, alphaRunId) },
-      [SESSION_MODEL_BETA.goalId]: { data: activityPage(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId) },
+      [SESSION_MODEL_ALPHA.goalId]: { data: activityPage(SESSION_MODEL_ALPHA, alphaRunId, terminal) },
+      [SESSION_MODEL_BETA.goalId]: { data: activityPage(SESSION_MODEL_BETA, SESSION_MODEL_BETA.runId, terminal) },
     },
     events: {
       [SESSION_MODEL_ALPHA.goalId]: { initialEvents: [{ type: "state_sync", goalId: SESSION_MODEL_ALPHA.goalId, state: alphaSession }] },

@@ -47,6 +47,7 @@ import type { ActivityGroup } from "../activity-projector";
 export function GoalSession({
   activeGoal,
   goals,
+  workspaceRoot,
   draftText,
   onDraftTextChange,
   onSelectGoal,
@@ -59,6 +60,8 @@ export function GoalSession({
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
+  /** 服务端报告的工作区根目录；用于保存 Goal 级模型与推理偏好。 */
+  workspaceRoot: string | undefined;
   draftText: string;
   onDraftTextChange: React.Dispatch<React.SetStateAction<string>>;
   onSelectGoal: (goalId: string) => void;
@@ -144,6 +147,7 @@ export function GoalSession({
 
   const { retainedModelLabel, thinkingEffort } = useSessionModel({
     session,
+    workspaceRoot,
     draftSessionOpen,
     draftModelCatalog,
     draftModelId,
