@@ -4,9 +4,13 @@ import { test } from "node:test";
 import {
   ARCHITECTURE_MAX_ZOOM,
   ARCHITECTURE_MIN_ZOOM,
+  ARCHITECTURE_ZOOM_STEP,
   architectureViewPreferenceCookieName,
   decodeArchitectureViewState,
+  decreaseZoom,
   encodeArchitectureViewState,
+  formatZoomPercent,
+  increaseZoom,
   type ArchitectureViewState,
 } from "../src/archviewer/architecture-view-state";
 
@@ -70,7 +74,8 @@ test("缺失、不可解析与字段不合法分别报告", () => {
 test("缩放与滚动偏移越界时整份记录无效", () => {
   const encode = (value: unknown) => encodeURIComponent(JSON.stringify(value));
   for (const zoom of [
-    ARCHITECTURE_MIN_ZOOM - 0.1,
+    0,
+    -0.1,
     ARCHITECTURE_MAX_ZOOM + 0.1,
     Number.NaN,
     Number.POSITIVE_INFINITY,
@@ -87,6 +92,10 @@ test("缩放与滚动偏移越界时整份记录无效", () => {
     });
   }
   assert.deepEqual(
+    decodeArchitectureViewState(encode({ ...state, zoom: 0.05 })),
+    { kind: "valid", value: { ...state, zoom: 0.05 } },
+  );
+  assert.deepEqual(
     decodeArchitectureViewState(encode({ ...state, zoom: ARCHITECTURE_MIN_ZOOM })),
     { kind: "valid", value: { ...state, zoom: ARCHITECTURE_MIN_ZOOM } },
   );
@@ -94,6 +103,23 @@ test("缩放与滚动偏移越界时整份记录无效", () => {
     decodeArchitectureViewState(encode({ ...state, zoom: ARCHITECTURE_MAX_ZOOM })),
     { kind: "valid", value: { ...state, zoom: ARCHITECTURE_MAX_ZOOM } },
   );
+});
+
+test("手动缩放从实际倍率逐步变化，Fit 的低倍率不被抬回 30%", () => {
+  assert.equal(increaseZoom(0.05), 0.05 + ARCHITECTURE_ZOOM_STEP);
+  assert.equal(increaseZoom(ARCHITECTURE_MAX_ZOOM), ARCHITECTURE_MAX_ZOOM);
+  assert.equal(decreaseZoom(1), 1 - ARCHITECTURE_ZOOM_STEP);
+  assert.equal(decreaseZoom(0.35), ARCHITECTURE_MIN_ZOOM);
+  assert.equal(decreaseZoom(0.25), 0.25);
+  assert.equal(decreaseZoom(ARCHITECTURE_MIN_ZOOM), ARCHITECTURE_MIN_ZOOM);
+});
+
+test("低倍率标签保留一位小数，常规倍率继续显示整数百分比", () => {
+  assert.equal(formatZoomPercent(0.068), "6.8%");
+  assert.equal(formatZoomPercent(0.099), "9.9%");
+  assert.equal(formatZoomPercent(0.1), "10%");
+  assert.equal(formatZoomPercent(0.42), "42%");
+  assert.equal(formatZoomPercent(1), "100%");
 });
 
 test("浏览记录 Cookie 名称只包含稳定短键并按工作区隔离", () => {

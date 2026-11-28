@@ -20,7 +20,7 @@ import type {
   BrowserArchitectureReExport,
 } from "../../../../packages/web-contracts/src/index";
 import { formatCrapScore, projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureSelection } from "./architecture-graph";
-import { layoutArchitectureLevel } from "./architecture-layout";
+import { firstRowScrollLeft, layoutArchitectureLevel } from "./architecture-layout";
 import { ARCHITECTURE_CANVAS_GUTTER, ArchitectureCanvas } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
 import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
@@ -30,7 +30,10 @@ import {
   ARCHITECTURE_ZOOM_STEP,
   architectureViewPreferenceCookieName,
   decodeArchitectureViewState,
+  decreaseZoom,
   encodeArchitectureViewState,
+  formatZoomPercent,
+  increaseZoom,
   type ArchitectureViewState,
 } from "./architecture-view-state";
 import { readWorkspaceCookie } from "../workspace-preferences";
@@ -48,9 +51,13 @@ export interface ArchitectureWorkspaceProps {
 
 type PendingCanvasScroll =
   | { readonly left: number; readonly top: number }
+  | { readonly firstRow: true }
   | { readonly graphX: number; readonly graphY: number; readonly clientX: number; readonly clientY: number };
 
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
+
+/** 可下钻卡片的单击在切换聚焦前的等待窗口，用于区分双击。 */
+const FOCUS_DELAY_MS = 250;
 
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。
@@ -58,7 +65,9 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * @remarks
  * 当前层级、连接选择与缩放保存在页面状态中；刷新替换图数据时按稳定 `id` 保留仍
  * 存在的层级与连接，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、
- * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择并恢复 100% 缩放。
+ * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择、恢复 100% 缩放，
+ * 并把画布纵向停在顶部；整图能放进视口时沿用画布居中，图更宽时若首行卡片完全
+ * 落在默认视口之外才横向滚动到首行中心。
  * 可采集组件层级额外提供配置采集按钮：采集期间保留当前画布与旧指标，成功后复用
  * `onRefresh` 重新读取图数据，失败与状态查询失败分别提示。
  * 工作区身份就绪后，画布按工作区从独立 Cookie 恢复并回写层级、选择、缩放、箭头
@@ -67,7 +76,8 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 单击节点切换其聚焦状态，画布显示所有聚焦节点的一跳连接。单击空白处或使用
+ * 单击节点立即更新右侧选择；可下钻节点在 250 ms 后切换聚焦，叶子节点立即切换，
+ * 双击下钻会取消待执行聚焦，父层连线在导航前保持不变。单击空白处或使用
  * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。刷新时只保留仍存在的
  * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
@@ -98,9 +108,12 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const latestStateRef = useRef<Omit<ArchitectureViewState, "scrollLeft" | "scrollTop"> | null>(null);
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
+  const pendingFocusTimersRef = useRef(new Map<string, number>());
+  const levelRef = useRef<ArchitectureLevel | null>(null);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
+  levelRef.current = level;
   const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
   const selectedConnection = selection?.kind === "connection"
     ? level.connections.find((connection) => connection.key === selection.key)
@@ -219,7 +232,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
         const restoredLevel = projectArchitectureLevel(graph, resolvedScopeId);
         setScopeId(resolvedScopeId);
         setSelection(selectionInLevel(restoredLevel, saved.selection));
-        setZoom(clampZoom(saved.zoom));
+        setZoom(saved.zoom);
         setShowArrows(saved.showArrows);
         const scroll = saved.scopeId === resolvedScopeId
           ? { left: saved.scrollLeft, top: saved.scrollTop }
@@ -239,6 +252,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     pendingScrollRef.current = null;
     if ("left" in pending) {
       canvas.scrollTo(pending);
+    } else if ("firstRow" in pending) {
+      canvas.scrollTo({
+        left: firstRowScrollLeft(layout, zoom, {
+          clientWidth: canvas.clientWidth,
+          scrollWidth: canvas.scrollWidth,
+          gutter: ARCHITECTURE_CANVAS_GUTTER,
+        }),
+        top: 0,
+      });
     } else {
       const bounds = canvas.querySelector(".architecture-canvas-surface")?.getBoundingClientRect();
       if (bounds !== undefined) {
@@ -249,7 +271,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       }
     }
     scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
-  }, [scrollRestoreToken, activeScopeId, zoom]);
+  }, [scrollRestoreToken, activeScopeId, zoom, layout]);
 
   useEffect(() => {
     latestStateRef.current = { scopeId: activeScopeId, selection, zoom, showArrows };
@@ -283,7 +305,33 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     setScrollRestoreToken((token) => token + 1);
   }, []);
 
-  const clearFocus = useCallback(() => setFocusedNodeIds(NO_FOCUSED_NODES), []);
+  const clearPendingFocus = useCallback((nodeId?: string) => {
+    const timers = pendingFocusTimersRef.current;
+    if (nodeId === undefined) {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+      return;
+    }
+    const timer = timers.get(nodeId);
+    if (timer === undefined) return;
+    window.clearTimeout(timer);
+    timers.delete(nodeId);
+  }, []);
+
+  useEffect(() => () => clearPendingFocus(), [clearPendingFocus]);
+
+  const toggleNodeFocus = useCallback((nodeId: string) => {
+    setFocusedNodeIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(nodeId)) next.add(nodeId);
+      return next;
+    });
+  }, []);
+
+  const clearFocus = useCallback(() => {
+    clearPendingFocus();
+    setFocusedNodeIds(NO_FOCUSED_NODES);
+  }, [clearPendingFocus]);
 
   const navigate = useCallback((nextScopeId: string | null) => {
     noteUserAction();
@@ -291,22 +339,29 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     setSelection(null);
     clearFocus();
     setZoom(1);
-    resetCanvasScroll();
-  }, [clearFocus, noteUserAction, resetCanvasScroll]);
+    pendingScrollRef.current = { firstRow: true };
+    setScrollRestoreToken((token) => token + 1);
+  }, [clearFocus, noteUserAction]);
 
   const goBack = useCallback(() => {
     if (level.scopeId !== null) navigate(level.parentScopeId);
   }, [level.parentScopeId, level.scopeId, navigate]);
 
-  const selectNode = useCallback((nodeId: string) => {
+  const selectNode = useCallback((nodeId: string, deferFocus: boolean) => {
     noteUserAction();
     setSelection({ kind: "node", nodeId });
-    setFocusedNodeIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(nodeId)) next.add(nodeId);
-      return next;
-    });
-  }, [noteUserAction]);
+    clearPendingFocus(nodeId);
+    if (!deferFocus) {
+      toggleNodeFocus(nodeId);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      pendingFocusTimersRef.current.delete(nodeId);
+      if (levelRef.current?.nodes.some((node) => node.id === nodeId) !== true) return;
+      toggleNodeFocus(nodeId);
+    }, FOCUS_DELAY_MS);
+    pendingFocusTimersRef.current.set(nodeId, timer);
+  }, [clearPendingFocus, noteUserAction, toggleNodeFocus]);
 
   const selectConnection = useCallback((key: string) => {
     noteUserAction();
@@ -315,7 +370,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
 
   const changeZoom = useCallback((delta: number) => {
     noteUserAction();
-    setZoom((value) => clampZoom(value + delta));
+    setZoom((value) => (delta > 0 ? increaseZoom(value) : decreaseZoom(value)));
   }, [noteUserAction]);
 
   useLayoutEffect(() => {
@@ -324,7 +379,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY === 0) return;
       event.preventDefault();
-      const nextZoom = clampZoom(wheelZoomRef.current + (event.deltaY < 0 ? ARCHITECTURE_ZOOM_STEP : -ARCHITECTURE_ZOOM_STEP));
+      const nextZoom = event.deltaY < 0
+        ? increaseZoom(wheelZoomRef.current)
+        : decreaseZoom(wheelZoomRef.current);
       if (nextZoom === wheelZoomRef.current) return;
       wheelZoomRef.current = nextZoom;
       const bounds = canvas.querySelector(".architecture-canvas-surface")?.getBoundingClientRect();
@@ -361,7 +418,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     if (availableWidth <= 0 || availableHeight <= 0) return;
     noteUserAction();
     const fitZoom = Math.min(availableWidth / layout.width, availableHeight / layout.height, 1);
-    setZoom(clampZoom(Math.floor(fitZoom * 100) / 100));
+    if (fitZoom <= 0) return;
+    setZoom(fitZoom);
     resetCanvasScroll();
   }, [layout.height, layout.width, noteUserAction, resetCanvasScroll]);
 
@@ -493,7 +551,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
           >
             <Minus size={14} aria-hidden="true" />
           </Button>
-          <span className="architecture-zoom-value" aria-live="polite">{Math.round(zoom * 100)}%</span>
+          <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
           <Button
             variant="ghost"
             size="sm"
@@ -821,10 +879,6 @@ function resolveScopeId(
 function parentScopeIdOf(scopeId: string): string | null {
   const separator = scopeId.lastIndexOf("/");
   return separator === -1 ? null : scopeId.slice(0, separator);
-}
-
-function clampZoom(value: number): number {
-  return Math.min(ARCHITECTURE_MAX_ZOOM, Math.max(ARCHITECTURE_MIN_ZOOM, Number(value.toFixed(2))));
 }
 
 function selectionInLevel(

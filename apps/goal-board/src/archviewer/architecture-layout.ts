@@ -158,6 +158,76 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
   return { width, height, nodes: positionedNodes, edges };
 }
 
+/**
+ * 计算首行定位所需的画布视口尺寸。
+ *
+ * @example
+ * ```ts
+ * const viewport: ArchitectureFirstRowViewport = { clientWidth: 640, scrollWidth: 2024, gutter: 16 };
+ * ```
+ */
+export interface ArchitectureFirstRowViewport {
+  /** 画布可视宽度。 */
+  readonly clientWidth: number;
+  /** 画布可滚动内容宽度。 */
+  readonly scrollWidth: number;
+  /** 图每一侧额外保留的屏幕像素。 */
+  readonly gutter: number;
+}
+
+/**
+ * 计算进入新层级时让首行卡片可见所需的横向滚动偏移。
+ *
+ * @remarks
+ * 图连同两侧留白能完整容纳在视口内时不滚动，沿用画布按可用宽度的居中；
+ * 图更宽时只有首行完全落在默认视口右侧之外才滚动到首行包围盒中心，
+ * 首行部分可见时保持从左侧开始。结果按 `scrollWidth` 收敛；画布尚未布局时
+ * （可视宽度为零）不滚动。首行坐标按画布未滚动时的水平原点换算，与画布对
+ * 整图的居中方式一致。
+ *
+ * @param layout - 新层级已计算的布局。
+ * @param zoom - 应用缩放；进入层级时为 `1`。
+ * @param viewport - 画布可视宽度、可滚动宽度与每侧留白。
+ * @returns 应设置的 `scrollLeft`；空层、图可容纳或视口宽度为零时为 `0`。
+ *
+ * @example
+ * ```ts
+ * const left = firstRowScrollLeft(layout, 1, { clientWidth: 640, scrollWidth: 2024, gutter: 16 });
+ * ```
+ */
+export function firstRowScrollLeft(
+  layout: ArchitectureLayout,
+  zoom: number,
+  viewport: ArchitectureFirstRowViewport,
+): number {
+  if (layout.nodes.length === 0 || viewport.clientWidth <= 0) return 0;
+  const scaledWidth = layout.width * zoom;
+  if (scaledWidth + viewport.gutter * 2 <= viewport.clientWidth) return 0;
+
+  let firstRowTop = Infinity;
+  let firstRowLeft = Infinity;
+  let firstRowRight = -Infinity;
+  for (const node of layout.nodes) {
+    if (node.y < firstRowTop) {
+      firstRowTop = node.y;
+      firstRowLeft = Infinity;
+      firstRowRight = -Infinity;
+    }
+    if (node.y !== firstRowTop) continue;
+    firstRowLeft = Math.min(firstRowLeft, node.x);
+    firstRowRight = Math.max(firstRowRight, node.x + node.width);
+  }
+
+  const origin = Math.max(viewport.gutter, (viewport.clientWidth - scaledWidth) / 2);
+  const rowLeft = origin + firstRowLeft * zoom;
+  if (rowLeft < viewport.clientWidth) return 0;
+
+  const rowRight = origin + firstRowRight * zoom;
+  const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const centered = (rowLeft + rowRight) / 2 - viewport.clientWidth / 2;
+  return Math.min(Math.max(centered, 0), maxLeft);
+}
+
 type DetourSide = "auto" | "above" | "below";
 
 function isSameRow(from: ArchitectureLayoutNode, to: ArchitectureLayoutNode): boolean {

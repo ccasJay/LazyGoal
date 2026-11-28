@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { layoutArchitectureLevel } from "../src/archviewer/architecture-layout";
+import { firstRowScrollLeft, layoutArchitectureLevel } from "../src/archviewer/architecture-layout";
 import type {
   ArchitectureConnection,
   ArchitectureLevel,
@@ -249,6 +249,58 @@ test("bidirectional long edges in a wide single row fit within the canvas paddin
     }
   }
 });
+
+test("first row scrolling stays at the left edge for graphs that fit or rows that are partly visible", () => {
+  const empty = layoutArchitectureLevel(level([], []));
+  assert.equal(firstRowScrollLeft(empty, 1, { clientWidth: 640, scrollWidth: 640, gutter: 16 }), 0);
+
+  const singleRow = layoutArchitectureLevel(level([groupNode("a", "a"), groupNode("b", "b")], []));
+  assert.equal(firstRowScrollLeft(singleRow, 1, { clientWidth: 4000, scrollWidth: 4000, gutter: 16 }), 0);
+
+  const partlyVisible = layoutArchitectureLevel(stackedRows(7));
+  const viewport = { clientWidth: 640, scrollWidth: partlyVisible.width + 32, gutter: 16 };
+  const firstCard = partlyVisible.nodes.find(({ node }) => node.id === "a0");
+  assert.ok(firstCard);
+  const origin = Math.max(viewport.gutter, (viewport.clientWidth - partlyVisible.width) / 2);
+  assert.ok(origin + firstCard.x < viewport.clientWidth, "first card starts inside the viewport");
+  assert.equal(firstRowScrollLeft(partlyVisible, 1, viewport), 0);
+});
+
+test("first row scrolling centers a first row that is fully outside the default viewport", () => {
+  const layout = layoutArchitectureLevel(stackedRows(1));
+  const viewport = { clientWidth: 640, scrollWidth: layout.width + 32, gutter: 16 };
+  const firstCard = layout.nodes.find(({ node }) => node.id === "a0");
+  assert.ok(firstCard);
+  const origin = Math.max(viewport.gutter, (viewport.clientWidth - layout.width) / 2);
+  assert.ok(origin + firstCard.x >= viewport.clientWidth, "first card starts outside the default viewport");
+
+  const left = firstRowScrollLeft(layout, 1, viewport);
+  const rowCenter = origin + firstCard.x + firstCard.width / 2;
+  assert.ok(left > 0);
+  assert.ok(Math.abs(rowCenter - left - viewport.clientWidth / 2) < 0.5, "row center lands in the viewport center");
+  assert.ok(left <= viewport.scrollWidth - viewport.clientWidth);
+});
+
+test("first row scrolling clamps to the scrollable range and follows zoom", () => {
+  const layout = layoutArchitectureLevel(stackedRows(1));
+  const small = { clientWidth: 640, scrollWidth: 700, gutter: 16 };
+  assert.equal(firstRowScrollLeft(layout, 1, small), 60);
+
+  const viewport = { clientWidth: 640, scrollWidth: layout.width * 1.5 + 32, gutter: 16 };
+  const zoomed = firstRowScrollLeft(layout, 1.5, viewport);
+  const unzoomed = firstRowScrollLeft(layout, 1, { ...viewport, scrollWidth: layout.width + 32 });
+  assert.ok(zoomed > unzoomed);
+});
+
+function stackedRows(firstRowCount: number): ArchitectureLevel {
+  const first = Array.from({ length: firstRowCount }, (_, index) => groupNode(`a${index}`, `a${index}`));
+  const second = Array.from({ length: 8 }, (_, index) => groupNode(`t${index}`, `t${index}`));
+  const edges = [
+    ...second.map((target) => connection(first[0]!, target)),
+    ...first.slice(1).map((node, index) => connection(node, second[index % second.length]!)),
+  ];
+  return level([...first, ...second], edges);
+}
 
 function requireProjected(
   layout: ReturnType<typeof layoutArchitectureLevel>,

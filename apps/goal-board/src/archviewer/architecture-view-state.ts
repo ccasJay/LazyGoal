@@ -4,7 +4,7 @@ import { workspacePreferenceKey } from "../workspace-preferences";
 /** ArchViewer 浏览记录 Cookie 名称前缀；与工作区布局偏好分开保存。 */
 export const ARCHITECTURE_VIEW_PREFERENCE_PREFIX = "lazygoal_archviewer_";
 
-/** 画布允许的最小缩放。 */
+/** 手动缩放允许的最小倍率；**Fit to canvas** 的结果可以低于此值。 */
 export const ARCHITECTURE_MIN_ZOOM = 0.3;
 
 /** 画布允许的最大缩放。 */
@@ -38,7 +38,7 @@ export interface ArchitectureViewState {
   readonly scopeId: string | null;
   /** 当前节点或连线选择；未选择时为 `null`。 */
   readonly selection: ArchitectureSelection;
-  /** 画布缩放比例，取值在 `ARCHITECTURE_MIN_ZOOM` 与 `ARCHITECTURE_MAX_ZOOM` 之间。 */
+  /** 画布缩放比例；有限、正数且不超过 `ARCHITECTURE_MAX_ZOOM`。低于 `ARCHITECTURE_MIN_ZOOM` 的值来自 **Fit to canvas**。 */
   readonly zoom: number;
   /** 是否显示同层依赖箭头。 */
   readonly showArrows: boolean;
@@ -101,7 +101,8 @@ export function encodeArchitectureViewState(state: ArchitectureViewState): strin
  * @remarks
  * Cookie 是界面侧唯一的运行时校验边界：内容可能缺失、被截断或被修改。
  * 任何不满足契约的记录都返回 `invalid`。选择必须精确匹配节点或连线形状；
- * 缩放与滚动偏移必须是有限数值，缩放还必须落在画布允许范围内。
+ * 缩放与滚动偏移必须是有限数值，缩放还必须为正数且不超过最大倍率。
+ * 低于手动缩放下限的正数来自 **Fit to canvas**，恢复时保留原倍率。
  *
  * @param raw - Cookie 原始值；缺失时传 `undefined`。
  * @returns 解码结果。
@@ -136,7 +137,7 @@ export function decodeArchitectureViewState(raw: string | undefined): Architectu
   if (
     typeof zoom !== "number"
     || !Number.isFinite(zoom)
-    || zoom < ARCHITECTURE_MIN_ZOOM
+    || zoom <= 0
     || zoom > ARCHITECTURE_MAX_ZOOM
   ) {
     return { kind: "invalid", reason: "zoom" };
@@ -163,6 +164,67 @@ export function decodeArchitectureViewState(raw: string | undefined): Architectu
       scrollTop,
     },
   };
+}
+
+/**
+ * 计算放大一步后的倍率。
+ *
+ * @remarks
+ * 从 **Fit to canvas** 得到的低倍率继续放大时，以当前实际倍率为起点增加一个步长，
+ * 不会先跳回手动缩放下限。结果不超过 `ARCHITECTURE_MAX_ZOOM`。
+ *
+ * @param current - 当前倍率。
+ * @returns 放大一个步长后的倍率。
+ *
+ * @example
+ * ```ts
+ * increaseZoom(0.05); // 0.15
+ * ```
+ */
+export function increaseZoom(current: number): number {
+  return Math.min(current + ARCHITECTURE_ZOOM_STEP, ARCHITECTURE_MAX_ZOOM);
+}
+
+/**
+ * 计算缩小一步后的倍率。
+ *
+ * @remarks
+ * 从正常倍率缩小时最低停在 `ARCHITECTURE_MIN_ZOOM`。若当前倍率已经由
+ * **Fit to canvas** 降到下限以下，继续缩小保持当前倍率，不向 30% 回跳。
+ *
+ * @param current - 当前倍率。
+ * @returns 缩小一个步长后的倍率，或当前倍率。
+ *
+ * @example
+ * ```ts
+ * decreaseZoom(1); // 0.9
+ * decreaseZoom(0.05); // 0.05
+ * ```
+ */
+export function decreaseZoom(current: number): number {
+  if (current <= ARCHITECTURE_MIN_ZOOM) return current;
+  return Math.max(current - ARCHITECTURE_ZOOM_STEP, ARCHITECTURE_MIN_ZOOM);
+}
+
+/**
+ * 格式化工具栏中的缩放百分比。
+ *
+ * @remarks
+ * 低于 10% 的倍率保留一位小数，避免 **Fit to canvas** 的窄幅结果被整数舍入；
+ * 其余倍率继续显示整数百分比。
+ *
+ * @param zoom - 当前倍率。
+ * @returns 供工具栏显示的百分比文本。
+ *
+ * @example
+ * ```ts
+ * formatZoomPercent(0.068); // "6.8%"
+ * formatZoomPercent(0.42); // "42%"
+ * ```
+ */
+export function formatZoomPercent(zoom: number): string {
+  const percent = zoom * 100;
+  return percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`;
 }
 
 function decodeSelection(value: unknown): ArchitectureSelection | undefined {

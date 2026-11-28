@@ -34,8 +34,8 @@ export interface ArchitectureCanvasProps {
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   /** 当前右侧详情的选择，独立于画布聚焦。 */
   readonly selection: ArchitectureSelection;
-  /** 单击节点时切换该节点的聚焦状态。 */
-  readonly onSelectNode: (nodeId: string) => void;
+  /** 单击节点时立即更新选择；可下钻节点延迟切换聚焦，叶子节点立即切换。 */
+  readonly onSelectNode: (nodeId: string, deferFocus: boolean) => void;
   /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
   readonly onClearFocus: () => void;
   /** 双击或 Enter 进入节点子层。 */
@@ -48,7 +48,8 @@ export interface ArchitectureCanvasProps {
  * 渲染当前架构层级的节点、聚合箭头与跨层入口。
  *
  * @remarks
- * 单击节点切换其聚焦状态，双击或 Enter 进入可下钻节点；点击箭头锁定右侧
+ * 单击节点立即更新右侧选择；可下钻节点在延迟窗口后切换聚焦，叶子节点立即切换，
+ * 因此双击下钻时父层不会被短暂过滤。双击或 Enter 进入可下钻节点；点击箭头锁定右侧
  * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
  * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
  * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
@@ -363,7 +364,7 @@ interface ArchitectureNodeViewProps {
   readonly selected: boolean;
   readonly active: boolean;
   readonly selectedConnectionKey: string | undefined;
-  readonly onSelectNode: (nodeId: string) => void;
+  readonly onSelectNode: (nodeId: string, deferFocus: boolean) => void;
   readonly onOpenScope: (nodeId: string) => void;
   readonly onSelectConnection: (key: string) => void;
 }
@@ -403,7 +404,7 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         aria-pressed={selected}
         aria-label={nodeAriaLabel(node)}
         title={summary?.title ?? node.id}
-        onClick={() => onSelectNode(node.id)}
+        onClick={() => onSelectNode(node.id, node.hasChildren)}
         onDoubleClick={() => {
           if (node.hasChildren) onOpenScope(node.id);
         }}

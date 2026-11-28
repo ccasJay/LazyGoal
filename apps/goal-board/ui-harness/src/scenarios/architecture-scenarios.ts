@@ -431,6 +431,138 @@ export const architectureNestedViewStateScenario: FixtureScenario = {
 };
 
 /**
+ * 首行只有一张卡片、下一行很宽的组件源码图。
+ *
+ * @remarks
+ * `root.ts` 依赖 `t1.ts` 至 `t8.ts`；组件层级首行只有一张卡片，布局按最宽的
+ * 下一行水平居中，默认视口从左侧看不到这张卡片。
+ */
+export const ARCHITECTURE_FIRST_ROW_HIDDEN_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
+  components: [
+    { id: "packages/deep", name: "deep", kind: "package", sourceRoot: "packages/deep/src", collectable: true },
+  ],
+  files: [
+    { path: "packages/deep/src/root.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t1.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t2.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t3.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t4.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t5.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t6.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t7.ts", componentId: "packages/deep" },
+    { path: "packages/deep/src/t8.ts", componentId: "packages/deep" },
+  ],
+  dependencies: [
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t1.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t2.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t3.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t4.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t5.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t6.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t7.ts" },
+    { from: "packages/deep/src/root.ts", to: "packages/deep/src/t8.ts" },
+  ],
+};
+
+/** 首行卡片默认落在视口外的架构场景。 */
+export const architectureFirstRowHiddenScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-first-row-hidden",
+  description: "Architecture with a single-card first row above a wide row",
+  architecture: { data: ARCHITECTURE_FIRST_ROW_HIDDEN_GRAPH },
+};
+
+/**
+ * 首行七张卡片、下一行八张卡片的组件源码图。
+ *
+ * @remarks
+ * 两行都超出视口宽度；首行按最宽的下一行居中后仍有卡片落在默认视口内，
+ * 用于验证进入层级时保持从左侧开始。
+ */
+export const ARCHITECTURE_FIRST_ROW_VISIBLE_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
+  components: [
+    { id: "packages/reach", name: "reach", kind: "package", sourceRoot: "packages/reach/src", collectable: true },
+  ],
+  files: [
+    { path: "packages/reach/src/a1.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a2.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a3.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a4.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a5.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a6.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/a7.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t1.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t2.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t3.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t4.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t5.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t6.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t7.ts", componentId: "packages/reach" },
+    { path: "packages/reach/src/t8.ts", componentId: "packages/reach" },
+  ],
+  dependencies: [
+    { from: "packages/reach/src/a1.ts", to: "packages/reach/src/t1.ts" },
+    { from: "packages/reach/src/a1.ts", to: "packages/reach/src/t8.ts" },
+    { from: "packages/reach/src/a2.ts", to: "packages/reach/src/t2.ts" },
+    { from: "packages/reach/src/a3.ts", to: "packages/reach/src/t3.ts" },
+    { from: "packages/reach/src/a4.ts", to: "packages/reach/src/t4.ts" },
+    { from: "packages/reach/src/a5.ts", to: "packages/reach/src/t5.ts" },
+    { from: "packages/reach/src/a6.ts", to: "packages/reach/src/t6.ts" },
+    { from: "packages/reach/src/a7.ts", to: "packages/reach/src/t7.ts" },
+  ],
+};
+
+/** 首行卡片默认可见的宽架构场景。 */
+export const architectureFirstRowVisibleScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-first-row-visible",
+  description: "Architecture with a wide first row that stays partially visible",
+  architecture: { data: ARCHITECTURE_FIRST_ROW_VISIBLE_GRAPH },
+};
+
+const FIT_WIDE_FILES = Array.from(
+  { length: 56 },
+  (_, index) => `packages/wide/src/w${String(index + 1).padStart(2, "0")}.ts`,
+);
+const FIT_TALL_FILES = Array.from(
+  { length: 60 },
+  (_, index) => `packages/tall/src/t${String(index + 1).padStart(2, "0")}.ts`,
+);
+
+/**
+ * 同一工作区内一张超宽图与一张超高图，用于验证 Fit to canvas。
+ *
+ * @remarks
+ * `wide` 的 56 个文件互不依赖，全部排在首行；`tall` 的 60 个文件为单链，
+ * 每行一张卡片。两张图在 1280×900 视口下都需要低于 10% 的倍率才能完整显示。
+ */
+export const ARCHITECTURE_FIT_GRAPH: BrowserArchitectureGraph = {
+  sourceRevision: FIXTURE_SOURCE_REVISION,
+  components: [
+    { id: "packages/wide", name: "wide", kind: "package", sourceRoot: "packages/wide/src", collectable: false },
+    { id: "packages/tall", name: "tall", kind: "package", sourceRoot: "packages/tall/src", collectable: false },
+  ],
+  files: [
+    ...FIT_WIDE_FILES.map((path) => ({ path, componentId: "packages/wide" })),
+    ...FIT_TALL_FILES.map((path) => ({ path, componentId: "packages/tall" })),
+  ],
+  dependencies: FIT_TALL_FILES.slice(0, -1).map((path, index) => ({
+    from: path,
+    to: FIT_TALL_FILES[index + 1] ?? path,
+  })),
+};
+
+/** 含超宽与超高源码层的架构场景。 */
+export const architectureFitScenario: FixtureScenario = {
+  ...boardPopulatedScenario,
+  id: "architecture-fit",
+  description: "Architecture with an ultra-wide row and an ultra-tall chain",
+  architecture: { data: ARCHITECTURE_FIT_GRAPH },
+};
+
+/**
  * 含三条同层依赖与 A、B 各自跨层依赖的源码图。
  *
  * @remarks

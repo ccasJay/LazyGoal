@@ -72,6 +72,9 @@ test("shared tokens drive workspace selection and the composer has one focus bou
     const { page } = env;
     const node = page.locator(".architecture-node").first();
     await node.click();
+    await page.waitForFunction(
+      () => document.querySelector(".architecture-node")?.getAttribute("aria-pressed") === "true",
+    );
     const originalColor = await node.evaluate(element => getComputedStyle(element).backgroundColor);
     await page.evaluate(() => document.documentElement.style.setProperty("--accent-selected", "rgb(100, 110, 120)"));
     assert.equal(await node.evaluate(element => getComputedStyle(element).backgroundColor), "rgb(100, 110, 120)");

@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   ARCHITECTURE_FOCUS_REFRESHED_GRAPH,
   ARCHITECTURE_FOCUS_WITHOUT_A_GRAPH,
+  architectureComponentCycleScenario,
   architectureFocusScenario,
 } from "../src/scenarios";
 import { launchEnvironment } from "../src/view-registry";
@@ -255,6 +256,131 @@ test("refresh recomputes focused edges and keeps surviving focused nodes", { tim
   }
 });
 
+test("double-clicking a drillable node never focuses it on the parent level", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureComponentCycleScenario });
+  try {
+    const page = env.page;
+    page.setDefaultTimeout(5_000);
+    const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
+    await packages.waitFor();
+    await packages.locator(".architecture-node").dblclick();
+    const runtime = page.locator('.architecture-node-shell[data-node-id="packages/runtime"]');
+    await runtime.waitFor();
+    assert.equal(await page.locator(".architecture-edge-pointer").count(), 3);
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+
+    await page.evaluate(() => {
+      const samples: { focus: number; edges: number }[] = [];
+      (window as unknown as { archFocusSamples: typeof samples }).archFocusSamples = samples;
+      const recordSample = {
+        focus: document.querySelectorAll(".architecture-focus-target").length,
+        edges: document.querySelectorAll(".architecture-edge-pointer").length,
+      };
+      samples.push(recordSample);
+      new MutationObserver(() => {
+        if (document.querySelector(".architecture-breadcrumb-current")?.textContent !== "packages") return;
+        samples.push({
+          focus: document.querySelectorAll(".architecture-focus-target").length,
+          edges: document.querySelectorAll(".architecture-edge-pointer").length,
+        });
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+
+    await runtime.locator(".architecture-node").dblclick();
+    await page.locator('.architecture-node-shell[data-node-id="packages/runtime/src/index.ts"]').waitFor();
+
+    const samples = await page.evaluate(() =>
+      (window as unknown as { archFocusSamples: { focus: number; edges: number }[] }).archFocusSamples);
+    assert.ok(samples.length >= 1);
+    assert.ok(
+      samples.every((sample) => sample.focus === 0),
+      `parent level briefly showed focus: ${JSON.stringify(samples)}`,
+    );
+    assert.ok(
+      samples.every((sample) => sample.edges === 3),
+      `parent level briefly filtered edges: ${JSON.stringify(samples)}`,
+    );
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a drillable card defers focus while leaf details and focus stay immediate", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureFocusScenario });
+  try {
+    const page = env.page;
+    page.setDefaultTimeout(5_000);
+    await openPackagesLevel(page);
+    const runtime = page.locator(`.architecture-node-shell[data-node-id="${RUNTIME_ID}"]`);
+    const runtimeButton = runtime.locator(".architecture-node");
+    const webContracts = page.locator('.architecture-node-shell[data-node-id="packages/web-contracts"]');
+
+    await page.clock.install({ time: new Date("2026-02-02T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-02-02T00:00:00Z"));
+
+    await runtimeButton.click();
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+    await page.clock.fastForward(249);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
+    await page.clock.fastForward(1);
+    await page.locator(".architecture-focus-target").waitFor();
+    assert.match(await page.locator(".architecture-focus-target").innerText(), /runtime/);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
+
+    await runtimeButton.dblclick();
+    const a = nodeButton(page, A_ID);
+    await a.waitFor();
+    await a.click();
+    assert.equal(await a.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
+    assert.match(await page.locator(".architecture-file-path").innerText(), /a\.ts/);
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await runtime.waitFor();
+    await runtimeButton.click();
+    await webContracts.locator(".architecture-node").click();
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+    await page.clock.fastForward(250);
+    await page.getByText("Focusing 2 nodes", { exact: true }).waitFor();
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
+    assert.equal(await webContracts.locator(".architecture-node").getAttribute("aria-pressed"), "true");
+
+    await runtimeButton.click();
+    await page.clock.fastForward(250);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
+    assert.match(await page.locator(".architecture-focus-target").innerText(), /web-contracts/);
+    await runtimeButton.click();
+    await page.clock.fastForward(250);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
+
+    await webContracts.locator(".architecture-node").click();
+    await page.getByRole("button", { name: "Clear focus" }).click();
+    await page.clock.fastForward(300);
+    assert.equal(await page.getByRole("button", { name: "Clear focus" }).isDisabled(), true);
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+
+    const canvas = page.locator(".architecture-canvas");
+    const box = await canvas.boundingBox();
+    assert.ok(box);
+    const blankX = box.x + box.width - 20;
+    const blankY = box.y + 12;
+    await runtimeButton.click();
+    await page.mouse.click(blankX, blankY);
+    await page.clock.fastForward(300);
+    assert.equal(await page.getByRole("button", { name: "Clear focus" }).isDisabled(), true);
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+
+    await runtimeButton.click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.clock.fastForward(300);
+    assert.equal(await page.getByRole("button", { name: "Clear focus" }).isDisabled(), true);
+    assert.equal(await page.locator(".architecture-focus-target").count(), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("focus ends on drill-down and is not restored after reload", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "architecture", scenario: architectureFocusScenario });
   try {
@@ -286,12 +412,16 @@ test("focus ends on drill-down and is not restored after reload", { timeout: 30_
   }
 });
 
-async function openRuntimeFiles(page: Page): Promise<void> {
+async function openPackagesLevel(page: Page): Promise<void> {
   const packages = page.locator('.architecture-node-shell[data-node-id="packages"]');
   await packages.waitFor();
   await packages.locator(".architecture-node").dblclick();
+  await page.locator(`.architecture-node-shell[data-node-id="${RUNTIME_ID}"]`).waitFor();
+}
+
+async function openRuntimeFiles(page: Page): Promise<void> {
+  await openPackagesLevel(page);
   const runtime = page.locator(`.architecture-node-shell[data-node-id="${RUNTIME_ID}"]`);
-  await runtime.waitFor();
   await runtime.locator(".architecture-node").dblclick();
   await page.locator(`.architecture-node-shell[data-node-id="${A_ID}"]`).waitFor();
 }
