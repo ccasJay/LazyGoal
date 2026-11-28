@@ -70,6 +70,44 @@ test("layout places all nodes in a dependency level on one row", () => {
   assert.ok(layout.width > last.x + last.width);
 });
 
+test("module summaries expand their dependency row and keep arrows attached to the new bounds", () => {
+  const module: ArchitectureNode = {
+    id: "src/index.ts",
+    label: "index.ts",
+    detail: "src/index.ts",
+    kind: "file",
+    fileCount: 1,
+    hasChildren: false,
+    moduleSummary: { title: "src", members: [{ name: "open" }, { name: "read" }, { name: "close" }, { name: "reset" }, { name: "dispose" }], reExports: true },
+  };
+  const peer = groupNode("peer", "peer");
+  const target = groupNode("target", "target");
+  const layout = layoutArchitectureLevel(level(
+    [module, peer, target],
+    [connection(module, peer), connection(peer, module), connection(module, target), connection(peer, target)],
+  ));
+  const moduleBox = layout.nodes.find(({ node }) => node.id === module.id);
+  const peerBox = layout.nodes.find(({ node }) => node.id === peer.id);
+  const targetBox = layout.nodes.find(({ node }) => node.id === target.id);
+  assert.ok(moduleBox && peerBox && targetBox);
+  assert.equal(moduleBox.y, peerBox.y);
+  assert.ok(moduleBox.height > peerBox.height);
+  const peerEdge = requireEdge(layout, `${module.id}->${peer.id}`);
+  const peerPoints = pathPoints(peerEdge.path);
+  assert.equal(peerPoints[0]?.y, moduleBox.y + moduleBox.height / 2);
+  assert.equal(peerPoints.at(-1)?.y, peerBox.y + peerBox.height / 2);
+  assert.equal(peerEdge.hitY, (peerPoints[0]!.y + peerPoints.at(-1)!.y) / 2);
+  assert.ok(moduleBox.height > targetBox.height);
+  assert.ok(targetBox.y > moduleBox.y + moduleBox.height);
+  const points = pathPoints(requireEdge(layout, `${module.id}->${target.id}`).path);
+  assert.equal(points[0]?.y, moduleBox.y + moduleBox.height);
+  assert.equal(points.at(-1)?.y, targetBox.y);
+  const shortToNextRow = pathPoints(requireEdge(layout, `${peer.id}->${target.id}`).path);
+  const peerCenterX = peerBox.x + peerBox.width / 2;
+  assert.deepEqual(shortToNextRow[0], { x: peerCenterX, y: peerBox.y + peerBox.height });
+  assert.deepEqual(shortToNextRow[1], { x: peerCenterX, y: moduleBox.y + moduleBox.height });
+});
+
 test("a same-row edge with a blocking node routes above or below the row", () => {
   const a = groupNode("a", "a");
   const b = groupNode("b", "b");
@@ -87,7 +125,6 @@ test("a same-row edge with a blocking node routes above or below the row", () =>
   const rowCenter = first.layout.a.y + first.layout.a.height / 2;
 
   assert.equal(shortEdge.hitPlacement, "line");
-  assert.equal(shortEdge.hitSize, 44);
   assert.equal(shortEdge.hitY, rowCenter);
   assert.ok(shortEdge.hitX > first.layout.a.x + first.layout.a.width);
   assert.ok(shortEdge.hitX < first.layout.b.x);
@@ -97,7 +134,6 @@ test("a same-row edge with a blocking node routes above or below the row", () =>
   assert.ok(longEdge.hitY < first.layout.a.y, "long edge routes outside the row");
   for (const node of first.nodes) {
     assert.equal(insideNode(node, longEdge.hitX, longEdge.hitY), false);
-    assert.equal(hitSquareTouchesNode(node, longEdge), false);
   }
   for (const point of pathPoints(longEdge.path)) {
     assert.equal(first.nodes.some((node) => insideNode(node, point.x, point.y)), false);
@@ -138,25 +174,31 @@ test("routed edges use the gap between dependency levels", () => {
   for (const edge of [topEdge, bottomEdge]) {
     assert.ok(edge.hitY > firstRow.y + firstRow.height);
     assert.ok(edge.hitY < secondRow.y);
-    for (const node of projected.nodes) {
-      assert.equal(hitSquareTouchesNode(node, edge), false);
-    }
     for (const point of pathPoints(edge.path)) {
       assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
     }
   }
 });
 
-test("bidirectional long edges take opposite lanes", () => {
+test("bidirectional long edges clear the tallest card and meet each endpoint at its midpoint", () => {
   const a = groupNode("a", "a");
-  const b = groupNode("b", "b");
-  const c = groupNode("c", "c");
+  const b: ArchitectureNode = {
+    ...groupNode("b", "b"),
+    moduleSummary: { title: "b", members: Array.from({ length: 12 }, () => ({ name: "member" })), reExports: false },
+  };
+  const c: ArchitectureNode = {
+    ...groupNode("c", "c"),
+    moduleSummary: { title: "c", members: Array.from({ length: 4 }, () => ({ name: "member" })), reExports: false },
+  };
   const edges = [connection(a, b), connection(b, c), connection(c, a), connection(a, c)];
   const layout = layoutArchitectureLevel(level([a, b, c], edges));
   const projected = requireProjected(layout, ["a", "b", "c"]);
   const rowTop = projected.layout.a!.y;
-  const rowCenter = rowTop + projected.layout.a!.height / 2;
-  const rowBottom = rowTop + projected.layout.a!.height;
+  const aCenter = rowTop + projected.layout.a!.height / 2;
+  const cCenter = rowTop + projected.layout.c!.height / 2;
+  const rowBottom = rowTop + projected.layout.b!.height;
+  assert.ok(aCenter < cCenter);
+  assert.ok(projected.layout.c!.height < projected.layout.b!.height);
 
   const leftToRight = requireEdge(layout, "a->c");
   const rightToLeft = requireEdge(layout, "c->a");
@@ -165,20 +207,17 @@ test("bidirectional long edges take opposite lanes", () => {
 
   for (const edge of [leftToRight, rightToLeft]) {
     assert.equal(edge.hitPlacement, "lane");
-    for (const node of projected.nodes) {
-      assert.equal(hitSquareTouchesNode(node, edge), false);
-    }
     for (const point of pathPoints(edge.path)) {
       assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
     }
   }
 
   const forwardPoints = pathPoints(leftToRight.path);
-  assert.deepEqual(forwardPoints[0], { x: projected.layout.a!.x + projected.layout.a!.width, y: rowCenter });
-  assert.deepEqual(forwardPoints.at(-1), { x: projected.layout.c!.x, y: rowCenter });
+  assert.deepEqual(forwardPoints[0], { x: projected.layout.a!.x + projected.layout.a!.width, y: aCenter });
+  assert.deepEqual(forwardPoints.at(-1), { x: projected.layout.c!.x, y: cCenter });
   const backwardPoints = pathPoints(rightToLeft.path);
-  assert.deepEqual(backwardPoints[0], { x: projected.layout.c!.x, y: rowCenter });
-  assert.deepEqual(backwardPoints.at(-1), { x: projected.layout.a!.x + projected.layout.a!.width, y: rowCenter });
+  assert.deepEqual(backwardPoints[0], { x: projected.layout.c!.x, y: cCenter });
+  assert.deepEqual(backwardPoints.at(-1), { x: projected.layout.a!.x + projected.layout.a!.width, y: aCenter });
 
   const reordered = layoutArchitectureLevel(level([a, b, c], [rightToLeft.connection, leftToRight.connection, edges[1]!, edges[0]!]));
   assert.deepEqual(edgeSignature(reordered, "a->c"), edgeSignature(layout, "a->c"));
@@ -203,13 +242,8 @@ test("bidirectional long edges in a wide single row fit within the canvas paddin
   const rightToLeft = requireEdge(layout, "group-7->group-5");
   assert.ok(leftToRight.hitY < rowTop);
   assert.ok(rightToLeft.hitY > rowBottom);
-  assert.equal(leftToRight.hitSize, 24);
-  assert.equal(rightToLeft.hitSize, 24);
 
   for (const edge of [leftToRight, rightToLeft]) {
-    for (const node of projected.nodes) {
-      assert.equal(hitSquareTouchesNode(node, edge), false);
-    }
     for (const point of pathPoints(edge.path)) {
       assert.equal(projected.nodes.some((node) => insideNode(node, point.x, point.y)), false);
     }
@@ -249,20 +283,6 @@ function insideNode(
   return x > node.x && x < node.x + node.width && y > node.y && y < node.y + node.height;
 }
 
-function hitSquareTouchesNode(
-  node: ReturnType<typeof layoutArchitectureLevel>["nodes"][number],
-  edge: ReturnType<typeof layoutArchitectureLevel>["edges"][number],
-): boolean {
-  const left = edge.hitX - edge.hitSize / 2;
-  const right = edge.hitX + edge.hitSize / 2;
-  const top = edge.hitY - edge.hitSize / 2;
-  const bottom = edge.hitY + edge.hitSize / 2;
-  return left < node.x + node.width
-    && right > node.x
-    && top < node.y + node.height
-    && bottom > node.y;
-}
-
 function pathPoints(path: string): { readonly x: number; readonly y: number }[] {
   const numbers = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
   const points: { x: number; y: number }[] = [];
@@ -275,13 +295,12 @@ function pathPoints(path: string): { readonly x: number; readonly y: number }[] 
 function edgeSignature(
   layout: ReturnType<typeof layoutArchitectureLevel>,
   key: string,
-): { path: string; hitX: number; hitY: number; hitSize: number; hitPlacement: string } {
+): { path: string; hitX: number; hitY: number; hitPlacement: string } {
   const edge = requireEdge(layout, key);
   return {
     path: edge.path,
     hitX: edge.hitX,
     hitY: edge.hitY,
-    hitSize: edge.hitSize,
     hitPlacement: edge.hitPlacement,
   };
 }

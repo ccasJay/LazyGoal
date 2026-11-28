@@ -42,3 +42,8 @@ apps/goal-board/ui-drafts/
 .agents/skills/shadcn/
 .agents/skills/materials-*/
 .agents/skills/zed-agent-thread-ui/
+
+# BEGIN UML-VIEWER
+.uml-viewer/
+uml-viewer-log.txt
+# END UML-VIEWER

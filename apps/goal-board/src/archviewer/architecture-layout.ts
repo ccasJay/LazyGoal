@@ -17,16 +17,15 @@ export interface ArchitectureLayoutNode {
   readonly height: number;
 }
 
-/** 画布中一条聚合边的 SVG 路径与可点击中点。 */
+/** 画布中一条聚合边的 SVG 路径与违规徽标的位置。 */
 export interface ArchitectureLayoutEdge {
   readonly connection: ArchitectureConnection;
   readonly path: string;
-  /** 连线中点，用于放置键盘与触屏可点击的命中区域。 */
+  /** 违规徽标中心的横坐标。 */
   readonly hitX: number;
+  /** 违规徽标中心的纵坐标。 */
   readonly hitY: number;
-  /** 命中区域边长；绕行时按通道空隙收缩，直线边保持默认大小。 */
-  readonly hitSize: number;
-  /** 命中点位置：`line` 为同层直连的中点，`lane` 为绕行通道上的空白位置。 */
+  /** 徽标位置：`line` 为直连边中部，`lane` 为绕行通道中部。 */
   readonly hitPlacement: "line" | "lane";
 }
 
@@ -42,21 +41,21 @@ export interface ArchitectureLayout {
 
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 68;
+const MODULE_TITLE_AND_PADDING = 48;
+const MODULE_SUMMARY_LINE_HEIGHT = 18;
 const COLUMN_GAP = 24;
 const LEVEL_GAP = 88;
 const PADDING = 32;
 const EMPTY_WIDTH = 640;
 const EMPTY_HEIGHT = 320;
-const DEFAULT_HIT_SIZE = 44;
-const MIN_HIT_SIZE = 16;
-const HIT_GAP_MARGIN = 8;
 
 /**
  * 把当前层级投影排列为稳定、自上而下的画布布局。
  *
  * @remarks
  * 依赖图先按强连通分量压缩，再按缩点 DAG 的最长路径分配层级，使依赖目标位于
- * 来源下方；环内节点共享层级。每个依赖层按投影顺序横向排列成一行。
+ * 来源下方；环内节点共享层级。同排节点按投影顺序横向排列并顶部对齐，各自按内容
+ * 定高；下一行从当前行最高卡片的底部留出行间距后开始。
  * 同一行的相邻节点继续从侧边直连；若直连段被中间节点遮挡，则从两端侧边进入列间
  * 空隙，沿行上方或下方的空隙绕行，再进入目标侧边。同一行存在反向长边时，左向右
  * 走行上方、右向左走行下方，两个方向各自计算通道、命中点与命中尺寸；其余单行长边
@@ -103,25 +102,31 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
   const width = maxLevelWidth + PADDING * 2;
 
   const positionedNodes: ArchitectureLayoutNode[] = [];
+  const rowBottoms = new Map<number, number>();
   let currentTop = PADDING;
   for (let index = 0; index < levelIndices.length; index += 1) {
     const levelIndex = levelIndices[index] ?? 0;
     const nodes = nodesByLevel.get(levelIndex) ?? [];
     const levelWidth = levelWidths[index] ?? 0;
     const offsetX = PADDING + (maxLevelWidth - levelWidth) / 2;
+    let rowHeight = NODE_HEIGHT;
     for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
       const node = nodes[nodeIndex];
       if (node === undefined) continue;
+      const height = moduleCardHeight(node);
+      rowHeight = Math.max(rowHeight, height);
       positionedNodes.push({
         node,
         level: levelIndex,
         x: offsetX + nodeIndex * (NODE_WIDTH + COLUMN_GAP),
         y: currentTop,
         width: NODE_WIDTH,
-        height: NODE_HEIGHT,
+        height,
       });
     }
-    currentTop += NODE_HEIGHT + LEVEL_GAP;
+    const rowBottom = currentTop + rowHeight;
+    rowBottoms.set(levelIndex, rowBottom);
+    currentTop = rowBottom + LEVEL_GAP;
   }
 
   const height = currentTop - LEVEL_GAP + PADDING;
@@ -142,7 +147,11 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
       const blocked = blockedKeys.has(connection.key);
       const bidirectional = blocked && blockedKeys.has(`${connection.to.id}->${connection.from.id}`);
       const side: DetourSide = bidirectional ? (from.x < to.x ? "above" : "below") : "auto";
-      return { connection, ...edgeGeometry(from, to, positionedNodes, height, blocked, side) };
+      const rowBottom = rowBottoms.get(from.level) ?? (from.y + from.height);
+      const geometry = blocked
+        ? detourGeometry(from, to, positionedNodes, rowBottom, height, side)
+        : directGeometry(from, to, rowBottom);
+      return { connection, ...geometry };
     })
     .filter((edge): edge is ArchitectureLayoutEdge => edge !== undefined);
 
@@ -150,39 +159,6 @@ export function layoutArchitectureLevel(level: ArchitectureLevel): ArchitectureL
 }
 
 type DetourSide = "auto" | "above" | "below";
-
-function edgeGeometry(
-  from: ArchitectureLayoutNode,
-  to: ArchitectureLayoutNode,
-  nodes: readonly ArchitectureLayoutNode[],
-  layoutHeight: number,
-  blocked: boolean,
-  side: DetourSide,
-): Omit<ArchitectureLayoutEdge, "connection"> {
-  if (isSameRow(from, to)) {
-    const startX = from.x <= to.x ? from.x + from.width : from.x;
-    const endX = from.x <= to.x ? to.x : to.x + to.width;
-    const centerY = from.y + from.height / 2;
-    if (!blocked) {
-      return {
-        path: edgePath(from, to),
-        hitX: (startX + endX) / 2,
-        hitY: centerY,
-        hitSize: DEFAULT_HIT_SIZE,
-        hitPlacement: "line",
-      };
-    }
-    return detourGeometry(from, to, nodes, layoutHeight, side);
-  }
-
-  return {
-    path: edgePath(from, to),
-    hitX: Number(((from.x + from.width / 2 + to.x + to.width / 2) / 2).toFixed(1)),
-    hitY: Number(((from.y + from.height / 2 + to.y + to.height / 2) / 2).toFixed(1)),
-    hitSize: DEFAULT_HIT_SIZE,
-    hitPlacement: "line",
-  };
-}
 
 function isSameRow(from: ArchitectureLayoutNode, to: ArchitectureLayoutNode): boolean {
   return from.level === to.level && Math.abs(from.y - to.y) < 0.5;
@@ -196,14 +172,14 @@ function isBlockedSameRow(
   if (!isSameRow(from, to)) return false;
   const startX = from.x <= to.x ? from.x + from.width : from.x;
   const endX = from.x <= to.x ? to.x : to.x + to.width;
-  const centerY = from.y + from.height / 2;
+  const upperEndpointY = from.y + Math.min(from.height, to.height) / 2;
   const segmentLeft = Math.min(startX, endX);
   const segmentRight = Math.max(startX, endX);
   return nodes.some((node) =>
     node !== from
     && node !== to
-    && node.y < centerY
-    && node.y + node.height > centerY
+    && node.level === from.level
+    && node.y + node.height > upperEndpointY
     && node.x < segmentRight
     && node.x + node.width > segmentLeft);
 }
@@ -212,12 +188,13 @@ function detourGeometry(
   from: ArchitectureLayoutNode,
   to: ArchitectureLayoutNode,
   nodes: readonly ArchitectureLayoutNode[],
+  rowBottom: number,
   layoutHeight: number,
   side: DetourSide,
 ): Omit<ArchitectureLayoutEdge, "connection"> {
   const rowTop = from.y;
-  const rowBottom = from.y + from.height;
-  const centerY = from.y + from.height / 2;
+  const startY = from.y + from.height / 2;
+  const endY = to.y + to.height / 2;
   const direction = to.x >= from.x ? 1 : -1;
   const startX = direction > 0 ? from.x + from.width : from.x;
   const endX = direction > 0 ? to.x : to.x + to.width;
@@ -225,11 +202,9 @@ function detourGeometry(
   let aboveLimit = 0;
   let belowLimit = layoutHeight;
   for (const node of nodes) {
-    if (node === from || node === to) continue;
-    if (node.y + node.height <= rowTop) {
+    if (node.level < from.level) {
       aboveLimit = Math.max(aboveLimit, node.y + node.height);
-    }
-    if (node.y >= rowBottom) {
+    } else if (node.level > from.level) {
       belowLimit = Math.min(belowLimit, node.y);
     }
   }
@@ -238,23 +213,20 @@ function detourGeometry(
   const belowGap = belowLimit - rowBottom;
   const useAbove = side === "above" ? true : side === "below" ? false : aboveGap >= belowGap;
   const laneY = useAbove ? (aboveLimit + rowTop) / 2 : (rowBottom + belowLimit) / 2;
-  const gap = Math.max(0, useAbove ? aboveGap : belowGap);
-  const hitSize = Math.min(DEFAULT_HIT_SIZE, Math.max(MIN_HIT_SIZE, gap - HIT_GAP_MARGIN));
   const channelX = startX + direction * (COLUMN_GAP / 2);
   const approachX = endX - direction * (COLUMN_GAP / 2);
 
   return {
     path: [
-      `M ${format(startX)} ${format(centerY)}`,
-      `L ${format(channelX)} ${format(centerY)}`,
+      `M ${format(startX)} ${format(startY)}`,
+      `L ${format(channelX)} ${format(startY)}`,
       `L ${format(channelX)} ${format(laneY)}`,
       `L ${format(approachX)} ${format(laneY)}`,
-      `L ${format(approachX)} ${format(centerY)}`,
-      `L ${format(endX)} ${format(centerY)}`,
+      `L ${format(approachX)} ${format(endY)}`,
+      `L ${format(endX)} ${format(endY)}`,
     ].join(" "),
     hitX: Number(((channelX + approachX) / 2).toFixed(1)),
     hitY: Number(laneY.toFixed(1)),
-    hitSize,
     hitPlacement: "lane",
   };
 }
@@ -360,42 +332,41 @@ function computeComponentLevels(
   return levels;
 }
 
+function moduleCardHeight(node: ArchitectureNode): number {
+  const summary = node.moduleSummary;
+  if (summary === undefined) return NODE_HEIGHT;
+  const lines = summary.members.length + Number(summary.reExports);
+  return Math.max(NODE_HEIGHT, MODULE_TITLE_AND_PADDING + lines * MODULE_SUMMARY_LINE_HEIGHT);
+}
+
 function rowWidth(nodeCount: number): number {
   return nodeCount === 0 ? 0 : nodeCount * NODE_WIDTH + (nodeCount - 1) * COLUMN_GAP;
 }
 
-function edgePath(
+function directGeometry(
   from: ArchitectureLayoutNode,
   to: ArchitectureLayoutNode,
-): string {
-  const fromCenterX = from.x + from.width / 2;
-  const toCenterX = to.x + to.width / 2;
-  const fromCenterY = from.y + from.height / 2;
-  const toCenterY = to.y + to.height / 2;
-
-  if (from.level === to.level && Math.abs(from.y - to.y) < 0.5) {
-    const points = to.x >= from.x
-      ? { startX: from.x + from.width, endX: to.x }
-      : { startX: from.x, endX: to.x + to.width };
-    const middleX = (points.startX + points.endX) / 2;
-    return `M ${format(points.startX)} ${format(fromCenterY)} C ${format(middleX)} ${format(fromCenterY)}, ${format(middleX)} ${format(toCenterY)}, ${format(points.endX)} ${format(toCenterY)}`;
-  }
-
-  if (toCenterY >= fromCenterY) {
-    const startX = fromCenterX;
-    const startY = from.y + from.height;
-    const endX = toCenterX;
-    const endY = to.y;
-    const middleY = (startY + endY) / 2;
-    return `M ${format(startX)} ${format(startY)} C ${format(startX)} ${format(middleY)}, ${format(endX)} ${format(middleY)}, ${format(endX)} ${format(endY)}`;
-  }
-
-  const startX = fromCenterX;
-  const startY = from.y;
-  const endX = toCenterX;
-  const endY = to.y + to.height;
-  const middleY = (startY + endY) / 2;
-  return `M ${format(startX)} ${format(startY)} C ${format(startX)} ${format(middleY)}, ${format(endX)} ${format(middleY)}, ${format(endX)} ${format(endY)}`;
+  rowBottom: number,
+): Omit<ArchitectureLayoutEdge, "connection"> {
+  const horizontal = isSameRow(from, to);
+  const goesRight = to.x >= from.x;
+  const goesDown = to.y >= from.y;
+  const startX = from.x + (horizontal ? (goesRight ? from.width : 0) : from.width / 2);
+  const endX = to.x + (horizontal ? (goesRight ? 0 : to.width) : to.width / 2);
+  const startY = from.y + (horizontal ? from.height / 2 : (goesDown ? from.height : 0));
+  const endY = to.y + (horizontal ? to.height / 2 : (goesDown ? 0 : to.height));
+  const middleX = (startX + endX) / 2;
+  const curveStartY = !horizontal && goesDown ? rowBottom : startY;
+  const middleY = (curveStartY + endY) / 2;
+  const control1 = horizontal ? [middleX, startY] : [startX, middleY];
+  const control2 = horizontal ? [middleX, endY] : [endX, middleY];
+  const exit = curveStartY === startY ? "" : ` L ${format(startX)} ${format(curveStartY)}`;
+  return {
+    path: `M ${format(startX)} ${format(startY)}${exit} C ${control1.map(format).join(" ")}, ${control2.map(format).join(" ")}, ${format(endX)} ${format(endY)}`,
+    hitX: middleX,
+    hitY: middleY,
+    hitPlacement: "line",
+  };
 }
 
 function compareText(left: string, right: string): number {

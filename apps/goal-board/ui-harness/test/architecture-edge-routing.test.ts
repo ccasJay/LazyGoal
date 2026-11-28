@@ -28,9 +28,12 @@ test("mouse selects each same-row edge on its rendered path", { timeout: 30_000 
     const page = env.page;
     page.setDefaultTimeout(5_000);
     await openRuntimeFiles(page);
+    assert.equal(await page.locator(".architecture-edge-layer rect").count(), 0);
     for (const edge of CYCLE_EDGES) {
       await clickEdgePath(page, edge.key);
       await assertConnection(page, edge.from, edge.to);
+      const pointer = page.locator(`.architecture-edge-pointer[data-connection-key="${edge.key}"]`);
+      assert.equal(await pointer.evaluate((element) => getComputedStyle(element).outlineStyle), "none");
     }
   } finally {
     await env.cleanup();
@@ -56,19 +59,22 @@ test("same-row edges stay selectable at 120 percent zoom", { timeout: 30_000 }, 
   }
 });
 
-test("keyboard activates the routed edge hit area", { timeout: 30_000 }, async () => {
+test("keyboard activates the routed edge", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "architecture", scenario: architectureFocusScenario });
   try {
     const page = env.page;
     page.setDefaultTimeout(5_000);
     await openRuntimeFiles(page);
 
-    const longEdge = page.locator(`.architecture-edge-hit[data-connection-key="${C_TO_A}"]`);
+    const longEdge = page.locator(`.architecture-edge-pointer[data-connection-key="${C_TO_A}"]`);
     await longEdge.focus();
     await page.keyboard.press("Enter");
     await assertConnection(page, C_ID, A_ID);
+    const longLine = page.locator(`.architecture-edge-group[data-connection-key="${C_TO_A}"] .architecture-edge-line`);
+    assert.equal(await longEdge.evaluate((element) => getComputedStyle(element).outlineStyle), "none");
+    assert.equal(await longLine.evaluate((element) => getComputedStyle(element).strokeWidth), "2px");
 
-    const shortEdge = page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_B}"]`);
+    const shortEdge = page.locator(`.architecture-edge-pointer[data-connection-key="${A_TO_B}"]`);
     await shortEdge.focus();
     await page.keyboard.press(" ");
     await assertConnection(page, A_ID, B_ID);
@@ -120,15 +126,14 @@ test("focus and hidden arrows keep the routed edge reachable", { timeout: 30_000
     await openRuntimeFiles(page);
 
     await page.locator(`.architecture-node-shell[data-node-id="${A_ID}"] .architecture-node`).click();
-    await page.getByRole("button", { name: "Focus dependencies" }).click();
     const boundsBefore = await nodeBounds(page);
 
     await clickEdgePath(page, C_TO_A);
     await assertConnection(page, C_ID, A_ID);
-    assert.equal(await page.getByRole("button", { name: "Exit focus" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("button", { name: "Clear focus" }).isEnabled(), true);
 
     await page.getByRole("button", { name: "Show arrows", exact: true }).click();
-    assert.equal(await page.locator(".architecture-edge-hit").count(), 0);
+    assert.equal(await page.locator(".architecture-edge-pointer").count(), 0);
     const aShell = page.locator(`.architecture-node-shell[data-node-id="${A_ID}"]`);
     await aShell.locator('.architecture-port[data-direction="in"]').click();
     await page.locator(".architecture-port-target").filter({ hasText: "c.ts" }).first().click();
@@ -180,14 +185,13 @@ test("focus keeps both long-edge directions reachable", { timeout: 40_000 }, asy
     const boundsBefore = await nodeBounds(page);
 
     await page.locator(`.architecture-node-shell[data-node-id="${A_ID}"] .architecture-node`).click();
-    await page.getByRole("button", { name: "Focus dependencies" }).click();
     assert.equal(await edgeCount(page, A_TO_C), 1);
     assert.equal(await edgeCount(page, C_TO_A), 1);
     assert.equal(await edgeCount(page, B_TO_C), 0);
 
     await clickEdgeAnchor(page, A_TO_C);
     await assertConnection(page, A_ID, C_ID);
-    assert.equal(await page.getByRole("button", { name: "Exit focus" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("button", { name: "Clear focus" }).isEnabled(), true);
     await clickEdgeAnchor(page, C_TO_A);
     await assertConnection(page, C_ID, A_ID);
 
@@ -202,7 +206,7 @@ test("focus keeps both long-edge directions reachable", { timeout: 40_000 }, asy
     await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
     await assertConnection(page, C_ID, A_ID);
 
-    await page.getByRole("button", { name: "Exit focus" }).click();
+    await page.getByRole("button", { name: "Clear focus" }).click();
     assert.deepEqual(await nodeBounds(page), boundsBefore);
   } finally {
     await env.cleanup();
@@ -280,7 +284,7 @@ async function assertConnection(page: Page, from: string, to: string): Promise<v
 }
 
 async function edgeCount(page: Page, key: string): Promise<number> {
-  return page.locator(`.architecture-edge-hit[data-connection-key="${key}"]`).count();
+  return page.locator(`.architecture-edge-pointer[data-connection-key="${key}"]`).count();
 }
 
 async function nodeBounds(page: Page): Promise<Record<string, { x: number; y: number; width: number; height: number }>> {

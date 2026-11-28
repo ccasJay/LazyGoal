@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { projectArchitectureLevel } from "../src/archviewer/architecture-graph";
+import { formatCrapScore, projectArchitectureLevel } from "../src/archviewer/architecture-graph";
 import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/src/index";
+
+test("CRAP scores display exactly one decimal place", () => {
+  assert.equal(formatCrapScore(9), "9.0");
+  assert.equal(formatCrapScore(12.56), "12.6");
+});
 
 const GRAPH: BrowserArchitectureGraph = {
   sourceRevision: "fixture-source-1",
@@ -123,8 +128,8 @@ test("workspace overview keeps a root src component alongside groups", () => {
     { scopeId: "src", label: "src" },
   ]);
   assert.deepEqual(rootSource.nodes, [
-    { id: "src/main.ts", label: "main.ts", detail: "src/main.ts", kind: "file", fileCount: 1, hasChildren: false },
-    { id: "src/value.ts", label: "value.ts", detail: "src/value.ts", kind: "file", fileCount: 1, hasChildren: false },
+    { id: "src/main.ts", label: "main.ts", detail: "src/main.ts", moduleSummary: { title: "main", members: [], reExports: false }, kind: "file", fileCount: 1, hasChildren: false },
+    { id: "src/value.ts", label: "value.ts", detail: "src/value.ts", moduleSummary: { title: "value", members: [], reExports: false }, kind: "file", fileCount: 1, hasChildren: false },
   ]);
   assert.deepEqual(rootSource.edges, [
     {
@@ -194,6 +199,7 @@ test("component view expands internal edges and keeps off-view edges as ports", 
       id: "apps/goal-board/src/api.ts",
       label: "api.ts",
       detail: "apps/goal-board/src/api.ts",
+      moduleSummary: { title: "api", members: [], reExports: false },
       kind: "file",
       fileCount: 1,
       hasChildren: false,
@@ -202,6 +208,7 @@ test("component view expands internal edges and keeps off-view edges as ports", 
       id: "apps/goal-board/src/local.ts",
       label: "local.ts",
       detail: "apps/goal-board/src/local.ts",
+      moduleSummary: { title: "local", members: [], reExports: false },
       kind: "file",
       fileCount: 1,
       hasChildren: false,
@@ -259,6 +266,7 @@ test("directory view anchors same-component outside edges on the component-level
       id: "apps/goal-board/src/components/Button.tsx",
       label: "Button.tsx",
       detail: "apps/goal-board/src/components/Button.tsx",
+      moduleSummary: { title: "Button", members: [], reExports: false },
       kind: "file",
       fileCount: 1,
       hasChildren: false,

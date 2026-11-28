@@ -16,6 +16,7 @@ import {
   architectureRustUseScenario,
   architectureTauriScenario,
   architectureViolationsScenario,
+  architectureViewStateScenario,
   architectureWorkspaceSourceScenario,
   boardPopulatedScenario,
   STALE_CRAP_GRAPH,
@@ -37,51 +38,125 @@ const REFRESHED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
   ],
 };
 
-test("architecture canvas pans in both directions by dragging its background", { timeout: 30_000 }, async () => {
+test("architecture canvas centers a small graph without scrollable whitespace", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({ view: "architecture" });
   try {
-    const canvas = env.page.locator(".architecture-canvas");
-    const bounds = await canvas.boundingBox();
-    assert.ok(bounds);
-    const x = bounds.x + bounds.width - 30;
-    const y = bounds.y + bounds.height - 30;
-    const before = await canvas.evaluate((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
-    await env.page.mouse.move(x, y);
-    await env.page.mouse.down();
-    await env.page.mouse.move(x - 120, y - 120, { steps: 5 });
-    await env.page.mouse.up();
-    const scroll = await canvas.evaluate((element) => ({ left: element.scrollLeft, top: element.scrollTop }));
-    assert.ok(scroll.left > before.left);
-    assert.ok(scroll.top > before.top);
+    const { page } = env;
+    const canvas = page.locator(".architecture-canvas");
+    const surface = page.locator(".architecture-canvas-surface");
+    for (const width of [1280, 1100]) {
+      await page.setViewportSize({ width, height: 900 });
+      const bounds = await canvas.boundingBox();
+      const graph = await surface.boundingBox();
+      assert.ok(bounds && graph);
+      assert.deepEqual(await canvas.evaluate((element) => ({
+        x: element.scrollWidth - element.clientWidth,
+        y: element.scrollHeight - element.clientHeight,
+      })), { x: 0, y: 0 });
+      assert.ok(Math.abs(graph.x + graph.width / 2 - bounds.x - bounds.width / 2) < 2);
+      assert.ok(Math.abs(graph.y + graph.height / 2 - bounds.y - bounds.height / 2) < 2);
+    }
   } finally {
     await env.cleanup();
   }
 });
 
-test("architecture canvas wheel zooms around the pointer without a modifier", { timeout: 30_000 }, async () => {
-  const env = await launchEnvironment({ view: "architecture" });
+test("architecture canvas pans to the edges of a wide graph and fits it on request", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
   try {
-    const canvas = env.page.locator(".architecture-canvas");
+    const { page } = env;
+    await openRuntimeCanvas(page);
+    const canvas = page.locator(".architecture-canvas");
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector(".architecture-canvas")!;
+      return canvas.scrollWidth > canvas.clientWidth && canvas.scrollHeight === canvas.clientHeight;
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector(".architecture-canvas")!;
+      return canvas.scrollHeight > canvas.clientHeight;
+    });
     const bounds = await canvas.boundingBox();
     assert.ok(bounds);
-    const surface = env.page.locator(".architecture-canvas-surface");
-    const before = await surface.boundingBox();
-    assert.ok(before);
-    const cursorX = bounds.x + bounds.width - 30;
-    const cursorY = bounds.y + bounds.height - 30;
-    await env.page.mouse.move(cursorX, cursorY);
-    await env.page.mouse.wheel(0, -100);
-    await env.page.getByText("110%", { exact: true }).waitFor();
-    const after = await surface.boundingBox();
-    assert.ok(after);
-    assert.ok(Math.abs((cursorX - before.x) - (cursorX - after.x) / 1.1) < 2);
-    assert.ok(Math.abs((cursorY - before.y) - (cursorY - after.y) / 1.1) < 2);
-    await env.page.mouse.wheel(0, 100);
-    await env.page.getByText("100%", { exact: true }).waitFor();
+    const x = bounds.x + bounds.width - 30;
+    const y = bounds.y + bounds.height - 70;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 30, bounds.y + 30, { steps: 5 });
+    await page.mouse.up();
+    const scroll = await canvas.evaluate((element) => ({
+      left: element.scrollLeft,
+      top: element.scrollTop,
+      maxLeft: element.scrollWidth - element.clientWidth,
+      maxTop: element.scrollHeight - element.clientHeight,
+      scrollbarWidth: getComputedStyle(element).scrollbarWidth,
+    }));
+    assert.ok(scroll.maxLeft > 0 && scroll.maxTop > 0);
+    assert.equal(scroll.scrollbarWidth, "none");
+    assert.equal(scroll.left, scroll.maxLeft);
+    assert.equal(scroll.top, scroll.maxTop);
+    const rightmost = await page.locator('[data-node-id="packages/runtime/src/a5.ts"]').boundingBox();
+    const bottommost = await page.locator('[data-node-id="packages/runtime/src/f1.ts"]').boundingBox();
+    assert.ok(rightmost && rightmost.x + rightmost.width <= bounds.x + bounds.width);
+    assert.ok(bottommost && bottommost.y + bottommost.height <= bounds.y + bounds.height);
+
+    await page.getByRole("button", { name: "Fit to canvas" }).click();
+    assert.deepEqual(await canvas.evaluate((element) => ({
+      x: element.scrollWidth - element.clientWidth,
+      y: element.scrollHeight - element.clientHeight,
+    })), { x: 0, y: 0 });
   } finally {
     await env.cleanup();
   }
 });
+
+test("architecture canvas wheel keeps the pointer anchored when a centered graph starts overflowing", { timeout: 30_000 }, async () => {
+  const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
+  try {
+    const { page } = env;
+    await openRuntimeCanvas(page);
+    const canvas = page.locator(".architecture-canvas");
+    const surface = page.locator(".architecture-canvas-surface");
+    const size = await page.evaluate(() => {
+      const canvas = document.querySelector(".architecture-canvas")!;
+      const surface = document.querySelector(".architecture-canvas-surface")!.getBoundingClientRect();
+      return {
+        width: Math.ceil(innerWidth - canvas.clientWidth + surface.width + 64),
+        height: Math.ceil(innerHeight - canvas.clientHeight + surface.height + 64),
+      };
+    });
+    await page.setViewportSize(size);
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector(".architecture-canvas")!;
+      return canvas.scrollWidth === canvas.clientWidth && canvas.scrollHeight === canvas.clientHeight;
+    });
+    const before = await surface.boundingBox();
+    assert.ok(before);
+    const cursorX = before.x + before.width * 0.7;
+    const cursorY = before.y + before.height * 0.7;
+
+    await page.mouse.move(cursorX, cursorY);
+    await page.mouse.wheel(0, -100);
+    await page.getByText("110%", { exact: true }).waitFor();
+    const after = await surface.boundingBox();
+    assert.ok(after);
+    assert.ok(await canvas.evaluate((element) => element.scrollLeft > 0 && element.scrollTop > 0));
+    assert.ok(Math.abs((cursorX - before.x) - (cursorX - after.x) / 1.1) < 2);
+    assert.ok(Math.abs((cursorY - before.y) - (cursorY - after.y) / 1.1) < 2);
+    await page.mouse.wheel(0, 100);
+    await page.getByText("100%", { exact: true }).waitFor();
+    assert.equal(await canvas.evaluate((element) => element.scrollWidth - element.clientWidth), 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+async function openRuntimeCanvas(page: Page): Promise<void> {
+  await page.locator('[data-node-id="packages"] .architecture-node').dblclick();
+  await page.locator('[data-node-id="packages/runtime"] .architecture-node').dblclick();
+  await page.locator('[data-node-id="packages/runtime/src/a1.ts"]').waitFor();
+}
 
 const NESTED_ARCHITECTURE_GRAPH: BrowserArchitectureGraph = {
   ...DEFAULT_ARCHITECTURE_GRAPH,
@@ -183,45 +258,72 @@ test("architecture file details list declarations, class members and re-exports"
       '.architecture-node-shell[data-node-id="packages/model-catalog/src/index.ts"]',
     );
     await entry.waitFor();
+    assert.equal(await entry.locator(".architecture-node-label").innerText(), "model-catalog");
+    assert.deepEqual(await entry.locator(".architecture-node-member").allInnerTexts(), [
+      "DefaultLlmModelCatalog",
+      "createLlmModelCatalog",
+      "LlmModelCatalog",
+      "LlmModelCatalogOptions",
+    ]);
+    assert.doesNotMatch(await entry.innerText(), /\+\d+ more/);
+    assert.doesNotMatch(await entry.innerText(), /packages\/model-catalog\/src/);
     await entry.locator(".architecture-node").click();
+    assert.match(await details.innerText(), /packages\/model-catalog\/src\/index\.ts/);
     assert.equal(await details.locator("h2").innerText(), "File details");
     assert.deepEqual(await details.locator(".architecture-member-heading").allInnerTexts(), ["Re-exports"]);
-    const reExports = details.locator(".architecture-file-members .architecture-member");
-    assert.equal(await reExports.count(), 3);
-    const catalogReExport = await reExports.nth(0).innerText();
-    assert.match(catalogReExport, /DefaultLlmModelCatalog/);
-    assert.match(catalogReExport, /\.\/model-catalog/);
-    assert.match(catalogReExport, /Line 1/);
-    const typeReExport = await reExports.nth(2).innerText();
-    assert.match(typeReExport, /LlmModelCatalog/);
-    assert.match(typeReExport, /Line 6/);
-    assert.match(typeReExport, /Type only/);
+    const sources = details.locator(".architecture-re-export-group");
+    assert.deepEqual(await sources.locator(".architecture-member-source").allTextContents(), [
+      "./model-catalog",
+      "./catalog-options",
+    ]);
+    assert.deepEqual(await sources.nth(0).locator(".architecture-member-row code").allTextContents(), [
+      "DefaultLlmModelCatalog",
+      "createLlmModelCatalog",
+      "LlmModelCatalog",
+    ]);
+    assert.deepEqual(await sources.nth(1).locator(".architecture-member-row code").allTextContents(), [
+      "LlmModelCatalogOptions",
+    ]);
+    const typeReExports = sources.locator(".architecture-member-row").filter({ hasText: "Type only" });
+    assert.deepEqual(await typeReExports.locator("code").allTextContents(), [
+      "LlmModelCatalog",
+      "LlmModelCatalogOptions",
+    ]);
+    assert.doesNotMatch(await details.innerText(), /\bLine \d+/);
     assert.match(await details.locator(".architecture-empty").innerText(), /No CRAP data/);
+    assert.match(await details.locator(".architecture-detail-scroll").innerText(), /No CRAP data\s+Re-exports/);
 
     const implementation = page.locator(
       '.architecture-node-shell[data-node-id="packages/model-catalog/src/model-catalog.ts"]',
     );
+    assert.equal(await implementation.locator(".architecture-node-label").innerText(), "model-catalog.ts");
+    assert.deepEqual(await implementation.locator(".architecture-node-member").allInnerTexts(), [
+      "DefaultLlmModelCatalog",
+      "constructor",
+      "list",
+      "shouldDegrade",
+      "createLlmModelCatalog",
+      "legacyCatalogFactory",
+      "localHelper",
+    ]);
     await implementation.locator(".architecture-node").click();
     assert.equal(await details.locator("h2").innerText(), "File details");
     assert.deepEqual(await details.locator(".architecture-member-heading").allInnerTexts(), ["Declarations"]);
     const declarations = details.locator(
       ".architecture-file-members > .architecture-member-list > .architecture-member",
     );
-    assert.equal(await declarations.count(), 3);
+    assert.equal(await declarations.count(), 4);
     const classDeclaration = await declarations.nth(0).innerText();
     assert.match(classDeclaration, /DefaultLlmModelCatalog/);
-    assert.match(classDeclaration, /Line 341/);
     const classMembers = details.locator(
       ".architecture-member-children > .architecture-member",
     );
     assert.equal(await classMembers.count(), 3);
     const memberTexts = await classMembers.allInnerTexts();
     assert.match(memberTexts[0] ?? "", /constructor/);
-    assert.match(memberTexts[0] ?? "", /Line 344/);
     assert.match(memberTexts[1] ?? "", /list/);
-    assert.match(memberTexts[1] ?? "", /Line 349/);
     assert.match(memberTexts[2] ?? "", /shouldDegrade/);
-    assert.match(memberTexts[2] ?? "", /Line 409/);
+    assert.doesNotMatch(await details.innerText(), /\bLine \d+/);
     assert.equal(
       await details.locator(".architecture-detail-kind").innerText(),
       "Exported as legacyCatalogFactory",
@@ -255,9 +357,8 @@ test("architecture renders Rust declarations through the shared member list", { 
     assert.equal(await declarations.count(), 2);
     const texts = await declarations.allInnerTexts();
     assert.match(texts[0] ?? "", /open/);
-    assert.match(texts[0] ?? "", /Line 12/);
     assert.match(texts[1] ?? "", /read_text/);
-    assert.match(texts[1] ?? "", /Line 30/);
+    assert.doesNotMatch(await details.innerText(), /\bLine \d+/);
     assert.equal(await details.locator(".architecture-file-functions").count(), 0);
     assert.match(await details.locator(".architecture-empty").innerText(), /No CRAP data/);
   } finally {
@@ -294,10 +395,15 @@ test("architecture file details show the highest CRAP function and a no-data sta
     await metrics.waitFor();
     const metricText = await metrics.innerText();
     assert.match(metricText, /expensivePath/);
-    assert.match(metricText, /12\.5/);
+    assert.match(metricText, /\b12\.5\b/);
+    assert.match(await page.locator(".architecture-details [aria-live]").innerText(), /CRAP 12\.5\b/);
     assert.match(metricText, /5/);
     assert.match(metricText, /50%/);
     assert.match(metricText, /2026-01-01T12:00:00\.000Z/);
+    assert.match(
+      await page.locator(".architecture-detail-scroll").innerText(),
+      /Highest CRAP function[\s\S]*Declarations\s+expensivePath/,
+    );
 
     await other.locator(".architecture-node").click();
     assert.equal(await heading.innerText(), "File details");
@@ -317,8 +423,8 @@ test("architecture drills from overview through a cross-layer port and returns",
     await apps.waitFor();
     await packages.waitFor();
 
-    const overviewEdge = page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]');
-    await overviewEdge.click();
+    const overviewEdge = page.locator('.architecture-edge-pointer[data-connection-key="apps->packages"]');
+    await overviewEdge.press("Enter");
     assert.equal(await page.locator(".architecture-details h2").innerText(), "Connection details");
     const overviewDetail = await page.locator(".architecture-detail-item").first().innerText();
     assert.match(overviewDetail, /apps\/goal-board\/src\/api\.ts/);
@@ -373,7 +479,7 @@ test("architecture hides arrows while keeping dependency menus and selection", {
     await apps.waitFor();
     await packages.waitFor();
 
-    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').click();
+    await page.locator('.architecture-edge-pointer[data-connection-key="apps->packages"]').press("Enter");
     const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
     const countsBefore = await page.locator(".architecture-counts").innerText();
     const appsBoxBefore = await apps.boundingBox();
@@ -385,7 +491,7 @@ test("architecture hides arrows while keeping dependency menus and selection", {
     await arrowsToggle.click();
     assert.equal(await arrowsToggle.getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator(".architecture-edge-layer").count(), 0);
-    assert.equal(await page.locator(".architecture-edge-hit").count(), 0);
+    assert.equal(await page.locator(".architecture-edge-pointer").count(), 0);
     assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
     assert.equal(await page.locator(".architecture-counts").innerText(), countsBefore);
 
@@ -419,7 +525,7 @@ test("architecture hides arrows while keeping dependency menus and selection", {
 
     await arrowsToggle.click();
     assert.equal(await arrowsToggle.getAttribute("aria-pressed"), "true");
-    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').waitFor();
+    await page.locator('.architecture-edge-pointer[data-connection-key="apps->packages"]').waitFor({ state: "attached" });
     assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 1);
     assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
     assert.equal(await page.locator(".architecture-counts").innerText(), countsBefore);
@@ -447,14 +553,14 @@ test("architecture marks rule violations in arrows, details, and node menus", { 
     await apps.waitFor();
     await packages.waitFor();
 
-    const edge = page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]');
-    await edge.waitFor();
+    const edge = page.locator('.architecture-edge-pointer[data-connection-key="apps->packages"]');
+    await edge.waitFor({ state: "attached" });
     const badge = page.locator(".architecture-edge-violation");
     assert.equal(await badge.count(), 1);
     assert.equal(await badge.getAttribute("title"), "1 rule violation");
     assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 1);
 
-    await edge.click();
+    await edge.press("Enter");
     const items = page.locator(".architecture-detail-item");
     assert.equal(await items.count(), 2);
     const violation = page.locator(".architecture-detail-violation");
@@ -509,7 +615,7 @@ test("architecture marks rule violations in arrows, details, and node menus", { 
     await dialog.waitFor({ state: "hidden" });
 
     await arrowsToggle.click();
-    await page.locator('.architecture-edge-hit[data-connection-key="apps->packages"]').waitFor();
+    await page.locator('.architecture-edge-pointer[data-connection-key="apps->packages"]').waitFor({ state: "attached" });
     assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
   } finally {
     await env.cleanup();
@@ -531,13 +637,13 @@ test("architecture marks package violations through drill-down and node menus", 
     await webContracts.waitFor();
 
     const edge = page.locator(
-      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/runtime"]',
+      '.architecture-edge-pointer[data-connection-key="packages/web-contracts->packages/runtime"]',
     );
-    await edge.waitFor();
+    await edge.waitFor({ state: "attached" });
     assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
     assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 1);
 
-    await edge.click();
+    await edge.press("Enter");
     const items = page.locator(".architecture-detail-item");
     assert.equal(await items.count(), 1);
     const violation = page.locator(".architecture-detail-violation");
@@ -556,8 +662,8 @@ test("architecture marks package violations through drill-down and node menus", 
     await dialog.waitFor({ state: "hidden" });
 
     await page.locator(
-      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/contracts"]',
-    ).click();
+      '.architecture-edge-pointer[data-connection-key="packages/web-contracts->packages/contracts"]',
+    ).press("Enter");
     assert.equal(await page.locator(".architecture-detail-item").count(), 1);
     assert.equal(await page.locator(".architecture-detail-violation").count(), 0);
 
@@ -596,15 +702,15 @@ test("architecture marks package violations through drill-down and node menus", 
 
     await arrowsToggle.click();
     await page.locator(
-      '.architecture-edge-hit[data-connection-key="packages/web-contracts->packages/runtime"]',
-    ).waitFor();
+      '.architecture-edge-pointer[data-connection-key="packages/web-contracts->packages/runtime"]',
+    ).waitFor({ state: "attached" });
     assert.equal(await page.locator(".architecture-edge-violation").count(), 1);
 
     await webContracts.locator(".architecture-node").dblclick();
     await page.locator('.architecture-node-shell[data-node-id="packages/web-contracts/src/helper.ts"]').waitFor();
     await page.locator(
-      '.architecture-edge-hit[data-connection-key="packages/web-contracts/src/index.ts->packages/web-contracts/src/helper.ts"]',
-    ).waitFor();
+      '.architecture-edge-pointer[data-connection-key="packages/web-contracts/src/index.ts->packages/web-contracts/src/helper.ts"]',
+    ).waitFor({ state: "attached" });
     assert.equal(await page.locator(".architecture-edge-violation").count(), 0);
     assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 0);
   } finally {
@@ -650,9 +756,9 @@ test("architecture keyboard drill-down exposes internal file edges", { timeout: 
 
     await page.locator('.architecture-node-shell[data-node-id="apps/goal-board/src/api.ts"]').waitFor();
     const internalEdge = page.locator(
-      '.architecture-edge-hit[data-connection-key="apps/goal-board/src/api.ts->apps/goal-board/src/local.ts"]',
+      '.architecture-edge-pointer[data-connection-key="apps/goal-board/src/api.ts->apps/goal-board/src/local.ts"]',
     );
-    await internalEdge.click();
+    await internalEdge.press("Enter");
     const detail = await page.locator(".architecture-detail-item").first().innerText();
     assert.match(detail, /apps\/goal-board\/src\/api\.ts/);
     assert.match(detail, /apps\/goal-board\/src\/local\.ts/);
@@ -749,14 +855,14 @@ test("architecture opens a root src component and previews its import", { timeou
     await apps.waitFor();
     await packages.waitFor();
 
-    await page.locator('.architecture-edge-hit[data-connection-key="src->apps"]').click();
+    await page.locator('.architecture-edge-pointer[data-connection-key="src->apps"]').press("Enter");
     const overviewDetail = await page.locator(".architecture-detail-item").first().innerText();
     assert.match(overviewDetail, /src\/main\.ts/);
     assert.match(overviewDetail, /apps\/goal-board\/src\/api\.ts/);
 
     await src.locator(".architecture-node").dblclick();
     await page.locator('.architecture-node-shell[data-node-id="src/main.ts"]').waitFor();
-    await page.locator('.architecture-edge-hit[data-connection-key="src/main.ts->src/value.ts"]').click();
+    await page.locator('.architecture-edge-pointer[data-connection-key="src/main.ts->src/value.ts"]').press("Enter");
 
     const fileButton = page.locator(".architecture-detail-file").filter({ hasText: "src/main.ts" }).first();
     await fileButton.click();
@@ -865,7 +971,7 @@ test("architecture refresh clears a connection that disappeared", { timeout: 30_
     const page = env.page;
     await enterGoalBoardComponent(page);
     const connectionKey = "apps/goal-board/src/api.ts->apps/goal-board/src/local.ts";
-    await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).click();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${connectionKey}"]`).press("Enter");
     assert.ok(await page.locator(".architecture-detail-item").count() > 0);
 
     const server = env.server;
@@ -877,7 +983,7 @@ test("architecture refresh clears a connection that disappeared", { timeout: 30_
     await empty.waitFor();
     assert.match(await empty.innerText(), /Select a connection/);
     assert.equal(
-      await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).count(),
+      await page.locator(`.architecture-edge-pointer[data-connection-key="${connectionKey}"]`).count(),
       0,
     );
     assert.equal(await page.locator('.architecture-edge-group[data-active="true"]').count(), 0);
@@ -1298,9 +1404,7 @@ test("architecture keeps long file names and high CRAP scores fully visible", { 
       fontSize: getComputedStyle(element).fontSize,
     }));
     assert.equal(tagState.clipped, false, "CRAP score stays fully visible");
-    const detailFontSize = await node.locator(".architecture-node-detail")
-      .evaluate((element) => getComputedStyle(element).fontSize);
-    assert.equal(tagState.fontSize, detailFontSize);
+    assert.equal(tagState.fontSize, "12px");
 
     await node.click();
     assert.equal(await page.locator(".architecture-details h2").innerText(), "File details");
@@ -1365,7 +1469,7 @@ test("architecture shows Tauri command details and call source preview", { timeo
     await page.locator('.architecture-node-shell[data-node-id="src"]').waitFor();
     await page.locator('.architecture-node-shell[data-node-id="src-tauri/src"]').waitFor();
 
-    await page.locator('.architecture-edge-hit[data-connection-key="src->src-tauri/src"]').click();
+    await page.locator('.architecture-edge-pointer[data-connection-key="src->src-tauri/src"]').press("Enter");
     const detail = page.locator(".architecture-detail-item").first();
     await detail.waitFor();
     assert.match(await detail.innerText(), /src\/main\.ts/);
@@ -1400,8 +1504,7 @@ test("architecture shows Rust module details and module source preview", { timeo
     await page.locator('.architecture-node-shell[data-node-id="src-tauri/src/lib.rs"]').waitFor();
 
     await page
-      .locator('.architecture-edge-hit[data-connection-key="src-tauri/src/lib.rs->src-tauri/src/commands.rs"]')
-      .click();
+      .locator('.architecture-edge-pointer[data-connection-key="src-tauri/src/lib.rs->src-tauri/src/commands.rs"]').press("Enter");
     const detail = page.locator(".architecture-detail-item").first();
     await detail.waitFor();
     assert.match(await detail.innerText(), /lib\.rs/);
@@ -1435,8 +1538,7 @@ test("architecture lists mod and use records for the same file pair", { timeout:
     await rustRoot.locator(".architecture-node").dblclick();
 
     await page
-      .locator('.architecture-edge-hit[data-connection-key="src-tauri/src/commands.rs->src-tauri/src/commands"]')
-      .click();
+      .locator('.architecture-edge-pointer[data-connection-key="src-tauri/src/commands.rs->src-tauri/src/commands"]').press("Enter");
     const items = page.locator(".architecture-detail-item");
     await items.first().waitFor();
     assert.equal(await items.count(), 2);
@@ -1480,14 +1582,11 @@ test("architecture shows public functions and a trait implementation edge", { ti
       "open",
       "read_text",
     ]);
-    assert.deepEqual(await page.locator(".architecture-function-line").allInnerTexts(), [
-      "Line 1",
-      "Line 6",
-    ]);
+    assert.doesNotMatch(await page.locator(".architecture-details").innerText(), /\bLine \d+/);
     assert.equal(await page.locator(".architecture-function-item .architecture-detail-kind").innerText(), "Tauri command");
     assert.equal(await page.locator(".architecture-function-item").filter({ hasText: "helper" }).count(), 0);
 
-    await page.locator('.architecture-edge-hit[data-connection-key="src/storage.rs->src/store.rs"]').click();
+    await page.locator('.architecture-edge-pointer[data-connection-key="src/storage.rs->src/store.rs"]').press("Enter");
     const detail = page.locator(".architecture-detail-item").first();
     await detail.waitFor();
     assert.equal(await detail.locator(".architecture-detail-kind").innerText(), "Rust implementation");

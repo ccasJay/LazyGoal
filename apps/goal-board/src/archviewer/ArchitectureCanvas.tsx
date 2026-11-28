@@ -13,6 +13,10 @@ import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 
 const EMPTY_PORTS: readonly ArchitecturePort[] = [];
+const PAN_THRESHOLD = 4;
+
+/** 画布可滚动范围在图的每一侧额外保留的屏幕像素，缩放时保持固定。 */
+export const ARCHITECTURE_CANVAS_GUTTER = 16;
 
 /** 架构画布渲染所需的当前层级、布局与选择状态。 */
 export interface ArchitectureCanvasProps {
@@ -24,14 +28,16 @@ export interface ArchitectureCanvasProps {
   readonly zoom: number;
   /** 是否渲染同层依赖箭头；关闭时同层边改为节点菜单。 */
   readonly showArrows: boolean;
-  /** 聚焦的可见节点 `id`；非空时只渲染与该节点直接相关的连接与入口。 */
-  readonly focusedNodeId?: string | null;
+  /** 聚焦的可见节点 `id`；只渲染命中任一聚焦节点的连接，集合为空时显示全部。 */
+  readonly focusedNodeIds: ReadonlySet<string>;
   /** 负责滚动与尺寸测量的画布容器。 */
   readonly canvasRef: RefObject<HTMLDivElement | null>;
-  /** 当前节点或连线选择。 */
+  /** 当前右侧详情的选择，独立于画布聚焦。 */
   readonly selection: ArchitectureSelection;
-  /** 单击节点时更新高亮选择。 */
+  /** 单击节点时切换该节点的聚焦状态。 */
   readonly onSelectNode: (nodeId: string) => void;
+  /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
+  readonly onClearFocus: () => void;
   /** 双击或 Enter 进入节点子层。 */
   readonly onOpenScope: (nodeId: string) => void;
   /** 点击箭头或入口目标时锁定右侧文件明细。 */
@@ -42,13 +48,13 @@ export interface ArchitectureCanvasProps {
  * 渲染当前架构层级的节点、聚合箭头与跨层入口。
  *
  * @remarks
- * 单击节点只高亮与其相连的箭头，双击或 Enter 进入可下钻节点；点击箭头锁定右侧
+ * 单击节点切换其聚焦状态，双击或 Enter 进入可下钻节点；点击箭头锁定右侧
  * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
  * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
  * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
  * 分数；无指标的文件不显示标签。违规计数随连线与入口一起传递，菜单项在箭头隐藏时
  * 仍显示相同提示。画布缩放只改变画布表面尺寸，不改变投影或布局结果。
- * 聚焦某个可见节点时，只保留连接键一端为该节点的同层边、违规徽标与跨层入口；
+ * 存在聚焦节点时，按端点匹配筛选同层边、违规徽标与跨层入口；
  * 节点本身与布局位置保持不变，隐藏箭头后的菜单也使用同一批连接键。
  * 同排长边按布局的绕行路径绘制，命中矩形与违规徽标直接使用布局返回的位置和尺寸。
  * 绕行边先于直线边绘制：两者在列间空隙交叉时，短边的指针区在上层，交点处的
@@ -57,7 +63,7 @@ export interface ArchitectureCanvasProps {
  *
  * @example
  * ```tsx
- * <ArchitectureCanvas level={level} layout={layout} zoom={1} focusedNodeId="apps" ... />
+ * <ArchitectureCanvas level={level} layout={layout} zoom={1} focusedNodeIds={new Set(["apps"])} ... />
  * ```
  */
 export function ArchitectureCanvas({
@@ -65,47 +71,59 @@ export function ArchitectureCanvas({
   layout,
   zoom,
   showArrows,
-  focusedNodeId,
+  focusedNodeIds,
   canvasRef,
   selection,
   onSelectNode,
+  onClearFocus,
   onOpenScope,
   onSelectConnection,
 }: ArchitectureCanvasProps) {
-  const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | null>(null);
+  const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const [panning, setPanning] = useState(false);
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !(event.target instanceof Element)) return;
-    if (event.target.closest("button, [role='button'], .architecture-edge-pointer")) return;
     const canvas = event.currentTarget;
-    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: canvas.scrollLeft, top: canvas.scrollTop };
+    if (event.button !== 0 || drag.current !== null || !(event.target instanceof Element)) return;
+    if (!canvas.contains(event.target) || event.target.closest("button, [role='button'], .architecture-edge-pointer")) return;
+    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: canvas.scrollLeft, top: canvas.scrollTop, moved: false };
     canvas.setPointerCapture(event.pointerId);
-    setPanning(true);
   }
 
   function movePan(event: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (current === null || current.pointerId !== event.pointerId) return;
-    event.currentTarget.scrollTo({ left: current.left - (event.clientX - current.x), top: current.top - (event.clientY - current.y) });
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    if (!current.moved) {
+      if (Math.hypot(dx, dy) < PAN_THRESHOLD) return;
+      current.moved = true;
+      setPanning(true);
+    }
+    event.currentTarget.scrollTo({ left: current.left - dx, top: current.top - dy });
   }
 
   function endPan(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== event.pointerId) return;
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
     drag.current = null;
-    setPanning(false);
+    if (current.moved) {
+      setPanning(false);
+    } else if (event.type === "pointerup" && Math.hypot(event.clientX - current.x, event.clientY - current.y) < PAN_THRESHOLD) {
+      onClearFocus();
+    }
   }
 
   const visibleConnectionKeys = useMemo(() => {
-    if (focusedNodeId === undefined || focusedNodeId === null) return null;
+    if (focusedNodeIds.size === 0) return null;
     const keys = new Set<string>();
     for (const connection of level.connections) {
-      if (connection.from.id === focusedNodeId || connection.to.id === focusedNodeId) {
+      if (focusedNodeIds.has(connection.from.id) || focusedNodeIds.has(connection.to.id)) {
         keys.add(connection.key);
       }
     }
     return keys;
-  }, [focusedNodeId, level.connections]);
+  }, [focusedNodeIds, level.connections]);
 
   const visibleEdges = useMemo(
     () => visibleConnectionKeys === null
@@ -160,7 +178,6 @@ export function ArchitectureCanvas({
     return grouped;
   }, [level.edges, level.ports, showArrows, visibleConnectionKeys]);
 
-  const selectedNodeId = selection?.kind === "node" ? selection.nodeId : undefined;
   const selectedConnectionKey = selection?.kind === "connection" ? selection.key : undefined;
   const selectedConnection = selectedConnectionKey === undefined
     ? undefined
@@ -168,8 +185,6 @@ export function ArchitectureCanvas({
   const connectedNodeIds = new Set<string>(
     selectedConnection === undefined ? [] : [selectedConnection.from.id, selectedConnection.to.id],
   );
-  const hasSelection = selection !== null;
-
   if (level.nodes.length === 0) {
     return (
       <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas">
@@ -182,17 +197,26 @@ export function ArchitectureCanvas({
     );
   }
 
+  const width = layout.width * zoom;
+  const height = layout.height * zoom;
+  const gutters = ARCHITECTURE_CANVAS_GUTTER * 2;
   return (
     <div className="architecture-canvas" ref={canvasRef} aria-label="Architecture canvas"
       data-panning={panning || undefined} onPointerDown={startPan} onPointerMove={movePan}
       onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan}>
       <div
         className="architecture-canvas-board"
-        style={{ width: `calc(max(100%, ${layout.width * zoom}px) + 400px)`, height: `calc(max(100%, ${layout.height * zoom}px) + 400px)` }}
+        style={{ width: `max(100%, ${width + gutters}px)`, height: `max(100%, ${height + gutters}px)` }}
       >
         <div
           className="architecture-canvas-surface"
-          style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}
+          style={{
+            width: layout.width,
+            height: layout.height,
+            left: `calc(50% - ${width / 2}px)`,
+            top: `calc(50% - ${height / 2}px)`,
+            transform: `scale(${zoom})`,
+          }}
         >
           {showArrows && (
             <svg
@@ -229,43 +253,17 @@ export function ArchitectureCanvas({
                 </marker>
               </defs>
               {edgesInPaintOrder.map(({ connection, path }) => {
-                const active = selectedNodeId !== undefined
-                  ? connection.from.id === selectedNodeId || connection.to.id === selectedNodeId
-                  : connection.key === selectedConnectionKey;
+                const active = visibleConnectionKeys !== null || connection.key === selectedConnectionKey;
                 return (
                   <ArchitectureEdge
                     key={connection.key}
                     connection={connection}
                     path={path}
                     active={active}
-                    dimmed={hasSelection && !active}
                     onSelect={onSelectConnection}
                   />
                 );
               })}
-              <g className="architecture-edge-hit-layer">
-                {edgesInPaintOrder.map(({ connection, hitX, hitY, hitSize }) => (
-                  <rect
-                    key={connection.key}
-                    className="architecture-edge-hit"
-                    x={hitX - hitSize / 2}
-                    y={hitY - hitSize / 2}
-                    width={hitSize}
-                    height={hitSize}
-                    rx={6}
-                    data-connection-key={connection.key}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={edgeAriaLabel(connection)}
-                    onClick={() => onSelectConnection(connection.key)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      onSelectConnection(connection.key);
-                    }}
-                  />
-                ))}
-              </g>
             </svg>
           )}
 
@@ -287,7 +285,7 @@ export function ArchitectureCanvas({
 
           {layout.nodes.map((layoutNode) => {
             const ports = portsByNode.get(layoutNode.node.id) ?? EMPTY_PORTS;
-            const nodeSelected = selectedNodeId === layoutNode.node.id;
+            const nodeSelected = focusedNodeIds.has(layoutNode.node.id);
             const nodeActive = nodeSelected || connectedNodeIds.has(layoutNode.node.id);
             return (
               <ArchitectureNodeView
@@ -313,24 +311,33 @@ interface ArchitectureEdgeProps {
   readonly connection: ArchitectureConnection;
   readonly path: string;
   readonly active: boolean;
-  readonly dimmed: boolean;
   readonly onSelect: (key: string) => void;
 }
 
-const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, dimmed, onSelect }: ArchitectureEdgeProps) {
+const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, onSelect }: ArchitectureEdgeProps) {
   return (
     <g
       className="architecture-edge-group"
       data-connection-key={connection.key}
       data-active={active ? "true" : undefined}
-      data-dimmed={dimmed ? "true" : undefined}
       data-violation={connection.violationCount > 0 ? "true" : undefined}
     >
       <path
         className="architecture-edge-pointer"
         d={path}
         vectorEffect="non-scaling-stroke"
+        data-connection-key={connection.key}
+        tabIndex={0}
+        role="button"
+        aria-label={edgeAriaLabel(connection)}
         onClick={() => onSelect(connection.key)}
+        onKeyDown={(event) => {
+          if (event.key === " ") event.preventDefault();
+          if (event.key === "Enter") onSelect(connection.key);
+        }}
+        onKeyUp={(event) => {
+          if (event.key === " ") onSelect(connection.key);
+        }}
       />
       <path
         className="architecture-edge-line"
@@ -372,6 +379,8 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
   onSelectConnection,
 }: ArchitectureNodeViewProps) {
   const { node } = layoutNode;
+  const summary = node.moduleSummary;
+  const title = summary?.title ?? node.label;
   const inbound = ports.filter((port) => port.direction === "in");
   const outbound = ports.filter((port) => port.direction === "out");
 
@@ -393,7 +402,7 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         data-active={active ? "true" : undefined}
         aria-pressed={selected}
         aria-label={nodeAriaLabel(node)}
-        title={node.id}
+        title={summary?.title ?? node.id}
         onClick={() => onSelectNode(node.id)}
         onDoubleClick={() => {
           if (node.hasChildren) onOpenScope(node.id);
@@ -406,16 +415,25 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
       >
         {node.kind === "file" && node.crap !== undefined ? (
           <span className="architecture-node-heading">
-            <span className="architecture-node-label">{node.label}</span>
+            <span className="architecture-node-label">{title}</span>
             <span className="architecture-node-crap" data-freshness={node.crapFreshness}>
               CRAP {formatCrapScore(node.crap)}
               {node.crapFreshness === "stale" && " · Stale"}
             </span>
           </span>
         ) : (
-          <span className="architecture-node-label">{node.label}</span>
+          <span className="architecture-node-label">{title}</span>
         )}
-        <span className="architecture-node-detail">{node.detail}</span>
+        {summary === undefined ? (
+          <span className="architecture-node-detail">{node.detail}</span>
+        ) : summary.members.length > 0 && (
+          <span className="architecture-node-summary">
+            {summary.reExports && <span className="architecture-node-summary-caption">Exports</span>}
+            {summary.members.map(({ name, nested }, index) => (
+              <code className="architecture-node-member" data-nested={nested} key={`${name}:${index}`}>{name}</code>
+            ))}
+          </span>
+        )}
         {node.hasChildren && <ChevronRight className="architecture-node-open" size={12} aria-hidden="true" />}
       </button>
 
@@ -532,6 +550,11 @@ function nodeAriaLabel(node: ArchitectureNode): string {
         ? " Source version unknown."
         : "";
   const openHint = node.hasChildren ? " Double-click or press Enter to open." : "";
+  const summary = node.moduleSummary;
+  if (summary !== undefined) {
+    const members = summary.members.length > 0 ? ` ${countLabel(summary.members.length, "member")}.` : "";
+    return `Module ${summary.title}.${members}${crap}${sourceNote}`;
+  }
   return `${kind} ${node.label}. ${node.detail}.${crap}${sourceNote}${openHint}`;
 }
 

@@ -101,9 +101,13 @@ test("Architecture restores level, selection, zoom, arrows and scroll after a Go
   page.setDefaultTimeout(5_000);
 
   try {
+    let graphRequests = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/project/architecture") graphRequests += 1;
+    });
     await openRuntimeFiles(page);
     const connectionKey = "packages/runtime/src/a1.ts->packages/runtime/src/b1.ts";
-    await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).click();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${connectionKey}"]`).press("Enter");
     const detailBefore = await page.locator(".architecture-detail-item").first().innerText();
     assert.match(detailBefore, /packages\/runtime\/src\/a1\.ts/);
 
@@ -134,8 +138,16 @@ test("Architecture restores level, selection, zoom, arrows and scroll after a Go
     await searchDialog.getByRole("option", { name: /Add dark theme/ }).click();
     await page.locator(".session").first().waitFor();
 
+    assert.ok(env.server);
+    env.server.updateScenario({
+      ...architectureViewStateScenario,
+      architectureRevision: { data: { sourceRevision: "fixture-source-changed-while-away" } },
+    });
+    const requestsBeforeReturn = graphRequests;
     await page.getByRole("button", { name: "Close session" }).click();
     await waitForRestoredLevel(page, "runtime");
+    await page.locator(".architecture-update-available").waitFor();
+    assert.equal(graphRequests, requestsBeforeReturn, "returning to Architecture only checks the source revision");
 
     assert.equal(await page.locator(".architecture-zoom-value").innerText(), "120%");
     assert.equal(await arrows.getAttribute("aria-pressed"), "false");

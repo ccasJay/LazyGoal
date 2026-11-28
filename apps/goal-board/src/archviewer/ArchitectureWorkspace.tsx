@@ -17,10 +17,11 @@ import type {
   BrowserArchitectureExternalCrate,
   BrowserArchitectureFile,
   BrowserArchitectureGraph,
+  BrowserArchitectureReExport,
 } from "../../../../packages/web-contracts/src/index";
-import { projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureSelection } from "./architecture-graph";
+import { formatCrapScore, projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureSelection } from "./architecture-graph";
 import { layoutArchitectureLevel } from "./architecture-layout";
-import { ArchitectureCanvas } from "./ArchitectureCanvas";
+import { ARCHITECTURE_CANVAS_GUTTER, ArchitectureCanvas } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
 import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
 import {
@@ -45,6 +46,12 @@ export interface ArchitectureWorkspaceProps {
   readonly onRefresh: () => void;
 }
 
+type PendingCanvasScroll =
+  | { readonly left: number; readonly top: number }
+  | { readonly graphX: number; readonly graphY: number; readonly clientX: number; readonly clientY: number };
+
+const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
+
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。
  *
@@ -60,10 +67,9 @@ export interface ArchitectureWorkspaceProps {
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 选中节点后可开启 **Focus dependencies**：画布只保留与该节点直接相关的同层连接、
- * 违规徽标与跨层入口，其余节点仍在原位。聚焦独立于右侧选择，查看连线明细或源码
- * 预览时保持锁定；刷新后节点仍存在则保留并按新图重算一跳依赖，下钻、返回、离开
- * 页面或节点消失时自动退出。聚焦状态只保存在页面内存，不进入浏览记录 Cookie。
+ * 单击节点切换其聚焦状态，画布显示所有聚焦节点的一跳连接。单击空白处或使用
+ * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。刷新时只保留仍存在的
+ * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
  *
@@ -79,11 +85,11 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const wheelZoomRef = useRef(zoom);
   wheelZoomRef.current = zoom;
   const [showArrows, setShowArrows] = useState(true);
-  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
+  const [focusedNodeIds, setFocusedNodeIds] = useState(NO_FOCUSED_NODES);
   const [persistReady, setPersistReady] = useState(false);
   const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const pendingScrollRef = useRef<{ readonly left: number; readonly top: number } | null>(null);
+  const pendingScrollRef = useRef<PendingCanvasScroll | null>(null);
   const scrollRef = useRef({ left: 0, top: 0 });
   const userActedRef = useRef(false);
   const restoredForRef = useRef<string | null>(null);
@@ -142,9 +148,10 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   }, [level]);
 
   useEffect(() => {
-    setFocusedNodeId((current) => {
-      if (current === null) return null;
-      return level.nodes.some((node) => node.id === current) ? current : null;
+    setFocusedNodeIds((current) => {
+      if (current.size === 0) return current;
+      const remaining = new Set(level.nodes.filter(({ id }) => current.has(id)).map(({ id }) => id));
+      return remaining.size === current.size ? current : remaining;
     });
   }, [level]);
 
@@ -230,10 +237,17 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     const pending = pendingScrollRef.current;
     if (canvas === null || pending === null) return;
     pendingScrollRef.current = null;
-    const maxLeft = Math.max(0, canvas.scrollWidth - canvas.clientWidth);
-    const maxTop = Math.max(0, canvas.scrollHeight - canvas.clientHeight);
-    canvas.scrollLeft = Math.min(Math.max(0, pending.left), maxLeft);
-    canvas.scrollTop = Math.min(Math.max(0, pending.top), maxTop);
+    if ("left" in pending) {
+      canvas.scrollTo(pending);
+    } else {
+      const bounds = canvas.querySelector(".architecture-canvas-surface")?.getBoundingClientRect();
+      if (bounds !== undefined) {
+        canvas.scrollTo({
+          left: canvas.scrollLeft + bounds.left + pending.graphX * zoom - pending.clientX,
+          top: canvas.scrollTop + bounds.top + pending.graphY * zoom - pending.clientY,
+        });
+      }
+    }
     scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
   }, [scrollRestoreToken, activeScopeId, zoom]);
 
@@ -264,15 +278,21 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     };
   }, [writePreference]);
 
+  const resetCanvasScroll = useCallback(() => {
+    pendingScrollRef.current = { left: 0, top: 0 };
+    setScrollRestoreToken((token) => token + 1);
+  }, []);
+
+  const clearFocus = useCallback(() => setFocusedNodeIds(NO_FOCUSED_NODES), []);
+
   const navigate = useCallback((nextScopeId: string | null) => {
     noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
-    setFocusedNodeId(null);
+    clearFocus();
     setZoom(1);
-    canvasRef.current?.scrollTo({ top: 200, left: 200 });
-    scrollRef.current = { left: 200, top: 200 };
-  }, [noteUserAction]);
+    resetCanvasScroll();
+  }, [clearFocus, noteUserAction, resetCanvasScroll]);
 
   const goBack = useCallback(() => {
     if (level.scopeId !== null) navigate(level.parentScopeId);
@@ -281,6 +301,11 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const selectNode = useCallback((nodeId: string) => {
     noteUserAction();
     setSelection({ kind: "node", nodeId });
+    setFocusedNodeIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(nodeId)) next.add(nodeId);
+      return next;
+    });
   }, [noteUserAction]);
 
   const selectConnection = useCallback((key: string) => {
@@ -293,7 +318,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     setZoom((value) => clampZoom(value + delta));
   }, [noteUserAction]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const onWheel = (event: WheelEvent) => {
@@ -302,13 +327,13 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       const nextZoom = clampZoom(wheelZoomRef.current + (event.deltaY < 0 ? ARCHITECTURE_ZOOM_STEP : -ARCHITECTURE_ZOOM_STEP));
       if (nextZoom === wheelZoomRef.current) return;
       wheelZoomRef.current = nextZoom;
-      const surface = canvas.querySelector<HTMLElement>(".architecture-canvas-surface");
-      if (surface !== null && nextZoom !== zoom) {
-        const bounds = surface.getBoundingClientRect();
-        const ratio = nextZoom / zoom - 1;
+      const bounds = canvas.querySelector(".architecture-canvas-surface")?.getBoundingClientRect();
+      if (bounds !== undefined && nextZoom !== zoom) {
         pendingScrollRef.current = {
-          left: canvas.scrollLeft + (event.clientX - bounds.left) * ratio,
-          top: canvas.scrollTop + (event.clientY - bounds.top) * ratio,
+          graphX: (event.clientX - bounds.left) / zoom,
+          graphY: (event.clientY - bounds.top) / zoom,
+          clientX: event.clientX,
+          clientY: event.clientY,
         };
       }
       if (nextZoom === zoom) pendingScrollRef.current = null;
@@ -324,24 +349,21 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     setShowArrows((value) => !value);
   }, [noteUserAction]);
 
-  const focusedNode = focusedNodeId === null
-    ? undefined
-    : level.nodes.find((node) => node.id === focusedNodeId);
-
-  const toggleFocus = useCallback(() => {
-    setFocusedNodeId((current) => current !== null ? null : (selectedNode?.id ?? null));
-  }, [selectedNode]);
+  const focusedNode = focusedNodeIds.size === 1
+    ? level.nodes.find(({ id }) => focusedNodeIds.has(id))
+    : undefined;
 
   const fitToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (canvas === null || layout.width <= 0 || layout.height <= 0) return;
-    const availableWidth = canvas.clientWidth - 32;
-    const availableHeight = canvas.clientHeight - 32;
+    const availableWidth = canvas.clientWidth - ARCHITECTURE_CANVAS_GUTTER * 2;
+    const availableHeight = canvas.clientHeight - ARCHITECTURE_CANVAS_GUTTER * 2;
     if (availableWidth <= 0 || availableHeight <= 0) return;
     noteUserAction();
-    setZoom(clampZoom(Math.min(availableWidth / layout.width, availableHeight / layout.height, 1)));
-    canvas.scrollTo({ left: 200, top: 200 });
-  }, [layout.height, layout.width, noteUserAction]);
+    const fitZoom = Math.min(availableWidth / layout.width, availableHeight / layout.height, 1);
+    setZoom(clampZoom(Math.floor(fitZoom * 100) / 100));
+    resetCanvasScroll();
+  }, [layout.height, layout.width, noteUserAction, resetCanvasScroll]);
 
   const workspaceHasOnlyGroups = level.nodes.every((node) => node.kind === "group");
   const nodeNoun = level.scopeKind === "workspace"
@@ -361,7 +383,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
         ? "No connection selected"
         : `${selectedFile.path}${selectedFile.crap === undefined
           ? ", no CRAP data"
-          : `, ${selectedFile.crap.functionName}, CRAP ${selectedFile.crap.crap}`}`;
+          : `, ${selectedFile.crap.functionName}, CRAP ${formatCrapScore(selectedFile.crap.crap)}`}`;
 
   return (
     <>
@@ -435,21 +457,16 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
             size="sm"
             className="architecture-focus-toggle"
             type="button"
-            aria-pressed={focusedNodeId !== null}
-            title={focusedNodeId !== null
-              ? "Show all connections at this level"
-              : selectedNode === undefined
-                ? "Select a node to focus its dependencies"
-                : `Focus dependencies of ${selectedNode.label}`}
-            disabled={focusedNodeId === null && selectedNode === undefined}
-            onClick={toggleFocus}
+            title="Show all connections at this level"
+            disabled={focusedNodeIds.size === 0}
+            onClick={clearFocus}
           >
             <Focus size={14} aria-hidden="true" />
-            <span>{focusedNodeId === null ? "Focus dependencies" : "Exit focus"}</span>
+            <span>Clear focus</span>
           </Button>
-          {focusedNodeId !== null && (
-            <span className="architecture-focus-target" title={focusedNodeId}>
-              {`Focusing ${focusedNode?.label ?? focusedNodeId}`}
+          {focusedNodeIds.size > 0 && (
+            <span className="architecture-focus-target" title={focusedNode?.label}>
+              {focusedNode === undefined ? `Focusing ${focusedNodeIds.size} nodes` : `Focusing ${focusedNode.label}`}
             </span>
           )}
           <Button
@@ -539,10 +556,11 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
           layout={layout}
           zoom={zoom}
           showArrows={showArrows}
-          focusedNodeId={focusedNodeId}
+          focusedNodeIds={focusedNodeIds}
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
+          onClearFocus={clearFocus}
           onOpenScope={navigate}
           onSelectConnection={selectConnection}
         />
@@ -554,13 +572,13 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
               : selectedFile === undefined ? "Connection details" : "File details"}
           </h2>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
-          <div className="architecture-detail-scroll">
+          <div key={selectedFile?.path} className="architecture-detail-scroll">
             {selectedConnection !== undefined ? (
               <ConnectionDetails connection={selectedConnection} />
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
-              <FileDetails file={selectedFile} />
+              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title} />
             ) : (
               <p className="architecture-empty">Select a connection to inspect its files.</p>
             )}
@@ -573,91 +591,26 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
 
 interface FileDetailsProps {
   readonly file: BrowserArchitectureFile;
+  readonly moduleTitle: string | undefined;
 }
 
-function FileDetails({ file }: FileDetailsProps) {
+function FileDetails({ file, moduleTitle }: FileDetailsProps) {
+  const reExportsBySource = new Map<string, BrowserArchitectureReExport[]>();
+  for (const reExport of file.members?.reExports ?? []) {
+    const group = reExportsBySource.get(reExport.from);
+    if (group === undefined) {
+      reExportsBySource.set(reExport.from, [reExport]);
+    } else {
+      group.push(reExport);
+    }
+  }
+
   return (
     <>
       <div className="architecture-detail-title">
-        <span title={file.path}>{file.path}</span>
+        <span title={moduleTitle}>{moduleTitle ?? file.path}</span>
       </div>
-      {file.publicFunctions !== undefined && file.publicFunctions.length > 0 && (
-        <div className="architecture-file-functions">
-          <p className="architecture-function-heading">Public functions</p>
-          <ul className="architecture-function-list">
-            {file.publicFunctions.map((fn) => (
-              <li key={`${fn.name}:${fn.line}`} className="architecture-function-item">
-                <code>{fn.name}</code>
-                <span className="architecture-function-line">Line {fn.line}</span>
-                {fn.tauriCommand === true && (
-                  <span className="architecture-detail-kind">Tauri command</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {file.members !== undefined && file.members.declarations.length > 0 && (
-        <div className="architecture-file-members">
-          <p className="architecture-member-heading">Declarations</p>
-          <ul className="architecture-member-list">
-            {file.members.declarations.map((declaration) => (
-              <li
-                key={`${declaration.kind}:${declaration.name}:${declaration.line}`}
-                className="architecture-member"
-              >
-                <div className="architecture-member-row">
-                  <code>{declaration.name}</code>
-                  <span className="architecture-function-line">Line {declaration.line}</span>
-                  {declaration.exportName !== undefined
-                    && declaration.exportName !== declaration.name && (
-                    <span className="architecture-detail-kind">
-                      {`Exported as ${declaration.exportName}`}
-                    </span>
-                  )}
-                </div>
-                {declaration.members !== undefined && declaration.members.length > 0 && (
-                  <ul className="architecture-member-list architecture-member-children">
-                    {declaration.members.map((member) => (
-                      <li
-                        key={`${member.kind}:${member.name}:${member.line}`}
-                        className="architecture-member"
-                      >
-                        <div className="architecture-member-row">
-                          <code>{member.name}</code>
-                          <span className="architecture-function-line">Line {member.line}</span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {file.members !== undefined && file.members.reExports.length > 0 && (
-        <div className="architecture-file-members">
-          <p className="architecture-member-heading">Re-exports</p>
-          <ul className="architecture-member-list">
-            {file.members.reExports.map((reExport) => (
-              <li
-                key={`${reExport.from}:${reExport.name}:${reExport.line}`}
-                className="architecture-member"
-              >
-                <div className="architecture-member-row">
-                  <code>{reExport.name}</code>
-                  <code className="architecture-member-source">{reExport.from}</code>
-                  <span className="architecture-function-line">Line {reExport.line}</span>
-                  {reExport.typeOnly === true && (
-                    <span className="architecture-detail-kind">Type only</span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {moduleTitle !== undefined && <code className="architecture-file-path">{file.path}</code>}
       {file.crap === undefined ? (
         <p className="architecture-empty">No CRAP data</p>
       ) : (
@@ -668,7 +621,7 @@ function FileDetails({ file }: FileDetailsProps) {
           </div>
           <div>
             <dt>CRAP</dt>
-            <dd>{file.crap.crap}</dd>
+            <dd>{formatCrapScore(file.crap.crap)}</dd>
           </div>
           <div>
             <dt>Cyclomatic complexity</dt>
@@ -695,6 +648,80 @@ function FileDetails({ file }: FileDetailsProps) {
             </div>
           )}
         </dl>
+      )}
+      {file.publicFunctions !== undefined && file.publicFunctions.length > 0 && (
+        <div className="architecture-file-functions">
+          <p className="architecture-function-heading">Public functions</p>
+          <ul className="architecture-function-list">
+            {file.publicFunctions.map((fn) => (
+              <li key={`${fn.name}:${fn.line}`} className="architecture-function-item">
+                <code>{fn.name}</code>
+                {fn.tauriCommand === true && (
+                  <span className="architecture-detail-kind">Tauri command</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {file.members !== undefined && file.members.declarations.length > 0 && (
+        <div className="architecture-file-members">
+          <p className="architecture-member-heading">Declarations</p>
+          <ul className="architecture-member-list">
+            {file.members.declarations.map((declaration) => (
+              <li
+                key={`${declaration.kind}:${declaration.name}:${declaration.line}`}
+                className="architecture-member"
+              >
+                <div className="architecture-member-row">
+                  <code>{declaration.name}</code>
+                  {declaration.exportName !== undefined
+                    && declaration.exportName !== declaration.name && (
+                    <span className="architecture-detail-kind">
+                      {`Exported as ${declaration.exportName}`}
+                    </span>
+                  )}
+                </div>
+                {declaration.members !== undefined && declaration.members.length > 0 && (
+                  <ul className="architecture-member-list architecture-member-children">
+                    {declaration.members.map((member) => (
+                      <li
+                        key={`${member.kind}:${member.name}:${member.line}`}
+                        className="architecture-member"
+                      >
+                        <div className="architecture-member-row">
+                          <code>{member.name}</code>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {reExportsBySource.size > 0 && (
+        <div className="architecture-file-members">
+          <p className="architecture-member-heading">Re-exports</p>
+          <ul className="architecture-member-list architecture-re-export-groups">
+            {[...reExportsBySource].map(([source, reExports]) => (
+              <li key={source} className="architecture-member architecture-re-export-group">
+                <code className="architecture-member-source">{source}</code>
+                <ul className="architecture-member-list architecture-member-children">
+                  {reExports.map((reExport) => (
+                    <li key={`${reExport.name}:${reExport.line}`} className="architecture-member-row">
+                      <code>{reExport.name}</code>
+                      {reExport.typeOnly === true && (
+                        <span className="architecture-detail-kind">Type only</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </>
   );

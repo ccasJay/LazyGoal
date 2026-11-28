@@ -2,6 +2,7 @@ import { Button } from "./ui/button";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Folder, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
+import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
@@ -34,6 +35,7 @@ import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbS
 /** 工作区导航与当前会话的展示外壳；沿用当前服务的唯一执行目录和既有会话生命周期。 */
 export function WorkspaceShell() {
   const app = useGoalBoardApp();
+  const [architectureGraph, setArchitectureGraph] = useState<BrowserArchitectureGraph>();
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   useEffect(() => {
@@ -239,7 +241,13 @@ export function WorkspaceShell() {
                 <div className={`content ${sessionVisible ? "session-open" : ""}`}>
                   <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
                   {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
-                  {!sessionVisible && <ArchitecturePage workspaceRoot={workspaceRoot} />}
+                  {!sessionVisible && (
+                    <ArchitecturePage
+                      workspaceRoot={workspaceRoot}
+                      cachedGraph={architectureGraph}
+                      onGraphLoaded={setArchitectureGraph}
+                    />
+                  )}
                   {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot} draftText={app.draftText} onDraftTextChange={app.setDraftText}

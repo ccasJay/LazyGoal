@@ -62,7 +62,7 @@ test("a removed selected connection keeps the level and clears the selection", {
     assert.match(await empty.innerText(), /Select a connection/);
     await assertCanvasScroll(page, saved);
     assert.equal(
-      await page.locator(`.architecture-edge-hit[data-connection-key="${SELECTED_CONNECTION_KEY}"]`).count(),
+      await page.locator(`.architecture-edge-pointer[data-connection-key="${SELECTED_CONNECTION_KEY}"]`).count(),
       0,
     );
   } finally {
@@ -76,7 +76,7 @@ test("a deleted level falls back to the nearest existing parent", { timeout: 40_
     const page = env.page;
     await openNestedDirectory(page);
     const connectionKey = "apps/goal-board/src/archviewer/f1.ts->apps/goal-board/src/archviewer/f2.ts";
-    await page.locator(`.architecture-edge-hit[data-connection-key="${connectionKey}"]`).click();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${connectionKey}"]`).press("Enter");
     await page.getByRole("button", { name: "Zoom in" }).click();
     await page.getByRole("button", { name: "Zoom in" }).click();
     const arrows = page.getByRole("button", { name: "Show arrows", exact: true });
@@ -245,7 +245,7 @@ async function applyViewState(env: HarnessEnvironment): Promise<SavedScroll> {
   const page = env.page;
   page.setDefaultTimeout(5_000);
   await openRuntimeFiles(page);
-  await page.locator(`.architecture-edge-hit[data-connection-key="${SELECTED_CONNECTION_KEY}"]`).click();
+  await page.locator(`.architecture-edge-pointer[data-connection-key="${SELECTED_CONNECTION_KEY}"]`).press("Enter");
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   await zoomIn.click();
   await zoomIn.click();

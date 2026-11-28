@@ -61,7 +61,7 @@ test("a source edit shows an update prompt and only refreshes on demand", { time
 
     requireServer(env).updateScenario(withGraph(architectureViewStateScenario, REFRESHED_GRAPH));
     await page.locator(".architecture-update-available").getByRole("button", { name: "Refresh architecture" }).click();
-    await page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_C}"]`).waitFor();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${A_TO_C}"]`).waitFor({ state: "attached" });
 
     assert.equal(await page.locator(".architecture-update-available").count(), 0);
     assert.equal(await page.locator(".architecture-detail-item").first().innerText(), detailBefore);
@@ -102,7 +102,7 @@ test("a refresh that loads a newer revision drops the stale prompt and checks ag
     });
     const checksBefore = finishedChecks;
     await page.locator(".architecture-update-available").getByRole("button", { name: "Refresh architecture" }).click();
-    await page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_C}"]`).waitFor();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${A_TO_C}"]`).waitFor({ state: "attached" });
 
     await page.locator(".architecture-update-available").waitFor({ state: "hidden" });
     await waitForCondition(() => finishedChecks > checksBefore, 5_000);
@@ -141,7 +141,7 @@ test("a failed refresh keeps the old graph and the update prompt", { timeout: 40
 
     requireServer(env).updateScenario(withGraph(architectureViewStateScenario, REFRESHED_GRAPH));
     await page.locator(".architecture-update-available").getByRole("button", { name: "Refresh architecture" }).click();
-    await page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_C}"]`).waitFor();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${A_TO_C}"]`).waitFor({ state: "attached" });
     assert.equal(await page.locator(".architecture-update-available").count(), 0);
   } finally {
     await env.cleanup();
@@ -171,7 +171,7 @@ test("an edit during refresh keeps the prompt visible after the new graph loads"
       architecture: { data: REFRESHED_GRAPH },
     });
 
-    await page.locator(`.architecture-edge-hit[data-connection-key="${A_TO_C}"]`).waitFor();
+    await page.locator(`.architecture-edge-pointer[data-connection-key="${A_TO_C}"]`).waitFor({ state: "attached" });
     await page.locator(".architecture-update-available").waitFor();
     assert.match(await page.locator(".architecture-update-available").innerText(), /Architecture update available/);
     assert.equal(await edgeCount(page, A_TO_C), 1);
@@ -209,7 +209,7 @@ async function openRuntimeFiles(page: Page): Promise<void> {
 }
 
 async function selectEdge(page: Page, key: string): Promise<void> {
-  const hit = page.locator(`.architecture-edge-hit[data-connection-key="${key}"]`);
+  const hit = page.locator(`.architecture-edge-pointer[data-connection-key="${key}"]`);
   await hit.focus();
   await page.keyboard.press("Enter");
   assert.equal(await page.locator(".architecture-details h2").innerText(), "Connection details");
@@ -237,7 +237,7 @@ async function readCanvasScroll(page: Page): Promise<{ readonly left: number; re
 }
 
 async function edgeCount(page: Page, key: string): Promise<number> {
-  return page.locator(`.architecture-edge-hit[data-connection-key="${key}"]`).count();
+  return page.locator(`.architecture-edge-pointer[data-connection-key="${key}"]`).count();
 }
 
 async function waitForCondition(predicate: () => boolean, timeoutMs: number): Promise<void> {

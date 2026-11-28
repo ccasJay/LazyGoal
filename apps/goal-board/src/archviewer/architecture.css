@@ -177,28 +177,34 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: none;
   cursor: grab;
   background-color: var(--surface);
-  background-image: radial-gradient(var(--surface-wash) 0.5px, transparent 0);
-  background-size: 18px 18px;
+  background-image: radial-gradient(circle, var(--accent-border) 0.5px, transparent 1px);
+  background-size: 22px 22px;
+  background-attachment: local;
+}
+
+@supports not (scrollbar-width: none) {
+  .architecture-canvas::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .architecture-canvas[data-panning] {
   cursor: grabbing;
-  user-select: none;
 }
 
 .architecture-canvas-board {
   position: relative;
   flex: none;
-  margin: auto;
-  box-sizing: border-box;
+  overflow: clip;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .architecture-canvas-surface {
   position: absolute;
-  top: 200px;
-  left: 200px;
   transform-origin: top left;
 }
 
@@ -215,10 +221,6 @@
   overflow: visible;
 }
 
-.architecture-edge-group {
-  transition: opacity var(--motion-fast);
-}
-
 .architecture-edge-line {
   fill: none;
   stroke: var(--muted);
@@ -229,28 +231,12 @@
   pointer-events: none;
 }
 
-.architecture-edge-hit {
-  fill: transparent;
-  cursor: pointer;
-}
-
 .architecture-edge-pointer {
   fill: none;
   stroke: transparent;
   stroke-width: 16;
   pointer-events: stroke;
   cursor: pointer;
-}
-
-.architecture-edge-hit:focus-visible {
-  outline: none;
-  fill: var(--accent-selected);
-  opacity: 0.6;
-}
-
-.architecture-edge-hit:hover {
-  fill: var(--accent-selected);
-  opacity: 0.35;
 }
 
 .architecture-edge-group:hover .architecture-edge-line {
@@ -267,6 +253,16 @@
 .architecture-edge-group[data-violation="true"] .architecture-edge-line {
   stroke: var(--danger);
   opacity: 0.85;
+}
+
+.architecture-edge-group .architecture-edge-pointer:focus {
+  outline: none;
+}
+
+.architecture-edge-pointer:focus-visible + .architecture-edge-line {
+  stroke: var(--accent-ink);
+  stroke-width: 2;
+  opacity: 1;
 }
 
 .architecture-edge-violation {
@@ -289,10 +285,6 @@
 
 .architecture-edge-violation[data-placement="lane"] {
   transform: translate(-50%, -50%);
-}
-
-.architecture-edge-group[data-dimmed="true"] {
-  opacity: 0.1;
 }
 
 .architecture-node-shell {
@@ -385,16 +377,44 @@
   white-space: nowrap;
 }
 
-.architecture-node[data-kind="file"] .architecture-node-detail {
-  display: -webkit-box;
-  padding-right: 0;
+.architecture-node[data-kind="file"] {
+  justify-content: flex-start;
+}
+
+.architecture-node[data-kind="file"] .architecture-node-label {
+  line-height: 20px;
+}
+
+.architecture-node-summary {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 5px;
+  border-top: var(--border-width) solid var(--line);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+.architecture-node-member {
   overflow: hidden;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-node-member[data-nested="true"] {
+  padding-inline-start: 14px;
+}
+
+.architecture-node-summary-caption {
+  color: var(--muted);
+}
+
+.architecture-file-path {
+  display: block;
+  padding: 0 8px 8px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .architecture-node-open {
@@ -745,15 +765,18 @@
   padding-left: 14px;
 }
 
-.architecture-member-source {
+.architecture-re-export-groups {
+  gap: var(--space-2);
+}
+
+.architecture-re-export-group code {
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
 
-.architecture-function-line {
+.architecture-member-source {
   color: var(--muted);
+  font-size: var(--font-size-xs);
 }
 
 .architecture-reference-dialog {

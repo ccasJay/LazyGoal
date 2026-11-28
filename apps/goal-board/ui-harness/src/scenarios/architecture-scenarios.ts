@@ -118,9 +118,13 @@ const CRAP_GRAPH: BrowserArchitectureGraph = {
     {
       path: "packages/runtime/src/service.ts",
       componentId: "packages/runtime",
+      members: {
+        declarations: [{ name: "expensivePath", kind: "function", line: 1 }],
+        reExports: [],
+      },
       crap: {
         functionName: "expensivePath",
-        crap: 12.5,
+        crap: 12.54,
         cyclomaticComplexity: 5,
         coverage: 0.5,
         coverageKind: "branch",
@@ -233,6 +237,7 @@ const MEMBERS_GRAPH: BrowserArchitectureGraph = {
           { name: "DefaultLlmModelCatalog", from: "./model-catalog", line: 1 },
           { name: "createLlmModelCatalog", from: "./model-catalog", line: 2 },
           { name: "LlmModelCatalog", from: "./model-catalog", line: 6, typeOnly: true },
+          { name: "LlmModelCatalogOptions", from: "./catalog-options", line: 7, typeOnly: true },
         ],
       },
     },
@@ -264,12 +269,13 @@ const MEMBERS_GRAPH: BrowserArchitectureGraph = {
             line: 570,
             exportName: "legacyCatalogFactory",
           },
+          { name: "localHelper", kind: "function", line: 580 },
         ],
         reExports: [],
       },
     },
   ],
-  dependencies: [],
+  dependencies: [{ from: "packages/model-catalog/src/index.ts", to: "packages/model-catalog/src/model-catalog.ts" }],
 };
 
 /** 同时含转导出与本地声明（含类方法）的 TypeScript 架构场景。 */

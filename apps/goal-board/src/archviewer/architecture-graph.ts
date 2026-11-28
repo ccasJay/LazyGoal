@@ -2,6 +2,7 @@ import type {
   BrowserArchitectureComponent,
   BrowserArchitectureCrapFreshness,
   BrowserArchitectureDependency,
+  BrowserArchitectureFile,
   BrowserArchitectureGraph,
 } from "../../../../packages/web-contracts/src/index";
 
@@ -15,10 +16,17 @@ export type ArchitectureScopeKind = "workspace" | "group" | "component" | "direc
 export interface ArchitectureNode {
   /** 稳定节点身份：分组、组件、目录或源文件的仓库相对路径。 */
   readonly id: string;
-  /** 节点显示名；文件使用文件名，其余使用目录或组件名。 */
+  /** 节点原名，用于导航、依赖端点与详情。 */
   readonly label: string;
-  /** 节点辅助信息；文件显示完整仓库相对路径，其余显示文件或组件数量。 */
+  /** 节点辅助信息；文件保留原路径，其余显示文件或组件数量。 */
   readonly detail: string;
+  /** 文件在画布上的模块名和完整成员列表，类成员缩进。 */
+  readonly moduleSummary?: {
+    readonly title: string;
+    readonly members: readonly { readonly name: string; readonly nested?: true }[];
+    /** 卡片只包含转导出条目时显示导出标题。 */
+    readonly reExports: boolean;
+  };
   /** 节点类型。 */
   readonly kind: ArchitectureNodeKind;
   /** 节点子树包含的源文件数量。 */
@@ -111,6 +119,7 @@ interface HierarchyNode {
   readonly crapFreshness?: BrowserArchitectureCrapFreshness;
   /** 外部 crate 显示的包名；其他节点省略。 */
   readonly detailLabel?: string;
+  readonly file?: BrowserArchitectureFile;
   fileCount: number;
 }
 
@@ -121,6 +130,7 @@ const NODE_KIND_ORDER: Readonly<Record<ArchitectureNodeKind, number>> = {
   file: 3,
   external: 4,
 };
+const MODULE_EXTENSION = /(?:\.d\.[cm]?ts|\.[^.]+)$/;
 
 /**
  * 从当前工作区源码图派生一层可见节点、聚合边和跨层入口。
@@ -251,7 +261,7 @@ export function projectArchitectureLevel(
     title: scopeNode?.label ?? "Workspace",
     parentScopeId: scopeNode?.parentId ?? null,
     breadcrumb: breadcrumbFor(scopeNode, nodes),
-    nodes: visibleNodes.map(toVisibleNode),
+    nodes: projectVisibleNodes(visibleNodes, scopeNode?.label ?? "Workspace"),
     edges,
     ports,
     connections,
@@ -320,6 +330,7 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
       parentId,
       componentId: component.id,
       children: new Set(),
+      file,
       ...(file.crap === undefined ? {} : {
         crap: file.crap.crap,
         crapFreshness: file.crap.freshness,
@@ -513,7 +524,57 @@ function addPort(
   }
 }
 
-function toVisibleNode(node: HierarchyNode): ArchitectureNode {
+function projectVisibleNodes(nodes: readonly HierarchyNode[], scopeName: string): readonly ArchitectureNode[] {
+  const originalNames = new Map(nodes.map((node) => [node.label, node.id]));
+  const preferredTitles = new Map<string, HierarchyNode[]>();
+  for (const node of nodes) {
+    if (node.file === undefined) continue;
+    const stem = node.label.replace(MODULE_EXTENSION, "") || node.label;
+    const title = stem === "index" ? scopeName : stem;
+    const originalOwner = originalNames.get(title);
+    if (originalOwner !== undefined && originalOwner !== node.id) continue;
+    const candidates = preferredTitles.get(title) ?? [];
+    candidates.push(node);
+    preferredTitles.set(title, candidates);
+  }
+  const titleById = new Map<string, string>();
+  for (const [title, candidates] of preferredTitles) {
+    const entries = candidates.filter((node) => node.label.replace(MODULE_EXTENSION, "") === "index");
+    const primary = candidates.length === 1 ? candidates[0] : entries.length === 1 ? entries[0] : undefined;
+    if (primary !== undefined) titleById.set(primary.id, title);
+  }
+  return nodes.map((node) => toVisibleNode(node, titleById.get(node.id) ?? node.label));
+}
+
+function summarizeModule(file: BrowserArchitectureFile, title: string): NonNullable<ArchitectureNode["moduleSummary"]> {
+  const declarations = file.members?.declarations ?? [];
+  const reExports = file.members?.reExports ?? [];
+  const publicFunctions = file.publicFunctions ?? [];
+  const publicDeclarations = declarations.filter((declaration) => declaration.exportName !== undefined);
+  const declarationRows = [
+    ...publicDeclarations.filter(({ kind }) => kind === "class" || kind === "function"),
+    ...publicDeclarations.filter(({ kind }) => kind === "interface" || kind === "type"),
+    ...declarations.filter(({ exportName }) => exportName === undefined),
+  ].flatMap(({ name, exportName, members }) => [
+    { name: exportName ?? name },
+    ...(members ?? []).map((member) => ({ name: member.name, nested: true as const })),
+  ]);
+  const reExportRows = [
+    ...reExports.filter(({ typeOnly }) => typeOnly !== true),
+    ...reExports.filter(({ typeOnly }) => typeOnly === true),
+  ].map(({ name }) => ({ name }));
+  const isEntry = file.path.split("/").at(-1)?.replace(MODULE_EXTENSION, "") === "index";
+  return {
+    title,
+    members: [
+      ...(isEntry ? [...reExportRows, ...declarationRows] : [...declarationRows, ...reExportRows]),
+      ...publicFunctions.map(({ name }) => ({ name })),
+    ],
+    reExports: reExportRows.length > 0 && declarations.length === 0 && publicFunctions.length === 0,
+  };
+}
+
+function toVisibleNode(node: HierarchyNode, moduleTitle: string): ArchitectureNode {
   return {
     id: node.id,
     label: node.label,
@@ -524,6 +585,7 @@ function toVisibleNode(node: HierarchyNode): ArchitectureNode {
         : countLabel(node.fileCount, "file")),
     kind: node.kind,
     fileCount: node.fileCount,
+    ...(node.file === undefined ? {} : { moduleSummary: summarizeModule(node.file, moduleTitle) }),
     ...(node.crap === undefined ? {} : { crap: node.crap, crapFreshness: node.crapFreshness }),
     hasChildren: node.kind !== "file" && node.kind !== "external" && node.children.size > 0,
   };
@@ -572,22 +634,22 @@ function countLabel(count: number, noun: string): string {
 }
 
 /**
- * 把 CRAP 分数格式化为最多一位小数。
+ * 把 CRAP 分数格式化为固定一位小数。
  *
  * @remarks
- * 节点标签与可访问名称共用同一格式，避免画布与详情显示不同精度。
+ * 画布、文件详情与可访问文本共用同一显示精度。
  *
  * @param score - 文件的最高 CRAP 分数。
- * @returns 整数不带小数位，其余保留一位小数。
+ * @returns 四舍五入到一位小数的文本，整数补零。
  *
  * @example
  * ```ts
  * formatCrapScore(12.34); // "12.3"
- * formatCrapScore(9); // "9"
+ * formatCrapScore(9); // "9.0"
  * ```
  */
 export function formatCrapScore(score: number): string {
-  return Number.isInteger(score) ? String(score) : score.toFixed(1);
+  return score.toFixed(1);
 }
 
 function compareText(left: string, right: string): number {

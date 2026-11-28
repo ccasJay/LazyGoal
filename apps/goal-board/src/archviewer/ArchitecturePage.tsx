@@ -23,13 +23,18 @@ type LoadState =
 export interface ArchitecturePageProps {
   /** 当前工作区根目录；用于按工作区保存与恢复浏览现场，未就绪时为 `undefined`。 */
   readonly workspaceRoot?: string;
+  /** 当前工作区会话最近成功的扫描结果，用于进入页面时直接恢复画布。 */
+  readonly cachedGraph?: BrowserArchitectureGraph;
+  /** 完整扫描成功后更新工作区会话中的图；请求失败或中止时不调用。 */
+  readonly onGraphLoaded: (graph: BrowserArchitectureGraph) => void;
 }
 
 /**
  * 读取当前工作区源码架构图并交给层级画布。
  *
  * @remarks
- * 首次进入或整页重试时显示加载状态。已有成功结果后的刷新保持画布挂载：成功时替换
+ * 没有缓存时显示首次加载状态；带缓存进入时直接显示缓存图并立即检查源码版本。
+ * 已有成功结果后的刷新保持画布挂载：成功时替换
  * 图数据，失败时保留上一份成功结果并提示可重试。服务端返回的配置诊断随失败结果显示，
  * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
  * `workspaceRoot` 只用于按工作区保存与恢复画布浏览现场；未就绪时仍可正常浏览。
@@ -40,12 +45,16 @@ export interface ArchitecturePageProps {
  *
  * @example
  * ```tsx
- * <ArchitecturePage workspaceRoot={workspaceRoot} />
+ * <ArchitecturePage workspaceRoot={workspaceRoot} cachedGraph={graph} onGraphLoaded={setGraph} />
  * ```
  */
-export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
-  const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
-  const [reloadToken, setReloadToken] = useState(0);
+export function ArchitecturePage({ workspaceRoot, cachedGraph, onGraphLoaded }: ArchitecturePageProps) {
+  const [loadState, setLoadState] = useState<LoadState>(() => cachedGraph === undefined
+    ? { kind: "loading" }
+    : { kind: "ready", graph: cachedGraph, loadId: 0, refreshing: false, refreshFailed: false });
+  const [reloadToken, setReloadToken] = useState<number | undefined>(
+    cachedGraph === undefined ? 0 : undefined,
+  );
   const sourceUpdateAvailable = useArchitectureSourceUpdates({
     graphRevision: loadState.kind === "ready" ? loadState.graph.sourceRevision : undefined,
     loadId: loadState.kind === "ready" ? loadState.loadId : undefined,
@@ -53,6 +62,7 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
   });
 
   useEffect(() => {
+    if (reloadToken === undefined) return;
     const controller = new AbortController();
     const loadId = reloadToken;
     setLoadState((current) => current.kind === "ready"
@@ -61,6 +71,7 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
     browserApi.readArchitecture(controller.signal).then(
       (graph) => {
         if (controller.signal.aborted) return;
+        onGraphLoaded(graph);
         setLoadState({
           kind: "ready",
           graph,
@@ -78,9 +89,9 @@ export function ArchitecturePage({ workspaceRoot }: ArchitecturePageProps) {
       },
     );
     return () => controller.abort();
-  }, [reloadToken]);
+  }, [onGraphLoaded, reloadToken]);
 
-  const reload = useCallback(() => setReloadToken((value) => value + 1), []);
+  const reload = useCallback(() => setReloadToken((value) => (value ?? 0) + 1), []);
 
   return (
     <div className="architecture-page">
