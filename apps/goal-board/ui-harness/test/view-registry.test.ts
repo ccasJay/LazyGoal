@@ -560,12 +560,29 @@ test("architecture marks rule violations in arrows, details, and node menus", { 
     assert.equal(await badge.getAttribute("title"), "1 rule violation");
     assert.equal(await page.locator('.architecture-edge-group[data-violation="true"]').count(), 1);
 
+    const line = page.locator('.architecture-edge-group[data-violation="true"] .architecture-edge-line');
+    const red = await line.evaluate((element) => {
+      const sample = document.createElement("span");
+      sample.style.color = "var(--ruby-11)";
+      element.ownerDocument.body.append(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    assert.equal(await line.evaluate((element) => getComputedStyle(element).stroke), red);
+    const marker = await line.getAttribute("marker-end");
+    assert.ok(marker);
+    assert.equal(await page.locator(`${marker.slice(4, -1)} path`).evaluate((element) => getComputedStyle(element).fill), red);
+    assert.equal(await badge.evaluate((element) => getComputedStyle(element).color), red);
+
     await edge.press("Enter");
+    assert.equal(await line.evaluate((element) => getComputedStyle(element).stroke), red);
     const items = page.locator(".architecture-detail-item");
     assert.equal(await items.count(), 2);
     const violation = page.locator(".architecture-detail-violation");
     assert.equal(await violation.count(), 1);
     assert.equal(await violation.innerText(), "goal-board cannot depend on runtime");
+    assert.equal(await violation.evaluate((element) => getComputedStyle(element).color), red);
     const legalItem = items.filter({ hasText: "packages/web-contracts/src/index.ts" }).first();
     assert.equal(await legalItem.locator(".architecture-detail-violation").count(), 0);
 
@@ -590,6 +607,7 @@ test("architecture marks rule violations in arrows, details, and node menus", { 
     const outboundTarget = page.locator(".architecture-port-target").filter({ hasText: "packages" }).first();
     await outboundTarget.waitFor();
     assert.equal(await outboundTarget.locator(".architecture-port-target-violation").count(), 1);
+    assert.equal(await outboundTarget.locator(".architecture-port-target-violation").evaluate((element) => getComputedStyle(element).color), red);
     await outboundTarget.click();
     await page.locator(".architecture-port-popover").waitFor({ state: "hidden", timeout: 2_000 });
     assert.equal(await page.locator(".architecture-detail-violation").innerText(), "goal-board cannot depend on runtime");

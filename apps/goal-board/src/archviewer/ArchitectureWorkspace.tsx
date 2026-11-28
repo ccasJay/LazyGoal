@@ -49,15 +49,17 @@ export interface ArchitectureWorkspaceProps {
   readonly onRefresh: () => void;
 }
 
+type CanvasScroll = { readonly left: number; readonly top: number };
+
 type PendingCanvasScroll =
-  | { readonly left: number; readonly top: number }
+  | CanvasScroll
   | { readonly firstRow: true }
   | { readonly graphX: number; readonly graphY: number; readonly clientX: number; readonly clientY: number };
 
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
 
-/** 可下钻卡片的单击在切换聚焦前的等待窗口，用于区分双击。 */
-const FOCUS_DELAY_MS = 250;
+/** 可下钻节点的双击窗口；窗口结束时应用单击聚焦。 */
+const NODE_DOUBLE_CLICK_WINDOW_MS = 150;
 
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。
@@ -65,9 +67,9 @@ const FOCUS_DELAY_MS = 250;
  * @remarks
  * 当前层级、连接选择与缩放保存在页面状态中；刷新替换图数据时按稳定 `id` 保留仍
  * 存在的层级与连接，连接消失时清除选择，层级消失时回到最近仍存在的父层，缩放、
- * 滚动位置与箭头开关保持不变。进入或返回一层会清除连接选择、恢复 100% 缩放，
- * 并把画布纵向停在顶部；整图能放进视口时沿用画布居中，图更宽时若首行卡片完全
- * 落在默认视口之外才横向滚动到首行中心。
+ * 滚动位置与箭头开关保持不变。层级导航会清除连接选择，并恢复本次页面内该层上次的
+ * 缩放与滚动位置。首次进入一层使用 100% 缩放；整图能放进视口时沿用画布居中，
+ * 图更宽时若首行卡片完全落在默认视口之外才横向滚动到首行中心。
  * 可采集组件层级额外提供配置采集按钮：采集期间保留当前画布与旧指标，成功后复用
  * `onRefresh` 重新读取图数据，失败与状态查询失败分别提示。
  * 工作区身份就绪后，画布按工作区从独立 Cookie 恢复并回写层级、选择、缩放、箭头
@@ -76,8 +78,8 @@ const FOCUS_DELAY_MS = 250;
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 单击节点立即更新右侧选择；可下钻节点在 250 ms 后切换聚焦，叶子节点立即切换，
- * 双击下钻会取消待执行聚焦，父层连线在导航前保持不变。单击空白处或使用
+ * 单击节点立即更新右侧选择；可下钻节点在 150 ms 后切换聚焦，叶子节点立即切换，
+ * 窗口内的第二次点击取消待执行聚焦并立即下钻。单击空白处或使用
  * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。刷新时只保留仍存在的
  * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
@@ -100,7 +102,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<PendingCanvasScroll | null>(null);
-  const scrollRef = useRef({ left: 0, top: 0 });
+  const scrollRef = useRef<CanvasScroll>({ left: 0, top: 0 });
+  const scopeViewportsRef = useRef(new Map<string | null, { readonly zoom: number; readonly scroll: CanvasScroll }>());
   const userActedRef = useRef(false);
   const restoredForRef = useRef<string | null>(null);
   const persistReadyRef = useRef(false);
@@ -334,20 +337,35 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
   }, [clearPendingFocus]);
 
   const navigate = useCallback((nextScopeId: string | null) => {
+    if (nextScopeId === activeScopeId) return;
+    const canvas = canvasRef.current;
+    const viewports = scopeViewportsRef.current;
+    if (canvas !== null) {
+      viewports.set(activeScopeId, {
+        zoom,
+        scroll: { left: canvas.scrollLeft, top: canvas.scrollTop },
+      });
+    }
+
+    const restored = viewports.get(nextScopeId);
     noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
     clearFocus();
-    setZoom(1);
-    pendingScrollRef.current = { firstRow: true };
+    setZoom(restored?.zoom ?? 1);
+    pendingScrollRef.current = restored?.scroll ?? { firstRow: true };
     setScrollRestoreToken((token) => token + 1);
-  }, [clearFocus, noteUserAction]);
+  }, [activeScopeId, clearFocus, noteUserAction, zoom]);
 
   const goBack = useCallback(() => {
     if (level.scopeId !== null) navigate(level.parentScopeId);
   }, [level.parentScopeId, level.scopeId, navigate]);
 
-  const selectNode = useCallback((nodeId: string, deferFocus: boolean) => {
+  const selectNode = useCallback((nodeId: string, deferFocus: boolean, secondClick: boolean) => {
+    if (deferFocus && secondClick && pendingFocusTimersRef.current.has(nodeId)) {
+      navigate(nodeId);
+      return;
+    }
     noteUserAction();
     setSelection({ kind: "node", nodeId });
     clearPendingFocus(nodeId);
@@ -359,9 +377,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
       pendingFocusTimersRef.current.delete(nodeId);
       if (levelRef.current?.nodes.some((node) => node.id === nodeId) !== true) return;
       toggleNodeFocus(nodeId);
-    }, FOCUS_DELAY_MS);
+    }, NODE_DOUBLE_CLICK_WINDOW_MS);
     pendingFocusTimersRef.current.set(nodeId, timer);
-  }, [clearPendingFocus, noteUserAction, toggleNodeFocus]);
+  }, [clearPendingFocus, navigate, noteUserAction, toggleNodeFocus]);
 
   const selectConnection = useCallback((key: string) => {
     noteUserAction();

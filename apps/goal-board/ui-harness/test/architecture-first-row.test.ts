@@ -36,6 +36,7 @@ test("entering a level scrolls a hidden first row into view", { timeout: 60_000 
 
     await page.setViewportSize({ width: 1000, height: 800 });
     await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.reload({ waitUntil: "domcontentloaded" });
     await enterComponent(page, "packages/deep", HIDDEN_ROOT_ID);
     const narrow = await readFirstRowView(page, HIDDEN_ROOT_ID);
     assert.ok(narrow.scrollLeft > view.scrollLeft, `expected a larger scroll in a narrower viewport, got ${narrow.scrollLeft}`);

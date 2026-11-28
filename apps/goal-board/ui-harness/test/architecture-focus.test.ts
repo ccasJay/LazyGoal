@@ -321,11 +321,23 @@ test("a drillable card defers focus while leaf details and focus stay immediate"
     await runtimeButton.click();
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator(".architecture-focus-target").count(), 0);
-    await page.clock.fastForward(249);
+    await page.clock.fastForward(149);
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
     await page.clock.fastForward(1);
     await page.locator(".architecture-focus-target").waitFor();
     assert.match(await page.locator(".architecture-focus-target").innerText(), /runtime/);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
+
+    await runtimeButton.click();
+    await page.clock.fastForward(151);
+    assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
+    const runtimeBox = await runtimeButton.boundingBox();
+    assert.ok(runtimeBox);
+    await page.mouse.move(runtimeBox.x + runtimeBox.width / 2, runtimeBox.y + runtimeBox.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    assert.equal(await page.locator(".architecture-breadcrumb-current").innerText(), "packages");
+    await page.clock.fastForward(150);
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
 
     await runtimeButton.dblclick();
@@ -341,17 +353,17 @@ test("a drillable card defers focus while leaf details and focus stay immediate"
     await runtimeButton.click();
     await webContracts.locator(".architecture-node").click();
     assert.equal(await page.locator(".architecture-focus-target").count(), 0);
-    await page.clock.fastForward(250);
+    await page.clock.fastForward(150);
     await page.getByText("Focusing 2 nodes", { exact: true }).waitFor();
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
     assert.equal(await webContracts.locator(".architecture-node").getAttribute("aria-pressed"), "true");
 
     await runtimeButton.click();
-    await page.clock.fastForward(250);
+    await page.clock.fastForward(150);
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "false");
     assert.match(await page.locator(".architecture-focus-target").innerText(), /web-contracts/);
     await runtimeButton.click();
-    await page.clock.fastForward(250);
+    await page.clock.fastForward(150);
     assert.equal(await runtimeButton.getAttribute("aria-pressed"), "true");
 
     await webContracts.locator(".architecture-node").click();

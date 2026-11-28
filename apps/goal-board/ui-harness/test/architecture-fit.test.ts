@@ -87,6 +87,9 @@ test("a fit zoom below 30% survives reload and zooms in from its actual value", 
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await enterComponent(page, WIDE_COMPONENT_ID, WIDE_FIRST_FILE);
+    assert.equal(await readZoomLabel(page), wheeledLabel);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await enterComponent(page, TALL_COMPONENT_ID, TALL_FIRST_FILE);
     assert.equal(await readZoomLabel(page), "100%");
     const zoomOut = page.getByRole("button", { name: "Zoom out" });
     for (let index = 0; index < 8; index += 1) await zoomOut.click();

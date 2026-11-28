@@ -34,11 +34,11 @@ export interface ArchitectureCanvasProps {
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   /** 当前右侧详情的选择，独立于画布聚焦。 */
   readonly selection: ArchitectureSelection;
-  /** 单击节点时立即更新选择；可下钻节点延迟切换聚焦，叶子节点立即切换。 */
-  readonly onSelectNode: (nodeId: string, deferFocus: boolean) => void;
+  /** 单击节点时立即更新选择。第二次点击可下钻节点时，工作区判断是否在下钻窗口内。 */
+  readonly onSelectNode: (nodeId: string, deferFocus: boolean, secondClick: boolean) => void;
   /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
   readonly onClearFocus: () => void;
-  /** 双击或 Enter 进入节点子层。 */
+  /** 按 Enter 进入节点子层。 */
   readonly onOpenScope: (nodeId: string) => void;
   /** 点击箭头或入口目标时锁定右侧文件明细。 */
   readonly onSelectConnection: (key: string) => void;
@@ -252,6 +252,18 @@ export function ArchitectureCanvas({
                 >
                   <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--accent-ink)" />
                 </marker>
+                <marker
+                  id="architecture-arrow-violation"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerWidth="8"
+                  markerHeight="8"
+                  orient="auto"
+                  markerUnits="userSpaceOnUse"
+                >
+                  <path d="M 0 0 L 8 4 L 0 8 Z" fill="var(--architecture-violation-color)" />
+                </marker>
               </defs>
               {edgesInPaintOrder.map(({ connection, path }) => {
                 const active = visibleConnectionKeys !== null || connection.key === selectedConnectionKey;
@@ -316,12 +328,14 @@ interface ArchitectureEdgeProps {
 }
 
 const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, onSelect }: ArchitectureEdgeProps) {
+  const violation = connection.violationCount > 0;
+  const marker = violation ? "architecture-arrow-violation" : active ? "architecture-arrow-active" : "architecture-arrow";
   return (
     <g
       className="architecture-edge-group"
       data-connection-key={connection.key}
       data-active={active ? "true" : undefined}
-      data-violation={connection.violationCount > 0 ? "true" : undefined}
+      data-violation={violation ? "true" : undefined}
     >
       <path
         className="architecture-edge-pointer"
@@ -343,7 +357,7 @@ const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, acti
       <path
         className="architecture-edge-line"
         d={path}
-        markerEnd={active ? "url(#architecture-arrow-active)" : "url(#architecture-arrow)"}
+        markerEnd={`url(#${marker})`}
         vectorEffect="non-scaling-stroke"
         aria-hidden="true"
       />
@@ -364,7 +378,7 @@ interface ArchitectureNodeViewProps {
   readonly selected: boolean;
   readonly active: boolean;
   readonly selectedConnectionKey: string | undefined;
-  readonly onSelectNode: (nodeId: string, deferFocus: boolean) => void;
+  readonly onSelectNode: (nodeId: string, deferFocus: boolean, secondClick: boolean) => void;
   readonly onOpenScope: (nodeId: string) => void;
   readonly onSelectConnection: (key: string) => void;
 }
@@ -404,10 +418,7 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         aria-pressed={selected}
         aria-label={nodeAriaLabel(node)}
         title={summary?.title ?? node.id}
-        onClick={() => onSelectNode(node.id, node.hasChildren)}
-        onDoubleClick={() => {
-          if (node.hasChildren) onOpenScope(node.id);
-        }}
+        onClick={(event) => onSelectNode(node.id, node.hasChildren, event.detail === 2)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !node.hasChildren) return;
           event.preventDefault();

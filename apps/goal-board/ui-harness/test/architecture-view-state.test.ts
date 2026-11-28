@@ -43,6 +43,61 @@ test("a full reload restores the browsing view", { timeout: 40_000 }, async () =
   }
 });
 
+test("revisiting a level restores its zoom and pan", { timeout: 30_000 }, async () => {
+  const directoryId = "packages/runtime/src/extra";
+  const graph: BrowserArchitectureGraph = {
+    ...ARCHITECTURE_VIEW_STATE_GRAPH,
+    files: [
+      ...ARCHITECTURE_VIEW_STATE_GRAPH.files,
+      { path: `${directoryId}/child.ts`, componentId: "packages/runtime" },
+    ],
+  };
+  const env = await launchEnvironment({
+    view: "architecture",
+    scenario: withArchitecture(architectureViewStateScenario, graph),
+  });
+  try {
+    const { page } = env;
+    await openRuntimeFiles(page);
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    const zoom = page.locator(".architecture-zoom-value");
+    const canvas = page.locator(".architecture-canvas");
+    const directory = page.locator(`.architecture-node-shell[data-node-id="${directoryId}"] .architecture-node`);
+    await zoomIn.click();
+    await zoomIn.click();
+    await directory.focus();
+    const saved = await canvas.evaluate((element) => {
+      element.scrollTo({ left: 240, top: 180 });
+      return { left: element.scrollLeft, top: element.scrollTop };
+    });
+    assert.ok(saved.left > 0 && saved.top > 0);
+
+    await page.keyboard.press("Enter");
+    await waitForLevel(page, "extra");
+    assert.equal(await zoom.innerText(), "100%");
+    await assertCanvasScroll(page, { left: 0, top: 0 });
+    await zoomIn.click();
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await waitForLevel(page, "runtime");
+    assert.equal(await zoom.innerText(), "120%");
+    await assertCanvasScroll(page, saved);
+
+    await directory.focus();
+    await canvas.evaluate((element, scroll) => element.scrollTo(scroll), saved);
+    await page.keyboard.press("Enter");
+    await waitForLevel(page, "extra");
+    assert.equal(await zoom.innerText(), "110%");
+    await page.getByRole("navigation", { name: "Architecture breadcrumb" })
+      .getByRole("button", { name: "runtime", exact: true }).click();
+    await waitForLevel(page, "runtime");
+    assert.equal(await zoom.innerText(), "120%");
+    await assertCanvasScroll(page, saved);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("a removed selected connection keeps the level and clears the selection", { timeout: 40_000 }, async () => {
   const env = await launchEnvironment({ view: "architecture", scenario: architectureViewStateScenario });
   try {

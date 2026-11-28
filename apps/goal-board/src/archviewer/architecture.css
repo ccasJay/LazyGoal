@@ -1,3 +1,7 @@
+:is(.architecture-page, .architecture-port-popover) {
+  --architecture-violation-color: var(--ruby-11);
+}
+
 .architecture-page {
   display: flex;
   flex: 1;
@@ -250,11 +254,6 @@
   opacity: 1;
 }
 
-.architecture-edge-group[data-violation="true"] .architecture-edge-line {
-  stroke: var(--danger);
-  opacity: 0.85;
-}
-
 .architecture-edge-group .architecture-edge-pointer:focus {
   outline: none;
 }
@@ -262,6 +261,11 @@
 .architecture-edge-pointer:focus-visible + .architecture-edge-line {
   stroke: var(--accent-ink);
   stroke-width: 2;
+  opacity: 1;
+}
+
+.architecture-edge-group[data-violation="true"] .architecture-edge-line {
+  stroke: var(--architecture-violation-color);
   opacity: 1;
 }
 
@@ -273,10 +277,10 @@
   gap: 3px;
   padding: 1px 5px;
   transform: translate(-50%, -140%);
-  border: var(--border-width) solid var(--danger-border);
+  border: var(--border-width) solid var(--ruby-7);
   border-radius: var(--radius-small);
   background: var(--panel);
-  color: var(--danger);
+  color: var(--architecture-violation-color);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
@@ -466,7 +470,7 @@
 }
 
 .architecture-port[data-violation="true"] {
-  color: var(--danger);
+  color: var(--architecture-violation-color);
 }
 
 .architecture-port:focus-visible {
@@ -545,7 +549,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: var(--danger);
+  color: var(--architecture-violation-color);
 }
 
 .architecture-port-target-id {
@@ -707,7 +711,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--danger);
+  color: var(--architecture-violation-color);
   font-size: var(--font-size-xs);
   line-height: 1.5;
 }
