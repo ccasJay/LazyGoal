@@ -839,6 +839,112 @@ interface TestEnvironment {
     readonly cleanup: () => Promise<void>;
 }
 
+test("host exit terminates the Worker while project close keeps it adoptable", { timeout: 120_000 }, async () => {
+    const environment = await createEnvironment();
+    const firstHost = new LocalHost({ env: environment.env, externalId: "local-host-test" });
+    const secondHost = new LocalHost({ env: environment.env, externalId: "local-host-test" });
+    const goalId = "host-exit-goal";
+    try {
+        const project = await firstHost.openProject(environment.projectA);
+        await project.createGoal({
+            goalId,
+            inputId: "host-exit-create",
+            intent: "Ask the user one question, then wait for input.",
+        });
+        const waiting = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
+
+        await firstHost.closeProject(project.workspaceId);
+        const adopted = await firstHost.openProject(environment.projectA);
+        assert.equal((await adopted.readState(goalId))?.needsRecovery, false);
+        assert.equal((await adopted.readGoalState(goalId))?.state.run.status, "waiting");
+
+        await firstHost.close();
+
+        const restarted = await secondHost.openProject(environment.projectA);
+        const recovered = await restarted.readState(goalId);
+        assert.equal(recovered?.runStatus, "waiting");
+        assert.equal(recovered?.needsRecovery, true);
+
+        const checkpoint = await restarted.readGoalState(goalId);
+        assert.ok(checkpoint !== undefined);
+        await restarted.resume({
+            goalId,
+            runId: waiting.state.run.id,
+            commitRevision: checkpoint.state.commitRevision ?? 0,
+            inputId: "host-exit-resume",
+        });
+
+        let resumedState = await restarted.readState(goalId);
+        const deadline = Date.now() + 10_000;
+        while (resumedState?.executionOwner !== true && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            resumedState = await restarted.readState(goalId);
+        }
+        assert.equal(resumedState?.runStatus, "waiting");
+        assert.equal(resumedState?.executionOwner, true);
+        assert.equal(resumedState?.needsRecovery, false);
+        const interaction = await restarted.readInteraction(goalId);
+        assert.equal(interaction?.view.kind, "question");
+        assert.equal(interaction?.view.requestId, waiting.state.run.pendingInteraction?.requestId);
+        assert.equal((await restarted.readGoalState(goalId))?.state.run.id, waiting.state.run.id);
+    } finally {
+        await firstHost.close().catch(() => undefined);
+        await secondHost.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("the CLI host exit terminates its Worker and the next host recovers the Goal", { timeout: 120_000 }, async () => {
+    const environment = await createEnvironment();
+    let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+    let restarted: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+    const goalId = "cli-exit-goal";
+    try {
+        root = await createCompositionRoot({ cwd: environment.projectA, env: environment.env, exitPort: { exit() {} } });
+        const { project } = await root.openProject("cli-exit-test");
+        await project.createGoal({
+            goalId,
+            inputId: "cli-exit-create",
+            intent: "Ask the user one question, then wait for input.",
+        });
+        const waiting = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
+
+        await root.closeProject();
+
+        restarted = await createCompositionRoot({ cwd: environment.projectA, env: environment.env, exitPort: { exit() {} } });
+        const { project: reopened } = await restarted.openProject("cli-exit-test");
+        const recovered = await reopened.readState(goalId);
+        assert.equal(recovered?.runStatus, "waiting");
+        assert.equal(recovered?.needsRecovery, true);
+        const checkpoint = await reopened.readGoalState(goalId);
+        assert.ok(checkpoint !== undefined);
+        await reopened.resume({
+            goalId,
+            runId: waiting.state.run.id,
+            commitRevision: checkpoint.state.commitRevision ?? 0,
+            inputId: "cli-exit-resume",
+        });
+        let resumedState = await reopened.readState(goalId);
+        const deadline = Date.now() + 10_000;
+        while (resumedState?.executionOwner !== true && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            resumedState = await reopened.readState(goalId);
+        }
+        assert.equal(resumedState?.runStatus, "waiting");
+        assert.equal(resumedState?.executionOwner, true);
+        assert.equal(resumedState?.needsRecovery, false);
+        assert.equal((await reopened.readGoalState(goalId))?.state.run.id, waiting.state.run.id);
+    } finally {
+        await restarted?.closeProject().catch(() => undefined);
+        await restarted?.resources.closeAll().catch(() => undefined);
+        await root?.closeProject().catch(() => undefined);
+        await root?.resources.closeAll().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 async function createEnvironment(): Promise<TestEnvironment> {
     const root = await mkdtemp(join(tmpdir(), "lg-local-host-"));
     const projectA = join(root, "project-a");

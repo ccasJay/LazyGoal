@@ -57,7 +57,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `LocalHost.openProject(directory)` 按工作区身份装配项目。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。`findProject(workspaceId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目身份与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
 
-本地宿主与 HTTP 入口使用同一项目装配和关闭流程。关闭项目先停止受理调用，已受理调用和 Worker 分离在结算期限内完成。超时会报告关闭不完整，锁随后台资源结算释放。直接关闭项目实例与通过宿主关闭使用同一结果，确认关闭后可以重新打开。宿主结算其他项目后汇总关闭错误，进程退出由应用入口决定。
+本地宿主与 HTTP 入口使用同一项目装配。项目关闭（`LocalHost.closeProject`）先停止受理调用，在有界期限内等待已受理调用结算后分离 Worker；Worker 进程与持久绑定保留，下一次打开该项目时重新接管。宿主退出（`LocalHost.close`）走另一条入口：同时终止仍持有 Goal 的 Worker，并等待退出观察写入的恢复记录落盘，再关闭 Runtime 与项目存储。项目关闭的超时会报告关闭不完整，锁随后台资源结算释放；宿主退出终止失败时聚合报告并保留注册，供下一次接管。两者确认完成后都可以重新打开，进程退出由应用入口决定。
 
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
@@ -146,6 +146,8 @@ Run 并创建后继 Run。包装层不引入迁移、后继 Run 自动调度或�
 Composition Root 构造 `RuntimeLifecycle` 并把实例 Gate、`ManagedResourceRegistry`、实例 AbortController 交付给它；HTTP 关闭后写请求的拒绝继续读取实例控制器信号，不为关闭另建状态。`HostShutdownCoordinator`（[进程退出适配](../src/process-exit.ts)）幂等地并发执行实例关闭与应用资源清理（HTTP 服务），再经 `ExitPort` 请求退出码 130；实例关闭失败或应用清理失败都会上报，但退出请求始终已发出，`ProcessExitPort` 是本应用直接调用 `process.exit` 的唯一实现。CLI 的 SIGINT 与普通退出路径共用该协调器，关闭不完整时记录 `RuntimeLifecycleIncompleteError` 的原因后仍返回 130。
 
 受管进程（`ProcessManager`）与执行流发布者注册在实例注册表中，随实例关闭结算；HTTP 与浏览器连接由应用自己的关闭流程处理，不注册为 Runtime 自有资源。模型与配置写操作（设置文件写入、模型偏好、权限档位、归档与终态删除）通过 `runTrackedOperation` 纳入同一受理与关闭结算边界；进程信号注册与退出决策不进入 Runtime。
+
+`ProjectInstance.closeForHostExit()` 与 `close()` 是两个关闭入口。前者立即启动 `WorkerScheduler.terminateAll()`，在有界等待在途调用后关闭存储；后者保持分离 Worker 的既有链路。终止不区分 Run 状态，`SIGTERM` 超时后升级为 `SIGKILL`，被接管 Worker 的 socket 断开同样产生退出信号；只有退出观察写入 lifecycle 与恢复记录后才关闭 Trigger 与 Owner 存储。
 
 ## 启动连接解析
 

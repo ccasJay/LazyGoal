@@ -184,6 +184,9 @@ export class SupervisorWorkerProcess {
     private remoteActive: boolean | undefined;
     private exitRecord: WorkerProcessExit | undefined;
     private exitHandler: ((exit: WorkerProcessExit) => void) | undefined;
+    private readonly exitSettled: Promise<void>;
+    private settleExit: () => void = () => undefined;
+    private detached = false;
     private closeRequested = false;
     private goalId: string | undefined;
     private closed = false;
@@ -193,6 +196,7 @@ export class SupervisorWorkerProcess {
         this.child = transport instanceof Socket ? undefined : transport;
         this.socket = transport instanceof Socket ? transport : undefined;
         this.workerPid = this.child?.pid ?? undefined;
+        this.exitSettled = new Promise<void>((resolve) => { this.settleExit = resolve; });
         this.ready = new Promise<void>((resolve, reject) => {
             let socketBuffer = "";
             let authenticated = false;
@@ -264,10 +268,8 @@ export class SupervisorWorkerProcess {
                     const error = new Error(`Worker process exited (${signal ?? code})`);
                     reject(error);
                     failPending(error);
-                    const exit: WorkerProcessExit = { pid: this.child!.pid!, code, signal,
-                        normal: this.closeRequested && code === 0 && signal === null };
-                    this.exitRecord = exit;
-                    this.exitHandler?.(exit);
+                    this.markExited({ pid: this.child!.pid!, code, signal,
+                        normal: this.closeRequested && code === 0 && signal === null });
                 });
             } else if (this.socket !== undefined) {
                 this.socket.setEncoding("utf8");
@@ -286,6 +288,10 @@ export class SupervisorWorkerProcess {
                     const error = new Error("Worker control channel closed");
                     reject(error);
                     failPending(error);
+                    if (!this.detached && this.workerPid !== undefined) {
+                        this.markExited({ pid: this.workerPid, code: null, signal: null,
+                            normal: this.closeRequested });
+                    }
                 });
             }
         });
@@ -420,9 +426,65 @@ export class SupervisorWorkerProcess {
         if (!this.isConnected()) throw new Error("Worker process is disconnected");
         const response = await this.request({ kind: "detach", requestId: randomUUID() });
         if (response.kind !== "detached") throw new Error("Worker did not confirm detachment");
+        this.detached = true;
         this.closed = true;
         if (this.child?.connected === true) this.child.disconnect();
         this.socket?.end();
+    }
+
+    /**
+     * 终止 Worker 进程并等待其退出事件。
+     *
+     * @remarks
+     * 与 {@link close} 不同，此方法不要求 Worker 已释放 Goal：持有 Goal 的进程也会被终止，
+     * 并以非正常退出报告给 {@link onExit}，由 Supervisor 记录可恢复证据。先发送 `SIGTERM`，
+     * 超时后升级为 `SIGKILL`；方法在收到退出事件后返回。重复调用在已退出后是幂等的。
+     *
+     * @throws Worker 进程身份未知，或两次信号后仍未确认退出时抛出。
+     * @example
+     * ```ts
+     * await worker.terminate();
+     * ```
+     */
+    async terminate(): Promise<void> {
+        if (this.exitRecord !== undefined) return;
+        const pid = this.workerPid;
+        if (pid === undefined) throw new Error("Worker process identity is unknown");
+        this.closeRequested = false;
+        for (const [signal, timeoutMs] of [["SIGTERM", TERMINATE_TIMEOUT_MS], ["SIGKILL", KILL_TIMEOUT_MS]] as const) {
+            if (this.exitRecord !== undefined) break;
+            this.sendSignal(pid, signal);
+            if (await this.waitForExit(timeoutMs)) break;
+        }
+        if (this.exitRecord === undefined) throw new Error("Worker process did not terminate");
+        this.closed = true;
+    }
+
+    private sendSignal(pid: number, signal: NodeJS.Signals): void {
+        try {
+            if (this.child !== undefined) this.child.kill(signal);
+            else process.kill(pid, signal);
+        } catch (error) {
+            if (!isMissingProcess(error)) throw error;
+        }
+    }
+
+    private waitForExit(timeoutMs: number): Promise<boolean> {
+        if (this.exitRecord !== undefined) return Promise.resolve(true);
+        return new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), timeoutMs);
+            void this.exitSettled.then(() => {
+                clearTimeout(timer);
+                resolve(true);
+            });
+        });
+    }
+
+    private markExited(exit: WorkerProcessExit): void {
+        if (this.exitRecord !== undefined) return;
+        this.exitRecord = exit;
+        this.exitHandler?.(exit);
+        this.settleExit();
     }
 
     /**
@@ -824,6 +886,9 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
     return undefined;
 }
 
+const TERMINATE_TIMEOUT_MS = 1_000;
+const KILL_TIMEOUT_MS = 500;
+
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === "string" && value.trim().length > 0;
 }
@@ -864,6 +929,10 @@ function controlChannelError(error: unknown, kind: WorkerExecutionFailureKind = 
     if (error instanceof WorkerExecutionUnavailableError) return error;
     const message = error instanceof Error && error.message.trim().length > 0 ? error.message : "Worker control channel failed";
     return new WorkerExecutionUnavailableError(kind, message);
+}
+
+function isMissingProcess(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH";
 }
 
 function attachProof(secret: string, nonce: string, role: "supervisor" | "worker"): string {

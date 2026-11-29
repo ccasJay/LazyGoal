@@ -949,8 +949,31 @@ export class ProjectInstance {
      * ```
      */
     close(): Promise<void> {
+        return this.closeWith("detach");
+    }
+
+    /**
+     * 宿主退出时终止 Worker 并结算项目资源。
+     *
+     * @returns Worker 退出证据落盘、进程终止且资源结算后完成。
+     * @throws 任一 Worker 未确认终止或资源未结算时抛出聚合错误。
+     * @remarks
+     * 与 {@link close} 不同，仍持有 Goal 的 Worker 会被终止而不是保留给下一位 Supervisor。
+     * 终止不区分 Run 状态；本次调用会等待退出观察写入的恢复记录落盘，再关闭 Trigger
+     * 与 Owner 存储。在途调用只在 grace 期限内等待，不会阻塞终止。首次调用生效，
+     * 后续两种关闭入口返回同一结果。
+     * @example
+     * ```ts
+     * await project.closeForHostExit();
+     * ```
+     */
+    closeForHostExit(): Promise<void> {
+        return this.closeWith("terminate");
+    }
+
+    private closeWith(mode: "detach" | "terminate"): Promise<void> {
         if (this.closePromise !== undefined) return this.closePromise;
-        this.closePromise = this.dispose();
+        this.closePromise = this.dispose(mode);
         return this.closePromise;
     }
 
@@ -962,8 +985,20 @@ export class ProjectInstance {
         return promise;
     }
 
-    private async dispose(): Promise<void> {
+    private async dispose(mode: "detach" | "terminate"): Promise<void> {
         for (const subscription of [...this.subscriptions]) subscription.close();
+        if (mode === "terminate") {
+            const termination = this.scheduler.terminateAll().then(
+                (): readonly unknown[] => [],
+                (error: unknown) => [error],
+            );
+            await this.waitForOperations(this.gracePeriodMs);
+            for (const subscription of [...this.subscriptions]) subscription.close();
+            const failures = [...await termination];
+            failures.push(...await settleProjectResources({ runtime: this.runtime, triggers: this.triggers, owner: this.owner }));
+            if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+            return;
+        }
         const detach = Promise.allSettled([...this.activeOperations])
             .then(() => {
                 for (const subscription of [...this.subscriptions]) subscription.close();
@@ -984,6 +1019,19 @@ export class ProjectInstance {
         }
         const failures = await settlement;
         if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+    }
+
+    private async waitForOperations(timeoutMs: number): Promise<void> {
+        if (this.activeOperations.size === 0) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            await Promise.race([
+                Promise.allSettled([...this.activeOperations]),
+                new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+            ]);
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
+        }
     }
 
     private recoverySignature(goalId: string): string {

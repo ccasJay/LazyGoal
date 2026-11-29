@@ -19,6 +19,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-ingress";
 import { admitTrigger } from "../src/runtime/trigger-admission";
+import { listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
@@ -86,6 +87,38 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: s
     } finally {
         if (timer !== undefined) clearTimeout(timer);
     }
+}
+
+async function createTerminationFixture() {
+    const root = await mkdtemp(join(tmpdir(), "lg-worker-termination-"));
+    const workspace = join(root, "workspace");
+    const home = join(root, "home");
+    const dataDirectory = join(root, "data");
+    await Promise.all([mkdir(workspace, { recursive: true }), mkdir(join(home, "agent-profiles"), { recursive: true }), mkdir(dataDirectory, { recursive: true })]);
+    await writeFile(join(home, "agent-profiles", "default.json"), JSON.stringify({ schemaVersion: 1, id: "default", name: "Test", description: "Test", systemPrompt: "Test", instructions: ["Test"], toolIds: [] }));
+    const env = { LAZYGOAL_HOME: home, LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o-mini", LLM_API_KEY: "test" } as NodeJS.ProcessEnv;
+    const owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
+    const triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
+    const goals = new JsonFileGoalStore(join(dataDirectory, "goals"));
+    const scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+    const factory = async (intent: string, reserved: string | undefined) => createWaitingGoal(reserved ?? `goal-${intent}`, intent, workspace);
+    return { root, workspace, dataDirectory, owner, triggers, goals, scheduler, factory };
+}
+
+function processIsGone(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return false;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ESRCH";
+    }
+}
+
+async function disposeSchedulerFixture(scheduler: WorkerScheduler): Promise<void> {
+    for (const worker of await scheduler.processIds().catch(() => [])) {
+        try { process.kill(worker.pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+    }
+    await scheduler.detachAll().catch(() => undefined);
 }
 
 test("work Trigger 的原始文本由 Worker Runtime 构造 Goal，Supervisor 持久化后发布创建响应", async () => {
@@ -821,6 +854,158 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
             await scheduler.detachAll().catch(() => undefined);
             triggers.close();
             await owner.close().catch(() => undefined);
+        }
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("terminateAll 终止持有 waiting Goal 的 Worker 并持久化可恢复退出证据", { timeout: 20000 }, async () => {
+    const fixture = await createTerminationFixture();
+    const { scheduler, triggers, goals, owner, dataDirectory } = fixture;
+    try {
+        const admission = await admitTrigger(owner, triggers, goals, never,
+            workTrigger("terminate-waiting-trigger", "terminate waiting"), principal, fixture.factory);
+        const goalId = acceptedGoalId(admission);
+        await scheduler.pump();
+        await waitFor(() => triggers.queueRecord(goalId)?.status === "waiting");
+        const binding = triggers.queueRecord(goalId);
+        assert.ok(binding?.workerId !== undefined && binding.generation !== undefined);
+        const pid = (await scheduler.processIds()).find((item) => item.workerId === binding.workerId)?.pid;
+        assert.ok(pid !== undefined);
+        assert.equal(triggers.workerRecovery(goalId), undefined);
+
+        await scheduler.terminateAll();
+
+        const queue = triggers.queueRecord(goalId);
+        assert.equal(queue?.status, "waiting");
+        assert.equal(queue?.workerId, binding.workerId);
+        assert.equal(queue?.generation, binding.generation);
+        const recovery = triggers.workerRecovery(goalId);
+        assert.equal(recovery?.status, "pending");
+        assert.ok(recovery !== undefined);
+        const evidence = triggers.read(recovery.lifecycleTriggerId);
+        assert.ok(evidence !== undefined);
+        assert.equal(triggers.routeStatus(evidence.id), "routed");
+        assert.equal(evidence.type, "lifecycle");
+        assert.equal(evidence.target, "supervisor");
+        assert.deepEqual(evidence.source, { role: "supervisor" });
+        assert.deepEqual(evidence.payload, { action: "exited", outcome: "unexpected" });
+        assert.deepEqual(await listWorkerProcessRegistrations(dataDirectory), []);
+        assert.deepEqual(scheduler.assignments(), []);
+        await waitFor(() => processIsGone(pid), 5000);
+        assert.equal((await goals.restore(goalId))?.state.run.status, "waiting");
+    } finally {
+        await disposeSchedulerFixture(scheduler);
+        triggers.close();
+        await owner.close();
+        await rm(fixture.root, { recursive: true, force: true });
+    }
+});
+
+test("detachAll 不为仍存活的 waiting Worker 伪造退出证据", { timeout: 20000 }, async () => {
+    const fixture = await createTerminationFixture();
+    const { scheduler, triggers, goals, owner, dataDirectory } = fixture;
+    let pid: number | undefined;
+    try {
+        const admission = await admitTrigger(owner, triggers, goals, never,
+            workTrigger("detach-waiting-trigger", "detach waiting"), principal, fixture.factory);
+        const goalId = acceptedGoalId(admission);
+        await scheduler.pump();
+        await waitFor(() => triggers.queueRecord(goalId)?.status === "waiting");
+        const binding = triggers.queueRecord(goalId);
+        assert.ok(binding?.workerId !== undefined);
+        pid = (await scheduler.processIds()).find((item) => item.workerId === binding.workerId)?.pid;
+        assert.ok(pid !== undefined);
+
+        await scheduler.detachAll();
+
+        assert.equal(triggers.workerRecovery(goalId), undefined);
+        assert.equal(triggers.queueRecord(goalId)?.status, "waiting");
+        assert.equal((await listWorkerProcessRegistrations(dataDirectory)).length, 1);
+        assert.doesNotThrow(() => process.kill(pid!, 0));
+    } finally {
+        if (pid !== undefined) {
+            try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+        }
+        triggers.close();
+        await owner.close();
+        await rm(fixture.root, { recursive: true, force: true });
+    }
+});
+
+test("被新 Supervisor 接管的 Worker 在终止时同样留下恢复证据", { timeout: 30000 }, async () => {
+    const root = await mkdtemp(join(tmpdir(), "lg-worker-adopted-terminate-"));
+    const workspace = join(root, "workspace");
+    const home = join(root, "home");
+    const dataDirectory = join(root, "data");
+    await Promise.all([mkdir(workspace, { recursive: true }), mkdir(join(home, "agent-profiles"), { recursive: true }), mkdir(dataDirectory, { recursive: true })]);
+    await writeFile(join(home, "agent-profiles", "default.json"), JSON.stringify({ schemaVersion: 1, id: "default", name: "Test", description: "Test", systemPrompt: "Test", instructions: ["Test"], toolIds: [] }));
+    const env = { LAZYGOAL_HOME: home, LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o-mini", LLM_API_KEY: "test" } as NodeJS.ProcessEnv;
+
+    const setupOwner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
+    const setupTriggers = new TriggerStore(join(dataDirectory, "triggers.db"));
+    setupTriggers.receive(workTrigger("adopted-terminate-trigger", "adopted-terminate"));
+    setupTriggers.close();
+    await setupOwner.close();
+
+    const supervisor = fork(fileURLToPath(new URL("./worker-scheduler-supervisor-fixture.ts", import.meta.url)), [], {
+        cwd: workspace,
+        env: { ...process.env, LG_TEST_DATA_DIRECTORY: dataDirectory, LG_TEST_WORKSPACE: workspace, LG_TEST_HOME: home },
+        execArgv: process.execArgv,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+    });
+    let pid: number | undefined;
+    try {
+        const ready = await withTimeout(new Promise<{ readonly workers: readonly { readonly workerId: string; readonly pid: number }[] }>((resolve, reject) => {
+            supervisor.on("message", (message: unknown) => {
+                if (typeof message === "object" && message !== null && "kind" in message && message.kind === "ready"
+                    && "workers" in message && Array.isArray(message.workers)) resolve(message as { readonly workers: readonly { readonly workerId: string; readonly pid: number }[] });
+            });
+            supervisor.once("error", reject);
+            supervisor.once("exit", (code) => reject(new Error(`Supervisor fixture exited before ready (${code})`)));
+        }), 10000, "Supervisor fixture did not start");
+        pid = ready.workers[0]?.pid;
+        assert.ok(pid !== undefined);
+        const observed = new TriggerStore(join(dataDirectory, "triggers.db"));
+        try {
+            await waitFor(() => observed.goalQueueRecords().some((record) => record.status === "waiting"));
+        } finally {
+            observed.close();
+        }
+        supervisor.kill("SIGKILL");
+        await new Promise<void>((resolve) => supervisor.once("exit", () => resolve()));
+
+        const owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
+        const triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
+        const goals = new JsonFileGoalStore(join(dataDirectory, "goals"));
+        const scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+        try {
+            await scheduler.pump();
+            await waitFor(() => triggers.goalQueueRecords().some((record) => record.status === "waiting"));
+            const waitingRecord = triggers.goalQueueRecords().find((record) => record.status === "waiting");
+            assert.ok(waitingRecord !== undefined);
+            const goalId = waitingRecord.goalId;
+            assert.deepEqual(await scheduler.processIds(), [{ workerId: triggers.queueRecord(goalId)!.workerId, pid }]);
+
+            await scheduler.terminateAll();
+
+            const recovery = triggers.workerRecovery(goalId);
+            assert.equal(recovery?.status, "pending");
+            assert.ok(recovery !== undefined);
+            const evidence = triggers.read(recovery.lifecycleTriggerId);
+            assert.ok(evidence !== undefined);
+            assert.equal(triggers.routeStatus(evidence.id), "routed");
+            assert.deepEqual(evidence.payload, { action: "exited", outcome: "unexpected" });
+            await waitFor(() => processIsGone(pid!), 5000);
+            assert.deepEqual(await listWorkerProcessRegistrations(dataDirectory), []);
+        } finally {
+            triggers.close();
+            await owner.close();
+        }
+    } finally {
+        if (supervisor.exitCode === null) supervisor.kill("SIGKILL");
+        if (pid !== undefined) {
+            try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
         }
         await rm(root, { recursive: true, force: true });
     }

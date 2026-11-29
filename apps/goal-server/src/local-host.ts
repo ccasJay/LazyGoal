@@ -183,12 +183,18 @@ export class LocalHost {
      * @param workspaceId - 打开时得到的稳定工作区标识。
      * @returns 项目资源结算并释放锁后完成；未知标识视为已关闭。
      * @throws 项目关闭未完整完成时抛出；关闭状态会保留，后续打开不会抢先装配新实例。
+     * @remarks 保留仍持有 Goal 的 Worker 进程与持久绑定，供下一次打开该项目时接管；
+     * 宿主退出应使用 {@link close}。
      * @example
      * ```ts
      * await host.closeProject(project.workspaceId);
      * ```
      */
     async closeProject(workspaceId: string): Promise<void> {
+        return this.closeProjectWith(workspaceId, "detach");
+    }
+
+    private async closeProjectWith(workspaceId: string, mode: "detach" | "terminate"): Promise<void> {
         for (;;) {
             const entry = this.projects.get(workspaceId);
             if (entry === undefined) return;
@@ -201,7 +207,8 @@ export class LocalHost {
                 return;
             }
             if (entry.kind === "failed") throw entry.error;
-            const promise = entry.instance.close().then(() => {
+            const closing = mode === "terminate" ? entry.instance.closeForHostExit() : entry.instance.close();
+            const promise = closing.then(() => {
                 this.projects.delete(workspaceId);
             });
             this.projects.set(workspaceId, { kind: "closing", promise });
@@ -215,6 +222,10 @@ export class LocalHost {
      *
      * @returns 所有项目关闭后完成；任一项目失败时等待其余项目结算后聚合抛出。
      * @throws 项目关闭失败时抛出；失败项目的关闭状态仍保留。
+     * @remarks
+     * 宿主退出时终止仍持有 Goal 的 Worker，并等待恢复证据落盘；项目关闭入口使用
+     * {@link closeProject}，保持 Worker 供下一位 Supervisor 接管。同一项目正在以另一种
+     * 方式关闭时，先开始的关闭生效。
      * @example
      * ```ts
      * await host.close();
@@ -226,7 +237,7 @@ export class LocalHost {
         const settingsClose = this.settings.close();
         this.closePromise = (async () => {
             await Promise.allSettled([...this.pendingOpens]);
-            const projectCloses = [...this.projects.keys()].map((workspaceId) => this.closeProject(workspaceId));
+            const projectCloses = [...this.projects.keys()].map((workspaceId) => this.closeProjectWith(workspaceId, "terminate"));
             const outcomes = await Promise.allSettled([settingsClose, ...projectCloses]);
             const failures = outcomes.flatMap((outcome) =>
                 outcome.status === "rejected" ? [outcome.reason as unknown] : []);

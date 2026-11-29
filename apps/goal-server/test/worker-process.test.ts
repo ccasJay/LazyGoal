@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
-import { SupervisorWorkerProcess, type SupervisorWorkerProcessOptions } from "../src/runtime/worker-process";
+import { SupervisorWorkerProcess, type SupervisorWorkerProcessOptions, type WorkerProcessExit } from "../src/runtime/worker-process";
 import { createWorkerProcessRegistration } from "../src/runtime/worker-process-registry";
 import type { Goal } from "../../../packages/runtime/src/domain";
 import { interactionAnswerTrigger, permissionDecisionTrigger } from "../../../packages/runtime/test/trigger-fixtures";
@@ -42,6 +42,17 @@ class FakeWorkerChild extends EventEmitter {
     disconnect(): void {
         this.connected = false;
         this.emit("disconnect");
+    }
+
+    ignoreSignal: NodeJS.Signals | undefined;
+
+    kill(signal: NodeJS.Signals): boolean {
+        if (this.ignoreSignal === signal) return true;
+        queueMicrotask(() => {
+            this.connected = false;
+            this.emit("exit", null, signal);
+        });
+        return true;
     }
 
     waitForCommand(kind: string, occurrence = 1): Promise<FakeParentCommand> {
@@ -122,6 +133,34 @@ function createFakeWorker(assignedGoalId?: string) {
     });
     return { worker, child };
 }
+
+test("terminate stops a Worker that still owns a Goal and reports an abnormal exit", { timeout: 5000 }, async () => {
+    const { worker } = createFakeWorker(goalId);
+    const exits: WorkerProcessExit[] = [];
+    worker.onExit((exit) => exits.push(exit));
+
+    await worker.terminate();
+
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0]?.pid, 42);
+    assert.equal(exits[0]?.normal, false);
+    assert.equal(exits[0]?.signal, "SIGTERM");
+    await worker.terminate();
+    assert.equal(exits.length, 1, "repeated termination must stay idempotent");
+});
+
+test("terminate escalates to SIGKILL when the Worker ignores SIGTERM", { timeout: 5000 }, async () => {
+    const { worker, child } = createFakeWorker(goalId);
+    child.ignoreSignal = "SIGTERM";
+    const exits: WorkerProcessExit[] = [];
+    worker.onExit((exit) => exits.push(exit));
+
+    await worker.terminate();
+
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0]?.normal, false);
+    assert.equal(exits[0]?.signal, "SIGKILL");
+});
 
 test("Worker parent operation slot orders cancellation and deduplicates active requests", { timeout: 5000 }, async () => {
     const { worker, child } = createFakeWorker();

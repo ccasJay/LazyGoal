@@ -855,6 +855,40 @@ export class WorkerScheduler {
         if (failures.length > 0) throw new AggregateError(failures, "Worker processes did not detach cleanly");
     }
 
+    /**
+     * 关闭空闲 Worker，并终止仍持有 Goal 的进程。
+     *
+     * @remarks
+     * 终止前停止派发，不按 Goal 状态分流：持有 Goal 的进程一律终止，由退出观察
+     * 持久化 lifecycle 与恢复记录。方法在退出证据落盘后才返回，调用方随后可以安全
+     * 关闭 Trigger 与 Owner 存储。已确认退出的注册会被删除，journal 保留供审计。
+     *
+     * @throws 任一 Worker 未能确认终止时，结算其余进程后聚合抛出；未确认退出的注册保留。
+     * @example
+     * ```ts
+     * await scheduler.terminateAll();
+     * ```
+     */
+    async terminateAll(): Promise<void> {
+        this.detached = true;
+        this.pumpRequested = false;
+        await this.activePump?.catch(() => undefined);
+        const failures: unknown[] = [];
+        try { await this.closeIdle(); } catch (error) { failures.push(error); }
+        for (const [workerId, slot] of [...this.workers]) {
+            try {
+                await slot.process.terminate();
+                await removeWorkerRegistration(this.options.dataDirectory, workerId);
+            } catch (error) {
+                failures.push(error);
+            } finally {
+                this.workers.delete(workerId);
+            }
+        }
+        while (this.progressTasks.size > 0) await Promise.allSettled([...this.progressTasks]);
+        if (failures.length > 0) throw new AggregateError(failures, "Worker processes did not terminate cleanly");
+    }
+
     private async dispatchQueuedGoals(): Promise<void> {
         for (;;) {
             const nextGoalId = this.options.triggers.nextQueuedGoal();
@@ -1100,6 +1134,7 @@ export class WorkerScheduler {
                 executionRoot: registration.executionRoot,
             };
             this.workers.set(slot.workerId, slot);
+            this.observeWorkerExit(slot);
             process.setOfflineProgressHandler((event) => {
                 let task!: Promise<void>;
                 task = this.recoverProgress(slot, event).catch(() => undefined).finally(() => this.progressTasks.delete(task));

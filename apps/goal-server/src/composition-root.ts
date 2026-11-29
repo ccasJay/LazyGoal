@@ -49,7 +49,7 @@ export interface CompositionRoot extends RuntimeComposition {
      * @returns 完成项目接管后可供 HTTP 路由使用的服务。
      */
     openProject(externalId: string): ReturnType<typeof startProject>;
-    /** 停止项目受理并结算已取得的资源，关闭失败时抛出。进程由退出协调器管理。 */
+    /** 停止单一项目宿主：终止仍持有 Goal 的 Worker、结算资源并释放锁；失败时抛出。 */
     closeProject(): Promise<void>;
     /**
      * 按读取版本写入宿主的 Home 设置文件，项目开关不影响该入口。
@@ -81,7 +81,7 @@ export async function createCompositionRoot(
     function closeProject(): Promise<void> {
         projectClose ??= (async () => {
             const opened = await projectStartup?.catch(() => undefined);
-            await (opened === undefined ? runtime.lifecycle.close() : opened.project.close());
+            await (opened === undefined ? runtime.lifecycle.close() : opened.project.closeForHostExit());
         })();
         return projectClose;
     }
