@@ -4,7 +4,7 @@
 
 同一模块还提供不启动 HTTP 的 `LocalHost` 与 `ProjectInstance`。本地宿主按工作区身份打开项目，按 `workspaceId` 查找已打开实例、列出可受理项目，并按版本写入 Home 设置。项目实例持有该工作区的 Supervisor 锁、Trigger Store、Goal Store 与 Worker 调度器，供同一进程内的调用方创建和查找 Goal、读取状态与交互详情、查询输入收据、预检审批、提交人工回复、恢复 Worker 检查点和订阅事件。项目关闭保留 Worker 供下一次打开时接管；宿主退出终止仍持有 Goal 的 Worker，并等待恢复证据落盘。
 
-同一模块还提供桌面 sidecar 入口 `createDesktopHttpServer`：在本机回环创建一个 `LocalHost` 和一个 HTTP 服务，按 `workspaceId` 服务多个项目，并复用现有 Goal 路由、投影与 SSE 编码。
+同一模块还提供桌面 sidecar 入口 `createDesktopHttpServer`：在本机回环创建一个 `LocalHost` 和一个 HTTP 服务，按 `workspaceId` 服务多个项目，并复用现有 Goal 路由、投影与 SSE 编码。打包进程入口 `desktop-sidecar-entry.ts` 按 stdin 启动命令报告回环端口，并按协议完成关闭。
 
 阅读 [模块说明](./notes/overview.md)、[语义表](./notes/semantics.md)。
 

@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
-import { SupervisorWorkerProcess, type SupervisorWorkerProcessOptions, type WorkerProcessExit } from "../src/runtime/worker-process";
+import { SupervisorWorkerProcess, resolveWorkerEntry, type SupervisorWorkerProcessOptions, type WorkerProcessExit } from "../src/runtime/worker-process";
 import { createWorkerProcessRegistration } from "../src/runtime/worker-process-registry";
 import type { Goal } from "../../../packages/runtime/src/domain";
 import { interactionAnswerTrigger, permissionDecisionTrigger } from "../../../packages/runtime/test/trigger-fixtures";
@@ -160,6 +160,23 @@ test("terminate escalates to SIGKILL when the Worker ignores SIGTERM", { timeout
     assert.equal(exits.length, 1);
     assert.equal(exits[0]?.normal, false);
     assert.equal(exits[0]?.signal, "SIGKILL");
+});
+
+test("resolveWorkerEntry uses the packaged override only when it is an absolute file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lg-worker-entry-"));
+    const entry = join(root, "worker-process-entry.mjs");
+    await writeFile(entry, "// worker entry\n");
+    try {
+        const development = resolveWorkerEntry({});
+        assert.equal(development.packaged, false);
+        assert.match(development.entry, /worker-process-entry\.ts$/);
+        assert.deepEqual(resolveWorkerEntry({ LAZYGOAL_WORKER_ENTRY: entry }), { entry, packaged: true });
+        assert.throws(() => resolveWorkerEntry({ LAZYGOAL_WORKER_ENTRY: "relative.mjs" }), /absolute path/);
+        assert.throws(() => resolveWorkerEntry({ LAZYGOAL_WORKER_ENTRY: join(root, "missing.mjs") }), /does not exist/);
+        assert.throws(() => resolveWorkerEntry({ LAZYGOAL_WORKER_ENTRY: root }), /not a file/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 });
 
 test("Worker parent operation slot orders cancellation and deduplicates active requests", { timeout: 5000 }, async () => {

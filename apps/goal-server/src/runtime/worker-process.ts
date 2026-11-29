@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { fork, type ChildProcess } from "node:child_process";
+import { statSync } from "node:fs";
 import { connect, Socket } from "node:net";
+import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GoalProgressResult } from "../../../../packages/runtime/src/goal-coordinator";
 import type { SteerInputResult } from "../../../../packages/runtime/src/runner";
@@ -156,6 +158,59 @@ export interface SupervisorWorkerProcessOptions {
     readonly onMetricsCall?: (event: WorkerMetricsCallEvent) => void;
 }
 
+/** Worker bundle 入口的进程级覆盖变量；由打包 sidecar 指向同级 `.mjs`。 */
+export const WORKER_ENTRY_ENV = "LAZYGOAL_WORKER_ENTRY";
+
+/**
+ * 解析后的 Worker 进程入口。
+ *
+ * @remarks
+ * `packaged` 为 `true` 表示入口来自覆盖变量；此时 Worker 以独立 bundle 运行，
+ * 不继承宿主的 `execArgv`，也不继承 stdout。
+ *
+ * @example
+ * ```ts
+ * const launch: ResolvedWorkerEntry = { entry: "/opt/lazygoal/worker-process-entry.mjs", packaged: true };
+ * ```
+ */
+export interface ResolvedWorkerEntry {
+    /** 传给 `fork` 的入口路径。 */
+    readonly entry: string;
+    /** 是否使用打包入口。 */
+    readonly packaged: boolean;
+}
+
+/**
+ * 解析 Worker 进程入口。
+ *
+ * @remarks
+ * 未设置 {@link WORKER_ENTRY_ENV} 时使用源码同目录的 `worker-process-entry.ts`。
+ * 设置后必须是绝对路径、存在且为普通文件；不满足条件时直接抛错，不静默回退。
+ *
+ * @param env - 宿主的项目环境快照；省略时视为开发模式。
+ * @returns 入口路径与是否处于打包模式。
+ * @throws 覆盖值为相对路径、不存在或不是文件时抛出。
+ * @example
+ * ```ts
+ * const launch = resolveWorkerEntry(process.env);
+ * ```
+ */
+export function resolveWorkerEntry(env: NodeJS.ProcessEnv | undefined): ResolvedWorkerEntry {
+    const override = env?.[WORKER_ENTRY_ENV]?.trim();
+    if (override === undefined || override.length === 0) {
+        return { entry: fileURLToPath(new URL("../worker-process-entry.ts", import.meta.url)), packaged: false };
+    }
+    if (!isAbsolute(override)) throw new Error(`${WORKER_ENTRY_ENV} must be an absolute path`);
+    let stats: ReturnType<typeof statSync>;
+    try {
+        stats = statSync(override);
+    } catch {
+        throw new Error(`${WORKER_ENTRY_ENV} does not exist: ${override}`);
+    }
+    if (!stats.isFile()) throw new Error(`${WORKER_ENTRY_ENV} is not a file: ${override}`);
+    return { entry: override, packaged: true };
+}
+
 /**
  * 一个可复用的独立 Worker OS 进程。
  *
@@ -304,6 +359,8 @@ export class SupervisorWorkerProcess {
      * @param options - 工作区路径与该 Worker 当前的持久化绑定。
      * @returns 已完成身份握手的 Worker。
      * @throws 启动失败、退出或身份不匹配时拒绝。
+     * @remarks 打包模式下入口由 {@link WORKER_ENTRY_ENV} 指定；子进程不继承宿主的
+     * `execArgv`，并丢弃 stdout，避免 Worker 输出混入 sidecar 协议管道。
      * @example
      * ```ts
      * const worker = await SupervisorWorkerProcess.start(options);
@@ -311,8 +368,14 @@ export class SupervisorWorkerProcess {
      */
     static async start(options: SupervisorWorkerProcessOptions): Promise<SupervisorWorkerProcess> {
         if (!options.workerId.trim() || !options.generation.trim()) throw new Error("Worker identity is required");
-        const entry = fileURLToPath(new URL("../worker-process-entry.ts", import.meta.url));
-        const child = fork(entry, [], {
+        const launch = resolveWorkerEntry(options.env);
+        const stdio: Array<"ignore" | "inherit" | "ipc"> = [
+            "ignore",
+            launch.packaged ? "ignore" : "inherit",
+            "inherit",
+            "ipc",
+        ];
+        const child = fork(launch.entry, [], {
             cwd: options.cwd,
             env: { ...(options.env ?? process.env), LAZYGOAL_WORKER_ID: options.workerId, LAZYGOAL_WORKER_GENERATION: options.generation,
                 LAZYGOAL_WORKER_DATA_DIRECTORY: options.dataDirectory,
@@ -320,8 +383,8 @@ export class SupervisorWorkerProcess {
                 LAZYGOAL_WORKER_SOCKET_PATH: options.registration.socketPath,
                 LAZYGOAL_WORKER_JOURNAL_PATH: options.registration.journalPath,
                 LAZYGOAL_WORKER_SECRET: options.registration.secret },
-            execArgv: process.execArgv,
-            stdio: ["ignore", "inherit", "inherit", "ipc"],
+            execArgv: launch.packaged ? [DISABLE_EXPERIMENTAL_WARNING] : process.execArgv,
+            stdio,
         });
         const worker = new SupervisorWorkerProcess(options, child, false);
         try {
@@ -886,6 +949,7 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
     return undefined;
 }
 
+const DISABLE_EXPERIMENTAL_WARNING = "--disable-warning=ExperimentalWarning";
 const TERMINATE_TIMEOUT_MS = 1_000;
 const KILL_TIMEOUT_MS = 500;
 

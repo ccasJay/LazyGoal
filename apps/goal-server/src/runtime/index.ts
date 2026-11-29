@@ -21,7 +21,7 @@ export {
     WorkerGoalCreationRejectedError,
 } from "./worker-execution-error";
 export type { WorkerExecutionFailureKind } from "./worker-execution-error";
-export { SupervisorWorkerProcess } from "./worker-process";
+export { SupervisorWorkerProcess, WORKER_ENTRY_ENV } from "./worker-process";
 export type { SupervisorWorkerProcessOptions, WorkerGoalCreationRequest, WorkerLiveActivity, WorkerProgress, WorkerSteerResult } from "./worker-process";
 export { WorkerScheduler } from "./worker-scheduler";
 export type { CommittedAnswerPush } from "./worker-scheduler";

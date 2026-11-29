@@ -73,6 +73,16 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。模型目录只发布项目当前配置的默认模型，默认选择在每次目录读取与创建受理时从 Runtime 重新读取，设置文件热加载后立即跟随；在线目录、模型切换与默认偏好写入尚未接入桌面入口。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 
+## Sidecar 进程契约
+
+`desktop-sidecar-entry.ts` 是打包 sidecar 的进程入口，协议与生命周期在 [desktop-sidecar.ts](../src/desktop-sidecar.ts)。Rust 通过 stdin 发送一行启动命令 `{"kind":"start","protocol":1,"token":"<43 字符 base64url>"}`；令牌不进入 argv 或环境变量。服务在 `127.0.0.1:0` 监听成功后，stdout 写一行 `LAZYGOAL_SIDECAR_READY {"protocol":1,"port":...,"pid":...}`；此后才按需打开项目。关闭命令、stdin 结束与 SIGTERM/SIGINT 共用同一关闭入口，`DesktopHttpServer.close()` 终止 Worker 后写出 `LAZYGOAL_SIDECAR_CLOSED`。
+
+只有成功写出 READY 才写出 CLOSED。启动期间收到关闭时不写 READY，退出码为 1；启动失败不写任何协议行，诊断只写 stderr。关闭不完整时仍写 CLOSED，退出码为 1。stdout 只承载协议行；打包模式下 Worker 不继承 stdout，stderr 继续继承，因此 Worker 日志不会阻塞协议管道。
+
+打包产物把 `desktop-sidecar-entry.mjs` 与 `worker-process-entry.mjs` 放在同一目录；入口仅在该 `.mjs` 存在时把 `LAZYGOAL_WORKER_ENTRY` 设为绝对路径。`SupervisorWorkerProcess.start()` 对该覆盖值要求绝对路径、存在且为普通文件，并切换为固定的 `--disable-warning=ExperimentalWarning`、不继承宿主 `execArgv`。开发模式不设置覆盖值，继续使用源码 `.ts` 入口。
+
+外部 Actor 身份尚未设计；sidecar 使用现有默认 `externalId`，令牌不写入 Trigger 来源。资产根与 Node 二进制打包属于后续打包契约。
+
 ## Web Worker 装配与主流程
 
 
