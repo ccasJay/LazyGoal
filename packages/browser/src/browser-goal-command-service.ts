@@ -677,8 +677,21 @@ function toBrowserReviewError(
     }
 }
 
-/** 把 Runtime 完整审阅内容投影为 wire DTO；阶段只保留目标与验收条件。 */
-function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteractionDetail {
+/**
+ * 把 Runtime 完整审阅内容投影为 wire DTO；阶段只保留目标与验收条件。
+ *
+ * @remarks
+ * 只提炼等待本身的公开字段，不包含 Goal、Run 或执行历史；同一 `detail` 在项目作用域
+ * HTTP 与 Web 适配器中产生相同的 wire 形状。
+ *
+ * @param detail - 当前等待的 Runtime 审阅内容。
+ * @returns 只含问题或待审 Action 字段的 wire 投影。
+ * @example
+ * ```ts
+ * const wireDetail = toBrowserInteractionDetail(detail);
+ * ```
+ */
+export function toBrowserInteractionDetail(detail: InteractionDetail): BrowserInteractionDetail {
     switch (detail.kind) {
         case "question":
             return {

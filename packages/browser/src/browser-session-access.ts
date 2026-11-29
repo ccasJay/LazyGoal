@@ -142,7 +142,24 @@ export function createBrowserSessionAccess(): BrowserSessionAccess {
     };
 }
 
-function hasValidBearerToken(header: string | null, expectedToken: string): boolean {
+/**
+ * 按定长时间比较校验 `Authorization: Bearer` 头。
+ *
+ * @remarks
+ * 只做常量时间字符串比较，不记录或返回令牌；调用方决定缺少令牌时的响应。
+ * 适用于浏览器启动 URL 与桌面 sidecar 等需要同一 Bearer 语义的本地入口。
+ *
+ * @param header - 请求的 `Authorization` 头；缺失时为 `null`。
+ * @param expectedToken - 本次进程内的完整令牌。
+ * @returns 头存在、前缀正确且令牌完全一致时为 `true`。
+ * @example
+ * ```ts
+ * if (!hasValidBearerToken(request.headers.get("authorization"), token)) {
+ *     return new Response(null, { status: 401 });
+ * }
+ * ```
+ */
+export function hasValidBearerToken(header: string | null, expectedToken: string): boolean {
     if (header === null || !header.startsWith("Bearer ")) return false;
     const provided = Buffer.from(header.slice("Bearer ".length));
     const expected = Buffer.from(expectedToken);

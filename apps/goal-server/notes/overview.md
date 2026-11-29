@@ -55,7 +55,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 ## 本地项目宿主
 
-`LocalHost.openProject(directory)` 按工作区身份装配项目。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。
+`LocalHost.openProject(directory)` 按工作区身份装配项目。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。`findProject(workspaceId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目身份与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
 
 本地宿主与 HTTP 入口使用同一项目装配和关闭流程。关闭项目先停止受理调用，已受理调用和 Worker 分离在结算期限内完成。超时会报告关闭不完整，锁随后台资源结算释放。直接关闭项目实例与通过宿主关闭使用同一结果，确认关闭后可以重新打开。宿主结算其他项目后汇总关闭错误，进程退出由应用入口决定。
 
@@ -64,6 +64,14 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 `ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。
 
 `subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
+
+## 桌面 sidecar 与项目作用域路由
+
+`createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。静态资源、设置读写和 Provider 动作端点不属于该入口。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。
+
+`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。`/api/projects/:workspaceId/*` 去掉项目段后复用同一个 `createBrowserGoalRoutes`：Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
+
+`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。模型目录只发布项目当前配置的默认模型，默认选择在每次目录读取与创建受理时从 Runtime 重新读取，设置文件热加载后立即跟随；在线目录、模型切换与默认偏好写入尚未接入桌面入口。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 
 ## Web Worker 装配与主流程
 

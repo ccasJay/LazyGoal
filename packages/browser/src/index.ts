@@ -1,6 +1,7 @@
 export {
     createBrowserSessionAccess,
     createBrowserStaticRoutes,
+    hasValidBearerToken,
     type BrowserSessionAccess,
 } from "./browser-session-access";
 export { createHealthzRoutes } from "./browser-healthz";
@@ -10,6 +11,14 @@ export {
     type BrowserProviderActionPort,
     type BrowserSettingsPort,
 } from "./browser-goal-routes";
+export {
+    createBrowserProjectGoalRoutes,
+    createBrowserProjectRoutes,
+    type BrowserProjectGoalRoutesOptions,
+    type BrowserProjectOpenResult,
+    type BrowserProjectPort,
+    type BrowserProjectSummary,
+} from "./browser-project-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
     createBrowserArchitectureRoutes,
@@ -39,6 +48,7 @@ export {
 } from "./browser-model-catalog";
 export {
     BrowserGoalCommandService,
+    toBrowserInteractionDetail,
     type BrowserGoalCommandDependencies,
     type BrowserGoalCoordinator,
     type BrowserModelSelectionCommand,

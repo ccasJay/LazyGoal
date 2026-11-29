@@ -12,7 +12,6 @@ import {
     createBrowserStaticRoutes,
     createBrowserTrajectoryRoutes,
     createBrowserWorkspaceRoutes,
-    listBrowserGoals,
     projectBrowserModelCatalog,
     readBrowserGoalActivity,
     readBrowserGoalSession,
@@ -63,6 +62,7 @@ import {
     type CompositionRootOptions,
 } from "./composition-root";
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
+import { listProjectGoals, projectGoalExecutionState } from "./project-execution";
 
 /** 把目录领域描述映射为 Web 投影允许接收的非敏感字段。 */
 function toBrowserModelSources(
@@ -348,29 +348,11 @@ export async function runServerSession(
             if (model === undefined) return undefined;
             return selectionForModel(target, model, current.inputEstimator);
         };
-        const hasExecutionOwner = (goalId: string): boolean => workerScheduler.assignments()
-            .some((assignment) => assignment.goalId === goalId);
-        const executionStateFor = (goalId: string): BrowserExecutionState => {
-            if (triggerStore.workerRecovery(goalId)?.status === "pending") return "recoverable";
-            const queued = triggerStore.queueRecord(goalId);
-            if (hasExecutionOwner(goalId) || queued?.status === "queued" || queued?.status === "claimed" || queued?.status === "waiting") return "active";
-            return "inactive";
-        };
+        const executionStateFor = (goalId: string): BrowserExecutionState =>
+            projectGoalExecutionState(goalId, triggerStore, workerScheduler);
         const readActiveGoalId = (): string | undefined => workerScheduler.assignments()
             .find((assignment) => assignment.goalId !== undefined)?.goalId;
-        const readTriggerGoalList = async () => {
-            const result = await listBrowserGoals(root.workspaceGoalStore);
-            return {
-                ...result,
-                goals: result.goals.map((goal) => ({
-                    ...goal,
-                    execution: {
-                        state: executionStateFor(goal.goalId),
-                        committedThroughSequence: goal.execution?.committedThroughSequence ?? 0,
-                    },
-                })),
-            };
-        };
+        const readTriggerGoalList = () => listProjectGoals(root.workspaceGoalStore, triggerStore, workerScheduler);
         const commandService = new BrowserGoalCommandService({
             store: root.workspaceGoalStore,
             coordinator: {

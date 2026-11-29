@@ -28,7 +28,6 @@ import type {
     BrowserControlSnapshot,
     BrowserCreateSessionCommand,
     BrowserCreateSessionResult,
-    BrowserExecutionState,
     BrowserGoalContinuation,
     BrowserGoalEvent,
     BrowserSessionInputCommand,
@@ -39,6 +38,7 @@ import type {
 } from "../../../packages/web-contracts/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import { projectGoalExecutionState } from "./project-execution";
 
 const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
 
@@ -65,12 +65,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     const browserPrincipal = { role: "user" as const, externalId: dependencies.externalId, mayCreateGoal: true, goalIds: [] as readonly string[] };
     const isShuttingDown = (): boolean => project.isClosing || root.abortController.signal.aborted;
     const executionOwner = (goalId: string): boolean => scheduler.assignments().some((assignment) => assignment.goalId === goalId);
-    const executionState = (goalId: string): BrowserExecutionState => {
-        if (triggers.workerRecovery(goalId)?.status === "pending") return "recoverable";
-        const queued = triggers.queueRecord(goalId);
-        if (executionOwner(goalId) || queued?.status === "queued" || queued?.status === "claimed" || queued?.status === "waiting") return "active";
-        return "inactive";
-    };
+    const executionState = (goalId: string) => projectGoalExecutionState(goalId, triggers, scheduler);
     const continuationState = (goal: Goal): BrowserGoalContinuation => {
         const triggerId = goal.definition.triggerContext?.triggerId;
         if (triggerId === undefined || triggers.goalOrigin(triggerId) !== "web-manual") {

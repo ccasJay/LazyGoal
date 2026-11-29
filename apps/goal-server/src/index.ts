@@ -1,4 +1,5 @@
 export * from "./composition-root";
+export * from "./desktop-http";
 export * from "./local-host";
 export type { HostSettingsWriteRequest, HostSettingsWriteResult } from "./host-settings";
 export * from "./notifying-goal-store";

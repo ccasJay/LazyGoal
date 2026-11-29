@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -31,12 +31,14 @@ import type {
 } from "../../../packages/runtime/src/index";
 import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS } from "../../../packages/runtime/src/index";
 import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
+import type { BrowserGoalApiPort } from "../../../packages/browser/src/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import type { TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import { createProjectGoalApiPort } from "./project-goal-api";
 import {
     WorkerScheduler,
     allocateGoalWorkspace,
@@ -308,7 +310,7 @@ export interface ProjectGoalSubscription {
  * @param directory - 项目执行目录。
  * @param env - 解析 `LAZYGOAL_HOME` 与工作区身份的进程环境。
  * @returns 规范化执行根、身份根、workspaceId 与数据目录。
- * @throws 目录不存在、配置无效或工作区清单与目录不一致时抛出。
+ * @throws 目录不存在、规范化路径不是目录、配置无效或工作区清单与目录不一致时抛出。
  * @example
  * ```ts
  * const identity = await resolveLocalProjectIdentity("/workspace/project", process.env);
@@ -319,6 +321,12 @@ export async function resolveLocalProjectIdentity(
     env: NodeJS.ProcessEnv,
 ): Promise<LocalProjectIdentity> {
     const workspaceRoot = await resolveWorkspaceRoot(directory);
+    const workspaceStats = await stat(workspaceRoot);
+    if (!workspaceStats.isDirectory()) {
+        const error: NodeJS.ErrnoException = new Error(`Project root is not a directory: ${workspaceRoot}`);
+        error.code = "ENOTDIR";
+        throw error;
+    }
     const workspaceIdentityRoot = await resolveWorkspaceIdentityRoot(workspaceRoot);
     const homePaths = resolveLazyGoalHomePaths(env);
     const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspaceIdentityRoot);
@@ -357,6 +365,7 @@ export class ProjectInstance {
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
     private closePromise: Promise<void> | undefined;
+    private goalApiPort: BrowserGoalApiPort | undefined;
 
     /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
     constructor(dependencies: {
@@ -482,6 +491,32 @@ export class ProjectInstance {
             if (history !== undefined) return history.call(this.goals);
             return { entries: await this.goals.listResumable(), unreadableCount: 0 };
         });
+    }
+
+    /**
+     * 构造与本项目共享 Runtime、Trigger、Scheduler 与 Goal Store 的 Goal API 端口。
+     *
+     * @remarks
+     * 端口供项目作用域 HTTP 适配器使用：创建、人工回复、收据与事件都委派本实例，
+     * 不新建 Store、Scheduler 或 Worker 通道。首次调用构造并缓存端口，同一实例的
+     * 后续路由复用该端口。模型目录只发布项目当前配置的默认模型。
+     *
+     * @returns 可交给 `createBrowserProjectGoalRoutes` 按工作区标识挂载的窄端口。
+     * @example
+     * ```ts
+     * const port = project.createGoalApiPort();
+     * ```
+     */
+    createGoalApiPort(): BrowserGoalApiPort {
+        this.goalApiPort ??= createProjectGoalApiPort({
+            project: this,
+            runtime: this.runtime,
+            triggers: this.triggers,
+            goals: this.goals,
+            scheduler: this.scheduler,
+            externalId: this.externalId,
+        });
+        return this.goalApiPort;
     }
 
     /**

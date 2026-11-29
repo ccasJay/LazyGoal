@@ -6,8 +6,11 @@
 | --- | --- | --- | --- |
 | Web 推理档位受理 | 模型目录和提交校验共享适配器声明。 | [Goal Server](../README.md) | [源码](../src/browser-session-port.ts) |
 | Composition Root | 服务依赖装配边界；可为已解析模型选择构造不发布进程级绑定的 Decide Adapter。 | [Goal Server](../README.md) | [模块说明](./overview.md)、[运行时装配](../src/runtime/composition.ts) |
-| 本地项目宿主 | 按工作区身份打开、共享或并发启动项目；关闭先停止新调用并结算已受理调用，再分离 Worker、关闭 Runtime 与项目存储并释放锁。关闭失败保留关闭状态，防止同一目录提前装配第二个实例。 | [Goal Server](../README.md) | [本地宿主](../src/local-host.ts)、[模块说明](./overview.md#本地项目宿主) |
-| 项目实例 | 本地和 Web 共用的项目应用装配，持有 Supervisor 锁、Trigger Store、Goal Store 与 Worker 调度器。提供 Goal 查询、人工交互、显式检查点恢复和项目事件流。结束事件迭代会释放订阅，Goal 继续执行。关闭先结算已受理调用并分离 Worker，锁随资源结算释放。 | [Goal Server](../README.md) | [项目实例](../src/project-instance.ts)、[模块说明](./overview.md#本地项目宿主) |
+| 本地项目宿主 | 按工作区身份打开、共享或并发启动项目；打开前校验规范化路径确实是目录。可按 `workspaceId` 查找可受理实例并列出当前项目。关闭先停止新调用并结算已受理调用，再分离 Worker、关闭 Runtime 与项目存储并释放锁。关闭失败保留关闭状态，防止同一目录提前装配第二个实例。 | [Goal Server](../README.md) | [本地宿主](../src/local-host.ts)、[模块说明](./overview.md#本地项目宿主) |
+| 项目实例 | 本地和 Web 共用的项目应用装配，持有 Supervisor 锁、Trigger Store、Goal Store 与 Worker 调度器。提供 Goal 查询、人工交互、显式检查点恢复、项目事件流与按实例缓存的 Goal API 端口。结束事件迭代会释放订阅，Goal 继续执行。关闭先结算已受理调用并分离 Worker，锁随资源结算释放。 | [Goal Server](../README.md) | [项目实例](../src/project-instance.ts)、[模块说明](./overview.md#本地项目宿主) |
+| 桌面 sidecar | 单进程创建一个 `LocalHost` 和回环 HTTP 服务；Tauri 主进程交付随机 Bearer 令牌，所有路由要求该令牌。项目按 `workspaceId` 打开、列出和关闭，非目录路径在身份解析阶段拒绝；启动中的关闭先等待启动结算再停止监听。Goal 路由复用 Web 的解析、状态码、投影与 SSE 编码。 | [Goal Server](../README.md) | [sidecar](../src/desktop-http.ts)、[项目路由](../../../packages/browser/src/browser-project-routes.ts)、[模块说明](./overview.md#桌面-sidecar-与项目作用域路由) |
+| 项目作用域 Goal API 端口 | 项目实例按需构造并缓存与 Web 共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；默认模型选择在每次目录读取与创建受理时重新读取，设置热加载后立即跟随，在线目录与模型切换尚未接入。 | [Goal Server](../README.md) | [Goal API 端口](../src/project-goal-api.ts)、[项目实例](../src/project-instance.ts) |
+| 执行状态投影 | 从恢复记录、持久队列与 Worker 归属派生 `recoverable`、`active` 或 `inactive`；Goal 列表与单次状态读取共用同一投影，Web 与桌面不各自解释。 | [Goal Server](../README.md) | [执行投影](../src/project-execution.ts) |
 | 宿主设置写入 | 本地与 HTTP 宿主按版本原子写入自身 Home 的设置文件。没有打开项目时仍可写入。宿主关闭会结算已受理的写入。 | [Goal Server](../README.md) | [宿主设置](../src/host-settings.ts) |
 | 出站代理 | Web 入口在启动时解析显式代理或 macOS 系统代理，新建 Worker 继承。代理连接失败会终止对应请求。 | [Goal Server](../README.md) | [模块说明](./overview.md#出站代理)、[启动解析](../../../bin/web-proxy.cjs) |
 | Worker 实时活动 | 已绑定 Goal 的公开生成事件经认证进程通道进入项目事件源，再由浏览器适配器编码为 SSE；临时正文不落盘或离线重放，已提交状态仍来自快照。 | [Goal Server](../README.md) | [项目实例](../src/project-instance.ts)、[浏览器会话端口](../src/browser-session-port.ts) |

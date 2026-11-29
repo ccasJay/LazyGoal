@@ -26,6 +26,24 @@ type ProjectEntry =
     | { readonly kind: "failed"; readonly error: unknown };
 
 /**
+ * 一个已打开项目的稳定身份与执行根。
+ *
+ * @remarks
+ * 只包含可展示的路由身份，不暴露 Store、Scheduler 或 Worker 句柄。
+ *
+ * @example
+ * ```ts
+ * const summary: LocalProjectSummary = { workspaceId: "a1b2", workspaceRoot: "/workspace/project" };
+ * ```
+ */
+export interface LocalProjectSummary {
+    /** 按工作区身份计算的稳定标识；项目作用域 HTTP 路由使用它定位实例。 */
+    readonly workspaceId: string;
+    /** 规范化后的项目执行根目录。 */
+    readonly workspaceRoot: string;
+}
+
+/**
  * 同一 Node 进程内的本地项目宿主。
  *
  * @remarks
@@ -122,6 +140,41 @@ export class LocalHost {
         this.pendingOpens.add(promise);
         void promise.finally(() => this.pendingOpens.delete(promise)).catch(() => undefined);
         return promise;
+    }
+
+    /**
+     * 按工作区标识返回已打开且未进入关闭的项目实例。
+     *
+     * @param workspaceId - 打开时得到的稳定工作区标识。
+     * @returns 可受理请求的实例；正在打开、正在关闭或未知标识时返回 `undefined`。
+     * @remarks 调用方不得用返回值绕过实例关闭；释放项目仍应使用 {@link closeProject}。
+     * @example
+     * ```ts
+     * const project = host.findProject(workspaceId);
+     * ```
+     */
+    findProject(workspaceId: string): ProjectInstance | undefined {
+        const entry = this.projects.get(workspaceId);
+        if (entry?.kind !== "open" || entry.instance.isClosing) return undefined;
+        return entry.instance;
+    }
+
+    /**
+     * 列出已打开且未进入关闭的项目。
+     *
+     * @returns 按打开顺序排列的工作区标识与执行根。
+     * @example
+     * ```ts
+     * for (const project of host.listProjects()) console.log(project.workspaceId);
+     * ```
+     */
+    listProjects(): readonly LocalProjectSummary[] {
+        const projects: LocalProjectSummary[] = [];
+        for (const [workspaceId, entry] of this.projects) {
+            if (entry.kind !== "open" || entry.instance.isClosing) continue;
+            projects.push({ workspaceId, workspaceRoot: entry.instance.workspaceRoot });
+        }
+        return projects;
     }
 
     /**
