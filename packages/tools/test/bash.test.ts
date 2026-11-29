@@ -1,6 +1,6 @@
 import { ExecutionAbortedError } from "../../execution-control/src/index";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,6 +15,7 @@ import {
     BASH_MAX_TIMEOUT_MS,
     BASH_TOOL_ID,
     BashTool,
+    RIPGREP_PATH_ENV,
 } from "../src/index";
 
 function asJsonValue(value: unknown): JsonValue {
@@ -120,6 +121,62 @@ test("BashTool 优先使用 bundled rg 并暴露可诊断路径", async () => {
             assert.ok((lines[1] ?? "").split(process.platform === "win32" ? ";" : ":").includes(dirname(lines[0] ?? "")));
         }
     } finally {
+        await rm(workspaceRoot, { recursive: true, force: true });
+    }
+});
+
+test("BashTool 优先使用 LAZYGOAL_RG_PATH 指定的 rg", async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-rg-override-"));
+    const fakeDirectory = await mkdtemp(join(tmpdir(), "lazygoal-fake-rg-"));
+    const fakeRg = join(fakeDirectory, "rg");
+    await writeFile(fakeRg, "#!/bin/sh\nprintf 'fake-ripgrep %s\\n' \"$1\"\n");
+    await chmod(fakeRg, 0o755);
+    const previous = process.env[RIPGREP_PATH_ENV];
+    process.env[RIPGREP_PATH_ENV] = fakeRg;
+
+    try {
+        const result = await new BashTool(workspaceRoot).execute({
+            actionId: "action-rg-override",
+            input: { command: "rg --version" },
+        });
+        assert.equal(result.kind, "success");
+        if (result.kind === "success") {
+            assert.equal((result.output as { stdout: string }).stdout, "fake-ripgrep --version\n");
+        }
+
+        const environment = await new BashTool(workspaceRoot).execute({
+            actionId: "action-rg-override-environment",
+            input: { command: "printf '%s' \"$LAZYGOAL_RG_PATH\"" },
+        });
+        assert.equal(environment.kind, "success");
+        if (environment.kind === "success") {
+            assert.equal((environment.output as { stdout: string }).stdout, fakeRg);
+        }
+    } finally {
+        if (previous === undefined) delete process.env[RIPGREP_PATH_ENV];
+        else process.env[RIPGREP_PATH_ENV] = previous;
+        await rm(workspaceRoot, { recursive: true, force: true });
+        await rm(fakeDirectory, { recursive: true, force: true });
+    }
+});
+
+test("BashTool 忽略不可用的 LAZYGOAL_RG_PATH 并回退到 bundled rg", async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-rg-fallback-"));
+    const previous = process.env[RIPGREP_PATH_ENV];
+    process.env[RIPGREP_PATH_ENV] = join(workspaceRoot, "missing-rg");
+
+    try {
+        const result = await new BashTool(workspaceRoot).execute({
+            actionId: "action-rg-fallback",
+            input: { command: "rg --version" },
+        });
+        assert.equal(result.kind, "success");
+        if (result.kind === "success") {
+            assert.match((result.output as { stdout: string }).stdout, /^ripgrep /);
+        }
+    } finally {
+        if (previous === undefined) delete process.env[RIPGREP_PATH_ENV];
+        else process.env[RIPGREP_PATH_ENV] = previous;
         await rm(workspaceRoot, { recursive: true, force: true });
     }
 });

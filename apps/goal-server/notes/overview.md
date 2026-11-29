@@ -81,7 +81,17 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 打包产物把 `desktop-sidecar-entry.mjs` 与 `worker-process-entry.mjs` 放在同一目录；入口仅在该 `.mjs` 存在时把 `LAZYGOAL_WORKER_ENTRY` 设为绝对路径。`SupervisorWorkerProcess.start()` 对该覆盖值要求绝对路径、存在且为普通文件，并切换为固定的 `--disable-warning=ExperimentalWarning`、不继承宿主 `execArgv`。开发模式不设置覆盖值，继续使用源码 `.ts` 入口。
 
-外部 Actor 身份尚未设计；sidecar 使用现有默认 `externalId`，令牌不写入 Trigger 来源。资产根与 Node 二进制打包属于后续打包契约。
+外部 Actor 身份尚未设计；sidecar 使用默认 `externalId`，令牌不写入 Trigger 来源。
+
+打包产物由 `npm --prefix apps/goal-server run build:sidecar` 生成到 `apps/goal-server/build/sidecar/`（[清单](../scripts/sidecar-manifest.ts)、[构建](../scripts/build-sidecar.ts)）。两个入口各打成一个 ESM 文件，只把 Node 内建模块留作外部依赖；被内联的 CJS 依赖需要一个基于产物位置的 `require`，构建统一注入 `createRequire` 横幅，并优先选择依赖的 ESM 入口，避免相对 `require` 在打包后失效。
+
+产物目录同时是资产根：`new URL(specifier, import.meta.url)` 在打包后相对产物文件解析，因此模板、Spec 资产与程序沙箱 worker 按源码 specifier 的路径复制到同一目录，不保留源码的子目录结构。`sidecar-assets.test.ts` 把清单与源码中的 specifier 双向核对，新增资产漏拷或多拷都会失败。
+
+产物还包含随包 `rg`：构建从 `packages/tools` 的平台可选包解析二进制，复制到 `bin/rg` 并设为可执行，平台包缺失时构建失败。sidecar 入口在存在该文件时把绝对路径写入 `LAZYGOAL_RG_PATH`；Bash 工具优先使用该路径，不再依赖系统命令。
+
+Node 可执行文件不在该目录内，由 Tauri `externalBin` 提供；运行时依赖 `node:sqlite`，因此要求 Node 22 及以上（CI 固定 22.22.2）。Python 的 LazySpec 检查器不随包复制：脚本缺失时 Spec 草案校验报告为不可用，不调用 `python3`。
+
+`npm --prefix apps/goal-server run smoke:sidecar` 在仓库外的临时目录构建并启动产物，`PATH` 固定为 Finder 启动 `.app` 的默认值，端到端验收：随包 `rg` 在没有开发机 PATH 时可执行、令牌握手、鉴权、打开项目（读取全部模板资产）、读取模型目录、完成一个脚本化 Goal、Worker 继承随包 rg 路径、在第二个 Goal 占用 Worker 时关闭宿主，并断言 CLOSED、退出码 0、stdout 只有协议行与无残留 Worker。
 
 ## Web Worker 装配与主流程
 

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,6 +170,9 @@ export function createSpecDraftChecker(): SpecDraftChecker {
         readonly stderr: string;
         readonly exitCode: number;
     }> => {
+        if (!existsSync(CHECKER_SCRIPT)) {
+            throw unavailable("the fixed upstream checker script is not part of this build");
+        }
         try {
             const result = await execFileAsync(PYTHON, ["-B", CHECKER_SCRIPT, ...args], {
                 encoding: "utf8",

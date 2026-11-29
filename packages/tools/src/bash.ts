@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { delimiter, dirname, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, resolve } from "node:path";
 
 import {
     type BoundTool,
@@ -44,14 +45,39 @@ export const BASH_MAX_OUTPUT_CHARS = 10_000;
 /** SIGTERM 发往进程组后等待其自行退出的固定宽限(毫秒),到期升级 SIGKILL。 */
 const BASH_TERMINATION_GRACE_MS = 2_000;
 
-/** 延迟解析随工具包分发的 ripgrep；不支持当前平台时保留系统命令降级。 */
-let bundledRgPathPromise: Promise<string | undefined> | undefined;
+/** 指定 rg 可执行文件路径的环境变量；打包入口用它提供随包二进制，子命令也通过它读取当前使用的路径。 */
+export const RIPGREP_PATH_ENV = "LAZYGOAL_RG_PATH";
 
+/**
+ * 解析当前进程应使用的 ripgrep。
+ *
+ * @remarks
+ * 依次尝试 {@link RIPGREP_PATH_ENV} 指向的绝对路径文件与随 `@vscode/ripgrep`
+ * 分发的二进制。覆盖值缺失、不是绝对路径或不是普通文件时继续下一来源；全部不可用时
+ * 返回 `undefined`，保留宿主 `PATH` 供搜索命令降级。结果不缓存，环境变量在进程内
+ * 变更后立即生效。
+ *
+ * @returns rg 可执行文件的绝对路径，或 `undefined`。
+ * @example
+ * ```ts
+ * const rgPath = await resolveBundledRgPath();
+ * ```
+ */
 function resolveBundledRgPath(): Promise<string | undefined> {
-    bundledRgPathPromise ??= import("@vscode/ripgrep")
-        .then(({ rgPath }) => rgPath)
-        .catch(() => undefined);
-    return bundledRgPathPromise;
+    const override = process.env[RIPGREP_PATH_ENV]?.trim();
+    if (override !== undefined && override.length > 0 && isAbsolute(override)) {
+        const stats = statOrUndefined(override);
+        if (stats?.isFile() === true) return Promise.resolve(override);
+    }
+    return import("@vscode/ripgrep").then(({ rgPath }) => rgPath, () => undefined);
+}
+
+function statOrUndefined(path: string): ReturnType<typeof statSync> | undefined {
+    try {
+        return statSync(path);
+    } catch {
+        return undefined;
+    }
 }
 
 function createSearchEnvironment(
@@ -69,7 +95,7 @@ function createSearchEnvironment(
     return {
         ...baseEnv,
         ...(pathEntries.length === 0 ? {} : { PATH: pathEntries.join(delimiter) }),
-        ...(bundledRgPath === undefined ? {} : { LAZYGOAL_RG_PATH: bundledRgPath }),
+        ...(bundledRgPath === undefined ? {} : { [RIPGREP_PATH_ENV]: bundledRgPath }),
     };
 }
 
@@ -550,10 +576,10 @@ function runShellCommand(
  * `success`；非零退出码与超时分别返回 `COMMAND_FAILED` 和
  * `COMMAND_TIMEOUT` 领域 failure，输出进入 message。命令副作用不可幂等
  * 重放，因此声明为 `manual`：进程中断后未完成的 Action 转为
- * `outcome_unknown` 等待用户决定。命令环境会优先把随
- * `@vscode/ripgrep` 分发的 `rg` 放入 `PATH`；该二进制不可用时保留宿主
- * `PATH` 供搜索命令降级，若已解析出 bundled 路径则同时提供
- * `LAZYGOAL_RG_PATH` 诊断变量。该 Tool 不限制命令内容本身、不控制
+ * `outcome_unknown` 等待用户决定。命令环境优先使用 `LAZYGOAL_RG_PATH`
+ * 指定的 `rg`，否则使用随 `@vscode/ripgrep` 分发的二进制；两者都不可用时
+ * 保留宿主 `PATH` 供搜索命令降级。解析出的路径会前插到子命令 `PATH`，
+ * 并通过同名环境变量提供诊断。该 Tool 不限制命令内容本身、不控制
  * 并发数，也不对外部系统承诺 exactly-once。
  *
  * @example

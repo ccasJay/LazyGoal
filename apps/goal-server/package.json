@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
+    "build:sidecar": "tsx scripts/build-sidecar.ts",
+    "smoke:sidecar": "tsx scripts/smoke-sidecar.ts",
     "test": "tsx --test test/*.test.ts"
   }
 }

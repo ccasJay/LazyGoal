@@ -10,7 +10,7 @@
 
 文件工具的路径须通过 [Workspace Sandbox](../../sandbox/README.md) 限定，Shell 执行受超时与输出上限控制；Bash 只移除 macOS 系统 Git 启动器在 Seatbelt 下固定出现的 xcrun 缓存写入噪声，其余 stderr 原样保留。Tool 的 Observation 是执行结果，只有 Runtime 成功提交后才能成为当前 Run 的证据。权限授予和恢复重放由 [Runtime](../../runtime/README.md) 管理，不由工具实现决定。
 
-搜索命令的工作目录固定为 workspaceRoot；Bash 环境优先把 bundled `rg` 放入 `PATH`，并在可用时提供 `LAZYGOAL_RG_PATH`。搜索 Prompt 要求先输出 backend 诊断标记，再使用有界、只读的 `rg` 命令；`rg` 无匹配的退出码 1 表示空结果，不是基础设施失败。Bash 仍保留既有超时、输出上限和 Seatbelt 边界，不限制命令内容本身。
+搜索命令的工作目录固定为 workspaceRoot；Bash 环境优先使用 `LAZYGOAL_RG_PATH` 指定的 `rg`，否则使用随依赖包分发的 bundled `rg`，解析出的路径会进入 `PATH` 并通过同名变量供子命令诊断。搜索 Prompt 要求先输出 backend 诊断标记，再使用有界、只读的 `rg` 命令；`rg` 无匹配的退出码 1 表示空结果，不是基础设施失败。Bash 仍保留既有超时、输出上限和 Seatbelt 边界，不限制命令内容本身。
 
 ## 网页工具
 

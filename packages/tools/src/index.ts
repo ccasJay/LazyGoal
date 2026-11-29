@@ -6,6 +6,7 @@ export {
     BASH_TOOL_ID,
     BashTool,
     bashInputBinding,
+    RIPGREP_PATH_ENV,
     type BashInput,
     type BashSandboxAccessInput,
     type BashSandboxFileAccessInput,
