@@ -25,6 +25,17 @@
     "targets": "all",
     "icon": [
       "icons/32x32.png"
-    ]
+    ],
+    "externalBin": [
+      "binaries/lazygoal-node"
+    ],
+    "resources": {
+      "../../goal-server/build/sidecar": "sidecar"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
+      "entitlements": "entitlements/desktop.plist"
+    }
   }
 }

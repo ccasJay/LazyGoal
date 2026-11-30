@@ -10,6 +10,8 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 页面加载 Goal Board 的生产构建产物。未打开项目时显示项目选择页：可选择本地目录打开项目、回到 sidecar 中仍打开的项目，或关闭项目。项目打开后由页面直接与 sidecar 通信；Rust 不转发业务请求。
 
+## 开发
+
 运行前先安装依赖并生成两份产物（在仓库根目录）：
 
 ```bash
@@ -30,15 +32,40 @@ Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+## 打包
+
+打包顺序固定：先构建前端与 sidecar，再准备 Node 与随包 `rg`，最后由 Tauri 签名并生成 `.app`。命令在仓库根目录执行：
+
+```bash
+npm run build:web
+npm --prefix apps/goal-server run build:sidecar
+npm --prefix apps/desktop run prepare-package
+npm --prefix apps/desktop run tauri -- build --bundles app
+npm --prefix apps/desktop run verify-package
+```
+
+- `prepare-package` 从 nodejs.org 下载 Node 22.22.2（darwin arm64），按官方 SHA-256 校验归档，复制为 `src-tauri/binaries/lazygoal-node-aarch64-apple-darwin` 供 `bundle.externalBin` 使用，并对 sidecar 的 `bin/rg` 做 ad-hoc 签名。Node 与应用的签名在 Tauri 打包时完成。
+- `bundle.resources` 把 `apps/goal-server/build/sidecar` 复制到 `Contents/Resources/sidecar`；`externalBin` 落到 `Contents/MacOS/lazygoal-node`。Tauri 用 `src-tauri/entitlements/desktop.plist` 中的 `com.apple.security.cs.allow-jit` 签名应用与 Node；资源目录里的 `rg` 不会被 Tauri 重签，因此提前签名。
+- `verify-package` 检查 bundle 布局、`codesign --verify --deep --strict`、Node 的 entitlement 与 JIT 执行、`rg` 签名，再以 `--packaged-app` 模式运行 sidecar 冒烟：READY、鉴权、打开项目、脚本化 Goal、关闭与无残留 Worker。
+
+产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。
+
 ## 目录
 
 - `src-tauri/src/main.rs`：应用装配、dialog 插件、单实例、窗口与退出语义、`backend_connection` 命令。
 - `src-tauri/src/sidecar.rs`：sidecar 监管、协议解析、重启退避、日志与路径解析。
 - `src-tauri/capabilities/default.json`：主窗口的命令与目录选择权限。
-- `src-tauri/tauri.conf.json`：加载 Goal Board 构建产物，声明页面源与 CSP。
+- `src-tauri/entitlements/desktop.plist`：Node 运行时与应用共用的 JIT entitlement。
+- `src-tauri/tauri.conf.json`：加载 Goal Board 构建产物，声明页面源、CSP、`externalBin` 与资源布局。
+- `scripts/fetch-node.mjs`：下载、校验并交付打包用的 Node 运行时。
+- `scripts/prepare-package.mjs`：准备打包输入并签名随包 `rg`。
+- `scripts/verify-package.mjs`：对生成的 `.app` 做签名与行为验收。
+- `src-tauri/binaries/`：下载的 Node 运行时；被 git 忽略。
 
 ## 限制
 
-- 仅支持 macOS，尚未打包、签名或公证；release 形态的 `Resources/sidecar` 与 `lazygoal-node` 在打包切片配置。
+- 仅打包 macOS arm64；Intel 与 universal 产物不在本轮。
+- 当前只做 ad-hoc 签名，没有 Developer ID 与公证；分发前需要替换签名身份并重新验证 JIT entitlement。
+- sidecar 的架构指标刷新依赖 `c8`，打包环境没有该命令，刷新入口返回 503。
 - 项目列表保存在 sidecar 进程内，sidecar 重启或应用退出后需要重新选择项目。
 - 关窗不终止应用的行为尚未自动化验证。

@@ -15,6 +15,7 @@ dist/
 build/
 coverage/
 apps/goal-board/dist-coverage/
+apps/desktop/src-tauri/binaries/
 target/ui-coverage/
 *.tsbuildinfo
 test-results/

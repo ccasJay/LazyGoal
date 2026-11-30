@@ -93,7 +93,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 Node 可执行文件不在该目录内，由 Tauri `externalBin` 提供；运行时依赖 `node:sqlite`，因此要求 Node 22 及以上（CI 固定 22.22.2）。Python 的 LazySpec 检查器不随包复制：脚本缺失时 Spec 草案校验报告为不可用，不调用 `python3`。
 
-`npm --prefix apps/goal-server run smoke:sidecar` 在仓库外的临时目录构建并启动产物，`PATH` 固定为 Finder 启动 `.app` 的默认值，端到端验收：随包 `rg` 在没有开发机 PATH 时可执行、令牌握手、鉴权、打开项目（读取全部模板资产）、读取模型目录、完成一个脚本化 Goal、Worker 继承随包 rg 路径、在第二个 Goal 占用 Worker 时关闭宿主，并断言 CLOSED、退出码 0、stdout 只有协议行与无残留 Worker。
+`npm --prefix apps/goal-server run smoke:sidecar` 在仓库外的临时目录构建并启动产物，`PATH` 固定为 Finder 启动 `.app` 的默认值，端到端验收：随包 `rg` 在没有开发机 PATH 时可执行、令牌握手、鉴权、打开项目（读取全部模板资产）、读取模型目录、完成一个脚本化 Goal、Worker 继承随包 rg 路径、在第二个 Goal 占用 Worker 时关闭宿主，并断言 CLOSED、退出码 0、stdout 只有协议行与无残留 Worker。传入 `--packaged-app <path>` 时跳过构建，直接对 `.app` 内的 Node、入口与资源执行同一组检查。
 
 ## Web Worker 装配与主流程
 

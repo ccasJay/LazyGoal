@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Readable } from "node:stream";
@@ -48,16 +48,39 @@ void run().then(
     },
 );
 
-/**
- * 端到端验证打包产物：用真实 Node 启动构建出的 sidecar，经协议握手后打开项目、
- * 完成一个脚本化 Goal，并在第二个 Goal 仍占用 Worker 时关闭宿主。
- */
-async function run(): Promise<void> {
-    const nodeMajor = Number(process.versions.node.split(".")[0]);
-    assert.ok(nodeMajor >= 22, `the sidecar requires Node 22 or newer, found ${process.versions.node}`);
+/** 一次冒烟使用的 Node、入口与资产目录。 */
+interface SidecarTarget {
+    readonly node: string;
+    readonly entry: string;
+    readonly assets: string;
+}
 
-    const root = await mkdtemp(join(tmpdir(), "lg-sidecar-smoke-"));
-    smokeRoot = root;
+function readArgument(name: string): string | undefined {
+    const index = process.argv.indexOf(name);
+    if (index < 0) return undefined;
+    const value = process.argv[index + 1];
+    if (value === undefined || value.startsWith("--")) throw new Error(`${name} requires a path`);
+    return value;
+}
+
+async function resolveTarget(root: string): Promise<SidecarTarget> {
+    const packagedApp = readArgument("--packaged-app");
+    if (packagedApp !== undefined) {
+        const app = resolve(packagedApp);
+        const assets = join(app, "Contents", "Resources", "sidecar");
+        const target: SidecarTarget = {
+            node: join(app, "Contents", "MacOS", "lazygoal-node"),
+            entry: join(assets, PACKAGED_DESKTOP_ENTRY),
+            assets,
+        };
+        for (const file of [target.node, target.entry]) {
+            const stats = await stat(file).catch(() => undefined);
+            if (stats?.isFile() !== true) throw new Error(`packaged sidecar file is missing: ${file}`);
+        }
+        ok(`using the packaged app at ${app}`);
+        return target;
+    }
+
     const outputDir = join(root, "artifact", "sidecar");
     assert.equal(
         outputDir.startsWith(`${REPOSITORY_ROOT}${sep}`),
@@ -66,18 +89,33 @@ async function run(): Promise<void> {
     );
     await buildSidecar({ outputDir });
     ok(`built sidecar bundles and assets outside the repository at ${outputDir}`);
+    return { node: process.execPath, entry: join(outputDir, PACKAGED_DESKTOP_ENTRY), assets: outputDir };
+}
+
+/**
+ * 端到端验证 sidecar 产物：用真实 Node 启动 sidecar，经协议握手后打开项目、
+ * 完成一个脚本化 Goal，并在第二个 Goal 仍占用 Worker 时关闭宿主。默认构建仓库外
+ * 的产物；传入 `--packaged-app <path>` 时直接验证已打包 `.app` 内的 Node 与资源。
+ */
+async function run(): Promise<void> {
+    const nodeMajor = Number(process.versions.node.split(".")[0]);
+    assert.ok(nodeMajor >= 22, `the sidecar requires Node 22 or newer, found ${process.versions.node}`);
+
+    const root = await mkdtemp(join(tmpdir(), "lg-sidecar-smoke-"));
+    smokeRoot = root;
+    const target = await resolveTarget(root);
 
     const project = join(root, "project");
     const home = join(root, "home");
     const hangMarker = join(root, "hang-marker");
     await createEnvironment(project, home);
-    await assertBundledRipgrep(outputDir);
+    await assertBundledRipgrep(target.assets);
 
     let child: ChildProcess | undefined;
     try {
         child = spawn(
-            process.execPath,
-            ["--disable-warning=ExperimentalWarning", join(outputDir, PACKAGED_DESKTOP_ENTRY)],
+            target.node,
+            ["--disable-warning=ExperimentalWarning", target.entry],
             { cwd: root, env: hostEnvironment(home, hangMarker), stdio: ["pipe", "pipe", "pipe"] },
         );
         const sidecarPid = child.pid;
@@ -138,10 +176,10 @@ async function run(): Promise<void> {
         await startHangingGoal(origin, goals, workspaceId, hangMarker);
         ok("a second Goal is running when shutdown begins");
 
-        const workers = await workerPidsUnder(sidecarPid, outputDir);
+        const workers = await workerPidsUnder(sidecarPid, target.assets);
         const workerPid = [...workers][0];
         assert.ok(workerPid !== undefined, "a packaged Worker must be running before shutdown");
-        await assertWorkerUsesBundledRipgrep(workerPid, outputDir);
+        await assertWorkerUsesBundledRipgrep(workerPid, target.assets);
 
         await stopSidecar(child, sidecarStdout);
         ok("shutdown wrote CLOSED and exited 0 while a Worker was running");

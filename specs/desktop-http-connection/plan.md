@@ -239,8 +239,8 @@ stdin 启动命令与 READY/CLOSED 协议；stdin 关闭、shutdown 命令、SIG
 
 **签名门槛**
 
-- Node 需要 `com.apple.security.cs.allow-jit`（可能还要 `allow-unsigned-executable-memory`）；`rg` 也必须签名。
-- 每个二进制要先按自己的 entitlements 签好，再交给 Tauri；Tauri 重签是否保留 entitlements 需实测。
+- Node 需要 `com.apple.security.cs.allow-jit`（实测 arm64 只需这一项）；`rg` 也必须签名。
+- 实测：Tauri 重签 `Contents/MacOS` 下的 Node 与应用，并应用 `bundle.macOS.entitlements`；预先签名的 Node 会被覆盖，因此不需要预签。资源目录中的 `rg` 不会被重签，必须在打包前签名。
 - 验收为 `codesign --verify --deep --strict` 通过，且在打包后的 `.app` 内 sidecar 能启动、Worker 能 fork、程序沙箱能执行。
 
 **决定：A**
@@ -252,8 +252,15 @@ stdin 启动命令与 READY/CLOSED 协议；stdin 关闭、shutdown 命令、SIG
 - Node 固定 22.22.2，官方源下载并校验 SHA-256，缓存后命名为 `<name>-aarch64-apple-darwin` 供 `externalBin` 使用。
 - `externalBin` 名定为 `lazygoal-node`。
 - `bundle.resources` 直接指向 `build/sidecar` 产物，不复制第二份。
-- 预签 Node（JIT entitlement）与 `rg`，再执行 Tauri 打包，最后对 `.app` 跑深度校验与一次真实启动。
+- 签名顺序为：先签名随包 `rg`，再由 Tauri 打包并重签 Node 与应用；最后对 `.app` 跑深度校验与一次真实启动。
 - universal 与 Intel 产物不在本轮；等单架构链路闭环后再评估。
+
+**实测结果**
+
+- `codesign --verify --deep --strict` 通过；Node 与应用均带 `allow-jit`，打包后的 Node 可以执行 JavaScript。
+- `verify-package` 以 `--packaged-app` 模式在 `.app` 内完成 READY、鉴权、打开项目、脚本化 Goal、Worker 与随包 rg、关闭无残留。
+- 真实启动后页面能读取项目列表；退出后 sidecar 记录 CLOSED 且无残留进程。
+- 产物约 145 MiB；ad-hoc 签名，Developer ID 与公证未在本轮执行。
 
 ### B8 多工作区导航与首版 UI 范围
 

@@ -14,3 +14,6 @@
 | 项目目录选择 | 主窗口通过 dialog 插件的 `dialog:allow-open` 权限打开系统目录选择器；其他原生对话框不授权。 | [Desktop 宿主](../README.md) | [权限](../src-tauri/capabilities/default.json)、[应用入口](../src-tauri/src/main.rs) |
 | 项目选择页 | sidecar 就绪但未打开项目时，页面列出已打开项目、选择目录打开新项目或关闭项目；页面持有当前项目，宿主不参与。 | [Goal Board](../../goal-board/README.md) | [选择页](../../goal-board/src/components/ProjectPicker.tsx)、[项目请求](../../goal-board/src/desktop-projects.ts) |
 | 项目切换 | 回到项目选择页或选择另一个项目只重建页面状态，不关闭 sidecar 中的项目，也不停止其中的 Goal。 | [Goal Board](../../goal-board/README.md) | [连接 store](../../goal-board/src/api-connection.ts)、[启动门控](../../goal-board/src/main.tsx) |
+| 打包输入 | Node 22.22.2 按官方 SHA-256 校验后交付 `externalBin`；随 sidecar 分发的 `rg` 在打包前完成 ad-hoc 签名。 | [Desktop 宿主](../README.md) | [Node 获取](../scripts/fetch-node.mjs)、[打包准备](../scripts/prepare-package.mjs) |
+| 应用签名与 entitlement | Tauri 重签 `Contents/MacOS` 下的应用与 Node，并对两者应用 `allow-jit`；资源目录中的 `rg` 不被重签。 | [Desktop 宿主](../README.md) | [打包配置](../src-tauri/tauri.conf.json)、[entitlement](../src-tauri/entitlements/desktop.plist)、[模块说明](./overview.md#打包与签名) |
+| 打包验收 | 校验布局、深度签名、Node entitlement 与 JIT 执行、`rg` 签名，并在真实 `.app` 上重跑 sidecar 冒烟。 | [Desktop 宿主](../README.md) | [验收脚本](../scripts/verify-package.mjs)、[sidecar 冒烟](../../goal-server/scripts/smoke-sidecar.ts) |

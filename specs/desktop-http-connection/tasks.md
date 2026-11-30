@@ -167,6 +167,8 @@
 - `codesign --verify --deep --strict` 通过；Node 的 JIT entitlement 生效（V8 正常启动）。
 - 记录已知限制：架构指标刷新在打包环境返回 503（依赖 `c8`）；公证不在本轮。
 
+**结果**：`bundle.externalBin` 与 `bundle.resources` 落地；Node 22.22.2 由 `fetch-node.mjs` 校验 SHA-256 后交付，`prepare-package.mjs` 签名随包 `rg`，Tauri 用 `entitlements/desktop.plist` 重签 Node 与应用；`verify-package.mjs` 校验布局、深度签名、JIT 与 `rg` 签名，并以 `--packaged-app` 模式在 `.app` 上完成 READY、鉴权、打开项目、脚本化 Goal、关闭与无残留检查。`codesign --verify --deep --strict` 通过，打包 Node 可执行 JavaScript，真实启动后页面读取项目列表，退出无残留。已知限制：仅 macOS arm64、ad-hoc 签名且未公证、架构指标刷新返回 503。
+
 ## 跨切片待办
 
 - 每完成一个切片，更新 `apps/desktop/notes/overview.md` 的当前职责与限制。

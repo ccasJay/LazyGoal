@@ -57,15 +57,25 @@ stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`�
 
 两种形态都把 `LAZYGOAL_ALLOWED_ORIGINS` 设为 `tauri://localhost,http://127.0.0.1:1430`。sidecar 只接受这两个页面源，Bearer 令牌仍是唯一鉴权。
 
+## 打包与签名
+
+打包产物是 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。`bundle.externalBin` 把 `src-tauri/binaries/lazygoal-node-aarch64-apple-darwin` 放到 `Contents/MacOS/lazygoal-node`；`bundle.resources` 把 `apps/goal-server/build/sidecar` 复制到 `Contents/Resources/sidecar`，保留入口、Worker、模板与 `bin/rg` 的相对布局。
+
+Node 由 `scripts/fetch-node.mjs` 下载并校验 SHA-256，版本固定为 22.22.2；重复执行复用缓存归档并重新校验。`scripts/prepare-package.mjs` 交付 Node 并 ad-hoc 签名 `bin/rg`。Tauri 在打包时重签 `Contents/MacOS` 下的应用与 Node，并对两者应用 `src-tauri/entitlements/desktop.plist` 中的 `com.apple.security.cs.allow-jit`；实测预签 Node 会被覆盖，而资源目录中的 `rg` 不会被重签。因此签名顺序是：先签名资源中的可执行文件，再交给 Tauri 完成 Node 与应用签名。
+
+`scripts/verify-package.mjs` 验证布局、`codesign --verify --deep --strict`、Node 的 entitlement 与 JIT 执行、`rg` 签名，并用 `smoke-sidecar.ts --packaged-app` 在真实 `.app` 上完成 READY、鉴权、打开项目、脚本化 Goal、关闭与无残留检查。
+
 ## 直连验证结论
 
 在 macOS 上，生产二进制的页面源为 `tauri://localhost`，`tauri dev` 的页面源为 `http://127.0.0.1:1430`。两者都能直接访问 `http://127.0.0.1:{port}`：预检携带 `authorization`，SSE 按块交付，loopback HTTP 不被 ATS 或混合内容拦截。CSP 除回环端口通配外还必须放行 Tauri IPC 的 `ipc: http://ipc.localhost`。完整实测数据见 [桌面接入规划](../../../specs/desktop-http-connection/plan.md#b5-macos-直连可行性验证与失败退路)。
 
 ## 边界与限制
 
+- 仅打包 macOS arm64；Intel 与 universal 产物未处理。
+- 当前只做 ad-hoc 签名，没有 Developer ID 与公证；替换签名身份后需要重新验证 JIT entitlement 与深度校验。
+- sidecar 的架构指标刷新依赖 `c8`，打包环境没有该命令，刷新入口返回 503。
 - 项目列表与项目状态只存在于 sidecar 进程内；sidecar 重启或应用退出后，页面需要重新选择项目。
 - Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
 - 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。
-- release 形态的 `bundle.resources` / `externalBin` 与签名在打包切片配置；当前 release 路径只做文件存在检查，未做打包验证。
 - 关窗不终止应用的行为尚未自动化验证；Cmd+Q 路径已实测（CLOSED、无残留进程）。
 - 仅覆盖 macOS；Windows 的页面源与路径差异未处理。
