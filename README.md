@@ -8,6 +8,7 @@ Web 服务和 Worker 共用启动时解析的代理配置。显式 HTTP(S) 代�
 
 当前实现的领域状态与恢复见 [Runtime](./packages/runtime/notes/overview.md)，服务装配见 [Goal Server](./apps/goal-server/notes/overview.md)。各单元的说明和语义表由自身维护：
 
+- [Desktop 宿主](apps/desktop/README.md)
 - [Goal Board](apps/goal-board/README.md)
 - [Goal Server](apps/goal-server/README.md)
 - [共享评测框架](benchmarks/README.md)
