@@ -297,6 +297,8 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .jump:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 3px; }
 .session-empty { flex: 1; gap: var(--space-3); padding: 30px; }
 .session-empty p { max-width: 360px; font-size: var(--font-size-base); line-height: 1.7; }
+.bootstrap-screen { height: 100%; }
+.bootstrap-detail { max-width: 480px; color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .command-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 14px; border-top: var(--border-width) solid var(--danger-border); border-bottom: var(--border-width) solid var(--danger-border); background: var(--danger-soft); color: var(--danger); font-size: var(--font-size-xs); }
 .command-error > span { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .command-error button { display: grid; place-items: center; color: var(--danger); }

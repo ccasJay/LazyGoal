@@ -87,39 +87,10 @@ import {
   type ContractDiagnostic,
   type SessionMetricsSnapshot,
 } from "../../../packages/web-contracts/src/index";
+import { apiUrl, readAccessToken } from "./api-connection";
 import { readSseMessages } from "./sse";
 
-/**
- * 读取当前浏览器地址 hash 中携带的本地访问令牌。
- *
- * @remarks
- * 每次实时读取 `window.location.hash`，支持在不整页刷新的情况下切换到带 `#token` 的本地链接。
- *
- * @returns 去除前导 `#` 后的令牌；缺少或非浏览器环境下返回空串。
- * @example
- * ```ts
- * const token = readAccessToken();
- * ```
- */
-export function readAccessToken(): string {
-  return typeof window === "undefined" ? "" : window.location.hash.slice(1);
-}
-
-/**
- * 订阅浏览器 hash 变化以感知访问令牌更新。
- *
- * @param listener - hash 变化时执行的回调。
- * @returns 取消订阅的清理函数。
- * @example
- * ```ts
- * const unsubscribe = subscribeAccessToken(() => {});
- * ```
- */
-export function subscribeAccessToken(listener: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("hashchange", listener);
-  return () => window.removeEventListener("hashchange", listener);
-}
+export { readAccessToken, subscribeAccessToken } from "./api-connection";
 
 /** 浏览器 API 请求失败时携带的稳定错误码与可选的服务端诊断。 */
 export class BrowserApiError extends Error {
@@ -161,7 +132,7 @@ export const browserApi = {
   async submitControl(intent: BrowserControlIntentCommand): Promise<BrowserControlReceipt> {
     let value: unknown;
     try {
-      const response = await fetch("/api/control", {
+      const response = await fetch(apiUrl("/api/control"), {
         method: "POST",
         headers: authorizedHeaders({ "content-type": "application/json" }),
         body: JSON.stringify(intent),
@@ -278,7 +249,7 @@ export const browserApi = {
   },
 
   async *metrics(goalId: string, signal: AbortSignal): AsyncGenerator<SessionMetricsSnapshot> {
-    const response = await fetch(`/goals/${encodeURIComponent(goalId)}/metrics/stream`, {
+    const response = await fetch(apiUrl(`/goals/${encodeURIComponent(goalId)}/metrics/stream`), {
       headers: authorizedHeaders({ accept: "text/event-stream" }), signal,
     });
     if (!response.ok) throw await responseError(response);
@@ -373,7 +344,7 @@ export const browserApi = {
    * @throws {@link BrowserApiError} 无法归类为设置失败的非 2xx 响应。
    */
   async writeSettings(input: BrowserSettingsWriteInput): Promise<BrowserSettingsWriteResult> {
-    const response = await fetch("/api/settings", {
+    const response = await fetch(apiUrl("/api/settings"), {
       method: "PATCH",
       headers: authorizedHeaders({ "content-type": "application/json" }),
       body: JSON.stringify(input),
@@ -431,7 +402,7 @@ export const browserApi = {
    */
   async readInteractionDetail(goalId: string, runId: string, interactionId: string): Promise<BrowserInteractionDetailResult> {
     const response = await fetch(
-      `/api/goals/${encodeURIComponent(goalId)}/interaction-details?runId=${encodeURIComponent(runId)}&interactionId=${encodeURIComponent(interactionId)}`,
+      apiUrl(`/api/goals/${encodeURIComponent(goalId)}/interaction-details?runId=${encodeURIComponent(runId)}&interactionId=${encodeURIComponent(interactionId)}`),
       { headers: authorizedHeaders() },
     );
     if (!response.ok) {
@@ -463,7 +434,7 @@ export const browserApi = {
     command: BrowserActionReviewCommand,
   ): Promise<BrowserActionReviewResult> {
     const response = await fetch(
-      `/api/goals/${encodeURIComponent(goalId)}/action-reviews`,
+      apiUrl(`/api/goals/${encodeURIComponent(goalId)}/action-reviews`),
       {
         method: "POST",
         headers: authorizedHeaders({ "content-type": "application/json" }),
@@ -605,7 +576,7 @@ export const browserApi = {
     signal: AbortSignal,
   ): AsyncGenerator<BrowserGoalEvent> {
     const response = await fetch(
-      `/api/goals/${encodeURIComponent(goalId)}/events`,
+      apiUrl(`/api/goals/${encodeURIComponent(goalId)}/events`),
       {
         headers: authorizedHeaders({ accept: "text/event-stream" }),
         signal,
@@ -673,7 +644,7 @@ async function requestContract<T>(
   precheck?: (value: unknown) => boolean,
   postRead?: (data: T) => boolean,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers: authorizedHeaders(init.headers),
     ...(signal === undefined ? {} : { signal }),
@@ -694,7 +665,7 @@ async function requestJson<T>(
   signal?: AbortSignal,
   init: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers: authorizedHeaders(init.headers),
     ...(signal === undefined ? {} : { signal }),

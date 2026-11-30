@@ -102,6 +102,8 @@
 - Web 构建 `npm run build:web` 通过，页面行为不变。
 - 无 token 时不会在桌面渲染 Web 专用提示。
 
+**结果**：`api-connection.ts` 提供连接 store、路径改写、Tauri 运行时判断与 IPC 载荷解析；`api.ts` 的 8 处 `fetch` 全部改用 `apiUrl`，令牌入口保持原有导出；`main.tsx` 在桌面先取得连接再挂载 `WorkspaceShell`。新增 7 项连接测试，Goal Board 415/415 通过，`build:web` 成功。
+
 ## S3 Rust 侧 sidecar 监管
 
 **目标**：Rust 负责启动、就绪、重启、日志、单实例与 Cmd+Q 关闭；向页面提供连接信息与状态事件。
@@ -164,5 +166,5 @@
 ## 跨切片待办
 
 - 每完成一个切片，更新 `apps/desktop/notes/overview.md` 的当前职责与限制。
-- S0 已写入 B5 实测结果；S1 已更新 B3/B4 的实现说明。
+- S0 已写入 B5 实测结果；S1 已更新 B3/B4 的实现说明；S2 已更新 B1/B2 的实现说明。
 - S5 前确认 `bin/rg` 与 Node 的签名顺序，避免 Tauri 重签覆盖 entitlements。

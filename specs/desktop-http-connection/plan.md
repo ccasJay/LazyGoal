@@ -53,6 +53,10 @@ Web 客户端使用无工作区路径（`/api/goals`、`/api/control`、`/api/se
 - `workspaceId` 变化视为连接变化：取消在途请求与 SSE 订阅后用新前缀重发。
 - 指标路由由 B4 决定挂载到 `/api/projects/{workspaceId}/goals/:goalId/metrics[/stream]`，与 `resolvePath` 的 `/goals/*` 规则一致。
 
+**S2 实现**
+
+`api-connection.ts` 保存连接四元组单例；`resolveApiPath` 对 `/api/projects*` 原样放行，其余 `/api/*` 与 `/goals/*` 前插 `/api/projects/{workspaceId}`，没有连接或尚未打开项目时原样返回。`api.ts` 的 control、settings、events、metrics 流与两个通用请求函数统一走 `apiUrl`，SSE 与指标流结构不变。
+
 ### B2 连接信息、凭证来源与启动门控
 
 **现象**
@@ -77,6 +81,10 @@ Web 客户端使用无工作区路径（`/api/goals`、`/api/control`、`/api/se
 - `hostEpoch` 变化复用 `useGoalBoardApp` 现有的“凭证变化即刷新”逻辑，并取消旧请求与订阅。
 - sidecar 启动失败由 Rust 提供可重试的错误状态，UI 不停在空连接上。
 - 凭证不写入 `localStorage` / `sessionStorage` / URL。
+
+**S2 实现**
+
+`readAccessToken` / `subscribeAccessToken` 移到 `api-connection.ts` 并由 `api.ts` 原样再导出，调用方不变；连接整体替换并只通知一次，Web 回退到地址 hash。`main.tsx` 在桌面模式下动态导入 Tauri API 并执行 `backend_connection`，校验载荷后才写入连接、挂载 `WorkspaceShell`；命令失败时显示可重试的错误态，没有项目时显示占位状态，不渲染 Web 专用提示。`isDesktopRuntime` 除 `tauri:` 与 `tauri.localhost` 外还识别 Tauri 注入的 `isTauri` 标记与 IPC 桥，覆盖 `tauri dev` 的 `http://127.0.0.1:*` 页面源。
 
 ### B3 跨源预检、CORS 与 CSP
 

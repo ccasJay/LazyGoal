@@ -14,6 +14,12 @@ React 浏览器前端，呈现已提交会话及临时活动。通用 UI 采用 
 
 Goal Board 只消费 `@lazygoal/web-contracts` 导出的 DTO 与生成绑定，不导入 Contract AST 或 JSON Schema。响应未知字段在 API 边界剥离并通过有界诊断报告；Trajectory payload 等开放字段以只读记录视图展示，任意附加字段不会进入业务状态。
 
+## 桌面连接
+
+请求路径统一经过 [连接 store](../src/api-connection.ts)。Web 模式没有注入连接：`fetch` 使用原有相对路径，令牌来自地址 hash。Tauri 宿主通过 `backend_connection` 命令提供 `{ baseUrl, token, workspaceId, hostEpoch }` 后，`/api/projects*` 保持原样，其余 `/api/*` 与 `/goals/*` 改写为 `/api/projects/{workspaceId}/...` 并指向 sidecar 端口；尚未打开项目时路径保持不变。
+
+连接四元组整体替换，替换或清除只通知一次订阅者；`hostEpoch` 标识一次 sidecar 启动实例，供页面区分不同后端实例。[main.tsx](../src/main.tsx) 在桌面模式下先取得连接再挂载 `WorkspaceShell`，命令失败时只显示可重试的错误态；没有项目时显示占位状态，不渲染 Web 专用的连接提示。IPC 返回值在注入前按当前字段契约校验一次。
+
 ## 边界与限制
 
 本模块不替代其依赖模块的协议或持久化职责；具体输入、失败语义与类型以链接的源码契约为准。
