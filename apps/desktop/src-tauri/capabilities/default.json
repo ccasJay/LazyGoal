@@ -1,10 +1,11 @@
 {
   "identifier": "default",
-  "description": "Probe window may invoke application commands",
+  "description": "Main window may invoke application commands and pick a project directory",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "dialog:allow-open"
   ]
 }

@@ -1,28 +1,8 @@
 mod sidecar;
 
-use serde::Serialize;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 use sidecar::{BackendConnection, SidecarSupervisor};
-
-#[derive(Serialize)]
-struct ProbeConfig {
-    port: u16,
-}
-
-#[tauri::command]
-fn probe_config() -> Result<ProbeConfig, String> {
-    eprintln!("[probe] probe_config invoked");
-    let raw = std::env::var("LAZYGOAL_PROBE_PORT")
-        .map_err(|_| "LAZYGOAL_PROBE_PORT is not set".to_string())?;
-    let port = raw
-        .parse::<u16>()
-        .map_err(|_| format!("LAZYGOAL_PROBE_PORT is not a valid port: {raw}"))?;
-    if port == 0 {
-        return Err("LAZYGOAL_PROBE_PORT must not be zero".to_string());
-    }
-    Ok(ProbeConfig { port })
-}
 
 #[tauri::command]
 fn backend_connection(
@@ -44,6 +24,8 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             show_main_window(app);
         }))
+        // 项目目录由页面触发系统选择器；插件只暴露目录选择能力。
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let supervisor =
                 SidecarSupervisor::start(app.handle()).map_err(std::io::Error::other)?;
@@ -57,7 +39,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![probe_config, backend_connection])
+        .invoke_handler(tauri::generate_handler![backend_connection])
         .build(tauri::generate_context!())
         .expect("failed to build the LazyGoal desktop host");
 

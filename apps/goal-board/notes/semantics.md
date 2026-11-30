@@ -32,6 +32,7 @@
 | Activity 宽度 | Standard 按可用空间收窄并限制最大宽度，Wide 填满可用空间；同一偏好作用于活动区和输入区，保存在浏览器 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[模块说明](./overview.md#页面交互) |
 | Wire DTO 消费 | 页面消费 web-contracts 的 DTO 与边界读取器；在线模型列表由生成绑定校验并剥离未知字段，其它响应继续使用 guard。 | [Goal Board](../README.md) | [模块说明](./overview.md)、[Web 传输契约](../../../packages/web-contracts/README.md)、[Provider 模型 API](../src/api.ts) |
 | 桌面连接注入 | Tauri 宿主注入后端地址、令牌、项目标识与启动实例；Web 保持相对路径与 hash 令牌，桌面把其余请求改写到项目作用域。 | [Goal Board](../README.md) | [连接 store](../src/api-connection.ts)、[启动门控](../src/main.tsx)、[模块说明](./overview.md#桌面连接) |
+| 桌面项目选择 | 未打开项目时列出 sidecar 中已打开的项目，可选择目录打开新项目或关闭项目；选择项目只替换连接中的项目标识，Web 模式不出现该入口。 | [Goal Board](../README.md) | [选择页](../src/components/ProjectPicker.tsx)、[项目请求](../src/desktop-projects.ts)、[模块说明](./overview.md#桌面连接) |
 | Session view | 首屏并行读取不含历史的 Goal 状态与固定水位 Activity 页；完整会话按需用于 Plan、Trajectory 和 Goal details。 | [Goal Board](../README.md) | [useGoalSession](../src/hooks/useGoalSession.ts)、[模块说明](./overview.md) |
 | SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、候选预览、活动事实、Run 边界与终态；候选按 `previewId` 在原展示身份转为正式消息，推送已带正文时不需要 Activity 即可完成同一交接。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（5,000 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |

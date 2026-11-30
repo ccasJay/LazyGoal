@@ -140,6 +140,25 @@ function projectPrefix(workspaceId: string): string {
 }
 
 /**
+ * 切换当前连接指向的项目。
+ *
+ * @remarks
+ * 只替换连接中的项目标识，保持后端地址、令牌与启动实例不变；服务端项目保持打开，
+ * 切换不会停止其中正在执行的 Goal。没有注入连接时调用属于编程错误。
+ *
+ * @param workspaceId - 要显示的项目标识；`null` 表示回到项目选择。
+ * @throws 桌面连接尚未注入时抛出 `desktop_connection_missing`。
+ * @example
+ * ```ts
+ * selectWorkspace("ws-1");
+ * ```
+ */
+export function selectWorkspace(workspaceId: string | null): void {
+  if (connection === undefined) throw new Error("desktop_connection_missing");
+  setConnection({ ...connection, workspaceId });
+}
+
+/**
  * 把 Web 的路径改写为当前连接的项目作用域路径。
  *
  * @remarks
@@ -238,4 +257,62 @@ export function parseBackendConnection(value: unknown): ApiConnection {
     workspaceId,
     hostEpoch: readNonEmptyString(value.hostEpoch),
   };
+}
+
+/**
+ * 桌面宿主推送的后端状态。
+ *
+ * @remarks
+ * 宿主在启动、重启、失败与就绪时各推送一次；页面只据此切换引导状态，不把状态当作业务数据。
+ *
+ * @example
+ * ```ts
+ * const status: BackendStatus = { state: "ready", hostEpoch: "epoch-1", port: 54321, error: null };
+ * ```
+ */
+export interface BackendStatus {
+  /** 当前后端状态；`restarting`/`failed` 时连接不可用。 */
+  readonly state: "starting" | "ready" | "restarting" | "failed";
+  /** 当前启动实例标识；尚未就绪时为 `null`。 */
+  readonly hostEpoch: string | null;
+  /** 当前监听端口；尚未就绪时为 `null`。 */
+  readonly port: number | null;
+  /** 最近一次失败原因；没有失败时为 `null`。 */
+  readonly error: string | null;
+}
+
+function readOptionalString(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length === 0) throw new Error("invalid_backend_status");
+  return value;
+}
+
+/**
+ * 解析 `backend://status` 事件的载荷。
+ *
+ * @remarks
+ * 状态与可选字段在进入页面前校验一次：`error` 允许空串以外的任何字符串，端口必须是
+ * 1–65535 的整数。页面只据此切换引导状态，不把状态当作业务数据。
+ *
+ * @param value - 事件载荷。
+ * @returns 已校验的状态投影。
+ * @throws 载荷不是对象或字段不符合约定时抛出 `invalid_backend_status`。
+ * @example
+ * ```ts
+ * const status = parseBackendStatus(event.payload);
+ * ```
+ */
+export function parseBackendStatus(value: unknown): BackendStatus {
+  if (!isRecord(value)) throw new Error("invalid_backend_status");
+  const state = value.state;
+  if (state !== "starting" && state !== "ready" && state !== "restarting" && state !== "failed") {
+    throw new Error("invalid_backend_status");
+  }
+  const hostEpoch = readOptionalString(value.hostEpoch ?? null);
+  const error = readOptionalString(value.error ?? null);
+  const port = value.port ?? null;
+  if (port !== null && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new Error("invalid_backend_status");
+  }
+  return { state, hostEpoch, port, error };
 }

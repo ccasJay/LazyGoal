@@ -2,6 +2,7 @@ import { Button } from "./ui/button";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Folder, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
+import { isDesktopRuntime, selectWorkspace } from "../api-connection";
 import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
@@ -157,6 +158,11 @@ export function WorkspaceShell() {
                 <strong>Current workspace</strong>
                 <dl><dt>Directory</dt><dd>{context?.workspaceRoot ?? "Workspace unavailable"}</dd><dt>Branch</dt><dd>{context?.branch ?? (context === null ? "Branch unavailable" : context.worktreeRoot === null ? "No Git branch" : "Detached HEAD")}</dd></dl>
                 <p>Goals execute in this directory.</p>
+                {isDesktopRuntime() && (
+                  <Button variant="ghost" size="sm" type="button" className="workspace-project-switch" onClick={() => selectWorkspace(null)}>
+                    Switch project
+                  </Button>
+                )}
               </PopoverContent>
             </Popover>
             <div className="workspace-quick-actions">

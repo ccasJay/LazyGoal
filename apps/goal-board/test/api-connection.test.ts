@@ -5,9 +5,11 @@ import {
   clearConnection,
   isDesktopRuntime,
   parseBackendConnection,
+  parseBackendStatus,
   readAccessToken,
   readConnection,
   resolveApiPath,
+  selectWorkspace,
   setConnection,
   subscribeAccessToken,
   subscribeConnection,
@@ -154,4 +156,47 @@ test("parseBackendConnection maps the IPC payload into the connection shape", ()
   assert.throws(() => parseBackendConnection({ baseUrl: "http://127.0.0.1:9000", accessToken: "", workspaceId: null, hostEpoch: "epoch-1" }));
   assert.throws(() => parseBackendConnection({ baseUrl: "http://127.0.0.1:9000", accessToken: "token-1", workspaceId: "", hostEpoch: "epoch-1" }));
   assert.throws(() => parseBackendConnection({ baseUrl: "http://127.0.0.1:9000", accessToken: "token-1", workspaceId: null, hostEpoch: 1 }));
+});
+
+test("selectWorkspace switches the project without rotating the token or base URL", () => {
+  clearConnection();
+  assert.throws(() => selectWorkspace("ws-1"), /desktop_connection_missing/);
+
+  setConnection(connection({ workspaceId: null }));
+  let notifications = 0;
+  const unsubscribe = subscribeConnection(() => {
+    notifications += 1;
+  });
+
+  selectWorkspace("ws-1");
+  assert.equal(notifications, 1);
+  assert.deepEqual(readConnection(), connection({ workspaceId: "ws-1" }));
+  assert.equal(readAccessToken(), "connection-token");
+
+  selectWorkspace("ws-1");
+  assert.equal(notifications, 1, "selecting the same project is not a change");
+
+  selectWorkspace(null);
+  assert.equal(notifications, 2);
+  assert.equal(readConnection()?.workspaceId, null);
+
+  unsubscribe();
+  clearConnection();
+});
+
+test("parseBackendStatus validates the host status payload", () => {
+  assert.deepEqual(
+    parseBackendStatus({ state: "ready", hostEpoch: "epoch-1", port: 54321, error: null }),
+    { state: "ready", hostEpoch: "epoch-1", port: 54321, error: null },
+  );
+  assert.deepEqual(
+    parseBackendStatus({ state: "failed", hostEpoch: null, port: null, error: "restart budget exhausted" }),
+    { state: "failed", hostEpoch: null, port: null, error: "restart budget exhausted" },
+  );
+
+  assert.throws(() => parseBackendStatus(null));
+  assert.throws(() => parseBackendStatus({ state: "unknown", hostEpoch: null, port: null, error: null }));
+  assert.throws(() => parseBackendStatus({ state: "ready", hostEpoch: null, port: 0, error: null }));
+  assert.throws(() => parseBackendStatus({ state: "ready", hostEpoch: null, port: 70000, error: null }));
+  assert.throws(() => parseBackendStatus({ state: "ready", hostEpoch: 1, port: 9000, error: null }));
 });

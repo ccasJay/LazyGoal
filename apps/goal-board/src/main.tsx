@@ -1,14 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceShell } from "./components/WorkspaceShell";
+import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
 import {
   clearConnection,
   isDesktopRuntime,
   parseBackendConnection,
+  parseBackendStatus,
   readConnection,
   setConnection,
   subscribeConnection,
+  type BackendStatus,
 } from "./api-connection";
 import "./ui.css";
 import "./patterns.css";
@@ -20,9 +24,25 @@ async function loadBackendConnection() {
   return parseBackendConnection(await invoke<unknown>("backend_connection"));
 }
 
-/** 桌面启动门控：拿到连接前不挂载 WorkspaceShell，失败时保留可重试的错误态。 */
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function BootstrapScreen({ children }: { children: ReactNode }) {
+  return <div className="ui-empty session-empty bootstrap-screen">{children}</div>;
+}
+
+/**
+ * 桌面启动门控。
+ *
+ * @remarks
+ * 未取得连接时不挂载 Goal Board；sidecar 重启或失败时丢弃旧连接并展示当前状态，
+ * 重新就绪后重新读取连接。项目变化通过 `WorkspaceShell` 的 key 触发整棵界面重建，
+ * 因此切换项目会取消旧订阅并按新项目重新加载。
+ */
 function DesktopShell() {
   const connection = useSyncExternalStore(subscribeConnection, readConnection, readConnection);
+  const [status, setStatus] = useState<BackendStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -36,7 +56,7 @@ function DesktopShell() {
       (cause: unknown) => {
         if (cancelled) return;
         clearConnection();
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(errorMessage(cause));
       },
     );
     return () => {
@@ -44,33 +64,80 @@ function DesktopShell() {
     };
   }, [attempt]);
 
-  if (error !== null) {
-    return (
-      <div className="ui-empty session-empty bootstrap-screen" role="alert">
-        <p>Cannot connect to the LazyGoal backend.</p>
-        <p className="bootstrap-detail">{error}</p>
-        <Button variant="ghost" size="sm" className="secondary" onClick={() => setAttempt((value) => value + 1)}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const stop = await listen<unknown>("backend://status", (event) => {
+        let next: BackendStatus;
+        try {
+          next = parseBackendStatus(event.payload);
+        } catch {
+          return;
+        }
+        setStatus(next);
+        if (next.state === "ready") {
+          void loadBackendConnection().then(
+            (value) => {
+              if (!cancelled) setConnection(value);
+            },
+            (cause: unknown) => {
+              if (cancelled) return;
+              clearConnection();
+              setError(errorMessage(cause));
+            },
+          );
+          return;
+        }
+        clearConnection();
+      });
+      if (cancelled) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   if (connection === undefined) {
+    if (status?.state === "failed") {
+      return (
+        <BootstrapScreen>
+          <p role="alert">The LazyGoal backend stopped and could not restart. Quit and reopen LazyGoal.</p>
+          {status.error !== null && <p className="bootstrap-detail">{status.error}</p>}
+        </BootstrapScreen>
+      );
+    }
+    if (status?.state === "restarting" || status?.state === "starting") {
+      return (
+        <BootstrapScreen>
+          <span className="loading-mark" />
+          <p>Reconnecting to the LazyGoal backend…</p>
+        </BootstrapScreen>
+      );
+    }
+    if (error !== null) {
+      return (
+        <BootstrapScreen>
+          <p role="alert">Cannot connect to the LazyGoal backend.</p>
+          <p className="bootstrap-detail">{error}</p>
+          <Button variant="ghost" size="sm" className="secondary" onClick={() => setAttempt((value) => value + 1)}>
+            Retry
+          </Button>
+        </BootstrapScreen>
+      );
+    }
     return (
-      <div className="ui-empty session-empty bootstrap-screen">
+      <BootstrapScreen>
         <span className="loading-mark" />
         <p>Connecting to the LazyGoal backend…</p>
-      </div>
+      </BootstrapScreen>
     );
   }
-  if (connection.workspaceId === null) {
-    return (
-      <div className="ui-empty session-empty bootstrap-screen">
-        <p>No project is open.</p>
-      </div>
-    );
-  }
-  return <WorkspaceShell />;
+
+  if (connection.workspaceId === null) return <ProjectPicker />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${connection.workspaceId}`} />;
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -38,6 +38,7 @@
 .workspace-popover dt { color: var(--muted); font-size: var(--font-size-xs); }
 .workspace-popover dd { margin: 0 0 8px; overflow-wrap: anywhere; line-height: 1.6; }
 .workspace-popover p { margin: 0; color: var(--muted); line-height: 1.6; }
+.workspace-popover .workspace-project-switch { justify-content: flex-start; width: 100%; margin-top: var(--space-3); color: var(--text-secondary); }
 .workspace-quick-actions { display: grid; gap: 1px; margin-bottom: 14px; }
 .workspace-search, .workspace-sidebar .workspace-new-goal { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; min-height: 30px; padding: 5px var(--space-2); border: 0; border-radius: var(--radius-small); background: transparent; color: var(--text-secondary); box-shadow: none; font-size: var(--font-size-xs); font-weight: 400; text-align: left; }
 .workspace-sidebar .workspace-new-goal[aria-current="page"] { background: var(--accent-selected); color: var(--accent-contrast); }

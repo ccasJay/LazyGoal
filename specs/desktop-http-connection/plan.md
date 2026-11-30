@@ -173,7 +173,7 @@ B1–B4 依赖同一假设：WKWebView 能从 `tauri://localhost` 直接访问 `
 
 **实施调整（S0）**
 
-真实 sidecar 在 S1 之前没有 CORS，预检必然失败，无法观测到请求的 `Origin`。因此 S0 改用开发专用的回声服务回答平台问题（它会回显服务端看到的 `Origin` 与请求头，并流式输出 3 条 SSE），真实 sidecar 的直连验证据推迟到 S1 与 S3。回声服务与探针页在 S5 后删除。详见 [tasks.md](./tasks.md)。
+真实 sidecar 在 S1 之前没有 CORS，预检必然失败，无法观测到请求的 `Origin`。因此 S0 改用开发专用的回声服务回答平台问题（它会回显服务端看到的 `Origin` 与请求头，并流式输出 3 条 SSE），真实 sidecar 的直连验证据推迟到 S1 与 S3。回声服务与探针页在 S4 接入真实前端时删除。详见 [tasks.md](./tasks.md)。
 
 **S0 实测结果（环境：macOS，Tauri 2.13.0，Rust 1.97.1）**
 
@@ -197,7 +197,7 @@ B1–B4 依赖同一假设：WKWebView 能从 `tauri://localhost` 直接访问 `
 - 现有 `sec-fetch-site` 同源守卫在桌面请求上表现为 `cross-site`，按 B3 必须改用 Origin allowlist。
 - GET、POST 与 SSE 三条链路均满足 B5 通过标准，不需要启用失败退路，按计划进入 S1。
 
-复现命令：`npm run probe`（开发形态）；`node scripts/probe.mjs --binary src-tauri/target/debug/lazygoal-desktop`（生产形态，需先 `npm run tauri -- build --debug --no-bundle`）。结果由回声服务以 `PROBE_REPORT` 行输出。
+复现命令（探针工具已在 S4 删除，以下保留当时的调用方式）：`npm run probe`（开发形态）；`node scripts/probe.mjs --binary src-tauri/target/debug/lazygoal-desktop`（生产形态，需先 `npm run tauri -- build --debug --no-bundle`）。结果由回声服务以 `PROBE_REPORT` 行输出。
 
 ### B6 sidecar 生命周期
 

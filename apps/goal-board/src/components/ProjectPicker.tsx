@@ -1,0 +1,174 @@
+import { useEffect, useState } from "react";
+import { Button } from "./ui/button";
+import { selectWorkspace } from "../api-connection";
+import {
+  DesktopProjectError,
+  closeProject,
+  listProjects,
+  openProject,
+  type DesktopProjectSummary,
+} from "../desktop-projects";
+
+const projectErrorMessages: Record<string, string> = {
+  access_token_missing: "The desktop connection is not ready.",
+  project_not_found: "That directory does not exist or is not a folder.",
+  project_locked: "Another LazyGoal instance is using that project.",
+  project_open_failed: "The project could not be opened.",
+  invalid_project_request: "The selected path cannot be opened.",
+  invalid_project_response: "The backend returned an unexpected project response.",
+};
+
+function describeProjectError(cause: unknown): string {
+  if (cause instanceof DesktopProjectError) {
+    return projectErrorMessages[cause.code] ?? `The project request failed (${cause.code}).`;
+  }
+  return "Could not reach the LazyGoal backend.";
+}
+
+function projectName(root: string): string {
+  return root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
+}
+
+/**
+ * 桌面模式下的项目入口。
+ *
+ * @remarks
+ * 列出 sidecar 当前打开的项目，并提供目录选择与关闭操作。打开目录后把连接切换到该项目，
+ * 由上层重新挂载 Goal Board；关闭只影响所选项目，不停止其他项目中的 Goal。
+ *
+ * @example
+ * ```tsx
+ * <ProjectPicker />
+ * ```
+ */
+export function ProjectPicker() {
+  const [projects, setProjects] = useState<readonly DesktopProjectSummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const busy = opening || closingId !== null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listProjects(controller.signal).then(
+      (value) => {
+        if (controller.signal.aborted) return;
+        setProjects(value);
+        setListError(null);
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setListError(describeProjectError(cause));
+      },
+    );
+    return () => controller.abort();
+  }, [reloadToken]);
+
+  const openDirectory = async () => {
+    if (busy) return;
+    setOpening(true);
+    setActionError(null);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const directory = await open({ directory: true, multiple: false, title: "Open project" });
+      if (typeof directory !== "string") return;
+      const project = await openProject(directory);
+      selectWorkspace(project.workspaceId);
+    } catch (cause) {
+      setActionError(describeProjectError(cause));
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const resume = (project: DesktopProjectSummary) => {
+    setActionError(null);
+    selectWorkspace(project.workspaceId);
+  };
+
+  const close = async (project: DesktopProjectSummary) => {
+    if (busy) return;
+    setClosingId(project.workspaceId);
+    setActionError(null);
+    try {
+      await closeProject(project.workspaceId);
+      setProjects((current) => current?.filter((item) => item.workspaceId !== project.workspaceId) ?? current);
+    } catch (cause) {
+      setActionError(describeProjectError(cause));
+    } finally {
+      setClosingId(null);
+    }
+  };
+
+  return (
+    <div className="project-picker">
+      <main className="project-picker-panel" aria-labelledby="project-picker-title">
+        <header className="project-picker-header">
+          <h1 id="project-picker-title">Open a project</h1>
+          <p>Choose a directory to run Goals in.</p>
+        </header>
+        <div className="project-picker-primary">
+          <Button type="button" onClick={() => void openDirectory()} disabled={busy}>
+            {opening ? "Opening…" : "Open directory…"}
+          </Button>
+        </div>
+        {actionError !== null && (
+          <p className="project-picker-error" role="alert">{actionError}</p>
+        )}
+        <section className="project-picker-list" aria-labelledby="project-picker-open">
+          <h2 id="project-picker-open">Open projects</h2>
+          {listError !== null ? (
+            <p className="project-picker-error" role="alert">
+              {listError}
+              <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => setReloadToken((value) => value + 1)}>
+                Retry
+              </Button>
+            </p>
+          ) : projects === null ? (
+            <p className="project-picker-note">Loading projects…</p>
+          ) : projects.length === 0 ? (
+            <p className="project-picker-note">No project is open.</p>
+          ) : (
+            <ul>
+              {projects.map((project) => {
+                const name = projectName(project.workspaceRoot);
+                return (
+                  <li key={project.workspaceId}>
+                    <span className="project-picker-identity">
+                      <span className="project-picker-name">{name}</span>
+                      <span className="project-picker-path" title={project.workspaceRoot}>{project.workspaceRoot}</span>
+                    </span>
+                    <span className="project-picker-row-actions">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        aria-label={`Open ${name}`}
+                        disabled={busy}
+                        onClick={() => resume(project)}
+                      >
+                        Open
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        aria-label={`Close ${name}`}
+                        disabled={busy}
+                        onClick={() => void close(project)}
+                      >
+                        {closingId === project.workspaceId ? "Closing…" : "Close"}
+                      </Button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

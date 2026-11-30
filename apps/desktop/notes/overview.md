@@ -4,7 +4,7 @@
 
 本模块为 LazyGoal 提供 macOS 桌面外壳与 sidecar 监管。Rust 在应用启动时生成一次性 Bearer 令牌，用 stdin 启动 sidecar（复用 `apps/goal-server` 的桌面入口），按 stdout 的 READY / CLOSED 行推进状态，把 stderr 与生命周期事件写入日志，并在非预期退出后按退避重启。
 
-页面通过 `backend_connection` 命令取得 `{ baseUrl, accessToken, workspaceId, hostEpoch }`，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。Rust 不转发业务请求、不解析 SSE、不维护 Goal 状态。当前前端仍是 S0 探针页；Goal Board 接入与项目导航在后续切片完成。
+页面通过 `backend_connection` 命令取得 `{ baseUrl, accessToken, workspaceId, hostEpoch }`，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。Rust 不转发业务请求、不解析 SSE、不维护 Goal 状态。窗口加载 Goal Board 的生产构建产物（`apps/goal-board/dist`）；未打开项目时由页面展示项目选择页，通过 dialog 插件选择目录。
 
 ## 数据流
 
@@ -20,10 +20,22 @@ Tauri 主进程
 
 页面
   ├─ invoke("backend_connection") → { baseUrl, accessToken, workspaceId, hostEpoch }
+  ├─ listen("backend://status") → { state, hostEpoch, port, error }
+  ├─ dialog.open({ directory: true }) → 选中的目录
   └─ fetch / SSE → http://127.0.0.1:{port}
 ```
 
-sidecar 产物由 `apps/goal-server` 的构建脚本生成；本模块只负责启动、监管与交付连接信息。
+sidecar 产物由 `apps/goal-server` 的构建脚本生成；Goal Board 产物由仓库根目录的 `npm run build:web` 生成；本模块只负责启动、监管与交付连接信息。
+
+## 项目导航
+
+页面是项目状态的唯一持有者。sidecar 就绪后 `workspaceId` 为 `null`，页面显示项目选择页：
+
+- `GET /api/projects` 列出 sidecar 已打开的项目，可选择其中一个回到 Goal Board。
+- `打开目录…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
+- `Close` 调用 `DELETE /api/projects/:workspaceId` 关闭项目，只影响该项目。
+
+Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。sidecar 重启时页面丢弃旧连接，就绪后重新读取；项目列表随 sidecar 进程消失，需要重新选择。
 
 ## 生命周期
 
@@ -41,6 +53,7 @@ stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`�
 
 - 开发（debug）：Node 取 PATH 中的 `node`，入口指向仓库内 `apps/goal-server/build/sidecar/desktop-sidecar.mjs`。缺产物时应用启动失败，并提示先运行 `npm --prefix apps/goal-server run build:sidecar`。
 - 打包（release）：Node 取应用可执行文件同级的 `lazygoal-node`，入口指向 `Resources/sidecar/desktop-sidecar.mjs`；两者缺一即启动失败。
+- 前端：`build.frontendDist` 指向 `apps/goal-board/dist`；开发与打包都加载同一份静态产物，不启动前端开发服务器。
 
 两种形态都把 `LAZYGOAL_ALLOWED_ORIGINS` 设为 `tauri://localhost,http://127.0.0.1:1430`。sidecar 只接受这两个页面源，Bearer 令牌仍是唯一鉴权。
 
@@ -50,7 +63,9 @@ stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`�
 
 ## 边界与限制
 
-- 探针页与回声服务是 S0 的一次性验证工具，完成后续切片后删除。
+- 项目列表与项目状态只存在于 sidecar 进程内；sidecar 重启或应用退出后，页面需要重新选择项目。
+- Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
+- 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。
 - release 形态的 `bundle.resources` / `externalBin` 与签名在打包切片配置；当前 release 路径只做文件存在检查，未做打包验证。
 - 关窗不终止应用的行为尚未自动化验证；Cmd+Q 路径已实测（CLOSED、无残留进程）。
 - 仅覆盖 macOS；Windows 的页面源与路径差异未处理。

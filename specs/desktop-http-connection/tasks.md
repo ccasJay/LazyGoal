@@ -8,7 +8,7 @@
 - 不改 CI；`apps/desktop` 自带 `package-lock.json`，现有 `apps/*/package-lock.json` 安装循环会自动覆盖。
 - 每个切片一次中文 conventional commit，提交信息写清“为什么 / 改了什么 / 怎么验证”。
 - 新 app 必须带 `README.md`、`notes/overview.md`、`notes/semantics.md`，README 链接到后两者；根 `README.md` 模块清单加入 `apps/desktop`。
-- `apps/desktop` 不放 TypeScript 源码（探针页用静态 JS），因此不需要在 `architecture-rules.json` 增加 `appDependencies`；如果后续出现 TS 源，再补条目。
+- `apps/desktop` 不放 TypeScript 源码，因此不需要在 `architecture-rules.json` 增加 `appDependencies`；如果后续出现 TS 源，再补条目。
 
 ## S0 直连可行性与最小 Tauri 壳
 
@@ -42,7 +42,7 @@
 
 **结果**：五问全部通过；生产源为 `tauri://localhost`，开发源为 `http://127.0.0.1:1430`，SSE 三次独立读取。详见 [plan.md](./plan.md) 的 B5 实测结果。
 
-**备注**：B5 原话是“对着真实 sidecar”。但 sidecar 在 S1 之前没有 CORS，预检必然失败，无法观测到 `Origin`；为探针临时加一套 CORS 属于一次性代码。因此 S0 用回声服务回答平台问题，真实 sidecar 的直连验证放在 S1（CORS 落地后）和 S3（真实 spawn 后）。探针与回声服务在 S5 之后删除。
+**备注**：B5 原话是“对着真实 sidecar”。但 sidecar 在 S1 之前没有 CORS，预检必然失败，无法观测到 `Origin`；为探针临时加一套 CORS 属于一次性代码。因此 S0 用回声服务回答平台问题，真实 sidecar 的直连验证放在 S1（CORS 落地后）和 S3（真实 spawn 后）。探针与回声服务在 S4 接入真实前端时删除。
 
 ## S1 CORS 与全量只读路由
 
@@ -146,6 +146,8 @@
 - 打开目录后 Goal Board 完整可用；指标、轨迹、模型输入、Spec 草案、架构面板均可读取。
 - 切换项目不影响后台任务；关闭项目后该项目的路由返回 `project_not_open`。
 - Cmd+Q 终止 sidecar，重新启动后应用能重新选择项目。
+
+**结果**：桌面窗口改为加载 `apps/goal-board/dist`；新增 `dialog:allow-open` 权限与 dialog 插件，`ProjectPicker` 经 `/api/projects` 列出、打开与关闭项目，`selectWorkspace` 切换连接中的项目标识，`WorkspaceShell` 按 `hostEpoch:workspaceId` 重建以取消旧订阅。`backend://status` 在 `restarting`/`failed` 时丢弃旧连接，重新 `ready` 后重读连接。S0 探针页与回声服务随真实前端接入删除。新增项目请求、连接切换与宿主状态解析测试，Goal Board 422/422 通过，`build:web` 成功，Rust 9 项单测通过，`check:dependencies` 通过。手工验收通过。
 
 ## S5 打包、签名与打包后验证
 

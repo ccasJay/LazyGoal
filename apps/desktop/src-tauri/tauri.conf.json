@@ -4,14 +4,14 @@
   "version": "0.1.0",
   "identifier": "dev.lazygoal.desktop",
   "build": {
-    "frontendDist": "../probe"
+    "frontendDist": "../../goal-board/dist"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
-        "title": "LazyGoal Probe",
+        "title": "LazyGoal",
         "width": 1024,
         "height": 768
       }

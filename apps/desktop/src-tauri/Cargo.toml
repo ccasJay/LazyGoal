@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
 rand = "0.8"
+tauri-plugin-dialog = "2"
 
 [features]
 # Enabled by tauri dev when no dev server is configured, and by tauri build.

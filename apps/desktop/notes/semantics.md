@@ -11,7 +11,6 @@
 | sidecar 日志 | stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`，达到 10MB 时下次启动轮转为 `sidecar.log.1`；不记录令牌。 | [Desktop 宿主](../README.md) | [日志实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#日志) |
 | 关窗与退出 | 关闭窗口只隐藏并保留应用与 sidecar；Cmd+Q 与系统退出走同一优雅关闭，等待 CLOSED 后超时 kill。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[模块说明](./overview.md#生命周期) |
 | 单实例 | 第二次启动聚焦已有窗口，不产生第二个 sidecar。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs) |
-| 探针端口交付 | 探针页通过 `probe_config` 读取回声服务端口；该命令只服务直连验证。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs) |
-| 直连探针 | 在 `tauri://localhost` 页面内验证带凭证的跨源请求、预检、SSE 分块与 CSP；结果回传启动器。 | [Desktop 宿主](../README.md) | [探针页](../probe/probe.js)、[模块说明](./overview.md#直连验证结论) |
-| 回声与报告服务 | 仅开发使用；回显请求来源与预检观测，按 100ms 推送 3 条 SSE，并打印页面报告。 | [Desktop 宿主](../README.md) | [回声服务](../scripts/probe-server.mjs) |
-| 探针启动器 | 串行启动回声服务与 `tauri dev`，交付端口并在收到报告后关闭两者。 | [Desktop 宿主](../README.md) | [启动器](../scripts/probe.mjs) |
+| 项目目录选择 | 主窗口通过 dialog 插件的 `dialog:allow-open` 权限打开系统目录选择器；其他原生对话框不授权。 | [Desktop 宿主](../README.md) | [权限](../src-tauri/capabilities/default.json)、[应用入口](../src-tauri/src/main.rs) |
+| 项目选择页 | sidecar 就绪但未打开项目时，页面列出已打开项目、选择目录打开新项目或关闭项目；页面持有当前项目，宿主不参与。 | [Goal Board](../../goal-board/README.md) | [选择页](../../goal-board/src/components/ProjectPicker.tsx)、[项目请求](../../goal-board/src/desktop-projects.ts) |
+| 项目切换 | 回到项目选择页或选择另一个项目只重建页面状态，不关闭 sidecar 中的项目，也不停止其中的 Goal。 | [Goal Board](../../goal-board/README.md) | [连接 store](../../goal-board/src/api-connection.ts)、[启动门控](../../goal-board/src/main.tsx) |
