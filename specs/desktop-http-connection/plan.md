@@ -220,6 +220,10 @@ stdin 启动命令与 READY/CLOSED 协议；stdin 关闭、shutdown 命令、SIG
 - Cmd+Q 才触发优雅关闭：写 shutdown、等 CLOSED、超时 kill；Worker 终止并写恢复证据。
 - 不提供“关窗即退出”的设置项；若后续出现需求再单独评估。
 
+**S3 实现**
+
+`src-tauri/src/sidecar.rs` 在应用启动时拉起仓库内构建产物，生成 32 字节 base64url 令牌经 stdin 交付，按 `LAZYGOAL_SIDECAR_READY` / `LAZYGOAL_SIDECAR_CLOSED` 行推进 `starting / ready / restarting / failed`。启动 20 秒、关闭 10 秒超时后 kill；非预期终止按 1/2/4/8/16 秒退避重启，最多 5 次。stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`，满 10MB 在下次启动轮转。`backend_connection` 只在 READY 后返回连接，`backend://status` 推送状态与错误。默认 Quit 菜单使用系统 `terminate:`，Tauri 只发出 `RunEvent::Exit`，因此关闭逻辑同时挂在 `ExitRequested` 与 `Exit`；关窗 `prevent_close` 后隐藏。单实例插件聚焦已有窗口。实测：READY 后 `kill -9` sidecar 约 1 秒后以新 epoch 重启；应用退出日志记录 `closed line seen: true` 且无残留进程。
+
 ### B7 打包与签名
 
 **现有产物**

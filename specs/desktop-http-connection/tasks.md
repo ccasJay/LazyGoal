@@ -128,6 +128,8 @@
 - Cmd+Q 后 CLOSED、无残留 Worker；窗口关闭后应用与 sidecar 继续运行。
 - 日志文件存在且包含 sidecar 诊断。
 
+**结果**：`sidecar.rs` 落地启动握手、1/2/4/8/16 秒退避（上限 5 次）、10MB 日志轮转、单实例与关窗/退出语义；`backend_connection` 与 `backend://status` 交付连接与状态。9 项 Rust 单测通过；真实 sidecar 实测 READY、`kill -9` 后用新 epoch 重启、应用退出时记录 CLOSED 且无残留进程。窗口关闭保留应用的行为未自动化验证。
+
 ## S4 项目导航与首次真实加载
 
 **目标**：桌面页面能打开项目、加载 Goal Board、切换与关闭项目。
@@ -166,5 +168,5 @@
 ## 跨切片待办
 
 - 每完成一个切片，更新 `apps/desktop/notes/overview.md` 的当前职责与限制。
-- S0 已写入 B5 实测结果；S1 已更新 B3/B4 的实现说明；S2 已更新 B1/B2 的实现说明。
+- S0 已写入 B5 实测结果；S1 已更新 B3/B4 的实现说明；S2 已更新 B1/B2 的实现说明；S3 已更新 B6 的实现说明。
 - S5 前确认 `bin/rg` 与 Node 的签名顺序，避免 Tauri 重签覆盖 entitlements。

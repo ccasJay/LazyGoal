@@ -6,25 +6,39 @@ Tauri 2 桌面宿主，负责窗口、原生能力、sidecar 生命周期管理�
 
 ## 当前能力
 
-本模块只包含最小 Tauri 壳、一个静态探针页和一个仅开发使用的回声服务。Rust 尚未启动 sidecar，页面尚未接入 Goal Board。
+Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重启，并通过 `backend_connection` 命令交付连接信息；窗口关闭只隐藏，Cmd+Q 触发优雅关闭。页面仍是 S0 探针页，Goal Board 接入在后续切片完成。
+
+运行前先生成 sidecar 产物（在仓库根目录）：
 
 ```bash
 npm install
+npm --prefix apps/goal-server run build:sidecar
+```
+
+再启动桌面豿（本目录）：
+
+```bash
+npm run tauri -- dev
+```
+
+Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字段：
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+直连探针仍可单独运行（同样需要先生成 sidecar 产物）：
+
+```bash
 npm run probe
 ```
 
 `npm run probe` 启动回声服务并通过环境变量交付端口，再启动 `tauri dev`；探针完成后打印一行 `PROBE_REPORT` 并关闭窗口。加 `--keep-open` 可保留窗口。
 
-要验证生产形态的 `tauri://localhost` 源；先构建二进制，再直接运行：
-
-```bash
-npm run tauri -- build --debug --no-bundle
-node scripts/probe.mjs --binary src-tauri/target/debug/lazygoal-desktop
-```
-
 ## 目录
 
-- `src-tauri/`：Tauri 2 应用、最小权限与 `probe_config` 命令。
+- `src-tauri/src/main.rs`：应用装配、单实例、窗口与退出语义、`backend_connection` 命令。
+- `src-tauri/src/sidecar.rs`：sidecar 监管、协议解析、重启退避、日志与路径解析。
 - `probe/`：静态探针页，验证跨源 `fetch`、预检、SSE 与 CSP。
 - `scripts/probe-server.mjs`：仅开发使用的回声与 SSE 服务。
 - `scripts/probe.mjs`：探针启动器。
@@ -33,6 +47,6 @@ node scripts/probe.mjs --binary src-tauri/target/debug/lazygoal-desktop
 
 ## 限制
 
-- 仅支持 macOS，尚未打包、签名或公证。
-- 未持久化任何状态；探针结果只存在于本次运行的进程输出与页面中。
-- 不提供业务接口、项目导航或 sidecar 监管。
+- 仅支持 macOS，尚未打包、签名或公证；release 形态的 `Resources/sidecar` 与 `lazygoal-node` 在打包切片配置。
+- 不提供业务接口或项目导航；页面仍是探针。
+- 关窗不终止应用的行为尚未自动化验证。
