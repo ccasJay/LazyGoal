@@ -21,12 +21,23 @@ export interface BrowserProjectSummary {
     readonly workspaceRoot: string;
 }
 
-/** 按目录打开项目的结果。 */
+/**
+ * 按目录打开项目的结果。
+ *
+ * @remarks
+ * 拒绝结果区分路径无效、项目被锁定、Home 缺少模型配置、设置文件无效与其他启动失败。
+ * 错误码是稳定契约，路由据此映射状态码，不依赖错误消息文本。
+ */
 export type BrowserProjectOpenResult =
     | { readonly ok: true; readonly project: BrowserProjectSummary }
     | {
         readonly ok: false;
-        readonly error: "project_not_found" | "project_locked" | "project_open_failed";
+        readonly error:
+            | "project_not_found"
+            | "project_locked"
+            | "project_model_configuration_required"
+            | "project_settings_invalid"
+            | "project_open_failed";
     };
 
 /**
@@ -58,9 +69,10 @@ export interface BrowserProjectPort {
  * 创建打开、列出与关闭项目的 HTTP 路由。
  *
  * @remarks
- * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，
- * 其余启动失败返回 `500 project_open_failed`。请求体不是含非空 `directory` 的对象时
- * 返回 `400 invalid_project_request`。外层的访问控制由挂载方负责。
+ * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁返回 `409 project_locked`，
+ * Home 缺少可用的模型配置返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效返回
+ * `409 project_settings_invalid`，其余启动失败返回 `500 project_open_failed`。
+ * 请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`。外层的访问控制由挂载方负责。
  *
  * @param port - 本地项目宿主端口。
  * @returns 可挂载到本机 HTTP 服务的项目管理路由。
@@ -87,10 +99,16 @@ export function createBrowserProjectRoutes(port: BrowserProjectPort): Hono {
         }
         const result = await port.open(directory);
         if (!result.ok) {
-            const status = result.error === "project_not_found" ? 400
-                : result.error === "project_locked" ? 409
-                    : 500;
-            return context.json({ error: result.error }, status);
+            switch (result.error) {
+                case "project_not_found":
+                    return context.json({ error: result.error }, 400);
+                case "project_locked":
+                case "project_model_configuration_required":
+                case "project_settings_invalid":
+                    return context.json({ error: result.error }, 409);
+                case "project_open_failed":
+                    return context.json({ error: result.error }, 500);
+            }
         }
         return context.json(result.project);
     });

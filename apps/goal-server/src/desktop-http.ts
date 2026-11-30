@@ -9,6 +9,11 @@ import {
     type HttpServiceAddress,
     type HttpServiceMiddleware,
 } from "../../../packages/http/src/index";
+import { LLMConfigurationError } from "../../../packages/llm-core/src/index";
+import {
+    SettingsConfigurationError,
+    SettingsFileError,
+} from "../../../packages/config/src/index";
 import { LocalHost } from "./local-host";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
@@ -120,6 +125,12 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                     },
                 };
             } catch (error) {
+                if (error instanceof LLMConfigurationError) {
+                    return { ok: false, error: "project_model_configuration_required" };
+                }
+                if (error instanceof SettingsFileError || error instanceof SettingsConfigurationError) {
+                    return { ok: false, error: "project_settings_invalid" };
+                }
                 const code = error instanceof Error
                     ? (error as NodeJS.ErrnoException).code
                     : undefined;

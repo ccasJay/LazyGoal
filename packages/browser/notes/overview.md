@@ -45,7 +45,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 ## 项目作用域路由
 
-`createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`。
+`createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，宿主 Home 缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`。
 
 `createBrowserProjectGoalRoutes` 把现有 Goal 路由整组挂载到 `/api/projects/:workspaceId` 下：项目段后的路径以 `/api/` 开头时原样交给 `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`，因此 JSON 校验、状态码、窄投影与 SSE 编码与单项目 Web 入口共用同一实现。未打开或正在关闭的项目返回 `404 project_not_open`。调用方可通过 `createExtraRoutes(workspaceId)` 为同一项目追加路由；每条路由按自身 `prefix` 挂载，用于补齐 Web 现有只读路由。宿主访问控制由挂载方负责；桌面 sidecar 用独立 Bearer 令牌与 CORS allowlist 保护全部路由。
 

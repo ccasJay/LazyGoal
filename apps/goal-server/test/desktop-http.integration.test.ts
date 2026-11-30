@@ -290,6 +290,168 @@ test("the project model catalog follows settings hot reload", { timeout: 120_000
     }
 });
 
+test("a project reports model configuration errors and completes a goal after settings are fixed", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment({ withSettings: false });
+    const server = createDesktopHttpServer({
+        token: TOKEN,
+        env: environment.env,
+        externalId: "desktop-http-test",
+    });
+    let events: SseReader | undefined;
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+
+        const rejected = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
+        assert.equal(rejected.body.error, "project_model_configuration_required");
+        const listed = await request("/api/projects");
+        assert.equal(listed.status, 200, JSON.stringify(listed.body));
+        assert.deepEqual(listed.body.projects, []);
+
+        await environment.writeRawSettings('{ "providers": ');
+        const invalidFile = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(invalidFile.status, 409, JSON.stringify(invalidFile.body));
+        assert.equal(invalidFile.body.error, "project_settings_invalid");
+        const listedAfterInvalidFile = await request("/api/projects");
+        assert.equal(listedAfterInvalidFile.status, 200, JSON.stringify(listedAfterInvalidFile.body));
+        assert.deepEqual(listedAfterInvalidFile.body.projects, []);
+
+        await environment.writeSettings("primary", "gpt-4o-mini", 200_000, "undeclared-model");
+        const invalidSelection = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(invalidSelection.status, 409, JSON.stringify(invalidSelection.body));
+        assert.equal(invalidSelection.body.error, "project_settings_invalid");
+        const listedAfterInvalidSelection = await request("/api/projects");
+        assert.equal(listedAfterInvalidSelection.status, 200, JSON.stringify(listedAfterInvalidSelection.body));
+        assert.deepEqual(listedAfterInvalidSelection.body.projects, []);
+
+        // 16k 窗口会在首个 decide 前触发输入阈值 checkpoint，脚本化模型无法满足该流程；
+        // 这里使用足以容纳 Prompt Bundle 的窗口。
+        await environment.writeSettings("primary", "gpt-4o-mini", 200_000);
+        const opened = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const workspaceId = readString(opened.body, "workspaceId");
+
+        const models = await waitForCatalogModel(
+            request,
+            `/api/projects/${workspaceId}/models`,
+            "gpt-4o-mini",
+        );
+        assert.equal(models.name, "primary");
+
+        const goalId = "configured-goal";
+        const goals = `/api/projects/${workspaceId}/goals`;
+        const created = await request(goals, {
+            method: "POST",
+            body: { goalId, inputId: "configured-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const runId = readString(created.body, "runId");
+
+        const waiting = await waitForSession(request, `${goals}/${goalId}`, (session) =>
+            session.waitingFor === "ask_user");
+        assert.equal(waiting.runId, runId);
+        const interaction = readInteraction(waiting);
+
+        events = await openEventStream(address.origin, `${goals}/${goalId}/events`);
+        const sync = await events.next(10_000);
+        assert.ok(sync !== undefined, "the subscribed run must receive an initial state sync");
+        assert.equal(sync.type, "state_sync");
+        assert.equal(readEventState(sync).runId, runId);
+        assert.equal(readEventState(sync).interaction?.interactionId, interaction.interactionId);
+        assert.equal(readEventState(sync).interaction?.requestId, interaction.requestId);
+
+        const details = await request(
+            `${goals}/${goalId}/interaction-details?runId=${encodeURIComponent(runId)}`
+                + `&interactionId=${encodeURIComponent(interaction.interactionId)}`,
+        );
+        assert.equal(details.status, 200, JSON.stringify(details.body));
+        const detail = details.body.detail;
+        assert.ok(typeof detail === "object" && detail !== null);
+        const questions = (detail as Record<string, unknown>).questions;
+        assert.ok(Array.isArray(questions));
+        const question = (questions as readonly Record<string, unknown>[])[0];
+        assert.ok(question !== undefined);
+        const questionId = readString(question, "id");
+        const options = question.options;
+        assert.ok(Array.isArray(options));
+        const optionId = readString((options as readonly Record<string, unknown>[])[0] ?? {}, "id");
+
+        const answered = await request(`${goals}/${goalId}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "respond",
+                inputId: "configured-answer",
+                runId,
+                requestId: interaction.requestId,
+                response: {
+                    kind: "answer_ask_user",
+                    answers: [{ questionId, optionIds: [optionId] }],
+                },
+            },
+        });
+        assert.equal(answered.status, 202, JSON.stringify(answered.body));
+
+        const completed = await waitForSession(request, `${goals}/${goalId}`, (session) =>
+            session.runStatus === "completed");
+        assert.equal(completed.runId, runId);
+
+        let completedEvent = false;
+        let committedAnswer: Record<string, unknown> | undefined;
+        const eventDeadline = Date.now() + 45_000;
+        while ((!completedEvent || committedAnswer === undefined) && Date.now() < eventDeadline) {
+            const event: Record<string, unknown> | undefined = await events.next(
+                Math.max(1, eventDeadline - Date.now()),
+            );
+            assert.ok(event !== undefined, "the stream must deliver the completion and the committed answer");
+            if (event.type === "state_sync" && readEventState(event).runStatus === "completed") {
+                completedEvent = true;
+            }
+            if (event.type === "message_committed" && event.runId === runId) {
+                const message = event.message as Record<string, unknown> | undefined;
+                if (message?.role === "assistant" && message.purpose === "answer") {
+                    committedAnswer = message;
+                }
+            }
+        }
+        assert.equal(completedEvent, true);
+        assert.ok(committedAnswer !== undefined, "the stream must deliver the committed answer");
+        assert.equal(committedAnswer.role, "assistant");
+        assert.equal(committedAnswer.runId, runId);
+        assert.equal(committedAnswer.purpose, "answer");
+        assert.match(readString(committedAnswer, "content"), /Option A/);
+        const messageId = readString(committedAnswer, "messageId");
+
+        const messages = await request(`${goals}/${goalId}/messages?limit=50`);
+        assert.equal(messages.status, 200, JSON.stringify(messages.body));
+        assert.ok(Array.isArray(messages.body.messages));
+        const persisted = (messages.body.messages as readonly Record<string, unknown>[])
+            .find((message) => message.messageId === messageId);
+        assert.ok(persisted !== undefined, "the committed answer must be persisted");
+        assert.equal(persisted.role, "assistant");
+        assert.equal(persisted.runId, runId);
+    } finally {
+        await events?.close();
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 interface TestResponse {
     readonly status: number;
     readonly body: Record<string, unknown>;
@@ -467,26 +629,44 @@ async function waitForCatalogModel(
 interface HotReloadEnvironment {
     readonly project: string;
     readonly env: NodeJS.ProcessEnv;
-    writeSettings(connection: string, model: string): Promise<void>;
+    writeSettings(
+        connection: string,
+        model: string,
+        contextWindow?: number,
+        selectedModel?: string,
+    ): Promise<void>;
+    writeRawSettings(text: string): Promise<void>;
     cleanup(): Promise<void>;
 }
 
-function settingsDocument(connection: string, model: string): string {
+function settingsDocument(
+    connection: string,
+    model: string,
+    contextWindow: number,
+    selectedModel = model,
+): string {
     return `${JSON.stringify({
         providers: {
             "openai-compatible": {
                 [connection]: {
                     apiKey: `sk-test-${connection}`,
                     baseUrl: "http://127.0.0.1:9/v1",
-                    models: [{ id: model, contextWindow: 16000, maxOutputTokens: 4096 }],
+                    models: [{ id: model, contextWindow, maxOutputTokens: 4096 }],
                 },
             },
         },
-        selection: { family: "openai-compatible", name: connection, model },
+        selection: { family: "openai-compatible", name: connection, model: selectedModel },
     }, null, 2)}\n`;
 }
 
-async function createHotReloadEnvironment(): Promise<HotReloadEnvironment> {
+interface HotReloadEnvironmentOptions {
+    /** 省略或为 `true` 时写入 `primary`/`gpt-4o-mini` 的初始设置。 */
+    readonly withSettings?: boolean;
+}
+
+async function createHotReloadEnvironment(
+    options: HotReloadEnvironmentOptions = {},
+): Promise<HotReloadEnvironment> {
     const root = await mkdtemp(join(tmpdir(), "lg-desktop-http-reload-"));
     const project = join(root, "project");
     const home = join(root, "home");
@@ -517,14 +697,23 @@ async function createHotReloadEnvironment(): Promise<HotReloadEnvironment> {
     for (const key of Object.keys(env)) {
         if (key.startsWith("LLM_")) delete env[key];
     }
-    const writeSettings = async (connection: string, model: string): Promise<void> => {
-        await writeFile(settingsFile, settingsDocument(connection, model), { mode: 0o600 });
+    const writeRawSettings = async (text: string): Promise<void> => {
+        await writeFile(settingsFile, text, { mode: 0o600 });
     };
-    await writeSettings("primary", "gpt-4o-mini");
+    const writeSettings = async (
+        connection: string,
+        model: string,
+        contextWindow = 16000,
+        selectedModel = model,
+    ): Promise<void> => {
+        await writeRawSettings(settingsDocument(connection, model, contextWindow, selectedModel));
+    };
+    if (options.withSettings !== false) await writeSettings("primary", "gpt-4o-mini");
     return {
         project,
         env,
         writeSettings,
+        writeRawSettings,
         cleanup: async () => { await rm(root, { recursive: true, force: true }); },
     };
 }

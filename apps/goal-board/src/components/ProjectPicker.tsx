@@ -13,6 +13,10 @@ const projectErrorMessages: Record<string, string> = {
   access_token_missing: "The desktop connection is not ready.",
   project_not_found: "That directory does not exist or is not a folder.",
   project_locked: "Another LazyGoal instance is using that project.",
+  project_model_configuration_required:
+    "No model is configured. Add a provider and default model to settings.json in your LazyGoal home, then open the project again.",
+  project_settings_invalid:
+    "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
   invalid_project_request: "The selected path cannot be opened.",
   invalid_project_response: "The backend returned an unexpected project response.",

@@ -112,14 +112,17 @@ export async function listProjects(signal?: AbortSignal): Promise<readonly Deskt
  * 按目录打开项目。
  *
  * @remarks
- * 已打开的项目复用现有实例并返回同一标识，因此重复打开不会新建项目。
+ * 已打开的项目复用现有实例并返回同一标识，因此重复打开不会新建项目。错误码
+ * `project_model_configuration_required` 表示 sidecar 的 Home 缺少 Provider 或默认模型选择；
+ * `project_settings_invalid` 表示 `settings.json` 的 JSON 语法或结构无效。补齐或修正配置后
+ * 可以重新打开同一目录。
  *
  * @param directory - 用户选择的项目根目录绝对路径。
  * @param signal - 取消请求的信号。
  * @returns 打开后的项目身份。
  * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时，
- * 错误码为 `project_not_found`、`project_locked`、`invalid_project_request` 或
- * `project_open_failed`。
+ * 错误码为 `project_not_found`、`project_locked`、`project_model_configuration_required`、
+ * `project_settings_invalid`、`invalid_project_request` 或 `project_open_failed`。
  * @example
  * ```ts
  * const project = await openProject("/workspace/project");

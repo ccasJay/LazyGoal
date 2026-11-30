@@ -20,7 +20,7 @@ Goal Board 只消费 `@lazygoal/web-contracts` 导出的 DTO 与生成绑定，�
 
 连接四元组整体替换，替换或清除只通知一次订阅者；`hostEpoch` 标识一次 sidecar 启动实例，供页面区分不同后端实例。[main.tsx](../src/main.tsx) 在桌面模式下先取得连接再挂载 `WorkspaceShell`，命令失败时只显示可重试的错误态。宿主事件 `backend://status` 为 `restarting` 或 `failed` 时页面丢弃旧连接并展示当前状态，重新 `ready` 后再次读取连接；IPC 返回值在注入前按当前字段契约校验一次。
 
-未打开项目时显示 [ProjectPicker](../src/components/ProjectPicker.tsx)：列出 sidecar 中已打开的项目，选择目录打开新项目，或关闭项目。打开与关闭经 [desktop-projects.ts](../src/desktop-projects.ts) 访问 `/api/projects`，成功后用 `selectWorkspace` 替换连接中的项目标识并保持地址与令牌不变。项目变化会更换 `WorkspaceShell` 的 key，因此旧项目的 SSE、指标轮询与界面状态都会被清理，新项目重新加载；`Switch project` 只把页面切回项目选择页，不关闭 sidecar 中的项目。
+未打开项目时显示 [ProjectPicker](../src/components/ProjectPicker.tsx)：列出 sidecar 中已打开的项目，选择目录打开新项目，或关闭项目。打开与关闭经 [desktop-projects.ts](../src/desktop-projects.ts) 访问 `/api/projects`，成功后用 `selectWorkspace` 替换连接中的项目标识并保持地址与令牌不变。打开失败按稳定错误码显示提示；模型配置缺失或设置文件无效时，指引检查 LazyGoal Home 的 `settings.json`，并在补全或修正配置后重试。项目变化会更换 `WorkspaceShell` 的 key，因此旧项目的 SSE、指标轮询与界面状态都会被清理，新项目重新加载；`Switch project` 只把页面切回项目选择页，不关闭 sidecar 中的项目。
 
 Web 模式不注入连接，也不渲染项目选择页；没有令牌时仍显示 Web 专用的连接提示。
 

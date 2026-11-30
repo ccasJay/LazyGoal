@@ -32,7 +32,8 @@ sidecar 产物由 `apps/goal-server` 的构建脚本生成；Goal Board 产物�
 页面是项目状态的唯一持有者。sidecar 就绪后 `workspaceId` 为 `null`，页面显示项目选择页：
 
 - `GET /api/projects` 列出 sidecar 已打开的项目，可选择其中一个回到 Goal Board。
-- `打开目录…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
+- `Open directory…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
+- 打开失败且错误码为 `project_model_configuration_required` 或 `project_settings_invalid` 时，页面提示检查 LazyGoal Home 的 `settings.json`；缺少配置时补齐 Provider 与默认模型，文件无效时修正 JSON 语法或字段，随后重新打开同一目录即可，sidecar 仍在运行时不需要重启应用。
 - `Close` 调用 `DELETE /api/projects/:workspaceId` 关闭项目，只影响该项目。
 
 Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。sidecar 重启时页面丢弃旧连接，就绪后重新读取；项目列表随 sidecar 进程消失，需要重新选择。

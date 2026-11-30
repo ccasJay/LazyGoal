@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | BrowserSessionAccess | 短期 Bearer 能力与由其派生的非秘密 external Actor ID；Actor ID 不替代请求授权。 | [浏览器服务边界](../README.md) | [访问边界](./overview.md)、[访问能力](../src/browser-session-access.ts) |
 | Bearer 头校验 | 常量时间比较 `Authorization: Bearer`；浏览器会话与桌面 sidecar 共用同一判定，不记录或回写令牌。 | [浏览器服务边界](../README.md) | [访问能力](../src/browser-session-access.ts) |
-| 项目管理路由 | `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId` 只映射宿主端口结果；目录不存在、项目锁冲突与关闭失败分别返回稳定状态码。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
+| 项目管理路由 | `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId` 只映射宿主端口结果；目录不存在、项目锁冲突、模型配置缺失、设置文件无效与关闭失败分别返回稳定状态码。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目作用域 Goal 路由 | 按路径 `workspaceId` 解析 Goal API 端口；项目段后的 `/api/...` 原样复用，`/goals/...` 简写补上 `/api`；未打开或正在关闭返回 `project_not_open`，解析、投影与 SSE 编码不另建实现。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目附加路由 | `createExtraRoutes(workspaceId)` 返回带前缀的路由组，追加到同一项目子应用；用于接入 workspace、轨迹、模型输入、Spec 草案与指标等只读路由。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts) |
 | Health probe route | 精确的 `GET /healthz` 固定返回 `{"status":"ok"}`，不读取业务依赖或诊断信息；仅该路由免 Bearer 校验，Host 与已提供的 Origin／Fetch Metadata 校验仍生效。 | [浏览器服务边界](../README.md) | [路由](../src/browser-healthz.ts)、[访问边界](../src/browser-session-access.ts) |
