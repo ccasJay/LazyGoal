@@ -21,4 +21,4 @@ Token 汇总只纳入供应商确认用量；无可确认用量的调用计入�
 
 ## 查询路由
 
-模块提供只读 JSON 快照和 SSE 更新路由，并将其作为 Hono 子应用交给通用 [`HTTP Host`](../../http/notes/overview.md) 挂载。路由只接受 GET，检查回环 Host 与同源 Origin，不启用 CORS；SSE 连接断开或写入超时会取消对应订阅。
+模块提供只读 JSON 快照和 SSE 更新路由，并将其作为 Hono 子应用交给通用 [`HTTP Host`](../../http/notes/overview.md) 挂载。路由只接受 GET，检查回环 Host；`Origin` 默认必须与 Host 同源，调用方可通过 `allowOrigin` 注入其他 allowlist（桌面 sidecar）。路由本身不添加 CORS 响应头；SSE 连接断开或写入超时会取消对应订阅。

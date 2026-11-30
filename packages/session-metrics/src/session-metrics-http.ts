@@ -7,22 +7,55 @@ const SLOW_CLIENT_WRITE_TIMEOUT_MS = 5_000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 
 /**
+ * 指标路由的跨源来源判定。
+ *
+ * @remarks
+ * 省略 `allowOrigin` 时只接受与 Host 同源且 Host 为回环地址的请求。
+ *
+ * @example
+ * ```ts
+ * const options: SessionMetricsRoutesOptions = {
+ *     allowOrigin: (origin) => allowedOrigins.has(origin),
+ * };
+ * ```
+ */
+export interface SessionMetricsRoutesOptions {
+    /**
+     * 判定带 `Origin` 的请求是否被允许。
+     *
+     * @remarks
+     * 省略时只接受与 Host 同源的请求。桌面宿主通过该入口接入自己的 Origin
+     * allowlist，因为页面源与回环服务不同源；Host 仍必须是回环地址。
+     * @param origin - 请求的 `Origin` 头。
+     * @param host - 请求的 `Host` 头。
+     * @returns 允许请求时返回 `true`。
+     */
+    readonly allowOrigin?: (origin: string, host: string) => boolean;
+}
+
+/**
  * 创建会话指标只读 JSON 与 SSE 路由。
  *
  * @remarks
  * 返回的 Hono 子应用可挂载到通用本机 HTTP 服务。路由只接受 GET、校验回环
- * Host 与同源 Origin，不添加 CORS 允许头；SSE 客户端断开或写入超过时限时
- * 取消订阅。
+ * Host，并按默认同源规则或注入的 `allowOrigin` 判定 `Origin`；不自行添加 CORS 响应头。
+ * SSE 客户端断开或写入超过时限时取消订阅。
  *
  * @param service - 负责快照读取与更新订阅的会话指标服务。
+ * @param options - 跨源来源判定；省略时只接受与 Host 同源的请求。
  * @returns 可交给 `HttpService.mount()` 的 Hono 路由子应用。
  * @example
  * ```ts
- * const routes = createSessionMetricsRoutes(metricsService);
+ * const routes = createSessionMetricsRoutes(metricsService, {
+ *     allowOrigin: (origin) => allowedOrigins.has(origin),
+ * });
  * httpService.mount("/", routes);
  * ```
  */
-export function createSessionMetricsRoutes(service: SessionMetricsService): Hono {
+export function createSessionMetricsRoutes(
+    service: SessionMetricsService,
+    options: SessionMetricsRoutesOptions = {},
+): Hono {
     const routes = new Hono();
 
     routes.use("/goals/*", async (context, next) => {
@@ -32,8 +65,13 @@ export function createSessionMetricsRoutes(service: SessionMetricsService): Hono
         }
 
         const origin = context.req.header("origin");
-        if (origin !== undefined && !isSameOrigin(origin, host)) {
-            return context.json({ error: "cross_origin_denied" }, 403);
+        if (origin !== undefined) {
+            const allowed = options.allowOrigin === undefined
+                ? isSameOrigin(origin, host)
+                : options.allowOrigin(origin, host);
+            if (!allowed) {
+                return context.json({ error: "cross_origin_denied" }, 403);
+            }
         }
         await next();
     });

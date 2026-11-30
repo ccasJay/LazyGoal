@@ -67,9 +67,11 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 ## 桌面 sidecar 与项目作用域路由
 
-`createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。静态资源、设置读写和 Provider 动作端点不属于该入口。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。
+`createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。跨源页面请求先按 `LAZYGOAL_ALLOWED_ORIGINS` 的逗号分隔 allowlist 精确校验：允许的来源预检返回 `204`，其他带 `Origin` 的请求返回 `403 origin_not_allowed`；不带 `Origin` 的 CLI 请求保持原有 Bearer 行为。静态资源、设置读写和 Provider 动作端点不属于该入口。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。
 
-`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。`/api/projects/:workspaceId/*` 去掉项目段后复用同一个 `createBrowserGoalRoutes`：Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
+`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
+
+每个已打开项目还挂载六组只读路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由不注入工作区数据目录，`POST /api/project/architecture/metrics/refresh` 在 sidecar 中返回 `503 metrics_refresh_unavailable`。
 
 `ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。模型目录只发布项目当前配置的默认模型，默认选择在每次目录读取与创建受理时从 Runtime 重新读取，设置文件热加载后立即跟随；在线目录、模型切换与默认偏好写入尚未接入桌面入口。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 

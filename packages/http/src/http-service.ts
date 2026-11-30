@@ -75,16 +75,16 @@ export interface HttpService {
  *
  * @remarks
  * 中间件会在路由匹配前运行，可用于统一访问控制和响应头；省略时保持
- * 原有路由行为。
+ * 原有路由行为。传入数组时按数组顺序执行，后一项在前一项的 `next()` 之后运行。
  *
  * @example
  * ```ts
- * const service = createHttpService({ middleware: accessGuard });
+ * const service = createHttpService({ middleware: [corsGuard, accessGuard] });
  * ```
  */
 export interface HttpServiceOptions {
-    /** 在已挂载路由前运行的请求中间件。 */
-    readonly middleware?: HttpServiceMiddleware;
+    /** 在已挂载路由前运行的请求中间件或有序中间件列表。 */
+    readonly middleware?: HttpServiceMiddleware | readonly HttpServiceMiddleware[];
 }
 
 /**
@@ -126,8 +126,13 @@ class LocalHttpService implements HttpService {
     private lifecycle: "created" | "starting" | "running" | "closed" = "created";
 
     constructor(options: HttpServiceOptions) {
-        if (options.middleware !== undefined) {
-            this.app.use("*", options.middleware);
+        const middleware = options.middleware === undefined
+            ? []
+            : typeof options.middleware === "function"
+                ? [options.middleware]
+                : options.middleware;
+        for (const entry of middleware) {
+            this.app.use("*", entry);
         }
     }
 

@@ -8,3 +8,4 @@
 | SettledContextOccupancy | `readSettledContextOccupancy` 返回的当前 Run 严格已结算上下文占用，供阈值压缩判定，绝不回退旧值。 | [会话指标](../README.md) | [模块说明](./overview.md) |
 | Context 工作窗口容量 | 模型窗口或用户配置的容量，不依赖调用用量是否已结算。 | [会话指标](../README.md) | [模块说明](./overview.md) |
 | MetricsCoverage | 用量事实覆盖状态。 | [会话指标](../README.md) | [模块说明](./overview.md) |
+| 指标路由 Origin 策略 | Host 必须为回环地址；Origin 默认必须与 Host 同源，可注入 `allowOrigin` 放行指定跨源来源；路由不添加 CORS 响应头。 | [会话指标](../README.md) | [HTTP 路由](../src/session-metrics-http.ts) |

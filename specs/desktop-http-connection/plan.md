@@ -106,6 +106,10 @@ Web 客户端使用无工作区路径（`/api/goals`、`/api/control`、`/api/se
 - Tauri CSP 显式配置 `connect-src 'self' http://127.0.0.1:*`（端口动态，只能通配）。
 - 生产页面源为 `tauri://localhost`，macOS 开发模式（`tauri dev`）为 `http://127.0.0.1:1430`；allowlist 在开发时必须同时接受两者。
 - CSP 还必须允许 Tauri IPC 的 `ipc: http://ipc.localhost`，否则命令调用产生 `connect-src` 违规。
+
+**S1 实现**
+
+`desktop-cors.ts` 解析 `LAZYGOAL_ALLOWED_ORIGINS` 并精确匹配。`createHttpService` 接受有序中间件数组，CORS 先于 Bearer 执行：允许的预检返回 `204` 与协商头，不允许的来源返回 `403 origin_not_allowed`，不带 `Origin` 的请求继续按 Bearer 工作。正常响应回显 `Access-Control-Allow-Origin` 与 `Vary: Origin`，包括 SSE。指标路由通过 `allowOrigin` 使用同一 allowlist，保留自身的回环 Host 校验。
 - Windows 的 Private Network Access 预检可能额外要求 `Access-Control-Allow-Private-Network: true`，留到 Windows 打包时验证。
 
 ### B4 桌面路由缺口
@@ -133,6 +137,10 @@ Web 端由 CLI 挂了 9 组路由，桌面 sidecar 只挂了两组（项目 CRUD
 - 架构路由包含扫描、源码版本与指标刷新（含写操作），需要单独验收，并确认其写入不影响工作区。
 - 静态资源与 `/healthz` 不挂：页面由 Tauri 托管，存活状态由 Rust 的 READY 掌握。
 - 新增一组路由面宽测试：枚举期望的路由族并断言桌面服务全部可达；CORS 预检测试覆盖带与不带 Origin 的请求。
+
+**S1 实现**
+
+`ProjectInstance.createReadApiDependencies()` 暴露 Runtime 中的 Goal Store、轨迹查询、模型输入、Spec 草案与指标服务。`createBrowserProjectGoalRoutes` 新增 `createExtraRoutes(workspaceId)`，按前缀把只读路由追加到同一项目子应用。`desktop-project-read-routes.ts` 组合 workspace、architecture、trajectory、model-inputs 与 spec-drafts 路由，并把 metrics 路由挂到 `/api`。项目段后的路径以 `/api/` 开头时原样转发，否则补上 `/api`，因此完整 API 路径与 `/goals/...` 简写都可命中。
 
 ### B5 macOS 直连可行性验证与失败退路
 

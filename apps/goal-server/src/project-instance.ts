@@ -339,6 +339,33 @@ export async function resolveLocalProjectIdentity(
 }
 
 /**
+ * 项目作用域只读路由所需的运行时依赖。
+ *
+ * @remarks
+ * 全部引用项目自身的 Runtime 实例，不新建 Store、Scheduler 或指标服务。调用方应通过
+ * `LocalHost.findProject` 取得仍可受理请求的实例，并在项目关闭后丢弃依赖。
+ *
+ * @example
+ * ```ts
+ * const dependencies = project.createReadApiDependencies();
+ * ```
+ */
+export interface ProjectReadApiDependencies {
+    /** 规范化后的项目执行根目录。 */
+    readonly workspaceRoot: string;
+    /** 正式工作区 Goal Store；只读路由用它验证 Goal 与已提交引用。 */
+    readonly workspaceGoalStore: RuntimeComposition["workspaceGoalStore"];
+    /** 正式工作区轨迹查询端口；只读取固定 Snapshot 水位内的记录。 */
+    readonly workspaceTrajectoryStore: RuntimeComposition["workspaceTrajectoryStore"];
+    /** 按 Goal 与 Run 读取模型输入记录。 */
+    readonly readWorkspaceModelInputs: RuntimeComposition["readWorkspaceModelInputs"];
+    /** 按 Goal、Run 与摘要读取已提交 Spec 草案。 */
+    readonly readWorkspaceRunSpec: RuntimeComposition["readWorkspaceRunSpec"];
+    /** 项目的会话指标服务；指标路由用它读取快照与订阅更新。 */
+    readonly sessionMetricsService: RuntimeComposition["sessionMetricsService"];
+}
+
+/**
  * 单个项目的 Runtime、Trigger Store、Supervisor 锁与 Worker 调度器。
  *
  * @remarks
@@ -517,6 +544,30 @@ export class ProjectInstance {
             externalId: this.externalId,
         });
         return this.goalApiPort;
+    }
+
+    /**
+     * 返回只读 HTTP 路由所需的项目运行时依赖。
+     *
+     * @remarks
+     * 返回的对象只转发本实例的 Runtime 成员，不创建新的 Store、Scheduler 或指标服务。
+     * 调用方应只对 `LocalHost.findProject` 返回的实例构造路由，并在项目关闭后停止使用。
+     *
+     * @returns 六组只读路由共用的依赖视图。
+     * @example
+     * ```ts
+     * const dependencies = project.createReadApiDependencies();
+     * ```
+     */
+    createReadApiDependencies(): ProjectReadApiDependencies {
+        return {
+            workspaceRoot: this.runtime.workspaceRoot,
+            workspaceGoalStore: this.runtime.workspaceGoalStore,
+            workspaceTrajectoryStore: this.runtime.workspaceTrajectoryStore,
+            readWorkspaceModelInputs: this.runtime.readWorkspaceModelInputs,
+            readWorkspaceRunSpec: this.runtime.readWorkspaceRunSpec,
+            sessionMetricsService: this.runtime.sessionMetricsService,
+        };
     }
 
     /**

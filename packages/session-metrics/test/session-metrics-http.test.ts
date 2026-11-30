@@ -11,6 +11,7 @@ import type {
     ModelCallMetricRecord,
 } from "../../runtime/src/model-call-metrics";
 import { createSessionMetricsRoutes, SessionMetricsService } from "../src/index";
+import type { SessionMetricsRoutesOptions } from "../src/index";
 
 const profile = {
     id: "http-metrics-profile",
@@ -66,9 +67,9 @@ function createHarness() {
     };
 }
 
-async function startRoutes(service: SessionMetricsService) {
+async function startRoutes(service: SessionMetricsService, options?: SessionMetricsRoutesOptions) {
     const http = createHttpService();
-    http.mount("/", createSessionMetricsRoutes(service));
+    http.mount("/", createSessionMetricsRoutes(service, options));
     const address = await http.start(0);
     return { http, origin: address.origin };
 }
@@ -157,6 +158,29 @@ test("Session metrics routes reject invalid Host, cross-origin and non-GET reque
         assert.equal(mutation.status, 405);
         assert.deepEqual(await mutation.json(), { error: "method_not_allowed" });
         assert.equal(harness.records.length, 0);
+    } finally {
+        await http.close();
+    }
+});
+
+test("Session metrics routes accept an injected origin allowlist", async () => {
+    const harness = createHarness();
+    const { http, origin } = await startRoutes(harness.service, {
+        allowOrigin: (requestOrigin) => requestOrigin === "tauri://localhost",
+    });
+
+    try {
+        const allowed = await fetch(`${origin}/goals/goal-http-metrics/metrics`, {
+            headers: { origin: "tauri://localhost" },
+        });
+        assert.equal(allowed.status, 200);
+        assert.equal(allowed.headers.get("access-control-allow-origin"), null);
+
+        const denied = await fetch(`${origin}/goals/goal-http-metrics/metrics`, {
+            headers: { origin: "https://attacker.example" },
+        });
+        assert.equal(denied.status, 403);
+        assert.deepEqual(await denied.json(), { error: "cross_origin_denied" });
     } finally {
         await http.close();
     }

@@ -49,6 +49,37 @@ test("HttpService middleware runs before mounted routes", async () => {
     }
 });
 
+test("HttpService middleware arrays run in order around the route", async () => {
+    const events: string[] = [];
+    const service = createHttpService({
+        middleware: [
+            async (_context, next) => {
+                events.push("outer");
+                await next();
+            },
+            async (_context, next) => {
+                events.push("inner");
+                await next();
+            },
+        ],
+    });
+    const routes = new Hono().get("/order", (context) => {
+        events.push("route");
+        return context.json({ ok: true });
+    });
+    service.mount("/", routes);
+    const address = await service.start(0);
+
+    try {
+        const response = await fetch(`${address.origin}/order`);
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { ok: true });
+        assert.deepEqual(events, ["outer", "inner", "route"]);
+    } finally {
+        await service.close();
+    }
+});
+
 test("HttpService enforces mount and start lifecycle", async () => {
     const service = createHttpService();
     assert.throws(() => service.mount("relative", new Hono()), HttpServiceLifecycleError);

@@ -75,6 +75,8 @@
 - 六组只读路由在 `/api/projects/{id}/...` 下全部可达。
 - `npm --prefix apps/goal-server test` 全绿；`check:dependencies`、`check:docs` 通过。
 
+**结果**：CORS 中间件、只读依赖视图、额外路由挂载与六组只读路由已落地；新增 CORS 5 项、只读路由集成、指标 allowlist 与 HTTP 中间件顺序测试。Goal Server 195/195 通过。
+
 ## S2 客户端连接注入与路径改写
 
 **目标**：Goal Board 在桌面模式下使用注入的连接信息，Web 行为完全不变。
@@ -162,5 +164,5 @@
 ## 跨切片待办
 
 - 每完成一个切片，更新 `apps/desktop/notes/overview.md` 的当前职责与限制。
-- S0 完成后把探针结果写入 `plan.md` B5；S1 落地后更新 B3/B4 的实现说明。
+- S0 已写入 B5 实测结果；S1 已更新 B3/B4 的实现说明。
 - S5 前确认 `bin/rg` 与 Node 的签名顺序，避免 Tauri 重签覆盖 entitlements。
