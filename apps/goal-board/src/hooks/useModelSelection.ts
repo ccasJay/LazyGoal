@@ -6,6 +6,7 @@ import type {
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
+import { isDesktopRuntime } from "../api-connection";
 import { createModelDirectory, directoryValue, modelDirectoryKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
@@ -123,8 +124,8 @@ export function useModelSelection({
           || snapshot.session.runId !== selection.runId) {
           throw new BrowserApiError("stale_run", 409, true);
         }
-        const waiting = snapshot.session.runStatus === "waiting";
-        if (waiting && snapshot.session.waitingFor !== "blocked") {
+        const desktopWaiting = isDesktopRuntime() && snapshot.session.runStatus === "waiting";
+        if (desktopWaiting && snapshot.session.waitingFor !== "blocked") {
           throw new BrowserApiError("model_switch_not_allowed", 409, true);
         }
         const intent: ModelSelectionIntent = {
@@ -132,7 +133,7 @@ export function useModelSelection({
           intentId: crypto.randomUUID(),
           goalId: selection.goalId,
           runId: selection.runId,
-          ...(waiting ? { commitRevision: snapshot.session.commitRevision } : {}),
+          ...(desktopWaiting ? { commitRevision: snapshot.session.commitRevision } : {}),
           modelId,
           ...(catalog.name === undefined ? {} : { name: catalog.name }),
           persistAsDefault,

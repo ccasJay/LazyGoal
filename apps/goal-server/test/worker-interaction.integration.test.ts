@@ -9,6 +9,7 @@ import { projectInteractionView } from "../../../packages/runtime/src/interactio
 import { PERMISSION_PRESETS } from "../../../packages/permission/src/index";
 import { cancelTrigger, externalTestActor, interactionAnswerTrigger, workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
 import type { GoalUserAction } from "../../../packages/runtime/src/trigger";
+import { DefaultGoalModelSelectionCoordinator } from "../../../packages/runtime/src/goal-model-selection-coordinator";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
@@ -122,6 +123,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
 
     const defaultModel = "test-default-model";
     const selectedModel = "test-selected-model";
+    const switchedModel = "test-switched-model";
     const env = {
         LAZYGOAL_HOME: home,
         LLM_PROVIDER: "openai-compatible",
@@ -239,6 +241,13 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         assert.equal(interaction.goalId, goalId);
         assert.equal(interaction.replyTo, work.id);
 
+        if (route === "reattached-completion") {
+            const changed = await new DefaultGoalModelSelectionCoordinator({ store: goals }).updateModelSelection({
+                ref: { goalId, runId: waitingGoal.state.run.id },
+                selection: { ...waitingGoal.state.modelSelection, modelId: switchedModel },
+            });
+            assert.equal(changed.ok, true);
+        }
         if (route !== "direct") {
             receiveAuthorizedTrigger(triggers, interaction, interactionPrincipal);
             assert.equal(triggers.routeStatus(interaction.id), "unrouted");
@@ -309,7 +318,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         }
         await answering;
         await waitFor(() => triggers.routeStatus(interaction.id) === "routed" && triggers.queueRecord(goalId!)?.status === "terminal");
-        assert.deepEqual(requestedModels, [selectedModel, selectedModel]);
+        assert.deepEqual(requestedModels, [selectedModel, switchedModel]);
 
         const recoveredProcesses = await scheduler.processIds();
         assert.deepEqual(recoveredProcesses, workerProcesses);

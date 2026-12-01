@@ -90,7 +90,7 @@ const targetSelection: GoalModelSelection = {
     inputEstimator: { kind: "character-v1" },
 };
 
-test("GoalModelSelectionCoordinator: 只允许 blocked 等待点并检查修订", async () => {
+test("仅携带 blocked 修订的选模请求要求无待答问卷", async () => {
     // 1. ask_user 等待点
     const questionGoal: Goal = {
         ...createBaseTestGoal(),
@@ -110,12 +110,11 @@ test("GoalModelSelectionCoordinator: 只允许 blocked 等待点并检查修订"
             },
         },
     };
-    assert.equal(isSafeWaitingPointForModelSwitching(questionGoal), false);
-
     const store1 = new FakeGoalStore(questionGoal);
     const coordinator1 = new DefaultGoalModelSelectionCoordinator({ store: store1 });
     const res1 = await coordinator1.updateModelSelection({
         ref: { goalId: questionGoal.id, runId: questionGoal.state.run.id },
+        expectedRevision: questionGoal.state.commitRevision ?? 0,
         selection: targetSelection,
     });
     assert.equal(res1.ok, false);
@@ -123,6 +122,12 @@ test("GoalModelSelectionCoordinator: 只允许 blocked 等待点并检查修订"
         assert.equal(res1.error.code, "GOAL_NOT_WAITING");
     }
     assert.equal(store1.savedGoals.length, 0);
+    const questionSelection = await coordinator1.updateModelSelection({
+        ref: { goalId: questionGoal.id, runId: questionGoal.state.run.id },
+        selection: targetSelection,
+    });
+    assert.equal(questionSelection.ok, true);
+    assert.deepEqual(store1.goal?.state.run.pendingInteraction, questionGoal.state.run.pendingInteraction);
 
     // 2. executing blocked 等待点 (executing / run waiting 且无 pendingAction)
     const blockedGoal: Goal = {

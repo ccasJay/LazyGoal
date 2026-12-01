@@ -10,7 +10,7 @@
 | Goal 目录扫描 | 正式快照目录的摘要边界：历史扫描返回可解码摘要与不可解码快照数量，可恢复扫描保持损坏即拒绝。 | [Goal Runtime](../README.md) | [Goal Store 端口](../src/goal-store.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
-| Goal 模型选择 | 当前 Run 只在没有待决交互或 Action 的 `blocked` 等待点按匹配的提交修订保存；终态可为后继 Run 预选，中断须先结算。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
+| Goal 模型选择 | 常规模型选择接受安全等待或已结算终态。绑定修订的选择只接受同一无待决决定的 `blocked` 等待点。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
 | 被放弃的问答尝试 | 已追加但从未随 Snapshot 提交的问答恢复与决定事实；两条事实共享尝试身份，水位越过时整体记入排除集合，已提交视图、模型恢复与 Working Memory 继续忽略。 | [Goal Runtime](../README.md) | [问答结算](../src/ask-user-settlement.ts)、[提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 原生模型响应轨迹 | 仅接受后提交，并按身份与已结算事实回放；OpenAI-compatible 使用共享 blocks，其他 Provider 保留既有历史形状。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[原生历史](../../model-context/src/native-model-history.ts) |
 | 正式消息身份 | 每条已保存消息有稳定 `messageId`、所属 `runId` 和持久化 `position`；同源提交重试复用身份与位置，不从正文推导。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |

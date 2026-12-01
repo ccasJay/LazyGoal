@@ -98,9 +98,6 @@ test("安全等待点保存服务端目录验证后的模型，旧 Run 与不可
     store.goal = goalFor();
     const service = serviceFor(store);
     const commitRevision = store.goal.state.commitRevision ?? 0;
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
-        ok: false, error: "stale_revision",
-    });
     assert.deepEqual(await service.selectModel("goal-1", { runId: "old", modelId: "gpt-new", commitRevision }), {
         ok: false, error: "stale_run",
     });
@@ -108,7 +105,7 @@ test("安全等待点保存服务端目录验证后的模型，旧 Run 与不可
         ok: false, error: "model_not_selectable",
     });
     assert.equal(store.saves, 0);
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new", commitRevision }), {
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
         ok: true, goalId: "goal-1", runId: "run-1", selection: { modelId: "gpt-new" },
     });
     assert.deepEqual(store.goal?.state.modelSelection, chosen);
@@ -194,6 +191,9 @@ test("blocked 换模提交到执行所有者，且忽略保存为 Home 默认模
         },
     });
 
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+        ok: false, error: "stale_revision",
+    });
     const result = await service.selectModel("goal-1", {
         runId: "run-1", modelId: "gpt-new", commitRevision: 0, persistAsDefault: true,
     });

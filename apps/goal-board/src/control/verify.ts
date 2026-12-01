@@ -89,12 +89,11 @@ async function verifyModelSelection(
   try {
     const state = await browserApi.readGoalSessionState(intent.goalId);
     if (state.goal.currentRunId !== intent.runId) return "expired";
-    const catalog = await browserApi.listModels({
+    const { current } = await browserApi.listModelSources({
       goalId: intent.goalId,
       runId: intent.runId,
-      ...(intent.name === undefined ? {} : { name: intent.name }),
     });
-    if (catalog.currentModelId === intent.modelId && catalog.name === intent.name) return "applied";
+    if (current.modelId === intent.modelId && current.name === intent.name) return "applied";
     if (intent.commitRevision === undefined) return "not_applied";
     if (state.session?.runId === intent.runId && state.session.commitRevision === intent.commitRevision) {
       return "not_applied";

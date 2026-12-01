@@ -19,8 +19,7 @@ export type GoalModelSelectionErrorCode =
  * 提交 Goal 模型选择更新的请求参数。
  *
  * @remarks
- * 等待点选模提供 `expectedRevision`，使状态检查与模型选择提交在线性化边界内针对同一快照；
- * 为终态下一 Run 预选时可省略。
+ * `expectedRevision` 将命令绑定到一个无待决交互的 blocked 等待点。省略时沿用宿主的安全等待或终态预选入口。
  *
  * @example
  * ```ts
@@ -91,8 +90,7 @@ export interface GoalModelSelectionCoordinator {
  * 判断指定 Goal 是否处于允许保存模型选择的安全状态。
  *
  * @remarks
- * 等待状态只允许没有待决交互、Action、程序调用或中断的 `blocked` Run。终态允许为下一
- * Run 预选，已有中断须结算。
+ * 安全等待允许问答或 blocked，且没有待决 Action 或停止原因。终态允许为下一 Run 预选，已有中断须结算。
  *
  * @param goal - 当前目标 Goal 聚合。
  * @returns 是否为安全等待点。
@@ -109,21 +107,19 @@ export function isSafeWaitingPointForModelSwitching(goal: Goal): boolean {
 
     if (isRunEnded(run.status)) return run.interruption === undefined || run.interruption.status === "finished";
 
-    // 仅 Agent 主动 blocked 等待允许切换；问答、Action 审批与恢复都由各自命令处理。
-    if (
-        run.status === "waiting" &&
-        resolveWaitingFor(run) === "blocked" &&
-        run.pendingInteraction === undefined &&
-        run.pendingAction === undefined &&
-        run.pendingActionBatch === undefined &&
-        run.pendingProgram === undefined &&
-        run.interruption === undefined &&
-        run.stopReason === undefined
-    ) {
-        return true;
-    }
+    return run.status === "waiting" && run.pendingAction === undefined && run.stopReason === undefined;
+}
 
-    return false;
+/** 判断 Desktop 可绑定修订的 blocked 等待点；存在待决交互、Action、程序或中断时拒绝。 */
+export function isBlockedWaitingPointForModelSwitching(goal: Goal): boolean {
+    const run = goal.state.run;
+    return run.status === "waiting"
+        && isSafeWaitingPointForModelSwitching(goal)
+        && resolveWaitingFor(run) === "blocked"
+        && run.pendingInteraction === undefined
+        && run.pendingActionBatch === undefined
+        && run.pendingProgram === undefined
+        && run.interruption === undefined;
 }
 
 function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection {
@@ -194,8 +190,10 @@ export class DefaultGoalModelSelectionCoordinator implements GoalModelSelectionC
             };
         }
 
-        if (!isSafeWaitingPointForModelSwitching(goal)
-            || (request.expectedRevision !== undefined && goal.state.run.status !== "waiting")) {
+        const canSwitch = request.expectedRevision === undefined
+            ? isSafeWaitingPointForModelSwitching(goal)
+            : isBlockedWaitingPointForModelSwitching(goal);
+        if (!canSwitch) {
             return {
                 ok: false,
                 error: {

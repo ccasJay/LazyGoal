@@ -52,13 +52,13 @@ test("统一核验复用各资源现有身份", async (t) => {
   const previous = installWindow();
   try {
     const { verifyControlIntent } = await import("../src/control/verify");
-    const routes = new Map<string, () => Response>();
+    const routes = new Map<string, (url: string) => Response>();
     t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
       const url = String(input);
       const match = [...routes.entries()]
         .filter(([prefix]) => url === prefix || url.startsWith(`${prefix}?`) || url.startsWith(`${prefix}/`))
         .sort(([left], [right]) => right.length - left.length)[0];
-      return match === undefined ? Response.json({ error: "not_found" }, { status: 404 }) : match[1]();
+      return match === undefined ? Response.json({ error: "not_found" }, { status: 404 }) : match[1](url);
     });
 
     // SessionInput：只有 applied 收据确认已保存；未命中收据要求按原身份重试。
@@ -126,6 +126,7 @@ test("统一核验复用各资源现有身份", async (t) => {
     let currentRunId = "run-1";
     let sessionRevision = 4;
     let currentModelId = "model-1";
+    let currentModelConnection = "primary";
     routes.set("/api/goals/goal-1", () => Response.json({
       goal: { ...sessionGoal, currentRunId },
       session: {
@@ -134,21 +135,25 @@ test("统一核验复用各资源现有身份", async (t) => {
         waitingFor: "blocked", messages: { count: 0, recent: [] }, needsRecovery: false, executionOwner: true,
       },
     }));
-    routes.set("/api/goals/goal-1/models", () => Response.json({
-      provider: "openai",
-      name: "primary",
-      currentModelId,
-      models: [
-        { id: "model-1", displayName: "Model 1", availabilitySource: "live", metadataSource: "live", selectable: true },
-        { id: "model-2", displayName: "Model 2", availabilitySource: "live", metadataSource: "live", selectable: true },
-      ],
-    }));
+    routes.set("/api/goals/goal-1/models", (url) => {
+      const query = new URL(url, "http://localhost").searchParams;
+      if (query.get("view") === "sources") {
+        return Response.json({
+          current: { family: "openai", name: currentModelConnection, modelId: currentModelId },
+          sources: [],
+        });
+      }
+      return Response.json({ provider: "openai", name: query.get("name"), currentModelId, models: [] });
+    });
     const modelSelection: BrowserControlIntentCommand = {
       kind: "model_selection", intentId: "model-1", goalId: "goal-1", runId: "run-1",
       commitRevision: sessionRevision, modelId: "model-2", name: "primary", persistAsDefault: false,
     };
     assert.equal(await verifyControlIntent(modelSelection), "not_applied");
+    currentModelConnection = "another-connection";
+    assert.equal(await verifyControlIntent({ ...modelSelection, modelId: currentModelId }), "not_applied");
     sessionRevision += 1;
+    currentModelConnection = "primary";
     currentModelId = "model-2";
     assert.equal(await verifyControlIntent(modelSelection), "applied");
     currentRunId = "run-2";

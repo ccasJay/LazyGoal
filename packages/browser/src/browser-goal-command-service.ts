@@ -12,6 +12,7 @@ import type {
 import {
     isRunEnded,
     isSafeWaitingPointForModelSwitching,
+    isBlockedWaitingPointForModelSwitching,
     readInteractionDetail,
     type ActionApprovalReviewErrorCode,
     type InteractionDetail,
@@ -216,7 +217,7 @@ export class BrowserGoalCommandService {
      * 在允许的 Run 边界提交已重新验证的模型选择。
      *
      * @remarks
-     * 等待点切换携带读取时的会话修订；具备独立 Worker 的宿主可把提交交给执行所有者。
+     * 带会话修订的命令只针对发起时的 blocked 等待点。具备独立 Worker 的宿主把该提交交给执行所有者。
      * 终态 Run 仍可预选下一轮模型，且由 activeGoalIds 阻止结算中的写入。
      *
      * @param goalId - URL 路径中的 Goal 身份。
@@ -233,14 +234,20 @@ export class BrowserGoalCommandService {
         }
         const runEnded = isRunEnded(goal.state.run.status);
         const waiting = goal.state.run.status === "waiting";
-        if (!isSafeWaitingPointForModelSwitching(goal)
+        const expectedRevision = command.commitRevision;
+        const selectWaiting = this.dependencies.selectWaitingModelSelection;
+        const targetsBlockedWait = expectedRevision !== undefined || (waiting && selectWaiting !== undefined);
+        const canSwitch = targetsBlockedWait
+            ? isBlockedWaitingPointForModelSwitching(goal)
+            : isSafeWaitingPointForModelSwitching(goal);
+        if (!canSwitch
             || (this.dependencies.allowWaitingModelSelection === false && !runEnded)
             || (waiting && this.dependencies.allowWaitingModelSelection === true
-                && this.dependencies.selectWaitingModelSelection === undefined)
+                && selectWaiting === undefined)
             || (runEnded && this.activeGoalIds().includes(goalId))) {
             return { ok: false, error: "model_switch_not_allowed" };
         }
-        if (waiting && command.commitRevision === undefined) {
+        if (targetsBlockedWait && expectedRevision === undefined) {
             return { ok: false, error: "stale_revision" };
         }
         let selection: GoalModelSelection | undefined;
@@ -255,11 +262,10 @@ export class BrowserGoalCommandService {
         }
         if (selection === undefined) return { ok: false, error: "model_not_selectable" };
         if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-        if (waiting && command.commitRevision !== undefined
-            && this.dependencies.selectWaitingModelSelection !== undefined) {
-            const result = await this.dependencies.selectWaitingModelSelection({
+        if (expectedRevision !== undefined && selectWaiting !== undefined) {
+            const result = await selectWaiting({
                 ref: { goalId, runId: command.runId },
-                expectedRevision: command.commitRevision,
+                expectedRevision,
                 selection,
             });
             if (!result.ok) {
@@ -268,7 +274,7 @@ export class BrowserGoalCommandService {
         } else {
             const saved = await this.dependencies.modelSelectionCoordinator.updateModelSelection({
                 ref: { goalId, runId: command.runId },
-                ...(waiting && command.commitRevision !== undefined ? { expectedRevision: command.commitRevision } : {}),
+                ...(expectedRevision === undefined ? {} : { expectedRevision }),
                 selection,
             }, this.dependencies.control);
             if (!saved.ok) {

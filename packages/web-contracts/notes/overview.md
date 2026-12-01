@@ -20,7 +20,7 @@
 
 Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。正式完成候选答复可带稳定 `previewId`，仅用于关联先前公开预览，不包含候选正文；来源为模型正文或阶段正文的助手消息可带 `sourceKey`，guard 要求它只出现在有界助手消息上。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。
 
-模型目录的 `reasoningEfforts` 描述所选连接与模型支持的档位。新建与续接命令可用 `reasoningEffort` 为其创建的 Run 请求一个档位。等待点模型选择命令携带 `commitRevision`，服务端用它确认请求仍针对用户读取的同一 blocked 快照；终态 Run 的下一轮预选可省略该字段。修订过期时返回 `stale_revision`，客户端重读当前会话。
+模型目录的 `reasoningEfforts` 描述所选连接与模型支持的档位。新建与续接命令可用 `reasoningEffort` 为其创建的 Run 请求一个档位。Desktop 等待点模型选择携带 `commitRevision`，将命令限定在用户读取的同一 blocked 快照。过期修订返回 `stale_revision`，等待已经解除则拒绝该等待点命令。Web 的常规选择和终态 Run 的下一轮预选省略该字段。
 
 ## 共享合同与校验分层
 

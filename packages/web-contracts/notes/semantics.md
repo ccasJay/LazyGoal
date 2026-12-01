@@ -5,7 +5,7 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | Run 推理档位 | 目录声明可选档位，发送命令可指定单次 Run 的档位。 | [Web 传输契约](../README.md) | [源码](../src/wire.ts) |
-| BrowserModelSelectionCommand | 按 Goal 与 Run 选择模型；等待点提交携带当前会话 `commitRevision`，终态预选可省略；过期修订返回 `stale_revision`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
+| BrowserModelSelectionCommand | 按 Goal 与 Run 选择模型；Desktop 等待点通过 `commitRevision` 绑定当前 blocked 快照，失效时拒绝。Web 选择和终态预选省略该字段。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserModelSources | 分组选模的来源与当前选型坐标，端点仅投影域名。 | [Web 传输契约](../README.md) | [模型 DTO](../src/model.ts) |
 | BrowserGoalSession | 浏览器会话投影 DTO。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | Web wire Contract | 全部 Web HTTP、SSE 与浏览器 DTO 由 `wire.ts` 原生 TS 类型定义；Catalog 生成 Schema、校验器、Manifest 和类型化绑定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md)、[构建期 Catalog](../../../contracts/README.md) |

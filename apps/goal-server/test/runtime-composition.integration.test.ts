@@ -67,21 +67,6 @@ class AskUserAdapter implements LLMAdapter {
     }
 }
 
-class BlockedWaitAdapter implements LLMAdapter {
-    readonly provider = "openai";
-    readonly modelId = "model-runtime-composition";
-    readonly calls: LLMRequest[] = [];
-
-    async generate(request: LLMRequest): Promise<LLMResponse> {
-        this.calls.push(request);
-        return toolCallResponse({
-            callId: "fixture-wait",
-            toolId: "system_wait_for_input",
-            argumentsJson: JSON.stringify({ reason: "等待后续输入" }),
-        });
-    }
-}
-
 /** 连续提出三张问卷，之后进入 blocked 等待；用于交互处理端口用例。 */
 class RepeatingAskUserAdapter implements LLMAdapter {
     readonly provider = "openai";
@@ -338,7 +323,7 @@ test("构造中途失败结算自有资源、保留初始故障且不关闭借�
 test("在途权限、模型与归档删除操作参与关闭结算，关闭后写控制拒绝而读取可用", async () => {
     const fixture = await setupFixture();
     const permissionProfileStore = new BlockingPermissionProfileStore();
-    const adapter = new BlockedWaitAdapter();
+    const adapter = new AskUserAdapter();
     const runtime = await createRuntimeComposition({
         cwd: fixture.workspace,
         env: { LAZYGOAL_HOME: fixture.home } as NodeJS.ProcessEnv,

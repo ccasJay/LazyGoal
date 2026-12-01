@@ -862,6 +862,14 @@ test("blocked model selection and resume use the current Worker checkpoint", {
         await writeFile(modelRelease, "release-b\n");
         const completedB = await waitForSession(request, `${goalsB}/${goalId}`, (session) => session.runStatus === "completed");
         assert.equal(completedB.runId, runB);
+        await waitForExecutionInactive(request, `${goalsB}/${goalId}`);
+        const delayedSelection = await request(`${goalsB}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runB, commitRevision: waitingB.commitRevision, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(delayedSelection.status, 409, JSON.stringify(delayedSelection.body));
+        const settledModelB = await request(`${goalsB}/${goalId}/models?runId=${encodeURIComponent(runB)}`);
+        assert.equal(settledModelB.body.currentModelId, "gpt-4o-mini");
         const capturedRequests = (await readFile(modelRequests, "utf8")).trim().split("\n")
             .map((line) => JSON.parse(line) as { readonly model: string; readonly messages: string });
         assert.ok(capturedRequests.some((call) => call.model === "gpt-4o-mini"

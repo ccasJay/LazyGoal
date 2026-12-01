@@ -172,7 +172,8 @@ export function useGoalBoardApp() {
         || (["completed", "failed", "cancelled"].includes(session.runStatus)
           && session.execution?.state === "inactive"
           && (session.interruption === undefined || session.interruption.status === "finished"))
-      : isBlockedWaitingRun || ["completed", "failed", "cancelled"].includes(session.runStatus));
+      : session.pendingAction === undefined
+        && ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
 
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl

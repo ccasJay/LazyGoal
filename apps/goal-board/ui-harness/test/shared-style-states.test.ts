@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createSessionModelScenario, SESSION_MODEL_ALPHA } from "../src/scenarios/session-model-scenario";
 import { launchEnvironment } from "../src/view-registry";
 
 test("model picker stays anchored and restores focus on Escape", { timeout: 30_000 }, async () => {
-  const env = await launchEnvironment({
-    view: "session",
-    goalId: SESSION_MODEL_ALPHA.goalId,
-    scenario: createSessionModelScenario({ terminal: true }),
-  });
+  const env = await launchEnvironment({ view: "session" });
   try {
     const { page } = env;
     const trigger = page.getByRole("button", { name: /Change model/ });
