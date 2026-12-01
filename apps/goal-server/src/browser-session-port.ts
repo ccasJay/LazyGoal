@@ -275,27 +275,22 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 }
                 if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
                 if (goal.state.run.status !== "waiting") return { ok: false, error: "RUN_NOT_RESUMABLE" };
-                try {
-                    const resumed = await project.resumeBlocked({
-                        goalId,
-                        runId: input.runId,
-                        commitRevision: input.commitRevision,
-                        inputId: input.inputId,
-                        content: input.content,
-                    });
-                    if (!resumed.ok) return { ok: false, error: resumeRejection(resumed.error) };
-                } catch {
-                    const recovered = await readResumeReceipt(goalId, input);
-                    if (recovered?.kind === "existing") {
-                        return { ok: true, existing: true, receipt: recovered.receipt };
-                    }
-                    return { ok: false, error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE" };
-                }
+                const resumed = await project.resumeBlocked({
+                    goalId,
+                    runId: input.runId,
+                    commitRevision: input.commitRevision,
+                    inputId: input.inputId,
+                    content: input.content,
+                }).catch(() => ({
+                    ok: false as const,
+                    error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE",
+                }));
                 const committed = await readResumeReceipt(goalId, input);
                 if (committed?.kind === "existing") {
-                    return { ok: true, existing: false, receipt: committed.receipt };
+                    return { ok: true, existing: !resumed.ok, receipt: committed.receipt };
                 }
-                return { ok: false, error: "input_admission_failed" };
+                if (committed?.kind === "conflict") return { ok: false, error: "INPUT_CONFLICT" };
+                return { ok: false, error: resumed.ok ? "input_admission_failed" : resumeRejection(resumed.error) };
             }
             if (triggers.workerRecovery(goalId)?.status !== "pending") {
                 return {
@@ -741,6 +736,7 @@ function isTriggerIdentityConflict(error: unknown): boolean {
  */
 function resumeRejection(code: string): BrowserSessionInputErrorCode {
     switch (code) {
+        case "session_unavailable":
         case "STALE_REVISION":
         case "INTERACTION_REQUIRED":
         case "RUN_NOT_RESUMABLE":

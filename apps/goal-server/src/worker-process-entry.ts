@@ -48,6 +48,7 @@ type ChildMessage =
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: GoalSnapshotV1 }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: SteerInputResult }
+    | { readonly kind: "resume-committed"; readonly requestId: string }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | { readonly kind: "metrics-call"; readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }
     | DurableChildMessage
@@ -550,6 +551,7 @@ async function executeResumeSession(message: Extract<ParentMessage, { readonly k
             if (!resumed.ok) {
                 progress = { kind: "rejected", code: resumed.error.code, message: "Goal could not resume" };
             } else {
+                send({ kind: "resume-committed", requestId: message.requestId });
                 const advanced = await currentRuntime.commands.advance({ goalId, runId: message.runId });
                 progress = !advanced.ok
                     ? { kind: "rejected", code: advanced.error.code, message: "Goal could not advance after resume" }

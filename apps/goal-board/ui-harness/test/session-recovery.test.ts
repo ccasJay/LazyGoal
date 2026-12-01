@@ -146,6 +146,46 @@ test("waiting to continue accepts an explicit resume message", { timeout: 30_000
   }
 });
 
+test("a blocked draft stays out of another Goal's composer", { timeout: 30_000 }, async () => {
+  const fixture = sessionWaitingRuntimeScenario;
+  const goalList = fixture.goals?.data;
+  const first = goalList?.goals[0];
+  const envelope = fixture.goalSessionEnvelopes?.[WAITING_GOAL_ID]?.data;
+  const state = fixture.goalSessionStateEnvelopes?.[WAITING_GOAL_ID]?.data;
+  assert.ok(goalList && first && envelope && state?.session);
+  const goalId = "goal-second-blocked";
+  const intent = "Review the release checklist";
+  const session = { ...state.session, goalId };
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: WAITING_GOAL_ID,
+    scenario: {
+      ...fixture,
+      goals: { data: { ...goalList, goals: [...goalList.goals, { ...first, goalId, intent }] } },
+      goalSessionEnvelopes: {
+        ...fixture.goalSessionEnvelopes,
+        [goalId]: { data: { goal: { ...envelope.goal, goalId, intent }, session } },
+      },
+      goalSessionStateEnvelopes: {
+        ...fixture.goalSessionStateEnvelopes,
+        [goalId]: { data: { goal: { ...state.goal, goalId }, session } },
+      },
+      events: { ...fixture.events, [goalId]: { initialEvents: [{ type: "state_sync", goalId, state: session }] } },
+    },
+  });
+  try {
+    const { page } = env;
+    const input = page.getByRole("textbox", { name: "Continue this Run" });
+    await input.fill("Continue only the first Goal.");
+    await page.getByRole("button", { name: intent, exact: true }).click();
+    await page.locator(".breadcrumb-current").getByText(intent, { exact: true }).waitFor();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), "");
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("an approved action under recording keeps its own note", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({
     view: "session",
