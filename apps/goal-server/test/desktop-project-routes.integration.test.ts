@@ -56,6 +56,7 @@ async function createEnvironment(): Promise<TestEnvironment> {
 
 interface TestResponse {
     readonly status: number;
+    readonly headers: Headers;
     readonly body: Record<string, unknown>;
 }
 
@@ -85,7 +86,7 @@ function createClient(origin: string): TestClient {
                 body = { text };
             }
         }
-        return { status: response.status, body };
+        return { status: response.status, headers: response.headers, body };
     };
 }
 
@@ -128,6 +129,8 @@ test("an opened project exposes every read-only route family", {
 
         const workspace = await request(`${base}/api/project/workspace`);
         assert.equal(workspace.status, 200, JSON.stringify(workspace.body));
+        assert.equal(workspace.headers.get("access-control-allow-origin"), ORIGIN);
+        assert.equal(workspace.headers.get("vary"), "Origin");
         assert.equal(typeof workspace.body.workspaceRoot, "string");
 
         const architecture = await request(`${base}/api/project/architecture`);

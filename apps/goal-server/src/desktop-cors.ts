@@ -36,7 +36,8 @@ export function readAllowedOrigins(env: NodeJS.ProcessEnv): ReadonlySet<string> 
  * 预检请求在 Bearer 鉴权之前由本中间件结算：允许的来源返回 204 与协商头，不允许
  * 的来源返回 403。非预检请求带 `Origin` 时先校验来源，通过后再进入下游鉴权。
  * 不带 `Origin` 的请求保持原有行为。允许的响应统一带回显的
- * `Access-Control-Allow-Origin` 与 `Vary: Origin`，包括流式响应。
+ * `Access-Control-Allow-Origin` 与 `Vary: Origin`，包括流式响应；项目作用域路由直接
+ * 返回子应用构造的 Response，预置头不会自动合并，因此在结算后再次写入最终响应。
  *
  * @param allowedOrigins - 允许精确匹配的页面来源；空集合拒绝所有带 `Origin` 的请求。
  * @returns 应挂在 Bearer 校验之前的 HTTP 中间件。
@@ -66,5 +67,12 @@ export function createDesktopCorsMiddleware(allowedOrigins: ReadonlySet<string>)
             return context.body(null, 204);
         }
         await next();
+        context.res.headers.set("access-control-allow-origin", origin);
+        const vary = context.res.headers.get("vary");
+        if (vary === null) {
+            context.res.headers.set("vary", "Origin");
+        } else if (!vary.split(",").some((value) => value.trim().toLowerCase() === "origin")) {
+            context.res.headers.set("vary", `${vary}, Origin`);
+        }
     };
 }

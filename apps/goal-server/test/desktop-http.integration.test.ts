@@ -15,6 +15,7 @@ require("./support/scripted-model-fetch.cjs");
 const execFileAsync = promisify(execFile);
 
 const TOKEN = "desktop-http-test-token";
+const ORIGIN = "tauri://localhost";
 const GOAL_ID = "shared-goal";
 const QUESTION_INTENT = "Ask the user one question, then wait for input.";
 const APPROVAL_INTENT = "Run the approval fixture";
@@ -23,6 +24,7 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
     timeout: 120_000,
 }, async () => {
     const environment = await createEnvironment();
+    environment.env.LAZYGOAL_ALLOWED_ORIGINS = ORIGIN;
     const server = createDesktopHttpServer({
         token: TOKEN,
         env: environment.env,
@@ -68,7 +70,7 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
         const interactionA = readInteraction(waitingA);
         assert.equal(interactionA.kind, "question");
 
-        const initialEventsA = await openEventStream(address.origin, `${goalsA}/${GOAL_ID}/events`);
+        const initialEventsA = await openEventStream(address.origin, `${goalsA}/${GOAL_ID}/events`, ORIGIN);
         let eventsA: SseReader | undefined;
         let eventsB: SseReader | undefined;
         try {
@@ -93,14 +95,14 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
             const interactionB = readInteraction(waitingB);
             assert.notEqual(interactionB.interactionId, interactionA.interactionId);
 
-            eventsB = await openEventStream(address.origin, `${goalsB}/${GOAL_ID}/events`);
+            eventsB = await openEventStream(address.origin, `${goalsB}/${GOAL_ID}/events`, ORIGIN);
             const syncB = await eventsB.next(10_000);
             assert.ok(syncB !== undefined, "B must receive an initial state sync");
             assert.equal(syncB.type, "state_sync");
             assert.equal(readEventState(syncB).runId, runB);
             assert.equal(readEventState(syncB).interaction?.runId, runB);
 
-            eventsA = await openEventStream(address.origin, `${goalsA}/${GOAL_ID}/events`);
+            eventsA = await openEventStream(address.origin, `${goalsA}/${GOAL_ID}/events`, ORIGIN);
             const resyncA = await eventsA.next(10_000);
             assert.ok(resyncA !== undefined, "A must restore its pending interaction after switching back");
             assert.equal(resyncA.type, "state_sync");
@@ -1089,12 +1091,20 @@ function createClient(origin: string): TestClient {
     };
 }
 
-async function openEventStream(origin: string, path: string): Promise<SseReader> {
+async function openEventStream(origin: string, path: string, requestOrigin?: string): Promise<SseReader> {
     const response = await fetch(`${origin}${path}`, {
-        headers: { authorization: `Bearer ${TOKEN}`, accept: "text/event-stream" },
+        headers: {
+            authorization: `Bearer ${TOKEN}`,
+            accept: "text/event-stream",
+            ...(requestOrigin === undefined ? {} : { origin: requestOrigin }),
+        },
     });
     if (response.status !== 200) {
         assert.fail(`Event stream failed: ${response.status} ${await response.text()}`);
+    }
+    if (requestOrigin !== undefined) {
+        assert.equal(response.headers.get("access-control-allow-origin"), requestOrigin);
+        assert.equal(response.headers.get("vary"), "Origin");
     }
     return new SseReader(response);
 }
