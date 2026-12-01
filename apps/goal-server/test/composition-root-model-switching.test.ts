@@ -527,16 +527,16 @@ test("新进程从 Snapshot 恢复动态模型 API 与容量，并使用当前 P
     }
 });
 
-test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Binding，后续执行采用新模型", async () => {
+test("已结算 Run 预选下一轮模型：保存后发布新 Binding，后续执行采用新模型", async () => {
     const { workspace, dataDirectory, cleanup } = await setupTestWorkspace();
     try {
-        const adapterInstances: FakeAdapter[] = [];
+        const adapterInstances: CompleteAdapter[] = [];
         const catalogModels = [
             createDescriptor("model-initial", "Model Initial"),
             createDescriptor("model-switched", "Model Switched"),
         ];
 
-        const initialAdapter = new FakeAdapter("model-initial");
+        const initialAdapter = new CompleteAdapter("model-initial");
         adapterInstances.push(initialAdapter);
 
         const root = await createCompositionRoot({
@@ -545,7 +545,7 @@ test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Bind
             adapter: initialAdapter,
             modelCatalog: new FakeCatalog(catalogModels),
             adapterFactory: (sel) => {
-                const adp = new FakeAdapter(sel.modelId);
+                const adp = new CompleteAdapter(sel.modelId);
                 adapterInstances.push(adp);
                 return adp;
             },
@@ -563,6 +563,7 @@ test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Bind
             modelSelection: { ...root.defaultModelSelection, modelId: "model-initial" },
         });
         assert.equal(created.ok, true);
+        await waitForCompletedRun(root.workspaceGoalStore, "goal-1");
 
         const savedGoal = await root.workspaceGoalStore.restore("goal-1");
         assert.ok(savedGoal);
@@ -576,6 +577,15 @@ test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Bind
 
         assert.equal(root.modelBinding.current().generation, initialGen + 1);
         assert.equal(root.modelBinding.current().selection.modelId, "model-switched");
+
+        const next = await root.sessions.sendSessionInput(savedGoal.id, {
+            kind: "message",
+            inputId: "continue-with-switched-model",
+            content: "Continue with the selected model",
+        });
+        assert.equal(next.ok, true);
+        await waitForNextCompletedRun(root.workspaceGoalStore, savedGoal.id, savedGoal.state.run.id);
+        assert.ok(adapterInstances.some((adapter) => adapter.modelId === "model-switched" && adapter.calls.length > 0));
     } finally {
         await cleanup();
     }
