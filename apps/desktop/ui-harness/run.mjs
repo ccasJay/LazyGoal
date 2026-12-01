@@ -134,6 +134,24 @@ async function createWorkspace() {
         releaseMarker: null,
         doneMarker: join(root, "done-b"),
       },
+      {
+        intent: "Harness project B blocked goal",
+        partial: "Project B is waiting for an instruction.",
+        rest: " Project B resumed from its blocked wait.",
+        summary: "Project B's blocked Goal completed.",
+        blockedResumeText: "Resume the project B blocked Goal.",
+        releaseMarker: null,
+        doneMarker: join(root, "done-b-blocked"),
+      },
+      {
+        intent: "Harness project B second blocked goal",
+        partial: "Project B's second Goal is waiting for an instruction.",
+        rest: " Project B's second Goal resumed.",
+        summary: "Project B's second blocked Goal completed.",
+        blockedResumeText: "Resume the second project B Goal.",
+        releaseMarker: null,
+        doneMarker: join(root, "done-b-second-blocked"),
+      },
     ],
   };
   await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);

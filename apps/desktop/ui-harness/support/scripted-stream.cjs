@@ -120,6 +120,13 @@ function immediateResponse(goal, body) {
     );
 }
 
+function summaryResponse(summary) {
+    return new Response(
+        `${contentFrame(summary)}data: [DONE]\n\n`,
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+}
+
 function handle(body) {
     const tools = Array.isArray(body.tools) ? body.tools : [];
     const toolNames = tools.flatMap((tool) =>
@@ -128,17 +135,31 @@ function handle(body) {
             && "name" in tool.function && typeof tool.function.name === "string"
             ? [tool.function.name]
             : []);
+    const messages = JSON.stringify(body.messages ?? []);
+    if (toolNames.length === 0) {
+        const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
+        if (goal !== undefined) {
+            return summaryResponse(goal.summary);
+        }
+    }
     if (toolNames.includes("system_review_completion")) {
         return new Response(reviewFrames(), { status: 200, headers: { "content-type": "text/event-stream" } });
     }
 
-    const messages = JSON.stringify(body.messages ?? []);
     const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
     if (goal === undefined) {
         return new Response(
             `The UI harness has no scripted response for this request. Tools: ${toolNames.join(", ") || "(none)"}`,
             { status: 500 },
         );
+    }
+    if (typeof goal.blockedResumeText === "string" && !messages.includes(goal.blockedResumeText)) {
+        return new Response(toolFrames("system_wait_for_input", {
+            reason: "Waiting for the explicit instruction",
+        }, "harness-blocked-wait"), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+        });
     }
     if (typeof goal.releaseMarker === "string" && goal.releaseMarker.length > 0) {
         return heldResponse(goal, body);

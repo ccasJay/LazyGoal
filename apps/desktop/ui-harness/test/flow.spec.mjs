@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,7 +8,7 @@ import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.
 import * as ui from "../support/ui.mjs";
 
 const scenario = JSON.parse(await readFile(required("UI_HARNESS_SCENARIO"), "utf8"));
-const [goalA, goalB] = scenario.goals;
+const [goalA, goalB, goalC, goalD] = scenario.goals;
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
@@ -29,16 +30,26 @@ async function openProject(directory, name) {
 
 async function configureFirstModel() {
     await ui.click('//button[normalize-space(.)="Settings"]');
-    await ui.click('//button[normalize-space(.)="Add Provider"]');
+    const addProvider = await ui.waitForDisplayed('//button[normalize-space(.)="Add Provider"]');
+    await addProvider.click();
     const providerMenuItem = '[role="menuitem"]*=OpenAI compatible';
-    const opened = await browser.$(providerMenuItem).waitForDisplayed({ timeout: 2_000 }).then(() => true, () => false);
-    if (!opened) await browser.keys("Enter");
+    await browser.execute((button) => button.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      buttons: 1,
+    })), addProvider);
     await ui.click(providerMenuItem);
     await (await ui.waitForDisplayed('input[id$="-name"]')).setValue("primary");
     await (await ui.waitForDisplayed('input[type="url"]')).setValue("http://127.0.0.1:9/v1");
     await (await ui.waitForDisplayed('input[type="password"]')).setValue("harness-key");
-    await ui.click('[data-testid="settings-browse-models"]');
-    await ui.click('[data-testid="settings-discovered-model-harness-model"]');
+    await ui.click('//button[normalize-space(.)="Add model"]');
+    const modelRow = await ui.waitForDisplayed('[data-testid="settings-model-0"]');
+    await (await modelRow.$('input[placeholder="Model ID"]')).setValue("harness-model");
+    await (await modelRow.$('input[placeholder="Tokens"]')).setValue("200000");
     await ui.click('[data-testid="settings-save"]');
     const model = await ui.waitForDisplayed('.settings-dialog select');
     // Embedded WebDriver clicks the option without dispatching the native select's change event.
@@ -55,6 +66,9 @@ async function configureFirstModel() {
 
 describe("desktop project flow", () => {
   it("configures a model before opening a project, then runs Goals across two projects", async () => {
+    // The embedded Tauri driver can start the packaged app hidden, which pauses WebView animation frames.
+    execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
+    await browser.pause(250);
     await ui.waitForDisplayed(ui.OPEN_DIRECTORY_BUTTON);
     await configureFirstModel();
     await openProject(projectA, "project-a");
@@ -80,6 +94,41 @@ describe("desktop project flow", () => {
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
     await browser.saveScreenshot(join(artifacts, "04-project-b-complete.png"));
+
+    await ui.startGoal(goalC.intent);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    assert.equal(await ui.hasText(ui.COMMITTED_ASSISTANT, goalC.partial + goalC.rest), false,
+      "a blocked Goal must wait for its explicit instruction");
+    const blockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    const blockedDraft = "Draft belonging only to the first blocked Goal";
+    await blockedComposer.setValue(blockedDraft);
+
+    await ui.startGoal(goalD.intent);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    const secondBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    assert.equal(await secondBlockedComposer.getValue(), "",
+      "switching Goals must not carry the first Goal's blocked draft");
+    assert.equal(await ui.hasText(ui.TIMELINE, blockedDraft), false,
+      "switching Goals must not submit the first Goal's blocked draft");
+
+    await ui.click(`button[title="${goalC.intent}"]`);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    const resumedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    assert.equal(await resumedComposer.getValue(), "",
+      "returning to the first Goal must not restore a draft from another Goal");
+    await resumedComposer.setValue(goalC.blockedResumeText);
+    await ui.click('.composer-actions .send');
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalC.partial + goalC.rest);
+    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+
+    await ui.click(`button[title="${goalD.intent}"]`);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    const finalBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    assert.equal(await finalBlockedComposer.getValue(), "");
+    await finalBlockedComposer.setValue(goalD.blockedResumeText);
+    await ui.click('.composer-actions .send');
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalD.partial + goalD.rest);
+    await ui.waitForText(ui.SESSION_STATUS, "Completed");
 
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {
