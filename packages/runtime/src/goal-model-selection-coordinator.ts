@@ -11,15 +11,31 @@ import { saveGoalWithSessionState } from "./trajectory-checkpoint-committer";
 export type GoalModelSelectionErrorCode =
     | "GOAL_NOT_FOUND"
     | "RUN_MISMATCH"
+    | "STALE_REVISION"
     | "GOAL_NOT_WAITING"
     | "SAVE_FAILED";
 
 /**
  * 提交 Goal 模型选择更新的请求参数。
+ *
+ * @remarks
+ * 等待点提交必须携带发起时读取的 `expectedRevision`；协调器在同一 Goal 变更门内复核
+ * Run、修订与安全等待状态。终态 Run 的下一轮预选不绑定等待修订。
+ *
+ * @example
+ * ```ts
+ * const request: GoalModelSelectionRequest = {
+ *   ref: { goalId: "goal-1", runId: "run-1" },
+ *   expectedRevision: 7,
+ *   selection: newSelection,
+ * };
+ * ```
  */
 export interface GoalModelSelectionRequest {
     /** 目标 Goal 与当前 Run 的关联引用。 */
     readonly ref: RunRef;
+    /** 等待点换模时客户端读取的提交修订；终态下一轮预选可省略。 */
+    readonly expectedRevision?: number;
     /** 用户确认的合法模型选择状态。 */
     readonly selection: GoalModelSelection;
 }
@@ -75,7 +91,8 @@ export interface GoalModelSelectionCoordinator {
  * 判断指定 Goal 是否处于允许保存模型选择的安全状态。
  *
  * @remarks
- * 等待状态要求没有 pending Action 或停止原因。终态允许为下一 Run 预选，已有中断须结算。
+ * 统一等待仅限没有 pending 问答、Action 或停止决定的 blocked 状态。终态允许为下一 Run
+ * 预选，已有中断须结算。
  *
  * @param goal - 当前目标 Goal 聚合。
  * @returns 是否为安全等待点。
@@ -93,11 +110,8 @@ export function isSafeWaitingPointForModelSwitching(goal: Goal): boolean {
     if (isRunEnded(run.status)) return run.interruption === undefined || run.interruption.status === "finished";
 
     // 统一执行流的交互或 blocked 等待：Action 审批/恢复期间不切换模型。
-    if (
-        run.status === "waiting" &&
-        run.pendingAction === undefined &&
-        run.stopReason === undefined
-    ) {
+    if (run.status === "waiting" && run.pendingInteraction === undefined
+        && run.pendingAction === undefined && run.stopReason === undefined && run.interruption === undefined) {
         return true;
     }
 
@@ -167,6 +181,18 @@ export class DefaultGoalModelSelectionCoordinator implements GoalModelSelectionC
                 error: {
                     code: "RUN_MISMATCH",
                     message: `Run ID "${request.ref.runId}" does not match active Run "${goal.state.run.id}"`,
+                },
+                goal,
+            };
+        }
+
+        if (request.expectedRevision !== undefined
+            && (goal.state.commitRevision ?? 0) !== request.expectedRevision) {
+            return {
+                ok: false,
+                error: {
+                    code: "STALE_REVISION",
+                    message: "Goal commit revision changed before model selection was applied",
                 },
                 goal,
             };

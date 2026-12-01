@@ -321,6 +321,8 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
     timeout: 180_000,
 }, async () => {
     const environment = await createEnvironment();
+    const modelRelease = join(environment.root, "release-blocked-model");
+    environment.env.SCRIPTED_MODEL_RESUME_RELEASE = modelRelease;
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-blocked-resume-test" });
     try {
         const address = await server.start(0);
@@ -378,15 +380,20 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(untouched.runStatus, "waiting");
         assert.equal(untouched.commitRevision, blockedRevision);
 
-        const resumed = await request(`${goalsA}/${goalA}/inputs`, {
+        const resumed = await request(`/api/projects/${readString(openedA.body, "workspaceId")}/api/control`, {
             method: "POST",
+            signal: AbortSignal.timeout(5_000),
             body: {
-                kind: "resume", inputId: "blocked-resume", runId: runA,
-                commitRevision: blockedRevision, content: BLOCKED_RESUME_CONTENT,
+                kind: "session_input", intentId: "blocked-resume", goalId: goalA,
+                input: {
+                    kind: "resume", inputId: "blocked-resume", runId: runA,
+                    commitRevision: blockedRevision, content: BLOCKED_RESUME_CONTENT,
+                },
             },
         });
         assert.equal(resumed.status, 202, JSON.stringify(resumed.body));
-        const receipt = resumed.body.receipt as Record<string, unknown>;
+        assert.equal(resumed.body.status, "accepted");
+        const receipt = (resumed.body.result as { result: { receipt: Record<string, unknown> } }).result.receipt;
         assert.equal(receipt.goalId, goalA);
         assert.equal(receipt.inputId, "blocked-resume");
         assert.equal(receipt.kind, "resume");
@@ -394,6 +401,9 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(receipt.targetRunId, runA);
         assert.equal(receipt.appliedRunId, runA);
 
+        const beforeRelease = await request(`${goalsA}/${goalA}?view=state`);
+        assert.equal(readSession(beforeRelease.body).runStatus, "running");
+        await writeFile(modelRelease, "continue\n");
         const completedA = await waitForSession(request, `${goalsA}/${goalA}`, (session) => session.runStatus === "completed");
         assert.equal(completedA.runId, runA, "a blocked resume continues the same Run");
         const messages = await request(`${goalsA}/${goalA}/messages?limit=50`);
@@ -465,6 +475,7 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(readSession(approvalAfter.body).runId, runBApproval);
         assert.equal(readSession(approvalAfter.body).waitingFor, "action_approval");
     } finally {
+        await writeFile(modelRelease, "continue\n");
         await server.close().catch(() => undefined);
         await killWorkerProcesses();
         await environment.cleanup();
@@ -1478,12 +1489,14 @@ interface TestResponse {
 type TestClient = (path: string, init?: {
     readonly method?: string;
     readonly body?: unknown;
+    readonly signal?: AbortSignal;
 }) => Promise<TestResponse>;
 
 function createClient(origin: string): TestClient {
     return async (path, init) => {
         const response = await fetch(`${origin}${path}`, {
             method: init?.method ?? "GET",
+            ...(init?.signal === undefined ? {} : { signal: init.signal }),
             headers: {
                 authorization: `Bearer ${TOKEN}`,
                 ...(init?.body === undefined ? {} : { "content-type": "application/json" }),

@@ -37,6 +37,7 @@ type WorkerMessage =
     | { readonly kind: "permission-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "resume-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
+    | { readonly kind: "resume-committed"; readonly requestId: string }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerSteerResult }
@@ -233,7 +234,11 @@ export class SupervisorWorkerProcess {
     private readonly socket: Socket | undefined;
     private workerPid: number | undefined;
     private readonly ready: Promise<void>;
-    private readonly pending = new Map<string, { readonly resolve: (message: WorkerMessage) => void; readonly reject: (error: Error) => void }>();
+    private readonly pending = new Map<string, {
+        readonly resolve: (message: WorkerMessage) => void;
+        readonly reject: (error: Error) => void;
+        readonly onCommitted?: () => void;
+    }>();
     private readonly offlineProgress: WorkerOfflineProgress[] = [];
     private readonly progressReceipts = new Map<string, string[]>();
     private offlineProgressHandler: ((event: WorkerOfflineProgress) => void) | undefined;
@@ -289,6 +294,10 @@ export class SupervisorWorkerProcess {
                     return;
                 }
                 if (message.kind === "closed") return;
+                if (message.kind === "resume-committed") {
+                    this.pending.get(message.requestId)?.onCommitted?.();
+                    return;
+                }
                 if (message.kind === "advance-result" || message.kind === "permission-result" || message.kind === "cancel-result" || message.kind === "interaction-result" || message.kind === "resume-result") {
                     const progress = { requestId: message.requestId, goalId: message.goalId, result: message.result, kind: message.kind } satisfies WorkerOfflineProgress;
                     if (this.pending.has(message.requestId)) {
@@ -640,20 +649,20 @@ export class SupervisorWorkerProcess {
      * 要求 Worker 用显式文本解除当前 Goal 的 blocked 等待。
      *
      * @remarks
-     * 输入身份、修订与正文由 Worker 在自己的 Runtime 中作为同一次会话恢复提交；Supervisor
-     * 只在进度返回后持久化等待或终态报告。同一 `inputId` 与载荷的重试由 Runtime 返回既有
-     * 收据，不重复写入。恢复继续原 Run，不创建后继 Run。
+     * 涉及用户输入的恢复提交完成后先通知受理，原 Run 继续推进。操作槽保留到进度返回，
+     * 供 Supervisor 结算本次等待或终态。同一 `inputId` 与载荷的重试复用原收据。
      *
      * @param goalId - 该 Worker 当前唯一获派的 Goal。
      * @param expectedRunId - 调用方预期仍是当前的 Run 身份。
      * @param inputId - 客户端提供的稳定输入身份。
      * @param commitRevision - 调用方读取到的当前提交修订。
      * @param content - 非空的显式用户文本。
+     * @param onCommitted - 输入与等待解除已持久化时的通知。
      * @returns 恢复后的等待、终态或稳定拒绝。
      * @throws 参数为空、进程身份、队列绑定或 IPC 错误时拒绝；失败时保留原绑定。
      * @example
      * ```ts
-     * const progress = await worker.resumeBlocked("goal-1", "run-1", "input-1", 4, "继续执行");
+     * const progress = await worker.resumeBlocked("goal-1", "run-1", "input-1", 4, "继续执行", notifyAccepted);
      * ```
      */
     async resumeBlocked(
@@ -662,6 +671,7 @@ export class SupervisorWorkerProcess {
         inputId: string,
         commitRevision: number,
         content: string,
+        onCommitted: () => void,
     ): Promise<WorkerProgress> {
         if (!expectedRunId.trim() || !inputId.trim() || content.trim().length === 0) {
             throw new Error("Resume target Run, input identity, and content are required");
@@ -685,7 +695,7 @@ export class SupervisorWorkerProcess {
                 inputId,
                 commitRevision,
                 content,
-            });
+            }, onCommitted);
             operation.markRequestSubmitted();
             const response = await responsePromise;
             if (response.kind !== "resume-result") throw new Error("Unexpected Worker response");
@@ -909,10 +919,10 @@ export class SupervisorWorkerProcess {
         };
     }
 
-    private request(command: Extract<WorkerCommand, { readonly requestId: string }>): Promise<WorkerMessage> {
+    private request(command: Extract<WorkerCommand, { readonly requestId: string }>, onCommitted?: () => void): Promise<WorkerMessage> {
         if (this.closed || !this.isConnected()) return Promise.reject(new WorkerExecutionUnavailableError("control-channel", "Worker process is disconnected"));
         return new Promise((resolve, reject) => {
-            this.pending.set(command.requestId, { resolve, reject });
+            this.pending.set(command.requestId, { resolve, reject, ...(onCommitted === undefined ? {} : { onCommitted }) });
             void this.writeCommand(command).catch((error: Error) => {
                 if (this.pending.delete(command.requestId)) reject(controlChannelError(error));
             });
@@ -996,6 +1006,9 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && (value.kind !== "store-save" || "snapshot" in value)) return value as unknown as WorkerMessage;
     if ((value.kind === "advance-result" || value.kind === "cancel-result" || value.kind === "permission-result" || value.kind === "interaction-result" || value.kind === "resume-result")
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
+    if (value.kind === "resume-committed" && typeof value.requestId === "string") {
+        return { kind: "resume-committed", requestId: value.requestId };
+    }
     if (value.kind === "steer-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
         && isWorkerSteerResult(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "replay-complete" && typeof value.requestId === "string") return value as unknown as WorkerMessage;

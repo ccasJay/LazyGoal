@@ -446,9 +446,8 @@ export class WorkerScheduler {
      *
      * @remarks
      * 只在目标 Goal 存在已确认且仍活跃的同代 Worker 绑定时派发；不在缺少 Worker 时
-     * 自动启动或重派进程。Worker 在自己的 Runtime 内把输入收据与等待转换作为一次
-     * 提交应用并继续原 Run，Supervisor 随后持久化报告。已提交但报告失败时调用方
-     * 必须按原输入身份读取权威快照，而不是重新生成身份。
+     * 自动启动或重派进程。输入收据与等待转换一次提交后返回受理。原 Run 在 Worker 内
+     * 继续推进，Supervisor 独立结算后续进度。受理结果不明时可按原输入身份查询收据。
      *
      * @param goalId - 目标 Goal 稳定标识。
      * @param runId - 调用方预期仍是当前的 Run 标识。
@@ -471,14 +470,14 @@ export class WorkerScheduler {
         const queue = this.options.triggers.queueRecord(goalId);
         const slot = this.cancellationWorker(queue);
         if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
-        try {
-            const progress = await slot.process.resumeBlocked(goalId, runId, inputId, commitRevision, content);
-            if (progress.kind === "rejected") return { ok: false, error: progress.code };
-            await this.recordProgress(slot, goalId, progress);
-            return { ok: true };
-        } catch {
-            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
-        }
+        return new Promise((resolve) => {
+            void slot.process.resumeBlocked(goalId, runId, inputId, commitRevision, content, () => resolve({ ok: true }))
+                .then((progress) => {
+                    resolve(progress.kind === "rejected" ? { ok: false, error: progress.code } : { ok: true });
+                    return this.reportProgress(slot, goalId, progress);
+                })
+                .catch(() => resolve({ ok: false, error: "RUN_CONTROL_UNAVAILABLE" }));
+        });
     }
 
     private async routeCancelTrigger(trigger: Trigger): Promise<WorkerProgress> {

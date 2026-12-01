@@ -9,6 +9,7 @@
  */
 
 const fs = require("node:fs");
+const { setTimeout: delay } = require("node:timers/promises");
 
 const state = { runCalls: 0, approvalCalls: 0 };
 
@@ -154,6 +155,10 @@ function install() {
     const scriptedFetch = async (input, init) => {
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (typeof body?.model !== "string") return originalFetch(input, init);
+        const resumeRelease = process.env.SCRIPTED_MODEL_RESUME_RELEASE;
+        if (resumeRelease && JSON.stringify(body.messages).includes("Apply the operator instruction and finish.")) {
+            while (!fs.existsSync(resumeRelease)) await delay(25, undefined, { signal: init?.signal });
+        }
         return completionResponse(body);
     };
     scriptedFetch.scriptedModel = true;

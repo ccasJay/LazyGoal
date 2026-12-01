@@ -126,6 +126,7 @@ function streamCoalescingKey(
 export type GoalProgressErrorCode =
     | "RUN_NOT_FOUND"
     | "GOAL_NOT_WAITING"
+    | "STALE_REVISION"
     | "GOAL_NOT_COMPLETED"
     | "INVALID_GOAL_INPUT"
     | "INVALID_PHASE_RESULT"
@@ -229,8 +230,8 @@ const resumeSchedule = Symbol("resumeSchedule");
  *
  * @remarks
  * 提供该身份时，收据与等待解除、决定事实一起写入同一份快照；提交成功后调用方
- * 即可按 `inputId` 查询，无需等待下一轮模型或工具执行结束。同一身份的重复提交
- * 返回既有收据，不再解除等待或改写 Run。
+ * 即可按 `inputId` 查询，无需等待下一轮模型或工具执行结束。`expectedRevision` 用于
+ * blocked 文本恢复与并发等待点换模排序；同一身份的重复提交返回既有收据，不再解除等待或改写 Run。
  *
  * @example
  * ```ts
@@ -248,6 +249,8 @@ export interface SessionInputCommitIdentity {
     readonly kind: "respond" | "resume";
     /** 规范化载荷摘要，用于同身份重试与载荷冲突判定。 */
     readonly digest: SessionInputDigest;
+    /** blocked 恢复发起时读取的提交修订；只允许与该修订对应的等待点写入。 */
+    readonly expectedRevision?: number;
 }
 
 /**
@@ -1549,6 +1552,17 @@ export class GoalCoordinator {
                             message: `Input "${sessionInput.inputId}" already exists with a different kind or payload`,
                         },
                     };
+            }
+
+            if (sessionInput.expectedRevision !== undefined
+                && (goal.state.commitRevision ?? 0) !== sessionInput.expectedRevision) {
+                return {
+                    ok: false,
+                    error: {
+                        code: "STALE_REVISION",
+                        message: "Goal commit revision changed before the session input was applied",
+                    },
+                };
             }
 
             const record: SessionInputRecord = {

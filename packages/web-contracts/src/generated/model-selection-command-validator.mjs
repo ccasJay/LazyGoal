@@ -37,7 +37,7 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "runId" || key0 === "modelId" || key0 === "name" || key0 === "persistAsDefault")) {
+          if (!(key0 === "runId" || key0 === "commitRevision" || key0 === "modelId" || key0 === "name" || key0 === "persistAsDefault")) {
             const err2 = { instancePath, schemaPath: "#/definitions/BrowserModelSelectionCommand/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err2];
@@ -69,33 +69,34 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
             errors++;
           }
         }
-        if (data.modelId !== void 0) {
-          let data1 = data.modelId;
-          if (typeof data1 === "string") {
-            if (!pattern0.test(data1)) {
-              const err5 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/modelId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-              if (vErrors === null) {
-                vErrors = [err5];
-              } else {
-                vErrors.push(err5);
-              }
-              errors++;
-            }
-          } else {
-            const err6 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.commitRevision !== void 0) {
+          let data1 = data.commitRevision;
+          if (!(typeof data1 == "number" && (!(data1 % 1) && !isNaN(data1)) && isFinite(data1))) {
+            const err5 = { instancePath: instancePath + "/commitRevision", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/commitRevision/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
             if (vErrors === null) {
-              vErrors = [err6];
+              vErrors = [err5];
             } else {
-              vErrors.push(err6);
+              vErrors.push(err5);
             }
             errors++;
           }
+          if (typeof data1 == "number" && isFinite(data1)) {
+            if (data1 < 0 || isNaN(data1)) {
+              const err6 = { instancePath: instancePath + "/commitRevision", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/commitRevision/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+          }
         }
-        if (data.name !== void 0) {
-          let data2 = data.name;
+        if (data.modelId !== void 0) {
+          let data2 = data.modelId;
           if (typeof data2 === "string") {
             if (!pattern0.test(data2)) {
-              const err7 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              const err7 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/modelId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
               if (vErrors === null) {
                 vErrors = [err7];
               } else {
@@ -104,7 +105,7 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
               errors++;
             }
           } else {
-            const err8 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err8 = { instancePath: instancePath + "/modelId", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {
@@ -113,23 +114,45 @@ var require_BrowserModelSelectionCommand_validator = __commonJS({
             errors++;
           }
         }
+        if (data.name !== void 0) {
+          let data3 = data.name;
+          if (typeof data3 === "string") {
+            if (!pattern0.test(data3)) {
+              const err9 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              if (vErrors === null) {
+                vErrors = [err9];
+              } else {
+                vErrors.push(err9);
+              }
+              errors++;
+            }
+          } else {
+            const err10 = { instancePath: instancePath + "/name", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err10];
+            } else {
+              vErrors.push(err10);
+            }
+            errors++;
+          }
+        }
         if (data.persistAsDefault !== void 0) {
           if (typeof data.persistAsDefault !== "boolean") {
-            const err9 = { instancePath: instancePath + "/persistAsDefault", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/persistAsDefault/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            const err11 = { instancePath: instancePath + "/persistAsDefault", schemaPath: "#/definitions/BrowserModelSelectionCommand/properties/persistAsDefault/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
-              vErrors = [err9];
+              vErrors = [err11];
             } else {
-              vErrors.push(err9);
+              vErrors.push(err11);
             }
             errors++;
           }
         }
       } else {
-        const err10 = { instancePath, schemaPath: "#/definitions/BrowserModelSelectionCommand/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err12 = { instancePath, schemaPath: "#/definitions/BrowserModelSelectionCommand/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err10];
+          vErrors = [err12];
         } else {
-          vErrors.push(err10);
+          vErrors.push(err12);
         }
         errors++;
       }

@@ -89,8 +89,8 @@ const targetSelection: GoalModelSelection = {
     inputEstimator: { kind: "character-v1" },
 };
 
-test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存模型选择", async () => {
-    // 1. ask_user 等待点
+test("GoalModelSelectionCoordinator: 仅无交互的 blocked 等待点允许切换模型", async () => {
+    // ask_user 必须先由用户回答，不能与普通 blocked 等待混为一类。
     const questionGoal: Goal = {
         ...createBaseTestGoal(),
         state: {
@@ -109,7 +109,7 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
             },
         },
     };
-    assert.equal(isSafeWaitingPointForModelSwitching(questionGoal), true);
+    assert.equal(isSafeWaitingPointForModelSwitching(questionGoal), false);
 
     const store1 = new FakeGoalStore(questionGoal);
     const coordinator1 = new DefaultGoalModelSelectionCoordinator({ store: store1 });
@@ -117,18 +117,18 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
         ref: { goalId: questionGoal.id, runId: questionGoal.state.run.id },
         selection: targetSelection,
     });
-    assert.equal(res1.ok, true);
-    if (res1.ok) {
-        assert.deepEqual(res1.goal.state.modelSelection, targetSelection);
-        assert.equal(store1.savedGoals.length, 1);
-        assert.deepEqual(store1.goal?.state.modelSelection, targetSelection);
+    assert.equal(res1.ok, false);
+    if (!res1.ok) {
+        assert.equal(res1.error.code, "GOAL_NOT_WAITING");
     }
+    assert.deepEqual(store1.savedGoals, []);
 
-    // 2. executing blocked 等待点 (executing / run waiting 且无 pendingAction)
+    // blocked 等待没有待决交互，且由当前 Worker Runtime 持有。
     const blockedGoal: Goal = {
         ...createBaseTestGoal(),
         state: {
             ...createBaseTestGoal().state,
+            commitRevision: 7,
             workflow: {
                 phase: "executing",
             },
@@ -144,6 +144,7 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
     const coordinator3 = new DefaultGoalModelSelectionCoordinator({ store: store3 });
     const res3 = await coordinator3.updateModelSelection({
         ref: { goalId: blockedGoal.id, runId: blockedGoal.state.run.id },
+        expectedRevision: 7,
         selection: targetSelection,
     });
     assert.equal(res3.ok, true);
@@ -151,64 +152,39 @@ test("GoalModelSelectionCoordinator: 三类安全等待点允许更新并保存�
         assert.deepEqual(res3.goal.state.modelSelection, targetSelection);
         assert.equal(store3.savedGoals.length, 1);
     }
+
+    const stale = await coordinator3.updateModelSelection({
+        ref: { goalId: blockedGoal.id, runId: blockedGoal.state.run.id },
+        expectedRevision: 7,
+        selection: DEFAULT_GOAL_MODEL_SELECTION,
+    });
+    assert.equal(stale.ok, false);
+    if (!stale.ok) assert.equal(stale.error.code, "STALE_REVISION");
+    assert.equal(store3.savedGoals.length, 1);
 });
 
-test("ask_user 决定在排队等待换模提交后保留最新模型选择", async () => {
-    const created = createBaseTestGoal("run-model-switch-resume-race");
-    const started = transition(created.state.run, { kind: "start" });
-    assert.equal(started.ok, true);
-    if (!started.ok) return;
-    const waiting = transition(started.state, {
-        kind: "stage_interaction",
-        interaction: {
-            kind: "ask_user",
-            requestId: "ask-model-switch-race",
-            questions: [{
-                id: "continue",
-                header: "继续执行",
-                question: "是否继续？",
-                options: [{ id: "yes", label: "是" }, { id: "no", label: "否" }],
-                multiSelect: false,
-            }],
-        },
-    });
-    assert.equal(waiting.ok, true);
-    if (!waiting.ok) return;
-    const goal: Goal = {
-        ...created,
-        state: { ...created.state, run: waiting.state },
-    };
-    const store = new GateSaveGoalStore(goal);
-    const modelCoordinator = new DefaultGoalModelSelectionCoordinator({ store });
-    const goalCoordinator = new GoalCoordinator({
-        store,
-        scheduler: {
-            async schedule() {
-                return {
-                    ok: false as const,
-                    error: { code: "RUN_NOT_FOUND" as const, message: "test scheduler stop" },
-                };
+test("问答等待期间拒绝模型切换且不提交 Snapshot", async () => {
+    const questionGoal: Goal = {
+        ...createBaseTestGoal(),
+        state: {
+            ...createBaseTestGoal().state,
+            workflow: { phase: "executing" },
+            run: {
+                ...createBaseTestGoal().state.run,
+                status: "waiting",
+                pendingInteraction: { kind: "ask_user", requestId: "ask-1", questions: [] },
             },
         },
+    };
+    const store = new GateSaveGoalStore(questionGoal);
+    const coordinator = new DefaultGoalModelSelectionCoordinator({ store });
+    const result = await coordinator.updateModelSelection({
+        ref: { goalId: questionGoal.id, runId: questionGoal.state.run.id },
+        selection: targetSelection,
     });
-    const ref = { goalId: goal.id, runId: goal.state.run.id };
-
-    const changingModel = modelCoordinator.updateModelSelection({ ref, selection: targetSelection });
-    await store.entered.promise;
-    const answering = goalCoordinator.resume({
-        ref,
-        action: { kind: "skip_question", requestId: "ask-model-switch-race" },
-    });
-    store.release.resolve();
-
-    const changed = await changingModel;
-    assert.equal(changed.ok, true);
-    const resumed = await answering;
-    assert.equal(resumed.ok, false);
-    const latest = await store.restore(goal.id);
-    assert.deepEqual(latest?.state.modelSelection, targetSelection);
-    assert.equal(latest?.state.run.status, "running");
-    assert.equal(latest?.state.messages.at(-1)?.content, "The user did not answer this question and asked to continue the current task without an answer to it.");
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "GOAL_NOT_WAITING");
+    assert.deepEqual(store.savedGoals, []);
 });
 
 test("同一 ask_user 等待只接受一次并发决定", async () => {
@@ -399,7 +375,7 @@ test("GoalModelSelectionCoordinator: Goal 不存在与 Run 不匹配明确失败
 });
 
 test("GoalModelSelectionCoordinator: Store 保存失败返回旧 Goal，状态与字段保持不变", async () => {
-    const questionGoal: Goal = {
+    const blockedGoal: Goal = {
         ...createBaseTestGoal(),
         state: {
             ...createBaseTestGoal().state,
@@ -409,21 +385,16 @@ test("GoalModelSelectionCoordinator: Store 保存失败返回旧 Goal，状态�
             run: {
                 ...createBaseTestGoal().state.run,
                 status: "waiting",
-                pendingInteraction: {
-                    kind: "ask_user",
-                    requestId: "ask-1",
-                    questions: [],
-                },
             },
         },
     };
 
-    const store = new FakeGoalStore(questionGoal);
+    const store = new FakeGoalStore(blockedGoal);
     store.saveError = new Error("Disk write failed: ENOSPC");
 
     const coordinator = new DefaultGoalModelSelectionCoordinator({ store });
     const res = await coordinator.updateModelSelection({
-        ref: { goalId: questionGoal.id, runId: questionGoal.state.run.id },
+        ref: { goalId: blockedGoal.id, runId: blockedGoal.state.run.id },
         selection: targetSelection,
     });
 
@@ -434,7 +405,7 @@ test("GoalModelSelectionCoordinator: Store 保存失败返回旧 Goal，状态�
         // 返回旧 Goal
         assert.ok(res.goal);
         assert.deepEqual(res.goal.state.modelSelection, DEFAULT_GOAL_MODEL_SELECTION);
-        assert.deepEqual(res.goal.state.messages, questionGoal.state.messages);
-        assert.deepEqual(res.goal.state.run, questionGoal.state.run);
+        assert.deepEqual(res.goal.state.messages, blockedGoal.state.messages);
+        assert.deepEqual(res.goal.state.run, blockedGoal.state.run);
     }
 });

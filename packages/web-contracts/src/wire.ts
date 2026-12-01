@@ -1678,6 +1678,12 @@ export type BrowserGoalSupervisorResult =
 export interface BrowserModelSelectionCommand {
     /** @pattern \S */
     readonly runId: string;
+    /**
+     * 读取到的 Goal 提交修订。blocked 等待点切换时必填；终态 Run 为下一轮预选时省略。
+     * @asType integer
+     * @minimum 0
+     */
+    readonly commitRevision?: number;
     /** @pattern \S */
     readonly modelId: string;
     /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
@@ -1717,6 +1723,7 @@ export type BrowserModelSelectionResult =
         readonly error:
             | "goal_not_found"
             | "stale_run"
+            | "stale_revision"
             | "goal_busy"
             | "model_switch_not_allowed"
             | "model_not_selectable"
@@ -3381,6 +3388,12 @@ export type BrowserControlIntentCommand =
         readonly goalId: string;
         /** @pattern \S */
         readonly runId: string;
+        /**
+         * 读取到的 Goal 提交修订。blocked 等待点切换时必填；终态 Run 为下一轮预选时省略。
+         * @asType integer
+         * @minimum 0
+         */
+        readonly commitRevision?: number;
         /** @pattern \S */
         readonly modelId: string;
         /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。

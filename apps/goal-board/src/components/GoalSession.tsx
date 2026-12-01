@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useActivityScroll } from "../hooks/useActivityScroll";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -261,7 +261,6 @@ export function GoalSession({
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [continuationText, setContinuationText] = useState("");
-  const [blockedText, setBlockedText] = useState("");
   const [steerText, setSteerText] = useState("");
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
   const continuationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -730,16 +729,9 @@ export function GoalSession({
               {waitingArea.processing && (recoveryRequired ? (
                 <div className="composer-note">This Goal is waiting to continue.</div>
               ) : (
-                <MessageComposer
-                  key={`blocked-${session.goalId}`}
+                <BlockedRunComposer
+                  key={JSON.stringify([session.goalId, session.currentRunId])}
                   busy={commandBusy}
-                  placeholder="Reply to continue this Run…"
-                  textareaLabel="Continue this Run"
-                  showHint={false}
-                  draftValue={blockedText}
-                  onDraftChange={setBlockedText}
-                  allowedCommands={[]}
-                  submitLabels={{ idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" }}
                   footerControls={renderPermissionControl(true)}
                   sendControls={
                     <>
@@ -873,6 +865,22 @@ export function GoalSession({
         </>
       )}
     </section>
+  );
+}
+
+function BlockedRunComposer(props: Pick<ComponentProps<typeof MessageComposer>, "busy" | "footerControls" | "sendControls" | "onSubmit">) {
+  const [draft, setDraft] = useState("");
+  return (
+    <MessageComposer
+      {...props}
+      placeholder="Reply to continue this Run…"
+      textareaLabel="Continue this Run"
+      showHint={false}
+      draftValue={draft}
+      onDraftChange={setDraft}
+      allowedCommands={[]}
+      submitLabels={{ idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" }}
+    />
   );
 }
 
