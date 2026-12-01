@@ -86,6 +86,9 @@ function heldResponse(goal, body) {
     return new Response(new ReadableStream({
         start(controller) {
             let partialSent = false;
+            if (typeof goal.waitingMarker === "string" && goal.waitingMarker.length > 0) {
+                fs.writeFileSync(goal.waitingMarker, "waiting");
+            }
             const keepAlive = setInterval(() => {
                 try {
                     controller.enqueue(encoder.encode(": waiting for the harness\n\n"));
@@ -114,6 +117,19 @@ function heldResponse(goal, body) {
 
 function immediateResponse(goal, body) {
     finished(goal);
+    const messages = JSON.stringify(body.messages ?? []);
+    if (typeof goal.steerText === "string" && messages.includes(goal.steerText)) {
+        if (typeof goal.appliedModelMarker === "string" && goal.appliedModelMarker.length > 0) {
+            fs.writeFileSync(goal.appliedModelMarker, "seen");
+        }
+        return new Response(
+            contentFrame(goal.steerResponse) + toolFrames("system_complete_task", {
+                summary: goal.summary,
+                evidenceSequences: evidenceSequences(body),
+            }, "harness-steer-complete"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+    }
     return new Response(
         contentFrame(goal.partial) + completionFrames(goal, body, "harness-complete"),
         { status: 200, headers: { "content-type": "text/event-stream" } },
@@ -160,6 +176,9 @@ function handle(body) {
             status: 200,
             headers: { "content-type": "text/event-stream" },
         });
+    }
+    if (typeof goal.steerText === "string" && messages.includes(goal.steerText)) {
+        return immediateResponse(goal, body);
     }
     if (typeof goal.releaseMarker === "string" && goal.releaseMarker.length > 0) {
         return heldResponse(goal, body);

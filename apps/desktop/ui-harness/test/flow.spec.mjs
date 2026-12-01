@@ -8,7 +8,7 @@ import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.
 import * as ui from "../support/ui.mjs";
 
 const scenario = JSON.parse(await readFile(required("UI_HARNESS_SCENARIO"), "utf8"));
-const [goalA, goalB, goalC, goalD] = scenario.goals;
+const [goalA, goalB, goalC, goalD, goalSteer] = scenario.goals;
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
@@ -129,6 +129,29 @@ describe("desktop project flow", () => {
     await ui.click('.composer-actions .send');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalD.partial + goalD.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
+
+    await ui.startGoal(goalSteer.intent);
+    await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
+    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
+    await waitFor(() => fileExists(goalSteer.waitingMarker), {
+      timeoutMs: 30_000,
+      message: "project B's Steer model request did not start",
+    });
+    await writeFile(goalSteer.startMarker, "start");
+    await ui.waitForText(".message.assistant.transient-message .message-body", goalSteer.partial);
+    const steerComposer = await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
+    await steerComposer.setValue(goalSteer.steerText);
+    await ui.click('button[aria-label="Send steer"]');
+    await ui.waitForText('[aria-label="Pending steer messages"]', `Queued steer (1): ${goalSteer.steerText}`);
+    await writeFile(goalSteer.releaseMarker, "release");
+    await waitFor(() => fileExists(goalSteer.appliedModelMarker), {
+      timeoutMs: 30_000,
+      message: "the later model request did not receive the Steer message",
+    });
+    await ui.waitForText(ui.USER_MESSAGE, goalSteer.steerText);
+    await ui.waitForText(ui.TIMELINE, goalSteer.steerResponse);
+    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await browser.saveScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {

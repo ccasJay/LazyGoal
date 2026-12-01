@@ -152,6 +152,19 @@ async function createWorkspace() {
         releaseMarker: null,
         doneMarker: join(root, "done-b-second-blocked"),
       },
+      {
+        intent: "Harness project B Steer goal",
+        partial: "The first response is still in flight.",
+        rest: " The first completion yields to the pending Steer.",
+        summary: "The Run applied the pending Steer.",
+        steerText: "Prioritize the acceptance criteria and preserve the public API.",
+        steerResponse: "The next model request used the Steer instruction.",
+        startMarker: join(root, "start-steer"),
+        waitingMarker: join(root, "waiting-steer"),
+        releaseMarker: join(root, "release-steer"),
+        appliedModelMarker: join(root, "steer-seen-by-model"),
+        doneMarker: join(root, "done-steer"),
+      },
     ],
   };
   await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);
