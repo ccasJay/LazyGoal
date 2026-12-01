@@ -78,19 +78,6 @@ async function createWorkspace() {
   await mkdir(join(artifacts, "logs"), { recursive: true });
   await writeFile(projectFile, projectA);
 
-  await writeFile(join(home, "settings.json"), `${JSON.stringify({
-    providers: {
-      "openai-compatible": {
-        primary: {
-          apiKey: "harness-key",
-          baseUrl: "http://127.0.0.1:9/v1",
-          models: [{ id: "harness-model", contextWindow: 200_000, maxOutputTokens: 4096 }],
-        },
-      },
-    },
-    selection: { family: "openai-compatible", name: "primary", model: "harness-model" },
-  }, null, 2)}\n`, { mode: 0o600 });
-
   await writeFile(join(home, "agent-profiles", "default.json"), `${JSON.stringify({
     schemaVersion: 1,
     id: "default",
