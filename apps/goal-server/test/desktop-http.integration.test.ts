@@ -316,6 +316,8 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
 
 const BLOCKED_INTENT = "Pause until the operator supplies the next instruction.";
 const BLOCKED_RESUME_CONTENT = "Apply the operator instruction and finish.";
+const STEER_INTENT = "Wait for a Steer instruction during the first model request.";
+const STEER_CONTENT = "Prioritize the acceptance criteria and preserve the public API.";
 
 test("a blocked desktop Goal resumes in the same Run with explicit text and rejects non-matching waits", {
     timeout: 180_000,
@@ -476,6 +478,96 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(readSession(approvalAfter.body).waitingFor, "action_approval");
     } finally {
         await writeFile(modelRelease, "continue\n");
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("desktop Steer is accepted during a model call and applied to the next request", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const started = join(environment.root, "steer-model-started");
+    const release = join(environment.root, "release-steer-model");
+    const capture = join(environment.root, "steer-model-requests.jsonl");
+    environment.env.LAZYGOAL_ALLOWED_ORIGINS = ORIGIN;
+    environment.env.SCRIPTED_MODEL_STEER_INTENT = STEER_INTENT;
+    environment.env.SCRIPTED_MODEL_STEER_CONTENT = STEER_CONTENT;
+    environment.env.SCRIPTED_MODEL_STEER_START_MARKER = started;
+    environment.env.SCRIPTED_MODEL_STEER_RELEASE_MARKER = release;
+    environment.env.SCRIPTED_MODEL_STEER_CAPTURE_PATH = capture;
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-steer-test" });
+    let events: SseReader | undefined;
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const workspaceId = readString(opened.body, "workspaceId");
+        const goals = `/api/projects/${workspaceId}/goals`;
+        const goalId = "steer-during-model-call";
+        const created = await request(goals, {
+            method: "POST",
+            body: { goalId, inputId: "steer-create", intent: STEER_INTENT },
+        });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const runId = readString(created.body, "runId");
+        const goalPath = `${goals}/${goalId}`;
+        events = await openEventStream(address.origin, `${goalPath}/events`, ORIGIN);
+        const initial = await events.next(10_000);
+        assert.equal(initial?.type, "state_sync");
+        assert.equal(readEventState(initial!).runId, runId);
+
+        await waitForFile(started);
+        const inputId = "steer-during-call";
+        const submitted = await request(`${goalPath}/inputs`, {
+            method: "POST",
+            body: { kind: "steer", inputId, runId, content: STEER_CONTENT },
+        });
+        assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+        assert.equal(submitted.body.ok, true);
+        const acceptedReceipt = submitted.body.receipt as Record<string, unknown>;
+        assert.equal(acceptedReceipt.inputId, inputId);
+        assert.equal(acceptedReceipt.kind, "steer");
+        assert.equal(acceptedReceipt.status, "pending");
+        assert.equal(acceptedReceipt.targetRunId, runId);
+
+        const pending = await request(`${goalPath}/inputs/${inputId}`);
+        assert.equal(pending.status, 200, JSON.stringify(pending.body));
+        assert.equal((pending.body.receipt as Record<string, unknown>).status, "pending");
+        const pendingSession = await waitForSession(request, goalPath, (session) => session.pendingSteerCount === 1);
+        assert.equal(pendingSession.runId, runId);
+        assert.equal(pendingSession.runStatus, "running");
+        const pendingSnapshot = await request(`${goalPath}?view=state`);
+        assert.equal(pendingSnapshot.status, 200, JSON.stringify(pendingSnapshot.body));
+        const pendingSteers = (pendingSnapshot.body.goal as Record<string, unknown>).pendingSteers as readonly Record<string, unknown>[];
+        assert.ok(pendingSteers.some((steer) => steer.messageId === inputId && steer.content === STEER_CONTENT));
+
+        await writeFile(release, "continue\n");
+        const appliedReceipt = await waitForInputReceipt(request, `${goalPath}/inputs/${inputId}`, (receipt) =>
+            receipt.status === "applied");
+        assert.equal(appliedReceipt.targetRunId, runId);
+        assert.equal(appliedReceipt.appliedRunId, runId);
+        assert.equal(typeof appliedReceipt.messageIndex, "number");
+
+        const completed = await waitForSession(request, goalPath, (session) => session.runStatus === "completed");
+        assert.equal(completed.runId, runId);
+        const capturedRequests = (await readFile(capture, "utf8"))
+            .trim().split("\n").map((line) => JSON.parse(line) as { readonly messages: readonly unknown[] });
+        assert.ok(capturedRequests.some((entry) => JSON.stringify(entry.messages).includes(STEER_CONTENT)),
+            "a later model request must include the applied Steer message");
+        const messages = await request(`${goalPath}/messages?limit=50`);
+        assert.equal(messages.status, 200, JSON.stringify(messages.body));
+        const committedMessages = messages.body.messages as readonly Record<string, unknown>[];
+        const appliedMessage = committedMessages.filter((message) => message.role === "user"
+            && message.content === STEER_CONTENT && message.runId === runId);
+        assert.equal(appliedMessage.length, 1, "the accepted Steer must appear once in the original Run");
+        assert.ok(committedMessages.some((message) => message.role === "assistant"
+            && message.runId === runId && message.content === "The Run incorporated the pending Steer."));
+    } finally {
+        await writeFile(release, "continue\n");
+        await events?.close();
         await server.close().catch(() => undefined);
         await killWorkerProcesses();
         await environment.cleanup();
@@ -1572,6 +1664,7 @@ interface SessionState extends Record<string, unknown> {
     readonly executionOwner?: boolean;
     readonly needsRecovery?: boolean;
     readonly waitingFor?: string;
+    readonly pendingSteerCount?: number;
     readonly interaction?: {
         readonly interactionId: string;
         readonly kind: string;
@@ -1679,6 +1772,41 @@ async function waitForSession(
         await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`Timed out waiting for the session; last state ${last}`);
+}
+
+async function waitForFile(path: string, timeoutMs = 30_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        try {
+            await readFile(path);
+            return;
+        } catch {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+    }
+    throw new Error(`Timed out waiting for ${path}`);
+}
+
+async function waitForInputReceipt(
+    request: TestClient,
+    path: string,
+    predicate: (receipt: Record<string, unknown>) => boolean,
+    timeoutMs = 30_000,
+): Promise<Record<string, unknown>> {
+    const deadline = Date.now() + timeoutMs;
+    let last = "unreadable";
+    while (Date.now() < deadline) {
+        const response = await request(path);
+        if (response.status === 200 && typeof response.body.receipt === "object" && response.body.receipt !== null) {
+            const receipt = response.body.receipt as Record<string, unknown>;
+            last = JSON.stringify(receipt);
+            if (predicate(receipt)) return receipt;
+        } else {
+            last = `${response.status} ${JSON.stringify(response.body)}`;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`Timed out waiting for the input receipt; last state ${last}`);
 }
 
 /**
