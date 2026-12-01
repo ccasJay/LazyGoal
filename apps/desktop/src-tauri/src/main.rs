@@ -11,6 +11,28 @@ fn backend_connection(
     supervisor.connection()
 }
 
+/// UI harness 的目录选择替身：读取测试写入的当前项目路径。
+#[cfg(feature = "ui-harness")]
+#[tauri::command]
+fn ui_harness_project_directory() -> Result<String, String> {
+    let file = std::env::var("LAZYGOAL_UI_HARNESS_PROJECT_FILE")
+        .map_err(|_| "LAZYGOAL_UI_HARNESS_PROJECT_FILE is not set".to_string())?;
+    let directory = std::fs::read_to_string(&file)
+        .map_err(|error| format!("failed to read {file}: {error}"))?;
+    let directory = directory.trim();
+    if directory.is_empty() {
+        return Err(format!("{file} is empty"));
+    }
+    Ok(directory.to_string())
+}
+
+/// UI harness 的应用退出入口，走与 Cmd+Q 相同的关闭路径。
+#[cfg(feature = "ui-harness")]
+#[tauri::command]
+fn ui_harness_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -19,13 +41,28 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 fn main() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // 单实例必须先注册，第二个实例会聚焦已有窗口而不是再起一个 sidecar。
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             show_main_window(app);
         }))
         // 项目目录由页面触发系统选择器；插件只暴露目录选择能力。
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+
+    #[cfg(feature = "ui-harness")]
+    let builder = builder
+        .plugin(tauri_plugin_wdio::init())
+        .plugin(tauri_plugin_wdio_webdriver::init())
+        .invoke_handler(tauri::generate_handler![
+            backend_connection,
+            ui_harness_project_directory,
+            ui_harness_quit,
+        ]);
+
+    #[cfg(not(feature = "ui-harness"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![backend_connection]);
+
+    let app = builder
         .setup(|app| {
             let supervisor =
                 SidecarSupervisor::start(app.handle()).map_err(std::io::Error::other)?;
@@ -39,7 +76,6 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![backend_connection])
         .build(tauri::generate_context!())
         .expect("failed to build the LazyGoal desktop host");
 

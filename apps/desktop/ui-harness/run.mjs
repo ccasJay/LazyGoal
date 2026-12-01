@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { killProcessesContaining, processesContaining, waitFor } from "./support/processes.mjs";
+
+const harnessRoot = dirname(fileURLToPath(import.meta.url));
+const appRoot = dirname(harnessRoot);
+const repositoryRoot = dirname(dirname(appRoot));
+
+const bundlePath = join(
+  appRoot, "src-tauri", "target", "ui-harness", "release", "bundle", "macos", "LazyGoal Desktop UI Harness.app",
+);
+const appBinary = join(bundlePath, "Contents", "MacOS", "lazygoal-desktop");
+const sidecarDirectory = join(bundlePath, "Contents", "Resources", "sidecar");
+const wdioBin = join(appRoot, "node_modules", "@wdio", "cli", "bin", "wdio.js");
+
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+const artifacts = join(harnessRoot, ".artifacts", stamp);
+const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
+
+let workspace;
+let exitCode = 1;
+
+const report = {
+  startedAt: new Date().toISOString(),
+  artifacts,
+  appBinary,
+  headSha: gitValue(["rev-parse", "HEAD"]),
+  workingTreeDirty: (gitValue(["status", "--porcelain"]) ?? "").length > 0,
+  specs: [],
+  exitCode: 1,
+};
+
+try {
+  workspace = await createWorkspace();
+  await buildHarness();
+  await stopStaleProcesses();
+
+  const picker = await runSpec("project picker", join(harnessRoot, "test", "picker.spec.mjs"));
+  const flow = picker === 0 ? await runSpec("project flow", join(harnessRoot, "test", "flow.spec.mjs")) : 1;
+  exitCode = picker === 0 && flow === 0 ? 0 : 1;
+} catch (error) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+} finally {
+  killProcessesContaining(appBinary);
+  killProcessesContaining(sidecarDirectory);
+  await mkdir(artifacts, { recursive: true });
+  report.exitCode = exitCode;
+  await writeFile(join(artifacts, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+}
+
+if (exitCode === 0) {
+  await rm(workspace.root, { recursive: true, force: true });
+  process.stdout.write(`\nUI harness passed.\nArtifacts: ${artifacts}\n`);
+} else {
+  process.stderr.write(`\nUI harness failed.\nArtifacts: ${artifacts}\nWorkspace kept at ${workspace?.root ?? "(not created)"}\n`);
+}
+process.exit(exitCode);
+
+/** 创建隔离的 Home、两个项目与脚本化场景。 */
+async function createWorkspace() {
+  const root = await mkdtemp(join(tmpdir(), "lazygoal-ui-harness-"));
+  const home = join(root, "home");
+  const projectA = join(root, "project-a");
+  const projectB = join(root, "project-b");
+  const projectFile = join(root, "project-directory.txt");
+  const scenarioPath = join(root, "scenario.json");
+
+  await mkdir(join(home, "agent-profiles"), { recursive: true });
+  await mkdir(projectA, { recursive: true });
+  await mkdir(projectB, { recursive: true });
+  await mkdir(join(artifacts, "logs"), { recursive: true });
+  await writeFile(projectFile, projectA);
+
+  await writeFile(join(home, "settings.json"), `${JSON.stringify({
+    providers: {
+      "openai-compatible": {
+        primary: {
+          apiKey: "harness-key",
+          baseUrl: "http://127.0.0.1:9/v1",
+          models: [{ id: "harness-model", contextWindow: 200_000, maxOutputTokens: 4096 }],
+        },
+      },
+    },
+    selection: { family: "openai-compatible", name: "primary", model: "harness-model" },
+  }, null, 2)}\n`, { mode: 0o600 });
+
+  await writeFile(join(home, "agent-profiles", "default.json"), `${JSON.stringify({
+    schemaVersion: 1,
+    id: "default",
+    name: "UI harness",
+    description: "Profile used by the desktop UI harness.",
+    systemPrompt: "Follow the scripted interaction.",
+    instructions: ["Follow the scripted interaction."],
+    toolIds: ["bash"],
+  }, null, 2)}\n`);
+
+  const scenario = {
+    goals: [
+      {
+        intent: "Harness project A streaming goal",
+        partial: "Project A is starting.",
+        rest: " Project A finished while another project was open.",
+        summary: "Project A completed.",
+        startMarker: join(root, "start-a"),
+        releaseMarker: join(root, "release-a"),
+        doneMarker: join(root, "done-a"),
+      },
+      {
+        intent: "Harness project B goal",
+        partial: "Project B replied immediately.",
+        rest: " Project B is done.",
+        summary: "Project B completed.",
+        releaseMarker: null,
+        doneMarker: join(root, "done-b"),
+      },
+    ],
+  };
+  await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);
+
+  return { root, home, projectA, projectB, projectFile, scenarioPath };
+}
+
+/** 按仓库既有的打包顺序构建 harness 应用。 */
+async function buildHarness() {
+  const buildEnvironment = environmentWithoutLlmOverrides();
+  run("npm", ["--prefix", join(repositoryRoot, "apps", "goal-board"), "run", "build:ui-harness"], { env: buildEnvironment });
+  run("npm", ["--prefix", join(repositoryRoot, "apps", "goal-server"), "run", "build:sidecar"], { env: buildEnvironment });
+  run("npm", ["--prefix", appRoot, "run", "prepare-package"], { env: buildEnvironment });
+  run(join(appRoot, "node_modules", ".bin", "tauri"), [
+    "build",
+    "--config", "src-tauri/tauri.ui-harness.conf.json",
+    "--features", "ui-harness",
+    "--bundles", "app",
+  ], {
+    cwd: appRoot,
+    env: {
+      ...buildEnvironment,
+      CARGO_TARGET_DIR: join(appRoot, "src-tauri", "target", "ui-harness"),
+    },
+  });
+  if (!existsSync(appBinary)) {
+    throw new Error(`the harness app binary was not produced at ${appBinary}`);
+  }
+}
+
+/** 清理上一次运行可能留下的 harness 进程，避免单实例插件聚焦旧窗口。 */
+async function stopStaleProcesses() {
+  killProcessesContaining(appBinary);
+  killProcessesContaining(sidecarDirectory);
+  await waitFor(
+    () => processesContaining(appBinary).length === 0 && processesContaining(sidecarDirectory).length === 0,
+    { timeoutMs: 10_000, message: "stale harness processes did not exit" },
+  );
+}
+
+/** 用一条 WDIO 命令运行一个 spec，并使用独立的回环端口。 */
+async function runSpec(label, spec) {
+  const port = await freePort();
+  process.stdout.write(`\n=== ${label} (WebDriver port ${port}) ===\n`);
+  const result = spawnSync(process.execPath, [wdioBin, "run", join(harnessRoot, "wdio.conf.mjs")], {
+    cwd: harnessRoot,
+    env: {
+      ...environmentWithoutLlmOverrides(),
+      UI_HARNESS_APP_BINARY: appBinary,
+      UI_HARNESS_SIDECAR_DIRECTORY: sidecarDirectory,
+      UI_HARNESS_ARTIFACTS: artifacts,
+      UI_HARNESS_HOME: workspace.home,
+      UI_HARNESS_PROJECT_FILE: workspace.projectFile,
+      UI_HARNESS_PROJECT_A: workspace.projectA,
+      UI_HARNESS_PROJECT_B: workspace.projectB,
+      UI_HARNESS_SCENARIO: workspace.scenarioPath,
+      UI_HARNESS_PRELOAD: preloadPath,
+      UI_HARNESS_EMBEDDED_PORT: String(port),
+      UI_HARNESS_SPEC: spec,
+    },
+    stdio: "inherit",
+  });
+  if (result.error !== undefined) throw result.error;
+  const status = result.status ?? 1;
+  report.specs.push({ name: label, spec, port, status });
+  killProcessesContaining(appBinary);
+  killProcessesContaining(sidecarDirectory);
+  return status;
+}
+
+function gitValue(args) {
+  try {
+    return execFileSync("git", ["-C", repositoryRoot, ...args], { encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** 沿用开发环境的 PATH 等变量，但去掉会让应用绕过 settings.json 的模型覆盖。 */
+function environmentWithoutLlmOverrides() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("LLM_")) delete env[key];
+  }
+  return env;
+}
+
+function run(command, args, options) {
+  process.stdout.write(`\n$ ${[command, ...args].join(" ")}\n`);
+  const result = spawnSync(command, args, { stdio: "inherit", ...options });
+  if (result.error !== undefined) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${command} exited with ${result.status ?? result.signal}`);
+  }
+}
+
+/** 让操作系统分配一个当前空闲的回环端口。 */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        server.close();
+        reject(new Error("failed to allocate a loopback port"));
+        return;
+      }
+      const port = address.port;
+      server.close(() => resolve(port));
+    });
+  });
+}

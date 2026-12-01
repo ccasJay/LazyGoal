@@ -36,6 +36,23 @@ function projectName(root: string): string {
 }
 
 /**
+ * 选择要打开的项目目录。
+ *
+ * @remarks
+ * 常规构建调用原生目录选择器。UI harness 构建把选择交给测试命令，
+ * 使自动化能用固定目录驱动真实打开链路。
+ */
+async function chooseProjectDirectory(): Promise<string | null> {
+  if (import.meta.env.MODE === "ui-harness") {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string | null>("ui_harness_project_directory");
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const directory = await open({ directory: true, multiple: false, title: "Open project" });
+  return typeof directory === "string" ? directory : null;
+}
+
+/**
  * 桌面模式下的项目入口。
  *
  * @remarks
@@ -80,8 +97,7 @@ export function ProjectPicker() {
     setOpening(true);
     setActionError(null);
     try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const directory = await open({ directory: true, multiple: false, title: "Open project" });
+      const directory = await chooseProjectDirectory();
       if (typeof directory !== "string") return;
       if (readConnection() !== connectionAtStart) return;
       const project = await openProject(directory);
