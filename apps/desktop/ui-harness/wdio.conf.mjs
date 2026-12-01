@@ -8,6 +8,7 @@ const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 
 /** 传给 Tauri 应用的进程环境；模型响应由 preload 提供。 */
 const appEnvironment = {
+  PATH: required("UI_HARNESS_RUNTIME_PATH"),
   LAZYGOAL_HOME: required("UI_HARNESS_HOME"),
   LAZYGOAL_DESKTOP_LOG_DIR: join(artifacts, "logs"),
   LAZYGOAL_UI_HARNESS_PROJECT_FILE: required("UI_HARNESS_PROJECT_FILE"),

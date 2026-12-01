@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -72,16 +72,30 @@ async function createWorkspace() {
   const projectB = join(root, "project-b");
   const projectFile = join(root, "project-directory.txt");
   const scenarioPath = join(root, "scenario.json");
+  const runtimePath = join(root, "runtime-bin");
 
   await mkdir(join(home, "agent-profiles"), { recursive: true });
+  await mkdir(runtimePath);
+  for (const executable of ["/usr/bin/git", "/bin/sh", "/bin/bash"]) {
+    await symlink(executable, join(runtimePath, executable.split("/").at(-1)));
+  }
   await mkdir(projectA, { recursive: true });
   await mkdir(join(projectB, "packages", "runtime", "src"), { recursive: true });
+  await mkdir(join(projectB, "packages", "runtime", "test"));
   await mkdir(join(artifacts, "logs"), { recursive: true });
   await writeFile(projectFile, projectA);
   await writeFile(
     join(projectB, "packages", "runtime", "src", "value.ts"),
     "export function value(): number { return 1; }\n",
   );
+  await writeFile(join(projectB, "package.json"), '{"type":"module"}\n');
+  await symlink(join(repositoryRoot, "node_modules"), join(projectB, "node_modules"), "dir");
+  await writeFile(join(projectB, "packages", "runtime", "test", "value.test.ts"), [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    'import { value } from "../src/value";',
+    'test("covers value", () => { assert.equal(value(), 1); });',
+  ].join("\n"));
 
   const projectBId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
   const projectBData = join(home, "workspaces", projectBId);
@@ -116,6 +130,7 @@ async function createWorkspace() {
   }, null, 2)}\n`);
 
   const scenario = {
+    specDraft: await readFile(join(repositoryRoot, "apps", "goal-server", "test", "support", "spec-plan-draft.md"), "utf8"),
     goals: [
       {
         intent: "Harness project A streaming goal",
@@ -177,11 +192,21 @@ async function createWorkspace() {
         releaseMarker: null,
         doneMarker: join(root, "done-a-model-selection"),
       },
+      {
+        intent: "Harness project B question with a queued follow-up",
+        partial: "The saved question was answered.",
+        rest: " The original Run completed.",
+        summary: "The original question Run completed.",
+        answer: "Use the selected model to answer the original question.",
+        queuedMessage: "Run a separate follow-up after this answer.",
+        queuedResponse: "The queued message started the next Run.",
+        modelCallsFile: join(root, "model-calls-b-question.jsonl"),
+      },
     ],
   };
   await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);
 
-  return { root, home, projectA, projectB, projectFile, scenarioPath };
+  return { root, home, projectA, projectB, projectFile, scenarioPath, runtimePath };
 }
 
 /** 按仓库既有的打包顺序构建 harness 应用。 */
@@ -233,6 +258,7 @@ async function runSpec(label, spec) {
       UI_HARNESS_PROJECT_A: workspace.projectA,
       UI_HARNESS_PROJECT_B: workspace.projectB,
       UI_HARNESS_SCENARIO: workspace.scenarioPath,
+      UI_HARNESS_RUNTIME_PATH: workspace.runtimePath,
       UI_HARNESS_PRELOAD: preloadPath,
       UI_HARNESS_EMBEDDED_PORT: String(port),
       UI_HARNESS_SPEC: spec,

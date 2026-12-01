@@ -8,7 +8,7 @@ import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.
 import * as ui from "../support/ui.mjs";
 
 const scenario = JSON.parse(await readFile(required("UI_HARNESS_SCENARIO"), "utf8"));
-const [goalA, goalB, goalC, goalD, goalSteer, goalModelA] = scenario.goals;
+const [goalA, goalB, goalC, goalD, goalSteer, goalModelA, goalQuestion] = scenario.goals;
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
@@ -119,14 +119,60 @@ describe("desktop project flow", () => {
       "project B must not display project A's goal");
     await ui.openArchitectureScope("packages/runtime");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
-    await ui.waitForText(".architecture-metrics-unavailable", "Metrics collection is unavailable in this app.");
-    assert.equal(await browser.$('button[aria-label="Refresh metrics"]').isExisting(), false,
-      "the desktop must not offer a metrics refresh action without a collector");
+    const refreshMetrics = 'button[aria-label="Refresh metrics"]';
+    await ui.click(refreshMetrics);
+    await ui.waitForText(refreshMetrics, "Collecting…");
+    await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await browser.saveScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
+
+    const metricsTestFile = join(projectB, "packages", "runtime", "test", "value.test.ts");
+    const passingMetricsTest = await readFile(metricsTestFile, "utf8");
+    await writeFile(metricsTestFile, passingMetricsTest.replace("value(), 1", "value(), 2"));
+    await ui.click(refreshMetrics);
+    await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
+    await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
+    await browser.saveScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
 
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
     await browser.saveScreenshot(join(artifacts, "04-project-b-complete.png"));
+
+    const specComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
+    await specComposer.setValue("/spec Design a small desktop interaction.");
+    await ui.click(".composer-actions .send");
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, "Spec draft saved: demo-valid.");
+    await ui.click('button[aria-label="Goal information and permissions"]');
+    await ui.click(".spec-drafts-panel button");
+    await ui.waitForText(".spec-draft-content", "status: proposed");
+    await browser.saveScreenshot(join(artifacts, "04b-desktop-spec-draft.png"));
+    await ui.click('//div[contains(@class, "spec-draft-modal")]//button[normalize-space(.)="Close"]');
+    await ui.click('button[aria-label="Close Goal information"]');
+
+    await ui.startGoal(goalQuestion.intent);
+    await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+    await ui.click('//button[normalize-space(.)="Reply instead"]');
+    const reply = await ui.waitForDisplayed('textarea[aria-label="Overall reply"]');
+    await reply.setValue(goalQuestion.answer);
+    await ui.click(".composer-extra-controls .current-model-control");
+    await chooseModel("harness-model-next");
+    await ui.waitForText(".composer-extra-controls .current-model-control strong", "harness-model-next");
+    assert.equal(await (await ui.waitForDisplayed('textarea[aria-label="Overall reply"]')).getValue(), goalQuestion.answer);
+    assert.deepEqual(await modelCalls(goalQuestion.modelCallsFile), [{ model: "harness-model" }]);
+
+    await ui.click(".queued-input-status > button");
+    await (await ui.waitForDisplayed('textarea[name="queuedMessage"]')).setValue(goalQuestion.queuedMessage);
+    await ui.click('//button[normalize-space(.)="Queue message"]');
+    await ui.waitForText('[aria-label="Queued messages"]', goalQuestion.queuedMessage);
+    await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+    assert.equal(await ui.hasText(ui.USER_MESSAGE, goalQuestion.queuedMessage), false);
+    await browser.saveScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
+    await ui.click('//button[normalize-space(.)="Send reply"]');
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalQuestion.queuedResponse);
+    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    assert.deepEqual((await modelCalls(goalQuestion.modelCallsFile)).slice(0, 2), [
+      { model: "harness-model" }, { model: "harness-model-next" },
+    ]);
+    await browser.saveScreenshot(join(artifacts, "04d-desktop-queue-applied.png"));
 
     await ui.startGoal(goalC.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");

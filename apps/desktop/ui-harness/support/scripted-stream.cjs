@@ -158,16 +158,26 @@ function handle(body) {
             ? [tool.function.name]
             : []);
     const messages = JSON.stringify(body.messages ?? []);
-    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
+    if (toolNames.includes("system_submit_spec")) {
+        const corrected = messages.includes("SPEC_STATUS_INVALID");
+        const content = corrected ? scenario.specDraft : scenario.specDraft.replace("status: proposed", "status: delivered");
+        return new Response(toolFrames("system_submit_spec", {
+            feature: "demo-valid", content,
+        }, corrected ? "harness-spec-corrected" : "harness-spec-invalid"), {
+            status: 200, headers: { "content-type": "text/event-stream" },
+        });
+    }
+    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent)
+        || (typeof candidate.queuedMessage === "string" && messages.includes(candidate.queuedMessage)));
     if (toolNames.length === 0) {
         if (goal !== undefined) {
             return summaryResponse(goal.summary);
         }
     }
-    if (goal !== undefined) recordModelCall(goal, body);
     if (toolNames.includes("system_review_completion")) {
         return new Response(reviewFrames(), { status: 200, headers: { "content-type": "text/event-stream" } });
     }
+    if (goal !== undefined) recordModelCall(goal, body);
 
     if (goal === undefined) {
         return new Response(
@@ -182,6 +192,20 @@ function handle(body) {
             status: 200,
             headers: { "content-type": "text/event-stream" },
         });
+    }
+    if (typeof goal.answer === "string") {
+        if (messages.includes(goal.queuedMessage)) {
+            return immediateResponse({ ...goal, partial: goal.queuedResponse, rest: "" }, body);
+        }
+        if (!messages.includes(goal.answer)) {
+            return new Response(toolFrames("ask_user", {
+                questions: [{
+                    header: "Next step", question: "Should I continue after this reply?",
+                    options: [{ label: "Continue" }, { label: "Stop" }], multiSelect: false,
+                }],
+            }, "harness-ask"), { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        return immediateResponse(goal, body);
     }
     if (typeof goal.steerText === "string" && messages.includes(goal.steerText)) {
         return immediateResponse(goal, body);
