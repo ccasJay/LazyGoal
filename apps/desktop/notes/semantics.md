@@ -14,6 +14,9 @@
 | 项目目录选择 | 主窗口通过 dialog 插件的 `dialog:allow-open` 权限打开系统目录选择器；其他原生对话框不授权。 | [Desktop 宿主](../README.md) | [权限](../src-tauri/capabilities/default.json)、[应用入口](../src-tauri/src/main.rs) |
 | 项目选择页 | sidecar 就绪但未打开项目时，页面列出已打开项目、选择目录打开新项目或关闭项目；打开失败按稳定错误码提示配置缺失或设置文件无效。页面持有当前项目，宿主不参与。 | [Goal Board](../../goal-board/README.md) | [选择页](../../goal-board/src/components/ProjectPicker.tsx)、[项目请求](../../goal-board/src/desktop-projects.ts) |
 | 项目切换 | 回到项目选择页或选择另一个项目只重建页面状态，不关闭 sidecar 中的项目，也不停止其中的 Goal。 | [Goal Board](../../goal-board/README.md) | [连接 store](../../goal-board/src/api-connection.ts)、[启动门控](../../goal-board/src/main.tsx) |
+| UI harness 构建 | `ui-harness` feature 注册 WDIO 测试插件并暴露测试命令；独立配置切换应用标识与前端产物，正式构建不包含这些内容。 | [Desktop 宿主](../README.md) | [Cargo 配置](../src-tauri/Cargo.toml)、[测试配置](../src-tauri/tauri.ui-harness.conf.json)、[应用入口](../src-tauri/src/main.rs) |
+| Desktop 架构指标验收 | WebdriverIO 在测试 `.app` 中验证项目的 CRAP 指标刷新，并核对采集失败后仍显示旧快照。 | [Desktop 宿主](../README.md) | [双项目流程](../ui-harness/test/flow.spec.mjs)、[测试入口](../ui-harness/run.mjs)、[模块说明](./overview.md#ui-harness) |
+| 测试目录与退出命令 | `ui_harness_project_directory` 从环境变量指定的文件读取目录，替代系统目录选择器；`ui_harness_quit` 走 `AppHandle::exit` 与正式退出相同的关闭路径。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[UI harness 说明](./overview.md#ui-harness) |
 | 打包输入 | Node 22.22.2 按官方 SHA-256 校验后交付 `externalBin`；随 sidecar 分发的 `rg` 在打包前完成 ad-hoc 签名。 | [Desktop 宿主](../README.md) | [Node 获取](../scripts/fetch-node.mjs)、[打包准备](../scripts/prepare-package.mjs) |
 | 应用签名与 entitlement | Tauri 重签 `Contents/MacOS` 下的应用与 Node，并对两者应用 `allow-jit`；资源目录中的 `rg` 不被重签。 | [Desktop 宿主](../README.md) | [打包配置](../src-tauri/tauri.conf.json)、[entitlement](../src-tauri/entitlements/desktop.plist)、[模块说明](./overview.md#打包与签名) |
 | Spec Run 草案校验 | 桌面 sidecar 和执行进程使用内置校验器。 | [Spec Writing](../../../packages/spec-writing/README.md) | [计划规则](../../../packages/spec-writing/notes/overview.md) |

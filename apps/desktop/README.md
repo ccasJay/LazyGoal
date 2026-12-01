@@ -40,6 +40,17 @@ Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+## UI 验收（WebdriverIO）
+
+`npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
+
+1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。
+2. 从没有设置文件的 Home 启动，配置 Provider 和默认模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
+
+测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
+
+需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
+
 ## 打包
 
 打包顺序固定：先构建前端与 sidecar，再准备 Node 与随包 `rg`，最后由 Tauri 签名并生成 `.app`。命令在仓库根目录执行：
@@ -65,6 +76,8 @@ npm --prefix apps/desktop run verify-package
 - `src-tauri/capabilities/default.json`：主窗口的命令与目录选择权限。
 - `src-tauri/entitlements/desktop.plist`：Node 运行时与应用共用的 JIT entitlement。
 - `src-tauri/tauri.conf.json`：加载 Goal Board 构建产物，声明页面源、CSP、`externalBin` 与资源布局。
+- `src-tauri/tauri.ui-harness.conf.json`：UI harness 构建的应用标识与前端产物覆盖。
+- `ui-harness/`：WebdriverIO 配置、用例、脚本化模型与运行入口；产物写入 `.artifacts/`。
 - `scripts/fetch-node.mjs`：下载、校验并交付打包用的 Node 运行时。
 - `scripts/prepare-package.mjs`：准备打包输入并签名随包 `rg`。
 - `scripts/verify-package.mjs`：对生成的 `.app` 做签名与行为验收。
@@ -74,6 +87,7 @@ npm --prefix apps/desktop run verify-package
 
 - 仅打包 macOS arm64；Intel 与 universal 产物不在本轮。
 - 当前只做 ad-hoc 签名，没有 Developer ID 与公证；分发前需要替换签名身份并重新验证 JIT entitlement。
-- sidecar 的架构指标刷新依赖 `c8`，打包环境没有该命令，刷新入口返回 503。
+- 架构指标采集使用当前项目的测试与开发依赖。依赖要求见 [Desktop 模块说明](./notes/overview.md#边界与限制)。
 - 项目列表保存在 sidecar 进程内，sidecar 重启或应用退出后需要重新选择项目。
 - 关窗不终止应用的行为尚未自动化验证。
+- UI harness 只覆盖 macOS arm64；当前自动断言用户可见的流式状态与最终已提交正文，不单独断言瞬时正文预览。

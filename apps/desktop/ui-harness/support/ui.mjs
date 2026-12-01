@@ -1,0 +1,109 @@
+/** 项目选择页的固定选择器与用户可见操作。 */
+
+export const OPEN_DIRECTORY_BUTTON = '//button[normalize-space(.)="Open directory…"]';
+export const PICKER_TITLE = "#project-picker-title";
+export const PROJECT_TRIGGER = ".workspace-project-name";
+export const PROJECT_NAME = ".workspace-project-name .project-name-text";
+export const PROJECT_SWITCH = ".workspace-project-switch";
+export const NEW_GOAL_BUTTON = 'button[aria-label="New goal"]';
+export const COMPOSER_TEXTAREA = "#goal-intent-draft";
+export const SEND_BUTTON = ".composer-actions .send";
+export const USER_MESSAGE = ".message.user .message-body";
+export const COMMITTED_ASSISTANT = ".message.assistant:not(.transient-message) .message-body";
+export const SESSION_STATUS = ".session-state .task-state";
+export const SESSION_STREAM_STATE = ".session-state .stream-state";
+export const TIMELINE = ".timeline";
+
+/** 等待元素出现在页面上。 */
+export async function waitForDisplayed(selector, timeoutMs = 30_000) {
+  const element = await browser.$(selector);
+  await element.waitForDisplayed({ timeout: timeoutMs });
+  return element;
+}
+
+/** 等待元素文字包含指定片段。 */
+export async function waitForText(selector, needle, timeoutMs = 30_000) {
+  await browser.waitUntil(async () => {
+    const elements = await browser.$$(selector);
+    for (const element of elements) {
+      const text = await element.getText();
+      if (text.includes(needle)) return true;
+    }
+    return false;
+  }, { timeout: timeoutMs, interval: 200, timeoutMsg: `No element matching "${selector}" contained "${needle}"` });
+}
+
+/** 当前页面是否有元素文字包含指定片段。 */
+export async function hasText(selector, needle) {
+  const elements = await browser.$$(selector);
+  for (const element of elements) {
+    const text = await element.getText();
+    if (text.includes(needle)) return true;
+  }
+  return false;
+}
+
+/** 点击可见且可点击的元素。 */
+export async function click(selector) {
+  const element = await waitForDisplayed(selector);
+  await element.waitForClickable({ timeout: 30_000 });
+  await element.click();
+}
+
+/** 返回侧栏当前项目名。 */
+export async function currentProjectName() {
+  const element = await waitForDisplayed(PROJECT_NAME);
+  return (await element.getText()).trim();
+}
+
+/** 等待侧栏显示指定项目。 */
+export async function waitForProjectName(name, timeoutMs = 30_000) {
+  await browser.waitUntil(async () => (await currentProjectName()) === name, {
+    timeout: timeoutMs,
+    interval: 200,
+    timeoutMsg: `The workspace never displayed project "${name}"`,
+  });
+}
+
+/** 通过项目弹层回到项目选择页。 */
+export async function openProjectPicker() {
+  await click(PROJECT_TRIGGER);
+  const switchButton = await browser.$(PROJECT_SWITCH);
+  const opened = await switchButton.waitForDisplayed({ timeout: 5_000 }).then(() => true, () => false);
+  if (!opened) {
+    // 运行中的时间线重渲染可能吞掉 WebDriver 的合成点击，用页面内点击重新打开弹层。
+    await browser.execute((selector) => document.querySelector(selector)?.click(), PROJECT_TRIGGER);
+  }
+  await click(PROJECT_SWITCH);
+  await waitForDisplayed(OPEN_DIRECTORY_BUTTON);
+}
+
+/** 新建一个 Goal 并提交初始消息。 */
+export async function startGoal(intent) {
+  await click(NEW_GOAL_BUTTON);
+  const textarea = await waitForDisplayed(COMPOSER_TEXTAREA);
+  await textarea.setValue(intent);
+  const send = await waitForDisplayed(SEND_BUTTON);
+  await send.waitForEnabled({ timeout: 30_000 });
+  await send.click();
+}
+
+/** 通过架构组件层级的可访问按钮进入指定范围。 */
+export async function openArchitectureScope(scope) {
+  let current = "";
+  for (const segment of scope.split("/")) {
+    current = current.length === 0 ? segment : `${current}/${segment}`;
+    const node = await waitForDisplayed(`[data-node-id="${current}"] > button`);
+    await node.click();
+    await browser.keys("Enter");
+  }
+}
+
+/** 调用 UI harness 的应用退出命令；应用会在命令返回前退出。 */
+export async function quitApp() {
+  try {
+    await browser.execute(() => window.__TAURI__.core.invoke("ui_harness_quit"));
+  } catch {
+    // 退出过程中页面断开，属于预期结果。
+  }
+}

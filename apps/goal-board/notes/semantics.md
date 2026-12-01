@@ -7,6 +7,7 @@
 | Thinking effort | 当前模型声明支持时可在输入栏选择，作用于发送所创建的 Run；推理身份由草稿或 Goal、供应商、连接名与模型 ID 组成，同一 Goal 续发新 Run、目录短暂刷新或草稿创建同模型 Goal 时保留选择，切换 Goal 或模型后回到 Default；非草稿 Goal 的选择按工作区与 Goal 保存在当前浏览器，重开或重载后模型身份匹配且仍支持时恢复，Default 删除记录，不同端口或设备不同步。 | [Goal Board](../README.md) | [推理偏好](../src/hooks/useSessionModel.ts)、[Goal 偏好存储](../src/goal-effort-preference.ts) |
 | Desktop 草稿模型 | 新建 Goal 的模型默认来自 Settings。草稿选模随该 Goal 发送，作用域为当前草稿。 | [Goal Board](../README.md) | [模型选择](../src/hooks/useModelSelection.ts) |
 | 运行中工具栏 | 权限与模型工具组沿用待发送态的位置；停止按钮占用发送位置。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx) |
+| UI harness 构建 | `--mode ui-harness` 的构建在启动前加载 WebdriverIO 前端插件，并把项目目录选择交给测试命令；常规构建不加载插件，也不调用测试命令。 | [Goal Board](../README.md) | [入口](../src/main.tsx)、[项目选择页](../src/components/ProjectPicker.tsx) |
 | shadcn UI | 官方 Radix 组件源码、Tailwind 样式与 LazyGoal 品牌语义变量；通用交互不重复自制。 | [Goal Board](../README.md) | [组件配置](../components.json)、[品牌主题](../src/ui.css) |
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |
 | 底部指标行 | 输入框下方独立展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
