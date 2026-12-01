@@ -30,7 +30,10 @@ async function openProject(directory, name) {
 async function configureFirstModel() {
     await ui.click('//button[normalize-space(.)="Settings"]');
     await ui.click('//button[normalize-space(.)="Add Provider"]');
-    await ui.click('[role="menuitem"]*=OpenAI compatible');
+    const providerMenuItem = '[role="menuitem"]*=OpenAI compatible';
+    const opened = await browser.$(providerMenuItem).waitForDisplayed({ timeout: 2_000 }).then(() => true, () => false);
+    if (!opened) await browser.keys("Enter");
+    await ui.click(providerMenuItem);
     await (await ui.waitForDisplayed('input[id$="-name"]')).setValue("primary");
     await (await ui.waitForDisplayed('input[type="url"]')).setValue("http://127.0.0.1:9/v1");
     await (await ui.waitForDisplayed('input[type="password"]')).setValue("harness-key");
@@ -67,10 +70,16 @@ describe("desktop project flow", () => {
     await openProject(projectB, "project-b");
     assert.equal(await ui.hasText(ui.TIMELINE, goalA.intent), false,
       "project B must not display project A's goal");
+    await ui.openArchitectureScope("packages/runtime");
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await ui.waitForText(".architecture-metrics-unavailable", "Metrics collection is unavailable in this app.");
+    assert.equal(await browser.$('button[aria-label="Refresh metrics"]').isExisting(), false,
+      "the desktop must not offer a metrics refresh action without a collector");
+    await browser.saveScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
-    await browser.saveScreenshot(join(artifacts, "03-project-b-complete.png"));
+    await browser.saveScreenshot(join(artifacts, "04-project-b-complete.png"));
 
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {
@@ -85,7 +94,7 @@ describe("desktop project flow", () => {
     await ui.click(`button[title="${goalA.intent}"]`);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
-    await browser.saveScreenshot(join(artifacts, "04-project-a-complete.png"));
+    await browser.saveScreenshot(join(artifacts, "05-project-a-complete.png"));
 
     await ui.quitApp();
     await waitForProcessesGone(appBinary);

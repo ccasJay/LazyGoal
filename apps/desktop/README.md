@@ -45,7 +45,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 `npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
 
 1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。
-2. 从没有设置文件的 Home 启动，在 Settings 中新增 Provider、浏览模型并保存默认模型，再打开临时项目 A 创建 Goal。观察 A 的流式状态后切到 B 创建并完成另一个 Goal，最后切回 A 确认原 Goal 已完成。
+2. 从没有设置文件的 Home 启动，在 Settings 中新增 Provider、浏览模型并保存默认模型，再打开临时项目 A 创建 Goal。观察 A 的流式状态后切到 B，检查项目专属 CRAP 快照可见且没有刷新按钮，再创建并完成另一个 Goal，最后切回 A 确认原 Goal 已完成。
 
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
 
@@ -87,7 +87,7 @@ npm --prefix apps/desktop run verify-package
 
 - 仅打包 macOS arm64；Intel 与 universal 产物不在本轮。
 - 当前只做 ad-hoc 签名，没有 Developer ID 与公证；分发前需要替换签名身份并重新验证 JIT entitlement。
-- sidecar 的架构指标刷新依赖 `c8`，打包环境没有该命令，刷新入口返回 503。
+- sidecar 按项目读取已有架构指标快照，但没有装配采集器；刷新状态与启动请求返回 503，界面显示当前不可采集。
 - 项目列表保存在 sidecar 进程内，sidecar 重启或应用退出后需要重新选择项目。
 - 关窗不终止应用的行为尚未自动化验证。
 - UI harness 只覆盖 macOS arm64；当前自动断言用户可见的流式状态与最终已提交正文，不单独断言瞬时正文预览。
