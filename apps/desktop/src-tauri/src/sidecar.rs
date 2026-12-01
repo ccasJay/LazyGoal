@@ -79,8 +79,6 @@ pub struct BackendConnection {
     pub base_url: String,
     /// 本次启动生成的 Bearer 令牌。
     pub access_token: String,
-    /// 当前项目标识；项目由页面打开，主进程不持有项目状态。
-    pub workspace_id: Option<String>,
     /// 本次启动实例标识；重启后变化。
     pub host_epoch: String,
 }
@@ -308,7 +306,6 @@ fn run_once(
         Some(BackendConnection {
             base_url: format!("http://127.0.0.1:{port}"),
             access_token: token.to_string(),
-            workspace_id: None,
             host_epoch: epoch.to_string(),
         }),
         Some(port),
@@ -802,13 +799,12 @@ mod tests {
         let connection = BackendConnection {
             base_url: "http://127.0.0.1:54321".to_string(),
             access_token: "token-value".to_string(),
-            workspace_id: None,
             host_epoch: "epoch-1".to_string(),
         };
         let value = serde_json::to_value(connection).expect("connection serializes");
         assert_eq!(value["baseUrl"], "http://127.0.0.1:54321");
         assert_eq!(value["accessToken"], "token-value");
-        assert!(value["workspaceId"].is_null());
+        assert!(value.get("workspaceId").is_none());
         assert_eq!(value["hostEpoch"], "epoch-1");
     }
 

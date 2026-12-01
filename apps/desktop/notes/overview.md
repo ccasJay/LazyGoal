@@ -4,7 +4,7 @@
 
 本模块为 LazyGoal 提供 macOS 桌面外壳与 sidecar 监管。Rust 在应用启动时生成一次性 Bearer 令牌，用 stdin 启动 sidecar（复用 `apps/goal-server` 的桌面入口），按 stdout 的 READY / CLOSED 行推进状态，把 stderr 与生命周期事件写入日志，并在非预期退出后按退避重启。
 
-页面通过 `backend_connection` 命令取得 `{ baseUrl, accessToken, workspaceId, hostEpoch }`，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。Rust 不转发业务请求、不解析 SSE、不维护 Goal 状态。窗口加载 Goal Board 的生产构建产物（`apps/goal-board/dist`）；未打开项目时由页面展示项目选择页，通过 dialog 插件选择目录。
+页面通过 `backend_connection` 命令取得 `{ baseUrl, accessToken, hostEpoch }`，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。当前项目由 Goal Board 在页面状态中单独保存，不由 Rust 注入。Rust 不转发业务请求、不解析 SSE、不维护项目或 Goal 状态。窗口加载 Goal Board 的生产构建产物（`apps/goal-board/dist`）；未打开项目时由页面展示项目选择页，通过 dialog 插件选择目录。
 
 ## 数据流
 
@@ -19,7 +19,7 @@ Tauri 主进程
   └─ emit backend://status { state, hostEpoch, port, error }
 
 页面
-  ├─ invoke("backend_connection") → { baseUrl, accessToken, workspaceId, hostEpoch }
+  ├─ invoke("backend_connection") → { baseUrl, accessToken, hostEpoch }
   ├─ listen("backend://status") → { state, hostEpoch, port, error }
   ├─ dialog.open({ directory: true }) → 选中的目录
   └─ fetch / SSE → http://127.0.0.1:{port}
@@ -29,14 +29,14 @@ sidecar 产物由 `apps/goal-server` 的构建脚本生成；Goal Board 产物�
 
 ## 项目导航
 
-页面是项目状态的唯一持有者。sidecar 就绪后 `workspaceId` 为 `null`，页面显示项目选择页：
+页面是当前项目选择状态的唯一持有者。sidecar 就绪后尚无选择的 `workspaceId`，页面显示项目选择页：
 
 - `GET /api/projects` 列出 sidecar 已打开的项目，可选择其中一个回到 Goal Board。
 - `Open directory…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
 - 打开失败且错误码为 `project_model_configuration_required` 或 `project_settings_invalid` 时，页面提示检查 LazyGoal Home 的 `settings.json`；缺少配置时补齐 Provider 与默认模型，文件无效时修正 JSON 语法或字段，随后重新打开同一目录即可，sidecar 仍在运行时不需要重启应用。
 - `Close` 调用 `DELETE /api/projects/:workspaceId` 关闭项目，只影响该项目。
 
-Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。sidecar 重启时页面丢弃旧连接，就绪后重新读取；项目列表随 sidecar 进程消失，需要重新选择。
+Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。同一 `hostEpoch` 内重复收到 ready 连接会保留选择；sidecar 重启或连接清除会丢弃连接和选择，待重新就绪后读取新连接。迟到的旧 IPC 响应和旧项目打开结果不会覆盖当前状态；项目列表随 sidecar 进程消失，需要重新选择。
 
 ## 生命周期
 

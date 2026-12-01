@@ -12,7 +12,6 @@ function useConnection(): void {
   setConnection({
     baseUrl: "http://127.0.0.1:9000",
     token: "connection-token",
-    workspaceId: null,
     hostEpoch: "epoch-1",
   });
 }

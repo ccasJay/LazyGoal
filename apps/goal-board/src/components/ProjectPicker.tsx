@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
-import { selectWorkspace } from "../api-connection";
+import { readConnection, selectWorkspace, selectWorkspaceForConnection } from "../api-connection";
 import {
   DesktopProjectError,
   closeProject,
@@ -72,16 +72,19 @@ export function ProjectPicker() {
 
   const openDirectory = async () => {
     if (busy) return;
+    const connectionAtStart = readConnection();
+    if (connectionAtStart === undefined) return;
     setOpening(true);
     setActionError(null);
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const directory = await open({ directory: true, multiple: false, title: "Open project" });
       if (typeof directory !== "string") return;
+      if (readConnection() !== connectionAtStart) return;
       const project = await openProject(directory);
-      selectWorkspace(project.workspaceId);
+      selectWorkspaceForConnection(connectionAtStart, project.workspaceId);
     } catch (cause) {
-      setActionError(describeProjectError(cause));
+      if (readConnection() === connectionAtStart) setActionError(describeProjectError(cause));
     } finally {
       setOpening(false);
     }

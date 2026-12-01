@@ -4,16 +4,14 @@ import { isRecord } from "../../../packages/web-contracts/src/index";
  * 桌面宿主注入的后端连接信息。
  *
  * @remarks
- * 四个字段属于同一份连接身份：`baseUrl` 是 sidecar 的 HTTP 根地址，`token` 是 Bearer
- * 凭证，`workspaceId` 决定项目段，`hostEpoch` 标识一次 sidecar 启动实例。整体替换时
- * 只通知一次订阅者；Web 模式不注入连接，所有读取回退到浏览器地址 hash。
+ * 连接只描述后端地址、Bearer 凭证与启动实例；当前项目由 `ConnectionStateSnapshot`
+ * 单独持有。Web 模式不注入连接，令牌读取回退到浏览器地址 hash。
  *
  * @example
  * ```ts
  * const connection: ApiConnection = {
  *   baseUrl: "http://127.0.0.1:54321",
  *   token: "runtime-token",
- *   workspaceId: "ws-1",
  *   hostEpoch: "epoch-1",
  * };
  * ```
@@ -23,50 +21,103 @@ export interface ApiConnection {
   readonly baseUrl: string;
   /** 所有受保护请求使用的 Bearer 凭证。 */
   readonly token: string;
-  /** 请求路径插入的项目标识；尚未打开项目时为 `null`。 */
-  readonly workspaceId: string | null;
   /** 后端启动实例标识；sidecar 每次启动都会产生新值。 */
   readonly hostEpoch: string;
 }
 
-let connection: ApiConnection | undefined;
-const listeners = new Set<() => void>();
+/**
+ * Goal Board 观察到的一致连接与项目选择快照。
+ *
+ * @remarks
+ * `connection` 由 Desktop 宿主提供，`selectedWorkspaceId` 由页面项目导航维护。更换
+ * 后端启动实例或清除连接会同时清空项目选择；同一实例内切换项目不改变连接身份。
+ *
+ * @example
+ * ```ts
+ * const state = readConnectionState();
+ * if (state.connection !== undefined && state.selectedWorkspaceId !== null) {
+ *   console.log(state.connection.baseUrl, state.selectedWorkspaceId);
+ * }
+ * ```
+ */
+export interface ConnectionStateSnapshot {
+  /** 当前后端连接；浏览器模式下为 `undefined`。 */
+  readonly connection: ApiConnection | undefined;
+  /** 当前显示的项目；项目选择页或浏览器模式下为 `null`。 */
+  readonly selectedWorkspaceId: string | null;
+}
 
-function notify(): void {
+let state: ConnectionStateSnapshot = { connection: undefined, selectedWorkspaceId: null };
+const stateListeners = new Set<() => void>();
+const connectionListeners = new Set<() => void>();
+
+function notify(listeners: ReadonlySet<() => void>): void {
   for (const listener of listeners) listener();
 }
 
 function isSameConnection(left: ApiConnection, right: ApiConnection): boolean {
   return left.baseUrl === right.baseUrl
     && left.token === right.token
-    && left.workspaceId === right.workspaceId
     && left.hostEpoch === right.hostEpoch;
 }
 
 /**
- * 原子替换当前连接并通知一次订阅者。
+ * 替换后端连接并原子发布连接与项目选择快照。
  *
  * @remarks
- * 与当前值完全相同的连接不产生通知，避免重复启动同一实例时触发多余刷新。
+ * 相同连接不产生通知。相同 `hostEpoch` 的凭证刷新保留所选项目；更换实例会清空项目。
  *
- * @param next - 新的连接四元组。
+ * @param next - 新的连接信息。
  */
 export function setConnection(next: ApiConnection): void {
-  if (connection !== undefined && isSameConnection(connection, next)) return;
-  connection = next;
-  notify();
+  const previous = state.connection;
+  const sameConnection = previous !== undefined && isSameConnection(previous, next);
+  const selectedWorkspaceId = previous?.hostEpoch === next.hostEpoch
+    ? state.selectedWorkspaceId
+    : null;
+  if (sameConnection && selectedWorkspaceId === state.selectedWorkspaceId) return;
+
+  state = {
+    connection: sameConnection ? previous : next,
+    selectedWorkspaceId,
+  };
+  notify(stateListeners);
+  if (!sameConnection) notify(connectionListeners);
+}
+
+/**
+ * 只接受与当前 ready 状态实例相符的连接响应。
+ *
+ * @remarks
+ * Desktop 状态事件先声明当前 `hostEpoch`。若较早发出的 IPC 响应晚到且属于旧实例，
+ * 本函数不更新连接或所选项目。
+ *
+ * @param next - `backend_connection` 返回的连接信息。
+ * @param expectedHostEpoch - 最近一次 ready 状态声明的实例标识。
+ * @returns 响应与当前实例匹配并已应用时返回 `true`。
+ * @example
+ * ```ts
+ * setConnectionForHostEpoch(connection, readyStatus.hostEpoch);
+ * ```
+ */
+export function setConnectionForHostEpoch(next: ApiConnection, expectedHostEpoch: string): boolean {
+  if (next.hostEpoch !== expectedHostEpoch) return false;
+  setConnection(next);
+  return true;
 }
 
 /**
  * 清除注入的连接并通知订阅者。
  *
  * @remarks
- * 已清除时不再通知；清除后 `readAccessToken` 回退到 Web 的地址 hash。
+ * 已清除时不再通知；清除后项目选择归空，`readAccessToken` 回退到 Web 的地址 hash。
  */
 export function clearConnection(): void {
-  if (connection === undefined) return;
-  connection = undefined;
-  notify();
+  if (state.connection === undefined && state.selectedWorkspaceId === null) return;
+  const connectionChanged = state.connection !== undefined;
+  state = { connection: undefined, selectedWorkspaceId: null };
+  notify(stateListeners);
+  if (connectionChanged) notify(connectionListeners);
 }
 
 /**
@@ -75,19 +126,58 @@ export function clearConnection(): void {
  * @returns 当前连接或 `undefined`；返回值在替换前保持同一引用，可作为外部存储快照。
  */
 export function readConnection(): ApiConnection | undefined {
-  return connection;
+  return state.connection;
 }
 
 /**
- * 订阅连接替换，包括清除。
+ * 读取连接与当前项目的稳定快照。
+ *
+ * @returns 状态未变化时保持同一引用，可用于 `useSyncExternalStore`。
+ * @example
+ * ```ts
+ * const snapshot = readConnectionState();
+ * ```
+ */
+export function readConnectionState(): ConnectionStateSnapshot {
+  return state;
+}
+
+/**
+ * 读取当前选择的项目。
+ *
+ * @returns 项目选择页或 Web 模式返回 `null`。
+ */
+export function readSelectedWorkspaceId(): string | null {
+  return state.selectedWorkspaceId;
+}
+
+/**
+ * 订阅后端连接替换，包括清除；项目切换不会触发此订阅。
  *
  * @param listener - 连接变化时执行的回调。
  * @returns 取消订阅的清理函数。
  */
 export function subscribeConnection(listener: () => void): () => void {
-  listeners.add(listener);
+  connectionListeners.add(listener);
   return () => {
-    listeners.delete(listener);
+    connectionListeners.delete(listener);
+  };
+}
+
+/**
+ * 订阅连接或项目选择的任一变化。
+ *
+ * @param listener - 完整快照变化时执行的回调。
+ * @returns 取消订阅的清理函数。
+ * @example
+ * ```ts
+ * const unsubscribe = subscribeConnectionState(() => render(readConnectionState()));
+ * ```
+ */
+export function subscribeConnectionState(listener: () => void): () => void {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
   };
 }
 
@@ -109,7 +199,7 @@ function readHashToken(): string {
  * ```
  */
 export function readAccessToken(): string {
-  return connection === undefined ? readHashToken() : connection.token;
+  return state.connection === undefined ? readHashToken() : state.connection.token;
 }
 
 /**
@@ -143,8 +233,8 @@ function projectPrefix(workspaceId: string): string {
  * 切换当前连接指向的项目。
  *
  * @remarks
- * 只替换连接中的项目标识，保持后端地址、令牌与启动实例不变；服务端项目保持打开，
- * 切换不会停止其中正在执行的 Goal。没有注入连接时调用属于编程错误。
+ * 只替换页面快照中的项目标识，连接对象保持原样；服务端项目保持打开，切换不会停止
+ * 其中正在执行的 Goal。没有注入连接时调用属于编程错误。
  *
  * @param workspaceId - 要显示的项目标识；`null` 表示回到项目选择。
  * @throws 桌面连接尚未注入时抛出 `desktop_connection_missing`。
@@ -154,15 +244,41 @@ function projectPrefix(workspaceId: string): string {
  * ```
  */
 export function selectWorkspace(workspaceId: string | null): void {
-  if (connection === undefined) throw new Error("desktop_connection_missing");
-  setConnection({ ...connection, workspaceId });
+  if (state.connection === undefined) throw new Error("desktop_connection_missing");
+  if (state.selectedWorkspaceId === workspaceId) return;
+  state = { ...state, selectedWorkspaceId: workspaceId };
+  notify(stateListeners);
+}
+
+/**
+ * 仅在发起项目打开操作时的连接仍为当前连接时选择项目。
+ *
+ * @remarks
+ * 用户可能在原生目录选择器或 HTTP 请求完成前经历 sidecar 重启。旧操作的结果不能选中
+ * 新连接中的项目。
+ *
+ * @param expectedConnection - 操作开始时读取的连接对象。
+ * @param workspaceId - 成功打开后要显示的项目标识。
+ * @returns 操作仍属于当前连接并已应用选择时返回 `true`。
+ * @example
+ * ```ts
+ * selectWorkspaceForConnection(connectionAtStart, openedProject.workspaceId);
+ * ```
+ */
+export function selectWorkspaceForConnection(
+  expectedConnection: ApiConnection,
+  workspaceId: string,
+): boolean {
+  if (state.connection !== expectedConnection) return false;
+  selectWorkspace(workspaceId);
+  return true;
 }
 
 /**
  * 把 Web 的路径改写为当前连接的项目作用域路径。
  *
  * @remarks
- * 已注入项目标识时，`/api/projects*` 原样返回，其余 `/api/*` 与 `/goals/*` 前插
+ * 已注入连接并选择项目时，`/api/projects*` 原样返回，其余 `/api/*` 与 `/goals/*` 前插
  * `/api/projects/{workspaceId}`；没有连接或尚未打开项目时原样返回。
  *
  * @param path - 以 `/` 开头的 Web 侧路径，可带查询串。
@@ -173,10 +289,11 @@ export function selectWorkspace(workspaceId: string | null): void {
  * ```
  */
 export function resolveApiPath(path: string): string {
-  if (connection === undefined || connection.workspaceId === null) return path;
+  const { connection, selectedWorkspaceId } = state;
+  if (connection === undefined || selectedWorkspaceId === null) return path;
   if (path.startsWith("/api/projects")) return path;
   if (path.startsWith("/api/") || path.startsWith("/goals/")) {
-    return `${projectPrefix(connection.workspaceId)}${path}`;
+    return `${projectPrefix(selectedWorkspaceId)}${path}`;
   }
   return path;
 }
@@ -197,6 +314,7 @@ export function resolveApiPath(path: string): string {
  */
 export function apiUrl(path: string): string {
   const resolved = resolveApiPath(path);
+  const connection = state.connection;
   return connection === undefined ? resolved : `${connection.baseUrl}${resolved}`;
 }
 
@@ -232,11 +350,11 @@ function readNonEmptyString(value: unknown): string {
  *
  * @remarks
  * IPC 载荷在进入页面前只校验一次：`baseUrl`、`accessToken`、`hostEpoch` 必须为非空
- * 字符串，`workspaceId` 必须为非空字符串或 `null`。末尾斜杠从 `baseUrl` 移除，避免
+ * 字符串。末尾斜杠从 `baseUrl` 移除，避免
  * 拼接出双斜杠路径。
  *
  * @param value - 命令返回的原始载荷。
- * @returns 可直接注入连接 store 的四元组。
+ * @returns 可直接注入连接 store 的连接信息。
  * @throws 载荷不是对象或字段类型不符合约定时抛出 `invalid_backend_connection`。
  * @example
  * ```ts
@@ -247,14 +365,9 @@ export function parseBackendConnection(value: unknown): ApiConnection {
   if (!isRecord(value)) throw new Error("invalid_backend_connection");
   const baseUrl = readNonEmptyString(value.baseUrl).replace(/\/+$/, "");
   if (baseUrl.length === 0) throw new Error("invalid_backend_connection");
-  const workspaceId = value.workspaceId;
-  if (workspaceId !== null && (typeof workspaceId !== "string" || workspaceId.length === 0)) {
-    throw new Error("invalid_backend_connection");
-  }
   return {
     baseUrl,
     token: readNonEmptyString(value.accessToken),
-    workspaceId,
     hostEpoch: readNonEmptyString(value.hostEpoch),
   };
 }
@@ -273,7 +386,7 @@ export function parseBackendConnection(value: unknown): ApiConnection {
 export interface BackendStatus {
   /** 当前后端状态；`restarting`/`failed` 时连接不可用。 */
   readonly state: "starting" | "ready" | "restarting" | "failed";
-  /** 当前启动实例标识；尚未就绪时为 `null`。 */
+  /** 当前启动实例标识；`ready` 时必有值，其他状态可以为 `null`。 */
   readonly hostEpoch: string | null;
   /** 当前监听端口；尚未就绪时为 `null`。 */
   readonly port: number | null;
@@ -291,8 +404,8 @@ function readOptionalString(value: unknown): string | null {
  * 解析 `backend://status` 事件的载荷。
  *
  * @remarks
- * 状态与可选字段在进入页面前校验一次：`error` 允许空串以外的任何字符串，端口必须是
- * 1–65535 的整数。页面只据此切换引导状态，不把状态当作业务数据。
+ * 状态与可选字段在进入页面前校验一次：`ready` 必须带启动实例标识，`error` 允许空串
+ * 以外的任何字符串，端口必须是 1–65535 的整数。页面只据此切换引导状态，不把状态当作业务数据。
  *
  * @param value - 事件载荷。
  * @returns 已校验的状态投影。
@@ -314,5 +427,6 @@ export function parseBackendStatus(value: unknown): BackendStatus {
   if (port !== null && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) {
     throw new Error("invalid_backend_status");
   }
+  if (state === "ready" && hostEpoch === null) throw new Error("invalid_backend_status");
   return { state, hostEpoch, port, error };
 }

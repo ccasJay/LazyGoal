@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceShell } from "./components/WorkspaceShell";
@@ -9,9 +9,10 @@ import {
   isDesktopRuntime,
   parseBackendConnection,
   parseBackendStatus,
-  readConnection,
+  readConnectionState,
   setConnection,
-  subscribeConnection,
+  setConnectionForHostEpoch,
+  subscribeConnectionState,
   type BackendStatus,
 } from "./api-connection";
 import "./ui.css";
@@ -41,20 +42,31 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 因此切换项目会取消旧订阅并按新项目重新加载。
  */
 function DesktopShell() {
-  const connection = useSyncExternalStore(subscribeConnection, readConnection, readConnection);
+  const { connection, selectedWorkspaceId } = useSyncExternalStore(
+    subscribeConnectionState,
+    readConnectionState,
+    readConnectionState,
+  );
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const expectedHostEpoch = useRef<string | null | undefined>(undefined);
+  const connectionRequest = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const requestId = ++connectionRequest.current;
     setError(null);
     void loadBackendConnection().then(
       (next) => {
-        if (!cancelled) setConnection(next);
+        if (cancelled || requestId !== connectionRequest.current) return;
+        const expected = expectedHostEpoch.current;
+        if (expected === null) return;
+        if (expected === undefined) setConnection(next);
+        else setConnectionForHostEpoch(next, expected);
       },
       (cause: unknown) => {
-        if (cancelled) return;
+        if (cancelled || requestId !== connectionRequest.current || expectedHostEpoch.current === null) return;
         clearConnection();
         setError(errorMessage(cause));
       },
@@ -77,18 +89,28 @@ function DesktopShell() {
         }
         setStatus(next);
         if (next.state === "ready") {
+          const hostEpoch = next.hostEpoch;
+          if (hostEpoch === null) return;
+          expectedHostEpoch.current = hostEpoch;
+          if (readConnectionState().connection?.hostEpoch !== hostEpoch) clearConnection();
+          const requestId = ++connectionRequest.current;
           void loadBackendConnection().then(
             (value) => {
-              if (!cancelled) setConnection(value);
+              if (cancelled || requestId !== connectionRequest.current
+                || expectedHostEpoch.current !== hostEpoch) return;
+              if (setConnectionForHostEpoch(value, hostEpoch)) setError(null);
             },
             (cause: unknown) => {
-              if (cancelled) return;
+              if (cancelled || requestId !== connectionRequest.current
+                || expectedHostEpoch.current !== hostEpoch) return;
               clearConnection();
               setError(errorMessage(cause));
             },
           );
           return;
         }
+        expectedHostEpoch.current = null;
+        connectionRequest.current += 1;
         clearConnection();
       });
       if (cancelled) stop();
@@ -136,8 +158,8 @@ function DesktopShell() {
     );
   }
 
-  if (connection.workspaceId === null) return <ProjectPicker />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${connection.workspaceId}`} />;
+  if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} />;
 }
 
 createRoot(document.getElementById("root")!).render(
