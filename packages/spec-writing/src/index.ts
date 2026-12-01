@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { checkPlanShape } from "./plan-check";
 
 /**
  * 原生 Spec Mode 使用的固定上游 LazySpec 资产与草案约束。
@@ -43,6 +44,30 @@ export function isLegalSpecFeatureName(feature: string): boolean {
     return feature.length > 0
         && feature.length <= SPEC_FEATURE_MAX_LENGTH
         && SPEC_FEATURE_NAME_PATTERN.test(feature);
+}
+
+/**
+ * 校验 Spec Run 将要保存的提案正文。
+ *
+ * @remarks 使用固定版计划阶段的结构与关联规则，仅在内存中读取正文。
+ * 诊断保留问题码并限制数量和长度，以便模型完整修订后重新提交。
+ *
+ * @param feature - 拟保存草案的逻辑名称。
+ * @param content - 含 frontmatter 的完整 Markdown 正文。
+ * @returns 通过时为空数组，其他情况按规则顺序返回诊断。
+ * @example
+ * ```ts
+ * const issues = validateSpecPlanDraft("example", draft);
+ * ```
+ */
+export function validateSpecPlanDraft(feature: string, content: string): readonly { code: string; message: string }[] {
+    if (!isLegalSpecFeatureName(feature)) {
+        return [{ code: "SPEC_FEATURE_INVALID", message: "Use ASCII letters, digits, dots, underscores, or hyphens in the feature name. Start with a letter or digit." }];
+    }
+    if (content.trim().length === 0 || content.length > SPEC_DRAFT_MAX_LENGTH) {
+        return [{ code: "SPEC_CONTENT_INVALID", message: `The draft must contain 1 to ${SPEC_DRAFT_MAX_LENGTH} UTF-16 code units.` }];
+    }
+    return checkPlanShape(feature, content);
 }
 
 /**

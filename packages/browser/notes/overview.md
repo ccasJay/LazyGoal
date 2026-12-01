@@ -27,7 +27,7 @@ Activity 响应项数有界；当前文件 JSONL 读取器仍可扫描整个 Run
 
 Goal 列表包含持久化的归档标记。Goal information 面板仅允许对已完成、失败或取消的 Goal 归档与删除；归档保留 Snapshot 和运行记录，从最近列表隐藏但仍可由搜索打开，可取消归档。`POST /api/goals/:goalId/archive` 设置或清除归档标记。`DELETE /api/goals/:goalId` 清理该 Goal 的 Snapshot、Trajectory、模型输入、指标、诊断 Trace、检索 Sidecar 和 Goal 级授权，保留 Workspace 级授权与工作区文件。终态管理拒绝仍有未处理输入或未完成收尾的 Goal；删除先清理附属数据、最后删除快照，清理失败时可重试。两条路由都受会话令牌保护，缺失返回 404，非终态返回 409。
 
-`POST /api/goals` 只接受有界 JSON 中的稳定 Goal ID、稳定首条 `inputId`、非空意图与可选 `modelId`，并委派现有无界面装配的会话所有者创建 Session。省略模型时解析当前工作区 Web 模型偏好，也可由装配提供进程默认选择；模型 ID 由服务端目录重新验证，Profile 和执行策略仍由本机决定。受理仅在 Goal、首条用户消息、Run 与受理收据成功保存后返回，执行由 Runtime 会话所有者在后台推进；同身份同载荷的重试返回既有收据与原 Goal，异载荷返回身份冲突。另一个 Goal 持有实例执行名额时拒绝新建。页面断开不会取消已受理的执行。
+`POST /api/goals` 只接受有界 JSON 中的稳定 Goal ID、稳定首条 `inputId`、非空意图与可选的模型 ID 和连接名，并委派现有无界面装配的会话所有者创建 Session。省略模型时解析当前工作区 Web 模型偏好，也可由装配提供进程默认选择；模型 ID 由服务端目录重新验证，Profile 和执行策略仍由本机决定。受理仅在 Goal、首条用户消息、Run 与受理收据成功保存后返回，执行由 Runtime 会话所有者在后台推进；同身份同载荷的重试返回既有收据与原 Goal，异载荷返回身份冲突。另一个 Goal 持有实例执行名额时拒绝新建。页面断开不会取消已受理的执行。
 
 所有 JSON 请求体先经传输层校验（Content-Type、字节上限与 UTF-8/JSON 解码），再由 `@lazygoal/web-contracts` 生成的命令绑定读取并剥离未知字段；route 保留 wire ID、路径身份、kind/跨字段关系、固定 HTTP 错误映射与有界未知字段诊断，不维护第二套 body 字段白名单。Provider 动作端点只接受已声明的查询字段，`apiKey: null` 与空白值被合同拒绝。
 
@@ -57,7 +57,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 `refreshArchitectureCrap` 是 ArchViewer 内的 CRAP 刷新入口：它只接受 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board` 范围，并拒绝经符号链接离开工作区的范围、`src` 或 `test` 目录。包与 Goal Server 发现 `<scope>/test` 下的 `.test.ts` / `.test.tsx`，使用根依赖锁定的 c8 在临时目录生成 LCOV；Goal Board 则在 ArchViewer 创建的临时根目录中调用它的完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），Node 测试失败即中止，成功后还要求至少一条记录关联到 Goal Board 源码。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数；测试失败、报告无效、没有匹配源码或至少一个函数都没有有效 CRAP 分数时不写入该范围的新结果。采集开始前记录源文件清单与 SHA-256 指纹，分析前复核；采集期间源码变化时中止并保留旧快照。成功快照按文件保存该指纹，架构扫描用当前源码重新计算并投影 `current`、`stale` 或 `unknown` 新鲜度。成功快照按范围原子保存到工作区数据目录的 `architecture-crap`，`coverage.tool` 区分 `c8` 与 `goal-board`，各范围互不覆盖；已有 c8 快照继续可读。架构扫描按完整文件路径附加最高 CRAP 函数摘要，因此同一张图可以混合不同采集来源的指标。CLI 与 Web 装配只负责传入实际工作区数据目录和范围。
 
-`POST /api/project/architecture/metrics/refresh` 在现有会话边界内接受 `{ scope }`，只允许当前架构组件中标记为可采集的范围，因此配置为自定义源码根的组件不可采集；受理后立即返回 `202` 与 `running`，同一路由实例已有任务时返回 `409 metrics_refresh_in_progress`，非法范围与无效请求返回 `400 metrics_scope_invalid`。`GET /api/project/architecture/metrics/refresh?scope=…` 返回 `idle`、`running`、`succeeded` 或 `failed`；成功带快照采集时间，失败带首行原因。任务状态只保存在路由实例内，页面离开或重载后可继续查询；成功后仍由 `refreshArchitectureCrap` 原子写入同一工作区数据目录，CLI 与网页读取同一快照。`workspaceDataDirectory` 只用于读取快照，不会自动开放采集；只有显式注入 `refreshMetrics` 时才允许启动与查询任务。未注入采集入口时，GET 状态查询与 POST 启动都返回 `503 metrics_refresh_unavailable`。
+`POST /api/project/architecture/metrics/refresh` 在现有会话边界内接受 `{ scope }`，只允许当前架构组件中标记为可采集的范围，因此配置为自定义源码根的组件不可采集；受理后立即返回 `202` 与 `running`，同一路由实例已有任务时返回 `409 metrics_refresh_in_progress`，非法范围与无效请求返回 `400 metrics_scope_invalid`。`GET /api/project/architecture/metrics/refresh?scope=…` 返回 `idle`、`running`、`succeeded` 或 `failed`；成功带快照采集时间，失败带首行原因。任务状态只保存在路由实例内，页面离开或重载后可继续查询；成功后仍由 `refreshArchitectureCrap` 原子写入同一工作区数据目录，CLI 与网页读取同一快照。`workspaceDataDirectory` 只用于读取快照，不会自动开放采集；只有显式注入 `refreshMetrics` 时才允许启动与查询任务。未注入采集入口时，GET 状态查询与 POST 启动都返回 `503 metrics_refresh_unavailable`。桌面入口从所选工作区解析开发依赖。宿主取消采集时会终止测试进程组，尚未进入原子替换阶段的快照不会发布。
 
 ## 控制协议投影
 
@@ -90,7 +90,7 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 ## 模型目录
 
 `GET /api/models` 从工作区私有偏好和当前 Provider 目录解析草稿实际默认模型，必要时返回 Provider 改变或模型不可用的回退原因；读取故障返回错误，不清除偏好。`GET /api/goals/:goalId/models?runId=...` 先核对最新 Goal/Run，再返回该 Goal 自身保存的选择。Composition Root 使用现有模型目录服务获取在线结果或离线目录兜底。浏览器边界仅投影模型标识、展示名、容量、能力和可用性来源。鉴权、权限、协议及目录不可用故障返回稳定错误码，不传递凭据或 Provider 原始响应。
-`POST /api/project/model-preference` 验证当前 Provider 下的模型可选后保存工作区默认偏好。`POST /api/goals/:goalId/model-selection` 接收当前 Run 身份与模型 ID；浏览器命令服务核对 Run 并重新校验目录中的模型可选性。Web 可在安全问答、blocked 等待或中断已结算的终态选模。Desktop 等待点请求以 `commitRevision` 绑定当前 blocked 快照，Runtime 在同一提交边界复核状态和修订。终态选择与下一 Run 消息共享浏览器受理锁；先保存的选择由下一 Run 继承，新 Run 已提交时旧 Run 请求被拒绝。Goal 选择提交后可选地再写偏好，写入失败仅以 `defaultPreference: false` 报告，不回滚 Goal。桌面项目端口把等待点选模交给持有该 Goal 的 Worker，在 Worker Runtime 的相同提交边界内排序选模与恢复；blocked 选择只写当前 Goal，不写 Home 默认值。Desktop 的等待点命令在等待失效后被拒绝，即使同一 Run 已结算。其他 Goal 的执行不影响本 Goal 保存选择。
+`POST /api/project/model-preference` 验证当前 Provider 下的模型可选后保存工作区默认偏好。`POST /api/goals/:goalId/model-selection` 接收当前 Run 身份与模型 ID；浏览器命令服务核对 Run 并重新校验目录中的模型可选性。Web 可在安全问答、blocked 等待或中断已结算的终态选模。Desktop 等待点请求以 `commitRevision` 绑定当前安全文本等待快照，Runtime 在同一提交边界复核状态和修订。终态选择与下一 Run 消息共享浏览器受理锁；先保存的选择由下一 Run 继承，新 Run 已提交时旧 Run 请求被拒绝。Goal 选择提交后可选地再写偏好，写入失败仅以 `defaultPreference: false` 报告，不回滚 Goal。桌面项目端口把等待点选模交给持有该 Goal 的 Worker，在 Worker Runtime 的相同提交边界内排序选模与恢复；blocked 选择只写当前 Goal，不写 Home 默认值。Desktop 的等待点命令在等待失效后被拒绝，即使同一 Run 已结算。其他 Goal 的执行不影响本 Goal 保存选择。
 模型选择在安全等待点由 Runtime 模型选择协调器提交。执行前由装配按最新 Goal 快照重新对齐模型 Binding：无法由本进程服务的 Provider 明确失败并中止本次推进，不回退其他 Goal 或进程默认配置。进程重启或多个 Goal 交替使用时，每次推进均以对应 Snapshot 为准，不继承上一个 Goal 的进程全局 Binding。
 
 ## Provider 动作端点

@@ -24,6 +24,8 @@ export type { WorkerExecutionFailureKind } from "./worker-execution-error";
 export { SupervisorWorkerProcess, WORKER_ENTRY_ENV } from "./worker-process";
 export type { SupervisorWorkerProcessOptions, WorkerGoalCreationRequest, WorkerLiveActivity, WorkerProgress, WorkerSteerResult, WorkerModelSelectionOutcome } from "./worker-process";
 export { WorkerScheduler } from "./worker-scheduler";
+export { readWorkerQueueInput, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./worker-queue-input";
+export { DESKTOP_PROJECT_RUNTIME_ENV } from "./spec-writing-service";
 export type { CommittedAnswerPush } from "./worker-scheduler";
 export { admitTrigger, resumeUnroutedWorkTriggers } from "./trigger-admission";
 export type { TriggerAdmissionResult } from "./trigger-admission";

@@ -23,7 +23,6 @@ import { BrowserApiError } from "./api";
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
 export type MetricsState = { readonly kind: "ready"; readonly value: SessionMetricsSnapshot } | { readonly kind: "error" };
-export type QueuedInput = { readonly messageId: string; readonly content: string };
 
 /**
  * 页面层交互提交：携带当前 Run 与等待身份，由 useRunCommands 映射为统一 respond 输入。
@@ -344,6 +343,7 @@ export function errorMessage(error: unknown): string {
       case "RUN_NOT_FOUND": return "This session moved to a newer Run. Reload and try again.";
       case "STEER_CONFLICT": return "This steer message conflicts with an earlier submission. Edit your message and try again.";
       case "CONTINUATION_UNAVAILABLE": return "This Goal cannot accept a follow-up message right now.";
+      case "QUEUE_PAUSED": return "Continue or clear the message queue before starting another Run.";
       case "RUN_CONTROL_UNAVAILABLE": return "Run control is temporarily unavailable. Try again in a moment.";
       case "TEXT_TOO_LARGE":
       case "QUEUE_TEXT_TOO_LARGE": return "This message is too long. Shorten it and try again.";

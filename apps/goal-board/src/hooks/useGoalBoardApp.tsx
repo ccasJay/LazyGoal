@@ -102,6 +102,7 @@ export function useGoalBoardApp() {
     sessionState: sessionManager.sessionState,
     draftGoalId: sessionManager.draftGoalId,
     draftModelId: modelSelectionManager.draftModelId,
+    draftModelConnectionName: modelSelectionManager.draftModelConnectionName,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
     onDraftCreated: (goalId) => {
       sessionManager.setDraftSessionOpen(false);
@@ -166,9 +167,18 @@ export function useGoalBoardApp() {
     && (sessionState.interruption === undefined || sessionState.interruption.status === "finished")
     && session.interaction === undefined
     && session.pendingAction === undefined;
+  const isQuestionWaitingRun = session !== null
+    && sessionState?.goalId === session.goalId
+    && sessionState.runId === session.currentRunId
+    && sessionState.runStatus === "waiting"
+    && sessionState.waitingFor === "ask_user"
+    && !sessionState.needsRecovery
+    && sessionState.interruption === undefined
+    && session.interaction?.kind === "question"
+    && session.pendingAction === undefined;
   const canSwitchCurrentModel = session !== null
     && (isDesktopRuntime()
-      ? (isBlockedWaitingRun && sessionState.executionOwner)
+      ? ((isBlockedWaitingRun || isQuestionWaitingRun) && sessionState?.executionOwner === true)
         || (["completed", "failed", "cancelled"].includes(session.runStatus)
           && session.execution?.state === "inactive"
           && (session.interruption === undefined || session.interruption.status === "finished"))

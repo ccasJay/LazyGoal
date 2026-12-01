@@ -632,7 +632,7 @@ export type {
 export {
     DefaultGoalModelSelectionCoordinator,
     isSafeWaitingPointForModelSwitching,
-    isBlockedWaitingPointForModelSwitching,
+    isRevisionBoundWaitingPointForModelSwitching,
 } from "./goal-model-selection-coordinator";
 export type {
     GoalModelSelectionCoordinator,

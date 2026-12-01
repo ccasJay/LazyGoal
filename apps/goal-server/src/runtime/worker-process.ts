@@ -13,6 +13,7 @@ import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
 import type { Goal, GoalModelSelection } from "../../../../packages/runtime/src/domain";
 import type { GoalModelSelectionErrorCode } from "../../../../packages/runtime/src/goal-model-selection-coordinator";
+import { isWorkerQueueInputOutcome, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./worker-queue-input";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import type { WorkerOfflineProgress, WorkerProcessRegistration } from "./worker-process-registry";
 import { WorkerExecutionUnavailableError, WorkerGoalCreationRejectedError, type WorkerExecutionFailureKind } from "./worker-execution-error";
@@ -39,6 +40,7 @@ type WorkerMessage =
     | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "resume-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "model-selection-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerModelSelectionOutcome }
+    | { readonly kind: "queue-input-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerQueueInputOutcome }
     | { readonly kind: "resume-committed"; readonly requestId: string }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
@@ -59,6 +61,7 @@ type WorkerCommand =
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "resume-session"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly inputId: string; readonly commitRevision: number; readonly content: string }
     | { readonly kind: "model-selection"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly commitRevision: number; readonly selection: GoalModelSelection }
+    | { readonly kind: "queue-input"; readonly requestId: string; readonly goalId: string; readonly input: WorkerQueueInput }
     | { readonly kind: "replay-offline"; readonly requestId: string }
     | { readonly kind: "worker-ack"; readonly requestId: string }
     | { readonly kind: "detach"; readonly requestId: string }
@@ -807,6 +810,30 @@ export class SupervisorWorkerProcess {
     }
 
     /**
+     * 在当前 Goal 的执行进程提交队列变更，不占用模型推进槽。
+     *
+     * @param goalId - 已认领的 Goal。
+     * @param input - 排队消息或管理命令。
+     * @returns 已持久受理或明确拒绝；通道失败时抛出供宿主核验原输入。
+     * @example
+     * ```ts
+     * await worker.submitQueueInput(goalId, { kind: "queue_control", inputId: "i1", action: "clear", queueRevision: 2 });
+     * ```
+     */
+    async submitQueueInput(goalId: string, input: WorkerQueueInput): Promise<WorkerQueueInputOutcome> {
+        await this.activeParentOperation?.requestSubmitted;
+        if (this.closed || this.goalId !== goalId
+            || this.options.triggers.workerClaim(this.options.workerId, this.options.generation) !== goalId) {
+            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        }
+        const response = await this.request({ kind: "queue-input", requestId: randomUUID(), goalId, input });
+        if (response.kind !== "queue-input-result" || response.goalId !== goalId) {
+            throw new Error("Unexpected Worker queue input response");
+        }
+        return response.result;
+    }
+
+    /**
      * 将 blocked 等待点模型选择交给当前 Goal 的 Worker Runtime 提交。
      *
      * @remarks
@@ -1075,6 +1102,8 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "model-selection-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
         && isWorkerModelSelectionOutcome(value.result)) return value as unknown as WorkerMessage;
+    if (value.kind === "queue-input-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
+        && isWorkerQueueInputOutcome(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "resume-committed" && typeof value.requestId === "string") {
         return { kind: "resume-committed", requestId: value.requestId };
     }

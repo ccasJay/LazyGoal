@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserControlIntentCommand,BrowserReasoningEffort,BrowserSessionInputCommand,BrowserQueueBinding,BrowserSessionInteractionResponse,BrowserGrantScope,BrowserPermissionProfile,BrowserActionReviewScope,BrowserJsonValue",
-    "sha256": "ff1ae881276c3ad08765daaf5d533b7216057b9a16e87c178391103eba989b73"
+    "sha256": "d51060880925862e6e243052dabaa305d779810cd534b3eb4aa9e563cae77d14"
   },
   "generator": {
     "name": "ts-json-schema-generator",

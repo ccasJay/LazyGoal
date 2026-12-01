@@ -6,7 +6,7 @@ export const browserGoalSessionEnvelopeMetadata = {
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserRunSpecDraft,BrowserGoalSessionEnvelope,BrowserGoalSession,BrowserRunStatus,BrowserGoalExecution,BrowserGoalContinuation,BrowserExecutionState,BrowserSessionMessage,BrowserMessagePosition,BrowserPendingSteer,BrowserPendingMessage,BrowserQueueState,BrowserInterruption,BrowserSessionRun,BrowserSessionStep,BrowserSessionStepThink,BrowserBashExecutionDetail,BrowserRunStageGroup,BrowserRunStageStatus,BrowserRunStageRejection,BrowserRunStageResultRef,BrowserRunStageRevision,BrowserSessionRunTerminalDetail,BrowserGoalPlan,BrowserGoalPlanItem,BrowserInteractionView,BrowserInteractionKind,BrowserInteractionDecision,BrowserPendingAction,BrowserSandboxReview,BrowserPermissionExtraFile,BrowserParentProgram,BrowserSessionState,BrowserSessionStateInteraction,BrowserSessionStateMessage,BrowserSessionStateInterruption",
-    "sha256": "fe3a967b2a89ded4984370c14fa60e1d49be2c3e9bcfdc6265a77c9a288175d6"
+    "sha256": "cc7db73e7ca826c1ff0810d23c183ca1ffd7c1ce5436b019b92cdb9561e4b1b5"
   },
   "generator": {
     "name": "ts-json-schema-generator",

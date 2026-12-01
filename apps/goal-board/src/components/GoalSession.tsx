@@ -1,5 +1,6 @@
 import { Button } from "./ui/button";
 import { BrowserApiError, browserApi } from "../api";
+import { isDesktopRuntime } from "../api-connection";
 import { dispatchBrowserInput, goalDisplayTitle } from "../types";
 import { Input } from "./ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,6 +35,7 @@ import { useRunControlContext } from "../context/RunControlContext";
 import { useSessionModel } from "../hooks/useSessionModel";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
+import { GoalMessageQueue } from "./GoalMessageQueue";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
 import { RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
@@ -419,7 +421,7 @@ export function GoalSession({
               </Button>
             </div>
           )}
-          {draftModelCatalog !== null && draftModelId === null && (
+          {draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
             <div className="ui-feedback command-error" role="alert">
               Configured default model is unavailable. Choose another model.
             </div>
@@ -641,7 +643,15 @@ export function GoalSession({
                 </div>
               )}
               {!waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
-                <div className="composer-extra-controls">{renderPermissionControl(true)}</div>
+                <div className="composer-extra-controls">
+                  {renderPermissionControl(true)}
+                  {session.continuation?.reason === "queue_pending" && canSwitchCurrentModel && (
+                    <CurrentModelControl label={currentModelName}
+                      enabled={!commandBusy && connection.allowsNewDecisions && sessionError === null}
+                      onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
+                    />
+                  )}
+                </div>
               )}
               {sessionTab === "Activity" && decisionSummaries.length > 0 && (
                 <div className="decision-summaries" aria-label="Saved interaction decisions">
@@ -861,6 +871,19 @@ export function GoalSession({
                   composerMode={composerMode}
                   onComposerModeChange={setComposerMode}
                   textareaRef={continuationTextareaRef}
+                />
+              )}
+              {isDesktopRuntime() && (
+                <GoalMessageQueue
+                  key={session.goalId}
+                  session={session}
+                  control={control}
+                  canEnqueue={session.execution?.state === "active"
+                    && !stopFacts.stopping && !stopFacts.runtimeStopping
+                    && (session.runStatus === "running" || waitingArea.processing || session.interaction?.kind === "question")}
+                  disabled={commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired}
+                  onRefreshSession={refreshSelectedSession}
+                  onCommandError={setCommandError}
                 />
               )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />

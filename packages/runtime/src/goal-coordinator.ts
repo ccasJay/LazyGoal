@@ -71,6 +71,7 @@ import { evaluateSandboxAuthorization } from "../../permission/src/index";
 import {
     applyPendingSessionInputs,
     dequeueQueuedMessage,
+    withoutQueuePause,
     findSessionInputRecord,
     nextSessionInputSequence,
     type SessionInputDigest,
@@ -135,6 +136,7 @@ export type GoalProgressErrorCode =
     | "CONTEXT_LOOKUP_CHAIN_LIMIT"
     | "SUPERVISOR_BUSY"
     | "QUEUE_REVISION_MISMATCH"
+    | "QUEUE_PAUSED"
     | "TOOL_NOT_AUTHORIZED"
     | "TOOL_NOT_FOUND"
     | "INVALID_TOOL_INPUT"
@@ -804,6 +806,7 @@ export class GoalCoordinator {
         continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"] },
         queueBinding?: ContinuationQueueBinding,
         purpose?: "spec",
+        requireEmptyQueue = false,
     ): Promise<
         | { readonly progress: Extract<GoalProgressResult, { readonly ok: false }> }
         | { readonly nextRef: RunRef }
@@ -829,6 +832,9 @@ export class GoalCoordinator {
                     if (!isRunEnded(goal.state.run.status)) {
                         return { progress: this.goalNotCompleted(ref) };
                     }
+                    if (requireEmptyQueue && (goal.state.messageQueue?.items.length ?? 0) > 0) {
+                        return { progress: { ok: false, error: { code: "QUEUE_PAUSED", message: "Process or clear the queued messages first" } } };
+                    }
 
                     let queueState:
                         | {
@@ -838,7 +844,7 @@ export class GoalCoordinator {
                         | undefined;
                     if (queueBinding !== undefined) {
                         const queue = goal.state.messageQueue ?? { revision: 0, items: [] };
-                        if (queue.revision !== queueBinding.queueRevision) {
+                        if (queue.revision !== queueBinding.queueRevision || queue.pause !== undefined) {
                             return {
                                 progress: {
                                     ok: false,
@@ -962,6 +968,8 @@ export class GoalCoordinator {
                         : appended.goal.state.messages.length - 1;
                     const { reasoningEffort: _previousEffort, ...modelSelection } = goal.state.modelSelection;
                     const reasoningEffort = continuation?.reasoningEffort;
+                    const clearedPause = requireEmptyQueue && goal.state.messageQueue?.pause !== undefined
+                        ? withoutQueuePause(goal.state.messageQueue) : undefined;
                     const nextGoal: Goal = {
                         ...appended.goal,
                         state: {
@@ -971,6 +979,7 @@ export class GoalCoordinator {
                                 ? modelSelection
                                 : { ...modelSelection, reasoningEffort },
                             completedRuns: [...priorHistory, history],
+                            ...(clearedPause === undefined ? {} : { messageQueue: clearedPause }),
                             ...(queueState === undefined
                                 ? {}
                                 : {
@@ -1068,6 +1077,7 @@ export class GoalCoordinator {
      * @param control - 当前调用共享的可选中止控制。
      * @param reasoningEffort - 已由宿主验证的下一 Run 推理档位。省略时采用供应商默认值。
      * @param purpose - 指定下一 Run 的写作目的；省略时按输入账本推导。
+     * @param queue - 消费已受理队首，或要求直接续接之前清空已有队列。
      * @returns 新 Run 身份，或输入/状态非法时的稳定拒绝。
      * @throws GoalStore、Trajectory 或模型输入记录失败时传播原始异常。
      * @example
@@ -1082,6 +1092,7 @@ export class GoalCoordinator {
         control?: ExecutionControl,
         reasoningEffort?: GoalModelSelection["reasoningEffort"],
         purpose?: "spec",
+        queue?: { readonly binding?: ContinuationQueueBinding; readonly requireEmpty?: boolean },
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
@@ -1091,8 +1102,9 @@ export class GoalCoordinator {
             newInput,
             control,
             { messageId: inputId, reasoningEffort },
-            undefined,
+            queue?.binding,
             purpose,
+            queue?.requireEmpty,
         );
         if ("progress" in preparation) {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };

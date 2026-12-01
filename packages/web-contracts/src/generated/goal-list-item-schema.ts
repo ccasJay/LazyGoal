@@ -6,7 +6,7 @@ export const browserGoalListItemMetadata = {
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserGoalListItem,BrowserRunStatus,BrowserGoalExecution,BrowserGoalContinuation,BrowserExecutionState",
-    "sha256": "fd2a43aa86d6375bfaa2fa358bc407cba557ed41e59fa5b2317b1946f6cb5e06"
+    "sha256": "a43b1777a866edffab400cd7dc29d473197c7169574d9061755569a5b934b27e"
   },
   "generator": {
     "name": "ts-json-schema-generator",

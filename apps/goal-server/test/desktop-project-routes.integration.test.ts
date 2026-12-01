@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
+import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
 import { createDesktopHttpServer } from "../src/desktop-http";
 import { resolveLocalProjectIdentity } from "../src/project-instance";
 
@@ -175,15 +176,8 @@ test("an opened project exposes every read-only route family", {
         const refreshStatus = await request(
             `${base}/api/project/architecture/metrics/refresh?scope=packages%2Fruntime`,
         );
-        assert.equal(refreshStatus.status, 503, JSON.stringify(refreshStatus.body));
-        assert.deepEqual(refreshStatus.body, { error: "metrics_refresh_unavailable" });
-
-        const refresh = await request(`${base}/api/project/architecture/metrics/refresh`, {
-            method: "POST",
-            body: { scope: "packages/runtime" },
-        });
-        assert.equal(refresh.status, 503, JSON.stringify(refresh.body));
-        assert.deepEqual(refresh.body, { error: "metrics_refresh_unavailable" });
+        assert.equal(refreshStatus.status, 200, JSON.stringify(refreshStatus.body));
+        assert.deepEqual(refreshStatus.body, { scope: "packages/runtime", state: "idle" });
 
         const trajectory = await request(`${base}/api/goals/missing-goal/trajectory/runs`);
         assert.equal(trajectory.status, 404, JSON.stringify(trajectory.body));
@@ -224,6 +218,110 @@ test("an opened project exposes every read-only route family", {
         const unknownProject = await request("/api/projects/missing-project/api/project/workspace");
         assert.equal(unknownProject.status, 404, JSON.stringify(unknownProject.body));
         assert.deepEqual(unknownProject.body, { error: "project_not_open" });
+    } finally {
+        await server.close();
+        await environment.cleanup();
+    }
+});
+
+test("desktop refreshes each project's metrics and cancels collection when that project closes", {
+    timeout: 60_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const scope = "packages/demo";
+    const passingTest = [
+        'import assert from "node:assert/strict";',
+        'import { test } from "node:test";',
+        'import { value } from "../src/value";',
+        'test("covers both branches", () => { assert.equal(value(true), 1); assert.equal(value(false), 0); });',
+    ].join("\n");
+    const otherProject = join(environment.root, "other");
+    async function prepareProject(directory: string): Promise<string> {
+        await mkdir(join(directory, scope, "src"), { recursive: true });
+        await mkdir(join(directory, scope, "test"), { recursive: true });
+        await writeFile(join(directory, "package.json"), '{"type":"module"}\n');
+        await writeFile(join(directory, scope, "src", "value.ts"),
+            "export function value(flag: boolean): number { return flag ? 1 : 0; }\n");
+        const testPath = join(directory, scope, "test", "value.test.ts");
+        await writeFile(testPath, passingTest);
+        return testPath;
+    }
+
+    try {
+        const testPath = await prepareProject(environment.project);
+        await prepareProject(otherProject);
+        await symlink(resolve(import.meta.dirname, "../../../node_modules"), join(environment.project, "node_modules"), "junction");
+        const request = createClient((await server.start()).origin);
+        async function open(directory: string): Promise<string> {
+            const response = await request("/api/projects", { method: "POST", body: { directory } });
+            assert.equal(response.status, 200, JSON.stringify(response.body));
+            return `/api/projects/${readString(response.body, "workspaceId")}`;
+        }
+        const project = await open(environment.project);
+        const other = await open(otherProject);
+        const metricsPath = (base: string): string => `${base}/api/project/architecture/metrics/refresh`;
+        const start = (base: string) => request(metricsPath(base), { method: "POST", body: { scope } });
+        const status = (base: string) => request(`${metricsPath(base)}?scope=${encodeURIComponent(scope)}`);
+        async function settled(base: string): Promise<TestResponse> {
+            for (let attempt = 0; attempt < 200; attempt++) {
+                const result = await status(base);
+                assert.equal(result.status, 200, JSON.stringify(result.body));
+                if (result.body.state !== "running") return result;
+                await delay(50);
+            }
+            throw new Error("Metrics collection did not settle");
+        }
+
+        assert.equal((await start(project)).status, 202);
+        assert.equal((await status(other)).body.state, "idle");
+        const completed = await settled(project);
+        assert.equal(completed.body.state, "succeeded", JSON.stringify(completed.body));
+        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
+        const snapshots = await readCrapSnapshots(identity.dataDirectory);
+        assert.equal(snapshots[0]?.collectedAt, completed.body.collectedAt);
+        assert.equal(snapshots[0]?.files[0]?.functions[0]?.crap, 2);
+        const graph = await request(`${project}/api/project/architecture`);
+        const graphFiles = graph.body.files as Array<{ path: string; crap?: { collectedAt: string } }>;
+        assert.equal(graphFiles.find((file) => file.path === `${scope}/src/value.ts`)?.crap?.collectedAt,
+            completed.body.collectedAt);
+
+        assert.equal((await start(other)).status, 202);
+        const unavailableTool = await settled(other);
+        assert.equal(unavailableTool.body.state, "failed");
+        assert.match(readString(unavailableTool.body, "error"), /Install the project's development dependencies/);
+        assert.equal((await status(project)).body.state, "succeeded");
+
+        await writeFile(testPath, passingTest.replace("value(false), 0", "value(false), 5"));
+        assert.equal((await start(project)).status, 202);
+        const failed = await settled(project);
+        assert.equal(failed.body.state, "failed");
+        assert.match(readString(failed.body, "error"), /CRAP tests failed/);
+        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), snapshots);
+
+        const marker = join(environment.project, "metrics-test-pid");
+        await writeFile(testPath, [
+            'import { writeFile } from "node:fs/promises";',
+            `await writeFile(${JSON.stringify(marker)}, String(process.pid));`,
+            "setInterval(() => {}, 1_000);",
+        ].join("\n"));
+        assert.equal((await start(project)).status, 202);
+        const duplicate = await start(project);
+        assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
+        assert.deepEqual(duplicate.body, { error: "metrics_refresh_in_progress" });
+        let pid: number | undefined;
+        for (let attempt = 0; attempt < 200 && pid === undefined; attempt++) {
+            const text = await readFile(marker, "utf8").catch(() => "");
+            if (text.length > 0) pid = Number(text);
+            else await delay(50);
+        }
+        assert.ok(pid !== undefined, "the test process must be running before the project closes");
+        assert.equal((await request(project, { method: "DELETE" })).status, 204);
+        assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+        assert.equal((await status(project)).status, 404);
+        assert.equal(await open(environment.project), project);
+        assert.equal((await status(project)).body.state, "idle");
+        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), snapshots);
     } finally {
         await server.close();
         await environment.cleanup();

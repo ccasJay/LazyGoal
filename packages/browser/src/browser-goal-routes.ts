@@ -1065,6 +1065,7 @@ async function dispatchControlIntent(
                 inputId: command.inputId,
                 intent: command.intent,
                 ...(command.modelId === undefined ? {} : { modelId: command.modelId }),
+                ...(command.name === undefined ? {} : { name: command.name }),
                 ...(command.reasoningEffort === undefined ? {} : { reasoningEffort: command.reasoningEffort }),
             });
             if (result.ok) return acceptedControl(command.intentId, { kind: "create_session", result }, result.existing, result.existing ? 200 : 202);
@@ -1166,7 +1167,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
         || error === "execution_unavailable") return 503;
     if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
     if (error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
-        || error === "model_switch_not_allowed"
+        || error === "model_switch_not_allowed" || error === "model_not_selectable"
         || error === "goal_id_conflict" || error === "goal_not_terminal"
         || error === "goal_has_pending_inputs" || error === "action_not_waiting"
         || error === "action_id_mismatch" || error === "scope_unavailable"
@@ -1235,6 +1236,9 @@ async function parseSessionInputCommand(
     const command = parsed.data;
 
     if (command.kind === "message" || command.kind === "spec") {
+        if (command.kind === "message" && command.delivery === "queue" && !isWireId(command.runId, 256)) {
+            return { ok: false, error: "INVALID_INPUT", status: 400 };
+        }
         return { ok: true, command };
     }
 

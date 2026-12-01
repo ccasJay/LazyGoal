@@ -4,6 +4,7 @@ import { lstat, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promise
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
     analyzeCrapSourceFiles,
@@ -27,7 +28,14 @@ const APP_SCOPES: ReadonlySet<string> = new Set(["apps/goal-server", GOAL_BOARD_
 /** CRAP 范围目录相对工作区根的存在状态。 */
 type ScopeDirectoryState = "directory" | "missing" | "outside";
 
-/** ArchViewer CRAP 刷新的输入。 */
+/**
+ * ArchViewer CRAP 刷新的输入。
+ *
+ * @example
+ * ```ts
+ * const options: CrapRefreshOptions = { workspaceRoot, workspaceDataDirectory, scope: "packages/runtime" };
+ * ```
+ */
 export interface CrapRefreshOptions {
     /** 工作区绝对路径。 */
     readonly workspaceRoot: string;
@@ -35,6 +43,10 @@ export interface CrapRefreshOptions {
     readonly scope: string;
     /** 当前工作区的数据目录；快照写入其 `architecture-crap` 子目录。 */
     readonly workspaceDataDirectory: string;
+    /** 从所选工作区解析 c8 与 tsx，适用于未携带开发依赖的桌面 sidecar。默认从采集器所在安装解析。 */
+    readonly useWorkspaceToolchain?: boolean;
+    /** 取消尚未发布的采集，并终止正在运行的测试进程组。 */
+    readonly signal?: AbortSignal;
 }
 
 /** CRAP 刷新成功结果。 */
@@ -74,6 +86,7 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
  *
  * @param options - 工作区、范围与快照数据目录。
  * @returns 成功摘要或稳定的失败说明。
+ * @throws 已取消时抛出信号原因。已提交的快照不会回滚。
  *
  * @example
  * ```ts
@@ -87,6 +100,8 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
 export async function refreshArchitectureCrap(
     options: CrapRefreshOptions,
 ): Promise<CrapRefreshResult> {
+    const { signal } = options;
+    signal?.throwIfAborted();
     if (!isCollectableScope(options.scope)) {
         return { ok: false, error: `Invalid CRAP scope "${options.scope}".` };
     }
@@ -117,9 +132,13 @@ export async function refreshArchitectureCrap(
         return { ok: false, error: `Cannot read sources for ${options.scope}: ${errorMessage(error)}` };
     }
 
+    const requireTool = options.useWorkspaceToolchain
+        ? createRequire(path.join(workspaceRoot, "package.json"))
+        : require;
     let collected: CollectedCoverage;
     if (options.scope === GOAL_BOARD_SCOPE) {
-        const result = await collectGoalBoardCoverage(workspaceRoot, sourceFiles);
+        const result = await collectGoalBoardCoverage(workspaceRoot, sourceFiles, requireTool, signal);
+        signal?.throwIfAborted();
         if (!result.ok) return { ok: false, error: result.error };
         collected = result;
     } else {
@@ -127,7 +146,8 @@ export async function refreshArchitectureCrap(
         if (testFiles.length === 0) {
             return { ok: false, error: `No tests found for ${options.scope}.` };
         }
-        const result = await collectWithC8(options.scope, workspaceRoot, testFiles);
+        const result = await collectWithC8(options.scope, workspaceRoot, testFiles, requireTool, signal);
+        signal?.throwIfAborted();
         if (!result.ok) return { ok: false, error: result.error };
         collected = result;
     }
@@ -168,7 +188,7 @@ export async function refreshArchitectureCrap(
             coverage: collected.coverage,
             files,
         };
-        const snapshotPath = await writeCrapSnapshot(options.workspaceDataDirectory, snapshot);
+        const snapshotPath = await writeCrapSnapshot(options.workspaceDataDirectory, snapshot, signal);
         return {
             ok: true,
             scope: options.scope,
@@ -178,6 +198,7 @@ export async function refreshArchitectureCrap(
             snapshotPath,
         };
     } catch (error) {
+        signal?.throwIfAborted();
         return { ok: false, error: `CRAP refresh failed: ${errorMessage(error)}` };
     }
 }
@@ -197,20 +218,25 @@ async function collectWithC8(
     scope: string,
     workspaceRoot: string,
     testFiles: readonly string[],
+    requireTool: NodeJS.Require,
+    signal: AbortSignal | undefined,
 ): Promise<CollectedCoverage | CoverageCollectionFailure> {
     const reportDirectory = await mkdtemp(path.join(tmpdir(), "lazygoal-crap-"));
     try {
-        const c8Bin = require.resolve("c8/bin/c8.js");
-        const tsxLoader = require.resolve("tsx/esm");
-        const c8Version = (require("c8/package.json") as { version: string }).version;
-        const execution = await runCoverage({
+        const tsxLoader = resolveCoverageTool(requireTool, "tsx/esm");
+        const c8Bin = resolveCoverageTool(requireTool, "c8/bin/c8.js");
+        const c8Version = (requireTool("c8/package.json") as { version: string }).version;
+        const execution = await runNodeProcess([
             c8Bin,
-            tsxLoader,
+            "--reporter=lcovonly",
+            "--reports-dir",
             reportDirectory,
-            workspaceRoot,
-            scope,
-            testFiles,
-        });
+            process.execPath,
+            "--import",
+            tsxLoader,
+            "--test",
+            ...testFiles,
+        ], workspaceRoot, signal);
         if (execution.exitCode !== 0) {
             return {
                 ok: false,
@@ -238,6 +264,8 @@ async function collectWithC8(
 async function collectGoalBoardCoverage(
     workspaceRoot: string,
     sourceFiles: readonly string[],
+    requireTool: NodeJS.Require,
+    signal: AbortSignal | undefined,
 ): Promise<CollectedCoverage | CoverageCollectionFailure> {
     const entry = path.join(workspaceRoot, GOAL_BOARD_COVERAGE_ENTRY);
     if (!existsSync(entry)) {
@@ -251,12 +279,13 @@ async function collectGoalBoardCoverage(
         const execution = await runNodeProcess(
             [
                 "--import",
-                require.resolve("tsx/esm"),
+                resolveCoverageTool(requireTool, "tsx/esm"),
                 entry,
                 "--output-root",
                 outputRoot,
             ],
             workspaceRoot,
+            signal,
         );
         if (execution.exitCode !== 0) {
             return {
@@ -286,6 +315,15 @@ async function collectGoalBoardCoverage(
         return { ok: false, error: `Goal Board coverage failed: ${errorMessage(error)}` };
     } finally {
         await rm(outputRoot, { recursive: true, force: true });
+    }
+}
+
+function resolveCoverageTool(requireTool: NodeJS.Require, entry: "c8/bin/c8.js" | "tsx/esm"): string {
+    try {
+        return requireTool.resolve(entry);
+    } catch (error) {
+        if (requireTool === require) throw error;
+        throw new Error(`Missing ${entry.split("/")[0]}. Install the project's development dependencies and try again.`);
     }
 }
 
@@ -328,44 +366,40 @@ interface CoverageExecution {
     readonly output: string;
 }
 
-async function runCoverage(options: {
-    readonly c8Bin: string;
-    readonly tsxLoader: string;
-    readonly reportDirectory: string;
-    readonly workspaceRoot: string;
-    readonly scope: string;
-    readonly testFiles: readonly string[];
-}): Promise<CoverageExecution> {
-    return runNodeProcess(
-        [
-            options.c8Bin,
-            "--reporter=lcovonly",
-            "--reports-dir",
-            options.reportDirectory,
-            process.execPath,
-            "--import",
-            options.tsxLoader,
-            "--test",
-            ...options.testFiles,
-        ],
-        options.workspaceRoot,
-    );
-}
-
 async function runNodeProcess(
     args: readonly string[],
     cwd: string,
+    signal: AbortSignal | undefined,
 ): Promise<CoverageExecution> {
+    signal?.throwIfAborted();
     return new Promise((resolveExecution) => {
         const env: NodeJS.ProcessEnv = { ...process.env, NODE_NO_WARNINGS: "1" };
         // 外层测试进程的标记不能传给新的采集子进程，否则 V8 覆盖不会写回。
         delete env.NODE_TEST_CONTEXT;
         delete env.NODE_V8_COVERAGE;
+        const useProcessGroup = signal !== undefined && process.platform !== "win32";
         const child = spawn(process.execPath, args, {
             cwd,
             env,
+            detached: useProcessGroup,
             stdio: ["ignore", "pipe", "pipe"],
         });
+        let termination: Promise<void> | undefined;
+        const sendSignal = (terminationSignal: NodeJS.Signals): void => {
+            if (child.pid === undefined) return;
+            try {
+                if (useProcessGroup) process.kill(-child.pid, terminationSignal);
+                else child.kill(terminationSignal);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(terminationSignal);
+            }
+        };
+        const cancel = (): void => {
+            // SIGINT 让 Playwright 先关闭独立进程组里的浏览器，再强制终止未退出的测试。
+            sendSignal("SIGINT");
+            termination = delay(1_000).then(() => sendSignal("SIGKILL"));
+        };
+        signal?.addEventListener("abort", cancel, { once: true });
         let output = "";
         const append = (chunk: Buffer): void => {
             output = `${output}${chunk.toString("utf8")}`.slice(-12_000);
@@ -373,9 +407,11 @@ async function runNodeProcess(
         child.stdout.on("data", append);
         child.stderr.on("data", append);
         child.once("error", (error) => {
-            resolveExecution({ exitCode: 1, output: `${output}${errorMessage(error)}` });
+            output = `${output}${errorMessage(error)}`;
         });
-        child.once("close", (code) => {
+        child.once("close", async (code) => {
+            signal?.removeEventListener("abort", cancel);
+            await termination;
             resolveExecution({ exitCode: code ?? 1, output });
         });
     });

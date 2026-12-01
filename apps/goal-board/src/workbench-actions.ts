@@ -350,7 +350,9 @@ export function selectUnverifiedWorkbenchActions(
   for (const entry of intents) {
     const { intent } = entry;
     if (entry.phase !== "unknown" || intent.kind !== "session_input" || intent.goalId !== goalId) continue;
-    const mapped = unverifiedActionOf(intent.input.kind);
+    const mapped = intent.input.kind === "message" && intent.input.delivery === "queue"
+      ? { actionId: "send_message" as const, label: "Queued message" }
+      : unverifiedActionOf(intent.input.kind);
     if (mapped !== undefined) {
       unresolved.push({
         intentId: intent.intentId,
@@ -372,6 +374,7 @@ function unverifiedActionOf(
     case "steer": return { actionId: "steer", label: "Steer" };
     case "interrupt": return { actionId: "stop", label: "Pause Run" };
     case "resume": return { actionId: "resume", label: "Resume Run" };
+    case "queue_control": return { actionId: "send_message", label: "Queue action" };
     default: return undefined;
   }
 }

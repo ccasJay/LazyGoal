@@ -264,10 +264,6 @@ export function WorkspaceShell() {
                           view={app.directoryView} busyId={app.pendingModelKey}
                           verification={app.modelSelectionVerification}
                           onVerify={app.verifyPendingModelSelection}
-                          readOnly={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"}
-                          notice={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"
-                            ? "Choose the default model for new Goals in Settings."
-                            : undefined}
                           onRefresh={app.refreshDirectory} onRetry={app.retryDirectoryGroup}
                           onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />
                       )}

@@ -145,7 +145,7 @@ import {
     createExecutionComponents,
     type ExecutionCommands,
 } from "./execution-composition";
-import { createSpecDraftChecker } from "./spec-writing-service";
+import { createSpecDraftChecker, DESKTOP_PROJECT_RUNTIME_ENV, desktopSpecDraftChecker } from "./spec-writing-service";
 import {
     startSettingsReloader,
     type SettingsReloadDiagnostic,
@@ -1017,7 +1017,9 @@ async function assembleRuntimeComposition(
     });
     const traceSink = new JsonFileDiagnosticTraceSink(goalsDirectory);
     const modelInputStore = new JsonFileModelInputStore(goalsDirectory);
-    const specDraftChecker = createSpecDraftChecker();
+    const specDraftChecker = env[DESKTOP_PROJECT_RUNTIME_ENV] === "1"
+        ? desktopSpecDraftChecker
+        : createSpecDraftChecker();
     const runSpecStore = new JsonFileRunSpecStore(goalsDirectory);
     const trajectoryContextAssembler = new TrajectoryModelContextAssembler({
         trajectoryStore,
@@ -1482,8 +1484,8 @@ async function assembleRuntimeComposition(
             ),
         continue: (ref, content, control, continuation, queueBinding) =>
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
-        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose) =>
-            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose)),
+        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue) =>
+            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue)),
         steer: (ref, messageId, content, ledger) =>
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>

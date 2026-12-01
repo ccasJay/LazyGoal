@@ -50,6 +50,17 @@ function toolFrames(toolId, args, callId) {
 function completionResponse(body) {
     const toolNames = toolNamesOf(body);
     const messagesText = JSON.stringify(body.messages ?? []);
+    const specDraftPath = process.env.SCRIPTED_MODEL_SPEC_DRAFT;
+    if (specDraftPath && toolNames.includes("system_submit_spec")) {
+        const corrected = messagesText.includes("SPEC_STATUS_INVALID");
+        const valid = fs.readFileSync(specDraftPath, "utf8");
+        return new Response(toolFrames("system_submit_spec", {
+            feature: "demo-valid",
+            content: corrected ? valid : valid.replace("status: proposed", "status: delivered"),
+        }, corrected ? "spec-valid" : "spec-rejected"), {
+            status: 200, headers: { "content-type": "text/event-stream" },
+        });
+    }
     const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
     const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
     if (typeof steerIntent === "string" && messagesText.includes(steerIntent)
@@ -85,6 +96,15 @@ function completionResponse(body) {
             toolFrames("system_review_completion", { result: { kind: "accept" } }, "scripted-review"),
             { status: 200, headers: { "content-type": "text/event-stream" } },
         );
+    }
+
+    if (messagesText.includes("Desktop queued follow-up") && toolNames.includes("system_complete_task")) {
+        return completed(body, "The queued follow-up applied.", "queued-followup-complete");
+    }
+    if (messagesText.includes("Fail this Desktop Run after the wait.") && toolNames.includes("system_fail_goal")) {
+        return new Response(toolFrames("system_fail_goal", { error: "Scripted Run failure." }, "queue-pause-after-failure"), {
+            status: 200, headers: { "content-type": "text/event-stream" },
+        });
     }
 
     if (JSON.stringify(body.messages).includes("Pause until the operator supplies the next instruction.")) {
@@ -179,6 +199,13 @@ function install() {
         const steerStart = process.env.SCRIPTED_MODEL_STEER_START_MARKER;
         const messages = JSON.stringify(body.messages ?? []);
         const tools = toolNamesOf(body);
+        const queueGate = process.env.SCRIPTED_MODEL_QUEUE_GATE;
+        if (queueGate && tools.includes("system_wait_for_input")
+            && messages.includes("Pause until the operator supplies the next instruction.")
+            && !fs.existsSync(queueGate)) {
+            fs.writeFileSync(queueGate + ".started", "started");
+            while (!fs.existsSync(queueGate)) await delay(25, undefined, { signal: init?.signal });
+        }
         if (typeof steerIntent === "string" && messages.includes(steerIntent)
             && typeof steerContent === "string" && !messages.includes(steerContent)
             && typeof steerRelease === "string" && typeof steerStart === "string"

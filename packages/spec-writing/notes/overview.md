@@ -1,6 +1,6 @@
 # Spec Writing 概览
 
-本模块拥有原生 Spec Mode 的固定写作资产与草案提交约束文本。写作规则、决策探针与模板来自固定上游 LazySpec 提交，随发行物一起提供；来源、哈希与摘录说明见 [provenance](provenance.md)。
+本模块拥有原生 Spec Mode 的固定写作资产与桌面计划草案校验。写作规则、决策探针与模板来自固定上游 LazySpec 提交，随发行物一起提供；来源、哈希与摘录说明见 [provenance](provenance.md)。
 
 ## 职责
 
@@ -18,7 +18,7 @@
 ## 使用边界
 
 - 资产只在 Spec Run 的 system message 中装配；普通 Run 不加载。
-- 本模块不校验草案内容；上游 plan 校验器属于 `goal-server` 的宿主适配层。
+- Desktop 通过 `validateSpecPlanDraft` 在内存中校验提案草案的段落结构、编号关联和文档预算。校验结果携带有界问题码，来源语义以固定版 plan 检查的测试对照为准。
 - 本模块不决定保存路径、终态或恢复行为；这些由 Runtime 与 Storage 拥有。
 - 本模块不修改 Goal、消息、队列或任何文件。
 

@@ -25,6 +25,7 @@ import { LocalHost } from "./local-host";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
+import { DESKTOP_PROJECT_RUNTIME_ENV } from "./runtime";
 
 /**
  * 桌面 sidecar 的启动配置。
@@ -110,7 +111,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     const env = options.env ?? process.env;
     const allowedOrigins = readAllowedOrigins(env);
     const host = new LocalHost({
-        env,
+        env: { ...env, [DESKTOP_PROJECT_RUNTIME_ENV]: "1" },
         externalId: options.externalId ?? "desktop-host",
     });
     const guard: HttpServiceMiddleware = async (context, next) => {
@@ -176,7 +177,11 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         createExtraRoutes: (workspaceId) => {
             const project = host.findProject(workspaceId);
             if (project === undefined) return undefined;
-            return createDesktopProjectReadRoutes(project.createReadApiDependencies(), allowedOrigins);
+            return createDesktopProjectReadRoutes(
+                project.createReadApiDependencies(),
+                allowedOrigins,
+                (scope) => project.refreshArchitectureMetrics(scope),
+            );
         },
     }));
 

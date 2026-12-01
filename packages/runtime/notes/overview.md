@@ -202,6 +202,6 @@ work Trigger payload 中的 material 只承载原始文本，不配置 GoalDefin
 `RunState.purpose === "spec"` 是只存在于 Spec Run 的写作目的，随 Snapshot 持久化并跨重启保留。
 
 - Spec Run 只向模型暴露 Profile 已授权且声明 `isReadOnly` 的业务工具；系统工具限定为失败、历史查询、工具发现、问答、草案提交以及必要的上下文检查点与 Think。普通 Run 不能提交草案。
-- 模型通过 `system_submit_spec` 提交完整正文。Runtime 先以固定上游 plan 检查器校验；正文问题作为 Decide 反馈返回，依赖不可用或持久化冲突以明确执行错误结束。
+- 模型通过 `system_submit_spec` 提交完整正文。Runtime 先用宿主注入的计划规则校验器校验；正文问题作为 Decide 反馈返回，依赖不可用或持久化冲突以明确执行错误结束。
 - 正文与摘要先写入 `pendingSpecSubmission`，再以不覆盖方式发布到当前 Run 的 `spec.md`；成功后在同一次终态提交写入完成状态、产物引用与 Runtime 最终答复，失败不产生已提交引用。
 - 重启后按记录身份和摘要重放发布，不再次调用模型；取消与终态提交竞争时沿用 Goal 提交门禁，未提交文件不会进入可查看列表。

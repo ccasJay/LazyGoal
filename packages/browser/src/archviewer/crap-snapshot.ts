@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
@@ -83,8 +83,9 @@ export async function readCrapSnapshots(
  *
  * @param workspaceDataDirectory - 当前工作区的数据目录。
  * @param snapshot - 已通过分析得到的快照。
+ * @param signal - 在原子替换开始前取消写入并清理临时文件；已经开始的替换会结算。
  * @returns 快照文件路径。
- * @throws 目录创建或文件写入失败时传播异常。
+ * @throws 目录创建、文件写入失败或取消时传播异常。
  *
  * @example
  * ```ts
@@ -94,13 +95,21 @@ export async function readCrapSnapshots(
 export async function writeCrapSnapshot(
     workspaceDataDirectory: string,
     snapshot: CrapSnapshot,
+    signal?: AbortSignal,
 ): Promise<string> {
+    signal?.throwIfAborted();
     const directory = snapshotDirectory(workspaceDataDirectory);
     await mkdir(directory, { recursive: true });
     const target = path.join(directory, `${encodeURIComponent(snapshot.scope)}.json`);
     const temporary = path.join(directory, `${path.basename(target)}.${process.pid}.${randomUUID()}.tmp`);
-    await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
-    await rename(temporary, target);
+    try {
+        await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
+        signal?.throwIfAborted();
+        await rename(temporary, target);
+    } catch (error) {
+        await rm(temporary, { force: true }).catch(() => undefined);
+        throw error;
+    }
     return target;
 }
 

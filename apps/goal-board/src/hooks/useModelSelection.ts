@@ -7,7 +7,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
-import { createModelDirectory, directoryValue, modelDirectoryKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
+import { createModelDirectory, directoryValue, modelDirectoryKey, modelSourceKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
 import { type ModelPickerTarget, errorMessage } from "../types";
@@ -18,6 +18,12 @@ function directoryError(view: ModelDirectoryView): string | null {
 }
 
 type ModelSelectionIntent = Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }>;
+
+interface DesktopDraftModel {
+  readonly generation: number;
+  readonly name: string | undefined;
+  readonly modelId: string;
+}
 
 interface PendingModelSelectionVerification {
   readonly targetKey: string;
@@ -55,6 +61,7 @@ export function useModelSelection({
   persistAsDefault?: boolean | undefined;
 }) {
   const [modelPickerTarget, setModelPickerTarget] = useState<ModelPickerTarget | null>(null);
+  const [desktopDraftModel, setDesktopDraftModel] = useState<DesktopDraftModel>();
   const [directory] = useState(() => createModelDirectory());
   useSyncExternalStore(directory.subscribe, directory.revision);
   const [modelPreferenceRetry, setModelPreferenceRetry] = useState<string | null>(null);
@@ -89,10 +96,23 @@ export function useModelSelection({
   const activeCatalog = directoryValue(view.current) ?? null;
   const currentModelCatalog = draftSessionOpen ? null : activeCatalog;
   const currentModelError = draftSessionOpen ? null : directoryError(view);
-  const draftModelCatalog = draftSessionOpen ? activeCatalog : null;
+  const draftChoice = draftSessionOpen && desktopDraftModel?.generation === draftGeneration
+    ? desktopDraftModel : undefined;
+  const draftSource = draftChoice === undefined ? undefined
+    : directoryValue(view.sources)?.sources.find(source => source.name === draftChoice.name);
+  const draftSourceKey = draftSource === undefined ? undefined : modelSourceKey(draftSource.kind, draftSource.name);
+  const draftGroup = draftSourceKey === undefined ? undefined : view.groups.get(draftSourceKey);
+  const chosenCatalog = directoryValue(draftGroup);
+  const draftModelCatalog = draftChoice === undefined ? (draftSessionOpen ? activeCatalog : null)
+    : chosenCatalog === undefined ? null
+      : { ...chosenCatalog, currentModelId: draftChoice.modelId, defaultModelNotice: undefined };
   const draftModelId = draftModelCatalog?.models.find(model =>
     model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
-  const draftModelError = draftSessionOpen ? directoryError(view) : null;
+  let draftModelError = draftSessionOpen && draftChoice === undefined ? directoryError(view) : null;
+  if (draftChoice !== undefined && draftModelId === null
+    && view.sources.kind === "ready" && draftGroup?.kind !== "loading") {
+    draftModelError = "The selected model is unavailable. Choose another model.";
+  }
 
   const chooseModel = useCallback(
     async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void | "pending"> => {
@@ -115,6 +135,10 @@ export function useModelSelection({
         if (selection.kind === "draft") {
           if (draftGoalId.current !== null)
             throw new Error("Retry this Goal with its original model before changing it.");
+          if (isDesktopRuntime()) {
+            setDesktopDraftModel({ generation: selection.generation, name: catalog.name, modelId });
+            return;
+          }
           await browserApi.setModelPreference(modelId, catalog.name);
           if (ownsSelection()) directory.confirm(selection, catalog, modelId, connectionVersion);
           return;
@@ -125,7 +149,7 @@ export function useModelSelection({
           throw new BrowserApiError("stale_run", 409, true);
         }
         const desktopWaiting = isDesktopRuntime() && snapshot.session.runStatus === "waiting";
-        if (desktopWaiting && snapshot.session.waitingFor !== "blocked") {
+        if (desktopWaiting && snapshot.session.waitingFor !== "blocked" && snapshot.session.waitingFor !== "ask_user") {
           throw new BrowserApiError("model_switch_not_allowed", 409, true);
         }
         const intent: ModelSelectionIntent = {
@@ -277,8 +301,11 @@ export function useModelSelection({
     currentModelError,
     draftModelCatalog,
     draftModelId,
+    draftModelConnectionName: isDesktopRuntime() ? draftModelCatalog?.name : undefined,
     draftModelError,
-    directoryView: view,
+    directoryView: draftChoice !== undefined && draftModelCatalog !== null
+      ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
+      : view,
     pendingModelKey: target !== null
       ? pendingSelection?.target === modelDirectoryKey(target)
         ? pendingSelection.key

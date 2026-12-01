@@ -10,7 +10,7 @@
 | Goal 目录扫描 | 正式快照目录的摘要边界：历史扫描返回可解码摘要与不可解码快照数量，可恢复扫描保持损坏即拒绝。 | [Goal Runtime](../README.md) | [Goal Store 端口](../src/goal-store.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
-| Goal 模型选择 | 常规模型选择接受安全等待或已结算终态。绑定修订的选择只接受同一无待决决定的 `blocked` 等待点。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
+| Goal 模型选择 | 常规模型选择接受安全等待或已结算终态。绑定修订的选择接受同一安全文本等待点，宿主可打开 `ask_user` 换模。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
 | 被放弃的问答尝试 | 已追加但从未随 Snapshot 提交的问答恢复与决定事实；两条事实共享尝试身份，水位越过时整体记入排除集合，已提交视图、模型恢复与 Working Memory 继续忽略。 | [Goal Runtime](../README.md) | [问答结算](../src/ask-user-settlement.ts)、[提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 原生模型响应轨迹 | 仅接受后提交，并按身份与已结算事实回放；OpenAI-compatible 使用共享 blocks，其他 Provider 保留既有历史形状。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[原生历史](../../model-context/src/native-model-history.ts) |
 | 正式消息身份 | 每条已保存消息有稳定 `messageId`、所属 `runId` 和持久化 `position`；同源提交重试复用身份与位置，不从正文推导。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
@@ -24,7 +24,7 @@
 | 单活动执行名额 | 一个实例同时只运行一个 Goal；推进受理在提交前取得名额，其他 Goal 的执行与输入返回 busy，不进入隐式调度队列。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 后台执行任务 | 受理返回后由被追踪的后台 Promise 推进 Run；异常被观察并保留真实恢复状态。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
 | 输入账本 | Goal 内按受理序号保存的输入身份、种类、载荷摘要与 pending／applied／cleared 状态。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
-| 消息队列 | 尚未应用的普通消息 FIFO、队列修订与暂停原因；追加、单条删除、清空和队列消息转 Steer 都在对应持久化边界推进修订。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
+| 消息队列 | 尚未应用的普通消息 FIFO、队列修订与暂停原因。Desktop 的显式排队绑定当前 Run；追加、单条删除、清空和队列消息转 Steer 都在对应持久化边界推进修订。 | [Goal Runtime](../README.md) | [输入契约](../src/session-input.ts) |
 | 队列暂停 | 失败终态与暂停在同一 Snapshot 提交，即使队列为空也保留暂停事实；用户 Interrupt 在受理 Snapshot 立即暂停；有积压时须显式继续，空队列上的新消息可解除暂停。 | [Goal Runtime](../README.md) | [终态队列提交](../src/runner.ts)、[会话调度与幂等补齐](../src/session-manager.ts) |
 | 会话 Steer 受理 | 目标 running Run 的补充输入与 Run 内待应用记录、账本收据在同一提交生效；可通过队列修订绑定原子消费一条待处理消息，过期或错配时拒绝且不写收据。 | [Goal Runtime](../README.md) | [输入受理边界](../src/session-admission.ts)、[Runner](../src/runner.ts) |
 | 交互回答受理 | 匹配当前等待身份的回答或 blocked 恢复把等待解除、真实用户消息与 applied 收据放在同一次 Snapshot 提交；后续推进由后台执行所有者完成，旧请求与错身份不解除等待也不写收据。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts)、[会话所有者](../src/session-manager.ts) |

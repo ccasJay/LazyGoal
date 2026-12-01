@@ -12,7 +12,7 @@ import type {
 import {
     isRunEnded,
     isSafeWaitingPointForModelSwitching,
-    isBlockedWaitingPointForModelSwitching,
+    isRevisionBoundWaitingPointForModelSwitching,
     readInteractionDetail,
     type ActionApprovalReviewErrorCode,
     type InteractionDetail,
@@ -162,8 +162,10 @@ export interface BrowserGoalCommandDependencies {
     readonly supervisorProfile?: () => AgentProfile | undefined;
     /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
     readonly findSupervisorGoalId?: () => Promise<string | undefined>;
-    /** 是否允许在安全 blocked 等待点切换模型；Desktop 必须同时提供 Worker 提交端口。 */
+    /** 是否允许在安全文本等待点切换模型；Desktop 必须同时提供 Worker 提交端口。 */
     readonly allowWaitingModelSelection?: boolean;
+    /** 回复提交后才绑定模型的宿主可以开放 ask_user 等待点。 */
+    readonly allowQuestionWaitingModelSelection?: boolean;
     /** 与宿主关闭共享的可选信号；中止后拒绝尚未开始的写命令。 */
     readonly control?: { readonly signal?: AbortSignal };
 }
@@ -236,9 +238,9 @@ export class BrowserGoalCommandService {
         const waiting = goal.state.run.status === "waiting";
         const expectedRevision = command.commitRevision;
         const selectWaiting = this.dependencies.selectWaitingModelSelection;
-        const targetsBlockedWait = expectedRevision !== undefined || (waiting && selectWaiting !== undefined);
-        const canSwitch = targetsBlockedWait
-            ? isBlockedWaitingPointForModelSwitching(goal)
+        const targetsBoundWait = expectedRevision !== undefined || (waiting && selectWaiting !== undefined);
+        const canSwitch = targetsBoundWait
+            ? isRevisionBoundWaitingPointForModelSwitching(goal, this.dependencies.allowQuestionWaitingModelSelection)
             : isSafeWaitingPointForModelSwitching(goal);
         if (!canSwitch
             || (this.dependencies.allowWaitingModelSelection === false && !runEnded)
@@ -247,7 +249,7 @@ export class BrowserGoalCommandService {
             || (runEnded && this.activeGoalIds().includes(goalId))) {
             return { ok: false, error: "model_switch_not_allowed" };
         }
-        if (targetsBlockedWait && expectedRevision === undefined) {
+        if (targetsBoundWait && expectedRevision === undefined) {
             return { ok: false, error: "stale_revision" };
         }
         let selection: GoalModelSelection | undefined;
