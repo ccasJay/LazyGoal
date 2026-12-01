@@ -1,0 +1,49 @@
+import { join } from "node:path";
+
+import { required } from "./support/env.mjs";
+
+const appBinary = required("UI_HARNESS_APP_BINARY");
+const artifacts = required("UI_HARNESS_ARTIFACTS");
+const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
+
+/** 传给 Tauri 应用的进程环境；模型响应由 preload 提供。 */
+const appEnvironment = {
+  LAZYGOAL_HOME: required("UI_HARNESS_HOME"),
+  LAZYGOAL_DESKTOP_LOG_DIR: join(artifacts, "logs"),
+  LAZYGOAL_UI_HARNESS_PROJECT_FILE: required("UI_HARNESS_PROJECT_FILE"),
+  NODE_OPTIONS: `--require "${required("UI_HARNESS_PRELOAD")}"`,
+  UI_HARNESS_SCENARIO: required("UI_HARNESS_SCENARIO"),
+};
+
+export const config = {
+  runner: "local",
+  specs: [required("UI_HARNESS_SPEC")],
+  maxInstances: 1,
+  capabilities: [{
+    browserName: "tauri",
+    "tauri:options": { application: appBinary },
+  }],
+  services: [[
+    "@wdio/tauri-service",
+    {
+      driverProvider: "embedded",
+      embeddedPort: port,
+      appBinaryPath: appBinary,
+      startTimeout: 120_000,
+      captureBackendLogs: true,
+      logDir: join(artifacts, "wdio"),
+      env: appEnvironment,
+    },
+  ]],
+  framework: "mocha",
+  mochaOpts: { ui: "bdd", timeout: 300_000 },
+  reporters: ["spec"],
+  waitforTimeout: 30_000,
+  connectionRetryTimeout: 120_000,
+  connectionRetryCount: 1,
+  logLevel: "info",
+  afterTest: async function (_test, _context, result) {
+    if (result.error === undefined) return;
+    await browser.saveScreenshot(join(artifacts, `failure-${Date.now()}.png`)).catch(() => {});
+  },
+};

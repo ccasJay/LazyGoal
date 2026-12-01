@@ -1,0 +1,161 @@
+"use strict";
+
+/**
+ * UI harness 的模型响应 preload。
+ *
+ * Worker 以独立进程启动，父进程的 fetch 替身不会传入；测试通过
+ * `NODE_OPTIONS=--require <本文件>` 让 sidecar 与每个 Worker 使用同一份脚本响应，
+ * 不监听 HTTP 端口。场景来自 `UI_HARNESS_SCENARIO` 指向的 JSON。
+ */
+
+const fs = require("node:fs");
+
+const RELEASE_POLL_MS = 100;
+const KEEP_ALIVE_MS = 5000;
+
+const scenario = loadScenario();
+
+function loadScenario() {
+    const path = process.env.UI_HARNESS_SCENARIO;
+    if (typeof path !== "string" || path.length === 0) return { goals: [] };
+    return JSON.parse(fs.readFileSync(path, "utf8"));
+}
+
+function chatChunk(delta, finishReason = null) {
+    return {
+        id: "harness-model",
+        object: "chat.completion.chunk",
+        created: 0,
+        model: "harness-model",
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+    };
+}
+
+function contentFrame(text) {
+    return `data: ${JSON.stringify(chatChunk({ content: text }))}\n\n`;
+}
+
+function toolFrames(toolId, args, callId) {
+    return [
+        {
+            tool_calls: [{
+                index: 0,
+                id: callId,
+                type: "function",
+                function: { name: toolId, arguments: JSON.stringify(args) },
+            }],
+        },
+        {},
+    ].map((delta, index) =>
+        `data: ${JSON.stringify(chatChunk(delta, index === 1 ? "tool_calls" : null))}\n\n`,
+    ).join("") + "data: [DONE]\n\n";
+}
+
+/** 读取最后一条提示中列出的合法证据序号；与 sidecar 冒烟使用的规则一致。 */
+function evidenceSequences(body) {
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const matches = [...JSON.stringify(messages).matchAll(/Valid committed evidence sequences: ([0-9, ]+)/g)];
+    return matches.at(-1)?.[1]?.split(",").map((value) => Number(value.trim()))
+        .filter(Number.isSafeInteger) ?? [];
+}
+
+function completionFrames(goal, body, callId) {
+    return contentFrame(goal.rest)
+        + toolFrames("system_complete_task", {
+            summary: goal.summary,
+            evidenceSequences: evidenceSequences(body),
+        }, callId);
+}
+
+function reviewFrames() {
+    return toolFrames("system_review_completion", { result: { kind: "accept" } }, "harness-review");
+}
+
+function finished(goal) {
+    if (typeof goal.doneMarker === "string" && goal.doneMarker.length > 0) {
+        fs.writeFileSync(goal.doneMarker, "done");
+    }
+}
+
+/**
+ * 等待测试确认页面已订阅事件流后送出部分正文并保持流打开；
+ * 释放标记出现后再送出剩余正文与完成工具调用。
+ */
+function heldResponse(goal, body) {
+    const encoder = new TextEncoder();
+    return new Response(new ReadableStream({
+        start(controller) {
+            let partialSent = false;
+            const keepAlive = setInterval(() => {
+                try {
+                    controller.enqueue(encoder.encode(": waiting for the harness\n\n"));
+                } catch {
+                    clearInterval(keepAlive);
+                }
+            }, KEEP_ALIVE_MS);
+            const poll = setInterval(() => {
+                if (!partialSent) {
+                    if (typeof goal.startMarker === "string" && goal.startMarker.length > 0
+                        && !fs.existsSync(goal.startMarker)) return;
+                    partialSent = true;
+                    controller.enqueue(encoder.encode(contentFrame(goal.partial)));
+                    return;
+                }
+                if (!fs.existsSync(goal.releaseMarker)) return;
+                clearInterval(poll);
+                clearInterval(keepAlive);
+                controller.enqueue(encoder.encode(completionFrames(goal, body, "harness-complete")));
+                finished(goal);
+                controller.close();
+            }, RELEASE_POLL_MS);
+        },
+    }), { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+function immediateResponse(goal, body) {
+    finished(goal);
+    return new Response(
+        contentFrame(goal.partial) + completionFrames(goal, body, "harness-complete"),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+}
+
+function handle(body) {
+    const tools = Array.isArray(body.tools) ? body.tools : [];
+    const toolNames = tools.flatMap((tool) =>
+        typeof tool === "object" && tool !== null && "function" in tool
+            && typeof tool.function === "object" && tool.function !== null
+            && "name" in tool.function && typeof tool.function.name === "string"
+            ? [tool.function.name]
+            : []);
+    if (toolNames.includes("system_review_completion")) {
+        return new Response(reviewFrames(), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+
+    const messages = JSON.stringify(body.messages ?? []);
+    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
+    if (goal === undefined) {
+        return new Response(
+            `The UI harness has no scripted response for this request. Tools: ${toolNames.join(", ") || "(none)"}`,
+            { status: 500 },
+        );
+    }
+    if (typeof goal.releaseMarker === "string" && goal.releaseMarker.length > 0) {
+        return heldResponse(goal, body);
+    }
+    return immediateResponse(goal, body);
+}
+
+function install() {
+    if (globalThis.fetch?.uiHarnessScripted === true) return;
+    const originalFetch = globalThis.fetch.bind(globalThis);
+    const scriptedFetch = async (input, init) => {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (typeof body?.model !== "string") return originalFetch(input, init);
+        return handle(body);
+    };
+    scriptedFetch.uiHarnessScripted = true;
+    globalThis.fetch = scriptedFetch;
+}
+
+install();

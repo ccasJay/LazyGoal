@@ -70,6 +70,14 @@ Node 由 `scripts/fetch-node.mjs` 下载并校验 SHA-256，版本固定为 22.2
 
 在 macOS 上，生产二进制的页面源为 `tauri://localhost`，`tauri dev` 的页面源为 `http://127.0.0.1:1430`。两者都能直接访问 `http://127.0.0.1:{port}`：预检携带 `authorization`，SSE 按块交付，loopback HTTP 不被 ATS 或混合内容拦截。CSP 除回环端口通配外还必须放行 Tauri IPC 的 `ipc: http://ipc.localhost`。完整实测数据见 [桌面接入规划](../../../specs/desktop-http-connection/plan.md#b5-macos-直连可行性验证与失败退路)。
 
+## UI harness
+
+`ui-harness/run.mjs` 构建并使用独立的测试应用验收真实窗口。构建启用 `ui-harness` Cargo feature，注册 `tauri-plugin-wdio` 与 `tauri-plugin-wdio-webdriver`，并合并 `tauri.ui-harness.conf.json`：应用标识改为 `dev.lazygoal.desktop.uiharness`，`frontendDist` 指向 Goal Board 的 `dist-ui-harness`，内联能力加入 `wdio:default`。正式构建不启用该 feature，也不使用该配置。
+
+测试构建额外注册两个命令：`ui_harness_project_directory` 读取 `LAZYGOAL_UI_HARNESS_PROJECT_FILE` 指定的目录，替代原生目录选择器；`ui_harness_quit` 调用 `AppHandle::exit(0)`，复用 Cmd+Q 的关闭路径。`LAZYGOAL_DESKTOP_LOG_DIR` 在该 feature 下覆盖 sidecar 日志目录，使每轮日志留在产物目录。
+
+WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、两条用例和进程清理；用例通过界面驱动项目打开、Goal 创建、流式状态、项目切换与退出。脚本化模型来自 `ui-harness/support/scripted-stream.cjs`，由 `NODE_OPTIONS=--require` 注入 sidecar 与 Worker：先送出部分正文并等待释放标记，再送剩余正文与完成调用。
+
 ## 边界与限制
 
 - 仅打包 macOS arm64；Intel 与 universal 产物未处理。
@@ -79,4 +87,5 @@ Node 由 `scripts/fetch-node.mjs` 下载并校验 SHA-256，版本固定为 22.2
 - Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
 - 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。
 - 关窗不终止应用的行为尚未自动化验证；Cmd+Q 路径已实测（CLOSED、无残留进程）。
+- UI harness 的自动断言覆盖流式状态与最终已提交正文，不单独断言瞬时正文预览；测试构建与正式包使用不同标识和产物目录。
 - 仅覆盖 macOS；Windows 的页面源与路径差异未处理。

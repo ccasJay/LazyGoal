@@ -7,12 +7,19 @@
     "tauri": "tauri",
     "fetch-node": "node scripts/fetch-node.mjs",
     "prepare-package": "node scripts/prepare-package.mjs",
-    "verify-package": "node scripts/verify-package.mjs"
+    "verify-package": "node scripts/verify-package.mjs",
+    "test:ui-harness": "node ui-harness/run.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.6"
+    "@tauri-apps/cli": "2.12.6",
+    "@wdio/cli": "10.2.0",
+    "@wdio/local-runner": "10.2.0",
+    "@wdio/mocha-framework": "10.2.0",
+    "@wdio/spec-reporter": "10.2.0",
+    "@wdio/tauri-service": "2.0.0-next.0",
+    "webdriverio": "10.2.0"
   }
 }

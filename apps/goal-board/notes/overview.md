@@ -20,7 +20,7 @@ Goal Board 只消费 `@lazygoal/web-contracts` 导出的 DTO 与生成绑定，�
 
 连接对象只表示后端地址、令牌和启动实例；项目切换只更新 `selectedWorkspaceId`，不会通知访问令牌订阅者。同一 `hostEpoch` 的重复 ready 响应保留项目选择；连接清除或实例变化会同时清空选择。宿主事件 `backend://status` 为 `restarting` 或 `failed` 时页面丢弃旧连接并展示当前状态，重新 `ready` 后再次读取连接；较早发起的 IPC 响应不能覆盖当前实例。IPC 返回值在注入前按当前字段契约校验一次。
 
-未打开项目时显示 [ProjectPicker](../src/components/ProjectPicker.tsx)：列出 sidecar 中已打开的项目，选择目录打开新项目，或关闭项目。打开与关闭经 [desktop-projects.ts](../src/desktop-projects.ts) 访问 `/api/projects`，成功后用 `selectWorkspace` 更新页面的项目选择。若目录选择或打开请求期间后端连接更换，旧操作结果会被忽略。项目选择页提供 Settings，可配置 Provider 并选择默认模型，随后打开项目。若设置文件无法解析，修正 LazyGoal Home 下的 `settings.json` 后重试。项目变化会更换 `WorkspaceShell` 的 key，因此旧项目的 SSE、指标轮询与界面状态都会被清理，新项目重新加载；`Switch project` 只把页面切回项目选择页，不关闭 sidecar 中的项目。
+未打开项目时显示 [ProjectPicker](../src/components/ProjectPicker.tsx)：列出 sidecar 中已打开的项目，选择目录打开新项目，或关闭项目。打开与关闭经 [desktop-projects.ts](../src/desktop-projects.ts) 访问 `/api/projects`，成功后用 `selectWorkspace` 更新页面的项目选择。若目录选择或打开请求期间后端连接更换，旧操作结果会被忽略。项目选择页提供 Settings，可配置 Provider 并选择默认模型，随后打开项目。若设置文件无法解析，修正 LazyGoal Home 下的 `settings.json` 后重试。项目变化会更换 `WorkspaceShell` 的 key，因此旧项目的 SSE、指标轮询与界面状态都会被清理，新项目重新加载；`Switch project` 只把页面切回项目选择页，不关闭 sidecar 中的项目。`vite build --mode ui-harness` 的测试构建把目录选择交给 `ui_harness_project_directory` 命令，并在启动前加载 WebdriverIO 前端插件。
 
 Web 模式不注入连接，也不渲染项目选择页；没有令牌时仍显示 Web 专用的连接提示。
 

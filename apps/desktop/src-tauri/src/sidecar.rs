@@ -670,15 +670,24 @@ fn packaged_paths(resources: &Path, executable: &Path) -> Result<SidecarPaths, S
     Ok(SidecarPaths { node, script })
 }
 
+fn log_directory() -> Result<PathBuf, String> {
+    // UI harness 构建把日志放进本轮产物目录，默认构建仍写用户日志目录。
+    #[cfg(feature = "ui-harness")]
+    if let Some(directory) = std::env::var_os("LAZYGOAL_DESKTOP_LOG_DIR") {
+        return Ok(PathBuf::from(directory));
+    }
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| "HOME is not set; cannot resolve the sidecar log".to_string())?;
+    Ok(PathBuf::from(home).join("Library").join("Logs").join("LazyGoal"))
+}
+
 struct SidecarLog {
     file: File,
 }
 
 impl SidecarLog {
     fn open() -> Result<Self, String> {
-        let home = std::env::var_os("HOME")
-            .ok_or_else(|| "HOME is not set; cannot resolve the sidecar log".to_string())?;
-        let directory = PathBuf::from(home).join("Library").join("Logs").join("LazyGoal");
+        let directory = log_directory()?;
         fs::create_dir_all(&directory)
             .map_err(|error| format!("failed to create {}: {error}", directory.display()))?;
         let path = directory.join("sidecar.log");

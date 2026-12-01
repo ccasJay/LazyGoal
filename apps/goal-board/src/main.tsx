@@ -162,6 +162,20 @@ function DesktopShell() {
   return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} />;
 }
 
-createRoot(document.getElementById("root")!).render(
-  isDesktopRuntime() ? <DesktopShell /> : <WorkspaceShell />,
-);
+/**
+ * 启动页面。
+ *
+ * @remarks
+ * UI harness 构建先加载 WebdriverIO 的前端插件，让服务能读取窗口状态；
+ * 常规构建不加载该插件。
+ */
+async function bootstrap() {
+  if (import.meta.env.MODE === "ui-harness") {
+    await import("@wdio/tauri-plugin");
+  }
+  createRoot(document.getElementById("root")!).render(
+    isDesktopRuntime() ? <DesktopShell /> : <WorkspaceShell />,
+  );
+}
+
+void bootstrap();
