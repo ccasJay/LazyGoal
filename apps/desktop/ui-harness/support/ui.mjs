@@ -88,6 +88,17 @@ export async function startGoal(intent) {
   await send.click();
 }
 
+/** 通过架构组件层级的可访问按钮进入指定范围。 */
+export async function openArchitectureScope(scope) {
+  let current = "";
+  for (const segment of scope.split("/")) {
+    current = current.length === 0 ? segment : `${current}/${segment}`;
+    const node = await waitForDisplayed(`[data-node-id="${current}"] > button`);
+    await node.click();
+    await browser.keys("Enter");
+  }
+}
+
 /** 调用 UI harness 的应用退出命令；应用会在命令返回前退出。 */
 export async function quitApp() {
   try {

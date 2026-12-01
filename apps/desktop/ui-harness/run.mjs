@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -74,9 +75,35 @@ async function createWorkspace() {
 
   await mkdir(join(home, "agent-profiles"), { recursive: true });
   await mkdir(projectA, { recursive: true });
-  await mkdir(projectB, { recursive: true });
+  await mkdir(join(projectB, "packages", "runtime", "src"), { recursive: true });
   await mkdir(join(artifacts, "logs"), { recursive: true });
   await writeFile(projectFile, projectA);
+  await writeFile(
+    join(projectB, "packages", "runtime", "src", "value.ts"),
+    "export function value(): number { return 1; }\n",
+  );
+
+  const projectBId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
+  const projectBData = join(home, "workspaces", projectBId);
+  await mkdir(join(projectBData, "architecture-crap"), { recursive: true });
+  await writeFile(join(projectBData, "architecture-crap", "packages%2Fruntime.json"), `${JSON.stringify({
+    schemaVersion: 1,
+    collectedAt: "2026-01-01T12:00:00.000Z",
+    scope: "packages/runtime",
+    coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+    files: [{
+      path: "packages/runtime/src/value.ts",
+      functions: [{
+        name: "value",
+        startLine: 1,
+        endLine: 1,
+        cyclomaticComplexity: 1,
+        coverage: 1,
+        coverageKind: "line",
+        crap: 2,
+      }],
+    }],
+  }, null, 2)}\n`);
 
   await writeFile(join(home, "agent-profiles", "default.json"), `${JSON.stringify({
     schemaVersion: 1,

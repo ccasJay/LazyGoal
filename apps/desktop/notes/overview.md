@@ -76,13 +76,13 @@ Node 由 `scripts/fetch-node.mjs` 下载并校验 SHA-256，版本固定为 22.2
 
 测试构建额外注册两个命令：`ui_harness_project_directory` 读取 `LAZYGOAL_UI_HARNESS_PROJECT_FILE` 指定的目录，替代原生目录选择器；`ui_harness_quit` 调用 `AppHandle::exit(0)`，复用 Cmd+Q 的关闭路径。`LAZYGOAL_DESKTOP_LOG_DIR` 在该 feature 下覆盖 sidecar 日志目录，使每轮日志留在产物目录。
 
-WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、两条用例和进程清理；用例通过界面驱动项目打开、Goal 创建、流式状态、项目切换与退出。脚本化模型来自 `ui-harness/support/scripted-stream.cjs`，由 `NODE_OPTIONS=--require` 注入 sidecar 与 Worker：先送出部分正文并等待释放标记，再送剩余正文与完成调用。
+WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、两条用例和进程清理；用例通过界面驱动项目打开、Goal 创建、流式状态、项目切换与退出。双项目流程还确认第二个项目读取自己的 CRAP 快照，并在 sidecar 未装配采集器时显示不可用状态且不显示刷新按钮。脚本化模型来自 `ui-harness/support/scripted-stream.cjs`，由 `NODE_OPTIONS=--require` 注入 sidecar 与 Worker：先送出部分正文并等待释放标记，再送剩余正文与完成调用。
 
 ## 边界与限制
 
 - 仅打包 macOS arm64；Intel 与 universal 产物未处理。
 - 当前只做 ad-hoc 签名，没有 Developer ID 与公证；替换签名身份后需要重新验证 JIT entitlement 与深度校验。
-- sidecar 的架构指标刷新依赖 `c8`，打包环境没有该命令，刷新入口返回 503。
+- sidecar 按项目读取已有架构指标快照，但没有装配采集器；刷新状态与启动请求返回 503，界面显示当前不可采集。
 - 项目列表与项目状态只存在于 sidecar 进程内；sidecar 重启或应用退出后，页面需要重新选择项目。
 - Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
 - 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。
