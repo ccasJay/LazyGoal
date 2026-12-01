@@ -29,7 +29,7 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand): 
     case "session_input":
       return verifySessionInput(intent.goalId, intent.input.inputId);
     case "model_selection":
-      return verifyModelSelection(intent.modelId);
+      return verifyModelSelection(intent);
     case "permission_profile":
       return verifyPermissionProfile(intent.profile, intent.expectedRevision);
     case "exemption_revoke":
@@ -83,10 +83,23 @@ function receiptVerdict(
   return receipt.receipt?.status === "applied" ? "applied" : "unknown";
 }
 
-async function verifyModelSelection(modelId: string): Promise<ControlVerification> {
+async function verifyModelSelection(
+  intent: Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }>,
+): Promise<ControlVerification> {
   try {
-    const catalog = await browserApi.listModels();
-    return catalog.currentModelId === modelId ? "applied" : "not_applied";
+    const state = await browserApi.readGoalSessionState(intent.goalId);
+    if (state.goal.currentRunId !== intent.runId) return "expired";
+    const catalog = await browserApi.listModels({
+      goalId: intent.goalId,
+      runId: intent.runId,
+      ...(intent.name === undefined ? {} : { name: intent.name }),
+    });
+    if (catalog.currentModelId === intent.modelId && catalog.name === intent.name) return "applied";
+    if (intent.commitRevision === undefined) return "not_applied";
+    if (state.session?.runId === intent.runId && state.session.commitRevision === intent.commitRevision) {
+      return "not_applied";
+    }
+    return "unknown";
   } catch {
     return "unknown";
   }

@@ -156,13 +156,23 @@ export function useGoalBoardApp() {
     : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
   const session = sessionManager.session;
+  const sessionState = sessionManager.sessionState;
+  const isBlockedWaitingRun = session !== null
+    && sessionState?.goalId === session.goalId
+    && sessionState.runId === session.currentRunId
+    && sessionState.runStatus === "waiting"
+    && sessionState.waitingFor === "blocked"
+    && !sessionState.needsRecovery
+    && (sessionState.interruption === undefined || sessionState.interruption.status === "finished")
+    && session.interaction === undefined
+    && session.pendingAction === undefined;
   const canSwitchCurrentModel = session !== null
-    && session.pendingAction === undefined
     && (isDesktopRuntime()
-      ? ["completed", "failed", "cancelled"].includes(session.runStatus)
-        && session.execution?.state === "inactive"
-        && (session.interruption === undefined || session.interruption.status === "finished")
-      : ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
+      ? (isBlockedWaitingRun && sessionState.executionOwner)
+        || (["completed", "failed", "cancelled"].includes(session.runStatus)
+          && session.execution?.state === "inactive"
+          && (session.interruption === undefined || session.interruption.status === "finished"))
+      : isBlockedWaitingRun || ["completed", "failed", "cancelled"].includes(session.runStatus));
 
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl
@@ -300,13 +310,15 @@ export function useGoalBoardApp() {
     modelPickerTarget: modelSelectionManager.modelPickerTarget,
     directoryView: modelSelectionManager.directoryView,
     pendingModelKey: modelSelectionManager.pendingModelKey,
+    modelSelectionVerification: modelSelectionManager.modelSelectionVerification,
+    verifyPendingModelSelection: modelSelectionManager.verifyPendingModelSelection,
     refreshDirectory: modelSelectionManager.refreshDirectory,
     retryDirectoryGroup: modelSelectionManager.retryDirectoryGroup,
     invalidateDirectory: modelSelectionManager.invalidateDirectory,
     setModelPickerTarget: modelSelectionManager.setModelPickerTarget,
     onSelectModel: async (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => {
       if (modelSelectionManager.modelPickerTarget !== null)
-        await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget, key, model, catalog);
+        return await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget, key, model, catalog);
     },
     onDoneModelPicker: () => {
       modelSelectionManager.setModelPickerTarget((curr) => curr === modelSelectionManager.modelPickerTarget ? null : curr);

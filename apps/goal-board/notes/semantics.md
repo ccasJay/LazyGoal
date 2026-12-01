@@ -41,14 +41,14 @@
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |
 | 控制 reducer | 页面唯一的 `ControlState`：权威快照、意图生命周期、工具活动、独立资源与失效作用域。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[模块说明](./overview.md#控制-reducer) |
 | 控制意图生命周期 | `pending → accepted → applied` 或 `rejected`／`unknown`；同一 `intentId` 保留冻结载荷，重复登记不改写。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[控制命令 DTO](../../../packages/web-contracts/src/control.ts) |
-| 统一核验 | 结果不明时按 `inputId` 收据、权限档位三轴与 revision、边界豁免 `id`、Goal 状态、模型选择与 `pendingAction` 重新核对；只有 `not_applied` 允许原身份重试。 | [Goal Board](../README.md) | [verify.ts](../src/control/verify.ts) |
+| 统一核验 | 结果不明时按 `inputId` 收据、权限档位三轴与 revision、边界豁免 `id`、Goal 状态、目标 Goal/Run 的模型目录与 `pendingAction` 重新核对；等待点换模还比较 `commitRevision`，只有 `not_applied` 允许原身份重试。 | [Goal Board](../README.md) | [verify.ts](../src/control/verify.ts) |
 | 权限档位入口 | 工作区级三轴档位选择：按钮显示当前档位，展开后展示 Sandbox／Approvals／Reviewer 真实取值；提交携带 `expectedRevision`，冲突展示服务端当前档位与 revision 并保留重试。 | [Goal Board](../README.md) | [PermissionControl](../src/components/PermissionControl.tsx)、[档位映射](../src/permission-profile.ts) |
 | 边界豁免 | 越界后持续放行的网络与文件范围；展示 `network`、`extraFiles` 的路径与读写方向、作用域与状态。撤销后同一越界重新进入裁决，Tool 级授权不再展示。 | [Goal Board](../README.md) | [usePermissions](../src/hooks/usePermissions.ts)、[Goal details 面板](../src/panels.tsx) |
 | 权威控制快照 | `state_sync.snapshot` 与窄 HTTP 共用控制快照，按视图代次、连接与同 Goal 修订接纳。 | [Goal Board](../README.md) | [useGoalSession](../src/hooks/useGoalSession.ts)、[useRunStream](../src/hooks/useRunStream.ts) |
 | 定向失效与读取 | `state_committed.changed` 与 `stream_fault.resync` 只触发声明范围的读取；需要确认等待或终态时只读窄状态。 | [Goal Board](../README.md) | [事件路由](../src/control/event-routing.ts)、[useRunStream](../src/hooks/useRunStream.ts) |
 | 审批会话 | 由 `pendingAction`、同一视图与等待的预检及 `respond` 提交派生的 `unreviewed`／`reviewing`／`reviewed`／`submitting`／`accepted`／`settled`／`invalidated`／`unknown`。 | [Goal Board](../README.md) | [审批会话 selector](../src/control/approval-session.ts) |
 | 工具活动生命周期 | 以 `actionId` + `executionUnitId` 聚合尝试；工具返回停在 `result_pending`，Observation 提交后进入 `observed_committed`。 | [Goal Board](../README.md) | [工具活动 selector](../src/control/tool-activity.ts) |
-| 模型选择原子化 | Web 的安全等待和终态选型复用 `model_selection`，可一次提交模型切换与默认偏好；Desktop 只接受已结算终态 Run 并省略默认偏好。 | [Goal Board](../README.md) | [模型选择结果](../src/control/model-selection.ts)、[useModelSelection](../src/hooks/useModelSelection.ts) |
+| 模型选择原子化 | Web 与 Desktop 的 blocked 选型携带会话修订；Desktop 由当前 Worker 提交且不写 Home 默认值，终态选型仍待 Worker 释放后为下一轮预选。 | [Goal Board](../README.md) | [模型选择结果](../src/control/model-selection.ts)、[useModelSelection](../src/hooks/useModelSelection.ts) |
 | 交互决定摘要 | 当前页面暂存已受理的非权限决定摘要；工具／沙箱授权及修订授权不保留在输入区，刷新后清空。 | [Goal Board](../README.md) | [GoalSession](../src/components/GoalSession.tsx)、[交互提交](../src/interaction-panel.tsx) |
 | 交互详情读取 | 按当前 Goal／Run／交互引用读取完整问题或 Action 输入；失败保留等待并禁用依赖完整范围的决定。 | [浏览器服务边界](../../../packages/browser/README.md) | [交互详情路由](../../../packages/browser/src/browser-goal-routes.ts) |
 | ActivityGroup | 从固定 Activity 页的已提交事实与安全实时事件派生的纯展示分组。同一 Action 的决策、审批、执行、重试与结果先按 Action 身份归入同一成员，再压缩同阶段内连续同工具调用，不代表 Runtime 阶段；断组由完整交错来源决定，正文、交互、未知事实与阶段边界都会断开相邻成员，隐藏正文不改变该判定。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts) |
@@ -80,7 +80,7 @@
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
-| 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面草稿模型只读，已结算 Goal 可为下一轮选型。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
+| 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面 blocked Goal 可在继续输入前换模，桌面草稿模型只读，终态 Goal 可为下一轮选型。结果不明时禁用重复选模并提供当前 Goal 状态核验。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
 | 轨迹概览轨道 | 50px 三轨 Sequence／Time 投影；始终填满可视宽度，Sequence 滚轮缩放不低于 Fit，右键平移、拖拽选择范围，Compact 只收窄事件标记。 | [Goal Board](../README.md) | [TrajectoryTimeline](../src/trajectory-timeline.tsx)、[投影](../src/trajectory-timeline-model.ts) |
 | 轨迹查询水位与游标 | 窗口身份（Goal、Run、分类、范围、执行单元、刷新代次）变化时重置为单页并忽略遗留游标；游标请求沿用已显示窗口的 `committedThroughSequence`，游标由服务端签发并绑定 Run、水位与过滤，客户端不改写可见边界。 | [Goal Board](../README.md) | [分页读取](../src/hooks/useTrajectoryPages.ts)、[请求描述](../src/trajectory-page-request.ts)、[窗口合并](../src/trajectory-page-window.ts) |

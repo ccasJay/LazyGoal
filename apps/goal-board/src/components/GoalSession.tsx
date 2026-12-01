@@ -740,7 +740,11 @@ export function GoalSession({
                       )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
-                      <CurrentModelControl label={retainedModelLabel} enabled={false} />
+                      <CurrentModelControl
+                        label={currentModelName}
+                        enabled={canSwitchCurrentModel && !commandBusy && sessionError === null}
+                        onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
+                      />
                     </>
                   }
                   onSubmit={onSubmitBlockedMessage}

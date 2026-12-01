@@ -90,7 +90,7 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 
 [`useControlIntents`](../src/hooks/useControlIntents.ts) 持有页面唯一的 `ControlState`：`snapshot`、`intents`、`toolActivities`、`resources` 与 `connection`。所有 Goal／Workspace 变更命令以 [`BrowserControlIntentCommand`](../../../packages/web-contracts/src/wire.ts) 提交到 `POST /api/control`，并在 [`reducer.ts`](../src/control/reducer.ts) 中按受理收据与 Runtime 事实流转 `pending → accepted → applied` 或 `rejected`／`unknown`；同一个 `intentId` 只保留首次冻结载荷。同步提交类命令在受理后直接完成，`create_session`、`session_input` 与只读 `action_review` 等待应用事实。
 
-命令钩子不再分别维护 busy／unknown 状态：按钮忙碌态从待处理意图派生，结果不明时展示可由 [`verify.ts`](../src/control/verify.ts) 按既有资源身份核验的原身份记录；只有 `not_applied` 允许以同一身份重试，`applied` 结算为成功，读取失败保持 `unknown`，目标 Run 已变化时原意图按过期移除；已结算的成功或拒绝不被迟到的重复收据与旧核验结果降级。模型选择与默认偏好是一次 `model_selection` 命令，receipt 分别报告 `selection` 与 `defaultPreference`，部分成功保留同一意图身份重试。
+命令钩子不再分别维护 busy／unknown 状态：按钮忙碌态从待处理意图派生，结果不明时展示可由 [`verify.ts`](../src/control/verify.ts) 按既有资源身份核验的原身份记录；只有 `not_applied` 允许以同一身份重试，`applied` 结算为成功，读取失败保持 `unknown`，目标 Run 已变化时原意图按过期移除；已结算的成功或拒绝不被迟到的重复收据与旧核验结果降级。模型选择与默认偏好是一次 `model_selection` 命令，receipt 分别报告 `selection` 与 `defaultPreference`，部分成功保留同一意图身份重试。选模回执丢失时，核验读取该 Goal 的当前 Run 和 Goal 级模型目录；提交修订仍匹配且模型未变时确认未提交，结果仍不明时模型选择器保持待核验状态，不重复发送恢复文本。
 
 `ApprovalSession` 与 `ToolActivity` 是纯 selector：审批阶段由 `pendingAction`、最近 `action_review` 意图与关联 `respond` 提交派生；工具活动以 `actionId` + `executionUnitId` 聚合尝试，工具返回停在 `result_pending`，只有 Observation 提交事实进入 `observed_committed`。窄 HTTP 和 SSE 只在当前 Goal 内比较 `commitRevision`，后继 Run 继续沿用同一修订序列。等待与终态增量触发窄状态确认，`state_committed.changed` 与 `stream_fault.resync` 触发对应投影定向读取。重连保留最后确认的内容和草稿。组合快照或恢复窄读取达到当前连接声明与已知提交修订后才恢复同步。审批预检按发起视图、Run 和等待身份使用。
 
@@ -104,7 +104,7 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 
 新建与续接输入框在模型按钮旁显示 **Thinking effort**，档位来自当前连接的模型目录。选择随本次发送创建的 Run 提交。Default 采用供应商默认值，Off 显式提交 `none`。推理选择以草稿或 Goal／Run、供应商、连接名和模型 ID 为身份：任一变化即回到 Default；同一身份的目录刷新保留选择，模型不再声明原档位时按 Default 发送。非草稿 Goal 的选择在当前浏览器按「工作区 + Goal」保存模型身份与档位：关闭会话、切回或整页重载后，模型身份匹配且仍支持该档位时恢复显示与提交；选回 Default 时删除记录。记录只在当前站点来源生效，换端口或另一台设备打开同一 Goal 时不同步。运行中目录尚未就绪时，模型按钮沿用同一个 Goal 最后一次读到的名称与目录；切换到另一个 Goal 时不沿用。
 
-Goal Board 进入草稿或 Run 时预加载模型来源和各组目录，输入栏与模型选择器共享结果。模型选择器按供应商分组，并在开关及搜索时复用页面缓存。供应商设置写入确认后重新读取来源与受影响的分组；手动刷新保留上一份有效列表，已换凭据或端点的分组等待新目录才可选。搜索覆盖供应商名称、模型名称和 ID；单组失败可单独重试。设置文件为权威时列出官方预设和有模型声明的自定义连接；官方预设显示在线目录，已知不支持执行的模型显示原因。环境变量为权威时只列启动连接。Web 选择结果写入草稿默认偏好或 Goal 模型选择。桌面草稿只展示默认模型，已结束且 Worker 释放的 Goal 可为下一轮选择模型；该选择不修改新 Goal 默认值。
+Goal Board 进入草稿或 Run 时预加载模型来源和各组目录，输入栏与模型选择器共享结果。模型选择器按供应商分组，并在开关及搜索时复用页面缓存。供应商设置写入确认后重新读取来源与受影响的分组；手动刷新保留上一份有效列表，已换凭据或端点的分组等待新目录才可选。搜索覆盖供应商名称、模型名称和 ID；单组失败可单独重试。设置文件为权威时列出官方预设和有模型声明的自定义连接；官方预设显示在线目录，已知不支持执行的模型显示原因。环境变量为权威时只列启动连接。Web 选择结果写入草稿默认偏好或 Goal 模型选择。桌面 blocked 输入框可在无待决交互时打开模型选择器；请求携带当前会话修订，由持有 Goal 的 Worker 排序模型提交与恢复。模型选择只改当前 Goal，保持 Run 和恢复草稿；终态且 Worker 释放后仍可为下一轮选择模型。Desktop 的 blocked 选择不会修改 Home 默认模型。
 
 浏览器 API 保留两个 Provider 动作端点：`POST /api/providers/models` 查询未保存或已保存连接的在线模型，`POST /api/providers/:connectionName/test` 测试设置文件中已保存的连接。响应通过 [`web-contracts` 绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts)校验并剥离未知字段，诊断不含字段值；两者都不写入设置文件、不发起生成请求。设置页的模型浏览会调用 `/api/providers/models`，只读在线事实；选择后只修改草稿，保存仍按字段路径提交。连接测试端点仍不内联调用。
 

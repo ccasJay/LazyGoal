@@ -28,14 +28,17 @@ export function modelOptionEnabled(
   return !readOnly && model.selectable && busyId === undefined;
 }
 
-export function ModelPicker({ view, busyId, notice, readOnly = false, onSelect, onDone, onRefresh, onRetry }: {
+export function ModelPicker({ view, busyId, notice, verification, onVerify, readOnly = false, onSelect, onDone, onRefresh, onRetry }: {
   view: ModelDirectoryView;
   busyId?: string | undefined;
   /** 当前宿主对模型切换的限制说明；省略时不显示。 */
   notice?: string | undefined;
+  /** 等待从当前 Goal/Run 权威状态确认模型变更结果。 */
+  verification?: { readonly checking: boolean } | undefined;
+  onVerify?: (() => Promise<void>) | undefined;
   /** 只读展示：保留模型清单与当前选择，禁止提交新的选择。 */
   readOnly?: boolean | undefined;
-  onSelect: (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void>;
+  onSelect: (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void | "pending">;
   onDone: () => void;
   onRefresh: () => void;
   onRetry: (source: ModelSource) => void;
@@ -48,7 +51,8 @@ export function ModelPicker({ view, busyId, notice, readOnly = false, onSelect, 
     if (!modelOptionEnabled(model, busyId, readOnly)) return;
     setSelectionError(undefined);
     try {
-      await onSelect(key, model, catalog);
+      const selection = await onSelect(key, model, catalog);
+      if (selection === "pending") return;
       onDone();
     } catch (failure) {
       setSelectionError(errorMessage(failure));
@@ -99,6 +103,18 @@ export function ModelPicker({ view, busyId, notice, readOnly = false, onSelect, 
         </div>
         {notice !== undefined && <p className="model-empty">{notice}</p>}
         {selectionError !== undefined && <p className="model-error" role="alert">{selectionError}</p>}
+        {verification !== undefined && (
+          <div className="model-load-feedback">
+            <p className="model-loading" role="status">
+              Checking whether the model change was saved. Your recovery draft is unchanged.
+            </p>
+            {!verification.checking && onVerify !== undefined && (
+              <Button variant="ghost" size="sm" type="button" onClick={() => void onVerify()}>
+                Check again
+              </Button>
+            )}
+          </div>
+        )}
         <div className="model-load-feedback">
           {view.sources.kind === "failed"
             ? <p className="model-error" role="alert">{view.sources.error}</p>

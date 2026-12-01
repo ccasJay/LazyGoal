@@ -262,6 +262,8 @@ export function WorkspaceShell() {
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}
+                          verification={app.modelSelectionVerification}
+                          onVerify={app.verifyPendingModelSelection}
                           readOnly={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"}
                           notice={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"
                             ? "Choose the default model for new Goals in Settings."

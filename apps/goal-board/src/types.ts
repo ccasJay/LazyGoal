@@ -332,6 +332,7 @@ export function errorMessage(error: unknown): string {
       case "model_catalog_protocol": return "The provider returned an invalid model catalog.";
       case "model_catalog_unavailable": return "The model catalog is unavailable. Retry after the provider connection recovers.";
       case "model_selection_failed": return "The local service could not save this model selection.";
+      case "model_selection_not_applied": return "The model change was not saved. Your recovery draft is unchanged; choose a model to retry.";
       case "model_restore_failed": return "The saved model binding could not be restored. This Run was not advanced.";
       case "invalid_model_selection": return "Choose a valid model from this list.";
       case "goal_not_found":

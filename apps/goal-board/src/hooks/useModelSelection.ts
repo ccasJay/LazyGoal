@@ -16,6 +16,18 @@ function directoryError(view: ModelDirectoryView): string | null {
     : view.sources.kind === "failed" ? view.sources.error : null;
 }
 
+type ModelSelectionIntent = Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }>;
+
+interface PendingModelSelectionVerification {
+  readonly targetKey: string;
+  readonly target: ModelDirectoryTarget;
+  readonly key: string;
+  readonly catalog: BrowserModelCatalog;
+  readonly connectionVersion: number;
+  readonly intent: ModelSelectionIntent;
+  readonly checking: boolean;
+}
+
 /** 管理当前 Goal 或新建草稿的模型目录和选型。
  *
  * @remarks
@@ -47,6 +59,8 @@ export function useModelSelection({
   const [modelPreferenceRetry, setModelPreferenceRetry] = useState<string | null>(null);
   const modelSelectionIntent = useRef<Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }> | null>(null);
   const [pendingSelection, setPendingSelection] = useState<{ target: string; key: string }>();
+  const [pendingVerification, setPendingVerification] = useState<PendingModelSelectionVerification | null>(null);
+  const pendingVerificationRef = useRef<PendingModelSelectionVerification | null>(null);
   const pendingTarget = useRef<string>(undefined);
   const goalId = session?.goalId;
   const runId = session?.currentRunId;
@@ -80,7 +94,7 @@ export function useModelSelection({
   const draftModelError = draftSessionOpen ? directoryError(view) : null;
 
   const chooseModel = useCallback(
-    async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void> => {
+    async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void | "pending"> => {
       const selection = active.current;
       if (selection === null || picker.kind !== selection.kind || (picker.kind === "goal"
         && (selection.kind !== "goal" || picker.goalId !== selection.goalId || picker.runId !== selection.runId))) {
@@ -89,6 +103,9 @@ export function useModelSelection({
       const targetKey = modelDirectoryKey(selection);
       const ownsSelection = () => active.current !== null && modelDirectoryKey(active.current) === targetKey;
       if (pendingTarget.current !== undefined) throw new Error("A model selection is already in progress.");
+      if (pendingVerificationRef.current?.targetKey === targetKey) {
+        throw new Error("Check whether the previous model change was saved before choosing again.");
+      }
       const connectionVersion = directory.selectionConnectionVersion(selection, catalog);
       pendingTarget.current = targetKey;
       setPendingSelection({ target: targetKey, key });
@@ -101,11 +118,21 @@ export function useModelSelection({
           if (ownsSelection()) directory.confirm(selection, catalog, modelId, connectionVersion);
           return;
         }
-        const intent: Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }> = {
+        const snapshot = control.currentState().snapshot;
+        if (snapshot === null || snapshot.goal.goalId !== selection.goalId
+          || snapshot.session.runId !== selection.runId) {
+          throw new BrowserApiError("stale_run", 409, true);
+        }
+        const waiting = snapshot.session.runStatus === "waiting";
+        if (waiting && snapshot.session.waitingFor !== "blocked") {
+          throw new BrowserApiError("model_switch_not_allowed", 409, true);
+        }
+        const intent: ModelSelectionIntent = {
           kind: "model_selection",
           intentId: crypto.randomUUID(),
           goalId: selection.goalId,
           runId: selection.runId,
+          ...(waiting ? { commitRevision: snapshot.session.commitRevision } : {}),
           modelId,
           ...(catalog.name === undefined ? {} : { name: catalog.name }),
           persistAsDefault,
@@ -115,11 +142,32 @@ export function useModelSelection({
         let outcome = modelSelectionOutcomeOf(receipt);
         if (outcome.kind === "unknown") {
           const verification = await control.verify(intent.intentId);
-          if (verification !== "applied") {
-            if (ownsSelection()) onSetCommandError("The model change result is unknown. Reload before trying again.");
-            throw new Error("model_selection_unknown");
+          if (verification === "expired") {
+            if (ownsSelection()) await onRefreshSession();
+            throw new BrowserApiError("stale_run", 409, true);
           }
-          outcome = { kind: "applied", modelId, preference: "failed" };
+          if (verification === "not_applied") {
+            throw new BrowserApiError("model_selection_not_applied", 409, false);
+          }
+          if (verification === "unknown") {
+            const pending: PendingModelSelectionVerification = {
+              targetKey,
+              target: selection,
+              key,
+              catalog,
+              connectionVersion,
+              intent,
+              checking: false,
+            };
+            pendingVerificationRef.current = pending;
+            setPendingVerification(pending);
+            return "pending";
+          }
+          outcome = {
+            kind: "applied",
+            modelId,
+            preference: intent.persistAsDefault ? "failed" : "not_requested",
+          };
         }
         if (outcome.kind === "rejected") {
           throw new BrowserApiError(outcome.error, 409, outcome.refresh);
@@ -133,7 +181,8 @@ export function useModelSelection({
         directory.confirm(selection, catalog, outcome.modelId, connectionVersion);
         await onRefreshSession();
       } catch (error) {
-        if (error instanceof BrowserApiError && error.refresh && ownsSelection()) {
+        if (error instanceof BrowserApiError
+          && (error.refresh || error.code === "model_switch_not_allowed") && ownsSelection()) {
           await onRefreshSession();
         }
         throw error;
@@ -144,6 +193,53 @@ export function useModelSelection({
     },
     [directory, draftGoalId, onRefreshSession, onSetCommandError, control.submit, control.verify, persistAsDefault],
   );
+
+  const verifyPendingModelSelection = useCallback(async (): Promise<void> => {
+    const pending = pendingVerificationRef.current;
+    if (pending === null || pending.checking) return;
+    const checking = { ...pending, checking: true };
+    pendingVerificationRef.current = checking;
+    setPendingVerification(checking);
+
+    let verification: Awaited<ReturnType<typeof control.verify>>;
+    try {
+      verification = await control.verify(pending.intent.intentId);
+    } catch {
+      verification = "unknown";
+    }
+    if (pendingVerificationRef.current?.intent.intentId !== pending.intent.intentId) return;
+
+    if (verification === "applied") {
+      directory.confirm(pending.target, pending.catalog, pending.intent.modelId, pending.connectionVersion);
+      pendingVerificationRef.current = null;
+      setPendingVerification(null);
+      setModelPreferenceRetry(pending.intent.persistAsDefault ? pending.intent.modelId : null);
+      if (active.current !== null && modelDirectoryKey(active.current) === pending.targetKey) {
+        setModelPickerTarget(null);
+        onSetCommandError(pending.intent.persistAsDefault
+          ? "Model switched, but the new Goal default could not be confirmed."
+          : null);
+        await onRefreshSession();
+      }
+      return;
+    }
+
+    if (verification === "not_applied" || verification === "expired") {
+      pendingVerificationRef.current = null;
+      setPendingVerification(null);
+      if (active.current !== null && modelDirectoryKey(active.current) === pending.targetKey) {
+        if (verification === "expired") await onRefreshSession();
+        onSetCommandError(verification === "expired"
+          ? "This Run changed before the model choice was confirmed. Refresh the session before retrying."
+          : "The model change was not saved. Your recovery draft is unchanged; choose a model to retry.");
+      }
+      return;
+    }
+
+    const stillPending = { ...pending, checking: false };
+    pendingVerificationRef.current = stillPending;
+    setPendingVerification(stillPending);
+  }, [control.verify, directory, onRefreshSession, onSetCommandError]);
 
   const retryModelPreference = useCallback(async () => {
     const intent = modelSelectionIntent.current;
@@ -168,6 +264,11 @@ export function useModelSelection({
     onSetCommandError("Could not save the new Goal default: the local service rejected the preference write.");
   }, [modelPreferenceRetry, control.submit, onSetCommandError]);
 
+  const modelSelectionVerification = target !== null
+    && pendingVerification?.targetKey === modelDirectoryKey(target)
+    ? { checking: pendingVerification.checking }
+    : undefined;
+
   return {
     modelPickerTarget,
     setModelPickerTarget,
@@ -177,7 +278,13 @@ export function useModelSelection({
     draftModelId,
     draftModelError,
     directoryView: view,
-    pendingModelKey: target !== null && pendingSelection?.target === modelDirectoryKey(target) ? pendingSelection.key : undefined,
+    pendingModelKey: target !== null
+      ? pendingSelection?.target === modelDirectoryKey(target)
+        ? pendingSelection.key
+        : pendingVerification?.targetKey === modelDirectoryKey(target) ? pendingVerification.key : undefined
+      : undefined,
+    modelSelectionVerification,
+    verifyPendingModelSelection,
     modelPreferenceRetry,
     setModelPreferenceRetry,
     refreshModelCatalog: async (goalId: string) => {
