@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isRecord } from "../../../web-contracts/src/index";
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
 
 /** CRAP 快照在工作区数据目录中的子目录。 */
@@ -169,10 +170,6 @@ function isFunctionMetric(value: unknown): value is CrapFunctionMetric {
         && (value.coverage === null || typeof value.coverage === "number")
         && (value.coverageKind === null || value.coverageKind === "branch" || value.coverageKind === "line")
         && (value.crap === null || typeof value.crap === "number");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isMissingDirectory(error: unknown): boolean {
