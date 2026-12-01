@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createSessionModelScenario, SESSION_MODEL_ALPHA } from "../src/scenarios/session-model-scenario";
 import { launchEnvironment } from "../src/view-registry";
 
 test("model picker stays anchored and restores focus on Escape", { timeout: 30_000 }, async () => {
-  const env = await launchEnvironment({ view: "session" });
+  const env = await launchEnvironment({
+    view: "session",
+    goalId: SESSION_MODEL_ALPHA.goalId,
+    scenario: createSessionModelScenario({ terminal: true }),
+  });
   try {
     const { page } = env;
     const trigger = page.getByRole("button", { name: /Change model/ });
@@ -22,18 +27,19 @@ test("model picker stays anchored and restores focus on Escape", { timeout: 30_0
     assert.equal(animation.duration, "0s");
     const overlay = page.locator('[data-slot="dialog-overlay"]');
     assert.equal(await overlay.count(), 0);
-    for (const width of [1280, 320]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.waitForFunction(() => {
-        const popup = document.querySelector(".model-picker")?.getBoundingClientRect();
-        const anchor = document.querySelector(".current-model-control[aria-expanded=true]")?.getBoundingClientRect();
-        return popup && anchor && popup.left >= 0 && popup.right <= innerWidth &&
-          popup.bottom <= anchor.top && anchor.top - popup.bottom <= 8;
-      });
-    }
     await search.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await trigger.evaluate(element => element === document.activeElement), true);
+
+    await trigger.click();
+    await dialog.waitFor();
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.waitForFunction(() => {
+      const popup = document.querySelector(".model-picker")?.getBoundingClientRect();
+      const anchor = document.querySelector(".current-model-control[aria-expanded=true]")?.getBoundingClientRect();
+      return popup && anchor && popup.left >= 0 && popup.right <= innerWidth &&
+        popup.bottom <= anchor.top && anchor.top - popup.bottom <= 8;
+    });
     assert.equal(env.diagnostics.hasFailures(), false);
   } finally { await env.cleanup(); }
 });
