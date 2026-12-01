@@ -21,7 +21,7 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 
 [`settings-file.ts`](../src/settings-file.ts) 负责字节层：读取返回带 `sha256` 版本令牌的快照，写入以
 0600 权限和临时文件重命名原子替换，按字段路径修改时只重写被改动的片段并保留注释与键顺序；
-令牌与磁盘内容不一致时以 `SettingsFileConflictError` 拒绝写入且不改动文件。语法错误带 `file:line:col`。
+令牌与磁盘内容不一致时以 `SettingsFileConflictError` 拒绝写入。允许首次配置的调用方可读取空文档和缺失令牌，再凭该令牌原子创建设置文件。期间出现的文件会触发冲突。语法错误带 `file:line:col`。
 
 [`settings-config.ts`](../src/settings-config.ts) 负责结构层：未知字段、家族是否已注册、端点是否可覆盖、
 容量关系、同连接内重复模型标识、跨 family 重复实例名与引用完整性都在加载期判定，问题以字段路径报告。

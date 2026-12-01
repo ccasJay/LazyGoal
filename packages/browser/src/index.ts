@@ -7,6 +7,7 @@ export {
 export { createHealthzRoutes } from "./browser-healthz";
 export {
     createBrowserGoalRoutes,
+    createBrowserHostSettingsRoutes,
     type BrowserGoalApiPort,
     type BrowserProviderActionPort,
     type BrowserSettingsPort,

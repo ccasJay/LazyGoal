@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
+import { SettingsPage } from "./SettingsPage";
 import { readConnection, selectWorkspace, selectWorkspaceForConnection } from "../api-connection";
 import {
   DesktopProjectError,
@@ -14,7 +16,7 @@ const projectErrorMessages: Record<string, string> = {
   project_not_found: "That directory does not exist or is not a folder.",
   project_locked: "Another LazyGoal instance is using that project.",
   project_model_configuration_required:
-    "No model is configured. Add a provider and default model to settings.json in your LazyGoal home, then open the project again.",
+    "Add a provider and select a default model in Settings, then open the project again.",
   project_settings_invalid:
     "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
@@ -52,6 +54,7 @@ export function ProjectPicker() {
   const [opening, setOpening] = useState(false);
   const [closingId, setClosingId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const busy = opening || closingId !== null;
 
   useEffect(() => {
@@ -120,6 +123,15 @@ export function ProjectPicker() {
           <Button type="button" onClick={() => void openDirectory()} disabled={busy}>
             {opening ? "Opening…" : "Open directory…"}
           </Button>
+          <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" type="button" disabled={busy}>Settings</Button>
+            </DialogTrigger>
+            <DialogContent className="settings-dialog" aria-describedby={undefined}>
+              <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
+              <SettingsPage editDefaultModel onClose={() => setSettingsOpen(false)} />
+            </DialogContent>
+          </Dialog>
         </div>
         {actionError !== null && (
           <p className="project-picker-error" role="alert">{actionError}</p>

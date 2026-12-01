@@ -1,4 +1,5 @@
 import {
+    createBrowserHostSettingsRoutes,
     createBrowserProjectGoalRoutes,
     createBrowserProjectRoutes,
     hasValidBearerToken,
@@ -11,12 +12,19 @@ import {
 } from "../../../packages/http/src/index";
 import { LLMConfigurationError } from "../../../packages/llm-core/src/index";
 import {
+    acceptsEndpointOverride,
+    createBuiltinCatalogSources,
+    createDefaultProviderRegistry,
+} from "../../../packages/llm-adapters/src/index";
+import { createLlmModelCatalog } from "../../../packages/model-catalog/src/index";
+import {
     SettingsConfigurationError,
     SettingsFileError,
 } from "../../../packages/config/src/index";
 import { LocalHost } from "./local-host";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
+import { createHostSettingsPorts } from "./host-settings-ports";
 
 /**
  * 桌面 sidecar 的启动配置。
@@ -81,7 +89,8 @@ export interface DesktopHttpServer {
  *
  * @remarks
  * 复用 Web 入口的 Goal 路由、只读路由与 SSE 编码，只把固定的单项目数据源换成按
- * `workspaceId` 解析的项目实例。项目管理路由与项目作用域路由共用同一个 Bearer 校验。
+ * `workspaceId` 解析的项目实例。设置与 Provider 动作由宿主提供，打开项目之前即可用。
+ * 宿主与项目作用域路由共用同一个 Bearer 校验。
  * 跨源请求先按 `LAZYGOAL_ALLOWED_ORIGINS` allowlist 校验；预检在 Bearer 之前结算。
  * 本函数不启动 Tauri、不选择目录，也不生成端口报告；这些由调用方在进程边界完成。
  *
@@ -98,9 +107,10 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     if (options.token.length === 0) {
         throw new Error("Desktop HTTP server requires a non-empty bearer token");
     }
-    const allowedOrigins = readAllowedOrigins(options.env ?? process.env);
+    const env = options.env ?? process.env;
+    const allowedOrigins = readAllowedOrigins(env);
     const host = new LocalHost({
-        ...(options.env === undefined ? {} : { env: options.env }),
+        env,
         externalId: options.externalId ?? "desktop-host",
     });
     const guard: HttpServiceMiddleware = async (context, next) => {
@@ -113,6 +123,21 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
     const service = createHttpService({ middleware: [cors, guard] });
+    const providerRegistry = createDefaultProviderRegistry();
+    const providers = providerRegistry.definitions();
+    const modelCatalog = createLlmModelCatalog({
+        sources: createBuiltinCatalogSources(),
+        isProtocolImplemented: protocol => providers.some(provider => provider.protocol === protocol),
+    });
+    service.mount("/", createBrowserHostSettingsRoutes(createHostSettingsPorts({
+        env,
+        mode: "desktop",
+        providerFamilyIds: () => providers.map(provider => provider.id),
+        hasProviderFamily: family => providerRegistry.has(family),
+        acceptsEndpointOverride,
+        discover: (input, options) => modelCatalog.discover(input, options),
+        writeSettings: request => host.writeSettings(request),
+    })));
     service.mount("/", createBrowserProjectRoutes({
         open: async (directory): Promise<BrowserProjectOpenResult> => {
             try {

@@ -42,13 +42,13 @@ export class HostSettings {
     private readonly pending = new Set<Promise<HostSettingsWriteResult>>();
     private closed = false;
 
-    constructor(env: NodeJS.ProcessEnv) {
+    constructor(env: NodeJS.ProcessEnv, private readonly allowCreation = false) {
         this.file = resolveLazyGoalHomePaths(env).settingsFile;
     }
 
     async write(request: HostSettingsWriteRequest): Promise<HostSettingsWriteResult> {
         if (this.closed) throw new Error("Host settings are closed");
-        const pending = updateSettingsFile(this.file, request.expected, request.edits).then(
+        const pending = updateSettingsFile(this.file, request.expected, request.edits, this.allowCreation).then(
             (version): HostSettingsWriteResult => ({ ok: true, version }),
             (error: unknown): HostSettingsWriteResult => {
                 if (error instanceof SettingsFileConflictError) return { ok: false, error: "settings_conflict" };

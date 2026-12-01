@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | LazyGoal Home | 运行时数据及配置根目录。 | [配置解析](../README.md) | [模块说明](./overview.md) |
 | 设置文件 | `<home>/settings.json`（JSONC）是运行时配置的唯一权威：连接声明、`selection`、`context`、`executionMode` 与 `workspace`。 | [配置解析](../README.md) | [设置结构](../src/settings-config.ts) |
-| 设置文件写入 | 0600 权限、原子替换、按字段路径保留注释的修改与版本令牌冲突拒绝。 | [配置解析](../README.md) | [设置文件读写](../src/settings-file.ts) |
+| 设置文件写入 | 0600 权限、原子替换、按路径保留注释的修改与版本冲突拒绝。启用首次配置时可凭缺失令牌原子创建。 | [配置解析](../README.md) | [设置文件读写](../src/settings-file.ts) |
 | 选择坐标 | `{family, name, model}` 三元组；顶层 `selection` 与 `gepa.reflection` 内联声明，不存在具名选择层。 | [配置解析](../README.md) | [选择解析](../src/settings-config.ts) |
 | 供应商声明投影 | 不含凭据的供应商与模型事实，供组合根生成目录来源。 | [配置解析](../README.md) | [加载器](../src/config-loader.ts) |
 | 旧配置布局 | `config.toml`、`profiles/*.toml` 与 `provider-profiles.json` 不再读取；存在且缺少设置文件时逐个列出并失败。 | [配置解析](../README.md) | [设置结构](../src/settings-config.ts) |

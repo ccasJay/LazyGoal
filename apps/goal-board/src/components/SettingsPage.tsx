@@ -9,6 +9,7 @@ import {
 } from "./ui/dropdown-menu";
 import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -662,16 +663,44 @@ function SelectionRows(props: { readonly selection: BrowserSettingsSelection }) 
   </>;
 }
 
-/** 默认选择与 GEPA reflection 的只读展示。 */
-export function ModelsSection(props: { readonly settings: BrowserSettings }) {
+/** 默认模型及 GEPA reflection 设置。 */
+export function ModelsSection(props: {
+  readonly settings: BrowserSettings;
+  readonly onDefaultModelChange?: (selection: BrowserSettingsSelection) => void;
+  readonly disabled?: boolean;
+}) {
   const reflection = props.settings.gepa?.reflection;
+  const defaultModelLabel = useId();
+  const modelKey = ({ family, name, model }: BrowserSettingsSelection) => JSON.stringify([family, name, model]);
+  const connections = props.settings.providers.filter(connection => connection.models.length > 0);
+  const selected = props.settings.selection;
   return <>
     <h3 className="settings-page-title">Models</h3>
-    <ReadOnlyNote />
+    {props.onDefaultModelChange === undefined && <ReadOnlyNote />}
     <SettingsGroup label="Default selection" />
-    {props.settings.selection === undefined
-      ? <p className="settings-empty-note">No default selection is declared.</p>
-      : <SelectionRows selection={props.settings.selection} />}
+    {props.onDefaultModelChange === undefined
+      ? selected === undefined
+        ? <p className="settings-empty-note">No default selection is declared.</p>
+        : <SelectionRows selection={selected} />
+      : <SettingsRow title="Default model" titleId={defaultModelLabel}>
+        <NativeSelect aria-labelledby={defaultModelLabel} value={selected === undefined ? "" : modelKey(selected)}
+          disabled={props.disabled || connections.length === 0} onChange={event => {
+            const value = event.currentTarget.value;
+            for (const { family, name, models } of connections) {
+              const model = models.find(candidate => modelKey({ family, name, model: candidate.id }) === value);
+              if (model === undefined) continue;
+              props.onDefaultModelChange?.({ family, name, model: model.id });
+              break;
+            }
+          }}>
+          <NativeSelectOption value="" disabled>{connections.length === 0 ? "Add a provider with models first" : "Select a model"}</NativeSelectOption>
+          {connections.map(({ family, name, models }) =>
+            <NativeSelectOptGroup key={modelSourceKey(family, name)} label={name}>
+              {models.map(model => <NativeSelectOption key={model.id}
+                value={modelKey({ family, name, model: model.id })}>{model.displayName}</NativeSelectOption>)}
+            </NativeSelectOptGroup>)}
+        </NativeSelect>
+      </SettingsRow>}
     <SettingsGroup label="GEPA reflection" />
     {reflection === undefined
       ? <p className="settings-empty-note">No reflection selection is declared.</p>
@@ -740,52 +769,6 @@ export function AppearanceSection(props: {
 }
 
 /**
- * 桌面首版的设置面板。
- *
- * @remarks
- * 桌面宿主不挂载设置文件读写与 Provider 动作路由，所以连接编辑、默认模型与模型切换
- * 在应用内不可用；这些事实仍以 LazyGoal Home 下的 `settings.json` 为权威。已经打开的
- * 项目自动应用有效改动，未能打开的项目必须修正文件后重新打开。面板保留浏览器本地
- * 显示偏好，使桌面 Settings 入口仍有可用内容。
- *
- * @example
- * ```tsx
- * <DesktopSettingsPage activityWidth="standard" onActivityWidthChange={() => {}} />
- * ```
- */
-export function DesktopSettingsPage(props: {
-  readonly activityWidth: ActivityWidth;
-  readonly onActivityWidthChange: (width: ActivityWidth) => void;
-  readonly widthSaveError?: string | undefined;
-}) {
-  return (
-    <div className="settings-page settings-page-desktop">
-      <div className="settings-content">
-        <div className="settings-scroll">
-          <h3 className="settings-page-title">Desktop configuration</h3>
-          <p className="settings-page-sub">
-            LazyGoal Desktop reads provider connections and the default model from <code>settings.json</code> in your
-            LazyGoal home directory (<code>~/.lazygoal</code> unless <code>LAZYGOAL_HOME</code> is set).
-          </p>
-          <SettingsGroup label="Manual configuration" />
-          <SettingsRow title="Providers and default model"
-            description="This release does not edit settings.json. Declare provider connections, models, and the default selection in that file: open projects apply a valid change automatically, and a project that failed to open must be opened again." />
-          <SettingsRow title="Model switching"
-            description="Goals run with the configured default model. Switching a Run to another model is not available in this release." />
-          <AppearanceSection
-            appearance={{
-              activityWidth: props.activityWidth,
-              onActivityWidthChange: props.onActivityWidthChange,
-              ...(props.widthSaveError === undefined ? {} : { saveError: props.widthSaveError }),
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
  * 设置页容器：读取 `settings.json` 的脱敏投影，并管理分区、草稿、写入与冲突。
  *
  * @remarks
@@ -798,9 +781,11 @@ export function DesktopSettingsPage(props: {
  * ```
  */
 export function SettingsPage(props: {
-  readonly activityWidth: ActivityWidth;
-  readonly onActivityWidthChange: (width: ActivityWidth) => void;
+  readonly activityWidth?: ActivityWidth;
+  readonly onActivityWidthChange?: (width: ActivityWidth) => void;
   readonly widthSaveError?: string | undefined;
+  /** 宿主是否提供默认模型的写入能力。 */
+  readonly editDefaultModel?: boolean;
   /** 关闭承载设置的外层弹窗。 */
   readonly onClose?: () => void;
   /** 写入已确认的连接坐标；在设置回读前触发。 */
@@ -969,7 +954,10 @@ export function SettingsPage(props: {
       closeEditor();
       return;
     }
-    if (await submit(plan.edits, "Settings saved.")) closeEditor();
+    if (await submit(plan.edits, "Settings saved.")) {
+      closeEditor();
+      if (props.editDefaultModel && settings?.selection === undefined) setSection("models");
+    }
   };
 
   const deleteConnection = async () => {
@@ -1062,11 +1050,19 @@ export function SettingsPage(props: {
     {notice !== undefined && <p className="ui-feedback settings-notice" role="status">{notice}</p>}
   </>;
 
-  const appearance = {
-    activityWidth: props.activityWidth,
-    onActivityWidthChange: props.onActivityWidthChange,
-    saveError: props.widthSaveError,
-  };
+  const appearanceSection: readonly SettingsSectionDefinition[] = props.activityWidth === undefined
+    || props.onActivityWidthChange === undefined ? [] : [{
+      value: "appearance",
+      label: "Appearance",
+      matchCount: matches("appearance activity width standard wide layout display") ? 1 : 0,
+      searchable: true,
+      content: <AppearanceSection appearance={{
+        activityWidth: props.activityWidth,
+        onActivityWidthChange: props.onActivityWidthChange,
+        saveError: props.widthSaveError,
+      }} />,
+      footer: listFooter,
+    }];
 
   const sections: readonly SettingsSectionDefinition[] = settings === undefined
     ? [
@@ -1080,14 +1076,7 @@ export function SettingsPage(props: {
         </p>,
         footer: listFooter,
       },
-      {
-        value: "appearance",
-        label: "Appearance",
-        matchCount: 1,
-        searchable: true,
-        content: <AppearanceSection appearance={appearance} />,
-        footer: listFooter,
-      },
+      ...appearanceSection,
     ]
     : [
       editor.kind === "list" ? {
@@ -1123,7 +1112,10 @@ export function SettingsPage(props: {
         label: "Models",
         matchCount: matches(modelsText) ? 1 : 0,
         searchable: true,
-        content: <ModelsSection settings={settings} />,
+        content: <ModelsSection settings={settings} disabled={blocked || busy}
+          {...(props.editDefaultModel ? { onDefaultModelChange: (selection: BrowserSettingsSelection) => {
+            void submit([{ path: ["selection"], value: { ...selection } }], "Default model saved.");
+          } } : {})} />,
         footer: listFooter,
       },
       {
@@ -1142,14 +1134,7 @@ export function SettingsPage(props: {
         content: <ExecutionSection settings={settings} />,
         footer: listFooter,
       },
-      {
-        value: "appearance",
-        label: "Appearance",
-        matchCount: matches("appearance activity width standard wide layout display") ? 1 : 0,
-        searchable: true,
-        content: <AppearanceSection appearance={appearance} />,
-        footer: listFooter,
-      },
+      ...appearanceSection,
     ];
 
   const matchingSections = normalizedQuery.length === 0 ? sections : sections.filter(candidate => candidate.matchCount > 0);

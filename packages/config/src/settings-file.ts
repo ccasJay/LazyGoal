@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import {
@@ -17,6 +17,8 @@ const FORMATTING: FormattingOptions = { insertSpaces: true, tabSize: 2, eol: "\n
 
 /** 同一文件的读改写按调用顺序串行化，避免同进程内的并发写入互相覆盖。 */
 const queues = new Map<string, Promise<void>>();
+const EMPTY_SETTINGS_TEXT = "{}\n";
+const MISSING_SETTINGS_VERSION = { mtimeMs: 0, sha256: digestOf(EMPTY_SETTINGS_TEXT) };
 
 /**
  * 设置文件中的字段路径。
@@ -182,24 +184,27 @@ export function parseSettingsText(text: string): Record<string, unknown> {
  * 读取设置文件。
  *
  * @remarks
- * 文件不存在时返回 `undefined`，不创建文件也不回退到旧配置。读取会等待同文件的在途写入，
+ * 文件不存在时默认返回 `undefined`。读取不会创建文件，会等待同文件的在途写入，
  * 因此返回的 `text` 与 `version` 始终对应同一份内容。
  *
  * @param filePath - 设置文件绝对路径。
- * @returns 原始文本与版本令牌；文件不存在时为 `undefined`。
+ * @param includeMissing - 为首次配置读取空文档和缺失版本令牌，不创建文件。
+ * @returns 原始文本与版本令牌，或按 `includeMissing` 约定返回缺失状态。
  * @throws NodeJS.ErrnoException 文件存在但不可读时透传底层错误。
  * @example
  * ```ts
  * const snapshot = await readSettingsSnapshot("/home/user/.lazygoal/settings.json");
  * ```
  */
-export async function readSettingsSnapshot(filePath: string): Promise<SettingsFileSnapshot | undefined> {
+export async function readSettingsSnapshot(filePath: string, includeMissing = false): Promise<SettingsFileSnapshot | undefined> {
     return serialize(filePath, async () => {
         let text: string;
         try {
             text = await readFile(filePath, "utf8");
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return includeMissing ? { text: EMPTY_SETTINGS_TEXT, version: { ...MISSING_SETTINGS_VERSION } } : undefined;
+            }
             throw error;
         }
         return { text, version: { mtimeMs: (await stat(filePath)).mtimeMs, sha256: digestOf(text) } };
@@ -215,6 +220,7 @@ export async function readSettingsSnapshot(filePath: string): Promise<SettingsFi
  *
  * @param text - 原始文本。
  * @param edits - 需要应用的编辑。
+ * @param allowCreation - 接受从缺失文件读取的版本令牌，原子创建首次配置。
  * @returns 修改后的文本；不校验结构合法性。
  * @example
  * ```ts
@@ -277,22 +283,32 @@ export async function updateSettingsFile(
     filePath: string,
     expected: SettingsFileVersion,
     edits: readonly SettingsEdit[],
+    allowCreation = false,
 ): Promise<SettingsFileVersion> {
     return serialize(filePath, async () => {
-        let text: string;
+        const create = allowCreation && expected.mtimeMs === MISSING_SETTINGS_VERSION.mtimeMs
+            && expected.sha256 === MISSING_SETTINGS_VERSION.sha256;
+        const existing = await readFile(filePath, "utf8").catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            return undefined;
+        });
+        if (existing === undefined && !create) throw new SettingsFileConflictError(expected, undefined);
+        if (existing !== undefined && (create || digestOf(existing) !== expected.sha256)) {
+            throw new SettingsFileConflictError(expected, {
+                mtimeMs: (await stat(filePath)).mtimeMs,
+                sha256: digestOf(existing),
+            });
+        }
+        const next = applySettingsEdits(existing ?? EMPTY_SETTINGS_TEXT, edits);
+        parseSettingsText(next);
         try {
-            text = await readFile(filePath, "utf8");
+            await writeAtomic(filePath, next, create);
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            if (create && (error as NodeJS.ErrnoException).code === "EEXIST") {
                 throw new SettingsFileConflictError(expected, undefined);
             }
             throw error;
         }
-        const current: SettingsFileVersion = { mtimeMs: (await stat(filePath)).mtimeMs, sha256: digestOf(text) };
-        if (current.sha256 !== expected.sha256) throw new SettingsFileConflictError(expected, current);
-        const next = applySettingsEdits(text, edits);
-        parseSettingsText(next);
-        await writeAtomic(filePath, next);
         return { mtimeMs: (await stat(filePath)).mtimeMs, sha256: digestOf(next) };
     });
 }
@@ -308,16 +324,16 @@ function digestOf(text: string): string {
     return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-async function writeAtomic(filePath: string, text: string): Promise<void> {
+async function writeAtomic(filePath: string, text: string, createOnly = false): Promise<void> {
     await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
     const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
     try {
         await writeFile(temporary, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
-        await rename(temporary, filePath);
+        if (createOnly) await link(temporary, filePath);
+        else await rename(temporary, filePath);
         if (process.platform !== "win32") await chmod(filePath, 0o600);
-    } catch (error) {
+    } finally {
         await unlink(temporary).catch(() => undefined);
-        throw error;
     }
 }
 

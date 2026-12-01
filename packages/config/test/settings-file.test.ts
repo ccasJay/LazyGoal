@@ -73,6 +73,22 @@ test("设置文件读取：文件不存在时返回 undefined 且不创建文件
     assert.deepEqual(await readdir(directory), []);
 });
 
+test("首次配置令牌不能覆盖读取后出现的设置文件", async () => {
+    const directory = await createDirectory();
+    const file = join(directory, "settings.json");
+    const empty = await readSettingsSnapshot(file, true);
+    assert.ok(empty !== undefined);
+    assert.deepEqual(parseSettingsText(empty.text), {});
+    assert.deepEqual(await readdir(directory), []);
+
+    await writeFile(file, empty.text, { flag: "wx" });
+    await assert.rejects(
+        updateSettingsFile(file, empty.version, [{ path: ["providers"], value: {} }], true),
+        SettingsFileConflictError,
+    );
+    assert.equal(await readFile(file, "utf8"), empty.text);
+});
+
 test("按路径修改：只重写命中片段，注释与其它小节逐字节不变", async () => {
     const directory = await createDirectory();
     const file = join(directory, "settings.json");

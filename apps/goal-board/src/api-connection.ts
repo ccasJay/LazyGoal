@@ -278,8 +278,8 @@ export function selectWorkspaceForConnection(
  * 把 Web 的路径改写为当前连接的项目作用域路径。
  *
  * @remarks
- * 已注入连接并选择项目时，`/api/projects*` 原样返回，其余 `/api/*` 与 `/goals/*` 前插
- * `/api/projects/{workspaceId}`；没有连接或尚未打开项目时原样返回。
+ * 项目管理、设置和 Provider 动作使用宿主路径。已注入连接并选择项目时，其余 `/api/*`
+ * 与 `/goals/*` 前插 `/api/projects/{workspaceId}`；没有连接或尚未打开项目时原样返回。
  *
  * @param path - 以 `/` 开头的 Web 侧路径，可带查询串。
  * @returns 桌面 sidecar 可直接接收的路径。
@@ -291,7 +291,9 @@ export function selectWorkspaceForConnection(
 export function resolveApiPath(path: string): string {
   const { connection, selectedWorkspaceId } = state;
   if (connection === undefined || selectedWorkspaceId === null) return path;
-  if (path.startsWith("/api/projects")) return path;
+  const pathname = path.split("?", 1)[0];
+  if (pathname === "/api/projects" || pathname?.startsWith("/api/projects/")
+    || pathname === "/api/settings" || pathname?.startsWith("/api/providers/")) return path;
   if (path.startsWith("/api/") || path.startsWith("/goals/")) {
     return `${projectPrefix(selectedWorkspaceId)}${path}`;
   }

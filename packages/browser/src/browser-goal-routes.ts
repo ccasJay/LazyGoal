@@ -921,6 +921,24 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         return response;
     });
 
+    routes.route("/", createBrowserHostSettingsRoutes(source));
+    return routes;
+}
+
+/**
+ * 创建宿主设置和 Provider 动作路由，可独立于项目挂载。
+ *
+ * @param source - 可用的设置和 Provider 端口；未提供的端口不挂载对应路由。
+ * @returns 设置投影、按版本写入、在线模型查询和 Provider 连接测试的 Hono 路由。
+ * @example
+ * ```ts
+ * service.mount("/", createBrowserHostSettingsRoutes({ settings, providerActions }));
+ * ```
+ */
+export function createBrowserHostSettingsRoutes(
+    source: Pick<BrowserGoalApiPort, "settings" | "providerActions">,
+): Hono {
+    const routes = new Hono();
     const settings = source.settings;
     if (settings !== undefined) {
         routes.get("/api/settings", async (context) => {

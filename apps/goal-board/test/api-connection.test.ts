@@ -52,7 +52,8 @@ test("resolveApiPath scopes non-catalog paths under the connected project", () =
   assert.equal(resolveApiPath("/api/projects"), "/api/projects");
   assert.equal(resolveApiPath("/api/projects/ws-1/goals/goal-1/metrics"), "/api/projects/ws-1/goals/goal-1/metrics");
   assert.equal(resolveApiPath("/api/goals"), "/api/projects/ws-1/api/goals");
-  assert.equal(resolveApiPath("/api/settings?view=providers"), "/api/projects/ws-1/api/settings?view=providers");
+  assert.equal(resolveApiPath("/api/settings?view=providers"), "/api/settings?view=providers");
+  assert.equal(resolveApiPath("/api/providers/primary/test"), "/api/providers/primary/test");
   assert.equal(resolveApiPath("/goals/goal-1/metrics"), "/api/projects/ws-1/goals/goal-1/metrics");
   assert.equal(resolveApiPath("/goals/goal-1/metrics/stream"), "/api/projects/ws-1/goals/goal-1/metrics/stream");
 

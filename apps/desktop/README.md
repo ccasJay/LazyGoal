@@ -12,52 +12,11 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 ## 首次配置
 
-当前还没有应用内 Settings 与 Provider 管理，模型配置需要在打开项目前手工完成。未配置或配置无效时打开项目会失败，项目选择页会区分提示缺少配置还是设置文件无效。
+1. 在项目选择页打开 `Settings`，从 AI 分区设置一个 Provider。可从预设开始，也可通过 `Add Provider` 配置自定义连接。填写凭据并浏览或手动添加模型，然后保存。
+2. 在 Models 分区选择 `Default model`，再点击 `Done`。桌面端将配置写入 LazyGoal Home 的 `settings.json`，默认 Home 为 `~/.lazygoal`。
+3. 点击 `Open directory…` 打开项目，再点 `New goal` 发送第一条消息。Goal 会使用已保存的默认模型。
 
-1. 创建 Home 目录。默认位置是 `~/.lazygoal`；设置了 `LAZYGOAL_HOME` 时使用该目录：
-
-   ```bash
-   mkdir -p ~/.lazygoal
-   ```
-
-2. 在 `settings.json` 中声明一个 Provider 连接和默认模型选择：
-
-   ```json
-   {
-     "providers": {
-       "openai-compatible": {
-         "primary": {
-           "apiKey": "<your-api-key>",
-           "baseUrl": "https://api.openai.com/v1",
-           "models": [
-             { "id": "gpt-4o-mini", "contextWindow": 128000, "maxOutputTokens": 4096 }
-           ]
-         }
-       }
-     },
-     "selection": {
-       "family": "openai-compatible",
-       "name": "primary",
-       "model": "gpt-4o-mini"
-     }
-   }
-   ```
-
-   `providers` 的第一层键是已注册的 Provider family，`openai-compatible` 指向 OpenAI 兼容的 Chat Completions 端点；第二层是自定义连接名。`selection` 用 `family`、`name` 与 `model` 指向该连接与该连接声明的模型。`apiKey` 与 `contextWindow` 必填，`maxOutputTokens` 省略时不发送该参数，声明时必须小于 `contextWindow`。
-
-3. 限制文件权限（设置了 `LAZYGOAL_HOME` 时换成该目录下的文件）。使用真实凭据时不要把该文件提交到仓库：
-
-   ```bash
-   chmod 600 ~/.lazygoal/settings.json
-   ```
-
-4. 回到项目选择页点击 `Open directory…` 重新选择同一目录。sidecar 仍在运行时不需要重启应用；若 sidecar 已退出，先启动应用。
-
-   如果提示 `settings.json` 无效，检查 JSON 语法（允许注释与尾随逗号）、`providers` 下的 family 与连接名、`models[].id` 以及 `selection` 是否一致；修正后重新打开同一目录。
-
-5. 打开成功后，点击侧栏 `New goal`，在 `Message LazyGoal…` 输入初始目标并点击 `Start Goal`。如有结构化问题，按界面提示回答；确认会话中出现最终回答并且 Goal 进入完成状态。这一步会调用真实模型，可能产生费用。
-
-Home 中没有 Agent Profile 时使用内置默认 Profile。应用内配置、完整 Settings 与 Provider 管理尚未提供，手工配置是当前入口。
+如果设置文件无效，按 Settings 中的诊断修正文件，再重新打开项目。模型配置与端点细节见 [配置模块说明](../../packages/config/notes/overview.md#设置文件)。
 
 ## 开发
 

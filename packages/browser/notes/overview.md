@@ -95,7 +95,7 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 
 ## Provider 动作端点
 
-配置读写只有 `/api/settings` 一个入口；受管 Provider 档案的列出、创建、更新、删除与激活路由已删除，
+设置与 Provider 路由可通过 [createBrowserHostSettingsRoutes](../src/browser-goal-routes.ts) 独立挂载，鉴权由宿主中间件负责。配置读写通过 `/api/settings`；受管 Provider 档案的列出、创建、更新、删除与激活路由已删除，
 `/api/providers` 及其子路径的 CRUD 请求不再匹配任何路由。保留两个只读动作端点：
 
 `POST /api/providers/models` 接受未保存的连接参数 `{family, name?, apiKey?, baseURL?}`，经共享合同与 wire

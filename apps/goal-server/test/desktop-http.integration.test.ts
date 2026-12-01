@@ -905,6 +905,7 @@ test("a project reports model configuration errors and completes a goal after se
     timeout: 120_000,
 }, async () => {
     const environment = await createHotReloadEnvironment({ withSettings: false });
+    environment.env.LAZYGOAL_ALLOWED_ORIGINS = ORIGIN;
     const server = createDesktopHttpServer({
         token: TOKEN,
         env: environment.env,
@@ -947,9 +948,54 @@ test("a project reports model configuration errors and completes a goal after se
         assert.equal(listedAfterInvalidSelection.status, 200, JSON.stringify(listedAfterInvalidSelection.body));
         assert.deepEqual(listedAfterInvalidSelection.body.projects, []);
 
-        // 16k 窗口会在首个 decide 前触发输入阈值 checkpoint，脚本化模型无法满足该流程；
-        // 这里使用足以容纳 Prompt Bundle 的窗口。
-        await environment.writeSettings("primary", "gpt-4o-mini", 200_000);
+        await rm(join(readString(environment.env, "LAZYGOAL_HOME"), "settings.json"));
+        const preflight = await fetch(`${address.origin}/api/settings`, {
+            method: "OPTIONS",
+            headers: { origin: ORIGIN, "access-control-request-method": "PATCH" },
+        });
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get("access-control-allow-origin"), ORIGIN);
+        assert.match(preflight.headers.get("access-control-allow-methods") ?? "", /\bPATCH\b/);
+        const unauthorizedSettings = await fetch(`${address.origin}/api/settings`, { headers: { origin: ORIGIN } });
+        assert.equal(unauthorizedSettings.status, 401);
+        const empty = await request("/api/settings");
+        assert.equal(empty.status, 200, JSON.stringify(empty.body));
+        assert.deepEqual(empty.body.settings, {
+            version: (empty.body.settings as { version: unknown }).version,
+            providers: [],
+            diagnostics: [],
+        });
+        const emptyVersion = (empty.body.settings as { version: unknown }).version;
+        const family = "openai-compatible";
+        const providerPath = ["providers", family, "primary"];
+        const provider = {
+            apiKey: "desktop-settings-test-key",
+            baseUrl: "http://127.0.0.1:9/v1",
+            models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4096 }],
+        };
+        const saveProvider = { expected: emptyVersion, edits: [{ path: providerPath, value: provider }] };
+        const saved = await request("/api/settings", { method: "PATCH", body: saveProvider });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        const stale = await request("/api/settings", { method: "PATCH", body: saveProvider });
+        assert.equal(stale.status, 409, JSON.stringify(stale.body));
+        const selection = { family, name: "primary", model: "gpt-4o-mini" };
+        const invalidDefault = await request("/api/settings", {
+            method: "PATCH",
+            body: { expected: saved.body.version, edits: [{ path: ["selection"], value: { ...selection, model: "unknown" } }] },
+        });
+        assert.equal(invalidDefault.status, 400, JSON.stringify(invalidDefault.body));
+        const selected = await request("/api/settings", {
+            method: "PATCH",
+            body: { expected: saved.body.version, edits: [{ path: ["selection"], value: selection }] },
+        });
+        assert.equal(selected.status, 200, JSON.stringify(selected.body));
+        const settings = await request("/api/settings");
+        assert.equal(settings.status, 200, JSON.stringify(settings.body));
+        assert.equal(JSON.stringify(settings.body).includes(provider.apiKey), false);
+        assert.deepEqual((settings.body.settings as { selection: unknown }).selection, selection);
+        const missingProvider = await request("/api/providers/missing/test", { method: "POST" });
+        assert.equal(missingProvider.status, 404);
+        assert.equal(missingProvider.body.error, "provider_connection_not_found");
         const opened = await request("/api/projects", {
             method: "POST",
             body: { directory: environment.project },

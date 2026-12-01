@@ -73,7 +73,7 @@ export class LocalHost {
     constructor(options: LocalHostOptions = {}) {
         this.env = options.env ?? process.env;
         this.externalId = options.externalId ?? "local-host";
-        this.settings = new HostSettings(this.env);
+        this.settings = new HostSettings(this.env, true);
     }
 
     /**

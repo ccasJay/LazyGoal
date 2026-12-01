@@ -39,28 +39,19 @@ import {
 } from "../../../packages/runtime/src/index";
 import { JsonFileModelPreferenceStore } from "../../../packages/storage/src/index";
 import {
-    isAcceptableBaseUrl,
-    maskProviderApiKey,
-    parseSettingsDocument,
-    readSettingsDocument,
-    readSettingsSnapshot,
     resolveLazyGoalHomePaths,
     resolveWorkspaceHomePaths,
-    SettingsConfigurationError,
-    SettingsFileError,
 } from "../../../packages/config/src/index";
 import type {
     BrowserExecutionState,
     BrowserModelSourceRef,
-    BrowserProviderConnectionTestError,
-    BrowserSettingsConnection,
-    BrowserSettingsSelection,
 } from "../../../packages/web-contracts/src/index";
 import {
     createCompositionRoot,
     type CompositionRoot,
     type CompositionRootOptions,
 } from "./composition-root";
+import { createHostSettingsPorts } from "./host-settings-ports";
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
 import { listProjectGoals, projectGoalExecutionState } from "./project-execution";
 
@@ -89,15 +80,6 @@ function toBrowserModelSources(
             ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
         };
     });
-}
-
-/** 把模型目录失败映射为动作端点的稳定失败分类。 */
-function modelCatalogFailure(error: unknown): BrowserProviderConnectionTestError {
-    const kind = error instanceof ModelCatalogError ? error.kind : undefined;
-    if (kind === "authentication") return "model_catalog_authentication";
-    if (kind === "permission") return "model_catalog_permission";
-    if (kind === "protocol") return "model_catalog_protocol";
-    return "model_catalog_unavailable";
 }
 
 export interface CliRunOptions extends CompositionRootOptions {
@@ -412,25 +394,6 @@ export async function runServerSession(
         root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot, {
             workspaceDataDirectory: workspaceHomePathsForMetrics.workspaceDirectory,
         }));
-        /**
-         * 按连接名读取设置文件中的连接。
-         *
-         * @remarks
-         * 动作端点只用它解析凭据与端点；设置文件缺失或无法解析时返回 `undefined`，
-         * 由调用方给出稳定失败，不回退到启动连接。
-         */
-        const readSettingsConnection = async (name: string) => {
-            try {
-                const document = await readSettingsDocument({
-                    homePaths: homePathsForSettings,
-                    knownProviderFamilies: root.providerFamilyIds(),
-                    acceptsEndpointOverride: root.acceptsEndpointOverride,
-                });
-                return document?.connections.find(connection => connection.name === name);
-            } catch {
-                return undefined;
-            }
-        };
         root.httpService.mount("/", createBrowserGoalRoutes({
             list: readTriggerGoalList,
             setArchived: async (goalId, archived) => {
@@ -470,147 +433,15 @@ export async function runServerSession(
             promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
             releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
             selectModel: (goalId, command) => commandService.selectModel(goalId, command),
-            settings: {
-                read: async () => {
-                    const snapshot = await readSettingsSnapshot(homePathsForSettings.settingsFile);
-                    if (snapshot === undefined) return { ok: false as const, error: "settings_unavailable" as const };
-                    let providers: BrowserSettingsConnection[] = [];
-                    let selection: BrowserSettingsSelection | undefined;
-                    let context: { readonly epochLimitTokens?: number; readonly compactThresholdPercent?: number } | undefined;
-                    let executionMode: string | undefined;
-                    let workspaceRoot: string | undefined;
-                    let gepa: { reflection?: BrowserSettingsSelection } | undefined;
-                    let diagnostics: { path: string; message: string }[] = [];
-                    try {
-                        const document = parseSettingsDocument(snapshot.text, {
-                            knownProviderFamilies: root.providerFamilyIds(),
-                            acceptsEndpointOverride: root.acceptsEndpointOverride,
-                        });
-                        providers = document.connections.map(connection => ({
-                            family: connection.family,
-                            name: connection.name,
-                            ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
-                            hasApiKey: connection.apiKey.length > 0,
-                            apiKeyMask: maskProviderApiKey(connection.apiKey),
-                            models: connection.models.map(model => ({
-                                id: model.id,
-                                displayName: model.displayName,
-                                contextWindowTokens: model.contextWindowTokens,
-                                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-                                ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-                                ...(model.vision === undefined ? {} : { vision: model.vision }),
-                                ...(model.tools === undefined ? {} : { tools: model.tools }),
-                                ...(model.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
-                                ...(model.nativeStructuredOutput === undefined ? {} : { nativeStructuredOutput: model.nativeStructuredOutput }),
-                            })),
-                        }));
-                        selection = document.selection;
-                        gepa = document.gepaReflection === undefined ? undefined : { reflection: document.gepaReflection };
-                        context = document.context === undefined ? undefined : {
-                            ...(document.context.epochLimitTokens === undefined ? {} : { epochLimitTokens: document.context.epochLimitTokens }),
-                            ...(document.context.compactThresholdPercent === undefined ? {} : { compactThresholdPercent: document.context.compactThresholdPercent }),
-                        };
-                        executionMode = document.executionMode;
-                        workspaceRoot = document.workspaceRoot;
-                    } catch (error) {
-                        if (error instanceof SettingsFileError) {
-                            diagnostics = error.diagnostics.map(item => ({ path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."), message: item.message }));
-                        } else if (error instanceof SettingsConfigurationError) {
-                            diagnostics = error.issues.map(item => ({ path: item.path, message: item.message }));
-                        } else {
-                            throw error;
-                        }
-                    }
-                    return {
-                        ok: true as const,
-                        settings: {
-                            version: snapshot.version,
-                            providers,
-                            ...(selection === undefined ? {} : { selection }),
-                            ...(gepa === undefined ? {} : { gepa }),
-                            ...(context === undefined ? {} : { context }),
-                            ...(executionMode === undefined ? {} : { executionMode }),
-                            ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
-                            diagnostics,
-                        },
-                    };
-                },
-                write: async (input) => {
-                    if (input.edits.some(edit => edit.path[0] !== "providers")) {
-                        return { ok: false as const, error: "settings_path_not_writable" as const };
-                    }
-                    const result = await root.writeSettings({
-                        expected: input.expected,
-                        edits: input.edits.map(edit => ({ path: edit.path, value: edit.value })),
-                    });
-                    if (result.ok) return { ok: true as const, version: result.version };
-                    if (result.error === "settings_conflict") {
-                        return { ok: false as const, error: "settings_conflict" as const };
-                    }
-                    return {
-                        ok: false as const,
-                        error: "settings_invalid" as const,
-                        diagnostics: result.diagnostics.map(item => ({
-                            path: item.path === undefined ? `${item.line}:${item.column}` : item.path.join("."),
-                            message: item.message,
-                        })),
-                    };
-                },
-            },
-            providerActions: {
-                fetchModels: async (input, signal) => {
-                    const saved = input.name === undefined ? undefined : await readSettingsConnection(input.name);
-                    const baseURL = input.baseURL ?? saved?.baseURL;
-                    if (!root.hasProviderFamily(input.family)
-                        || (input.baseURL !== undefined && (!root.acceptsEndpointOverride(input.family) || !isAcceptableBaseUrl(input.baseURL)))
-                        || (input.family === "openai-compatible" && baseURL === undefined)) {
-                        return { ok: false as const, error: "provider_connection_invalid" as const };
-                    }
-                    if (input.name !== undefined && (saved === undefined || saved.family !== input.family)) {
-                        return { ok: false as const, error: "provider_connection_not_found" as const };
-                    }
-                    const apiKey = input.apiKey ?? saved?.apiKey;
-                    if (apiKey === undefined) return { ok: false as const, error: "provider_connection_invalid" as const };
-                    try {
-                        const models = await root.modelCatalog.discover(
-                            {
-                                provider: input.family,
-                                apiKey,
-                                ...(baseURL === undefined ? {} : { baseURL }),
-                            },
-                            { signal },
-                        );
-                        return {
-                            ok: true as const,
-                            models: models.map(model => ({
-                                id: model.id,
-                                name: model.displayName ?? model.id,
-                                ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
-                                ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-                                ...(model.isTextGeneration === undefined ? {} : { isTextGeneration: model.isTextGeneration }),
-                                ...(model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools }),
-                            })),
-                        };
-                    } catch (error) {
-                        return { ok: false as const, error: modelCatalogFailure(error) };
-                    }
-                },
-                test: async (connectionName) => {
-                    const connection = await readSettingsConnection(connectionName);
-                    if (connection === undefined) return { ok: false as const, error: "provider_connection_not_found" as const };
-                    try {
-                        const models = await root.modelCatalog.discover({
-                            provider: connection.family,
-                            apiKey: connection.apiKey,
-                            ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
-                        });
-                        if (models.length === 0) return { ok: false as const, error: "provider_connection_invalid" as const };
-                        return { ok: true as const, modelCount: models.length };
-                    } catch (error) {
-                        return { ok: false as const, error: modelCatalogFailure(error) };
-                    }
-                },
-            },
+            ...createHostSettingsPorts({
+                env: root.env,
+                mode: "web",
+                providerFamilyIds: root.providerFamilyIds,
+                hasProviderFamily: root.hasProviderFamily,
+                acceptsEndpointOverride: root.acceptsEndpointOverride,
+                discover: (input, options) => root.modelCatalog.discover(input, options),
+                writeSettings: root.writeSettings,
+            }),
             setModelPreference: async (modelId, name) => {
                 if (root.abortController.signal.aborted) return { ok: false, error: "service_shutting_down" };
                 return root.runTrackedOperation("model_preference", async (): Promise<

@@ -304,7 +304,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .project-picker-header { display: grid; gap: var(--space-1); }
 .project-picker-header h1 { margin: 0; font-size: var(--font-size-title); font-weight: var(--font-weight-medium); }
 .project-picker-header p { margin: 0; color: var(--muted); font-size: var(--font-size-base); line-height: var(--line-height-body); }
-.project-picker-primary { display: flex; }
+.project-picker-primary { display: flex; gap: var(--space-2); }
 .project-picker-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--danger-border); background: var(--danger-soft); color: var(--danger); font-size: var(--font-size-xs); line-height: var(--line-height-body); overflow-wrap: anywhere; }
 .project-picker-list { display: grid; gap: var(--space-2); }
 .project-picker-list h2 { margin: 0; color: var(--muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-regular); }
