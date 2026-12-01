@@ -100,9 +100,9 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 
 `POST /api/providers/models` 接受未保存的连接参数 `{family, name?, apiKey?, baseURL?}`，经共享合同与 wire
 文本上限校验后调用只读模型查询端口；省略 `apiKey` 时按 `name` 取设置文件中的连接凭据。`POST
-/api/providers/:connectionName/test` 按设置文件的连接名测试已保存连接。两者都只拉取在线模型列表，不发起
+/api/providers/:connectionName/test` 按设置文件的连接名测试已保存连接，并把请求取消信号传给端口。两者都只拉取在线模型列表，不发起
 生成请求，不写入设置文件，响应仅含模型 ID/名称或稳定错误分类，不包含凭据与供应商原始响应，并按
-`provider_connection_not_found`、`provider_connection_invalid` 与鉴权、权限、协议、不可用分类。
+`provider_connection_not_found`、`provider_connection_invalid` 与鉴权、权限、协议、不可用分类。连接测试成功需要供应商实际返回非空目录。
 
 模型目录投影保留来源维度：`BrowserModelCatalog` 可携带连接名 `name` 与 `sources`（`kind` 是适配器家族，含 `active` 标记），
 `GET /api/models` 与 `GET /api/goals/:goalId/models` 接受可选 `name` 查询参数。组合根只投影启动连接，

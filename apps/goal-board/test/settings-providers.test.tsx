@@ -431,6 +431,88 @@ test("settings diagnostics are listed and block saving", async () => {
   assert.match(actions, /data-testid="settings-save" disabled=""/);
 });
 
+test("saved provider connections can be tested only after endpoint and key edits are saved", async () => {
+  const { ProviderEditorActions } = await import("../src/components/SettingsPage");
+  const unchanged = await render(<ProviderEditorActions
+    creating={false}
+    plan={{ kind: "edits", edits: [] }}
+    busy={false}
+    blocked={false}
+    missing={false}
+    canTestConnection
+    testingConnection={false}
+    onTestConnection={noop}
+    onSave={noop}
+    onCancel={noop}
+  />);
+  assert.match(unchanged, /data-testid="settings-test-provider"/);
+  assert.match(unchanged, /Test connection/);
+  assert.doesNotMatch(unchanged, /data-testid="settings-test-provider" disabled=""/);
+
+  const unsavedEndpoint = await render(<ProviderEditorActions
+    creating={false}
+    plan={{ kind: "edits", edits: [] }}
+    busy={false}
+    blocked={false}
+    missing={false}
+    canTestConnection={false}
+    testConnectionNote="Save the endpoint and API key before testing this connection."
+    testingConnection={false}
+    onTestConnection={noop}
+    onSave={noop}
+    onCancel={noop}
+  />);
+  assert.match(unsavedEndpoint, /data-testid="settings-test-provider" disabled=""/);
+  assert.match(unsavedEndpoint, /Save the endpoint and API key before testing this connection\./);
+
+  const testing = await render(<ProviderEditorActions
+    creating={false}
+    plan={{ kind: "edits", edits: [] }}
+    busy={false}
+    blocked={false}
+    missing={false}
+    canTestConnection
+    testingConnection
+    onTestConnection={noop}
+    onSave={noop}
+    onCancel={noop}
+  />);
+  assert.match(testing, /data-testid="settings-test-provider" disabled=""/);
+  assert.match(testing, /Testing…/);
+
+  const success = await render(<ProviderEditorActions
+    creating={false}
+    plan={{ kind: "edits", edits: [] }}
+    busy={false}
+    blocked={false}
+    missing={false}
+    canTestConnection
+    testingConnection={false}
+    testConnectionResult={{ kind: "success", message: "Connection succeeded. Found 2 online models." }}
+    onTestConnection={noop}
+    onSave={noop}
+    onCancel={noop}
+  />);
+  assert.match(success, /role="status"[^>]*data-testid="settings-test-provider-result"/);
+  assert.match(success, /Connection succeeded\. Found 2 online models\./);
+
+  const failure = await render(<ProviderEditorActions
+    creating={false}
+    plan={{ kind: "edits", edits: [] }}
+    busy={false}
+    blocked={false}
+    missing={false}
+    canTestConnection
+    testingConnection={false}
+    testConnectionResult={{ kind: "error", message: "The provider model catalog is unavailable. Retry when the connection recovers." }}
+    onTestConnection={noop}
+    onSave={noop}
+    onCancel={noop}
+  />);
+  assert.match(failure, /role="alert"[^>]*data-testid="settings-test-provider-result"/);
+  assert.match(failure, /The provider model catalog is unavailable/);
+});
+
 test("provider model discovery filters unusable models and prefills capacity", async () => {
   const { createDiscoveredModelDraft, isDiscoverableProviderModel } = await import("../src/settings-draft");
 

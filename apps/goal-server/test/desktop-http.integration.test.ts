@@ -989,6 +989,9 @@ test("a project reports model configuration errors and completes a goal after se
             body: { expected: saved.body.version, edits: [{ path: ["selection"], value: selection }] },
         });
         assert.equal(selected.status, 200, JSON.stringify(selected.body));
+        const connectionTest = await request("/api/providers/primary/test", { method: "POST" });
+        assert.equal(connectionTest.status, 503, JSON.stringify(connectionTest.body));
+        assert.deepEqual(connectionTest.body, { error: "model_catalog_unavailable" });
         const settings = await request("/api/settings");
         assert.equal(settings.status, 200, JSON.stringify(settings.body));
         assert.equal(JSON.stringify(settings.body).includes(provider.apiKey), false);

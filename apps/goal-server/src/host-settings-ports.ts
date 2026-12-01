@@ -11,6 +11,7 @@ import {
 } from "../../../packages/config/src/index";
 import type { BrowserProviderActionPort, BrowserSettingsPort } from "../../../packages/browser/src/index";
 import { ModelCatalogError } from "../../../packages/llm-core/src/index";
+import { DefaultProviderModelFetcher } from "../../../packages/llm-adapters/src/index";
 import type { LlmModelCatalog } from "../../../packages/model-catalog/src/index";
 import type {
     BrowserProviderConnectionTestError,
@@ -43,6 +44,7 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
 } {
     const homePathsForSettings = resolveLazyGoalHomePaths(options.env);
     const desktop = options.mode === "desktop";
+    const providerModelFetcher = new DefaultProviderModelFetcher();
     const readSnapshot = () => readSettingsSnapshot(homePathsForSettings.settingsFile, desktop);
     const parseOptions = () => ({
         knownProviderFamilies: options.providerFamilyIds(),
@@ -198,15 +200,15 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
                     return { ok: false as const, error: modelCatalogFailure(error) };
                 }
             },
-            test: async (connectionName) => {
+            test: async (connectionName, signal) => {
                 const connection = await readSettingsConnection(connectionName);
                 if (connection === undefined) return { ok: false as const, error: "provider_connection_not_found" as const };
                 try {
-                    const models = await options.discover({
+                    const models = await providerModelFetcher.fetchModels({
                         provider: connection.family,
                         apiKey: connection.apiKey,
                         ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
-                    });
+                    }, { signal });
                     if (models.length === 0) return { ok: false as const, error: "provider_connection_invalid" as const };
                     return { ok: true as const, modelCount: models.length };
                 } catch (error) {

@@ -610,8 +610,13 @@ export function ProviderEditorActions(props: {
   readonly creating: boolean;
   readonly plan?: SettingsEditPlan | undefined;
   readonly busy: boolean;
+  readonly canTestConnection?: boolean | undefined;
+  readonly testConnectionNote?: string | undefined;
+  readonly testingConnection?: boolean | undefined;
+  readonly testConnectionResult?: { readonly kind: "success" | "error"; readonly message: string } | undefined;
   readonly blocked: boolean;
   readonly missing: boolean;
+  readonly onTestConnection?: (() => void) | undefined;
   readonly onSave: () => void;
   readonly onCancel: () => void;
   readonly onDelete?: (() => void) | undefined;
@@ -633,13 +638,23 @@ export function ProviderEditorActions(props: {
       : props.plan?.kind === "invalid" ? props.plan.message
         : undefined;
   const warning = props.missing || props.blocked || props.plan?.kind === "invalid";
-  const canSave = !props.busy && !props.blocked && !props.missing && props.plan?.kind === "edits";
+  const testingConnection = props.testingConnection ?? false;
+  const canSave = !props.busy && !testingConnection && !props.blocked && !props.missing && props.plan?.kind === "edits";
+  const canTestConnection = props.canTestConnection ?? false;
 
   return <>
     {props.onDelete !== undefined && <Button variant="ghost" size="sm" type="button" className="secondary settings-delete"
-      disabled={props.busy || props.blocked} onClick={() => setConfirming(true)}>Delete connection</Button>}
+      disabled={props.busy || testingConnection || props.blocked} onClick={() => setConfirming(true)}>Delete connection</Button>}
     <span className="settings-foot-spacer" />
     {note !== undefined && <span className={`settings-foot-note${warning ? " is-warning" : ""}`} role="status">{note}</span>}
+    {props.testConnectionNote !== undefined && <span className="settings-foot-note" role="status">{props.testConnectionNote}</span>}
+    {props.testConnectionResult !== undefined && <span className={`settings-foot-note${props.testConnectionResult.kind === "error" ? " is-warning" : ""}`}
+      role={props.testConnectionResult.kind === "error" ? "alert" : "status"} data-testid="settings-test-provider-result">
+      {props.testConnectionResult.message}
+    </span>}
+    {!props.creating && props.onTestConnection !== undefined && <Button variant="ghost" size="sm" type="button" className="secondary"
+      data-testid="settings-test-provider" disabled={props.busy || testingConnection || !canTestConnection}
+      onClick={props.onTestConnection}>{testingConnection ? "Testing…" : "Test connection"}</Button>}
     <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy}
       onClick={props.onCancel}>Cancel</Button>
     <Button variant="ghost" size="sm" type="button" className="primary" data-testid="settings-save"
@@ -797,6 +812,12 @@ export function SettingsPage(props: {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [conflict, setConflict] = useState<string | undefined>(undefined);
   const [rejected, setRejected] = useState<{ readonly title: string; readonly diagnostics: readonly BrowserSettingsDiagnostic[] } | undefined>(undefined);
+  const [testingProvider, setTestingProvider] = useState(false);
+  const [providerTestResult, setProviderTestResult] = useState<{
+    readonly kind: "success" | "error";
+    readonly message: string;
+  } | undefined>(undefined);
+  const providerTestAbort = useRef<AbortController | null>(null);
   const [section, setSection] = useState("ai");
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState>({ kind: "list" });
@@ -816,6 +837,11 @@ export function SettingsPage(props: {
   }, []);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
+  useEffect(() => () => {
+    const controller = providerTestAbort.current;
+    providerTestAbort.current = null;
+    controller?.abort();
+  }, []);
 
   const submit = useCallback(async (edits: readonly BrowserSettingsEdit[], successNotice: string): Promise<boolean> => {
     if (settings === undefined) return false;
@@ -863,6 +889,10 @@ export function SettingsPage(props: {
   }, [settings, props.onProvidersCommitted]);
 
   const closeEditor = () => {
+    providerTestAbort.current?.abort();
+    providerTestAbort.current = null;
+    setTestingProvider(false);
+    setProviderTestResult(undefined);
     setEditor({ kind: "list" });
     setConflict(undefined);
   };
@@ -871,6 +901,15 @@ export function SettingsPage(props: {
     ? settings.providers.find(connection => connection.family === editor.draft.family && connection.name === editor.draft.name)
     : undefined;
   const missing = editor.kind === "edit" && original === undefined;
+  const blocked = settings !== undefined && settings.diagnostics.length > 0;
+  const testConnectionDirty = editor.kind === "edit" && original !== undefined
+    && (editor.draft.baseURL.trim() !== (original.baseURL ?? "") || editor.draft.apiKey.trim().length > 0);
+  const canTestConnection = editor.kind === "edit" && original !== undefined && original.hasApiKey
+    && !testConnectionDirty && !blocked && !missing && !busy;
+  const testConnectionNote = editor.kind !== "edit" ? undefined
+    : testConnectionDirty ? "Save the endpoint and API key before testing this connection."
+      : original?.hasApiKey === false ? "Save an API key before testing this connection."
+        : undefined;
   const draft = editor.kind === "list" ? undefined : editor.draft;
   const models = [...(draft?.models ?? [])];
   const knownIds = new Set(models.map(model => model.id));
@@ -960,6 +999,29 @@ export function SettingsPage(props: {
     }
   };
 
+  const testProviderConnection = async () => {
+    if (editor.kind !== "edit" || !canTestConnection || testingProvider) return;
+    const controller = new AbortController();
+    providerTestAbort.current = controller;
+    setProviderTestResult(undefined);
+    setTestingProvider(true);
+    try {
+      const result = await browserApi.testProvider(editor.draft.name, controller.signal);
+      if (controller.signal.aborted) return;
+      setProviderTestResult(result.ok
+        ? { kind: "success", message: `Connection succeeded. Found ${result.modelCount} online models.` }
+        : { kind: "error", message: providerConnectionTestError(result.error) });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setProviderTestResult({ kind: "error", message: providerConnectionTestError(cause) });
+    } finally {
+      if (providerTestAbort.current === controller) {
+        providerTestAbort.current = null;
+        setTestingProvider(false);
+      }
+    }
+  };
+
   const deleteConnection = async () => {
     if (original === undefined) return;
     const deleted = await submit(
@@ -974,6 +1036,7 @@ export function SettingsPage(props: {
     setNotice(undefined);
     setConflict(undefined);
     setRejected(undefined);
+    setProviderTestResult(undefined);
     const preset = PROVIDER_PRESETS.find(candidate => matchesProviderPreset(connection, candidate));
     setEditor({ kind: "edit", draft: createConnectionDraft(connection), preset });
   };
@@ -983,6 +1046,7 @@ export function SettingsPage(props: {
     setNotice(undefined);
     setConflict(undefined);
     setRejected(undefined);
+    setProviderTestResult(undefined);
     const connections = settings?.providers ?? [];
     const draft: SettingsConnectionDraft = target.kind === "preset"
       ? {
@@ -1018,7 +1082,6 @@ export function SettingsPage(props: {
     matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
   const aiEntries = matchProviderPresets(visibleConnections, visiblePresets);
   const aiMatchCount = visiblePresets.length + aiEntries.others.length;
-  const blocked = settings !== undefined && settings.diagnostics.length > 0;
   const modelsText = [
     "models default selection gepa reflection",
     settings?.selection?.family, settings?.selection?.name, settings?.selection?.model,
@@ -1101,9 +1164,18 @@ export function SettingsPage(props: {
           presetEndpoint={editor.kind === "edit" ? editor.preset?.endpoint
             : editor.target.kind === "preset" ? editor.target.preset.endpoint : undefined}
           presetModels={presetModelContent}
-          busy={busy} conflict={conflict}
-          onChange={draft => setEditor({ ...editor, draft })} onCancel={closeEditor} />,
+          busy={busy || testingProvider} conflict={conflict}
+          onChange={draft => {
+            providerTestAbort.current?.abort();
+            providerTestAbort.current = null;
+            setTestingProvider(false);
+            setProviderTestResult(undefined);
+            setEditor({ ...editor, draft });
+          }} onCancel={closeEditor} />,
         footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}
+          canTestConnection={canTestConnection} testConnectionNote={testConnectionNote}
+          testingConnection={testingProvider} testConnectionResult={providerTestResult}
+          onTestConnection={() => void testProviderConnection()}
           missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
           onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,
       },
@@ -1155,4 +1227,19 @@ export function SettingsPage(props: {
 function describeError(cause: unknown): string {
   if (cause instanceof BrowserApiError) return settingsErrorText(cause.code);
   return settingsErrorText("settings_unavailable");
+}
+
+function providerConnectionTestError(cause: unknown): string {
+  if (!(cause instanceof BrowserApiError)) {
+    return "Could not reach the provider. Check your network and retry.";
+  }
+  switch (cause.code) {
+    case "provider_connection_not_found": return "This connection is no longer in settings.json. Reload settings and try again.";
+    case "provider_connection_invalid": return "The saved connection has no usable API key or endpoint.";
+    case "model_catalog_authentication": return "Provider authentication failed. Check the saved API key.";
+    case "model_catalog_permission": return "The provider denied access to its model catalog.";
+    case "model_catalog_protocol": return "The provider returned an invalid model catalog.";
+    case "model_catalog_unavailable": return "The provider model catalog is unavailable. Retry when the connection recovers.";
+    default: return "Could not test this provider connection. Retry in a moment.";
+  }
 }

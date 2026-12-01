@@ -72,6 +72,7 @@ async function withRoutes(
 
 test("受管档案 CRUD 路由已不存在，设置与动作端点仍可用", async () => {
     const tested: string[] = [];
+    let connectionTestSignal: AbortSignal | undefined;
     await withRoutes(unusedActions({
         fetchModels: async () => ({
             ok: true,
@@ -84,8 +85,9 @@ test("受管档案 CRUD 路由已不存在，设置与动作端点仍可用", as
                 supportsTools: true,
             }],
         }),
-        test: async (connectionName) => {
+        test: async (connectionName, signal) => {
             tested.push(connectionName);
+            connectionTestSignal = signal;
             return { ok: true, modelCount: 2 };
         },
     }), async (base, authorize) => {
@@ -131,6 +133,7 @@ test("受管档案 CRUD 路由已不存在，设置与动作端点仍可用", as
         assert.equal(connectionTest.status, 200);
         assert.deepEqual(await connectionTest.json(), { ok: true, modelCount: 2 });
         assert.deepEqual(tested, ["main"]);
+        assert.ok(connectionTestSignal instanceof AbortSignal);
     });
 });
 

@@ -126,9 +126,10 @@ export interface BrowserProviderActionPort {
      * 在线目录为空时视为该连接不可用，返回 `provider_connection_invalid`；不补静态目录。
      *
      * @param connectionName - 设置文件 `providers.<family>.<name>` 中的实例名。
+     * @param signal - 请求取消信号。
      * @returns 在线模型数量或稳定失败分类。
      */
-    test(connectionName: string): Promise<BrowserProviderConnectionTestResult>;
+    test(connectionName: string, signal: AbortSignal): Promise<BrowserProviderConnectionTestResult>;
 }
 
 /**
@@ -1004,7 +1005,7 @@ export function createBrowserHostSettingsRoutes(
                 return context.json({ error: "invalid_provider_query" }, 400);
             }
             try {
-                const result = await providerActions.test(connectionName);
+                const result = await providerActions.test(connectionName, context.req.raw.signal);
                 if (result.ok) return context.json(result);
                 return context.json({ error: result.error }, providerConnectionTestStatus(result.error));
             } catch {
