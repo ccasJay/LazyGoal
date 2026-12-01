@@ -4,10 +4,13 @@ import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
+import { createGoal, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
+import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
+import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { createDesktopHttpServer } from "../src/desktop-http";
 
 const require = createRequire(import.meta.url);
@@ -304,6 +307,106 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
         const stillUntouchedB = await request(`${goalsB}/${GOAL_ID}?view=state`);
         assert.equal((stillUntouchedB.body.goal as Record<string, unknown>).supervisor, undefined);
         assert.equal(((await waitForSession(request, `${goalsB}/${GOAL_ID}`, () => true)).runId), runB);
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("desktop model selection uses saved project models without changing the Home default", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment();
+    const projectB = join(dirname(environment.project), "project-b");
+    await mkdir(projectB, { recursive: true });
+    const settings = {
+        providers: {
+            "openai-compatible": {
+                primary: {
+                    apiKey: "desktop-model-selection-test-key",
+                    baseUrl: "http://127.0.0.1:9/v1",
+                    models: [
+                        { id: "gpt-4o-mini", contextWindow: 16_000, maxOutputTokens: 4_096, tools: true },
+                        { id: "model-next", contextWindow: 32_000, maxOutputTokens: 4_096, tools: true },
+                    ],
+                },
+            },
+        },
+        selection: { family: "openai-compatible", name: "primary", model: "gpt-4o-mini" },
+    };
+    await environment.writeRawSettings(`${JSON.stringify(settings, null, 2)}\n`);
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-model-selection-test" });
+    const goalId = "model-selection-goal";
+    const defaultSelection: GoalModelSelection = {
+        provider: "openai-compatible",
+        name: "primary",
+        modelId: "gpt-4o-mini",
+        contextWindowTokens: 16_000,
+        maxOutputTokens: 4_096,
+        inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" },
+    };
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: projectB } });
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+        const workspaceA = readString(openedA.body, "workspaceId");
+        const workspaceB = readString(openedB.body, "workspaceId");
+        const projectAInstance = server.host.findProject(workspaceA);
+        const projectBInstance = server.host.findProject(workspaceB);
+        assert.ok(projectAInstance !== undefined);
+        assert.ok(projectBInstance !== undefined);
+        await writeGoalFixture(projectAInstance.dataDirectory, goalId, defaultSelection, "completed");
+        await writeGoalFixture(projectBInstance.dataDirectory, goalId, defaultSelection, "created");
+        const runId = `run-${goalId}`;
+        const runB = runId;
+
+        const candidates = await request(`${goalsA}/${goalId}/models?runId=${encodeURIComponent(runId)}&name=primary`);
+        assert.equal(candidates.status, 200, JSON.stringify(candidates.body));
+        assert.deepEqual(
+            (candidates.body.models as readonly Record<string, unknown>[]).map(model => model.id),
+            ["gpt-4o-mini", "model-next"],
+        );
+
+        const whileWaiting = await request(`${goalsB}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runB, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(whileWaiting.status, 409);
+        assert.deepEqual(whileWaiting.body, { error: "model_switch_not_allowed", refresh: false });
+
+        const staleSelection = await request(`${goalsA}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: "stale-run", name: "primary", modelId: "model-next" },
+        });
+        assert.equal(staleSelection.status, 409);
+        assert.deepEqual(staleSelection.body, { error: "stale_run", refresh: true });
+
+        const selected = await request(`${goalsA}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(selected.status, 200, JSON.stringify(selected.body));
+        assert.deepEqual(selected.body.selection, { modelId: "model-next", name: "primary" });
+        assert.equal("defaultPreference" in selected.body, false);
+
+        const current = await request(`${goalsA}/${goalId}/models?runId=${encodeURIComponent(runId)}`);
+        assert.equal(current.status, 200, JSON.stringify(current.body));
+        assert.equal(current.body.currentModelId, "model-next");
+        const settingsAfterSelection = await request("/api/settings");
+        assert.equal(settingsAfterSelection.status, 200, JSON.stringify(settingsAfterSelection.body));
+        assert.deepEqual((settingsAfterSelection.body.settings as Record<string, unknown>).selection, settings.selection);
+
+        const untouchedB = await request(`${goalsB}/${goalId}/models?runId=${encodeURIComponent(runB)}`);
+        assert.equal(untouchedB.status, 200, JSON.stringify(untouchedB.body));
+        assert.equal(untouchedB.body.currentModelId, "gpt-4o-mini");
+        const untouchedBState = await request(`${goalsB}/${goalId}?view=state`);
+        assert.equal((untouchedBState.body.goal as Record<string, unknown>).runStatus, "created");
     } finally {
         await server.close().catch(() => undefined);
         await killWorkerProcesses();
@@ -1527,6 +1630,36 @@ function settingsDocument(
         },
         selection: { family: "openai-compatible", name: connection, model: selectedModel },
     }, null, 2)}\n`;
+}
+
+async function writeGoalFixture(
+    dataDirectory: string,
+    goalId: string,
+    selection: GoalModelSelection,
+    status: "created" | "completed",
+): Promise<void> {
+    const created = createGoal({
+        ...currentProtocols,
+        id: goalId,
+        intent: "Select a model for the next Run",
+        runId: `run-${goalId}`,
+        promptBundleVersion: 1,
+        modelSelection: selection,
+        profile: { id: "default", systemPrompt: "Test", instructions: [], toolIds: [] },
+    });
+    let run = created.state.run;
+    if (status === "completed") {
+        const started = transition(run, { kind: "start" });
+        if (!started.ok) throw new Error("Could not start the model selection fixture Run");
+        const completed = transition(started.state, {
+            kind: "decision",
+            decision: { kind: "complete", summary: "Fixture complete", evidenceSequences: [] },
+        });
+        if (!completed.ok) throw new Error("Could not complete the model selection fixture Run");
+        run = { ...completed.state, status: "completed" };
+    }
+    const store = new JsonFileGoalStore(join(dataDirectory, "goals"));
+    await store.save({ ...created, state: { ...created.state, run } });
 }
 
 interface HotReloadEnvironmentOptions {

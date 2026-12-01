@@ -7,6 +7,7 @@ import type {
   BrowserModelOption,
 } from "../../../../packages/web-contracts/src/index";
 import { readAccessToken, subscribeAccessToken } from "../api";
+import { isDesktopRuntime } from "../api-connection";
 import { PermissionControl } from "../components/PermissionControl";
 import type { GoalSessionContextValue } from "../context/GoalSessionContext";
 import type { RunControlContextValue } from "../context/RunControlContext";
@@ -93,6 +94,7 @@ export function useGoalBoardApp() {
     onRefreshSession: sessionManager.refreshSelectedSession,
     onSetCommandError: (err) => commandsManager.setCommandError(err),
     control,
+    persistAsDefault: !isDesktopRuntime(),
   });
 
   const commandsManager = useRunCommands({
@@ -153,9 +155,14 @@ export function useGoalBoardApp() {
     ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null ? "Loading model…" : "Choose model")
     : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
-  const canSwitchCurrentModel = sessionManager.session !== null
-    && ["waiting", "completed", "failed", "cancelled"].includes(sessionManager.session.runStatus)
-    && sessionManager.session.pendingAction === undefined;
+  const session = sessionManager.session;
+  const canSwitchCurrentModel = session !== null
+    && session.pendingAction === undefined
+    && (isDesktopRuntime()
+      ? ["completed", "failed", "cancelled"].includes(session.runStatus)
+        && session.execution?.state === "inactive"
+        && (session.interruption === undefined || session.interruption.status === "finished")
+      : ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
 
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl

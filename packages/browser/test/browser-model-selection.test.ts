@@ -79,6 +79,7 @@ function serviceFor(store: Store, resolve = async (modelId: string, current: Goa
     modelId === "gpt-new" && current.provider === "openai" ? chosen : undefined,
     saveModelPreference?: (selection: GoalModelSelection) => Promise<void>,
     activeGoalIds?: () => readonly string[],
+    allowWaitingModelSelection?: boolean,
 ): BrowserGoalCommandService {
     return new BrowserGoalCommandService({
         store,
@@ -88,6 +89,7 @@ function serviceFor(store: Store, resolve = async (modelId: string, current: Goa
         resolveModelSelection: resolve,
         ...(saveModelPreference === undefined ? {} : { saveModelPreference }),
         ...(activeGoalIds === undefined ? {} : { activeGoalIds }),
+        ...(allowWaitingModelSelection === undefined ? {} : { allowWaitingModelSelection }),
     });
 }
 
@@ -107,6 +109,33 @@ test("安全等待点保存服务端目录验证后的模型，旧 Run 与不可
     });
     assert.deepEqual(store.goal?.state.modelSelection, chosen);
     assert.equal(store.saves, 1);
+});
+
+test("桌面模型选择只接受已结算终态 Goal", async () => {
+    const store = new Store();
+    let activeGoalIds: readonly string[] = [];
+    const service = serviceFor(store, undefined, undefined, () => activeGoalIds, false);
+
+    store.goal = goalFor("waiting");
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+        ok: false,
+        error: "model_switch_not_allowed",
+    });
+
+    store.goal = goalFor("completed");
+    activeGoalIds = ["goal-1"];
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+        ok: false,
+        error: "model_switch_not_allowed",
+    });
+
+    activeGoalIds = [];
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+        ok: true,
+        goalId: "goal-1",
+        runId: "run-1",
+        selection: { modelId: "gpt-new" },
+    });
 });
 
 test("Goal 切换成功后偏好写入失败报告部分成功，随后可单独重试", async () => {

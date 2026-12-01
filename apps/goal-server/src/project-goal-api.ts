@@ -6,9 +6,14 @@ import {
     toBrowserInteractionDetail,
     toBrowserPermissionExemptions,
     type BrowserGoalApiPort,
-    type BrowserModelCatalog,
     type BrowserModelSource,
 } from "../../../packages/browser/src/index";
+import {
+    resolveOpenAICompatibleReasoningEfforts,
+    resolveOpenCodeGoExecutionMetadata,
+    usesPresetModelDiscovery,
+} from "../../../packages/llm-adapters/src/index";
+import type { LlmModelDescriptor } from "../../../packages/llm-core/src/index";
 import {
     isRunEnded,
     SUPERVISOR_PROFILE_ID,
@@ -19,6 +24,7 @@ import type { JsonFileGoalStore } from "../../../packages/storage/src/goal-store
 import type {
     BrowserModelCatalogReadResult,
     BrowserModelSources,
+    BrowserModelSourceRef,
 } from "../../../packages/web-contracts/src/index";
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
 import { listProjectGoals, projectGoalExecutionState } from "./project-execution";
@@ -56,9 +62,9 @@ export interface ProjectGoalApiDependencies {
  *
  * @remarks
  * 端口把项目实例的现有操作投影为 `createBrowserGoalRoutes` 所需的窄接口。
- * 模型目录只发布项目当前配置的默认模型及其来源：桌面首版以默认模型创建 Goal，
- * 不提供在线目录、模型切换或默认偏好写入。默认选择在每次目录读取与创建受理时从
- * Runtime 读取，设置文件热加载后立即生效。读取类操作不推进执行，也不修改快照。
+ * 模型目录读取项目设置中声明的连接与候选模型，切换只更新指定 Goal 的选择；桌面项目
+ * 端口只允许已结算终态 Run 预选下一轮模型，不写入 Home 默认偏好。默认选择在每次
+ * 目录读取与创建受理时从 Runtime 读取，设置文件热加载后立即生效。读取类操作不推进执行。
  * Action 详情、审批预检、权限档位与豁免都委派同一项目的 Runtime 命令；终态 Goal
  * 的归档与删除先经管理服务确认终态与关闭状态，再交给 Runtime 写入。Supervisor
  * 提升与卸任复用同一项目的 Profile、Goal Store 与 Runtime 命令，项目之间互不共享绑定。
@@ -90,6 +96,141 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         },
     });
 
+    type ModelTarget = { readonly family: string; readonly name?: string };
+
+    const bootSource = (): ModelTarget => ({
+        family: runtime.defaultModelSelection.provider,
+        ...(runtime.defaultModelSelection.name === undefined ? {} : { name: runtime.defaultModelSelection.name }),
+    });
+
+    const resolveSource = (name: string | undefined): ModelTarget | undefined => {
+        if (name === undefined) return bootSource();
+        if (runtime.defaultModelSelection.name === undefined) return undefined;
+        const declaration = runtime.providerDeclarations().find(connection => connection.provider === name);
+        return declaration === undefined ? undefined : { family: declaration.family, name };
+    };
+
+    const declaredModelId = (target: ModelTarget, preferredModelId: string): string | undefined => {
+        if (target.name === undefined) return preferredModelId;
+        const declaration = runtime.providerDeclarations().find(connection => connection.provider === target.name);
+        if (declaration === undefined) return undefined;
+        if (usesPresetModelDiscovery(declaration.family, declaration.baseURL)) return preferredModelId;
+        return declaration.models.some(model => model.id === preferredModelId)
+            ? preferredModelId
+            : declaration.models[0]?.id;
+    };
+
+    const connectionConfig = (target: ModelTarget, preferredModelId: string) => {
+        const modelId = declaredModelId(target, preferredModelId) ?? preferredModelId;
+        return runtime.resolveModelCatalogConnection({
+            family: target.family,
+            ...(target.name === undefined ? {} : { name: target.name }),
+            modelId,
+        });
+    };
+
+    const listConnectionModels = async (
+        config: ReturnType<RuntimeComposition["resolveModelCatalogConnection"]>,
+        signal: AbortSignal | undefined,
+        inputEstimator: GoalModelSelection["inputEstimator"],
+    ): Promise<readonly LlmModelDescriptor[]> => {
+        const declaration = runtime.defaultModelSelection.name === undefined ? undefined
+            : runtime.providerDeclarations().find(connection => connection.provider === config.provider);
+        const models = await runtime.modelCatalog.list(config, {
+            ...(signal === undefined ? {} : { signal }),
+            requireTokenCapacity: inputEstimator.kind === "token-encoding",
+        });
+        if (declaration === undefined) return models;
+        const declaredIds = new Set(declaration.models.map(model => model.id));
+        const preset = usesPresetModelDiscovery(declaration.family, declaration.baseURL);
+        return models.filter(model => declaredIds.has(model.id) || (preset && model.availabilitySource === "live"));
+    };
+
+    const toBrowserModelSources = (
+        models: readonly LlmModelDescriptor[],
+        family: string,
+        baseURL?: string,
+    ): readonly BrowserModelSource[] => models.map(model => {
+        const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts({
+            model: model.id,
+            ...(family === "openai-compatible" && baseURL !== undefined ? { baseURL } : {}),
+        });
+        return {
+            id: model.id,
+            displayName: model.displayName,
+            provider: model.provider,
+            availabilitySource: model.availabilitySource,
+            metadataSource: model.metadataSource,
+            selectable: model.selectable,
+            ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
+            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
+            ...(model.vision === undefined ? {} : { vision: model.vision }),
+            ...(model.unavailableReason === undefined ? {} : { unavailableReason: model.unavailableReason }),
+        };
+    });
+
+    const providerSourcesFor = (selection: GoalModelSelection): readonly BrowserModelSourceRef[] => {
+        if (selection.name === undefined) {
+            return [{ kind: selection.provider, label: selection.provider, active: true }];
+        }
+        return runtime.providerDeclarations()
+            .filter(connection => connection.models.length > 0 || usesPresetModelDiscovery(connection.family, connection.baseURL))
+            .map(connection => ({
+                kind: connection.family,
+                name: connection.provider,
+                label: connection.provider,
+                active: connection.provider === selection.name,
+            }));
+    };
+
+    const selectionForModel = (
+        target: ModelTarget,
+        model: LlmModelDescriptor,
+        inputEstimator: GoalModelSelection["inputEstimator"],
+    ): GoalModelSelection => {
+        const declaration = target.name === undefined ? undefined
+            : runtime.providerDeclarations().find(connection => connection.provider === target.name);
+        const dynamicPreset = declaration !== undefined
+            && usesPresetModelDiscovery(declaration.family, declaration.baseURL)
+            && !declaration.models.some(declared => declared.id === model.id)
+            && model.availabilitySource === "live";
+        const recordedProtocol = dynamicPreset ? model.protocol
+            : model.contextWindowTokens === undefined || model.maxOutputTokens === undefined
+                || target.family !== "opencode-go"
+                || resolveOpenCodeGoExecutionMetadata(model.id) === undefined
+                ? undefined
+                : "chat-completions" as const;
+        return {
+            provider: target.family,
+            ...(target.name === undefined ? {} : { name: target.name }),
+            modelId: model.id,
+            ...(recordedProtocol === undefined ? {} : { protocol: recordedProtocol }),
+            ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
+            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.vision === undefined ? {} : { vision: model.vision }),
+            ...(model.supportsRequiredToolChoice === undefined
+                ? {}
+                : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
+            inputEstimator,
+        };
+    };
+
+    const resolveModelSelection = async (
+        modelId: string,
+        current: GoalModelSelection,
+        name?: string,
+    ): Promise<GoalModelSelection | undefined> => {
+        const target = resolveSource(name ?? current.name);
+        if (target === undefined) return undefined;
+        const config = connectionConfig(target, modelId);
+        const models = await listConnectionModels(config, undefined, current.inputEstimator);
+        const model = models.find(entry => entry.provider === config.provider && entry.id === modelId && entry.selectable);
+        return model === undefined ? undefined : selectionForModel(target, model, current.inputEstimator);
+    };
+
     const commandService = new BrowserGoalCommandService({
         store: goals,
         coordinator: {
@@ -117,6 +258,9 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         },
         activeGoalIds: () => scheduler.assignments()
             .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]),
+        allowWaitingModelSelection: false,
+        modelSelectionCoordinator: runtime.goalModelSelectionCoordinator,
+        resolveModelSelection,
         control: { signal: runtime.abortController.signal },
     });
 
@@ -144,44 +288,6 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         if (guard !== "ok") return { ok: false, error: guard };
         return outcome === "ok" ? { ok: true } : { ok: false, error: outcome };
     };
-
-    const modelSource = (selection: GoalModelSelection): BrowserModelSource => ({
-        provider: selection.provider,
-        id: selection.modelId,
-        displayName: selection.modelId,
-        availabilitySource: "configured",
-        metadataSource: "configured",
-        selectable: true,
-        ...(selection.contextWindowTokens === undefined ? {} : { contextWindowTokens: selection.contextWindowTokens }),
-        ...(selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: selection.maxOutputTokens }),
-        ...(selection.reasoning === undefined ? {} : { reasoning: selection.reasoning }),
-        ...(selection.vision === undefined ? {} : { vision: selection.vision }),
-    });
-
-    const catalogFor = (selection: GoalModelSelection): BrowserModelCatalog =>
-        projectBrowserModelCatalog(selection.provider, selection.modelId, [modelSource(selection)], undefined, {
-            ...(selection.name === undefined ? {} : { name: selection.name }),
-            sources: [{
-                kind: selection.provider,
-                ...(selection.name === undefined ? {} : { name: selection.name }),
-                label: selection.name ?? selection.provider,
-                active: true,
-            }],
-        });
-
-    const sourcesFor = (selection: GoalModelSelection): BrowserModelSources => ({
-        current: {
-            family: selection.provider,
-            ...(selection.name === undefined ? {} : { name: selection.name }),
-            modelId: selection.modelId,
-        },
-        sources: [{
-            kind: selection.provider,
-            ...(selection.name === undefined ? {} : { name: selection.name }),
-            label: selection.name ?? selection.provider,
-            active: true,
-        }],
-    });
 
     /**
      * 解析目录目标对应的模型选择。
@@ -260,14 +366,36 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             }
         },
         session,
-        models: async (target, _signal, name): Promise<BrowserModelCatalogReadResult> => {
+        models: async (target, signal, name): Promise<BrowserModelCatalogReadResult> => {
             try {
                 const selection = await selectionFor(target);
                 if ("error" in selection) return { ok: false, error: selection.error };
-                if (name !== undefined && name !== selection.name) {
+                const modelTarget = resolveSource(name ?? selection.name);
+                if (modelTarget === undefined) {
                     return { ok: false, error: "model_catalog_unavailable" };
                 }
-                return { ok: true, catalog: catalogFor(selection) };
+                const preferredModelId = modelTarget.family === selection.provider && modelTarget.name === selection.name
+                    ? selection.modelId
+                    : runtime.defaultModelSelection.modelId;
+                const config = connectionConfig(modelTarget, preferredModelId);
+                const models = await listConnectionModels(
+                    config,
+                    signal,
+                    selection.inputEstimator,
+                );
+                return {
+                    ok: true,
+                    catalog: projectBrowserModelCatalog(
+                        config.provider,
+                        preferredModelId,
+                        toBrowserModelSources(models, modelTarget.family, config.baseURL),
+                        undefined,
+                        {
+                            ...(modelTarget.name === undefined ? {} : { name: modelTarget.name }),
+                            sources: providerSourcesFor(selection),
+                        },
+                    ),
+                };
             } catch {
                 return { ok: false, error: "model_catalog_unavailable" };
             }
@@ -276,12 +404,22 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             try {
                 const selection = await selectionFor(target);
                 if ("error" in selection) return { ok: false, error: selection.error };
-                return { ok: true, data: sourcesFor(selection) };
+                return {
+                    ok: true,
+                    data: {
+                        current: {
+                            family: selection.provider,
+                            ...(selection.name === undefined ? {} : { name: selection.name }),
+                            modelId: selection.modelId,
+                        },
+                        sources: providerSourcesFor(selection),
+                    },
+                };
             } catch {
                 return { ok: false, error: "model_catalog_unavailable" };
             }
         },
         setModelPreference: async () => ({ ok: false, error: "model_preference_unavailable" }),
-        selectModel: async () => ({ ok: false, error: "model_catalog_unavailable" }),
+        selectModel: (goalId, command) => commandService.selectModel(goalId, command),
     };
 }

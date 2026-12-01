@@ -150,6 +150,8 @@ export interface BrowserGoalCommandDependencies {
     readonly supervisorProfile?: () => AgentProfile | undefined;
     /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
     readonly findSupervisorGoalId?: () => Promise<string | undefined>;
+    /** 是否允许在安全等待点切换模型；省略时允许，Desktop 可仅开放已结算终态 Run。 */
+    readonly allowWaitingModelSelection?: boolean;
     /** 与宿主关闭共享的可选信号；中止后拒绝尚未开始的写命令。 */
     readonly control?: { readonly signal?: AbortSignal };
 }
@@ -200,7 +202,11 @@ export class BrowserGoalCommandService {
     }
 
     /**
-     * 在当前 Run 的安全等待点提交已重新验证的模型选择。
+     * 在允许的 Run 边界提交已重新验证的模型选择。
+     *
+     * @remarks
+     * Web 可在安全等待点切换；设置 `allowWaitingModelSelection` 为 `false` 的宿主只允许
+     * Worker 已释放的终态 Run 为下一轮预选。终态 Goal 仍由 activeGoalIds 阻止结算中的写入。
      *
      * @param goalId - URL 路径中的 Goal 身份。
      * @param command - 当前 Run 身份及模型 ID。
@@ -214,7 +220,10 @@ export class BrowserGoalCommandService {
         if (this.dependencies.resolveModelSelection === undefined || this.dependencies.modelSelectionCoordinator === undefined) {
             return { ok: false, error: "model_catalog_unavailable" };
         }
-        if (!isSafeWaitingPointForModelSwitching(goal)) {
+        const runEnded = isRunEnded(goal.state.run.status);
+        if (!isSafeWaitingPointForModelSwitching(goal)
+            || (this.dependencies.allowWaitingModelSelection === false && !runEnded)
+            || (runEnded && this.activeGoalIds().includes(goalId))) {
             return { ok: false, error: "model_switch_not_allowed" };
         }
         let selection: GoalModelSelection | undefined;

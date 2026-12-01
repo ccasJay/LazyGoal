@@ -21,7 +21,7 @@
 | 创建 Goal、继续发消息、回复问题、停止、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作 | 已挂载。WDIO 覆盖创建，其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts) 和 [桌面 HTTP 行为测试](../test/desktop-http.integration.test.ts)。HTTP 行为测试也直接调用对应的子路由。 |
 | 会话状态和 SSE | `GET /api/goals/{goalId}/events` | WDIO 覆盖流式提示、切走后继续执行与切回后的最终正文。HTTP 测试覆盖订阅关闭、状态恢复和按项目隔离。 |
 | 审批、权限档位与豁免 | `GET /api/project/permission-profile`、`GET /api/goals/{goalId}/interaction-details`、`GET /api/goals/{goalId}/exemptions`、`POST /api/control` | 已挂载。桌面 HTTP 验证询问、审批及权限按项目隔离。 |
-| 模型选择器 | `GET /api/models`、`GET /api/goals/{goalId}/models`，含 `view=sources` | 桌面目录只发布项目默认模型或该 Run 已绑定的模型。工作区模型偏好写入和当前 Run 换模型仍不可用。宿主级默认模型通过 Settings 修改。 [项目 Goal 端口](../src/project-goal-api.ts) |
+| 项目模型选择器 | `GET /api/projects/{workspaceId}/goals/{goalId}/models`、同路径下 `POST /model-selection` | 候选来自 Home 中已保存连接，提交后只更新这个 Goal 的下一轮模型。仅允许 Worker 已释放的终态 Run，Settings 默认值不变。新 Goal 默认模型仍在 Settings 修改。 |
 | 工作区和架构视图 | `GET /api/project/workspace`、`GET /api/project/architecture`、`GET /api/project/architecture/source-revision`、`GET /api/project/architecture/reference` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)验证入口。架构指标刷新 `GET/POST /api/project/architecture/metrics/refresh` 没有可用的桌面采集端口，启动请求返回 503。 |
 | Trajectory、模型输入、Spec 草稿 | `GET /api/goals/{goalId}/trajectory` 及 `runs`、`timeline`、`events/{sequence}` 子路径，`GET /api/goals/{goalId}/model-inputs`、`GET /api/goals/{goalId}/spec-drafts/{runId}` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)验证各路由组，当前 WDIO 流程未进入这些页面。 |
 | Goal 指标读取与订阅 | `GET /goals/{goalId}/metrics`、`GET /goals/{goalId}/metrics/stream` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)覆盖读取入口，WDIO 未单独断言指标流。 |

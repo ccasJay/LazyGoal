@@ -262,9 +262,9 @@ export function WorkspaceShell() {
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}
-                          readOnly={isDesktopRuntime()}
-                          notice={isDesktopRuntime()
-                            ? "Choose a default for new Goals in Settings. The model for this Run cannot be switched here."
+                          readOnly={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"}
+                          notice={isDesktopRuntime() && app.modelPickerTarget.kind === "draft"
+                            ? "Choose the default model for new Goals in Settings."
                             : undefined}
                           onRefresh={app.refreshDirectory} onRetry={app.retryDirectoryGroup}
                           onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />

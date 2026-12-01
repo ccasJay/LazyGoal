@@ -13,7 +13,7 @@
 | 桌面只读路由 | 打开项目后补齐 workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics；指标复用同一 Origin allowlist，架构指标刷新返回 503。 | [Goal Server](../README.md) | [只读路由](../src/desktop-project-read-routes.ts)、[项目依赖](../src/project-instance.ts) |
 | Sidecar 进程契约 | Rust 经 stdin 交付令牌；READY 在监听成功后报告端口，CLOSED 只在成功启动后出现。启动期关闭不写 READY；打包 Worker 不继承 stdout，入口由绝对路径覆盖。 | [Goal Server](../README.md) | [进程入口](../src/desktop-sidecar-entry.ts)、[协议与运行器](../src/desktop-sidecar.ts) |
 | sidecar 打包产物 | 构建生成两个单文件 ESM 入口、共享资产根与随包 rg；资产路径由源码 `new URL` specifier 决定，rg 由平台可选包解析，入口把 rg 路径设为 `LAZYGOAL_RG_PATH`。Node 可执行文件由 Tauri `externalBin` 提供，Python 检查器不随包。 | [Goal Server](../README.md) | [构建清单](../scripts/sidecar-manifest.ts)、[构建实现](../scripts/build-sidecar.ts)、[模块说明](./overview.md#sidecar-进程契约) |
-| 项目作用域 Goal API 端口 | 项目实例按需构造并缓存与 Web 共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；Action 详情、审批预检、权限档位与豁免、终态 Goal 归档与删除都委派本项目 Runtime 命令，归档与删除按目标 Goal 检查全部活动绑定，并保留管理服务与 Runtime 两层的拒绝码；默认模型选择在每次目录读取与创建受理时重新读取，设置热加载后立即跟随，在线目录与模型切换尚未接入。 | [Goal Server](../README.md) | [Goal API 端口](../src/project-goal-api.ts)、[项目实例](../src/project-instance.ts) |
+| 项目作用域 Goal API 端口 | 项目实例按需构造并缓存与 Web 共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 归档与删除都委派本项目 Runtime 命令；模型来源来自 Home 声明，Goal 选型只允许已结算终态且不改 Home 默认模型。 | [Goal Server](../README.md) | [Goal API 端口](../src/project-goal-api.ts)、[项目实例](../src/project-instance.ts) |
 | 执行状态投影 | 从恢复记录、持久队列与 Worker 归属派生 `recoverable`、`active` 或 `inactive`；Goal 列表与单次状态读取共用同一投影，Web 与桌面不各自解释。 | [Goal Server](../README.md) | [执行投影](../src/project-execution.ts) |
 | 宿主设置写入 | 桌面 sidecar 按版本原子写入 Home 的 Provider 声明与默认选择，空 Home 也可完成首次保存。宿主关闭会结算已受理的写入。 | [Goal Server](../README.md) | [宿主设置](../src/host-settings.ts) |
 | 出站代理 | Web 入口在启动时解析显式代理或 macOS 系统代理，新建 Worker 继承。代理连接失败会终止对应请求。 | [Goal Server](../README.md) | [模块说明](./overview.md#出站代理)、[启动解析](../../../bin/web-proxy.cjs) |
@@ -27,6 +27,7 @@
 | Trigger 本地传输 | loopback 凭据映射到可信 Worker generation、externalId 或 Supervisor Actor；Supervisor 严格校验来源与 Goal 目标，Worker-target 控制消息经 WorkerScheduler 路由，Worker 间没有直接连接。 | [Goal Server](../README.md) | [传输组件](../src/runtime/trigger-wire-server.ts)、[认证与接收](../../../packages/storage/src/trigger-ingress.ts) |
 | Health probe | 精确的 `GET /healthz` 返回固定 `{"status":"ok"}`，不读取业务依赖或诊断信息；仅该路由免 Bearer 校验，Host 与已提供的 Origin／Fetch Metadata 校验仍生效。 | [Goal Server](../README.md) | [路由](../../../packages/browser/src/browser-healthz.ts)、[浏览器访问控制](../../../packages/browser/src/browser-session-access.ts) |
 | 启动连接解析 | 环境变量优先、否则设置文件 `selection`；设置热加载成功后刷新供应商声明与模型目录来源，无法解析的选择显式失败。 | [Goal Server](../README.md) | [Composition Root](../src/composition-root.ts) |
+| 桌面 Goal 模型选择 | 候选来自 Home 的连接声明；只在目标 Run 终态且该项目 Scheduler 已释放 Goal 时提交，不写 Home 默认选择。 | [Goal Server](../README.md) | [项目 Goal API](../src/project-goal-api.ts)、[管理服务](../../../packages/browser/src/browser-goal-command-service.ts) |
 | Provider 动作端点 | 在线列模型按目录策略返回可用候选；连接测试必须取得非空在线目录，不以静态回退判定连通。按连接名从设置文件取凭据，请求取消会结束在线查询，不写入设置文件。 | [Goal Server](../README.md) | [宿主设置端口](../src/host-settings-ports.ts) |
 | 模型来源清单 | 当前设置版本、连接与模型坐标的脱敏投影；不用读取供应商目录即可列出来源。 | [Goal Server](../README.md) | [CLI 装配](../src/cli.ts) |
 | 动态模型选择与恢复 | 服务端验证官方预设的在线模型并记录协议与已知容量；按连接名恢复当前凭据和端点。自定义连接仍要求模型声明。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts) |

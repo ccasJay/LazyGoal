@@ -16,6 +16,11 @@ function directoryError(view: ModelDirectoryView): string | null {
     : view.sources.kind === "failed" ? view.sources.error : null;
 }
 
+/** 管理当前 Goal 或新建草稿的模型目录和选型。
+ *
+ * @remarks
+ * `persistAsDefault` 控制 Goal Run 的模型切换是否同时写入新 Goal 默认值；桌面将其设为 `false`。
+ */
 export function useModelSelection({
   session,
   draftGoalId,
@@ -24,6 +29,7 @@ export function useModelSelection({
   onRefreshSession,
   onSetCommandError,
   control,
+  persistAsDefault = true,
 }: {
   session: BrowserGoalSessionState | null;
   draftGoalId: React.MutableRefObject<string | null>;
@@ -32,6 +38,8 @@ export function useModelSelection({
   onRefreshSession: () => Promise<void>;
   onSetCommandError: (error: string | null) => void;
   control: ControlIntents;
+  /** 是否把本次 Run 选型写为新 Goal 默认值。 */
+  persistAsDefault?: boolean | undefined;
 }) {
   const [modelPickerTarget, setModelPickerTarget] = useState<ModelPickerTarget | null>(null);
   const [directory] = useState(() => createModelDirectory());
@@ -100,7 +108,7 @@ export function useModelSelection({
           runId: selection.runId,
           modelId,
           ...(catalog.name === undefined ? {} : { name: catalog.name }),
-          persistAsDefault: true,
+          persistAsDefault,
         };
         modelSelectionIntent.current = intent;
         const receipt = await control.submit(intent);
@@ -134,7 +142,7 @@ export function useModelSelection({
         setPendingSelection(undefined);
       }
     },
-    [directory, draftGoalId, onRefreshSession, onSetCommandError, control.submit, control.verify],
+    [directory, draftGoalId, onRefreshSession, onSetCommandError, control.submit, control.verify, persistAsDefault],
   );
 
   const retryModelPreference = useCallback(async () => {
