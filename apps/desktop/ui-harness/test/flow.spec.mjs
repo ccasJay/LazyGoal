@@ -27,16 +27,40 @@ async function openProject(directory, name) {
   await ui.waitForProjectName(name);
 }
 
+async function configureFirstModel() {
+    await ui.click('//button[normalize-space(.)="Settings"]');
+    await ui.click('//button[normalize-space(.)="Add Provider"]');
+    await ui.click('[role="menuitem"]*=OpenAI compatible');
+    await (await ui.waitForDisplayed('input[id$="-name"]')).setValue("primary");
+    await (await ui.waitForDisplayed('input[type="url"]')).setValue("http://127.0.0.1:9/v1");
+    await (await ui.waitForDisplayed('input[type="password"]')).setValue("harness-key");
+    await ui.click('[data-testid="settings-browse-models"]');
+    await ui.click('[data-testid="settings-discovered-model-harness-model"]');
+    await ui.click('[data-testid="settings-save"]');
+    const model = await ui.waitForDisplayed('.settings-dialog select');
+    // Embedded WebDriver clicks the option without dispatching the native select's change event.
+    await browser.execute((select) => {
+      const option = Array.from(select.options).find(candidate => candidate.text === "harness-model");
+      if (option === undefined) throw new Error("The discovered model is missing from the default model selector");
+      select.value = option.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }, model);
+    await ui.waitForText('.settings-dialog [role="status"]', "Default model saved.");
+    await browser.saveScreenshot(join(artifacts, "00-first-default-model.png"));
+    await ui.click('//button[normalize-space(.)="Done"]');
+}
+
 describe("desktop project flow", () => {
-  it("streams a reply, keeps project A running while project B is open, and returns to A", async () => {
+  it("configures a model before opening a project, then runs Goals across two projects", async () => {
     await ui.waitForDisplayed(ui.OPEN_DIRECTORY_BUTTON);
+    await configureFirstModel();
     await openProject(projectA, "project-a");
 
     await ui.startGoal(goalA.intent);
     await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
     await writeFile(goalA.startMarker, "start");
-    await ui.waitForText(ui.TIMELINE, "Response text is arriving.");
+    await ui.waitForText(".message.assistant.transient-message .message-body", goalA.partial);
     await browser.saveScreenshot(join(artifacts, "02-project-a-streaming.png"));
 
     await ui.openProjectPicker();

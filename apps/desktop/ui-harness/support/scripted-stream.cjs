@@ -150,6 +150,14 @@ function install() {
     if (globalThis.fetch?.uiHarnessScripted === true) return;
     const originalFetch = globalThis.fetch.bind(globalThis);
     const scriptedFetch = async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === "http://127.0.0.1:9/v1/models") {
+            return Response.json({ data: [{
+                id: "harness-model",
+                max_context_length: 200_000,
+                capabilities: { completion_chat: true, function_calling: true },
+            }] });
+        }
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (typeof body?.model !== "string") return originalFetch(input, init);
         return handle(body);
