@@ -27,6 +27,21 @@ async function modelCalls(path) {
   return contents.trim().split("\n").map((line) => JSON.parse(line));
 }
 
+async function chooseModel(modelId) {
+  let option;
+  await browser.waitUntil(async () => {
+    const options = await browser.$$('.model-picker [cmdk-item]');
+    for (const candidate of options) {
+      if ((await candidate.getText()).includes(modelId)) {
+        option = candidate;
+        return true;
+      }
+    }
+    return false;
+  }, { timeout: 30_000, interval: 200, timeoutMsg: `Model option "${modelId}" was not listed` });
+  await option.click();
+}
+
 async function openProject(directory, name) {
   await writeFile(projectFile, directory);
   await ui.click(ui.OPEN_DIRECTORY_BUTTON);
@@ -207,7 +222,7 @@ describe("desktop project flow", () => {
     });
 
     await ui.click(".composer .current-model-control");
-    await ui.click('button[title="harness-model-next"]');
+    await chooseModel("harness-model-next");
     await ui.waitForText('.model-picker [role="alert"]', "The model change was not saved.");
     modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
@@ -215,12 +230,13 @@ describe("desktop project flow", () => {
       "a selection request that never reached the server must not start another model call");
     await browser.saveScreenshot(join(artifacts, "07-model-selection-not-saved.png"));
 
-    await ui.click('button[title="harness-model-next"]');
+    await chooseModel("harness-model-next");
     await ui.waitForText(".composer .current-model-control strong", "harness-model-next");
     modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
     assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }],
       "a model change must not execute the Goal before the user resumes it");
+    await browser.saveScreenshot(join(artifacts, "08-model-selection-confirmed.png"));
 
     await modelComposer.setValue(goalModelA.blockedResumeText);
     await ui.click('.composer-actions .send');
@@ -242,7 +258,7 @@ describe("desktop project flow", () => {
       { model: "harness-model" },
       { model: "harness-model-next" },
     ]);
-    await browser.saveScreenshot(join(artifacts, "08-project-a-model-selection-resumed.png"));
+    await browser.saveScreenshot(join(artifacts, "09-project-a-model-selection-resumed.png"));
 
     await ui.openProjectPicker();
     await openProject(projectB, "project-b");
