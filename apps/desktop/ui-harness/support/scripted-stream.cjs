@@ -77,6 +77,12 @@ function finished(goal) {
     }
 }
 
+function recordModelCall(goal, body) {
+    if (typeof goal.modelCallsFile === "string" && goal.modelCallsFile.length > 0) {
+        fs.appendFileSync(goal.modelCallsFile, `${JSON.stringify({ model: body.model })}\n`);
+    }
+}
+
 /**
  * 等待测试确认页面已订阅事件流后送出部分正文并保持流打开；
  * 释放标记出现后再送出剩余正文与完成工具调用。
@@ -152,17 +158,17 @@ function handle(body) {
             ? [tool.function.name]
             : []);
     const messages = JSON.stringify(body.messages ?? []);
+    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
     if (toolNames.length === 0) {
-        const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
         if (goal !== undefined) {
             return summaryResponse(goal.summary);
         }
     }
+    if (goal !== undefined) recordModelCall(goal, body);
     if (toolNames.includes("system_review_completion")) {
         return new Response(reviewFrames(), { status: 200, headers: { "content-type": "text/event-stream" } });
     }
 
-    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent));
     if (goal === undefined) {
         return new Response(
             `The UI harness has no scripted response for this request. Tools: ${toolNames.join(", ") || "(none)"}`,
@@ -192,11 +198,11 @@ function install() {
     const scriptedFetch = async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
         if (url === "http://127.0.0.1:9/v1/models") {
-            return Response.json({ data: [{
-                id: "harness-model",
+            return Response.json({ data: ["harness-model", "harness-model-next"].map(id => ({
+                id,
                 max_context_length: 200_000,
                 capabilities: { completion_chat: true, function_calling: true },
-            }] });
+            })) });
         }
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (typeof body?.model !== "string") return originalFetch(input, init);

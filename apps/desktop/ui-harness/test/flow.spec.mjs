@@ -8,7 +8,7 @@ import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.
 import * as ui from "../support/ui.mjs";
 
 const scenario = JSON.parse(await readFile(required("UI_HARNESS_SCENARIO"), "utf8"));
-const [goalA, goalB, goalC, goalD, goalSteer] = scenario.goals;
+const [goalA, goalB, goalC, goalD, goalSteer, goalModelA] = scenario.goals;
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
@@ -19,6 +19,12 @@ const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 
 async function fileExists(path) {
   return (await stat(path).catch(() => undefined))?.isFile() === true;
+}
+
+async function modelCalls(path) {
+  const contents = await readFile(path, "utf8").catch(() => "");
+  if (contents.trim().length === 0) return [];
+  return contents.trim().split("\n").map((line) => JSON.parse(line));
 }
 
 async function openProject(directory, name) {
@@ -50,6 +56,10 @@ async function configureFirstModel() {
     const modelRow = await ui.waitForDisplayed('[data-testid="settings-model-0"]');
     await (await modelRow.$('input[placeholder="Model ID"]')).setValue("harness-model");
     await (await modelRow.$('input[placeholder="Tokens"]')).setValue("200000");
+    await ui.click('//button[normalize-space(.)="Add model"]');
+    const nextModelRow = await ui.waitForDisplayed('[data-testid="settings-model-1"]');
+    await (await nextModelRow.$('input[placeholder="Model ID"]')).setValue("harness-model-next");
+    await (await nextModelRow.$('input[placeholder="Tokens"]')).setValue("200000");
     await ui.click('[data-testid="settings-save"]');
     const model = await ui.waitForDisplayed('.settings-dialog select');
     // Embedded WebDriver clicks the option without dispatching the native select's change event.
@@ -80,6 +90,14 @@ describe("desktop project flow", () => {
     await ui.waitForText(".message.assistant.transient-message .message-body", goalA.partial);
     await browser.saveScreenshot(join(artifacts, "02-project-a-streaming.png"));
 
+    await ui.startGoal(goalModelA.intent);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    await waitFor(() => fileExists(goalModelA.modelCallsFile), {
+      timeoutMs: 30_000,
+      message: "project A's model-selection Goal did not reach its blocked wait",
+    });
+    assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }]);
+
     await ui.openProjectPicker();
     await openProject(projectB, "project-b");
     assert.equal(await ui.hasText(ui.TIMELINE, goalA.intent), false,
@@ -105,6 +123,11 @@ describe("desktop project flow", () => {
 
     await ui.startGoal(goalD.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    await waitFor(() => fileExists(goalD.modelCallsFile), {
+      timeoutMs: 30_000,
+      message: "project B's second blocked model request did not start",
+    });
+    assert.deepEqual(await modelCalls(goalD.modelCallsFile), [{ model: "harness-model" }]);
     const secondBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await secondBlockedComposer.getValue(), "",
       "switching Goals must not carry the first Goal's blocked draft");
@@ -125,10 +148,6 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const finalBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await finalBlockedComposer.getValue(), "");
-    await finalBlockedComposer.setValue(goalD.blockedResumeText);
-    await ui.click('.composer-actions .send');
-    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalD.partial + goalD.rest);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
 
     await ui.startGoal(goalSteer.intent);
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
@@ -153,6 +172,88 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
     await browser.saveScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
+    await ui.openProjectPicker();
+    await openProject(projectA, "project-a");
+    await ui.click(`button[title="${goalModelA.intent}"]`);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    let modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    await modelComposer.setValue(goalModelA.recoveryDraft);
+    const currentModelLabel = await ui.waitForDisplayed(".composer .current-model-control strong");
+    assert.equal((await currentModelLabel.getText()).trim(), "harness-model");
+
+    await browser.execute(() => {
+      const nativeFetch = window.fetch.bind(window);
+      window.__uiHarnessControlCommands = [];
+      window.__uiHarnessControlDropModes = ["before", "after"];
+      window.fetch = async (input, init) => {
+        const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        const url = new URL(rawUrl, window.location.href);
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (url.pathname.endsWith("/api/control") && init?.method === "POST" && body !== undefined) {
+          window.__uiHarnessControlCommands.push(body);
+          if (body.kind === "model_selection" && body.modelId === "harness-model-next") {
+            const mode = window.__uiHarnessControlDropModes.shift();
+            if (mode === "before") throw new TypeError("Harness dropped the request before persistence.");
+            const response = await nativeFetch(input, init);
+            if (mode === "after") {
+              await response.clone().text();
+              throw new TypeError("Harness dropped the response after persistence.");
+            }
+            return response;
+          }
+        }
+        return nativeFetch(input, init);
+      };
+    });
+
+    await ui.click(".composer .current-model-control");
+    await ui.click('button[title="harness-model-next"]');
+    await ui.waitForText('.model-picker [role="alert"]', "The model change was not saved.");
+    modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
+    assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }],
+      "a selection request that never reached the server must not start another model call");
+    await browser.saveScreenshot(join(artifacts, "07-model-selection-not-saved.png"));
+
+    await ui.click('button[title="harness-model-next"]');
+    await ui.waitForText(".composer .current-model-control strong", "harness-model-next");
+    modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
+    assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
+    assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }],
+      "a model change must not execute the Goal before the user resumes it");
+
+    await modelComposer.setValue(goalModelA.blockedResumeText);
+    await ui.click('.composer-actions .send');
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalModelA.partial + goalModelA.rest);
+    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await waitFor(async () => (await modelCalls(goalModelA.modelCallsFile)).some(call => call.model === "harness-model-next"), {
+      timeoutMs: 30_000,
+      message: "the resumed Goal did not use its selected model",
+    });
+    const modelSelectionCommands = await browser.execute(() => window.__uiHarnessControlCommands ?? []);
+    const modelSelectionCommand = modelSelectionCommands.find(command => command.kind === "model_selection");
+    const resumeCommand = modelSelectionCommands.find(command => command.kind === "session_input" && command.input?.kind === "resume");
+    assert.ok(Number.isSafeInteger(modelSelectionCommand?.commitRevision),
+      "blocked model selection must carry the revision currently shown by the session");
+    assert.equal(modelSelectionCommand?.goalId, resumeCommand?.goalId);
+    assert.equal(modelSelectionCommand?.runId, resumeCommand?.input?.runId,
+      "model selection and recovery must target the same Run");
+    assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [
+      { model: "harness-model" },
+      { model: "harness-model-next" },
+    ]);
+    await browser.saveScreenshot(join(artifacts, "08-project-a-model-selection-resumed.png"));
+
+    await ui.openProjectPicker();
+    await openProject(projectB, "project-b");
+    await ui.click(`button[title="${goalD.intent}"]`);
+    await ui.waitForText(ui.SESSION_STATUS, "Waiting");
+    const unchangedProjectBModel = await ui.waitForDisplayed(".composer .current-model-control strong");
+    assert.equal((await unchangedProjectBModel.getText()).trim(), "harness-model",
+      "project A's selection must not change project B's model");
+    assert.deepEqual(await modelCalls(goalD.modelCallsFile), [{ model: "harness-model" }],
+      "project B must remain blocked without an extra model request");
+
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {
       timeoutMs: 30_000,
@@ -161,8 +262,7 @@ describe("desktop project flow", () => {
     assert.equal(await ui.currentProjectName(), "project-b");
 
     await ui.openProjectPicker();
-    await ui.click('button[aria-label="Open project-a"]');
-    await ui.waitForProjectName("project-a");
+    await openProject(projectA, "project-a");
     await ui.click(`button[title="${goalA.intent}"]`);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
