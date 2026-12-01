@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createGoal } from "../../../packages/runtime/src/domain";
+import { createGoal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { transition } from "../../../packages/runtime/src/transition";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { PERMISSION_PRESETS } from "../../../packages/permission/src/index";
@@ -120,6 +120,36 @@ async function disposeSchedulerFixture(scheduler: WorkerScheduler): Promise<void
     }
     await scheduler.detachAll().catch(() => undefined);
 }
+
+test("没有活跃 Worker 时拒绝 blocked 换模且不启动新进程", async () => {
+    const fixture = await createTerminationFixture();
+    const created = createWaitingGoal("goal-without-worker", "wait for the operator", fixture.workspace);
+    await fixture.goals.save(created.goal);
+    const before = await fixture.goals.restore(created.goal.id);
+    assert.ok(before !== undefined);
+    const selection: GoalModelSelection = {
+        provider: "openai",
+        modelId: "gpt-next",
+        inputEstimator: { kind: "character-v1" },
+    };
+
+    try {
+        assert.deepEqual(await fixture.scheduler.selectWaitingGoalModelSelection(
+            created.goal.id,
+            created.goal.state.run.id,
+            created.goal.state.commitRevision ?? 0,
+            selection,
+        ), { ok: false, error: "RUN_NOT_RUNNING" });
+        const after = await fixture.goals.restore(created.goal.id);
+        assert.deepEqual(after, before);
+        assert.deepEqual(await fixture.scheduler.processIds(), []);
+    } finally {
+        await disposeSchedulerFixture(fixture.scheduler);
+        fixture.triggers.close();
+        await fixture.owner.close();
+        await rm(fixture.root, { recursive: true, force: true });
+    }
+});
 
 test("work Trigger 的原始文本由 Worker Runtime 构造 Goal，Supervisor 持久化后发布创建响应", async () => {
     const root = await mkdtemp(join(tmpdir(), "lg-worker-goal-creation-"));

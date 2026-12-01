@@ -258,7 +258,13 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         },
         activeGoalIds: () => scheduler.assignments()
             .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]),
-        allowWaitingModelSelection: false,
+        allowWaitingModelSelection: true,
+        selectWaitingModelSelection: (request) => scheduler.selectWaitingGoalModelSelection(
+            request.ref.goalId,
+            request.ref.runId,
+            request.expectedRevision,
+            request.selection,
+        ),
         modelSelectionCoordinator: runtime.goalModelSelectionCoordinator,
         resolveModelSelection,
         control: { signal: runtime.abortController.signal },

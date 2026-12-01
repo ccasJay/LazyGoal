@@ -157,7 +157,7 @@ Runtime 当前只保存每个 Goal 的最新完整 Snapshot，不提供历史快
 
 模型选择随快照保存当前 Run 的显式推理档位。续接提交新 Run 时应用本次输入的档位，省略时使用供应商默认值。
 
-原生模型响应由共享 checkpoint 提交器与接受的阶段结果保存为 `model_response_received`，包含调用身份、Conversation 位置与供应商必要续接字段；响应不进入 Goal Conversation。OpenAI-compatible 常规 Goal 的消息以 `ModelAssistantMessage.blocks` 作为正文、reasoning 和工具调用的唯一权威；OpenAI 官方与 Gemini 保持现有消息投影。只有 Snapshot 边界内、同一 `provider + endpoint + model + protocol` 身份且具有对应领域结算的响应可回放，审批、Tool replay policy 和 pending Action 仍由现有 Runtime 流程控制。响应已提交而领域决策尚未提交时，恢复后的实际决策只关联其前最近一次 Decide 响应；旧响应不能绑定新 Action。Section frame 的原生身份标记用于结束模型切换前的续接段。安全等待或终态允许保存 Goal 的模型选择，终态已有中断时须先结算。
+原生模型响应由共享 checkpoint 提交器与接受的阶段结果保存为 `model_response_received`，包含调用身份、Conversation 位置与供应商必要续接字段；响应不进入 Goal Conversation。OpenAI-compatible 常规 Goal 的消息以 `ModelAssistantMessage.blocks` 作为正文、reasoning 和工具调用的唯一权威；OpenAI 官方与 Gemini 保持现有消息投影。只有 Snapshot 边界内、同一 `provider + endpoint + model + protocol` 身份且具有对应领域结算的响应可回放，审批、Tool replay policy 和 pending Action 仍由现有 Runtime 流程控制。响应已提交而领域决策尚未提交时，恢复后的实际决策只关联其前最近一次 Decide 响应；旧响应不能绑定新 Action。Section frame 的原生身份标记用于结束模型切换前的续接段。只有无待决问答、Action 与恢复的 `blocked` 等待点允许为当前 Run 换模；提交必须携带读取到的 `commitRevision`，Runtime 在同一 Goal mutation gate 内复核修订并保存。终态仍允许为下一 Run 预选，已有中断时须先结算；终态预选不需要等待点修订。
 
 ## 跨模块不变量
 

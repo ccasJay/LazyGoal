@@ -1,5 +1,5 @@
 import type { Goal, GoalModelSelection, RunRef } from "./domain.js";
-import { isRunEnded } from "./domain.js";
+import { isRunEnded, resolveWaitingFor } from "./domain.js";
 import { throwIfAborted, type ExecutionControl } from "../../execution-control/src/index";
 import type { GoalStore } from "./goal-store.js";
 import { withGoalMutationGate } from "./goal-mutation-gate";
@@ -11,15 +11,31 @@ import { saveGoalWithSessionState } from "./trajectory-checkpoint-committer";
 export type GoalModelSelectionErrorCode =
     | "GOAL_NOT_FOUND"
     | "RUN_MISMATCH"
+    | "STALE_REVISION"
     | "GOAL_NOT_WAITING"
     | "SAVE_FAILED";
 
 /**
  * 提交 Goal 模型选择更新的请求参数。
+ *
+ * @remarks
+ * 等待点选模提供 `expectedRevision`，使状态检查与模型选择提交在线性化边界内针对同一快照；
+ * 为终态下一 Run 预选时可省略。
+ *
+ * @example
+ * ```ts
+ * const request: GoalModelSelectionRequest = {
+ *   ref: { goalId: "goal-1", runId: "run-1" },
+ *   expectedRevision: 4,
+ *   selection: newSelection,
+ * };
+ * ```
  */
 export interface GoalModelSelectionRequest {
     /** 目标 Goal 与当前 Run 的关联引用。 */
     readonly ref: RunRef;
+    /** 等待点选模时，客户端读取到的 Goal 提交修订；终态预选可省略。 */
+    readonly expectedRevision?: number;
     /** 用户确认的合法模型选择状态。 */
     readonly selection: GoalModelSelection;
 }
@@ -75,7 +91,8 @@ export interface GoalModelSelectionCoordinator {
  * 判断指定 Goal 是否处于允许保存模型选择的安全状态。
  *
  * @remarks
- * 等待状态要求没有 pending Action 或停止原因。终态允许为下一 Run 预选，已有中断须结算。
+ * 等待状态只允许没有待决交互、Action、程序调用或中断的 `blocked` Run。终态允许为下一
+ * Run 预选，已有中断须结算。
  *
  * @param goal - 当前目标 Goal 聚合。
  * @returns 是否为安全等待点。
@@ -92,10 +109,15 @@ export function isSafeWaitingPointForModelSwitching(goal: Goal): boolean {
 
     if (isRunEnded(run.status)) return run.interruption === undefined || run.interruption.status === "finished";
 
-    // 统一执行流的交互或 blocked 等待：Action 审批/恢复期间不切换模型。
+    // 仅 Agent 主动 blocked 等待允许切换；问答、Action 审批与恢复都由各自命令处理。
     if (
         run.status === "waiting" &&
+        resolveWaitingFor(run) === "blocked" &&
+        run.pendingInteraction === undefined &&
         run.pendingAction === undefined &&
+        run.pendingActionBatch === undefined &&
+        run.pendingProgram === undefined &&
+        run.interruption === undefined &&
         run.stopReason === undefined
     ) {
         return true;
@@ -172,12 +194,27 @@ export class DefaultGoalModelSelectionCoordinator implements GoalModelSelectionC
             };
         }
 
-        if (!isSafeWaitingPointForModelSwitching(goal)) {
+        if (!isSafeWaitingPointForModelSwitching(goal)
+            || (request.expectedRevision !== undefined && goal.state.run.status !== "waiting")) {
             return {
                 ok: false,
                 error: {
                     code: "GOAL_NOT_WAITING",
                     message: "Goal is not in a safe text waiting state for model switching",
+                },
+                goal,
+            };
+        }
+
+        if (
+            request.expectedRevision !== undefined &&
+            (goal.state.commitRevision ?? 0) !== request.expectedRevision
+        ) {
+            return {
+                ok: false,
+                error: {
+                    code: "STALE_REVISION",
+                    message: "Goal commit revision changed",
                 },
                 goal,
             };

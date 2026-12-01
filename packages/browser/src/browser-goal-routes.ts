@@ -444,7 +444,7 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
             const status = result.error === "goal_not_found" ? 404
                 : result.error === "model_catalog_unavailable" || result.error === "model_selection_failed" || result.error === "service_shutting_down" ? 503
                 : 409;
-            return context.json({ error: result.error, refresh: result.error === "stale_run" }, status);
+            return context.json({ error: result.error, refresh: result.error === "stale_run" || result.error === "stale_revision" }, status);
         } catch {
             return context.json({ error: "model_selection_failed" }, 503);
         }
@@ -1085,6 +1085,7 @@ async function dispatchControlIntent(
                 runId: command.runId,
                 modelId: command.modelId,
                 ...(command.name === undefined ? {} : { name: command.name }),
+                ...(command.commitRevision === undefined ? {} : { commitRevision: command.commitRevision }),
                 persistAsDefault: command.persistAsDefault,
             });
             if (result.ok) return acceptedControl(command.intentId, { kind: "model_selection", result });
@@ -1164,7 +1165,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
         || error === "goal_management_unavailable" || error === "model_catalog_unavailable"
         || error === "execution_unavailable") return 503;
     if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
-    if (error === "stale_run" || error === "goal_busy" || error === "conflict"
+    if (error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
         || error === "model_switch_not_allowed"
         || error === "goal_id_conflict" || error === "goal_not_terminal"
         || error === "goal_has_pending_inputs" || error === "action_not_waiting"
@@ -1174,7 +1175,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
 }
 
 function controlErrorRefresh(error: string): boolean {
-    return error === "stale_run" || error === "goal_busy" || error === "conflict"
+    return error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
         || error === "model_switch_not_allowed"
         || error === "goal_not_terminal" || error === "goal_has_pending_inputs"
         || error === "action_not_waiting" || error === "action_id_mismatch";

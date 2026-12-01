@@ -97,14 +97,18 @@ test("安全等待点保存服务端目录验证后的模型，旧 Run 与不可
     const store = new Store();
     store.goal = goalFor();
     const service = serviceFor(store);
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "old", modelId: "gpt-new" }), {
+    const commitRevision = store.goal.state.commitRevision ?? 0;
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+        ok: false, error: "stale_revision",
+    });
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "old", modelId: "gpt-new", commitRevision }), {
         ok: false, error: "stale_run",
     });
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "google/gemini" }), {
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "google/gemini", commitRevision }), {
         ok: false, error: "model_not_selectable",
     });
     assert.equal(store.saves, 0);
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new", commitRevision }), {
         ok: true, goalId: "goal-1", runId: "run-1", selection: { modelId: "gpt-new" },
     });
     assert.deepEqual(store.goal?.state.modelSelection, chosen);
@@ -149,7 +153,9 @@ test("Goal 切换成功后偏好写入失败报告部分成功，随后可单独
         preferred = selection.modelId;
     };
     const service = serviceFor(store, undefined, save);
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new", persistAsDefault: true }), {
+    assert.deepEqual(await service.selectModel("goal-1", {
+        runId: "run-1", modelId: "gpt-new", commitRevision: 0, persistAsDefault: true,
+    }), {
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
@@ -157,7 +163,10 @@ test("Goal 切换成功后偏好写入失败报告部分成功，随后可单独
         defaultPreference: { ok: false, error: "model_preference_save_failed" },
     });
     assert.equal(store.goal?.state.modelSelection.modelId, "gpt-new");
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new", persistAsDefault: true }), {
+    assert.deepEqual(await service.selectModel("goal-1", {
+        runId: "run-1", modelId: "gpt-new", commitRevision: store.goal?.state.commitRevision ?? 0,
+        persistAsDefault: true,
+    }), {
         ok: true,
         goalId: "goal-1",
         runId: "run-1",
@@ -165,6 +174,61 @@ test("Goal 切换成功后偏好写入失败报告部分成功，随后可单独
         defaultPreference: { ok: true },
     });
     assert.equal(preferred, "gpt-new");
+});
+
+test("blocked 换模提交到执行所有者，且忽略保存为 Home 默认模型的请求", async () => {
+    const store = new Store();
+    store.goal = goalFor();
+    let attempts = 0;
+    let ownerRequest: unknown;
+    const service = new BrowserGoalCommandService({
+        store,
+        coordinator: {},
+        modelSelectionCoordinator: new DefaultGoalModelSelectionCoordinator({ store }),
+        resolveModelSelection: async () => chosen,
+        saveModelPreference: async () => { attempts += 1; },
+        allowWaitingModelSelection: true,
+        selectWaitingModelSelection: async (request) => {
+            ownerRequest = request;
+            return { ok: true };
+        },
+    });
+
+    const result = await service.selectModel("goal-1", {
+        runId: "run-1", modelId: "gpt-new", commitRevision: 0, persistAsDefault: true,
+    });
+    assert.deepEqual(result, {
+        ok: true,
+        goalId: "goal-1",
+        runId: "run-1",
+        selection: { modelId: "gpt-new" },
+    });
+    assert.deepEqual(ownerRequest, {
+        ref: { goalId: "goal-1", runId: "run-1" },
+        expectedRevision: 0,
+        selection: chosen,
+    });
+    assert.equal(attempts, 0);
+    assert.equal(store.saves, 0);
+});
+
+test("没有执行所有者时拒绝 blocked 换模且不修改快照", async () => {
+    const store = new Store();
+    store.goal = goalFor();
+    const service = new BrowserGoalCommandService({
+        store,
+        coordinator: {},
+        modelSelectionCoordinator: new DefaultGoalModelSelectionCoordinator({ store }),
+        resolveModelSelection: async () => chosen,
+        allowWaitingModelSelection: true,
+        selectWaitingModelSelection: async () => ({ ok: false, error: "RUN_NOT_RUNNING" }),
+    });
+
+    assert.deepEqual(await service.selectModel("goal-1", {
+        runId: "run-1", modelId: "gpt-new", commitRevision: 0,
+    }), { ok: false, error: "model_switch_not_allowed" });
+    assert.equal(store.saves, 0);
+    assert.equal(store.goal?.state.modelSelection.modelId, "gpt-old");
 });
 
 test("Action 审批拒绝选模；其他 Goal 运行期间仍可为已取消 Run 选模；保存失败保留原选择", async () => {
@@ -183,7 +247,9 @@ test("Action 审批拒绝选模；其他 Goal 运行期间仍可为已取消 Run
     });
     store.goal = goalFor();
     store.failSave = true;
-    assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
+    assert.deepEqual(await service.selectModel("goal-1", {
+        runId: "run-1", modelId: "gpt-new", commitRevision: store.goal.state.commitRevision ?? 0,
+    }), {
         ok: false, error: "model_selection_failed",
     });
     assert.equal(store.goal.state.modelSelection.modelId, "gpt-old");
@@ -219,13 +285,15 @@ test("模型提交剥离精确 wire 之外的字段，并隐藏服务端错误�
         { maxOutputTokens: 524_288 },
     ]) {
         const key = Object.keys(field)[0]!;
-        const forged = await send({ runId: "run-1", modelId: "gpt-new", ...field });
+        const forged = await send({
+            runId: "run-1", commitRevision: store.goal?.state.commitRevision ?? 0, modelId: "gpt-new", ...field,
+        });
         assert.equal(forged.status, 200, `accepts and strips ${key}`);
         assert.equal(Object.keys(commands.at(-1) as object).includes(key), false);
     }
     assert.ok(store.saves > 0, "only the stripped command reaches Snapshot persistence");
     store.failSave = true;
-    const failed = await send({ runId: "run-1", modelId: "gpt-new" });
+    const failed = await send({ runId: "run-1", commitRevision: store.goal?.state.commitRevision ?? 0, modelId: "gpt-new" });
     assert.equal(failed.status, 503);
     assert.deepEqual(await failed.json(), { error: "model_selection_failed", refresh: false });
 });

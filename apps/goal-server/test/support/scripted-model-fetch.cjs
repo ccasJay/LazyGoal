@@ -187,7 +187,20 @@ function install() {
             while (!fs.existsSync(steerRelease)) await delay(25, undefined, { signal: init?.signal });
         }
         const resumeRelease = process.env.SCRIPTED_MODEL_RESUME_RELEASE;
-        if (resumeRelease && JSON.stringify(body.messages).includes("Apply the operator instruction and finish.")) {
+        const resumeContent = process.env.SCRIPTED_MODEL_RESUME_CONTENT ?? "Apply the operator instruction and finish.";
+        const resumeStart = process.env.SCRIPTED_MODEL_RESUME_START_MARKER;
+        const capturePath = process.env.SCRIPTED_MODEL_CAPTURE_PATH;
+        const captureIntent = process.env.SCRIPTED_MODEL_CAPTURE_INTENT;
+        if (typeof capturePath === "string" && capturePath.length > 0
+            && typeof captureIntent === "string" && messages.includes(captureIntent)
+            && tools.includes("system_complete_task")) {
+            fs.appendFileSync(capturePath, `${JSON.stringify({ model: body.model, messages, tools })}\n`);
+        }
+        if (resumeRelease && messages.includes(resumeContent)
+            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            if (typeof resumeStart === "string" && resumeStart.length > 0) {
+                fs.writeFileSync(resumeStart, "started");
+            }
             while (!fs.existsSync(resumeRelease)) await delay(25, undefined, { signal: init?.signal });
         }
         return completionResponse(body);

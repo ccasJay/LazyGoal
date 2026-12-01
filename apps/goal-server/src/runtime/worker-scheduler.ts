@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
-import type { Goal, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
+import type { Goal, GoalModelSelection, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { projectInteractionView } from "../../../../packages/runtime/src/interaction-view";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
@@ -17,7 +17,7 @@ import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } fro
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
-import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
+import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerModelSelectionOutcome, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
 import {
     createWorkerProcessRegistration,
     listWorkerProcessRegistrations,
@@ -436,6 +436,36 @@ export class WorkerScheduler {
         if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
         try {
             return await slot.process.steer(goalId, runId, messageId, content);
+        } catch {
+            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        }
+    }
+
+    /**
+     * 将 blocked 等待点模型选择交给当前活跃 Worker，在其 Runtime 提交边界复核身份与修订。
+     *
+     * @param goalId - 模型选择所属 Goal。
+     * @param runId - 客户端读取到的当前 Run。
+     * @param commitRevision - 客户端读取到的当前快照修订。
+     * @param selection - 项目端已从保存连接目录解析的模型选择。
+     * @returns Worker 已提交或稳定拒绝的最小结果；没有当前执行所有者时拒绝。
+     * @example
+     * ```ts
+     * const result = await scheduler.selectWaitingGoalModelSelection("goal-1", "run-1", 4, selection);
+     * ```
+     */
+    async selectWaitingGoalModelSelection(
+        goalId: string,
+        runId: string,
+        commitRevision: number,
+        selection: GoalModelSelection,
+    ): Promise<WorkerModelSelectionOutcome> {
+        const queue = this.options.triggers.queueRecord(goalId);
+        if (queue?.status === "terminal") return { ok: false, error: "RUN_NOT_RUNNING" };
+        const slot = this.cancellationWorker(queue);
+        if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
+        try {
+            return await slot.process.selectWaitingModel(goalId, runId, commitRevision, selection);
         } catch {
             return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
         }

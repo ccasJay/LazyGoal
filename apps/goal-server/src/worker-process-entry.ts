@@ -6,7 +6,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
-import { createRuntimeComposition, decodeWorkerInteractionPayload, type WorkerLiveActivity, type WorkerProgress } from "./runtime/index";
+import { createRuntimeComposition, decodeWorkerInteractionPayload, type WorkerLiveActivity, type WorkerModelSelectionOutcome, type WorkerProgress } from "./runtime/index";
 import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
@@ -26,6 +26,7 @@ type ParentMessage =
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "resume-session"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly inputId: string; readonly commitRevision: number; readonly content: string }
+    | { readonly kind: "model-selection"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly commitRevision: number; readonly selection: GoalModelSelection }
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: true; readonly snapshot?: GoalSnapshotV1 }
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: false }
     | { readonly kind: "replay-offline"; readonly requestId: string }
@@ -48,6 +49,7 @@ type ChildMessage =
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: GoalSnapshotV1 }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: SteerInputResult }
+    | { readonly kind: "model-selection-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerModelSelectionOutcome }
     | { readonly kind: "resume-committed"; readonly requestId: string }
     | { readonly kind: "live-activity"; readonly event: WorkerLiveActivity }
     | { readonly kind: "metrics-call"; readonly phase: "started" | "finished"; readonly goalId: string; readonly runId: string; readonly callId: string }
@@ -288,6 +290,11 @@ async function handle(message: ParentMessage): Promise<void> {
     if (message.kind === "steer") {
         const result = await steerAssignedGoal(message);
         send({ kind: "steer-result", requestId: message.requestId, goalId: message.goalId, result });
+        return;
+    }
+    if (message.kind === "model-selection") {
+        const result = await executeModelSelection(message);
+        send({ kind: "model-selection-result", requestId: message.requestId, goalId: message.goalId, result });
         return;
     }
     if (message.kind === "permission-response") {
@@ -546,7 +553,12 @@ async function executeResumeSession(message: Extract<ParentMessage, { readonly k
                     ref: { goalId, runId: message.runId },
                     action: { kind: "message", content: message.content, inputId: message.inputId },
                 },
-                { inputId: message.inputId, kind: "resume", digest },
+                {
+                    inputId: message.inputId,
+                    kind: "resume",
+                    digest,
+                    expectedRevision: message.commitRevision,
+                },
             );
             if (!resumed.ok) {
                 progress = { kind: "rejected", code: resumed.error.code, message: "Goal could not resume" };
@@ -567,6 +579,24 @@ async function executeResumeSession(message: Extract<ParentMessage, { readonly k
     }
     latestProgress = { goalId, result: progress };
     await persistAndSend({ kind: "resume-result", requestId: message.requestId, goalId, result: progress });
+}
+
+async function executeModelSelection(
+    message: Extract<ParentMessage, { readonly kind: "model-selection" }>,
+): Promise<WorkerModelSelectionOutcome> {
+    if (assignedGoalId !== message.goalId) return { ok: false, error: "RUN_NOT_RUNNING" };
+    if (assignedRunId !== message.runId) return { ok: false, error: "RUN_MISMATCH" };
+    try {
+        const currentRuntime = await ensureRuntime();
+        const result = await currentRuntime.goalModelSelectionCoordinator.updateModelSelection({
+            ref: { goalId: message.goalId, runId: message.runId },
+            expectedRevision: message.commitRevision,
+            selection: message.selection,
+        });
+        return result.ok ? { ok: true } : { ok: false, error: result.error.code };
+    } catch {
+        return { ok: false, error: "SAVE_FAILED" };
+    }
 }
 
 async function cancelAssignedGoal(message: Extract<ParentMessage, { readonly kind: "cancel" }>): Promise<WorkerProgress> {
@@ -745,6 +775,22 @@ function parseParentMessage(value: unknown): ParentMessage | undefined {
                 inputId: fields.inputId,
                 commitRevision: fields.commitRevision,
                 content: fields.content,
+            };
+        }
+        return undefined;
+    }
+    if (value.kind === "model-selection" && hasExactKeys(value as Record<string, unknown>, ["kind", "requestId", "goalId", "runId", "commitRevision", "selection"])) {
+        const fields = value as Record<string, unknown>;
+        if (typeof fields.requestId === "string" && typeof fields.goalId === "string" && typeof fields.runId === "string"
+            && typeof fields.commitRevision === "number" && Number.isSafeInteger(fields.commitRevision)
+            && fields.commitRevision >= 0 && isGoalModelSelection(fields.selection)) {
+            return {
+                kind: "model-selection",
+                requestId: fields.requestId,
+                goalId: fields.goalId,
+                runId: fields.runId,
+                commitRevision: fields.commitRevision,
+                selection: fields.selection,
             };
         }
         return undefined;

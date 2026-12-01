@@ -674,6 +674,207 @@ test("desktop model selection uses saved project models without changing the Hom
     }
 });
 
+test("blocked model selection and resume use the current Worker checkpoint", {
+    timeout: 180_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment();
+    const projectB = join(dirname(environment.project), "project-b");
+    await mkdir(projectB, { recursive: true });
+    const modelRelease = join(environment.project, "release-blocked-model");
+    const modelStarted = join(environment.project, "blocked-model-started");
+    const modelRequests = join(environment.project, "blocked-model-requests.jsonl");
+    environment.env.SCRIPTED_MODEL_RESUME_RELEASE = modelRelease;
+    environment.env.SCRIPTED_MODEL_RESUME_START_MARKER = modelStarted;
+    environment.env.SCRIPTED_MODEL_RESUME_CONTENT = BLOCKED_RESUME_CONTENT;
+    environment.env.SCRIPTED_MODEL_CAPTURE_PATH = modelRequests;
+    environment.env.SCRIPTED_MODEL_CAPTURE_INTENT = BLOCKED_INTENT;
+    const settings = {
+        providers: {
+            "openai-compatible": {
+                primary: {
+                    apiKey: "desktop-waiting-model-selection-test-key",
+                    baseUrl: "http://127.0.0.1:9/v1",
+                    models: [
+                        { id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096, tools: true },
+                        { id: "model-next", contextWindow: 200_000, maxOutputTokens: 4_096, tools: true },
+                    ],
+                },
+            },
+        },
+        selection: { family: "openai-compatible", name: "primary", model: "gpt-4o-mini" },
+    };
+    await environment.writeRawSettings(`${JSON.stringify(settings, null, 2)}\n`);
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-waiting-model-selection-test" });
+    const goalId = "blocked-model-selection-goal";
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: projectB } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId, inputId: "blocked-model-a-create", intent: BLOCKED_INTENT },
+        });
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId, inputId: "blocked-model-b-create", intent: BLOCKED_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runA = readString(createdA.body, "runId");
+        const runB = readString(createdB.body, "runId");
+        const waitingA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.waitingFor === "blocked" || session.runStatus === "failed");
+        if (waitingA.runStatus === "failed") {
+            const failed = await request(`${goalsA}/${goalId}?view=state`);
+            assert.fail(`A's scripted Goal failed before its blocked wait: ${JSON.stringify(failed.body.goal)}`);
+        }
+        const waitingB = await waitForSession(request, `${goalsB}/${goalId}`, (session) =>
+            session.waitingFor === "blocked" || session.runStatus === "failed");
+        if (waitingB.runStatus === "failed") {
+            const failed = await request(`${goalsB}/${goalId}?view=state`);
+            assert.fail(`B's scripted Goal failed before its blocked wait: ${JSON.stringify(failed.body.goal)}`);
+        }
+        assert.equal(waitingA.runId, runA);
+        assert.equal(waitingB.runId, runB);
+
+        const unavailableModel = await request(`${goalsA}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runA, commitRevision: waitingA.commitRevision, name: "primary", modelId: "not-saved" },
+        });
+        assert.equal(unavailableModel.status, 409, JSON.stringify(unavailableModel.body));
+        assert.deepEqual(unavailableModel.body, { error: "model_not_selectable", refresh: false });
+
+        const questionGoalId = "blocked-model-selection-question";
+        const questionCreated = await request(goalsA, {
+            method: "POST",
+            body: { goalId: questionGoalId, inputId: "blocked-model-question-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(questionCreated.status, 202, JSON.stringify(questionCreated.body));
+        const questionRunId = readString(questionCreated.body, "runId");
+        const questionWait = await waitForSession(request, `${goalsA}/${questionGoalId}`, (session) => session.waitingFor === "ask_user");
+        const questionSelection = await request(`${goalsA}/${questionGoalId}/model-selection`, {
+            method: "POST",
+            body: { runId: questionRunId, commitRevision: questionWait.commitRevision, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(questionSelection.status, 409, JSON.stringify(questionSelection.body));
+        assert.deepEqual(questionSelection.body, { error: "model_switch_not_allowed", refresh: false });
+        const questionAfter = await request(`${goalsA}/${questionGoalId}?view=state`);
+        assert.equal(readSession(questionAfter.body).waitingFor, "ask_user");
+        assert.equal(readSession(questionAfter.body).commitRevision, questionWait.commitRevision);
+
+        const approvalGoalId = "blocked-model-selection-approval";
+        const approvalCreated = await request(goalsB, {
+            method: "POST",
+            body: { goalId: approvalGoalId, inputId: "blocked-model-approval-create", intent: APPROVAL_INTENT },
+        });
+        assert.equal(approvalCreated.status, 202, JSON.stringify(approvalCreated.body));
+        const approvalRunId = readString(approvalCreated.body, "runId");
+        const approvalWait = await waitForSession(request, `${goalsB}/${approvalGoalId}`, (session) => session.waitingFor === "action_approval");
+        const approvalSelection = await request(`${goalsB}/${approvalGoalId}/model-selection`, {
+            method: "POST",
+            body: { runId: approvalRunId, commitRevision: approvalWait.commitRevision, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(approvalSelection.status, 409, JSON.stringify(approvalSelection.body));
+        assert.deepEqual(approvalSelection.body, { error: "model_switch_not_allowed", refresh: false });
+        const approvalAfter = await request(`${goalsB}/${approvalGoalId}?view=state`);
+        assert.equal(readSession(approvalAfter.body).waitingFor, "action_approval");
+        assert.equal(readSession(approvalAfter.body).commitRevision, approvalWait.commitRevision);
+
+        const selectedA = await request(`${goalsA}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runA, commitRevision: waitingA.commitRevision, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(selectedA.status, 200, JSON.stringify(selectedA.body));
+        assert.deepEqual(selectedA.body.selection, { modelId: "model-next", name: "primary" });
+
+        const staleSelectionA = await request(`${goalsA}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runA, commitRevision: waitingA.commitRevision, name: "primary", modelId: "gpt-4o-mini" },
+        });
+        assert.equal(staleSelectionA.status, 409, JSON.stringify(staleSelectionA.body));
+        assert.deepEqual(staleSelectionA.body, { error: "stale_revision", refresh: true });
+        const staleResumeA = await request(`${goalsA}/${goalId}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-model-a-stale-resume", runId: runA,
+                commitRevision: waitingA.commitRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(staleResumeA.status, 409, JSON.stringify(staleResumeA.body));
+        assert.deepEqual(staleResumeA.body, { error: "STALE_REVISION", refresh: true });
+
+        const currentA = await request(`${goalsA}/${goalId}?view=state`);
+        assert.equal(currentA.status, 200, JSON.stringify(currentA.body));
+        const currentSessionA = readSession(currentA.body);
+        assert.equal(currentSessionA.runId, runA);
+        assert.equal(currentSessionA.runStatus, "waiting");
+        assert.ok(currentSessionA.commitRevision > waitingA.commitRevision);
+        const currentModelA = await request(`${goalsA}/${goalId}/models?runId=${encodeURIComponent(runA)}`);
+        assert.equal(currentModelA.body.currentModelId, "model-next");
+
+        const resumedA = await request(`${goalsA}/${goalId}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-model-a-resume", runId: runA,
+                commitRevision: currentSessionA.commitRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(resumedA.status, 202, JSON.stringify(resumedA.body));
+        await waitForFile(modelStarted);
+        const capturedAfterAResume = (await readFile(modelRequests, "utf8")).trim().split("\n")
+            .map((line) => JSON.parse(line) as { readonly model: string; readonly messages: string });
+        assert.ok(capturedAfterAResume.some((call) => call.model === "model-next"
+            && call.messages.includes(BLOCKED_RESUME_CONTENT)));
+        await writeFile(modelRelease, "release-a\n");
+        const completedA = await waitForSession(request, `${goalsA}/${goalId}`, (session) => session.runStatus === "completed");
+        assert.equal(completedA.runId, runA);
+        await rm(modelRelease, { force: true });
+        await rm(modelStarted, { force: true });
+
+        const resumedFirstB = await request(`${goalsB}/${goalId}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-model-b-resume", runId: runB,
+                commitRevision: waitingB.commitRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(resumedFirstB.status, 202, JSON.stringify(resumedFirstB.body));
+        await waitForFile(modelStarted);
+        const selectedWhileRunningB = await request(`${goalsB}/${goalId}/model-selection`, {
+            method: "POST",
+            body: { runId: runB, commitRevision: waitingB.commitRevision, name: "primary", modelId: "model-next" },
+        });
+        assert.equal(selectedWhileRunningB.status, 409, JSON.stringify(selectedWhileRunningB.body));
+        assert.deepEqual(selectedWhileRunningB.body, { error: "model_switch_not_allowed", refresh: false });
+        const unchangedModelB = await request(`${goalsB}/${goalId}/models?runId=${encodeURIComponent(runB)}`);
+        assert.equal(unchangedModelB.status, 200, JSON.stringify(unchangedModelB.body));
+        assert.equal(unchangedModelB.body.currentModelId, "gpt-4o-mini");
+
+        const homeSettings = await request("/api/settings");
+        assert.equal(homeSettings.status, 200, JSON.stringify(homeSettings.body));
+        assert.deepEqual((homeSettings.body.settings as Record<string, unknown>).selection, settings.selection);
+        await writeFile(modelRelease, "release-b\n");
+        const completedB = await waitForSession(request, `${goalsB}/${goalId}`, (session) => session.runStatus === "completed");
+        assert.equal(completedB.runId, runB);
+        const capturedRequests = (await readFile(modelRequests, "utf8")).trim().split("\n")
+            .map((line) => JSON.parse(line) as { readonly model: string; readonly messages: string });
+        assert.ok(capturedRequests.some((call) => call.model === "gpt-4o-mini"
+            && call.messages.includes(BLOCKED_RESUME_CONTENT)));
+
+    } finally {
+        await writeFile(modelRelease, "release-cleanup\n");
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 test("a restarted desktop host restores one project's persisted Goal and leaves the other untouched", {
     timeout: 180_000,
 }, async () => {

@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserModelSelectionCommand",
-    "sha256": "ccf5f585728c9ff9bb657b70e3e74507be75c643a423e2f5012633e68755793c"
+    "sha256": "3a6683b7a721a1de16c931ee8447a37231315191d6901aa6b3e4900890ea4ce4"
   },
   "generator": {
     "name": "ts-json-schema-generator",

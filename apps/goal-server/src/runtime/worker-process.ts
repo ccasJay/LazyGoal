@@ -12,6 +12,7 @@ import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
 import type { Goal, GoalModelSelection } from "../../../../packages/runtime/src/domain";
+import type { GoalModelSelectionErrorCode } from "../../../../packages/runtime/src/goal-model-selection-coordinator";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import type { WorkerOfflineProgress, WorkerProcessRegistration } from "./worker-process-registry";
 import { WorkerExecutionUnavailableError, WorkerGoalCreationRejectedError, type WorkerExecutionFailureKind } from "./worker-execution-error";
@@ -37,6 +38,7 @@ type WorkerMessage =
     | { readonly kind: "permission-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "resume-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
+    | { readonly kind: "model-selection-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerModelSelectionOutcome }
     | { readonly kind: "resume-committed"; readonly requestId: string }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
@@ -56,6 +58,7 @@ type WorkerCommand =
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "resume-session"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly inputId: string; readonly commitRevision: number; readonly content: string }
+    | { readonly kind: "model-selection"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly commitRevision: number; readonly selection: GoalModelSelection }
     | { readonly kind: "replay-offline"; readonly requestId: string }
     | { readonly kind: "worker-ack"; readonly requestId: string }
     | { readonly kind: "detach"; readonly requestId: string }
@@ -90,6 +93,22 @@ export type WorkerProgress =
  * ```
  */
 export type WorkerSteerResult = SteerInputResult;
+
+/**
+ * Worker 按当前快照接受等待点模型选择后的最小回执。
+ *
+ * @remarks
+ * 成功仅表示 Worker Runtime 已提交选择；失败返回稳定 Runtime 错误或执行所有权状态。
+ * 回执不复制 Goal 快照，调用方可重新读取当前会话确认权威状态。
+ *
+ * @example
+ * ```ts
+ * const result: WorkerModelSelectionOutcome = { ok: false, error: "STALE_REVISION" };
+ * ```
+ */
+export type WorkerModelSelectionOutcome =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly error: GoalModelSelectionErrorCode | "RUN_NOT_RUNNING" | "RUN_CONTROL_UNAVAILABLE" };
 
 /**
  * Worker Runtime 构造新 Goal 所需的最小来源输入。
@@ -788,6 +807,54 @@ export class SupervisorWorkerProcess {
     }
 
     /**
+     * 将 blocked 等待点模型选择交给当前 Goal 的 Worker Runtime 提交。
+     *
+     * @remarks
+     * 不占用 Worker 的推进操作槽，但会等待已有命令完成派发；Runtime 在与恢复相同的
+     * Goal mutation gate 内复核 Run 与快照修订，从而按实际提交顺序接受或拒绝。
+     *
+     * @param goalId - 该 Worker 当前唯一获派的 Goal。
+     * @param expectedRunId - 用户当前看到的 Run 身份。
+     * @param commitRevision - 用户当前看到的快照修订。
+     * @param selection - 宿主解析并确认可用的模型选择。
+     * @returns 已提交或稳定拒绝回执；Worker 不再持有目标时返回 `RUN_NOT_RUNNING`。
+     * @throws IPC 通道不可用或回执格式异常时抛出。
+     * @example
+     * ```ts
+     * const result = await worker.selectWaitingModel("goal-1", "run-1", 4, selection);
+     * ```
+     */
+    async selectWaitingModel(
+        goalId: string,
+        expectedRunId: string,
+        commitRevision: number,
+        selection: GoalModelSelection,
+    ): Promise<WorkerModelSelectionOutcome> {
+        if (!expectedRunId.trim() || !Number.isSafeInteger(commitRevision) || commitRevision < 0) {
+            throw new Error("Model selection requires a Run identity and non-negative revision");
+        }
+        if (this.closed || this.goalId !== goalId) return { ok: false, error: "RUN_NOT_RUNNING" };
+        if (this.options.triggers.workerClaim(this.options.workerId, this.options.generation) !== goalId) {
+            return { ok: false, error: "RUN_NOT_RUNNING" };
+        }
+        await this.activeParentOperation?.requestSubmitted;
+        if (this.closed || this.goalId !== goalId) return { ok: false, error: "RUN_NOT_RUNNING" };
+
+        const response = await this.request({
+            kind: "model-selection",
+            requestId: randomUUID(),
+            goalId,
+            runId: expectedRunId,
+            commitRevision,
+            selection,
+        });
+        if (response.kind !== "model-selection-result" || response.goalId !== goalId) {
+            throw new Error("Unexpected Worker model selection response");
+        }
+        return response.result;
+    }
+
+    /**
      * 将已认证并持久化的权限回复 Trigger 交给当前 Worker Runtime。
      *
      * @remarks Supervisor 已按关联请求核对 Goal、Run、Action 与 Snapshot 修订；Worker
@@ -1006,6 +1073,8 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
         && (value.kind !== "store-save" || "snapshot" in value)) return value as unknown as WorkerMessage;
     if ((value.kind === "advance-result" || value.kind === "cancel-result" || value.kind === "permission-result" || value.kind === "interaction-result" || value.kind === "resume-result")
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
+    if (value.kind === "model-selection-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
+        && isWorkerModelSelectionOutcome(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "resume-committed" && typeof value.requestId === "string") {
         return { kind: "resume-committed", requestId: value.requestId };
     }
@@ -1045,6 +1114,23 @@ function isWorkerSteerResult(value: unknown): value is WorkerSteerResult {
     if (!value.ok) return typeof value.error === "string" && STEER_ERROR_CODES.has(value.error);
     return [value.goalId, value.runId, value.messageId].every((field) => typeof field === "string")
         && typeof value.existing === "boolean";
+}
+
+const MODEL_SELECTION_ERROR_CODES = new Set<GoalModelSelectionErrorCode>([
+    "GOAL_NOT_FOUND",
+    "RUN_MISMATCH",
+    "STALE_REVISION",
+    "GOAL_NOT_WAITING",
+    "SAVE_FAILED",
+]);
+
+function isWorkerModelSelectionOutcome(value: unknown): value is WorkerModelSelectionOutcome {
+    if (!isRecord(value) || typeof value.ok !== "boolean") return false;
+    if (value.ok) return true;
+    return typeof value.error === "string"
+        && (MODEL_SELECTION_ERROR_CODES.has(value.error as GoalModelSelectionErrorCode)
+            || value.error === "RUN_NOT_RUNNING"
+            || value.error === "RUN_CONTROL_UNAVAILABLE");
 }
 
 function parseMetricsCallMessage(

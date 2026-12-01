@@ -126,6 +126,7 @@ function streamCoalescingKey(
 export type GoalProgressErrorCode =
     | "RUN_NOT_FOUND"
     | "GOAL_NOT_WAITING"
+    | "STALE_REVISION"
     | "GOAL_NOT_COMPLETED"
     | "INVALID_GOAL_INPUT"
     | "INVALID_PHASE_RESULT"
@@ -248,6 +249,8 @@ export interface SessionInputCommitIdentity {
     readonly kind: "respond" | "resume";
     /** 规范化载荷摘要，用于同身份重试与载荷冲突判定。 */
     readonly digest: SessionInputDigest;
+    /** 限定恢复请求所针对的快照修订；既有输入收据仍按身份优先返回。 */
+    readonly expectedRevision?: number;
 }
 
 /**
@@ -1549,6 +1552,19 @@ export class GoalCoordinator {
                             message: `Input "${sessionInput.inputId}" already exists with a different kind or payload`,
                         },
                     };
+            }
+
+            if (
+                sessionInput.expectedRevision !== undefined &&
+                (goal.state.commitRevision ?? 0) !== sessionInput.expectedRevision
+            ) {
+                return {
+                    ok: false,
+                    error: {
+                        code: "STALE_REVISION",
+                        message: "Goal commit revision changed",
+                    },
+                };
             }
 
             const record: SessionInputRecord = {

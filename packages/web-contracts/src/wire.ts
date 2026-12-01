@@ -1674,16 +1674,36 @@ export type BrowserGoalSupervisorResult =
             | "service_shutting_down";
     };
 
-/** 选定执行模型命令。 */
+/**
+ * 选定 Goal 执行模型的命令。
+ *
+ * @remarks
+ * 对当前 `blocked` Run 的选择必须提交读取到的会话修订；终态 Run 的下一轮预选可省略修订。
+ * `persistAsDefault` 仅请求宿主同时保存工作区默认模型；Desktop 的 blocked 等待点换模忽略该请求。
+ *
+ * @example
+ * ```ts
+ * const command: BrowserModelSelectionCommand = {
+ *   runId: "run-1",
+ *   commitRevision: 4,
+ *   modelId: "gpt-4.1",
+ * };
+ * ```
+ */
 export interface BrowserModelSelectionCommand {
     /** @pattern \S */
     readonly runId: string;
+    /** 等待点换模时必须与读取到的会话修订一致；终态 Run 预选可省略。 */
+    /** @asType integer
+     * @maximum 9007199254740991
+     * @minimum 0 */
+    readonly commitRevision?: number;
     /** @pattern \S */
     readonly modelId: string;
     /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
      * @pattern \S */
     readonly name?: string;
-    /** 是否同时保存为当前工作区默认模型；省略时只切换 Goal 模型。 */
+    /** 是否同时保存当前工作区默认模型；Desktop 的 blocked 等待点选模不会写入此默认值。 */
     readonly persistAsDefault?: boolean;
 }
 
@@ -1717,6 +1737,7 @@ export type BrowserModelSelectionResult =
         readonly error:
             | "goal_not_found"
             | "stale_run"
+            | "stale_revision"
             | "goal_busy"
             | "model_switch_not_allowed"
             | "model_not_selectable"
@@ -3381,11 +3402,17 @@ export type BrowserControlIntentCommand =
         readonly goalId: string;
         /** @pattern \S */
         readonly runId: string;
+        /** 等待点换模时必须与读取到的会话修订一致；终态 Run 预选可省略。 */
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
+        readonly commitRevision?: number;
         /** @pattern \S */
         readonly modelId: string;
         /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
          * @pattern \S */
         readonly name?: string;
+        /** Desktop 的 blocked 等待点选模忽略此默认值写入请求。 */
         readonly persistAsDefault: boolean;
     }
     | {
