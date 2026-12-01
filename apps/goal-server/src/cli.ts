@@ -17,9 +17,9 @@ import {
     readBrowserGoalSession,
     refreshArchitectureCrap,
     resolveBrowserDraftModelCatalog,
+    toBrowserPermissionExemptions,
     type BrowserModelCatalog,
     type BrowserModelSource,
-    type BrowserPermissionExemptionSummary,
     type BrowserSessionAccess,
 } from "../../../packages/browser/src/index";
 import {
@@ -350,27 +350,15 @@ export async function runServerSession(
         };
         const executionStateFor = (goalId: string): BrowserExecutionState =>
             projectGoalExecutionState(goalId, triggerStore, workerScheduler);
-        const readActiveGoalId = (): string | undefined => workerScheduler.assignments()
-            .find((assignment) => assignment.goalId !== undefined)?.goalId;
+        const activeGoalIds = (): readonly string[] => workerScheduler.assignments()
+            .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]);
         const readTriggerGoalList = () => listProjectGoals(root.workspaceGoalStore, triggerStore, workerScheduler);
         const commandService = new BrowserGoalCommandService({
             store: root.workspaceGoalStore,
             coordinator: {
                 ...root.commands,
-                listPermissionExemptions: async (ref): Promise<readonly BrowserPermissionExemptionSummary[]> => {
-                    const exemptions = await root.commands.listGrants(ref);
-                    return exemptions.map((grant) => ({
-                        id: grant.id,
-                        scope: grant.scope,
-                        network: grant.network,
-                        extraFiles: grant.extraFiles.map((file) => ({
-                            canonicalPath: file.canonicalPath,
-                            access: file.access,
-                            kind: file.kind,
-                        })),
-                        status: grant.status,
-                    }));
-                },
+                listPermissionExemptions: async (ref) =>
+                    toBrowserPermissionExemptions(await root.commands.listGrants(ref)),
                 revokePermissionExemption: ({ ref, exemptionId }) =>
                     root.commands.revokeGrant({ ref, grantId: exemptionId }),
             },
@@ -392,7 +380,7 @@ export async function runServerSession(
                 ...(selection.name === undefined ? {} : { name: selection.name }),
                 modelId: selection.modelId,
             }),
-            readActiveGoalId,
+            activeGoalIds,
             control: { signal: root.abortController.signal },
         });
         const browserSessionPort = createTriggerBrowserSessionPort({

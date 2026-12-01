@@ -23,7 +23,7 @@ import { ArchitecturePage } from "../archviewer";
 import { GoalSearch } from "./GoalSearch";
 import { SessionStatus, SessionViewTabs } from "./SessionToolbar";
 import { ModelPicker } from "./ModelPicker";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage, DesktopSettingsPage } from "./SettingsPage";
 import { SessionBoundary } from "./error-boundary";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
@@ -262,6 +262,10 @@ export function WorkspaceShell() {
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}
+                          readOnly={isDesktopRuntime()}
+                          notice={isDesktopRuntime()
+                            ? "Goals run with the default model from settings.json. Model switching is not available in this release."
+                            : undefined}
                           onRefresh={app.refreshDirectory} onRetry={app.retryDirectoryGroup}
                           onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />
                       )}
@@ -277,8 +281,11 @@ export function WorkspaceShell() {
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogContent className="settings-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); settingsButton.current?.focus(); }}>
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
-              <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth} widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)}
-                onProvidersCommitted={app.invalidateDirectory} />
+              {isDesktopRuntime()
+                ? <DesktopSettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth}
+                    widthSaveError={widthSaveError} />
+                : <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth} widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)}
+                    onProvidersCommitted={app.invalidateDirectory} />}
             </DialogContent>
           </Dialog>
         </ResizablePanelGroup>

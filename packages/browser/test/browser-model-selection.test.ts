@@ -78,7 +78,7 @@ const chosen: GoalModelSelection = {
 function serviceFor(store: Store, resolve = async (modelId: string, current: GoalModelSelection): Promise<GoalModelSelection | undefined> =>
     modelId === "gpt-new" && current.provider === "openai" ? chosen : undefined,
     saveModelPreference?: (selection: GoalModelSelection) => Promise<void>,
-    readActiveGoalId?: () => string | undefined,
+    activeGoalIds?: () => readonly string[],
 ): BrowserGoalCommandService {
     return new BrowserGoalCommandService({
         store,
@@ -87,7 +87,7 @@ function serviceFor(store: Store, resolve = async (modelId: string, current: Goa
         modelSelectionCoordinator: new DefaultGoalModelSelectionCoordinator({ store }),
         resolveModelSelection: resolve,
         ...(saveModelPreference === undefined ? {} : { saveModelPreference }),
-        ...(readActiveGoalId === undefined ? {} : { readActiveGoalId }),
+        ...(activeGoalIds === undefined ? {} : { activeGoalIds }),
     });
 }
 
@@ -144,7 +144,7 @@ test("Action 审批拒绝选模；其他 Goal 运行期间仍可为已取消 Run
         action: { actionId: "action-1", toolId: "bash", input: { command: "pwd" } },
         status: "awaiting_approval",
     } as Goal["state"]["run"]["pendingAction"]);
-    const service = serviceFor(store, undefined, undefined, () => "another-goal");
+    const service = serviceFor(store, undefined, undefined, () => ["another-goal"]);
     assert.deepEqual(await service.selectModel("goal-1", { runId: "run-1", modelId: "gpt-new" }), {
         ok: false, error: "model_switch_not_allowed",
     });

@@ -1,8 +1,10 @@
 import {
+    BrowserGoalCommandService,
     projectBrowserModelCatalog,
     readBrowserGoalActivity,
     readBrowserGoalSession,
     toBrowserInteractionDetail,
+    toBrowserPermissionExemptions,
     type BrowserGoalApiPort,
     type BrowserModelCatalog,
     type BrowserModelSource,
@@ -53,6 +55,8 @@ export interface ProjectGoalApiDependencies {
  * 模型目录只发布项目当前配置的默认模型及其来源：桌面首版以默认模型创建 Goal，
  * 不提供在线目录、模型切换或默认偏好写入。默认选择在每次目录读取与创建受理时从
  * Runtime 读取，设置文件热加载后立即生效。读取类操作不推进执行，也不修改快照。
+ * Action 详情、审批预检、权限档位与豁免都委派同一项目的 Runtime 命令；终态 Goal
+ * 的归档与删除先经管理服务确认终态与关闭状态，再交给 Runtime 写入。
  *
  * @param dependencies - 同一项目实例及其 Runtime、Trigger、Store 与调度器。
  * @returns 可按 `workspaceId` 挂载到 `createBrowserGoalRoutes` 的端口。
@@ -80,6 +84,48 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             return { ok: true, selection };
         },
     });
+
+    const commandService = new BrowserGoalCommandService({
+        store: goals,
+        coordinator: {
+            listPermissionExemptions: async (ref) =>
+                toBrowserPermissionExemptions(await runtime.commands.listGrants(ref)),
+            revokePermissionExemption: ({ ref, exemptionId }) =>
+                runtime.commands.revokeGrant({ ref, grantId: exemptionId }),
+            reviewActionApproval: (request, control) => runtime.commands.reviewActionApproval(request, control),
+            getPermissionProfile: () => runtime.commands.getPermissionProfile(),
+            setPermissionProfile: (profile, expectedRevision) =>
+                runtime.commands.setPermissionProfile(profile, expectedRevision),
+        },
+        activeGoalIds: () => scheduler.assignments()
+            .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]),
+        control: { signal: runtime.abortController.signal },
+    });
+
+    /** Runtime 对终态 Goal 写入的稳定结果。 */
+    type GoalManagementOutcome = "ok" | "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs";
+
+    /**
+     * 在终态 Goal 上执行归档或删除，保留管理命令与 Runtime 两层的拒绝码。
+     *
+     * @param goalId - 要管理的 Goal 身份。
+     * @param operation - Runtime 已受理的终态写入。
+     * @returns 成功，或关闭、缺失、非终态与未结算输入的稳定拒绝码。
+     */
+    const manageTerminalGoal = async (
+        goalId: string,
+        operation: () => Promise<GoalManagementOutcome>,
+    ): Promise<
+        | { readonly ok: true }
+        | { readonly ok: false; readonly error: Exclude<GoalManagementOutcome, "ok"> | "service_shutting_down" }
+    > => {
+        let outcome: GoalManagementOutcome = "ok";
+        const guard = await commandService.manageTerminalGoal(goalId, async () => {
+            outcome = await operation();
+        });
+        if (guard !== "ok") return { ok: false, error: guard };
+        return outcome === "ok" ? { ok: true } : { ok: false, error: outcome };
+    };
 
     const modelSource = (selection: GoalModelSelection): BrowserModelSource => ({
         provider: selection.provider,
@@ -136,6 +182,9 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
 
     return {
         list: () => listProjectGoals(goals, triggers, scheduler),
+        setArchived: (goalId, archived) =>
+            manageTerminalGoal(goalId, () => runtime.manageGoal.setArchived(goalId, archived)),
+        deleteGoal: (goalId) => manageTerminalGoal(goalId, () => runtime.manageGoal.delete(goalId)),
         read: async (goalId) => {
             const goal = await readBrowserGoalSession(goalId, goals, runtime.readWorkspaceTrajectory);
             if (goal === undefined) return undefined;
@@ -150,6 +199,16 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         readState: (goalId) => session.readControlSnapshot(goalId),
         readActivity: (goalId, query) =>
             readBrowserGoalActivity(goalId, query, goals, runtime.readWorkspaceTrajectory),
+        readActionDetails: (goalId, runId, actionId) =>
+            commandService.readActionDetails(goalId, runId, actionId),
+        reviewActionApproval: (goalId, command) =>
+            commandService.reviewActionApproval(goalId, command),
+        listPermissionExemptions: (goalId, runId) =>
+            commandService.listPermissionExemptions(goalId, runId),
+        revokePermissionExemption: (goalId, command) =>
+            commandService.revokePermissionExemption(goalId, command),
+        getPermissionProfile: () => commandService.getPermissionProfile(),
+        setPermissionProfile: (command) => commandService.setPermissionProfile(command),
         readInteractionDetails: async (goalId, runId, interactionId) => {
             let goal;
             try {

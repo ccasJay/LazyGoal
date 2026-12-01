@@ -740,6 +740,52 @@ export function AppearanceSection(props: {
 }
 
 /**
+ * 桌面首版的设置面板。
+ *
+ * @remarks
+ * 桌面宿主不挂载设置文件读写与 Provider 动作路由，所以连接编辑、默认模型与模型切换
+ * 在应用内不可用；这些事实仍以 LazyGoal Home 下的 `settings.json` 为权威。已经打开的
+ * 项目自动应用有效改动，未能打开的项目必须修正文件后重新打开。面板保留浏览器本地
+ * 显示偏好，使桌面 Settings 入口仍有可用内容。
+ *
+ * @example
+ * ```tsx
+ * <DesktopSettingsPage activityWidth="standard" onActivityWidthChange={() => {}} />
+ * ```
+ */
+export function DesktopSettingsPage(props: {
+  readonly activityWidth: ActivityWidth;
+  readonly onActivityWidthChange: (width: ActivityWidth) => void;
+  readonly widthSaveError?: string | undefined;
+}) {
+  return (
+    <div className="settings-page settings-page-desktop">
+      <div className="settings-content">
+        <div className="settings-scroll">
+          <h3 className="settings-page-title">Desktop configuration</h3>
+          <p className="settings-page-sub">
+            LazyGoal Desktop reads provider connections and the default model from <code>settings.json</code> in your
+            LazyGoal home directory (<code>~/.lazygoal</code> unless <code>LAZYGOAL_HOME</code> is set).
+          </p>
+          <SettingsGroup label="Manual configuration" />
+          <SettingsRow title="Providers and default model"
+            description="This release does not edit settings.json. Declare provider connections, models, and the default selection in that file: open projects apply a valid change automatically, and a project that failed to open must be opened again." />
+          <SettingsRow title="Model switching"
+            description="Goals run with the configured default model. Switching a Run to another model is not available in this release." />
+          <AppearanceSection
+            appearance={{
+              activityWidth: props.activityWidth,
+              onActivityWidthChange: props.onActivityWidthChange,
+              ...(props.widthSaveError === undefined ? {} : { saveError: props.widthSaveError }),
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * 设置页容器：读取 `settings.json` 的脱敏投影，并管理分区、草稿、写入与冲突。
  *
  * @remarks

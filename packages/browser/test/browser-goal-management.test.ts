@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createBrowserGoalRoutes, type BrowserGoalApiPort } from "../src/index";
+import { BrowserGoalCommandService, createBrowserGoalRoutes, type BrowserGoalApiPort } from "../src/index";
+import type { Goal } from "../../runtime/src/index";
 
 function port(): BrowserGoalApiPort {
     return {
@@ -36,6 +37,30 @@ test("Goal 管理路由校验输入并区分成功、缺失与非终态", async 
     });
     assert.equal(revoke.status, 503);
     assert.deepEqual(await revoke.json(), { error: "service_shutting_down" });
+});
+
+test("终态管理按目标 Goal 检查全部活动绑定", async () => {
+    const terminalGoal = {
+        state: { run: { status: "completed" } },
+    } as unknown as Goal;
+    const service = new BrowserGoalCommandService({
+        store: {
+            restore: async (goalId) => goalId === "settling" || goalId === "idle" ? terminalGoal : undefined,
+        },
+        coordinator: {},
+        activeGoalIds: () => ["first-active", "settling"],
+    });
+    let touched = 0;
+    assert.equal(
+        await service.manageTerminalGoal("settling", async () => { touched += 1; }),
+        "goal_not_terminal",
+    );
+    assert.equal(touched, 0);
+    assert.equal(
+        await service.manageTerminalGoal("idle", async () => { touched += 1; }),
+        "ok",
+    );
+    assert.equal(touched, 1);
 });
 
 test("豁免撤销只从路径读取 exemptionId 并剥离请求体同名字段", async () => {

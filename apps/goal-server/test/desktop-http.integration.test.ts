@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
 
 const require = createRequire(import.meta.url);
@@ -16,6 +17,7 @@ const execFileAsync = promisify(execFile);
 const TOKEN = "desktop-http-test-token";
 const GOAL_ID = "shared-goal";
 const QUESTION_INTENT = "Ask the user one question, then wait for input.";
+const APPROVAL_INTENT = "Run the approval fixture";
 
 test("a desktop HTTP server answers a questionnaire in one project without touching the other", {
     timeout: 120_000,
@@ -202,6 +204,613 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
             await eventsA?.close();
             await eventsB?.close();
         }
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("a restarted desktop host restores one project's persisted Goal and leaves the other untouched", {
+    timeout: 180_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const goalId = "restart-goal";
+    let server = createDesktopHttpServer({
+        token: TOKEN,
+        env: environment.env,
+        externalId: "desktop-http-restart",
+    });
+    try {
+        const first = await server.start(0);
+        let request = createClient(first.origin);
+
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        const workspaceA = readString(openedA.body, "workspaceId");
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const workspaceB = readString(openedB.body, "workspaceId");
+        const goalsA = `/api/projects/${workspaceA}/goals`;
+        const goalsB = `/api/projects/${workspaceB}/goals`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId, inputId: "restart-a-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        const runA = readString(createdA.body, "runId");
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId, inputId: "restart-b-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runB = readString(createdB.body, "runId");
+
+        const waitingA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.waitingFor === "ask_user");
+        const interactionA = readInteraction(waitingA);
+        const waitingB = await waitForSession(request, `${goalsB}/${goalId}`, (session) =>
+            session.waitingFor === "ask_user");
+        assert.equal(waitingB.runId, runB);
+
+        await server.close();
+
+        server = createDesktopHttpServer({
+            token: TOKEN,
+            env: environment.env,
+            externalId: "desktop-http-restart",
+        });
+        const second = await server.start(0);
+        request = createClient(second.origin);
+        const listed = await request("/api/projects");
+        assert.equal(listed.status, 200, JSON.stringify(listed.body));
+        assert.deepEqual(listed.body.projects, [], "a new host starts without selected projects");
+
+        const reopenedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(reopenedA.status, 200, JSON.stringify(reopenedA.body));
+        assert.equal(
+            readString(reopenedA.body, "workspaceId"),
+            workspaceA,
+            "a project keeps its workspace identity across host restarts",
+        );
+
+        const restoredA = await waitForSession(request, `${goalsA}/${goalId}`, () => true);
+        assert.equal(restoredA.runId, runA, "the restarted host restores the same Run");
+        assert.equal(restoredA.runStatus, "waiting");
+        assert.equal(restoredA.interaction?.interactionId, interactionA.interactionId);
+        assert.equal(restoredA.needsRecovery, true, "host exit leaves recovery evidence for the next owner");
+
+        const unopenedB = await request(`${goalsB}/${goalId}?view=state`);
+        assert.equal(unopenedB.status, 404, JSON.stringify(unopenedB.body));
+        assert.equal(unopenedB.body.error, "project_not_open");
+
+        const resumed = await request(`${goalsA}/${goalId}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume",
+                inputId: "restart-a-resume",
+                runId: runA,
+                commitRevision: restoredA.commitRevision,
+            },
+        });
+        assert.equal(resumed.status, 202, JSON.stringify(resumed.body));
+        const owned = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.needsRecovery === false);
+        assert.equal(owned.runId, runA);
+
+        await answerPendingQuestion(request, `${goalsA}/${goalId}`, runA, interactionA, "restart-a-answer");
+        const answerReceipt = await request(`${goalsA}/${goalId}/inputs/restart-a-answer`);
+        assert.equal(answerReceipt.status, 200, JSON.stringify(answerReceipt.body));
+        assert.equal(
+            (answerReceipt.body.receipt as Record<string, unknown>).status,
+            "applied",
+            "the resumed Run applies the answer",
+        );
+        // 宿主退出终止了原 Worker；新 Worker 的脚本化模型从首个响应重新开始，所以恢复后的 Run 先回到问卷等待。
+        const advanced = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.interaction !== undefined && session.interaction.interactionId !== interactionA.interactionId);
+        assert.equal(advanced.runId, runA, "the resumed Run keeps its original identity");
+
+        await answerPendingQuestion(request, `${goalsA}/${goalId}`, runA, readInteraction(advanced), "restart-a-answer-2");
+        const completedA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.runStatus === "completed");
+        assert.equal(completedA.runId, runA);
+
+        const reopenedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(reopenedB.status, 200, JSON.stringify(reopenedB.body));
+        assert.equal(readString(reopenedB.body, "workspaceId"), workspaceB);
+        const untouchedB = await waitForSession(request, `${goalsB}/${goalId}`, () => true);
+        assert.equal(untouchedB.runId, runB, "answering A does not replace B's Run");
+        assert.equal(untouchedB.runStatus, "waiting", "answering A does not advance B");
+        assert.equal(untouchedB.interaction?.requestId, waitingB.interaction?.requestId);
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("closing a project event stream keeps its Goal running and resubscribing reads the committed result", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const goalId = "detached-subscription";
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+
+        const created = await request(goals, {
+            method: "POST",
+            body: { goalId, inputId: "detach-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const runId = readString(created.body, "runId");
+        const waiting = await waitForSession(request, `${goals}/${goalId}`, (session) =>
+            session.waitingFor === "ask_user");
+        const interaction = readInteraction(waiting);
+
+        const firstEvents = await openEventStream(address.origin, `${goals}/${goalId}/events`);
+        try {
+            const sync = await firstEvents.next(10_000);
+            assert.ok(sync !== undefined, "the stream must start with a state sync");
+            assert.equal(sync.type, "state_sync");
+        } finally {
+            await firstEvents.close();
+        }
+
+        await answerPendingQuestion(request, `${goals}/${goalId}`, runId, interaction, "detach-answer");
+        const completed = await waitForSession(request, `${goals}/${goalId}`, (session) =>
+            session.runStatus === "completed");
+        assert.equal(completed.runId, runId, "execution continues without a subscriber");
+
+        const resubscribed = await openEventStream(address.origin, `${goals}/${goalId}/events`);
+        try {
+            const sync = await resubscribed.next(10_000);
+            assert.ok(sync !== undefined, "resubscribing must deliver a state sync");
+            assert.equal(sync.type, "state_sync");
+            assert.equal(readEventState(sync).runId, runId);
+            assert.equal(readEventState(sync).runStatus, "completed");
+        } finally {
+            await resubscribed.close();
+        }
+
+        const messages = await request(`${goals}/${goalId}/messages?limit=50`);
+        assert.equal(messages.status, 200, JSON.stringify(messages.body));
+        const committed = (messages.body.messages as readonly Record<string, unknown>[])
+            .some((message) => message.role === "assistant" && message.runId === runId);
+        assert.equal(committed, true, "the committed answer is persisted after the stream closed");
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("a project reviews and decides its own action approvals without touching another project", {
+    timeout: 240_000,
+    skip: !isSeatbeltSupported(),
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const goalId = "approval-goal";
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        const workspaceA = readString(openedA.body, "workspaceId");
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const workspaceB = readString(openedB.body, "workspaceId");
+        const goalsA = `/api/projects/${workspaceA}/goals`;
+        const goalsB = `/api/projects/${workspaceB}/goals`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId, inputId: "approval-a-create", intent: APPROVAL_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        const runA = readString(createdA.body, "runId");
+        const waitingA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.waitingFor === "action_approval");
+        const interactionA = readInteraction(waitingA);
+        assert.equal(interactionA.kind, "action_approval");
+        const actionA = interactionA.actionId ?? interactionA.requestId;
+        assert.ok(actionA !== undefined, "the approval wait exposes its Action identity");
+
+        const details = await request(
+            `${goalsA}/${goalId}/actions/${encodeURIComponent(actionA)}?runId=${encodeURIComponent(runA)}`,
+        );
+        assert.equal(details.status, 200, JSON.stringify(details.body));
+        assert.equal(details.body.toolId, "bash");
+        assert.ok(typeof details.body.input === "object" && details.body.input !== null);
+
+        const staleDetails = await request(
+            `${goalsA}/${goalId}/actions/${encodeURIComponent(actionA)}?runId=stale-run`,
+        );
+        assert.equal(staleDetails.status, 409, JSON.stringify(staleDetails.body));
+        assert.equal(staleDetails.body.error, "stale_run");
+        const mismatchedDetails = await request(
+            `${goalsA}/${goalId}/actions/${encodeURIComponent("action:missing")}?runId=${encodeURIComponent(runA)}`,
+        );
+        assert.equal(mismatchedDetails.status, 409, JSON.stringify(mismatchedDetails.body));
+        assert.equal(mismatchedDetails.body.error, "action_not_waiting");
+
+        const review = await request(`${goalsA}/${goalId}/action-reviews`, {
+            method: "POST",
+            body: { runId: runA, actionId: actionA, input: details.body.input, scope: "workspace" },
+        });
+        assert.equal(review.status, 200, JSON.stringify(review.body));
+        const reviewed = review.body.review;
+        assert.ok(typeof reviewed === "object" && reviewed !== null);
+        const reviewBody = reviewed as Record<string, unknown>;
+        const availableScopes = reviewBody.availableScopes;
+        assert.ok(Array.isArray(availableScopes), "the review reports its available scopes");
+        assert.deepEqual(
+            new Set(availableScopes as readonly string[]),
+            new Set(["action", "goal", "workspace"]),
+            "a sandbox approval can persist beyond the single Action",
+        );
+        const reviewRef = readString(reviewBody, "reviewRef");
+
+        const staleReview = await request(`${goalsA}/${goalId}/action-reviews`, {
+            method: "POST",
+            body: { runId: "stale-run", actionId: actionA },
+        });
+        assert.equal(staleReview.status, 409, JSON.stringify(staleReview.body));
+        assert.equal(staleReview.body.error, "stale_run");
+        const mismatchedReview = await request(`${goalsA}/${goalId}/action-reviews`, {
+            method: "POST",
+            body: { runId: runA, actionId: "action:missing" },
+        });
+        assert.equal(mismatchedReview.status, 422, JSON.stringify(mismatchedReview.body));
+        assert.equal(mismatchedReview.body.error, "action_id_mismatch");
+        const mismatchedControlReview = await request(`/api/projects/${workspaceA}/api/control`, {
+            method: "POST",
+            body: { kind: "action_review", intentId: "intent-review", goalId, runId: runA, actionId: "action:missing" },
+        });
+        assert.equal(mismatchedControlReview.status, 409, JSON.stringify(mismatchedControlReview.body));
+        assert.equal(mismatchedControlReview.body.status, "rejected");
+        assert.equal(mismatchedControlReview.body.error, "action_id_mismatch");
+
+        const eventsA = await openEventStream(address.origin, `${goalsA}/${goalId}/events`);
+        try {
+            const syncA = await eventsA.next(10_000);
+            assert.ok(syncA !== undefined, "the approval subscriber must receive an initial state sync");
+            assert.equal(syncA.type, "state_sync");
+            assert.equal(readEventState(syncA).runId, runA);
+            assert.equal(readEventState(syncA).interaction?.actionId, actionA);
+
+            const approved = await request(`${goalsA}/${goalId}/inputs`, {
+                method: "POST",
+                body: {
+                    kind: "respond",
+                    inputId: "approval-a-answer",
+                    runId: runA,
+                    requestId: actionA,
+                    response: {
+                        kind: "approve_action_revision",
+                        actionId: actionA,
+                        input: reviewBody.finalInput,
+                        reviewRef,
+                        scope: "workspace",
+                    },
+                },
+            });
+            assert.equal(approved.status, 202, JSON.stringify(approved.body));
+            const decidedA = await waitForEventState(eventsA, (state) =>
+                state.interaction?.actionId !== actionA && state.runStatus === "completed");
+            assert.equal(decidedA.runId, runA, "the subscriber observes the approved Run completing");
+        } finally {
+            await eventsA.close();
+        }
+
+        const completedA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.runStatus === "completed");
+        assert.equal(completedA.runId, runA);
+        assert.equal(await readFile(join(environment.projectA, "approved.txt"), "utf8"), "approved");
+
+        const exemptions = await request(`${goalsA}/${goalId}/exemptions?runId=${encodeURIComponent(runA)}`);
+        assert.equal(exemptions.status, 200, JSON.stringify(exemptions.body));
+        const grants = exemptions.body.exemptions as readonly Record<string, unknown>[];
+        const workspaceGrant = grants.find((grant) => grant.scope === "workspace" && grant.status === "active");
+        assert.ok(workspaceGrant !== undefined, "the workspace-scoped approval stays visible as an exemption");
+        const exemptionId = readString(workspaceGrant, "id");
+
+        const revoked = await request(`/api/projects/${workspaceA}/api/control`, {
+            method: "POST",
+            body: { kind: "exemption_revoke", intentId: "intent-revoke", goalId, runId: runA, exemptionId },
+        });
+        assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+        assert.equal(revoked.body.status, "accepted");
+        const afterRevoke = await request(`${goalsA}/${goalId}/exemptions?runId=${encodeURIComponent(runA)}`);
+        assert.equal(afterRevoke.status, 200, JSON.stringify(afterRevoke.body));
+        const revokedGrant = (afterRevoke.body.exemptions as readonly Record<string, unknown>[])
+            .find((grant) => grant.id === exemptionId);
+        assert.equal(revokedGrant?.status, "revoked");
+
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId, inputId: "approval-b-create", intent: APPROVAL_INTENT },
+        });
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runB = readString(createdB.body, "runId");
+        const waitingB = await waitForSession(request, `${goalsB}/${goalId}`, (session) =>
+            session.waitingFor === "action_approval");
+        const interactionB = readInteraction(waitingB);
+        const actionB = interactionB.actionId ?? interactionB.requestId;
+        assert.ok(actionB !== undefined);
+        const detailsB = await request(
+            `${goalsB}/${goalId}/actions/${encodeURIComponent(actionB)}?runId=${encodeURIComponent(runB)}`,
+        );
+        assert.equal(detailsB.status, 200, JSON.stringify(detailsB.body));
+
+        const eventsB = await openEventStream(address.origin, `${goalsB}/${goalId}/events`);
+        try {
+            const rejected = await request(`${goalsB}/${goalId}/inputs`, {
+                method: "POST",
+                body: {
+                    kind: "respond",
+                    inputId: "approval-b-answer",
+                    runId: runB,
+                    requestId: actionB,
+                    response: { kind: "reject_action", actionId: actionB, reason: "Do not touch the network." },
+                },
+            });
+            assert.equal(rejected.status, 202, JSON.stringify(rejected.body));
+            const decidedB = await waitForEventState(eventsB, (state) =>
+                state.interaction?.actionId !== actionB
+                && (state.runStatus === "completed" || state.runStatus === "failed"));
+            assert.equal(decidedB.runId, runB);
+            assert.equal(decidedB.runStatus, "completed", "the rejection is observed and the Run continues");
+            await assert.rejects(
+                readFile(join(environment.projectB, "approved.txt"), "utf8"),
+                /ENOENT/,
+                "a rejected Action must not execute",
+            );
+        } finally {
+            await eventsB.close();
+        }
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("a project reads and updates its permission profile while another project keeps its own", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const goalId = "permission-goal";
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        const workspaceA = readString(openedA.body, "workspaceId");
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const workspaceB = readString(openedB.body, "workspaceId");
+        const projectA = `/api/projects/${workspaceA}`;
+        const projectB = `/api/projects/${workspaceB}`;
+        const goalsA = `${projectA}/goals`;
+        const goalsB = `${projectB}/goals`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId, inputId: "permission-a-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        const runA = readString(createdA.body, "runId");
+        await waitForSession(request, `${goalsA}/${goalId}`, (session) => session.waitingFor === "ask_user");
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId, inputId: "permission-b-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runB = readString(createdB.body, "runId");
+        await waitForSession(request, `${goalsB}/${goalId}`, (session) => session.waitingFor === "ask_user");
+
+        const initialA = await request(`${projectA}/api/project/permission-profile`);
+        assert.equal(initialA.status, 200, JSON.stringify(initialA.body));
+        assert.equal((initialA.body.profile as Record<string, unknown>).sandbox, "workspace-write");
+        assert.equal((initialA.body.profile as Record<string, unknown>).reviewer, "user");
+        assert.equal(initialA.body.revision, 0);
+
+        const automaticProfile = { sandbox: "workspace-write", approvals: "on-request", reviewer: "auto_review", writableRoots: [] };
+        const updatedA = await request(`${projectA}/api/project/permission-profile`, {
+            method: "POST",
+            body: { profile: automaticProfile, expectedRevision: initialA.body.revision },
+        });
+        assert.equal(updatedA.status, 200, JSON.stringify(updatedA.body));
+        assert.equal((updatedA.body.profile as Record<string, unknown>).reviewer, "auto_review");
+        assert.equal(updatedA.body.revision, 1);
+
+        const staleWriteA = await request(`${projectA}/api/project/permission-profile`, {
+            method: "POST",
+            body: {
+                profile: { sandbox: "read-only", approvals: "on-request", reviewer: "user", writableRoots: [] },
+                expectedRevision: initialA.body.revision,
+            },
+        });
+        assert.equal(staleWriteA.status, 409, JSON.stringify(staleWriteA.body));
+        assert.equal(staleWriteA.body.error, "conflict");
+        assert.equal((staleWriteA.body.profile as Record<string, unknown>).reviewer, "auto_review");
+        assert.equal(staleWriteA.body.revision, 1);
+
+        const afterConflictA = await request(`${projectA}/api/project/permission-profile`);
+        assert.equal(afterConflictA.status, 200, JSON.stringify(afterConflictA.body));
+        assert.equal((afterConflictA.body.profile as Record<string, unknown>).reviewer, "auto_review");
+        assert.equal(afterConflictA.body.revision, 1, "a conflicting write keeps the stored revision");
+
+        const untouchedB = await request(`${projectB}/api/project/permission-profile`);
+        assert.equal(untouchedB.status, 200, JSON.stringify(untouchedB.body));
+        assert.equal((untouchedB.body.profile as Record<string, unknown>).reviewer, "user", "another project keeps its own profile");
+        assert.equal(untouchedB.body.revision, 0);
+
+        const readOnlyViaControl = await request(`${projectB}/api/control`, {
+            method: "POST",
+            body: {
+                kind: "permission_profile",
+                intentId: "intent-profile-b",
+                profile: { sandbox: "read-only", approvals: "on-request", reviewer: "user", writableRoots: [] },
+                expectedRevision: untouchedB.body.revision,
+            },
+        });
+        assert.equal(readOnlyViaControl.status, 200, JSON.stringify(readOnlyViaControl.body));
+        assert.equal(readOnlyViaControl.body.status, "accepted");
+        const conflictViaControl = await request(`${projectB}/api/control`, {
+            method: "POST",
+            body: {
+                kind: "permission_profile",
+                intentId: "intent-profile-b-stale",
+                profile: automaticProfile,
+                expectedRevision: untouchedB.body.revision,
+            },
+        });
+        assert.equal(conflictViaControl.status, 409, JSON.stringify(conflictViaControl.body));
+        assert.equal(conflictViaControl.body.status, "rejected");
+        assert.equal(conflictViaControl.body.error, "conflict");
+
+        const readOnlyB = await request(`${projectB}/api/project/permission-profile`);
+        assert.equal(readOnlyB.status, 200, JSON.stringify(readOnlyB.body));
+        assert.equal((readOnlyB.body.profile as Record<string, unknown>).sandbox, "read-only");
+        const isolatedA = await request(`${projectA}/api/project/permission-profile`);
+        assert.equal(isolatedA.status, 200, JSON.stringify(isolatedA.body));
+        assert.equal((isolatedA.body.profile as Record<string, unknown>).sandbox, "workspace-write");
+        assert.equal((isolatedA.body.profile as Record<string, unknown>).reviewer, "auto_review");
+
+        const exemptionsA = await request(`${goalsA}/${goalId}/exemptions?runId=${encodeURIComponent(runA)}`);
+        assert.equal(exemptionsA.status, 200, JSON.stringify(exemptionsA.body));
+        assert.deepEqual(exemptionsA.body.exemptions, []);
+        const exemptionsB = await request(`${goalsB}/${goalId}/exemptions?runId=${encodeURIComponent(runB)}`);
+        assert.equal(exemptionsB.status, 200, JSON.stringify(exemptionsB.body));
+        assert.deepEqual(exemptionsB.body.exemptions, []);
+        const staleExemptions = await request(`${goalsA}/${goalId}/exemptions?runId=stale-run`);
+        assert.equal(staleExemptions.status, 409, JSON.stringify(staleExemptions.body));
+        assert.equal(staleExemptions.body.error, "stale_run");
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("a project archives and deletes only its own terminal Goal", { timeout: 180_000 }, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const goalId = "managed-goal";
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        const workspaceA = readString(openedA.body, "workspaceId");
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const workspaceB = readString(openedB.body, "workspaceId");
+        const goalsA = `/api/projects/${workspaceA}/goals`;
+        const goalsB = `/api/projects/${workspaceB}/goals`;
+        const controlA = `/api/projects/${workspaceA}/api/control`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId, inputId: "manage-a-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        const runA = readString(createdA.body, "runId");
+        const waitingA = await waitForSession(request, `${goalsA}/${goalId}`, (session) =>
+            session.waitingFor === "ask_user");
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId, inputId: "manage-b-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runB = readString(createdB.body, "runId");
+        await waitForSession(request, `${goalsB}/${goalId}`, (session) => session.waitingFor === "ask_user");
+
+        const archiveRunning = await request(controlA, {
+            method: "POST",
+            body: { kind: "goal_archive", intentId: "intent-archive-running", goalId, archived: true },
+        });
+        assert.equal(archiveRunning.status, 409, JSON.stringify(archiveRunning.body));
+        assert.equal(archiveRunning.body.status, "rejected");
+        assert.equal(archiveRunning.body.error, "goal_not_terminal");
+        const deleteRunning = await request(controlA, {
+            method: "POST",
+            body: { kind: "goal_delete", intentId: "intent-delete-running", goalId },
+        });
+        assert.equal(deleteRunning.status, 409, JSON.stringify(deleteRunning.body));
+        assert.equal(deleteRunning.body.error, "goal_not_terminal");
+        const archiveRunningRest = await request(`${goalsA}/${goalId}/archive`, {
+            method: "POST",
+            body: { archived: true },
+        });
+        assert.equal(archiveRunningRest.status, 409, JSON.stringify(archiveRunningRest.body));
+        assert.equal(archiveRunningRest.body.error, "goal_not_terminal");
+        const deleteRunningRest = await request(`${goalsA}/${goalId}`, { method: "DELETE" });
+        assert.equal(deleteRunningRest.status, 409, JSON.stringify(deleteRunningRest.body));
+        assert.equal(deleteRunningRest.body.error, "goal_not_terminal");
+
+        await answerPendingQuestion(request, `${goalsA}/${goalId}`, runA, readInteraction(waitingA), "manage-a-answer");
+        await waitForSession(request, `${goalsA}/${goalId}`, (session) => session.runStatus === "completed");
+        await waitForExecutionInactive(request, `${goalsA}/${goalId}`);
+
+        const archived = await request(controlA, {
+            method: "POST",
+            body: { kind: "goal_archive", intentId: "intent-archive", goalId, archived: true },
+        });
+        assert.equal(archived.status, 200, JSON.stringify(archived.body));
+        assert.equal(archived.body.status, "accepted");
+        const listedArchived = await request(goalsA);
+        assert.equal(listedArchived.status, 200, JSON.stringify(listedArchived.body));
+        const archivedItem = (listedArchived.body.goals as readonly Record<string, unknown>[])
+            .find((goal) => goal.goalId === goalId);
+        assert.equal(archivedItem?.archived, true);
+
+        const unarchived = await request(`${goalsA}/${goalId}/archive`, {
+            method: "POST",
+            body: { archived: false },
+        });
+        assert.equal(unarchived.status, 200, JSON.stringify(unarchived.body));
+        assert.equal(unarchived.body.ok, true);
+        const listedUnarchived = await request(goalsA);
+        const unarchivedItem = (listedUnarchived.body.goals as readonly Record<string, unknown>[])
+            .find((goal) => goal.goalId === goalId);
+        assert.equal(unarchivedItem?.archived, false);
+
+        const deleted = await request(controlA, {
+            method: "POST",
+            body: { kind: "goal_delete", intentId: "intent-delete", goalId },
+        });
+        assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+        assert.equal(deleted.body.status, "accepted");
+        const deletedGoal = await request(`${goalsA}/${goalId}`);
+        assert.equal(deletedGoal.status, 404, JSON.stringify(deletedGoal.body));
+        assert.equal(deletedGoal.body.error, "goal_not_found");
+        const listedAfterDelete = await request(goalsA);
+        assert.equal(
+            (listedAfterDelete.body.goals as readonly Record<string, unknown>[])
+                .some((goal) => goal.goalId === goalId),
+            false,
+        );
+
+        const untouchedB = await request(`${goalsB}/${goalId}?view=state`);
+        assert.equal(untouchedB.status, 200, JSON.stringify(untouchedB.body));
+        const sessionB = readSession(untouchedB.body);
+        assert.equal(sessionB.runId, runB, "deleting A's Goal does not touch B's Goal with the same ID");
+        assert.equal(sessionB.runStatus, "waiting");
+        const listedB = await request(goalsB);
+        const itemB = (listedB.body.goals as readonly Record<string, unknown>[])
+            .find((goal) => goal.goalId === goalId);
+        assert.equal(itemB?.archived, false);
     } finally {
         await server.close().catch(() => undefined);
         await killWorkerProcesses();
@@ -529,12 +1138,16 @@ class SseReader {
 interface SessionState extends Record<string, unknown> {
     readonly runId: string;
     readonly runStatus: string;
+    readonly commitRevision: number;
+    readonly executionOwner?: boolean;
+    readonly needsRecovery?: boolean;
     readonly waitingFor?: string;
     readonly interaction?: {
         readonly interactionId: string;
         readonly kind: string;
         readonly runId: string;
         readonly requestId?: string;
+        readonly actionId?: string;
     };
     readonly messages?: { readonly count: number };
 }
@@ -551,11 +1164,17 @@ function readEventState(event: Record<string, unknown>): SessionState {
     return state as SessionState;
 }
 
-function readInteraction(session: SessionState) {
+function readInteraction(session: SessionState): NonNullable<SessionState["interaction"]> {
     const interaction = session.interaction;
     assert.ok(interaction !== undefined, "Expected a pending interaction");
-    assert.ok(typeof interaction.requestId === "string", "Expected the interaction request identity");
-    return { ...interaction, requestId: interaction.requestId };
+    return interaction;
+}
+
+/** @returns 当前问卷等待的请求身份；Action 审批等待没有该身份。 */
+function requireRequestId(interaction: { readonly requestId?: string }): string {
+    const requestId = interaction.requestId;
+    assert.ok(typeof requestId === "string", "Expected the interaction request identity");
+    return requestId;
 }
 
 function readString(body: Record<string, unknown>, key: string): string {
@@ -563,6 +1182,45 @@ function readString(body: Record<string, unknown>, key: string): string {
     assert.equal(typeof value, "string", `Expected ${key} to be a string`);
     if (typeof value !== "string") assert.fail(`Expected ${key}`);
     return value;
+}
+
+/**
+ * 回答当前问卷等待，使用详情中的第一个问题与第一个选项。
+ *
+ * @remarks
+ * 只在测试中用来推进脚本化模型的固定问卷；不改变生产读取或回答路径。
+ */
+async function answerPendingQuestion(
+    request: TestClient,
+    goalPath: string,
+    runId: string,
+    interaction: { readonly interactionId: string; readonly requestId?: string },
+    inputId: string,
+): Promise<void> {
+    const requestId = requireRequestId(interaction);
+    const details = await request(
+        `${goalPath}/interaction-details?runId=${encodeURIComponent(runId)}`
+            + `&interactionId=${encodeURIComponent(interaction.interactionId)}`,
+    );
+    assert.equal(details.status, 200, JSON.stringify(details.body));
+    const detail = details.body.detail;
+    assert.ok(typeof detail === "object" && detail !== null);
+    const question = ((detail as Record<string, unknown>).questions as readonly Record<string, unknown>[])[0];
+    assert.ok(question !== undefined);
+    const questionId = readString(question, "id");
+    const options = question.options as readonly Record<string, unknown>[];
+    const optionId = readString(options[0] ?? {}, "id");
+    const answered = await request(`${goalPath}/inputs`, {
+        method: "POST",
+        body: {
+            kind: "respond",
+            inputId,
+            runId,
+            requestId,
+            response: { kind: "answer_ask_user", answers: [{ questionId, optionIds: [optionId] }] },
+        },
+    });
+    assert.equal(answered.status, 202, JSON.stringify(answered.body));
 }
 
 async function waitForSession(
@@ -581,6 +1239,8 @@ async function waitForSession(
                 runStatus: session.runStatus,
                 waitingFor: session.waitingFor,
                 interactionId: session.interaction?.interactionId,
+                executionOwner: session.executionOwner,
+                needsRecovery: session.needsRecovery,
             });
             if (predicate(session)) return session;
         } else {
@@ -589,6 +1249,59 @@ async function waitForSession(
         await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`Timed out waiting for the session; last state ${last}`);
+}
+
+/**
+ * 读取事件流直到一条状态同步满足条件。
+ *
+ * @remarks
+ * 只用 SSE 自身投递的 `state_sync` 判断，不额外轮询 HTTP，因此能观察订阅路径的结果。
+ */
+async function waitForEventState(
+    events: SseReader,
+    predicate: (state: SessionState) => boolean,
+    timeoutMs = 60_000,
+): Promise<SessionState> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const event = await events.next(Math.max(1, deadline - Date.now()));
+        assert.ok(event !== undefined, "the event stream must deliver the expected state");
+        if (event.type !== "state_sync") continue;
+        const state = readEventState(event);
+        if (predicate(state)) return state;
+    }
+    throw new Error("Timed out waiting for a matching state sync");
+}
+
+/**
+ * 等待 Worker 释放终态 Goal。
+ *
+ * @remarks
+ * 归档与删除会拒绝仍持有 Worker 绑定的 Goal，因此测试先等目录报 `inactive`，
+ * 不把调度时机带来的偶然失败当成契约。
+ */
+async function waitForExecutionInactive(
+    request: TestClient,
+    goalPath: string,
+    timeoutMs = 30_000,
+): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let last = "unreadable";
+    while (Date.now() < deadline) {
+        const response = await request(goalPath);
+        if (response.status === 200) {
+            const execution = response.body.goal;
+            const state = typeof execution === "object" && execution !== null
+                ? ((execution as Record<string, unknown>).execution as Record<string, unknown> | undefined)?.state
+                : undefined;
+            last = JSON.stringify(state);
+            if (state === "inactive") return;
+        } else {
+            last = `${response.status} ${JSON.stringify(response.body)}`;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`Timed out waiting for the Worker to release the Goal; last state ${last}`);
 }
 
 async function settleWithin<T>(promise: Promise<T>, timeoutMs: number): Promise<T | "timeout"> {

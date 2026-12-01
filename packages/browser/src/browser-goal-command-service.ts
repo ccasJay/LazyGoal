@@ -16,6 +16,7 @@ import {
 } from "../../runtime/src/index";
 import {
     PermissionProfileConflictError,
+    type PermissionExemptionSummary,
     type PermissionProfile,
     type ProjectPermissionProfile,
 } from "../../permission/src/index";
@@ -118,13 +119,13 @@ export interface BrowserGoalCoordinator {
  *
  * @remarks
  * 本服务不再持有执行预约、内存受理去重或后台推进：会话执行所有权属于 Runtime
- * 会话所有者，`readActiveGoalId` 用于管理写入的前置检查。
+ * 会话所有者，`activeGoalIds` 提供管理写入与 supervisor busy 判定所需的全部活动 Goal。
  *
  * @example
  * ```ts
  * const dependencies: BrowserGoalCommandDependencies = {
  *     store, coordinator, profileId: "default",
- *     readActiveGoalId: () => sessions.activeGoal,
+ *     activeGoalIds: () => sessions.activeGoalIds(),
  * };
  * ```
  */
@@ -143,8 +144,8 @@ export interface BrowserGoalCommandDependencies {
     readonly modelSelectionCoordinator?: GoalModelSelectionCoordinator;
     /** Goal 模型提交后保存 Web 工作区偏好；失败不会撤销已提交选择。 */
     readonly saveModelPreference?: (selection: GoalModelSelection) => Promise<void>;
-    /** 读取 Runtime 会话所有者的当前活动 Goal；用于 busy 判定。 */
-    readonly readActiveGoalId?: () => string | undefined;
+    /** 读取 Runtime 会话所有者当前持有的全部活动 Goal；按目标身份检查，避免遗漏并行绑定。 */
+    readonly activeGoalIds?: () => readonly string[];
     /** 当前加载的 supervisor Profile；缺失时提升返回稳定错误。 */
     readonly supervisorProfile?: () => AgentProfile | undefined;
     /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
@@ -192,7 +193,7 @@ export class BrowserGoalCommandService {
         if (goal === undefined) return "goal_not_found";
         const status = goal.state.run.status;
         if (!isRunEnded(status)) return "goal_not_terminal";
-        if (this.dependencies.readActiveGoalId?.() === goalId) return "goal_not_terminal";
+        if (this.activeGoalIds().includes(goalId)) return "goal_not_terminal";
         if (this.isShuttingDown()) return "service_shutting_down";
         await operation();
         return "ok";
@@ -280,8 +281,8 @@ export class BrowserGoalCommandService {
     ): Promise<BrowserGoalSupervisorResult> {
         return this.serializeSupervisorOperation(async () => {
             if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-            const active = this.dependencies.readActiveGoalId?.();
-            if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
+            const active = this.activeGoalIds();
+            if (active.some(activeId => activeId !== goalId)) return { ok: false, error: "goal_busy" };
             const goal = await this.dependencies.store.restore(goalId);
             if (goal === undefined) return { ok: false, error: "goal_not_found" };
             if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
@@ -337,8 +338,8 @@ export class BrowserGoalCommandService {
     ): Promise<BrowserGoalSupervisorResult> {
         return this.serializeSupervisorOperation(async () => {
             if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-            const active = this.dependencies.readActiveGoalId?.();
-            if (active !== undefined && active !== goalId) return { ok: false, error: "goal_busy" };
+            const active = this.activeGoalIds();
+            if (active.some(activeId => activeId !== goalId)) return { ok: false, error: "goal_busy" };
             const goal = await this.dependencies.store.restore(goalId);
             if (goal === undefined) return { ok: false, error: "goal_not_found" };
             if (goal.state.run.id !== command.runId) return { ok: false, error: "stale_run" };
@@ -640,6 +641,10 @@ export class BrowserGoalCommandService {
     private isShuttingDown(): boolean {
         return this.dependencies.control?.signal?.aborted === true;
     }
+
+    private activeGoalIds(): readonly string[] {
+        return this.dependencies.activeGoalIds?.() ?? [];
+    }
 }
 
 /** 把已持久化的权限档位投影为 wire 形状。 */
@@ -660,6 +665,36 @@ function toPermissionProfile(profile: BrowserPermissionProfile): PermissionProfi
         reviewer: profile.reviewer,
         writableRoots: [...profile.writableRoots],
     };
+}
+
+/**
+ * 把 Runtime 已持久化的边界豁免投影为 wire 摘要。
+ *
+ * @remarks
+ * 只发布界面列出与撤销所需的身份、范围与能力字段；Tool 身份摘要、workspace 与
+ * Goal 归属等内部记录不进入 wire。
+ *
+ * @param exemptions - `listGrants` 返回的统一授权列表。
+ * @returns 与输入同序的 wire 摘要。
+ * @example
+ * ```ts
+ * const exemptions = toBrowserPermissionExemptions(await coordinator.listGrants({ goalId, runId }));
+ * ```
+ */
+export function toBrowserPermissionExemptions(
+    exemptions: readonly PermissionExemptionSummary[],
+): readonly BrowserPermissionExemptionSummary[] {
+    return exemptions.map((exemption) => ({
+        id: exemption.id,
+        scope: exemption.scope,
+        network: exemption.network,
+        extraFiles: exemption.extraFiles.map((file) => ({
+            canonicalPath: file.canonicalPath,
+            access: file.access,
+            kind: file.kind,
+        })),
+        status: exemption.status,
+    }));
 }
 
 /** 把 Runtime 审批预检拒绝码投影为 wire 稳定错误码。 */

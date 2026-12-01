@@ -73,7 +73,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 每个已打开项目还挂载六组只读路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由不注入工作区数据目录，`POST /api/project/architecture/metrics/refresh` 在 sidecar 中返回 `503 metrics_refresh_unavailable`。
 
-`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。模型目录只发布项目当前配置的默认模型，默认选择在每次目录读取与创建受理时从 Runtime 重新读取，设置文件热加载后立即跟随；在线目录、模型切换与默认偏好写入尚未接入桌面入口。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
+`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令：归档与删除先由管理服务确认关闭状态、终态与目标 Goal 的全部 Worker 归属，再交给 Runtime 写入，两层拒绝码都保留。模型目录只发布项目当前配置的默认模型，默认选择在每次目录读取与创建受理时从 Runtime 重新读取，设置文件热加载后立即跟随；在线目录、模型切换与默认偏好写入尚未接入桌面入口。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 
 ## Sidecar 进程契约
 

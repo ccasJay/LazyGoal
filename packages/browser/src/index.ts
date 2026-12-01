@@ -50,6 +50,7 @@ export {
 export {
     BrowserGoalCommandService,
     toBrowserInteractionDetail,
+    toBrowserPermissionExemptions,
     type BrowserGoalCommandDependencies,
     type BrowserGoalCoordinator,
     type BrowserModelSelectionCommand,

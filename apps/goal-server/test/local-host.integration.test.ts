@@ -895,14 +895,14 @@ test("host exit terminates the Worker while project close keeps it adoptable", {
     }
 });
 
-test("the CLI host exit terminates its Worker and the next host recovers the Goal", { timeout: 120_000 }, async () => {
+test("the next host recovers a Goal after the previous host exit", { timeout: 120_000 }, async () => {
     const environment = await createEnvironment();
-    let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
-    let restarted: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+    let firstHost: LocalHost | undefined;
+    let secondHost: LocalHost | undefined;
     const goalId = "cli-exit-goal";
     try {
-        root = await createCompositionRoot({ cwd: environment.projectA, env: environment.env, exitPort: { exit() {} } });
-        const { project } = await root.openProject("cli-exit-test");
+        firstHost = new LocalHost({ env: environment.env });
+        const project = await firstHost.openProject(environment.projectA);
         await project.createGoal({
             goalId,
             inputId: "cli-exit-create",
@@ -910,10 +910,10 @@ test("the CLI host exit terminates its Worker and the next host recovers the Goa
         });
         const waiting = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
 
-        await root.closeProject();
+        await firstHost.close();
 
-        restarted = await createCompositionRoot({ cwd: environment.projectA, env: environment.env, exitPort: { exit() {} } });
-        const { project: reopened } = await restarted.openProject("cli-exit-test");
+        secondHost = new LocalHost({ env: environment.env });
+        const reopened = await secondHost.openProject(environment.projectA);
         const recovered = await reopened.readState(goalId);
         assert.equal(recovered?.runStatus, "waiting");
         assert.equal(recovered?.needsRecovery, true);
@@ -936,10 +936,8 @@ test("the CLI host exit terminates its Worker and the next host recovers the Goa
         assert.equal(resumedState?.needsRecovery, false);
         assert.equal((await reopened.readGoalState(goalId))?.state.run.id, waiting.state.run.id);
     } finally {
-        await restarted?.closeProject().catch(() => undefined);
-        await restarted?.resources.closeAll().catch(() => undefined);
-        await root?.closeProject().catch(() => undefined);
-        await root?.resources.closeAll().catch(() => undefined);
+        await secondHost?.close().catch(() => undefined);
+        await firstHost?.close().catch(() => undefined);
         await killWorkerProcesses();
         await environment.cleanup();
     }

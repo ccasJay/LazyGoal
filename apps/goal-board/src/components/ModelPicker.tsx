@@ -20,9 +20,21 @@ function sourceLabel(source: ModelSource) {
   return preset?.name ?? source.endpointHost ?? providerFamilyLabel(source.kind);
 }
 
-export function ModelPicker({ view, busyId, onSelect, onDone, onRefresh, onRetry }: {
+export function modelOptionEnabled(
+  model: Pick<BrowserModelOption, "selectable">,
+  busyId: string | undefined,
+  readOnly: boolean,
+): boolean {
+  return !readOnly && model.selectable && busyId === undefined;
+}
+
+export function ModelPicker({ view, busyId, notice, readOnly = false, onSelect, onDone, onRefresh, onRetry }: {
   view: ModelDirectoryView;
   busyId?: string | undefined;
+  /** 当前宿主对模型切换的限制说明；省略时不显示。 */
+  notice?: string | undefined;
+  /** 只读展示：保留模型清单与当前选择，禁止提交新的选择。 */
+  readOnly?: boolean | undefined;
   onSelect: (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void>;
   onDone: () => void;
   onRefresh: () => void;
@@ -33,7 +45,7 @@ export function ModelPicker({ view, busyId, onSelect, onDone, onRefresh, onRetry
   const searchInput = useRef<HTMLInputElement>(null);
 
   async function pick(key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) {
-    if (!model.selectable || busyId !== undefined) return;
+    if (!modelOptionEnabled(model, busyId, readOnly)) return;
     setSelectionError(undefined);
     try {
       await onSelect(key, model, catalog);
@@ -85,6 +97,7 @@ export function ModelPicker({ view, busyId, onSelect, onDone, onRefresh, onRetry
           <CommandInput ref={searchInput} name="search" className="model-search" aria-label="Search models"
             placeholder="Search models…" value={search} onValueChange={setSearch} />
         </div>
+        {notice !== undefined && <p className="model-empty">{notice}</p>}
         {selectionError !== undefined && <p className="model-error" role="alert">{selectionError}</p>}
         <div className="model-load-feedback">
           {view.sources.kind === "failed"
@@ -111,7 +124,7 @@ export function ModelPicker({ view, busyId, onSelect, onDone, onRefresh, onRetry
                     return (
                       <CommandItem value={id} key={model.id} title={model.id}
                         className={`model-option ${selected ? "current" : ""}`}
-                        disabled={!model.selectable || busyId !== undefined}
+                        disabled={!modelOptionEnabled(model, busyId, readOnly)}
                         onSelect={() => void pick(id, model, catalog)}>
                         <span className="model-option-main">
                           <span>{model.displayName}</span>

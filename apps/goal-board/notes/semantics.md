@@ -28,7 +28,7 @@
 | Architecture 浏览现场 | 按工作区根目录在独立 Cookie 中保存当前层级、选择、缩放、箭头开关与滚动偏移；打开 Goal 返回、整页重载或同一工作区换端口后恢复，保存的层级或连接消失时沿用刷新回退规则，记录无效或工作区身份未就绪时不套用旧位置；只有产生过新操作的标签页才回写记录，未操作标签页不会覆盖其他标签页的最新位置。 | [Goal Board](../README.md) | [浏览记录](../src/archviewer/architecture-view-state.ts)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
 | Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
-| Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
+| Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话；桌面模式只展示手工 `settings.json` 指引与外观设置。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
 | Activity 宽度 | Standard 按可用空间收窄并限制最大宽度，Wide 填满可用空间；同一偏好作用于活动区和输入区，保存在浏览器 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[模块说明](./overview.md#页面交互) |
 | Wire DTO 消费 | 页面消费 web-contracts 的 DTO 与边界读取器；在线模型列表由生成绑定校验并剥离未知字段，其它响应继续使用 guard。 | [Goal Board](../README.md) | [模块说明](./overview.md)、[Web 传输契约](../../../packages/web-contracts/README.md)、[Provider 模型 API](../src/api.ts) |
 | 桌面连接注入 | Tauri 宿主注入后端地址、令牌、项目标识与启动实例；Web 保持相对路径与 hash 令牌，桌面把其余请求改写到项目作用域。 | [Goal Board](../README.md) | [连接 store](../src/api-connection.ts)、[启动门控](../src/main.tsx)、[模块说明](./overview.md#桌面连接) |
@@ -79,7 +79,7 @@
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
-| 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
+| 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面模式选项只读并在弹窗内说明模型切换不可用。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
 | 轨迹概览轨道 | 50px 三轨 Sequence／Time 投影；始终填满可视宽度，Sequence 滚轮缩放不低于 Fit，右键平移、拖拽选择范围，Compact 只收窄事件标记。 | [Goal Board](../README.md) | [TrajectoryTimeline](../src/trajectory-timeline.tsx)、[投影](../src/trajectory-timeline-model.ts) |
 | 轨迹查询水位与游标 | 窗口身份（Goal、Run、分类、范围、执行单元、刷新代次）变化时重置为单页并忽略遗留游标；游标请求沿用已显示窗口的 `committedThroughSequence`，游标由服务端签发并绑定 Run、水位与过滤，客户端不改写可见边界。 | [Goal Board](../README.md) | [分页读取](../src/hooks/useTrajectoryPages.ts)、[请求描述](../src/trajectory-page-request.ts)、[窗口合并](../src/trajectory-page-window.ts) |

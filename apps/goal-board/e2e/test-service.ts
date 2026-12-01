@@ -15,6 +15,8 @@ import {
     createBrowserArchitectureRoutes,
     createBrowserGoalRoutes,
     createBrowserGoalSessionPort,
+    createBrowserProjectGoalRoutes,
+    createBrowserProjectRoutes,
     createBrowserTrajectoryRoutes,
     createBrowserModelInputRoutes,
     createBrowserSessionAccess,
@@ -25,8 +27,11 @@ import {
     listBrowserGoals,
     readBrowserGoalSession,
     readBrowserControlSnapshot,
+    type BrowserGoalApiPort,
 } from "../../../packages/browser/src/index";
-import { createCompositionRoot } from "../../goal-server/src/composition-root";
+import { createRuntimeComposition } from "../../goal-server/src/runtime";
+import { resolveLocalProjectIdentity } from "../../goal-server/src/project-instance";
+import { createHttpService } from "../../../packages/http/src/index";
 
 const fixtureInput = objectInputSchema({ value: { type: "string" } });
 const profile: AgentProfile = {
@@ -39,7 +44,7 @@ const profile: AgentProfile = {
 let toolCalls = 0;
 let nextRunId = Number(process.env.LAZYGOAL_E2E_RUN_COUNTER ?? "0");
 let activeGoalId: string | undefined;
-let compositionRoot: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
+let runtime: Awaited<ReturnType<typeof createRuntimeComposition>> | undefined;
 
 class DeterministicAdapter implements LLMAdapter {
     calls = Number(process.env.LAZYGOAL_E2E_MODEL_OFFSET ?? "0");
@@ -48,10 +53,10 @@ class DeterministicAdapter implements LLMAdapter {
         this.calls += 1;
         await writeStatus();
         if (request.tools?.[0]?.id === "system_review_completion") return toolResponseFixture(JSON.stringify({ result: { kind: "accept" } }));
-        if (compositionRoot === undefined || activeGoalId === undefined) throw new Error("The fixture needs the active Goal");
-        const goal = await compositionRoot.workspaceGoalStore.restore(activeGoalId);
+        if (runtime === undefined || activeGoalId === undefined) throw new Error("The fixture needs the active Goal");
+        const goal = await runtime.workspaceGoalStore.restore(activeGoalId);
         if (goal === undefined) throw new Error("The active fixture Goal disappeared");
-        const trajectory = await compositionRoot.readWorkspaceTrajectory({ goalId: goal.id, runId: goal.state.run.id });
+        const trajectory = await runtime.readWorkspaceTrajectory({ goalId: goal.id, runId: goal.state.run.id });
         const answered = trajectory.committed.some(event => event.eventType === "ask_user_answered");
         const cancelled = trajectory.committed.some(event => event.eventType === "ask_user_skipped");
         const observed = trajectory.committed.some(event => event.eventType === "observation_recorded");
@@ -125,12 +130,12 @@ class DeterministicAdapter implements LLMAdapter {
 const adapter = new DeterministicAdapter();
 
 async function completedDecision() {
-    if (compositionRoot === undefined || activeGoalId === undefined) {
+    if (runtime === undefined || activeGoalId === undefined) {
         throw new Error("The deterministic completion needs the active persisted Goal");
     }
-    const goal = await compositionRoot.workspaceGoalStore.restore(activeGoalId);
+    const goal = await runtime.workspaceGoalStore.restore(activeGoalId);
     if (goal === undefined) throw new Error("The active Goal disappeared before deterministic completion");
-    const trajectory = await compositionRoot.readWorkspaceTrajectory({
+    const trajectory = await runtime.readWorkspaceTrajectory({
         goalId: activeGoalId,
         runId: goal.state.run.id,
     });
@@ -152,6 +157,7 @@ const statusFile = process.env.LAZYGOAL_E2E_STATUS;
 if (workspace === undefined || dataDirectory === undefined || statusFile === undefined) {
     throw new Error("Set the isolated workspace, data, and status paths for the browser acceptance service");
 }
+const fixtureEnv = { LAZYGOAL_HOME: process.env.LAZYGOAL_E2E_HOME };
 await mkdir(workspace, { recursive: true });
 await mkdir(dataDirectory, { recursive: true });
 await mkdir(dirname(statusFile), { recursive: true });
@@ -209,10 +215,10 @@ const toolPolicy: ToolPolicy = {
         : "require_approval",
 };
 const access = createBrowserSessionAccess();
-const root = await createCompositionRoot({
+const root = await createRuntimeComposition({
     cwd: workspace,
     dataDirectory,
-    env: { LAZYGOAL_HOME: process.env.LAZYGOAL_E2E_HOME },
+    env: fixtureEnv,
     adapter,
     profile,
     toolRegistry: new InMemoryToolRegistry([
@@ -220,10 +226,9 @@ const root = await createCompositionRoot({
     ]),
     toolPolicy,
     runIdGenerator: () => `run-browser-e2e-${++nextRunId}`,
-    httpMiddleware: access.middleware,
-    exitPort: { exit() {} },
 });
-compositionRoot = root;
+const httpService = createHttpService({ middleware: access.middleware });
+runtime = root;
 
 root.notifyingStore.onSave((goal) => {
     if (goal.state.run.stopReason !== undefined) {
@@ -240,7 +245,7 @@ const commands = new BrowserGoalCommandService({
     store: root.workspaceGoalStore,
     coordinator: root.commands,
     modelSelectionCoordinator: root.goalModelSelectionCoordinator,
-    readActiveGoalId: () => root.sessions.activeGoal,
+    activeGoalIds: () => root.sessions.activeGoal === undefined ? [] : [root.sessions.activeGoal],
     resolveModelSelection: async (modelId) => modelId === root.defaultModelSelection.modelId || modelId === "model-b"
         ? { ...root.defaultModelSelection, modelId } : undefined,
     control: { signal: root.abortController.signal },
@@ -285,7 +290,16 @@ if (initialPermission.revision === 0) {
         writableRoots: [],
     }, 0);
 }
-root.httpService.mount("/", createBrowserGoalRoutes({
+const projectIdentity = await resolveLocalProjectIdentity(workspace, fixtureEnv);
+/**
+ * 单项目 Goal API 端口；执行仍由 Runtime 会话所有者完成。
+ *
+ * @remarks
+ * 浏览器验收需要注入确定性模型、自定义工具与固定 Run ID，它们只在 Supervisor 进程里
+ * 装配；Worker 进程会自建运行时，因此端口不能委派 Worker 调度器。路由层同时按 Web
+ * 路径与 `/api/projects/:workspaceId` 路径挂载，页面行为与项目作用域契约共用该端口。
+ */
+const goalApiPort: BrowserGoalApiPort = {
     list: () => listBrowserGoals(root.workspaceGoalStore, root.sessions.activeGoal),
     read: (goalId) => readBrowserGoalSession(
         goalId,
@@ -358,21 +372,54 @@ root.httpService.mount("/", createBrowserGoalRoutes({
     },
     readInteractionDetails: (goalId, runId, interactionId) => commands.readInteractionDetails(goalId, runId, interactionId),
     reviewActionApproval: (goalId, command) => commands.reviewActionApproval(goalId, command),
+};
+httpService.mount("/", createBrowserGoalRoutes(goalApiPort));
+httpService.mount("/", createBrowserProjectRoutes({
+    // 浏览器验收只持有单项目执行根：身份由当前项目所有者解析，未配置的目录稳定拒绝。
+    open: async (directory) => {
+        try {
+            const identity = await resolveLocalProjectIdentity(directory, fixtureEnv);
+            if (identity.workspaceId !== projectIdentity.workspaceId) {
+                return { ok: false, error: "project_not_found" };
+            }
+            return {
+                ok: true,
+                project: { workspaceId: identity.workspaceId, workspaceRoot: identity.workspaceRoot },
+            };
+        } catch {
+            return { ok: false, error: "project_not_found" };
+        }
+    },
+    list: () => [{ workspaceId: projectIdentity.workspaceId, workspaceRoot: projectIdentity.workspaceRoot }],
+    close: async () => undefined,
 }));
-root.httpService.mount("/", createBrowserWorkspaceRoutes(workspace));
-root.httpService.mount("/", createBrowserArchitectureRoutes(workspace));
-root.httpService.mount("/", createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore));
-root.httpService.mount("/", createBrowserModelInputRoutes(root.workspaceGoalStore, root.readWorkspaceModelInputs, root.workspaceTrajectoryStore));
-root.httpService.mount("/", createBrowserStaticRoutes(resolve("apps/goal-board/dist")));
-const address = await root.httpService.start(0);
+httpService.mount("/", createBrowserProjectGoalRoutes({
+    resolve: (workspaceId) => workspaceId === projectIdentity.workspaceId ? goalApiPort : undefined,
+    createExtraRoutes: () => [
+        { prefix: "/", routes: createBrowserWorkspaceRoutes(workspace) },
+        { prefix: "/", routes: createBrowserArchitectureRoutes(workspace) },
+        { prefix: "/", routes: createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore) },
+        { prefix: "/", routes: createBrowserModelInputRoutes(root.workspaceGoalStore, root.readWorkspaceModelInputs, root.workspaceTrajectoryStore) },
+    ],
+}));
+httpService.mount("/", createBrowserWorkspaceRoutes(workspace));
+httpService.mount("/", createBrowserArchitectureRoutes(workspace));
+httpService.mount("/", createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore));
+httpService.mount("/", createBrowserModelInputRoutes(root.workspaceGoalStore, root.readWorkspaceModelInputs, root.workspaceTrajectoryStore));
+httpService.mount("/", createBrowserStaticRoutes(resolve("apps/goal-board/dist")));
+const address = await httpService.start(0);
 access.bindOrigin(address.origin);
-console.log(`LG_TEST_READY:${JSON.stringify({ origin: address.origin, launchUrl: access.createLaunchUrl(address.origin) })}`);
+console.log(`LG_TEST_READY:${JSON.stringify({
+    origin: address.origin,
+    launchUrl: access.createLaunchUrl(address.origin),
+    workspaceId: projectIdentity.workspaceId,
+})}`);
 
 let closing = false;
 async function close(): Promise<void> {
     if (closing) return;
     closing = true;
-    await root.httpService.close();
+    await httpService.close();
     root.abortController.abort();
     await root.lifecycle.close().catch(() => undefined);
     await root.resources.closeAll().catch(() => undefined);

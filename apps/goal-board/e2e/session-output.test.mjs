@@ -63,6 +63,27 @@ test("real service and browser share one session output protocol", { timeout: 18
     });
     assert.equal(created.response.status, 202, JSON.stringify(created.body));
 
+    // 项目契约：列表、按目录打开与项目作用域 Goal 路径服务同一个项目与 Run。
+    assert.equal(typeof first.workspaceId, "string", "the service reports its project identity");
+    const projects = await api(first.origin, "/api/projects", { token: first.token });
+    assert.equal(projects.response.status, 200, JSON.stringify(projects.body));
+    assert.deepEqual(projects.body.projects.map((entry) => entry.workspaceId), [first.workspaceId]);
+    const reopened = await api(first.origin, "/api/projects", {
+      token: first.token,
+      method: "POST",
+      headers: { "content-type": "application/json", origin: first.origin },
+      body: JSON.stringify({ directory: workspace }),
+    });
+    assert.equal(reopened.response.status, 200, JSON.stringify(reopened.body));
+    assert.equal(reopened.body.workspaceId, first.workspaceId);
+    const scoped = await api(first.origin, `/api/projects/${first.workspaceId}/api/goals/${goalId}`, { token: first.token });
+    assert.equal(scoped.response.status, 200, JSON.stringify(scoped.body));
+    assert.equal(scoped.body.goal.goalId, goalId);
+    assert.equal(scoped.body.goal.currentRunId, created.body.runId);
+    const unknownProject = await api(first.origin, `/api/projects/not-opened/api/goals/${goalId}`, { token: first.token });
+    assert.equal(unknownProject.response.status, 404);
+    assert.equal(unknownProject.body.error, "project_not_open");
+
     // 页面就绪：工作区使用同一条 Goal SSE，不保留第二条输出通道。
     await navigate(socket, first.launchUrl);
     await waitForExpression(socket, "document.querySelector('button.primary') !== null", 20_000);
