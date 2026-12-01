@@ -4,6 +4,7 @@ import {
     queryGoalMessages,
     readGoalMessageBody,
     computeSessionInputDigest,
+    findSessionInputRecord,
     type Goal,
     type GoalModelSelection,
     type SessionInputDigest,
@@ -50,7 +51,7 @@ const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
  *
  * @remarks 新 Goal 的创建、取消、续聊、Spec、结构化回答及已确认 Worker 退出后的恢复均以
  * Trigger 持久化；运行中的 Steer 经 Worker IPC 实时写入 Runtime 并在下个检查点注入；
- * 队列控制明确返回不支持。读取从 Supervisor 持有的 Goal 快照与已提交消息构造。
+ * Desktop 明确排队的消息和队列命令写入 Runtime 账本。读取从 Supervisor 持有的 Goal 快照与已提交消息构造。
  * 事件流轮询提交修订，另转发 Worker 的公开生成活动。
  * @param dependencies - 当前宿主的认证外部 Actor ID、模型选择器、项目实例、Goal Store、Trigger Store 与调度器。
  * @returns 可交给浏览器路由的 Trigger 驱动端口。
@@ -77,6 +78,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         const status = goal.state.run.status;
         if (status !== "completed" && status !== "failed" && status !== "cancelled") {
             return { available: false, reason: "run_not_terminal" };
+        }
+        if (dependencies.desktopMessageQueue && (goal.state.messageQueue?.items.length ?? 0) > 0) {
+            return { available: false, reason: "queue_pending" };
         }
         const settled = triggers.queueRecord(goal.id)?.status === "terminal"
             && triggers.workerRecovery(goal.id)?.status !== "pending";
@@ -207,6 +211,23 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         const kind = input.kind;
         const admittedAtRevision = input.kind === "resume" ? input.commitRevision : 0;
 
+        if (input.kind === "queue_control" || (input.kind === "message" && input.delivery === "queue")) {
+            if (!dependencies.desktopMessageQueue) return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+            if (input.kind === "message" && input.reasoningEffort !== undefined) return { ok: false, error: "INVALID_INPUT" };
+            try {
+                const result = await project.submitQueueInput(goalId, input.kind === "queue_control" ? input : {
+                    kind: "message", inputId: input.inputId, content: input.content, enqueueForRunId: input.runId,
+                });
+                if (!result.ok) return { ok: false, error: result.error };
+                const settled = await project.readInput(goalId, input.inputId);
+                return settled.ok && settled.found
+                    ? { ok: true, existing: result.existing, receipt: projectSessionInputReceipt(settled.receipt) }
+                    : { ok: false, error: "input_admission_failed" };
+            } catch {
+                return { ok: false, error: isShuttingDown() ? "session_unavailable" : "input_admission_failed" };
+            }
+        }
+
         if (input.kind === "interrupt") {
             const trigger: Trigger = {
                 id: input.inputId,
@@ -321,6 +342,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
+            if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
+                return { ok: false, error: "INPUT_CONFLICT" };
+            }
+            if (continuationState(goal).reason === "queue_pending") return { ok: false, error: "QUEUE_PAUSED" };
             if (!continuationState(goal).available) return { ok: false, error: "SPEC_UNAVAILABLE" };
             if (dependencies.assertSpecWritingAvailable === undefined) {
                 return { ok: false, error: "SPEC_CHECKER_UNAVAILABLE" };
@@ -357,6 +382,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "SPEC_UNAVAILABLE" };
             }
             if (result.kind === "rejected") {
+                if (result.code === "QUEUE_PAUSED") return { ok: false, error: "QUEUE_PAUSED" };
                 return { ok: false, error: result.code === "INVALID_GOAL_INPUT" ? "INVALID_INPUT" : "SPEC_UNAVAILABLE" };
             }
             const saved = triggers.read(input.inputId);
@@ -373,6 +399,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
+            if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
+                return { ok: false, error: "INPUT_CONFLICT" };
+            }
+            if (continuationState(goal).reason === "queue_pending") return { ok: false, error: "QUEUE_PAUSED" };
             if (!continuationState(goal).available) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
             if (goal.state.run.id !== input.runId) return { ok: false, error: "RUN_NOT_FOUND" };
             if (input.reasoningEffort !== undefined && !supportsReasoningEffort(goal.state.modelSelection, input.reasoningEffort)) {
@@ -404,6 +434,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "CONTINUATION_UNAVAILABLE" };
             }
             if (result.kind === "rejected") {
+                if (result.code === "QUEUE_PAUSED") return { ok: false, error: "QUEUE_PAUSED" };
                 return { ok: false, error: result.code === "INVALID_GOAL_INPUT" ? "INVALID_INPUT" : "CONTINUATION_UNAVAILABLE" };
             }
             const saved = triggers.read(input.inputId);
@@ -466,6 +497,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
 
     function existingMessageReceipt(goalId: string, input: BrowserSessionInputCommand): BrowserSessionInputResult | undefined {
         if (input.kind !== "message" && input.kind !== "spec") return undefined;
+        if (input.kind === "message" && input.delivery === "queue") return undefined;
         const stored = triggers.read(input.inputId);
         if (input.kind === "spec") {
             if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
@@ -508,6 +540,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         create: async (command: BrowserCreateSessionCommand): Promise<BrowserCreateSessionResult> => {
             if (isShuttingDown()) return { ok: false, error: "service_shutting_down" };
             if (triggers.read(command.inputId) !== undefined) return { ok: false, error: "input_conflict" };
+            if (command.name !== undefined && command.modelId === undefined) {
+                return { ok: false, error: "model_not_selectable" };
+            }
             const resolved = await dependencies.resolveModelSelection(command);
             if (!resolved.ok) return { ok: false, error: resolved.error };
             if (command.reasoningEffort !== undefined && !supportsReasoningEffort(resolved.selection, command.reasoningEffort)) {
@@ -780,8 +815,10 @@ interface TriggerBrowserSessionPortDependencies {
     readonly goals: JsonFileGoalStore;
     /** 与本地宿主共享的 Goal 创建与人工回复入口。 */
     readonly project: ProjectInstance;
-    /** 启动 Spec Run 前检查固定上游校验依赖；省略时拒绝 spec 输入。 */
+    /** 启动 Spec Run 前确认当前宿主校验器可用；省略时拒绝 spec 输入。 */
     readonly assertSpecWritingAvailable?: (() => Promise<void>) | undefined;
+    /** Desktop 接受显式排队消息及队列管理，续接需遵守同一队列顺序。 */
+    readonly desktopMessageQueue?: boolean;
     readonly resolveModelSelection: (command: BrowserCreateSessionCommand) => Promise<
         | { readonly ok: true; readonly selection: GoalModelSelection }
         | { readonly ok: false; readonly error: "model_not_selectable" | "model_catalog_unavailable" }

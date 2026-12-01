@@ -48,13 +48,32 @@ function toolFrames(toolId, args, callId) {
 }
 
 function completionResponse(body) {
-    const tools = Array.isArray(body.tools) ? body.tools : [];
-    const toolNames = tools.flatMap((tool) =>
-        typeof tool === "object" && tool !== null && "function" in tool
-            && typeof tool.function === "object" && tool.function !== null
-            && "name" in tool.function && typeof tool.function.name === "string"
-            ? [tool.function.name]
-            : []);
+    const toolNames = toolNamesOf(body);
+    const messagesText = JSON.stringify(body.messages ?? []);
+    const specDraftPath = process.env.SCRIPTED_MODEL_SPEC_DRAFT;
+    if (specDraftPath && toolNames.includes("system_submit_spec")) {
+        const corrected = messagesText.includes("SPEC_STATUS_INVALID");
+        const valid = fs.readFileSync(specDraftPath, "utf8");
+        return new Response(toolFrames("system_submit_spec", {
+            feature: "demo-valid",
+            content: corrected ? valid : valid.replace("status: proposed", "status: delivered"),
+        }, corrected ? "spec-valid" : "spec-rejected"), {
+            status: 200, headers: { "content-type": "text/event-stream" },
+        });
+    }
+    const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
+    const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
+    if (typeof steerIntent === "string" && messagesText.includes(steerIntent)
+        && toolNames.includes("system_complete_task")) {
+        const capturePath = process.env.SCRIPTED_MODEL_STEER_CAPTURE_PATH;
+        if (typeof capturePath === "string" && capturePath.length > 0) {
+            fs.appendFileSync(capturePath, `${JSON.stringify({ messages: body.messages })}\n`);
+        }
+        if (typeof steerContent === "string" && messagesText.includes(steerContent)) {
+            return completed(body, "The Run incorporated the pending Steer.", "scripted-steer-complete");
+        }
+        return completed(body, "This completion yields to the pending Steer.", "scripted-before-steer-complete");
+    }
     if (toolNames.length === 0) {
         return new Response(textFrames("Scripted goal"), {
             status: 200,
@@ -77,6 +96,15 @@ function completionResponse(body) {
             toolFrames("system_review_completion", { result: { kind: "accept" } }, "scripted-review"),
             { status: 200, headers: { "content-type": "text/event-stream" } },
         );
+    }
+
+    if (messagesText.includes("Desktop queued follow-up") && toolNames.includes("system_complete_task")) {
+        return completed(body, "The queued follow-up applied.", "queued-followup-complete");
+    }
+    if (messagesText.includes("Fail this Desktop Run after the wait.") && toolNames.includes("system_fail_goal")) {
+        return new Response(toolFrames("system_fail_goal", { error: "Scripted Run failure." }, "queue-pause-after-failure"), {
+            status: 200, headers: { "content-type": "text/event-stream" },
+        });
     }
 
     if (JSON.stringify(body.messages).includes("Pause until the operator supplies the next instruction.")) {
@@ -127,6 +155,16 @@ function completionResponse(body) {
     return new Response("The scripted model has no further response", { status: 500 });
 }
 
+function toolNamesOf(body) {
+    const tools = Array.isArray(body.tools) ? body.tools : [];
+    return tools.flatMap((tool) =>
+        typeof tool === "object" && tool !== null && "function" in tool
+            && typeof tool.function === "object" && tool.function !== null
+            && "name" in tool.function && typeof tool.function.name === "string"
+            ? [tool.function.name]
+            : []);
+}
+
 function shouldHangRun(body) {
     const intent = process.env.SCRIPTED_MODEL_HANG_INTENT;
     const marker = process.env.SCRIPTED_MODEL_HANG_MARKER;
@@ -155,8 +193,41 @@ function install() {
     const scriptedFetch = async (input, init) => {
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (typeof body?.model !== "string") return originalFetch(input, init);
+        const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
+        const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
+        const steerRelease = process.env.SCRIPTED_MODEL_STEER_RELEASE_MARKER;
+        const steerStart = process.env.SCRIPTED_MODEL_STEER_START_MARKER;
+        const messages = JSON.stringify(body.messages ?? []);
+        const tools = toolNamesOf(body);
+        const queueGate = process.env.SCRIPTED_MODEL_QUEUE_GATE;
+        if (queueGate && tools.includes("system_wait_for_input")
+            && messages.includes("Pause until the operator supplies the next instruction.")
+            && !fs.existsSync(queueGate)) {
+            fs.writeFileSync(queueGate + ".started", "started");
+            while (!fs.existsSync(queueGate)) await delay(25, undefined, { signal: init?.signal });
+        }
+        if (typeof steerIntent === "string" && messages.includes(steerIntent)
+            && typeof steerContent === "string" && !messages.includes(steerContent)
+            && typeof steerRelease === "string" && typeof steerStart === "string"
+            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            fs.writeFileSync(steerStart, "started");
+            while (!fs.existsSync(steerRelease)) await delay(25, undefined, { signal: init?.signal });
+        }
         const resumeRelease = process.env.SCRIPTED_MODEL_RESUME_RELEASE;
-        if (resumeRelease && JSON.stringify(body.messages).includes("Apply the operator instruction and finish.")) {
+        const resumeContent = process.env.SCRIPTED_MODEL_RESUME_CONTENT ?? "Apply the operator instruction and finish.";
+        const resumeStart = process.env.SCRIPTED_MODEL_RESUME_START_MARKER;
+        const capturePath = process.env.SCRIPTED_MODEL_CAPTURE_PATH;
+        const captureIntent = process.env.SCRIPTED_MODEL_CAPTURE_INTENT;
+        if (typeof capturePath === "string" && capturePath.length > 0
+            && typeof captureIntent === "string" && messages.includes(captureIntent)
+            && tools.includes("system_complete_task")) {
+            fs.appendFileSync(capturePath, `${JSON.stringify({ model: body.model, messages, tools })}\n`);
+        }
+        if (resumeRelease && messages.includes(resumeContent)
+            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            if (typeof resumeStart === "string" && resumeStart.length > 0) {
+                fs.writeFileSync(resumeStart, "started");
+            }
             while (!fs.existsSync(resumeRelease)) await delay(25, undefined, { signal: init?.signal });
         }
         return completionResponse(body);

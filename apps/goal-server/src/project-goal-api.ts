@@ -62,9 +62,9 @@ export interface ProjectGoalApiDependencies {
  *
  * @remarks
  * 端口把项目实例的现有操作投影为 `createBrowserGoalRoutes` 所需的窄接口。
- * 模型目录读取项目设置中声明的连接与候选模型，切换只更新指定 Goal 的选择；桌面项目
- * 端口只允许已结算终态 Run 预选下一轮模型，不写入 Home 默认偏好。默认选择在每次
- * 目录读取与创建受理时从 Runtime 读取，设置文件热加载后立即生效。读取类操作不推进执行。
+ * 创建与换模都从项目设置声明的连接和模型目录解析选择，并将选择绑定至目标 Goal。
+ * 默认选择在每次目录读取与创建受理时从 Runtime 读取，设置文件热加载后生效。
+ * 读取类操作不推进执行。
  * Action 详情、审批预检、权限档位与豁免都委派同一项目的 Runtime 命令；终态 Goal
  * 的归档与删除先经管理服务确认终态与关闭状态，再交给 Runtime 写入。Supervisor
  * 提升与卸任复用同一项目的 Profile、Goal Store 与 Runtime 命令，项目之间互不共享绑定。
@@ -79,23 +79,6 @@ export interface ProjectGoalApiDependencies {
  */
 export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencies): BrowserGoalApiPort {
     const { project, runtime, triggers, goals, scheduler, externalId } = dependencies;
-    const session = createTriggerBrowserSessionPort({
-        externalId,
-        root: runtime,
-        triggers,
-        scheduler,
-        goals,
-        project,
-        resolveModelSelection: async (command) => {
-            // 设置文件热加载会替换实例默认选择；受理时读取当前值，不使用端口构造时的快照。
-            const selection = runtime.defaultModelSelection;
-            if (command.modelId !== undefined && command.modelId !== selection.modelId) {
-                return { ok: false, error: "model_not_selectable" };
-            }
-            return { ok: true, selection };
-        },
-    });
-
     type ModelTarget = { readonly family: string; readonly name?: string };
 
     const bootSource = (): ModelTarget => ({
@@ -231,6 +214,31 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         return model === undefined ? undefined : selectionForModel(target, model, current.inputEstimator);
     };
 
+    const session = createTriggerBrowserSessionPort({
+        externalId,
+        assertSpecWritingAvailable: () => runtime.checkSpecWritingAvailable(),
+        desktopMessageQueue: true,
+        root: runtime,
+        triggers,
+        scheduler,
+        goals,
+        project,
+        resolveModelSelection: async ({ modelId, name }) => {
+            const current = runtime.defaultModelSelection;
+            if (modelId === undefined || (name === undefined && modelId === current.modelId)) {
+                return { ok: true, selection: current };
+            }
+            try {
+                const selection = await resolveModelSelection(modelId, current, name);
+                return selection === undefined
+                    ? { ok: false, error: "model_not_selectable" }
+                    : { ok: true, selection };
+            } catch {
+                return { ok: false, error: "model_catalog_unavailable" };
+            }
+        },
+    });
+
     const commandService = new BrowserGoalCommandService({
         store: goals,
         coordinator: {
@@ -258,7 +266,14 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         },
         activeGoalIds: () => scheduler.assignments()
             .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]),
-        allowWaitingModelSelection: false,
+        allowWaitingModelSelection: true,
+        allowQuestionWaitingModelSelection: true,
+        selectWaitingModelSelection: (request) => scheduler.selectWaitingGoalModelSelection(
+            request.ref.goalId,
+            request.ref.runId,
+            request.expectedRevision,
+            request.selection,
+        ),
         modelSelectionCoordinator: runtime.goalModelSelectionCoordinator,
         resolveModelSelection,
         control: { signal: runtime.abortController.signal },

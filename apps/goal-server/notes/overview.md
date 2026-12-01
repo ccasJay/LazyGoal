@@ -73,9 +73,11 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一目录。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
 
-每个已打开项目还挂载六组只读路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从每个项目独立的数据目录读取 CRAP 快照，但不装配采集端口；sidecar 的 GET 状态查询与 POST 启动请求都返回 `503 metrics_refresh_unavailable`。
+桌面消息队列的收据与 FIFO 保存在 Goal 快照。当前拥有执行权的进程提交在途操作，释放后的 Goal 由项目调度器管理。队首应用与创建后继 Run 同次提交，重开项目时调度器凭已提交的后继 Run 重新派发。问答回复和换模由同一个执行进程按 Goal 串行提交，回复提交后才绑定模型并推进。
 
-`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；模型选择只改当前 Goal，且要等 Run 终态、Worker 释放后才能为下一轮预选。它不改 Settings 默认模型，草稿与新 Goal 的默认选择仍在 Settings 设置。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
+每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用同一套 ArchViewer 采集器，每个打开的项目同时运行一项采集。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
+
+`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；当前 `blocked` Run 的选择带 `commitRevision` 并交给持有该 Goal 的 Worker Runtime，在与恢复共用的短提交边界内排序。成功只更新该 Goal 的模型，保持同一 Run 与历史；后续恢复按新选择发起请求。终态 Run 仍须 Worker 释放后才能为下一轮预选。创建 Goal 时，项目端口通过保存的连接名和模型 ID 解析本次选择，并将它绑定到创建的 Goal。没有显式选择时使用 Settings 默认模型。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 
 ## Sidecar 进程契约
 
@@ -93,7 +95,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 产物还包含随包 `rg`：构建从 `packages/tools` 的平台可选包解析二进制，复制到 `bin/rg` 并设为可执行，平台包缺失时构建失败。sidecar 入口在存在该文件时把绝对路径写入 `LAZYGOAL_RG_PATH`；Bash 工具优先使用该路径，不再依赖系统命令。
 
-Node 可执行文件不在该目录内，由 Tauri `externalBin` 提供；运行时依赖 `node:sqlite`，因此要求 Node 22 及以上（CI 固定 22.22.2）。Python 的 LazySpec 检查器不随包复制：脚本缺失时 Spec 草案校验报告为不可用，不调用 `python3`。
+Node 可执行文件不在该目录内，由 Tauri `externalBin` 提供；运行时依赖 `node:sqlite`，因此要求 Node 22 及以上（CI 固定 22.22.2）。桌面宿主和执行进程都使用 [内置 Spec 草案校验](../../../packages/spec-writing/notes/overview.md)。
 
 `npm --prefix apps/goal-server run smoke:sidecar` 在仓库外的临时目录构建并启动产物，`PATH` 固定为 Finder 启动 `.app` 的默认值，端到端验收：随包 `rg` 在没有开发机 PATH 时可执行、令牌握手、鉴权、打开项目（读取全部模板资产）、读取模型目录、完成一个脚本化 Goal、Worker 继承随包 rg 路径、在第二个 Goal 占用 Worker 时关闭宿主，并断言 CLOSED、退出码 0、stdout 只有协议行与无残留 Worker。传入 `--packaged-app <path>` 时跳过构建，直接对 `.app` 内的 Node、入口与资源执行同一组检查。
 

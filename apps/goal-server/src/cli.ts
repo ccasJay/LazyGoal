@@ -380,8 +380,9 @@ export async function runServerSession(
                         return { ok: true, selection: selection ?? root.defaultModelSelection };
                     }
                     const resolved = selection?.modelId === command.modelId
+                        && (command.name === undefined || selection.name === command.name)
                         ? selection
-                        : await resolveModelSelection(command.modelId, root.defaultModelSelection);
+                        : await resolveModelSelection(command.modelId, root.defaultModelSelection, command.name);
                     return resolved === undefined ? { ok: false, error: "model_not_selectable" } : { ok: true, selection: resolved };
                 } catch {
                     return { ok: false, error: "model_catalog_unavailable" };

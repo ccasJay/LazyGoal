@@ -15,7 +15,20 @@ import {
 import {
     isLegalSpecFeatureName,
     SPEC_DRAFT_MAX_LENGTH,
+    validateSpecPlanDraft,
 } from "../../../../packages/spec-writing/src/index";
+
+/** 桌面宿主交给项目 Runtime 与其执行进程的内部运行模式。 */
+export const DESKTOP_PROJECT_RUNTIME_ENV = "LAZYGOAL_DESKTOP_PROJECT_RUNTIME";
+
+/** 使用现有 Node 进程校验草案，适用于桌面宿主和它启动的执行进程。 */
+export const desktopSpecDraftChecker: SpecDraftChecker = {
+    async assertAvailable() {},
+    async validate({ feature, content }) {
+        const issues = validateSpecPlanDraft(feature, content);
+        return issues.length === 0 ? { ok: true } : { ok: false, issues };
+    },
+};
 
 const execFileAsync = promisify(execFile);
 

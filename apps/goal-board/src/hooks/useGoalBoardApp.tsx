@@ -102,6 +102,7 @@ export function useGoalBoardApp() {
     sessionState: sessionManager.sessionState,
     draftGoalId: sessionManager.draftGoalId,
     draftModelId: modelSelectionManager.draftModelId,
+    draftModelConnectionName: modelSelectionManager.draftModelConnectionName,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
     onDraftCreated: (goalId) => {
       sessionManager.setDraftSessionOpen(false);
@@ -156,13 +157,33 @@ export function useGoalBoardApp() {
     : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
   const session = sessionManager.session;
+  const sessionState = sessionManager.sessionState;
+  const isBlockedWaitingRun = session !== null
+    && sessionState?.goalId === session.goalId
+    && sessionState.runId === session.currentRunId
+    && sessionState.runStatus === "waiting"
+    && sessionState.waitingFor === "blocked"
+    && !sessionState.needsRecovery
+    && (sessionState.interruption === undefined || sessionState.interruption.status === "finished")
+    && session.interaction === undefined
+    && session.pendingAction === undefined;
+  const isQuestionWaitingRun = session !== null
+    && sessionState?.goalId === session.goalId
+    && sessionState.runId === session.currentRunId
+    && sessionState.runStatus === "waiting"
+    && sessionState.waitingFor === "ask_user"
+    && !sessionState.needsRecovery
+    && sessionState.interruption === undefined
+    && session.interaction?.kind === "question"
+    && session.pendingAction === undefined;
   const canSwitchCurrentModel = session !== null
-    && session.pendingAction === undefined
     && (isDesktopRuntime()
-      ? ["completed", "failed", "cancelled"].includes(session.runStatus)
-        && session.execution?.state === "inactive"
-        && (session.interruption === undefined || session.interruption.status === "finished")
-      : ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
+      ? ((isBlockedWaitingRun || isQuestionWaitingRun) && sessionState?.executionOwner === true)
+        || (["completed", "failed", "cancelled"].includes(session.runStatus)
+          && session.execution?.state === "inactive"
+          && (session.interruption === undefined || session.interruption.status === "finished"))
+      : session.pendingAction === undefined
+        && ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
 
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl
@@ -300,13 +321,15 @@ export function useGoalBoardApp() {
     modelPickerTarget: modelSelectionManager.modelPickerTarget,
     directoryView: modelSelectionManager.directoryView,
     pendingModelKey: modelSelectionManager.pendingModelKey,
+    modelSelectionVerification: modelSelectionManager.modelSelectionVerification,
+    verifyPendingModelSelection: modelSelectionManager.verifyPendingModelSelection,
     refreshDirectory: modelSelectionManager.refreshDirectory,
     retryDirectoryGroup: modelSelectionManager.retryDirectoryGroup,
     invalidateDirectory: modelSelectionManager.invalidateDirectory,
     setModelPickerTarget: modelSelectionManager.setModelPickerTarget,
     onSelectModel: async (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => {
       if (modelSelectionManager.modelPickerTarget !== null)
-        await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget, key, model, catalog);
+        return await modelSelectionManager.chooseModel(modelSelectionManager.modelPickerTarget, key, model, catalog);
     },
     onDoneModelPicker: () => {
       modelSelectionManager.setModelPickerTarget((curr) => curr === modelSelectionManager.modelPickerTarget ? null : curr);

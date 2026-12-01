@@ -535,7 +535,7 @@ export interface BrowserActivityHistoryMarker {
  */
 export interface BrowserGoalContinuation {
     readonly available: boolean;
-    readonly reason?: "not_web_created" | "run_not_terminal" | "run_settling";
+    readonly reason?: "not_web_created" | "run_not_terminal" | "run_settling" | "queue_pending";
 }
 
 /** 初始读取和分页使用的窄 Goal 状态。 */
@@ -1098,6 +1098,8 @@ export type BrowserSessionInputCommand =
     | {
         readonly kind: "message";
         readonly reasoningEffort?: BrowserReasoningEffort;
+        /** Desktop 将正文受理为后继 Run 的待处理消息；省略时沿用终态续接。 */
+        readonly delivery?: "queue";
         /** @pattern \S */
         readonly inputId: string;
         /** @pattern \S */
@@ -1289,7 +1291,20 @@ export interface BrowserSessionState {
     readonly executionOwner: boolean;
 }
 
-/** 创建 Session 的 wire 命令。 */
+/**
+ * 创建 Session 并为首个 Run 绑定模型。
+ *
+ * @remarks
+ * 显式选型可通过 `name` 区分同名模型所在的连接，选型只作用于本次创建。
+ *
+ * @example
+ * ```ts
+ * const command: BrowserCreateSessionCommand = {
+ *   goalId: "goal-1", inputId: "input-1", intent: "Review the changes",
+ *   name: "primary", modelId: "gpt-4.1",
+ * };
+ * ```
+ */
 export interface BrowserCreateSessionCommand {
     /** 首个 Run 的推理档位，须由所选模型声明支持。 */
     readonly reasoningEffort?: BrowserReasoningEffort;
@@ -1299,8 +1314,13 @@ export interface BrowserCreateSessionCommand {
     readonly inputId: string;
     /** @pattern \S */
     readonly intent: string;
-    /** @pattern \S */
+    /** 首个 Run 的模型 ID；省略时使用当前创建默认值。
+     * @pattern \S */
     readonly modelId?: string;
+    /** 已保存的连接名；提供时须同时指定 `modelId`。
+     * @pattern \S
+     * @maxLength 128 */
+    readonly name?: string;
 }
 
 /**
@@ -1674,22 +1694,36 @@ export type BrowserGoalSupervisorResult =
             | "service_shutting_down";
     };
 
-/** 选定执行模型命令。 */
+/**
+ * 选定 Goal 执行模型的命令。
+ *
+ * @remarks
+ * Desktop 的 `blocked` 与 `ask_user` 等待点选择必须提交读取到的会话修订；终态 Run 的下一轮预选可省略修订。
+ * `persistAsDefault` 仅请求宿主同时保存工作区默认模型；Desktop 等待点换模忽略该请求。
+ *
+ * @example
+ * ```ts
+ * const command: BrowserModelSelectionCommand = {
+ *   runId: "run-1",
+ *   commitRevision: 4,
+ *   modelId: "gpt-4.1",
+ * };
+ * ```
+ */
 export interface BrowserModelSelectionCommand {
     /** @pattern \S */
     readonly runId: string;
-    /**
-     * 读取到的 Goal 提交修订。blocked 等待点切换时必填；终态 Run 为下一轮预选时省略。
-     * @asType integer
-     * @minimum 0
-     */
+    /** 等待点换模时必须与读取到的会话修订一致；终态 Run 预选可省略。 */
+    /** @asType integer
+     * @maximum 9007199254740991
+     * @minimum 0 */
     readonly commitRevision?: number;
     /** @pattern \S */
     readonly modelId: string;
     /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
      * @pattern \S */
     readonly name?: string;
-    /** 是否同时保存为当前工作区默认模型；省略时只切换 Goal 模型。 */
+    /** 是否同时保存当前工作区默认模型；Desktop 等待点选模不会写入此默认值。 */
     readonly persistAsDefault?: boolean;
 }
 
@@ -3371,6 +3405,10 @@ export type BrowserControlIntentCommand =
         readonly intent: string;
         /** @pattern \S */
         readonly modelId?: string;
+        /** 首个 Run 的连接名；提供时须同时指定 `modelId`。
+         * @pattern \S
+         * @maxLength 128 */
+        readonly name?: string;
     }
     | {
         readonly kind: "session_input";
@@ -3388,17 +3426,17 @@ export type BrowserControlIntentCommand =
         readonly goalId: string;
         /** @pattern \S */
         readonly runId: string;
-        /**
-         * 读取到的 Goal 提交修订。blocked 等待点切换时必填；终态 Run 为下一轮预选时省略。
-         * @asType integer
-         * @minimum 0
-         */
+        /** 等待点换模时必须与读取到的会话修订一致；终态 Run 预选可省略。 */
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
         readonly commitRevision?: number;
         /** @pattern \S */
         readonly modelId: string;
         /** 连接实例名，即 `providers.<family>.<name>` 中的 `name`。
          * @pattern \S */
         readonly name?: string;
+        /** Desktop 的 blocked 等待点选模忽略此默认值写入请求。 */
         readonly persistAsDefault: boolean;
     }
     | {

@@ -16,5 +16,7 @@
 | 项目切换 | 回到项目选择页或选择另一个项目只重建页面状态，不关闭 sidecar 中的项目，也不停止其中的 Goal。 | [Goal Board](../../goal-board/README.md) | [连接 store](../../goal-board/src/api-connection.ts)、[启动门控](../../goal-board/src/main.tsx) |
 | 打包输入 | Node 22.22.2 按官方 SHA-256 校验后交付 `externalBin`；随 sidecar 分发的 `rg` 在打包前完成 ad-hoc 签名。 | [Desktop 宿主](../README.md) | [Node 获取](../scripts/fetch-node.mjs)、[打包准备](../scripts/prepare-package.mjs) |
 | 应用签名与 entitlement | Tauri 重签 `Contents/MacOS` 下的应用与 Node，并对两者应用 `allow-jit`；资源目录中的 `rg` 不被重签。 | [Desktop 宿主](../README.md) | [打包配置](../src-tauri/tauri.conf.json)、[entitlement](../src-tauri/entitlements/desktop.plist)、[模块说明](./overview.md#打包与签名) |
+| Spec Run 草案校验 | 桌面 sidecar 和执行进程使用内置校验器。 | [Spec Writing](../../../packages/spec-writing/README.md) | [计划规则](../../../packages/spec-writing/notes/overview.md) |
+| 架构指标刷新 | 使用随包 Node 运行所选项目的测试，并从该项目解析采集依赖。 | [Goal Server](../../goal-server/README.md) | [项目请求](../../goal-server/notes/desktop-api.md#项目请求) |
 | 打包验收 | 校验布局、深度签名、Node entitlement 与 JIT 执行、`rg` 签名，并在真实 `.app` 上重跑 sidecar 冒烟。 | [Desktop 宿主](../README.md) | [验收脚本](../scripts/verify-package.mjs)、[sidecar 冒烟](../../goal-server/scripts/smoke-sidecar.ts) |
 | 首次配置 | 项目选择页可通过宿主 HTTP 配置 Provider 和默认模型。 | [Goal Board](../../goal-board/README.md) | [Desktop API 对齐表](../../goal-server/notes/desktop-api.md) |

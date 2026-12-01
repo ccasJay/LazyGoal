@@ -1,4 +1,4 @@
-import { isRunEnded } from "./domain";
+import { isRunEnded, resolveWaitingFor } from "./domain";
 import type { Goal } from "./domain";
 import type { GoalStore } from "./goal-store";
 import { withGoalMutationGate } from "./goal-mutation-gate";
@@ -241,6 +241,17 @@ export class SessionInputAdmission {
                 return { planned: true, goal: nextGoal, record: baseRecord };
             }
             case "message": {
+                if (input.enqueueForRunId !== undefined) {
+                    const run = goal.state.run;
+                    if (run.id !== input.enqueueForRunId) {
+                        return { planned: false, result: rejection("RUN_NOT_FOUND", "The current Run changed before queue admission") };
+                    }
+                    const wait = run.status === "waiting" ? resolveWaitingFor(run) : undefined;
+                    if (run.interruption !== undefined || run.stopReason !== undefined
+                        || (run.status !== "running" && wait !== "ask_user" && wait !== "blocked")) {
+                        return { planned: false, result: rejection("RUN_CONTROL_UNAVAILABLE", "The current Run is not accepting queued messages") };
+                    }
+                }
                 const quota = this.checkTextQuota(goal, input.content.length);
                 if (quota !== undefined) return { planned: false, result: quota };
                 const queue = goal.state.messageQueue;

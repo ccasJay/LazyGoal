@@ -29,9 +29,9 @@ import type {
     SessionMessageQuery,
     SessionOutputEvent,
 } from "../../../packages/runtime/src/index";
-import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS } from "../../../packages/runtime/src/index";
+import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS, SessionInputAdmission } from "../../../packages/runtime/src/index";
 import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
-import type { BrowserGoalApiPort } from "../../../packages/browser/src/index";
+import { refreshArchitectureCrap, type BrowserGoalApiPort, type CrapRefreshResult } from "../../../packages/browser/src/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -41,6 +41,7 @@ import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { createProjectGoalApiPort } from "./project-goal-api";
 import {
     WorkerScheduler,
+    DESKTOP_PROJECT_RUNTIME_ENV,
     allocateGoalWorkspace,
     admitTrigger,
     createRuntimeComposition,
@@ -50,6 +51,8 @@ import {
     summarizeTriggerName,
     type CommittedAnswerPush,
     type RuntimeComposition,
+    type WorkerQueueInput,
+    type WorkerQueueInputOutcome,
 } from "./runtime/index";
 
 /** `LocalHost.openProject` 使用的项目身份与存储位置。
@@ -439,6 +442,7 @@ export class ProjectInstance {
     private readonly scheduler: WorkerScheduler;
     private readonly externalId: string;
     private readonly activeOperations = new Set<Promise<unknown>>();
+    private readonly metricsRefreshAbort = new AbortController();
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
     private closePromise: Promise<void> | undefined;
@@ -619,6 +623,45 @@ export class ProjectInstance {
             readWorkspaceRunSpec: this.runtime.readWorkspaceRunSpec,
             sessionMetricsService: this.runtime.sessionMetricsService,
         };
+    }
+
+    /**
+     * 在本项目中运行测试并刷新单个组件的 CRAP 快照。
+     *
+     * @remarks HTTP 路由负责限制每个项目的并发采集。测试从本项目解析开发依赖；
+     * 关闭项目或退出宿主会取消尚未发布的采集，等待采集进程与快照写入结算。
+     *
+     * @param scope - 通过架构路由校验的组件范围。
+     * @returns 已发布快照的摘要，或便于用户恢复的失败原因。
+     * @throws 项目已停止受理操作或采集被取消时抛出。
+     * @example
+     * ```ts
+     * const result = await project.refreshArchitectureMetrics("packages/runtime");
+     * ```
+     */
+    refreshArchitectureMetrics(scope: string): Promise<CrapRefreshResult> {
+        return this.runAccepted(() => refreshArchitectureCrap({
+            workspaceRoot: this.workspaceRoot,
+            workspaceDataDirectory: this.runtime.workspaceHomeDirectory,
+            scope,
+            useWorkspaceToolchain: true,
+            signal: this.metricsRefreshAbort.signal,
+        }));
+    }
+
+    /**
+     * 向当前项目提交 Goal 的队列变更，关闭后停止受理。
+     *
+     * @param goalId - 当前项目中的目标 Goal。
+     * @param input - 排队消息或管理命令。
+     * @returns 持久受理结果，收据可按原输入身份查询。
+     * @example
+     * ```ts
+     * await project.submitQueueInput(goalId, { kind: "queue_control", inputId: "i1", action: "clear", queueRevision: 2 });
+     * ```
+     */
+    submitQueueInput(goalId: string, input: WorkerQueueInput): Promise<WorkerQueueInputOutcome> {
+        return this.runAccepted(() => this.scheduler.submitDesktopQueueInput(goalId, input));
     }
 
     /**
@@ -1119,6 +1162,7 @@ export class ProjectInstance {
     }
 
     private async dispose(mode: "detach" | "terminate"): Promise<void> {
+        this.metricsRefreshAbort.abort(new Error("Metrics collection cancelled because the project closed."));
         for (const subscription of [...this.subscriptions]) subscription.close();
         if (mode === "terminate") {
             const termination = this.scheduler.terminateAll().then(
@@ -1279,6 +1323,7 @@ export async function startProject(options: {
         runtime = projectRuntime;
         triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
         const goals = new JsonFileGoalStore(projectRuntime.goalsDirectory);
+        const desktop = env[DESKTOP_PROJECT_RUNTIME_ENV] === "1";
         const workerScheduler = new WorkerScheduler({
             owner,
             triggers,
@@ -1286,6 +1331,10 @@ export async function startProject(options: {
             cwd: projectRuntime.workspaceRoot,
             dataDirectory,
             env,
+            ...(desktop ? { desktopQueueAdmission: new SessionInputAdmission({
+                store: projectRuntime.checkpointStore,
+                committer: projectRuntime.checkpointCommitter,
+            }) } : {}),
             notifyGoalSaved: (goalId) => projectRuntime.sessionMetricsService.notifyGoalSaved(goalId),
             notifyModelCallMetric: (event) => {
                 if (event.phase === "started") {
@@ -1297,8 +1346,9 @@ export async function startProject(options: {
             clearModelCallMetrics: (goalId) => projectRuntime.sessionMetricsService.clearExternalActiveCalls(goalId),
             readPermissionProfile: () => projectRuntime.permissionProfileStore.get(projectRuntime.workspaceId),
             readToolReplayPolicy: (toolId) => projectRuntime.toolRegistry.get(toolId)?.replayPolicy,
-            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose }) =>
-                projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose),
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding }) =>
+                projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose,
+                    queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }),
         });
         scheduler = workerScheduler;
         for (const queued of triggers.goalQueueRecords()) {

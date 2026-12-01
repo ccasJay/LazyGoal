@@ -23,7 +23,6 @@ import { BrowserApiError } from "./api";
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
 export type MetricsState = { readonly kind: "ready"; readonly value: SessionMetricsSnapshot } | { readonly kind: "error" };
-export type QueuedInput = { readonly messageId: string; readonly content: string };
 
 /**
  * 页面层交互提交：携带当前 Run 与等待身份，由 useRunCommands 映射为统一 respond 输入。
@@ -332,6 +331,7 @@ export function errorMessage(error: unknown): string {
       case "model_catalog_protocol": return "The provider returned an invalid model catalog.";
       case "model_catalog_unavailable": return "The model catalog is unavailable. Retry after the provider connection recovers.";
       case "model_selection_failed": return "The local service could not save this model selection.";
+      case "model_selection_not_applied": return "The model change was not saved. Your recovery draft is unchanged; choose a model to retry.";
       case "model_restore_failed": return "The saved model binding could not be restored. This Run was not advanced.";
       case "invalid_model_selection": return "Choose a valid model from this list.";
       case "goal_not_found":
@@ -343,6 +343,7 @@ export function errorMessage(error: unknown): string {
       case "RUN_NOT_FOUND": return "This session moved to a newer Run. Reload and try again.";
       case "STEER_CONFLICT": return "This steer message conflicts with an earlier submission. Edit your message and try again.";
       case "CONTINUATION_UNAVAILABLE": return "This Goal cannot accept a follow-up message right now.";
+      case "QUEUE_PAUSED": return "Continue or clear the message queue before starting another Run.";
       case "RUN_CONTROL_UNAVAILABLE": return "Run control is temporarily unavailable. Try again in a moment.";
       case "TEXT_TOO_LARGE":
       case "QUEUE_TEXT_TOO_LARGE": return "This message is too long. Shorten it and try again.";

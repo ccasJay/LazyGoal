@@ -442,7 +442,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .queue-status-preview { min-width: 0; overflow: hidden; color: var(--subtle); text-overflow: ellipsis; white-space: nowrap; }
 .queue-status-chevron { flex: 0 0 auto; margin-left: auto; color: var(--muted); transition: transform 140ms ease; }
 .queued-input-status[data-state="open"] .queue-status-chevron { transform: rotate(90deg); }
-.queued-input-status-body { display: grid; gap: 6px; padding: 0 8px 8px; }
+.queued-input-status-body { display: grid; gap: 6px; max-block-size: 36dvh; overflow: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
 .queued-input-item { min-width: 0; padding: 7px 8px; border: var(--border-width) solid var(--line); border-radius: 0; background: var(--panel); }
 .queued-input-item.is-steer { border-style: dashed; }
 .queued-input-item-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: var(--font-size-xs); }
@@ -452,6 +452,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .queued-input-actions button.queued-input-delete:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
 .queued-input-actions button:disabled { cursor: not-allowed; opacity: .5; }
 .queued-input-item p { max-height: 120px; overflow: auto; margin: 5px 0 0; color: var(--text-secondary); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queued-input-item-heading p { min-width: 0; margin: 0; }
 .queue-paused { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: var(--border-width) solid var(--line); color: var(--warning); }
 .queue-paused button { padding: 5px 8px; border: var(--border-width) solid var(--warning-border); border-radius: var(--radius-control); color: var(--warning); font-size: var(--font-size-xs); }
 .composer-hint { padding-top: 10px; color: var(--subtle); font-size: var(--font-size-xs); text-align: center; }

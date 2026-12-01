@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
-import type { Goal, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
+import type { Goal, GoalModelSelection, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
+import { isRunEnded } from "../../../../packages/runtime/src/domain";
+import type { ContinuationQueueBinding } from "../../../../packages/runtime/src/goal-coordinator";
+import { computeSessionInputDigest, findSessionInputRecord, type SessionInputAdmission } from "../../../../packages/runtime/src/index";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { projectInteractionView } from "../../../../packages/runtime/src/interaction-view";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
@@ -17,7 +20,8 @@ import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } fro
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
-import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
+import { SupervisorWorkerProcess, type WorkerGoalCreationRequest, type WorkerLiveActivity, type WorkerModelSelectionOutcome, type WorkerProcessExit, type WorkerProgress, type WorkerSteerResult } from "./worker-process";
+import type { WorkerQueueInput, WorkerQueueInputOutcome } from "./worker-queue-input";
 import {
     createWorkerProcessRegistration,
     listWorkerProcessRegistrations,
@@ -243,6 +247,8 @@ export class WorkerScheduler {
         readonly readPermissionProfile: () => Promise<ProjectPermissionProfile>;
         /** 按 Tool ID 读取当前注册的重放策略；省略时不自动恢复 supervisor Goal。 */
         readonly readToolReplayPolicy?: (toolId: string) => "safe" | "manual" | undefined;
+        /** 项目所有者的桌面队列受理端口，只用于执行进程已释放的 Goal。 */
+        readonly desktopQueueAdmission?: SessionInputAdmission;
         /** 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。 */
         readonly commitContinuation: (request: {
             readonly goalId: string;
@@ -251,6 +257,8 @@ export class WorkerScheduler {
             readonly content: string;
             readonly reasoningEffort?: ContinuationTrigger["payload"]["reasoningEffort"];
             readonly purpose?: ContinuationTrigger["payload"]["purpose"];
+            /** 将已受理的队首原子应用到后继 Run。 */
+            readonly queueBinding?: ContinuationQueueBinding;
         }) => Promise<
             | { readonly ok: true; readonly goalId: string; readonly runId: string }
             | { readonly ok: false; readonly code: string; readonly message: string }
@@ -308,6 +316,8 @@ export class WorkerScheduler {
                 await this.recoverWorkers();
                 if (this.detached) return;
                 await this.resumeUnroutedControlTriggers();
+                if (this.detached) return;
+                if (this.options.desktopQueueAdmission !== undefined) await this.promoteDesktopQueues();
                 if (this.detached) return;
                 await this.dispatchQueuedGoals();
                 if (this.detached) return;
@@ -436,6 +446,76 @@ export class WorkerScheduler {
         if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
         try {
             return await slot.process.steer(goalId, runId, messageId, content);
+        } catch {
+            return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        }
+    }
+
+    /**
+     * 按 Goal 的执行归属提交队列变更。
+     *
+     * @remarks 活跃进程写入受理账本，释放后的终态由宿主写入。相同身份可查询或重试；
+     * 显式继续解除终态暂停后，请求后台调度下一条消息。
+     * @param goalId - 项目内的目标 Goal。
+     * @param input - 含原输入身份的排队消息或管理命令。
+     * @returns 最小持久受理结果。
+     * @example
+     * ```ts
+     * await scheduler.submitDesktopQueueInput(goalId, { kind: "queue_control", action: "continue", inputId: "i1", queueRevision: 2 });
+     * ```
+     */
+    async submitDesktopQueueInput(goalId: string, input: WorkerQueueInput): Promise<WorkerQueueInputOutcome> {
+        const admission = this.options.desktopQueueAdmission;
+        if (admission === undefined || this.detached) return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+        const outcome = await this.options.owner.runExclusive(["desktop-queue", goalId].join(":"), async (): Promise<WorkerQueueInputOutcome> => {
+            const goal = await this.options.goals.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            const existing = findSessionInputRecord(goal, input.inputId);
+            if (existing !== undefined) {
+                return existing.kind === input.kind && existing.digest === computeSessionInputDigest(input)
+                    ? { ok: true, existing: true } : { ok: false, error: "INPUT_CONFLICT" };
+            }
+            const record = this.options.triggers.queueRecord(goalId);
+            const slot = this.cancellationWorker(record);
+            if (slot !== undefined) return slot.process.submitQueueInput(goalId, input);
+            if (record?.status !== "terminal" || !isRunEnded(goal.state.run.status)
+                || this.options.triggers.workerRecovery(goalId)?.status === "pending") {
+                return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+            }
+            const result = await admission.admit(goalId, input);
+            return result.ok ? { ok: true, existing: result.existing } : { ok: false, error: result.code };
+        });
+        if (outcome.ok && input.kind === "queue_control" && input.action === "continue") {
+            void this.pump().catch(() => undefined);
+        }
+        return outcome;
+    }
+
+    /**
+     * 将 blocked 等待点模型选择交给当前活跃 Worker，在其 Runtime 提交边界复核身份与修订。
+     *
+     * @param goalId - 模型选择所属 Goal。
+     * @param runId - 客户端读取到的当前 Run。
+     * @param commitRevision - 客户端读取到的当前快照修订。
+     * @param selection - 项目端已从保存连接目录解析的模型选择。
+     * @returns Worker 已提交或稳定拒绝的最小结果；没有当前执行所有者时拒绝。
+     * @example
+     * ```ts
+     * const result = await scheduler.selectWaitingGoalModelSelection("goal-1", "run-1", 4, selection);
+     * ```
+     */
+    async selectWaitingGoalModelSelection(
+        goalId: string,
+        runId: string,
+        commitRevision: number,
+        selection: GoalModelSelection,
+    ): Promise<WorkerModelSelectionOutcome> {
+        const queue = this.options.triggers.queueRecord(goalId);
+        if (queue?.status === "terminal") return { ok: false, error: "RUN_NOT_RUNNING" };
+        const slot = this.cancellationWorker(queue);
+        if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
+        try {
+            return await slot.process.selectWaitingModel(goalId, runId, commitRevision, selection);
         } catch {
             return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
         }
@@ -595,7 +675,8 @@ export class WorkerScheduler {
                 purpose: trigger.payload.purpose,
             });
             if (!committed.ok) {
-                if (committed.code === "INVALID_GOAL_INPUT" || committed.code === "GOAL_NOT_COMPLETED" || committed.code === "RUN_NOT_FOUND") {
+                if (committed.code === "INVALID_GOAL_INPUT" || committed.code === "GOAL_NOT_COMPLETED"
+                    || committed.code === "RUN_NOT_FOUND" || committed.code === "QUEUE_PAUSED") {
                     return this.rejectContinuation(trigger, committed.code, committed.message);
                 }
                 throw new Error(committed.message);
@@ -963,6 +1044,44 @@ export class WorkerScheduler {
             void slot.process.advance(nextGoalId)
                 .then((progress) => this.reportProgress(slot, nextGoalId, progress))
                 .catch(() => undefined);
+        }
+    }
+
+    private async promoteDesktopQueues(): Promise<void> {
+        for (const { goalId, status } of this.options.triggers.goalQueueRecords()) {
+            if (this.detached) return;
+            if (status !== "terminal") continue;
+            await this.options.owner.runExclusive(["desktop-queue", goalId].join(":"), async () => {
+                const record = this.options.triggers.queueRecord(goalId);
+                if (this.detached || record?.status !== "terminal" || this.cancellationWorker(record) !== undefined
+                    || this.options.triggers.workerRecovery(goalId)?.status === "pending") return;
+                const goal = await this.options.goals.restore(goalId);
+                if (goal === undefined) return;
+                const run = goal.state.run;
+                const previous = goal.state.completedRuns?.at(-1)?.continuation;
+                if (run.status === "created" && previous?.nextRunId === run.id) {
+                    const applied = findSessionInputRecord(goal, previous.messageId);
+                    if (applied?.kind === "message" && applied.status === "applied" && applied.appliedRunId === run.id) {
+                        this.options.triggers.requeueGoalForContinuation(goalId);
+                    }
+                    return;
+                }
+                if (!isRunEnded(run.status)) return;
+                const queue = goal.state.messageQueue;
+                const head = queue?.items[0];
+                if (queue === undefined || head === undefined || queue.pause !== undefined) return;
+                const committed = await this.options.commitContinuation({
+                    goalId,
+                    runId: run.id,
+                    inputId: head.inputId,
+                    content: head.content,
+                    queueBinding: { inputId: head.inputId, queueRevision: queue.revision },
+                });
+                if (committed.ok) this.options.triggers.requeueGoalForContinuation(goalId);
+                else if (committed.code !== "QUEUE_REVISION_MISMATCH" && committed.code !== "RUN_NOT_FOUND") {
+                    throw new Error(committed.message);
+                }
+            });
         }
     }
 

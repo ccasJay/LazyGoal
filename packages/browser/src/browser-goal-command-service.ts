@@ -3,13 +3,16 @@ import type {
     Goal,
     GoalModelSelection,
     GoalModelSelectionCoordinator,
+    GoalModelSelectionErrorCode,
     GoalCoordinator,
+    GoalModelSelectionRequest,
     GoalStore,
     JsonValue,
 } from "../../runtime/src/index";
 import {
     isRunEnded,
     isSafeWaitingPointForModelSwitching,
+    isRevisionBoundWaitingPointForModelSwitching,
     readInteractionDetail,
     type ActionApprovalReviewErrorCode,
     type InteractionDetail,
@@ -56,6 +59,8 @@ export type {
     BrowserPermissionProfileCommand,
     BrowserPermissionProfileResult,
 };
+
+type BrowserModelSelectionError = Extract<BrowserModelSelectionResult, { readonly ok: false }>["error"];
 
 /**
  * 浏览器管理命令使用的最小 GoalCoordinator 适配边界。
@@ -142,6 +147,13 @@ export interface BrowserGoalCommandDependencies {
     ) => Promise<GoalModelSelection | undefined>;
     /** 在安全等待点或已结算终态持久化已验证的模型选择。 */
     readonly modelSelectionCoordinator?: GoalModelSelectionCoordinator;
+    /** Desktop 等拥有外部执行进程的宿主，将等待点选模提交到当前 Goal 的 Worker。 */
+    readonly selectWaitingModelSelection?: (
+        request: GoalModelSelectionRequest & { readonly expectedRevision: number },
+    ) => Promise<
+        | { readonly ok: true }
+        | { readonly ok: false; readonly error: GoalModelSelectionErrorCode | "RUN_NOT_RUNNING" | "RUN_CONTROL_UNAVAILABLE" }
+    >;
     /** Goal 模型提交后保存 Web 工作区偏好；失败不会撤销已提交选择。 */
     readonly saveModelPreference?: (selection: GoalModelSelection) => Promise<void>;
     /** 读取 Runtime 会话所有者当前持有的全部活动 Goal；按目标身份检查，避免遗漏并行绑定。 */
@@ -150,8 +162,10 @@ export interface BrowserGoalCommandDependencies {
     readonly supervisorProfile?: () => AgentProfile | undefined;
     /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
     readonly findSupervisorGoalId?: () => Promise<string | undefined>;
-    /** 是否允许在安全等待点切换模型；省略时允许，Desktop 可仅开放已结算终态 Run。 */
+    /** 是否允许在安全文本等待点切换模型；Desktop 必须同时提供 Worker 提交端口。 */
     readonly allowWaitingModelSelection?: boolean;
+    /** 回复提交后才绑定模型的宿主可以开放 ask_user 等待点。 */
+    readonly allowQuestionWaitingModelSelection?: boolean;
     /** 与宿主关闭共享的可选信号；中止后拒绝尚未开始的写命令。 */
     readonly control?: { readonly signal?: AbortSignal };
 }
@@ -205,8 +219,8 @@ export class BrowserGoalCommandService {
      * 在允许的 Run 边界提交已重新验证的模型选择。
      *
      * @remarks
-     * Web 可在安全等待点切换；设置 `allowWaitingModelSelection` 为 `false` 的宿主只允许
-     * Worker 已释放的终态 Run 为下一轮预选。终态 Goal 仍由 activeGoalIds 阻止结算中的写入。
+     * 带会话修订的命令只针对发起时的 blocked 等待点。具备独立 Worker 的宿主把该提交交给执行所有者。
+     * 终态 Run 仍可预选下一轮模型，且由 activeGoalIds 阻止结算中的写入。
      *
      * @param goalId - URL 路径中的 Goal 身份。
      * @param command - 当前 Run 身份及模型 ID。
@@ -221,10 +235,22 @@ export class BrowserGoalCommandService {
             return { ok: false, error: "model_catalog_unavailable" };
         }
         const runEnded = isRunEnded(goal.state.run.status);
-        if (!isSafeWaitingPointForModelSwitching(goal)
+        const waiting = goal.state.run.status === "waiting";
+        const expectedRevision = command.commitRevision;
+        const selectWaiting = this.dependencies.selectWaitingModelSelection;
+        const targetsBoundWait = expectedRevision !== undefined || (waiting && selectWaiting !== undefined);
+        const canSwitch = targetsBoundWait
+            ? isRevisionBoundWaitingPointForModelSwitching(goal, this.dependencies.allowQuestionWaitingModelSelection)
+            : isSafeWaitingPointForModelSwitching(goal);
+        if (!canSwitch
             || (this.dependencies.allowWaitingModelSelection === false && !runEnded)
+            || (waiting && this.dependencies.allowWaitingModelSelection === true
+                && selectWaiting === undefined)
             || (runEnded && this.activeGoalIds().includes(goalId))) {
             return { ok: false, error: "model_switch_not_allowed" };
+        }
+        if (targetsBoundWait && expectedRevision === undefined) {
+            return { ok: false, error: "stale_revision" };
         }
         let selection: GoalModelSelection | undefined;
         try {
@@ -238,18 +264,30 @@ export class BrowserGoalCommandService {
         }
         if (selection === undefined) return { ok: false, error: "model_not_selectable" };
         if (this.isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-        const saved = await this.dependencies.modelSelectionCoordinator.updateModelSelection({
-            ref: { goalId, runId: command.runId }, selection,
-        }, this.dependencies.control);
-        if (!saved.ok) {
-            const error = saved.error.code === "RUN_MISMATCH" ? "stale_run"
-                : saved.error.code === "GOAL_NOT_FOUND" ? "goal_not_found"
-                    : saved.error.code === "GOAL_NOT_WAITING" ? "model_switch_not_allowed"
-                        : "model_selection_failed";
-            return { ok: false, error };
+        if (expectedRevision !== undefined && selectWaiting !== undefined) {
+            const result = await selectWaiting({
+                ref: { goalId, runId: command.runId },
+                expectedRevision,
+                selection,
+            });
+            if (!result.ok) {
+                return { ok: false, error: mapModelSelectionError(result.error) };
+            }
+        } else {
+            const saved = await this.dependencies.modelSelectionCoordinator.updateModelSelection({
+                ref: { goalId, runId: command.runId },
+                ...(expectedRevision === undefined ? {} : { expectedRevision }),
+                selection,
+            }, this.dependencies.control);
+            if (!saved.ok) {
+                return { ok: false, error: mapModelSelectionError(saved.error.code) };
+            }
         }
         let defaultPreference: BrowserModelPreferenceOutcome | undefined;
-        if (command.persistAsDefault === true) {
+        if (
+            command.persistAsDefault === true &&
+            (runEnded || (waiting && this.dependencies.allowWaitingModelSelection !== true))
+        ) {
             defaultPreference = { ok: false, error: "model_preference_save_failed" };
             if (this.dependencies.saveModelPreference !== undefined && !this.isShuttingDown()) {
                 try {
@@ -653,6 +691,20 @@ export class BrowserGoalCommandService {
 
     private activeGoalIds(): readonly string[] {
         return this.dependencies.activeGoalIds?.() ?? [];
+    }
+}
+
+function mapModelSelectionError(
+    error: GoalModelSelectionErrorCode | "RUN_NOT_RUNNING" | "RUN_CONTROL_UNAVAILABLE",
+): BrowserModelSelectionError {
+    switch (error) {
+        case "GOAL_NOT_FOUND": return "goal_not_found";
+        case "RUN_MISMATCH": return "stale_run";
+        case "STALE_REVISION": return "stale_revision";
+        case "GOAL_NOT_WAITING":
+        case "RUN_NOT_RUNNING": return "model_switch_not_allowed";
+        case "SAVE_FAILED":
+        case "RUN_CONTROL_UNAVAILABLE": return "model_selection_failed";
     }
 }
 

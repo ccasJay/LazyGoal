@@ -28,6 +28,7 @@ export function useRunCommands({
   sessionState,
   draftGoalId,
   draftModelId,
+  draftModelConnectionName,
   onOpenModelPicker,
   onDraftCreated,
   onRefreshSession,
@@ -38,6 +39,7 @@ export function useRunCommands({
   sessionState?: BrowserSessionState | null;
   draftGoalId: React.MutableRefObject<string | null>;
   draftModelId: string | null;
+  draftModelConnectionName: string | undefined;
   onOpenModelPicker: (target: ModelPickerTarget) => void;
   onDraftCreated: (goalId: string) => void;
   onRefreshSession: () => Promise<void>;
@@ -47,7 +49,7 @@ export function useRunCommands({
   const [commandError, setCommandErrorState] = useState<string | null>(null);
   const [compactNotice, setCompactNotice] = useState<string | null>(null);
   const [draftGoalBusy, setDraftGoalBusy] = useState(false);
-  const submittedDraft = useRef<{ goalId: string; modelId: string }>(undefined);
+  const submittedDraft = useRef<{ goalId: string; modelId: string; name: string | undefined }>(undefined);
   const setCommandError = useCallback((error: string | null) => {
     setCommandErrorState(error);
     setDraftGoalBusy(false);
@@ -95,8 +97,8 @@ export function useRunCommands({
       }
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
-      const frozen = submittedDraft.current;
-      const modelId = frozen !== undefined && frozen.goalId === draftGoalId.current ? frozen.modelId : draftModelId;
+      const frozen = submittedDraft.current?.goalId === draftGoalId.current ? submittedDraft.current : undefined;
+      const { modelId, name } = frozen ?? { modelId: draftModelId, name: draftModelConnectionName };
       if (modelId === null) {
         setCommandError("Choose an available model before creating this Goal.");
         return false;
@@ -104,7 +106,7 @@ export function useRunCommands({
       setCommandError(null);
       const goalId = draftGoalId.current ?? crypto.randomUUID();
       draftGoalId.current = goalId;
-      submittedDraft.current = { goalId, modelId };
+      submittedDraft.current = { goalId, modelId, name };
       const inputId = crypto.randomUUID();
       const receipt = await control.submit({
         kind: "create_session",
@@ -113,6 +115,7 @@ export function useRunCommands({
         inputId,
         intent,
         modelId,
+        ...(name === undefined ? {} : { name }),
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       });
       if (receipt.status === "accepted" || receipt.status === "existing") {
@@ -143,6 +146,7 @@ export function useRunCommands({
     [
       commandBusy,
       draftModelId,
+      draftModelConnectionName,
       draftGoalId,
       control.submit,
       control.verify,

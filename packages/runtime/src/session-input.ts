@@ -109,7 +109,13 @@ export type SessionInteractionResponse =
  * ```
  */
 export type SessionInput =
-    | { readonly kind: "message"; readonly inputId: string; readonly content: string }
+    | {
+        readonly kind: "message";
+        readonly inputId: string;
+        readonly content: string;
+        /** 显式排队时，受理前必须核对用户看到的当前 Run。 */
+        readonly enqueueForRunId?: string;
+    }
     | { readonly kind: "spec"; readonly inputId: string; readonly content: string }
     | {
         readonly kind: "steer";
@@ -432,6 +438,10 @@ export function validateSessionInputShape(
                     code: "TEXT_TOO_LARGE",
                     message: `Session input content exceeds ${MAX_SESSION_INPUT_TEXT_LENGTH} UTF-16 code units`,
                 };
+            }
+            if (input.kind === "message" && input.enqueueForRunId !== undefined
+                && (typeof input.enqueueForRunId !== "string" || input.enqueueForRunId.trim().length === 0)) {
+                return { code: "INVALID_INPUT", message: "Queued message requires a target runId" };
             }
             if (input.kind === "steer" && (typeof input.runId !== "string" || input.runId.trim().length === 0)) {
                 return { code: "INVALID_INPUT", message: "Steer input requires a target runId" };

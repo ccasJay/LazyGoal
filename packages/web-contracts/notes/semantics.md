@@ -5,6 +5,7 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | Run 推理档位 | 目录声明可选档位，发送命令可指定单次 Run 的档位。 | [Web 传输契约](../README.md) | [源码](../src/wire.ts) |
+| BrowserModelSelectionCommand | 按 Goal 与 Run 选择模型；Desktop 的 blocked 或问答等待通过 `commitRevision` 绑定当前快照，失效时拒绝。Web 选择和终态预选省略该字段。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserModelSources | 分组选模的来源与当前选型坐标，端点仅投影域名。 | [Web 传输契约](../README.md) | [模型 DTO](../src/model.ts) |
 | BrowserGoalSession | 浏览器会话投影 DTO。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | Web wire Contract | 全部 Web HTTP、SSE 与浏览器 DTO 由 `wire.ts` 原生 TS 类型定义；Catalog 生成 Schema、校验器、Manifest 和类型化绑定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md)、[构建期 Catalog](../../../contracts/README.md) |
@@ -33,6 +34,7 @@
 | BrowserControlEvent / BrowserContentEvent | 控制事实与内容事实的判别子集；`state_sync`、`input_result` 属于控制事实。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts)、[Wire 类型](../src/wire.ts) |
 | SessionMetricsSnapshot | 会话指标响应 DTO；Context 容量与已结算用量分开表达，端到端计时语义归属指标投影模块。 | [Web 传输契约](../README.md) | [指标 DTO](../src/metrics.ts)、[指标投影模块](../../session-metrics/notes/overview.md) |
 | HealthzResponse | Goal Server `/healthz` 的固定存活响应 DTO，不包含业务或诊断状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserCreateSessionCommand | 创建 Goal 的命令，可用连接名与模型 ID 绑定本次选择。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserCreateGoalCommand | 创建 Goal 的 Web 命令。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | Provider 动作 DTO | 未保存连接参数、含标识、展示名与可选容量/能力事实的响应，以及连接测试结果；TS 类型驱动 Schema 生成、校验和未知字段提取。 | [Web 传输契约](../README.md) | [Provider DTO](../src/provider-settings.ts)、[生成绑定](../src/generated/provider-models-binding.ts) |
 | BrowserSessionStep.think | 显式 Think 的有界目标、可选已提交输出及截断标记；不计为新增 Runtime Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
