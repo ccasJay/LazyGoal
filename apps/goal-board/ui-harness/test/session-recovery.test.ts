@@ -121,18 +121,26 @@ test("an interrupted recoverable Run confirms before resuming", { timeout: 30_00
   }
 });
 
-test("waiting to continue shows only the processing note", { timeout: 30_000 }, async () => {
+test("waiting to continue accepts an explicit resume message", { timeout: 30_000 }, async () => {
   const env = await launchEnvironment({
     view: "session",
     goalId: WAITING_GOAL_ID,
     scenario: sessionWaitingRuntimeScenario,
   });
   try {
-    const { page } = env;
-    await page.getByText("This Goal is waiting to continue.", { exact: true }).waitFor();
+    const { page, server } = env;
+    assert.ok(server);
+    assert.equal(await page.getByText("This Goal is waiting to continue.", { exact: true }).count(), 0);
+    const input = page.getByRole("textbox", { name: "Continue this Run" });
+    await input.waitFor();
     assert.equal(await page.getByRole("button", { name: "Resume Run", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Stop Run", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("textbox", { name: "Continue this Goal" }).count(), 0);
+
+    await input.fill("Continue with the approved plan.");
+    await page.getByRole("button", { name: "Continue Run", exact: true }).click();
+    await waitFor(() => resumeInputs(server).length === 1, "the page submits one resume command");
+    const [submitted] = resumeInputs(server);
+    assert.equal(submitted?.content, "Continue with the approved plan.");
   } finally {
     await env.cleanup();
   }

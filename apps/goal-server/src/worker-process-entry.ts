@@ -25,6 +25,7 @@ type ParentMessage =
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
+    | { readonly kind: "resume-session"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly inputId: string; readonly commitRevision: number; readonly content: string }
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: true; readonly snapshot?: GoalSnapshotV1 }
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: false }
     | { readonly kind: "replay-offline"; readonly requestId: string }
@@ -38,7 +39,8 @@ type DurableChildMessage =
     | { readonly kind: "advance-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "cancel-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "permission-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
-    | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress };
+    | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
+    | { readonly kind: "resume-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress };
 
 type ChildMessage =
     | { readonly kind: "ready"; readonly workerId: string; readonly generation: string; readonly pid: number; readonly proof?: string; readonly assignedGoalId?: string; readonly operationActive?: boolean }
@@ -318,6 +320,21 @@ async function handle(message: ParentMessage): Promise<void> {
         operationActive = false;
         return;
     }
+    if (message.kind === "resume-session") {
+        if (operationActive || assignedGoalId === undefined || assignedRunId === undefined
+            || assignedGoalId !== message.goalId) {
+            await persistAndSend({ kind: "resume-result", requestId: message.requestId, goalId: message.goalId,
+                result: { kind: "rejected", code: "WORKER_GOAL_MISMATCH", message: "Worker does not own the resume target" } });
+            return;
+        }
+        operationActive = true;
+        const operation = executeResumeSession(message);
+        activeAdvance = operation;
+        await operation;
+        if (activeAdvance === operation) activeAdvance = undefined;
+        operationActive = false;
+        return;
+    }
     if (message.kind === "close") {
         if (operationActive || assignedGoalId !== undefined) return;
         await shutdownWorker();
@@ -500,6 +517,56 @@ async function executeInteractionResponse(message: Extract<ParentMessage, { read
     await persistAndSend({ kind: "interaction-result", requestId: message.requestId, goalId, result: progress });
 }
 
+async function executeResumeSession(message: Extract<ParentMessage, { readonly kind: "resume-session" }>): Promise<void> {
+    const goalId = message.goalId;
+    let progress: WorkerProgress;
+    try {
+        const currentRuntime = await ensureRuntime();
+        const goal = await readAssignedSnapshot(goalId);
+        if (goal === undefined || goal.state.run.id !== message.runId) {
+            progress = { kind: "rejected", code: "RUN_NOT_FOUND", message: "Assigned Run identity changed" };
+        } else if (goal.state.run.status !== "waiting") {
+            progress = { kind: "rejected", code: "RUN_NOT_RESUMABLE", message: "Run is not waiting for an explicit resume" };
+        } else if ((goal.state.commitRevision ?? 0) !== message.commitRevision) {
+            progress = { kind: "rejected", code: "STALE_REVISION", message: "Goal commit revision changed" };
+        } else if (goal.state.run.pendingInteraction !== undefined || goal.state.run.pendingAction !== undefined) {
+            progress = { kind: "rejected", code: "INTERACTION_REQUIRED", message: "Run is waiting for a matching interaction response" };
+        } else {
+            bindGoalModel(currentRuntime, goal);
+            const digest = computeSessionInputDigest({
+                kind: "resume",
+                inputId: message.inputId,
+                runId: message.runId,
+                commitRevision: message.commitRevision,
+                content: message.content,
+            });
+            const resumed = await currentRuntime.commands.resumeForSession(
+                {
+                    ref: { goalId, runId: message.runId },
+                    action: { kind: "message", content: message.content, inputId: message.inputId },
+                },
+                { inputId: message.inputId, kind: "resume", digest },
+            );
+            if (!resumed.ok) {
+                progress = { kind: "rejected", code: resumed.error.code, message: "Goal could not resume" };
+            } else {
+                const advanced = await currentRuntime.commands.advance({ goalId, runId: message.runId });
+                progress = !advanced.ok
+                    ? { kind: "rejected", code: advanced.error.code, message: "Goal could not advance after resume" }
+                    : advanced.kind === "waiting"
+                        ? { kind: "waiting", waitingFor: advanced.waitingFor }
+                        : advanced.goal.state.run.status === "completed" || advanced.goal.state.run.status === "failed" || advanced.goal.state.run.status === "cancelled"
+                            ? { kind: "terminal", status: advanced.goal.state.run.status }
+                            : { kind: "rejected", code: "NONTERMINAL_RESULT", message: "Runtime returned an unsettled Goal" };
+            }
+        }
+    } catch {
+        progress = { kind: "rejected", code: "WORKER_EXECUTION_FAILED", message: "Worker execution failed" };
+    }
+    latestProgress = { goalId, result: progress };
+    await persistAndSend({ kind: "resume-result", requestId: message.requestId, goalId, result: progress });
+}
+
 async function cancelAssignedGoal(message: Extract<ParentMessage, { readonly kind: "cancel" }>): Promise<WorkerProgress> {
     if (assignedGoalId !== message.goalId || assignedRunId !== message.runId) {
         return { kind: "rejected", code: "WORKER_GOAL_MISMATCH", message: "Worker does not own the cancellation target" };
@@ -658,6 +725,23 @@ function parseParentMessage(value: unknown): ParentMessage | undefined {
                 goalId: fields.goalId,
                 runId: fields.runId,
                 messageId: fields.messageId,
+                content: fields.content,
+            };
+        }
+        return undefined;
+    }
+    if (value.kind === "resume-session" && hasExactKeys(value as Record<string, unknown>, ["kind", "requestId", "goalId", "runId", "inputId", "commitRevision", "content"])) {
+        const fields = value as Record<string, unknown>;
+        if (typeof fields.requestId === "string" && typeof fields.goalId === "string" && typeof fields.runId === "string"
+            && typeof fields.inputId === "string" && typeof fields.commitRevision === "number"
+            && Number.isSafeInteger(fields.commitRevision) && typeof fields.content === "string") {
+            return {
+                kind: "resume-session",
+                requestId: fields.requestId,
+                goalId: fields.goalId,
+                runId: fields.runId,
+                inputId: fields.inputId,
+                commitRevision: fields.commitRevision,
                 content: fields.content,
             };
         }

@@ -314,6 +314,163 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
     }
 });
 
+const BLOCKED_INTENT = "Pause until the operator supplies the next instruction.";
+const BLOCKED_RESUME_CONTENT = "Apply the operator instruction and finish.";
+
+test("a blocked desktop Goal resumes in the same Run with explicit text and rejects non-matching waits", {
+    timeout: 180_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-blocked-resume-test" });
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+
+        const goalA = "blocked-resume-goal";
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId: goalA, inputId: "blocked-create", intent: BLOCKED_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        const runA = readString(createdA.body, "runId");
+        const blocked = await waitForSession(request, `${goalsA}/${goalA}`, (session) => session.waitingFor === "blocked");
+        assert.equal(blocked.runId, runA);
+        assert.equal(blocked.interaction, undefined);
+        const blockedRevision = blocked.commitRevision;
+
+        const staleRevision = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-stale-revision", runId: runA,
+                commitRevision: blockedRevision + 1, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(staleRevision.status, 409, JSON.stringify(staleRevision.body));
+        assert.deepEqual(staleRevision.body, { error: "STALE_REVISION", refresh: true });
+
+        const staleRun = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-stale-run", runId: "stale-run",
+                commitRevision: blockedRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(staleRun.status, 409, JSON.stringify(staleRun.body));
+        assert.deepEqual(staleRun.body, { error: "RUN_NOT_FOUND", refresh: true });
+
+        const missingContent = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: { kind: "resume", inputId: "blocked-missing-content", runId: runA, commitRevision: blockedRevision },
+        });
+        assert.equal(missingContent.status, 409, JSON.stringify(missingContent.body));
+        assert.deepEqual(missingContent.body, { error: "RUN_NOT_RESUMABLE", refresh: true });
+
+        const stillBlocked = await request(`${goalsA}/${goalA}?view=state`);
+        assert.equal(stillBlocked.status, 200, JSON.stringify(stillBlocked.body));
+        const untouched = readSession(stillBlocked.body);
+        assert.equal(untouched.runId, runA);
+        assert.equal(untouched.runStatus, "waiting");
+        assert.equal(untouched.commitRevision, blockedRevision);
+
+        const resumed = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-resume", runId: runA,
+                commitRevision: blockedRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(resumed.status, 202, JSON.stringify(resumed.body));
+        const receipt = resumed.body.receipt as Record<string, unknown>;
+        assert.equal(receipt.goalId, goalA);
+        assert.equal(receipt.inputId, "blocked-resume");
+        assert.equal(receipt.kind, "resume");
+        assert.equal(receipt.status, "applied");
+        assert.equal(receipt.targetRunId, runA);
+        assert.equal(receipt.appliedRunId, runA);
+
+        const completedA = await waitForSession(request, `${goalsA}/${goalA}`, (session) => session.runStatus === "completed");
+        assert.equal(completedA.runId, runA, "a blocked resume continues the same Run");
+        const messages = await request(`${goalsA}/${goalA}/messages?limit=50`);
+        assert.equal(messages.status, 200, JSON.stringify(messages.body));
+        assert.ok((messages.body.messages as readonly Record<string, unknown>[]).some((message) =>
+            message.role === "user" && message.content === BLOCKED_RESUME_CONTENT && message.runId === runA));
+
+        const repeated = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-resume", runId: runA,
+                commitRevision: blockedRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
+        assert.equal(repeated.body.existing, true);
+        assert.equal((repeated.body.receipt as Record<string, unknown>).sequence, receipt.sequence);
+
+        const conflicting = await request(`${goalsA}/${goalA}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-resume", runId: runA,
+                commitRevision: blockedRevision, content: "A different instruction.",
+            },
+        });
+        assert.equal(conflicting.status, 409, JSON.stringify(conflicting.body));
+        assert.deepEqual(conflicting.body, { error: "INPUT_CONFLICT", refresh: true });
+
+        const goalBQuestion = "blocked-question-goal";
+        const createdBQuestion = await request(goalsB, {
+            method: "POST",
+            body: { goalId: goalBQuestion, inputId: "blocked-question-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdBQuestion.status, 202, JSON.stringify(createdBQuestion.body));
+        const runBQuestion = readString(createdBQuestion.body, "runId");
+        const waitingQuestion = await waitForSession(request, `${goalsB}/${goalBQuestion}`, (session) => session.waitingFor === "ask_user");
+        const resumeQuestion = await request(`${goalsB}/${goalBQuestion}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-question-resume", runId: runBQuestion,
+                commitRevision: waitingQuestion.commitRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(resumeQuestion.status, 409, JSON.stringify(resumeQuestion.body));
+        assert.deepEqual(resumeQuestion.body, { error: "INTERACTION_REQUIRED", refresh: true });
+
+        const goalBApproval = "blocked-approval-goal";
+        const createdBApproval = await request(goalsB, {
+            method: "POST",
+            body: { goalId: goalBApproval, inputId: "blocked-approval-create", intent: APPROVAL_INTENT },
+        });
+        assert.equal(createdBApproval.status, 202, JSON.stringify(createdBApproval.body));
+        const runBApproval = readString(createdBApproval.body, "runId");
+        const waitingApproval = await waitForSession(request, `${goalsB}/${goalBApproval}`, (session) => session.waitingFor === "action_approval");
+        const resumeApproval = await request(`${goalsB}/${goalBApproval}/inputs`, {
+            method: "POST",
+            body: {
+                kind: "resume", inputId: "blocked-approval-resume", runId: runBApproval,
+                commitRevision: waitingApproval.commitRevision, content: BLOCKED_RESUME_CONTENT,
+            },
+        });
+        assert.equal(resumeApproval.status, 409, JSON.stringify(resumeApproval.body));
+        assert.deepEqual(resumeApproval.body, { error: "INTERACTION_REQUIRED", refresh: true });
+
+        const questionAfter = await request(`${goalsB}/${goalBQuestion}?view=state`);
+        assert.equal(readSession(questionAfter.body).runId, runBQuestion);
+        assert.equal(readSession(questionAfter.body).waitingFor, "ask_user");
+        const approvalAfter = await request(`${goalsB}/${goalBApproval}?view=state`);
+        assert.equal(readSession(approvalAfter.body).runId, runBApproval);
+        assert.equal(readSession(approvalAfter.body).waitingFor, "action_approval");
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 test("desktop model selection uses saved project models without changing the Home default", {
     timeout: 120_000,
 }, async () => {

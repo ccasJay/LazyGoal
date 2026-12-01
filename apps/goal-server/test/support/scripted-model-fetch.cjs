@@ -78,6 +78,18 @@ function completionResponse(body) {
         );
     }
 
+    if (JSON.stringify(body.messages).includes("Pause until the operator supplies the next instruction.")) {
+        if (!JSON.stringify(body.messages).includes("Apply the operator instruction and finish.")) {
+            return new Response(toolFrames("system_wait_for_input", {
+                reason: "Waiting for the explicit operator instruction",
+            }, "scripted-blocked-wait"), {
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+            });
+        }
+        return completed(body, "The explicit operator instruction was applied.", "scripted-blocked-resume");
+    }
+
     if (JSON.stringify(body.messages).includes("Run the approval fixture")) {
         state.approvalCalls += 1;
         const step = [

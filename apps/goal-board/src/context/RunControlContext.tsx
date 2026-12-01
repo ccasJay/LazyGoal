@@ -12,6 +12,7 @@ import type { ControlIntents } from "../hooks/useControlIntents";
  *   commandBusy: false, commandError: null, draftGoalBusy: false, setCommandError: () => {},
  *   stoppingRunId: null, onSubmitDraftMessage: async () => true,
  *   onInterrupt: async () => {}, onSubmitResume: async () => {},
+ *   onSubmitBlockedMessage: async () => true,
  *   onVerifyIntent: async () => {}, onRetryIntent: async () => true, onDiscardIntent: () => {}, control,
  * };
  * ```
@@ -35,6 +36,8 @@ export interface RunControlContextValue {
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;
+  /** 在 blocked 等待提交显式文本，解除等待并继续同一 Run。 */
+  readonly onSubmitBlockedMessage: (content: string) => Promise<boolean>;
   /** 向已结算终态的手动 Goal 提交普通消息；返回是否已持久受理。 */
   readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
   /** 向已结算终态的手动 Goal 提交一条 Spec Writing 需求；返回是否已持久受理。 */

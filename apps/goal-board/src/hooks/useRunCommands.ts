@@ -267,6 +267,35 @@ export function useRunCommands({
     await onRefreshSession();
   }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
+  /** 在 blocked 等待提交显式文本；文本与恢复事实同次提交，继续同一 Run。 */
+  const submitBlockedMessage = useCallback(async (content: string): Promise<boolean> => {
+    if (!session || commandBusy) return false;
+    if (session.runStatus !== "waiting" || session.interaction !== undefined || session.pendingAction !== undefined) {
+      return false;
+    }
+    const text = content.trim();
+    if (text.length === 0) return false;
+    setCommandError(null);
+    const receipt = await submitInput(session.goalId, {
+      kind: "resume",
+      inputId: crypto.randomUUID(),
+      runId: session.currentRunId,
+      commitRevision: sessionState?.commitRevision ?? 0,
+      content: text,
+    });
+    if (receipt.status === "rejected") {
+      setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
+      if (receipt.refresh === true) await onRefreshSession();
+      return false;
+    }
+    if (receipt.status === "unknown") {
+      setCommandError("The message result is unknown. Verify it with the same identity before retrying.");
+      return false;
+    }
+    await onRefreshSession();
+    return true;
+  }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
+
   /**
    * 向已结算终态的手动 Goal 提交一条普通消息。
    *
@@ -415,6 +444,7 @@ export function useRunCommands({
     interruptCurrentRun,
     submitResume,
     onSubmitResume: submitResume,
+    onSubmitBlockedMessage: submitBlockedMessage,
     onSubmitContinuation: submitContinuation,
     verifyIntent,
     retryIntent,

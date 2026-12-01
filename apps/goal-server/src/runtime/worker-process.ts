@@ -36,6 +36,7 @@ type WorkerMessage =
     | { readonly kind: "cancel-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "permission-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "interaction-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
+    | { readonly kind: "resume-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerProgress }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: true; readonly snapshot: unknown }
     | { readonly kind: "create-goal-result"; readonly requestId: string; readonly ok: false; readonly reason: "worker-busy" | "creation-failed" }
     | { readonly kind: "steer-result"; readonly requestId: string; readonly goalId: string; readonly result: WorkerSteerResult }
@@ -53,6 +54,7 @@ type WorkerCommand =
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
     | { readonly kind: "permission-response"; readonly requestId: string; readonly trigger: Trigger }
     | { readonly kind: "interaction-response"; readonly requestId: string; readonly trigger: Trigger }
+    | { readonly kind: "resume-session"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly inputId: string; readonly commitRevision: number; readonly content: string }
     | { readonly kind: "replay-offline"; readonly requestId: string }
     | { readonly kind: "worker-ack"; readonly requestId: string }
     | { readonly kind: "detach"; readonly requestId: string }
@@ -60,7 +62,7 @@ type WorkerCommand =
     | { readonly kind: "store-reply"; readonly requestId: string; readonly ok: false }
     | { readonly kind: "close" };
 
-type ParentOperationKind = "create-goal" | "advance" | "permission-response" | "interaction-response";
+type ParentOperationKind = "create-goal" | "advance" | "permission-response" | "interaction-response" | "resume-session";
 type ActiveParentOperation = { readonly kind: ParentOperationKind; readonly requestSubmitted: Promise<void> };
 type ParentOperationLease = {
     readonly requestSubmitted: Promise<void>;
@@ -287,7 +289,7 @@ export class SupervisorWorkerProcess {
                     return;
                 }
                 if (message.kind === "closed") return;
-                if (message.kind === "advance-result" || message.kind === "permission-result" || message.kind === "cancel-result" || message.kind === "interaction-result") {
+                if (message.kind === "advance-result" || message.kind === "permission-result" || message.kind === "cancel-result" || message.kind === "interaction-result" || message.kind === "resume-result") {
                     const progress = { requestId: message.requestId, goalId: message.goalId, result: message.result, kind: message.kind } satisfies WorkerOfflineProgress;
                     if (this.pending.has(message.requestId)) {
                         const key = progressKey(progress.goalId, progress.result);
@@ -635,6 +637,65 @@ export class SupervisorWorkerProcess {
     }
 
     /**
+     * 要求 Worker 用显式文本解除当前 Goal 的 blocked 等待。
+     *
+     * @remarks
+     * 输入身份、修订与正文由 Worker 在自己的 Runtime 中作为同一次会话恢复提交；Supervisor
+     * 只在进度返回后持久化等待或终态报告。同一 `inputId` 与载荷的重试由 Runtime 返回既有
+     * 收据，不重复写入。恢复继续原 Run，不创建后继 Run。
+     *
+     * @param goalId - 该 Worker 当前唯一获派的 Goal。
+     * @param expectedRunId - 调用方预期仍是当前的 Run 身份。
+     * @param inputId - 客户端提供的稳定输入身份。
+     * @param commitRevision - 调用方读取到的当前提交修订。
+     * @param content - 非空的显式用户文本。
+     * @returns 恢复后的等待、终态或稳定拒绝。
+     * @throws 参数为空、进程身份、队列绑定或 IPC 错误时拒绝；失败时保留原绑定。
+     * @example
+     * ```ts
+     * const progress = await worker.resumeBlocked("goal-1", "run-1", "input-1", 4, "继续执行");
+     * ```
+     */
+    async resumeBlocked(
+        goalId: string,
+        expectedRunId: string,
+        inputId: string,
+        commitRevision: number,
+        content: string,
+    ): Promise<WorkerProgress> {
+        if (!expectedRunId.trim() || !inputId.trim() || content.trim().length === 0) {
+            throw new Error("Resume target Run, input identity, and content are required");
+        }
+        if (!Number.isSafeInteger(commitRevision) || commitRevision < 0) {
+            throw new Error("Resume commit revision must be a non-negative integer");
+        }
+        if (this.closed || this.activeParentOperation !== undefined || this.cancelRequests.size > 0) {
+            throw new Error("Worker is unavailable");
+        }
+        const claim = this.options.triggers.workerClaim(this.options.workerId, this.options.generation);
+        if (claim !== goalId) throw new Error("Worker Goal does not match its durable assignment");
+        if (this.goalId !== undefined && this.goalId !== goalId) throw new Error("Worker still owns another Goal");
+        const operation = this.beginParentOperation("resume-session");
+        try {
+            const responsePromise = this.request({
+                kind: "resume-session",
+                requestId: randomUUID(),
+                goalId,
+                runId: expectedRunId,
+                inputId,
+                commitRevision,
+                content,
+            });
+            operation.markRequestSubmitted();
+            const response = await responsePromise;
+            if (response.kind !== "resume-result") throw new Error("Unexpected Worker response");
+            return response.result;
+        } finally {
+            operation.release();
+        }
+    }
+
+    /**
      * 请求运行时中断当前 Goal，并等待 Worker 确认快照已经进入取消终态。
      *
      * @remarks
@@ -933,7 +994,7 @@ function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
     }
     if ((value.kind === "store-read" || value.kind === "store-save") && typeof value.requestId === "string" && typeof value.workerId === "string" && typeof value.generation === "string" && typeof value.goalId === "string"
         && (value.kind !== "store-save" || "snapshot" in value)) return value as unknown as WorkerMessage;
-    if ((value.kind === "advance-result" || value.kind === "cancel-result" || value.kind === "permission-result" || value.kind === "interaction-result")
+    if ((value.kind === "advance-result" || value.kind === "cancel-result" || value.kind === "permission-result" || value.kind === "interaction-result" || value.kind === "resume-result")
         && typeof value.requestId === "string" && typeof value.goalId === "string" && isWorkerProgress(value.result)) return value as unknown as WorkerMessage;
     if (value.kind === "steer-result" && typeof value.requestId === "string" && typeof value.goalId === "string"
         && isWorkerSteerResult(value.result)) return value as unknown as WorkerMessage;

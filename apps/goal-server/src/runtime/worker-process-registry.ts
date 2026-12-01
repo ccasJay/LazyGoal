@@ -48,7 +48,7 @@ export interface WorkerOfflineProgress {
     readonly requestId: string;
     readonly goalId: string;
     readonly result: WorkerProgress;
-    readonly kind: "advance-result" | "permission-result" | "cancel-result" | "interaction-result";
+    readonly kind: "advance-result" | "permission-result" | "cancel-result" | "interaction-result" | "resume-result";
 }
 
 function registryDirectory(dataDirectory: string): string {

@@ -15,6 +15,8 @@ export type {
     ProjectWorkerActivity,
     RespondToGoalRequest,
     RespondToGoalResult,
+    ResumeBlockedGoalOutcome,
+    ResumeBlockedGoalRequest,
     ResumeGoalRequest,
     ResumeGoalResult,
     ReviewActionApprovalRequest,

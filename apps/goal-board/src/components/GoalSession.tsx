@@ -140,6 +140,7 @@ export function GoalSession({
     compactSession,
     onInterrupt,
     onSubmitResume,
+    onSubmitBlockedMessage,
     onVerifyIntent,
     onRetryIntent,
     onDiscardIntent,
@@ -260,6 +261,7 @@ export function GoalSession({
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const [continuationText, setContinuationText] = useState("");
+  const [blockedText, setBlockedText] = useState("");
   const [steerText, setSteerText] = useState("");
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
   const continuationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -725,9 +727,33 @@ export function GoalSession({
                   />
                 </div>
               )}
-              {waitingArea.processing && (
+              {waitingArea.processing && (recoveryRequired ? (
                 <div className="composer-note">This Goal is waiting to continue.</div>
-              )}
+              ) : (
+                <MessageComposer
+                  key={`blocked-${session.goalId}`}
+                  busy={commandBusy}
+                  placeholder="Reply to continue this Run…"
+                  textareaLabel="Continue this Run"
+                  showHint={false}
+                  draftValue={blockedText}
+                  onDraftChange={setBlockedText}
+                  allowedCommands={[]}
+                  submitLabels={{ idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" }}
+                  footerControls={renderPermissionControl(true)}
+                  sendControls={
+                    <>
+                      {session.supervisor === true && (
+                        <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                      )}
+                      <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
+                      {thinkingEffortControl}
+                      <CurrentModelControl label={retainedModelLabel} enabled={false} />
+                    </>
+                  }
+                  onSubmit={onSubmitBlockedMessage}
+                />
+              ))}
               {session.runStatus === "running" && recoveryRequired && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">

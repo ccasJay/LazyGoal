@@ -18,7 +18,7 @@
 | 桌面操作 | 项目段后的实际请求 | 后端与验收证据 |
 | --- | --- | --- |
 | 查找、打开 Goal 和读会话 | `GET /api/goals`、`GET /api/goals/{goalId}`、同一路径的 `?view=state`、`GET /api/goals/{goalId}/activity` | 已挂载。WDIO 覆盖新建后显示会话和切回后读取原 Goal。 |
-| 创建 Goal、继续发消息、回复问题、停止、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作 | 已挂载。WDIO 覆盖创建，其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts) 和 [桌面 HTTP 行为测试](../test/desktop-http.integration.test.ts)。HTTP 行为测试也直接调用对应的子路由。 |
+| 创建 Goal、继续发消息、回复问题、停止、解除 blocked 等待、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作；blocked 等待用 `resume` 携带非空 `content` | 已挂载。[桌面 HTTP 验收](../test/desktop-http.integration.test.ts) 覆盖 blocked 文本恢复、同身份重试、旧修订与待交互拒绝；其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts)。 |
 | 会话状态和 SSE | `GET /api/goals/{goalId}/events` | WDIO 覆盖流式提示、切走后继续执行与切回后的最终正文。HTTP 测试覆盖订阅关闭、状态恢复和按项目隔离。 |
 | 审批、权限档位与豁免 | `GET /api/project/permission-profile`、`GET /api/goals/{goalId}/interaction-details`、`GET /api/goals/{goalId}/exemptions`、`POST /api/control` | 已挂载。桌面 HTTP 验证询问、审批及权限按项目隔离。 |
 | 项目模型选择器 | `GET /api/projects/{workspaceId}/goals/{goalId}/models`、同路径下 `POST /model-selection` | 候选来自 Home 中已保存连接，提交后只更新这个 Goal 的下一轮模型。仅允许 Worker 已释放的终态 Run，Settings 默认值不变。新 Goal 默认模型仍在 Settings 修改。 |

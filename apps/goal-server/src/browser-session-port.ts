@@ -3,8 +3,10 @@ import type { JsonValue } from "../../../packages/contracts/src/index";
 import {
     queryGoalMessages,
     readGoalMessageBody,
+    computeSessionInputDigest,
     type Goal,
     type GoalModelSelection,
+    type SessionInputDigest,
     type SessionMessageQuery,
     type GoalUserAction,
 } from "../../../packages/runtime/src/index";
@@ -31,6 +33,7 @@ import type {
     BrowserGoalContinuation,
     BrowserGoalEvent,
     BrowserSessionInputCommand,
+    BrowserSessionInputErrorCode,
     BrowserSessionInputQueryResult,
     BrowserSessionInputReceipt,
     BrowserSessionInputResult,
@@ -146,6 +149,54 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         };
     }
 
+    /**
+     * 按输入身份读取已提交的 blocked 恢复收据。
+     *
+     * @remarks
+     * 恢复收据与普通控制输入不同：它只存在于 Goal 的 Runtime 输入账本，不生成
+     * Trigger。同身份重试必须命中同一种类与规范化载荷；载荷不一致时返回冲突，
+     * 而不是重复提交。
+     */
+    async function readResumeReceipt(
+        goalId: string,
+        input: Extract<BrowserSessionInputCommand, { readonly kind: "resume" }>,
+    ): Promise<
+        | { readonly kind: "existing"; readonly receipt: BrowserSessionInputReceipt }
+        | { readonly kind: "conflict" }
+        | undefined
+    > {
+        const goal = await goals.restore(goalId);
+        const record = goal?.state.inputLedger?.find((item) => item.inputId === input.inputId);
+        if (record === undefined) return undefined;
+        if (record.kind !== "resume" || record.digest !== resumeInputDigest(input)) return { kind: "conflict" };
+        return {
+            kind: "existing",
+            receipt: {
+                goalId,
+                inputId: record.inputId,
+                kind: record.kind,
+                sequence: record.sequence,
+                status: record.status,
+                admittedAtRevision: record.admittedAtRevision,
+                ...(record.targetRunId === undefined ? {} : { targetRunId: record.targetRunId }),
+                ...(record.appliedRunId === undefined ? {} : { appliedRunId: record.appliedRunId }),
+                ...(record.messageIndex === undefined ? {} : { messageIndex: record.messageIndex }),
+            },
+        };
+    }
+
+    /** 与 Worker Runtime 相同的恢复载荷摘要；显式排除不进入摘要的选项字段。 */
+    function resumeInputDigest(
+        input: Extract<BrowserSessionInputCommand, { readonly kind: "resume" }>,
+    ): SessionInputDigest {
+        return computeSessionInputDigest({
+            kind: "resume",
+            inputId: input.inputId,
+            runId: input.runId,
+            commitRevision: input.commitRevision,
+            ...(input.content === undefined ? {} : { content: input.content }),
+        });
+    }
 
     async function submit(goalId: string, input: BrowserSessionInputCommand): Promise<BrowserSessionInputResult> {
         if (isShuttingDown()) return { ok: false, error: "session_unavailable" };
@@ -208,8 +259,50 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         }
 
         if (input.kind === "resume") {
+            const recorded = await readResumeReceipt(goalId, input);
+            if (recorded?.kind === "conflict") return { ok: false, error: "INPUT_CONFLICT" };
+            if (recorded?.kind === "existing") return { ok: true, existing: true, receipt: recorded.receipt };
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (goal.state.run.id !== input.runId) return { ok: false, error: "RUN_NOT_FOUND" };
+            if ((goal.state.commitRevision ?? 0) !== input.commitRevision) {
+                return { ok: false, error: "STALE_REVISION" };
+            }
+            if (input.content !== undefined) {
+                if (goal.state.run.status === "waiting"
+                    && (goal.state.run.pendingInteraction !== undefined || goal.state.run.pendingAction !== undefined)) {
+                    return { ok: false, error: "INTERACTION_REQUIRED" };
+                }
+                if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
+                if (goal.state.run.status !== "waiting") return { ok: false, error: "RUN_NOT_RESUMABLE" };
+                try {
+                    const resumed = await project.resumeBlocked({
+                        goalId,
+                        runId: input.runId,
+                        commitRevision: input.commitRevision,
+                        inputId: input.inputId,
+                        content: input.content,
+                    });
+                    if (!resumed.ok) return { ok: false, error: resumeRejection(resumed.error) };
+                } catch {
+                    const recovered = await readResumeReceipt(goalId, input);
+                    if (recovered?.kind === "existing") {
+                        return { ok: true, existing: true, receipt: recovered.receipt };
+                    }
+                    return { ok: false, error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE" };
+                }
+                const committed = await readResumeReceipt(goalId, input);
+                if (committed?.kind === "existing") {
+                    return { ok: true, existing: false, receipt: committed.receipt };
+                }
+                return { ok: false, error: "input_admission_failed" };
+            }
+            if (triggers.workerRecovery(goalId)?.status !== "pending") {
+                return {
+                    ok: false,
+                    error: goal.state.run.status === "waiting" ? "RUN_NOT_RESUMABLE" : "RUN_CONTROL_UNAVAILABLE",
+                };
+            }
             try {
                 await project.resume({
                     goalId,
@@ -637,6 +730,29 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
 
 function isTriggerIdentityConflict(error: unknown): boolean {
     return error instanceof Error && error.message === "Trigger identity conflict";
+}
+
+/**
+ * 把 Worker Runtime 的恢复拒绝码映射为稳定的 wire 错误码。
+ *
+ * @remarks
+ * 只有调用方需要区分的等待冲突与修订冲突原样透传；其余底层拒绝收敛为
+ * `RUN_CONTROL_UNAVAILABLE`，不把内部错误文本暴露给客户端。
+ */
+function resumeRejection(code: string): BrowserSessionInputErrorCode {
+    switch (code) {
+        case "STALE_REVISION":
+        case "INTERACTION_REQUIRED":
+        case "RUN_NOT_RESUMABLE":
+        case "RUN_NOT_FOUND":
+        case "RUN_NOT_RUNNING":
+        case "INPUT_CONFLICT":
+        case "GOAL_NOT_FOUND":
+        case "INVALID_INPUT":
+            return code;
+        default:
+            return "RUN_CONTROL_UNAVAILABLE";
+    }
 }
 
 /**

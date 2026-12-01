@@ -22,7 +22,7 @@ Web 创建 work Trigger 前，服务端按该命令已解析的 `GoalModelSelect
 
 创建失败按原因分类：Worker 注册、进程启动、身份握手或控制通道不可用时返回 `execution_unavailable`（HTTP 503），并在服务端按失败类别记录诊断；准入失败、存储失败与 Worker 明确拒绝构造 Goal 保持 `create_failed`（HTTP 500）。Worker 本机 socket 在注册时按平台 `sun_path` 可用字节上限解析（macOS 103、Linux 107），优先使用仅本人可访问的短私有根 `/tmp/lazygoal-<uid>`，回退到平台临时目录；没有可用路径或根不可复用时按上述通道失败处理，不做静默截断。注册与重新接管复用同一已解析路径。
 
-浏览器入口支持创建 Goal、结构化交互、停止运行、对明确待恢复记录的恢复，以及手动创建 Goal 在当前 Run 已结算终态后的普通消息续接。续接要求消息绑定该终态 Run 身份，后端重新核对创建来源与结算状态；非手动来源、运行中或仍在结算的 Goal 一律拒绝且不写输入。Steer 与消息队列控制仍返回不支持；已有运行快照保留原样，不自动接回旧 Runtime 会话，也不因缺少 Worker 恢复记录而重新执行。恢复运行中检查点要求用户明确承认最后动作可能产生了未知外部效果。
+浏览器入口支持创建 Goal、结构化交互、停止运行、对明确待恢复记录的恢复、blocked 等待的显式文本恢复，以及手动创建 Goal 在当前 Run 已结算终态后的普通消息续接。blocked 恢复把用户文本、等待解除与输入收据作为一次 Worker Runtime 提交，继续原 Run；同身份重试返回既有收据，存在待回答问卷或待审批 Action 时按 `INTERACTION_REQUIRED` 拒绝且不写快照。续接要求消息绑定该终态 Run 身份，后端重新核对创建来源与结算状态；非手动来源、运行中或仍在结算的 Goal 一律拒绝且不写输入。Steer 与消息队列控制仍返回不支持；已有运行快照保留原样，不自动接回旧 Runtime 会话，也不因缺少 Worker 恢复记录而重新执行。恢复运行中检查点要求用户明确承认最后动作可能产生了未知外部效果。
 
 Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-scheduler.ts) 根据已持久化的 Goal 等待创建权限请求 Trigger，并在决策期读取工作区当前权限档位按边界规则裁决。无人工审阅者的宿主把 `reviewer` 按 `auto_review` 处理：越界命中规则表时保留请求等待人工，其余越界自动放行；`approvals` 为 `never` 或档位读取失败时直接拒绝。裁决只决定是否放行，不改写 Action 输入、路径或网络范围。用户回复与自动回复都要匹配同一请求、Run、Action、提交修订和 Worker generation；Worker Runtime 应用决定后，Scheduler 才原子结算请求与回复。
 
@@ -61,7 +61,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
-`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。
+`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定；没有活跃 Worker 时不自动启动进程。
 
 `subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
 
@@ -126,7 +126,7 @@ flowchart LR
 1. Web 创建命令校验模型选择并提交以 Trigger ID 标识的工作事件。Supervisor 对显式用户工作走确定性 Fast path；其他来源由 Supervisor 模型决定接受或忽略并选择工作区策略，不得改写 Trigger 中的原始工作文本。
 2. 对已接受的工作 Trigger，Worker Runtime 使用原始 material 和自己的 Profile、Prompt Bundle、上下文协议及执行策略构造 Goal。Supervisor 加入来源、工作区与工具暴露范围，持久化 Goal Snapshot 后再写入 FIFO Worker 队列、标记原 Trigger 已路由并发布 `response.goal_created`。准入故障保留未路由 Trigger 及失败分类；Goal ID 冲突不会覆盖现有快照。
 3. WorkerScheduler 按派发顺序为 Goal 选择匹配的空闲 Worker，或启动独立进程；不同 Goal 可并行。Supervisor 是 Goal Snapshot 的唯一写入者，Worker Snapshot 经 Supervisor 持久化；Run 的 `running` 进度在对应 Snapshot 保存后发布，`waiting` 与终态响应在 Worker 报告且 Snapshot 核对后发布。所有 Run 响应以 `replyTo` 关联创建该 Goal 的 work Trigger；完成响应的 `answer` 取自已持久化的最终助手答复，失败与取消响应只暴露 `runId`。
-4. 结构化回答、取消、权限请求与恢复决定都绑定 Goal、Run、请求身份及必要的 Worker generation，经 Trigger 往返。取消在接收和路由时核对当前 Run；checkpoint resume 绑定对应的 Worker 退出 Trigger。未知工具副作用只有用户明确确认恢复后才可能重试。
+4. 结构化回答、取消、权限请求、blocked 恢复与恢复决定都绑定 Goal、Run、请求身份及必要的 Worker generation。blocked 恢复与 Steer 一样经 Worker 控制通道直接派发到当前执行所有者，其余经 Trigger 往返。取消在接收和路由时核对当前 Run；checkpoint resume 绑定对应的 Worker 退出 Trigger。未知工具副作用只有用户明确确认恢复后才可能重试。
 5. Supervisor 重启时先清理已入队 Goal 的残留创建意图、补发缺失的创建响应，并重试存储中的未路由新 Goal work Trigger；这不依赖来源重新提交。随后核对所有权和存活 Worker、处理离线积压，再尝试路由仍适用于当前 Goal/Worker 状态的已存储控制 Trigger；不凭 PID 或超时重派未知动作，只有确认退出的 Worker 才形成显式恢复记录。
 6. Browser 从 Supervisor 保存的 Goal 与 Trigger 状态构造列表和详情，窄会话 HTTP 与 Goal SSE 的控制快照由一次 Goal Snapshot 读取投影。Goal SSE 初始发送 `state_sync`，后续按提交修订刷新；断线后重新连接会重新读取权威状态。
 7. Benchmark 仍有自己的 Headless Composition Root；Prompt Evaluation 执行、GEPA 与 Harness2 的优化执行入口明确返回不支持，不回退旧执行链。

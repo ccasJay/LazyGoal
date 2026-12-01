@@ -198,6 +198,54 @@ export interface ResumeGoalResult {
     readonly inputId: string;
 }
 
+/** 用显式用户文本解除 blocked 等待。
+ *
+ * @remarks
+ * 只适用于没有待回答问卷或待审批 Action 的 `waiting` Run；输入文本会作为真实用户
+ * 消息与恢复事实同次提交，继续原 Run。Worker 已在确认退出后进入恢复检查点时，
+ * 调用方应改用 {@link ProjectInstance.resume}。
+ *
+ * @example
+ * ```ts
+ * await project.resumeBlocked({ goalId, runId, commitRevision: 4, inputId: "resume-1", content: "继续执行" });
+ * ```
+ */
+export interface ResumeBlockedGoalRequest {
+    /** 目标 Goal 的稳定标识。 */
+    readonly goalId: string;
+    /** 要恢复的原 Run 身份。 */
+    readonly runId: string;
+    /** 调用方读取到的当前提交修订。 */
+    readonly commitRevision: number;
+    /** 调用方持有的稳定输入标识。 */
+    readonly inputId: string;
+    /** 非空的显式用户文本。 */
+    readonly content: string;
+}
+
+/** 已受理的 blocked 恢复引用。
+ *
+ * @example
+ * ```ts
+ * const result: ResumeBlockedGoalOutcome = { ok: true, goalId, runId, inputId: "resume-1" };
+ * ```
+ */
+export type ResumeBlockedGoalOutcome =
+    | {
+        readonly ok: true;
+        /** 被恢复的 Goal。 */
+        readonly goalId: string;
+        /** 继续执行的原 Run。 */
+        readonly runId: string;
+        /** 本次恢复的输入身份。 */
+        readonly inputId: string;
+    }
+    | {
+        readonly ok: false;
+        /** 稳定的业务拒绝码；调用方据此展示或重试。 */
+        readonly error: string;
+    };
+
 /** 一条已持久化输入的项目级收据。
  *
  * @remarks
@@ -787,6 +835,37 @@ export class ProjectInstance {
                 throw new Error("Goal recovery input was not persisted");
             }
             return { goalId: request.goalId, runId: request.runId, inputId: request.inputId };
+        });
+    }
+
+    /**
+     * 用显式用户文本解除 blocked 等待并继续原 Run。
+     *
+     * @remarks
+     * 恢复由当前持有该 Goal 的 Worker Runtime 提交，输入文本、等待解除与收据写入在
+     * 同一次快照提交内完成。项目端口不代答问卷或审批；已进入 Worker 退出恢复检查点
+     * 的 Goal 必须使用 `resume`。结果不明时调用方须按原 `inputId` 读取收据。
+     *
+     * @param request - 目标 Goal、原 Run、提交修订、输入身份与显式文本。
+     * @returns 已受理恢复请求的稳定引用或稳定业务拒绝码。
+     * @throws Worker IPC 或存储失败时抛出；业务拒绝不写入快照。
+     * @example
+     * ```ts
+     * await project.resumeBlocked({ goalId, runId, commitRevision: 4, inputId: "resume-1", content: "继续执行" });
+     * ```
+     */
+    resumeBlocked(request: ResumeBlockedGoalRequest): Promise<ResumeBlockedGoalOutcome> {
+        return this.runAccepted(async () => {
+            const accepted = await this.scheduler.resumeBlockedGoal(
+                request.goalId,
+                request.runId,
+                request.inputId,
+                request.commitRevision,
+                request.content,
+            );
+            return accepted.ok
+                ? { ok: true, goalId: request.goalId, runId: request.runId, inputId: request.inputId }
+                : { ok: false, error: accepted.error };
         });
     }
 
