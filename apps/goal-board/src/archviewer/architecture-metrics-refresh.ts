@@ -6,6 +6,8 @@ const METRICS_POLL_INTERVAL_MS = 750;
 
 /** 组件层级指标采集按钮的展示与操作状态。 */
 export interface ArchitectureMetricsRefresh {
+    /** 服务端已确认支持或不支持采集；`undefined` 表示尚未确认。 */
+    readonly available: boolean | undefined;
     /** 启动中或采集进行中；按钮应保持禁用并显示采集状态。 */
     readonly busy: boolean;
     /** 采集失败原因；状态查询失败不写入该字段。 */
@@ -22,8 +24,8 @@ export interface ArchitectureMetricsRefresh {
  * @remarks
  * 只在 `scope` 存在时查询服务端状态。进入层级时若任务仍在运行会继续轮询；若已完成
  * 快照比图上数据更新，会立即请求重新读取架构图，因此离开组件期间完成的采集在返回时
- * 也能生效。采集成功后调用一次 `onSucceeded`，由页面复用已有刷新入口重新读取架构图。
- * 采集失败与状态查询失败分别记录，页面可给出不同提示。离开层级或卸载会中止尚未完成
+ * 也能生效。页面只在服务端确认存在采集端口后显示启动按钮；服务端明确拒绝采集时，
+ * 页面展示不可用状态。采集失败与状态查询失败分别记录，离开层级或卸载会中止尚未完成
  * 的请求。
  *
  * @param options - 当前可采集范围、图中最新采集时间与成功后回调。
@@ -49,12 +51,14 @@ export function useArchitectureMetricsRefresh(options: {
     });
     const [collecting, setCollecting] = useState(false);
     const [starting, setStarting] = useState(false);
+    const [available, setAvailable] = useState<boolean | undefined>(undefined);
     const [failure, setFailure] = useState<string | null>(null);
     const [statusUnavailable, setStatusUnavailable] = useState(false);
 
     useEffect(() => {
         setCollecting(false);
         setStarting(false);
+        setAvailable(undefined);
         setFailure(null);
         setStatusUnavailable(false);
         if (scope === undefined) return;
@@ -62,6 +66,7 @@ export function useArchitectureMetricsRefresh(options: {
         browserApi.readArchitectureMetricsRefresh(scope, controller.signal).then(
             (status) => {
                 if (controller.signal.aborted) return;
+                setAvailable(true);
                 if (status.state === "running") {
                     setCollecting(true);
                 } else if (status.state === "succeeded"
@@ -69,8 +74,12 @@ export function useArchitectureMetricsRefresh(options: {
                     succeededRef.current();
                 }
             },
-            () => {
+            (error: unknown) => {
                 if (controller.signal.aborted) return;
+                if (isRefreshUnavailable(error)) {
+                    setAvailable(false);
+                    return;
+                }
                 setStatusUnavailable(true);
             },
         );
@@ -86,6 +95,7 @@ export function useArchitectureMetricsRefresh(options: {
             try {
                 const status = await browserApi.readArchitectureMetricsRefresh(scope, controller.signal);
                 if (cancelled) return;
+                setAvailable(true);
                 setStatusUnavailable(false);
                 if (status.state === "running") {
                     timer = setTimeout(poll, METRICS_POLL_INTERVAL_MS);
@@ -98,8 +108,13 @@ export function useArchitectureMetricsRefresh(options: {
                 } else if (status.state === "failed") {
                     setFailure(status.error);
                 }
-            } catch {
+            } catch (error: unknown) {
                 if (cancelled || controller.signal.aborted) return;
+                if (isRefreshUnavailable(error)) {
+                    setAvailable(false);
+                    setCollecting(false);
+                    return;
+                }
                 setStatusUnavailable(true);
                 timer = setTimeout(poll, METRICS_POLL_INTERVAL_MS);
             }
@@ -121,6 +136,7 @@ export function useArchitectureMetricsRefresh(options: {
             (status) => {
                 setStarting(false);
                 if (status.state === "running") {
+                    setAvailable(true);
                     setCollecting(true);
                 } else if (status.state === "succeeded") {
                     succeededRef.current();
@@ -130,17 +146,27 @@ export function useArchitectureMetricsRefresh(options: {
             },
             (error: unknown) => {
                 setStarting(false);
+                if (isRefreshUnavailable(error)) {
+                    setAvailable(false);
+                    setFailure(null);
+                    return;
+                }
                 setFailure(startFailureText(error));
             },
         );
     }, [scope]);
 
     return {
+        available,
         busy: collecting || starting,
         failure,
         statusUnavailable,
         start,
     };
+}
+
+function isRefreshUnavailable(error: unknown): boolean {
+    return error instanceof BrowserApiError && error.code === "metrics_refresh_unavailable";
 }
 
 function isNewerSnapshot(collectedAt: string, current: string | undefined): boolean {

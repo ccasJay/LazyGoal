@@ -25,7 +25,7 @@ import {
 } from "./architecture-rules.mjs";
 import { extractModuleAnalysis, extractModuleReferences, extractTauriInvocations } from "./module-specifiers.mjs";
 import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
-import { isCollectableScope, refreshArchitectureCrap, type CrapRefreshResult } from "./crap-refresh";
+import { isCollectableScope, type CrapRefreshResult } from "./crap-refresh";
 import { readCrapSnapshots } from "./crap-snapshot";
 import { buildRustModuleTree, indexRustModules, resolveRustModuleFile, resolveRustUsePath } from "./rust-modules";
 import type { RustLibraryCrate, RustModuleRecord, RustModuleRoot, RustModuleTree } from "./rust-modules";
@@ -63,9 +63,24 @@ export interface ArchitectureScanOptions {
     readonly workspaceDataDirectory?: string;
 }
 
-/** 架构路由的装配选项。 */
+/**
+ * 架构路由的快照读取目录与可选采集能力。
+ *
+ * @remarks
+ * `workspaceDataDirectory` 只控制读取已有指标快照；只有明确注入 `refreshMetrics`
+ * 时才允许 HTTP 启动采集。省略采集端口时，启动和状态查询都返回
+ * `metrics_refresh_unavailable`。
+ *
+ * @example
+ * ```ts
+ * createBrowserArchitectureRoutes(workspaceRoot, {
+ *     workspaceDataDirectory,
+ *     refreshMetrics: (scope) => refreshArchitectureCrap({ workspaceRoot, scope, workspaceDataDirectory }),
+ * });
+ * ```
+ */
 export interface ArchitectureRouteOptions extends ArchitectureScanOptions {
-    /** 已注入的指标采集入口；省略时按工作区数据目录调用 ArchViewer 采集。 */
+    /** 已明确授权的指标采集入口；省略时 HTTP 不启动采集。 */
     readonly refreshMetrics?: (scope: string) => Promise<CrapRefreshResult>;
 }
 
@@ -532,13 +547,7 @@ export function createBrowserArchitectureRoutes(
     options: ArchitectureRouteOptions = {},
 ): Hono {
     const workspaceDataDirectory = options.workspaceDataDirectory;
-    const refreshMetrics = options.refreshMetrics ?? (workspaceDataDirectory === undefined
-        ? undefined
-        : (scope: string) => refreshArchitectureCrap({
-            workspaceRoot,
-            scope,
-            workspaceDataDirectory,
-        }));
+    const refreshMetrics = options.refreshMetrics;
     const scanOptions: ArchitectureScanOptions = workspaceDataDirectory === undefined
         ? {}
         : { workspaceDataDirectory };
@@ -585,6 +594,9 @@ export function createBrowserArchitectureRoutes(
     });
 
     routes.get("/api/project/architecture/metrics/refresh", (context) => {
+        if (refreshMetrics === undefined) {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
         const scope = context.req.query("scope");
         if (scope === undefined || !isCollectableScope(scope)) {
             return context.json({ error: "metrics_scope_invalid" }, 400);

@@ -84,6 +84,12 @@
   margin-left: auto;
 }
 
+.architecture-metrics-unavailable {
+  max-width: 240px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
 .architecture-focus-target {
   max-width: 160px;
   overflow: hidden;

@@ -353,6 +353,8 @@ export async function resolveLocalProjectIdentity(
 export interface ProjectReadApiDependencies {
     /** 规范化后的项目执行根目录。 */
     readonly workspaceRoot: string;
+    /** 该项目独立的数据目录；架构路由从此读取指标快照。 */
+    readonly workspaceDataDirectory: string;
     /** 正式工作区 Goal Store；只读路由用它验证 Goal 与已提交引用。 */
     readonly workspaceGoalStore: RuntimeComposition["workspaceGoalStore"];
     /** 正式工作区轨迹查询端口；只读取固定 Snapshot 水位内的记录。 */
@@ -553,7 +555,7 @@ export class ProjectInstance {
      * 返回的对象只转发本实例的 Runtime 成员，不创建新的 Store、Scheduler 或指标服务。
      * 调用方应只对 `LocalHost.findProject` 返回的实例构造路由，并在项目关闭后停止使用。
      *
-     * @returns 六组只读路由共用的依赖视图。
+     * @returns 只读路由共用的依赖视图。
      * @example
      * ```ts
      * const dependencies = project.createReadApiDependencies();
@@ -562,6 +564,7 @@ export class ProjectInstance {
     createReadApiDependencies(): ProjectReadApiDependencies {
         return {
             workspaceRoot: this.runtime.workspaceRoot,
+            workspaceDataDirectory: this.runtime.workspaceHomeDirectory,
             workspaceGoalStore: this.runtime.workspaceGoalStore,
             workspaceTrajectoryStore: this.runtime.workspaceTrajectoryStore,
             readWorkspaceModelInputs: this.runtime.readWorkspaceModelInputs,

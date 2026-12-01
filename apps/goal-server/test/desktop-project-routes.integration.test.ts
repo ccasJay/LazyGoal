@@ -4,7 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
 import { createDesktopHttpServer } from "../src/desktop-http";
+import { resolveLocalProjectIdentity } from "../src/project-instance";
 
 const TOKEN = "desktop-project-routes-token";
 const ORIGIN = "tauri://localhost";
@@ -133,8 +135,48 @@ test("an opened project exposes every read-only route family", {
         assert.equal(workspace.headers.get("vary"), "Origin");
         assert.equal(typeof workspace.body.workspaceRoot, "string");
 
+        await mkdir(join(environment.project, "packages", "runtime", "src"), { recursive: true });
+        await writeFile(join(environment.project, "packages", "runtime", "src", "value.ts"), "export const value = 1;\n");
+        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
+        await writeCrapSnapshot(identity.dataDirectory, {
+            schemaVersion: 1,
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+            coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+            files: [{
+                path: "packages/runtime/src/value.ts",
+                functions: [{
+                    name: "value",
+                    startLine: 1,
+                    endLine: 1,
+                    cyclomaticComplexity: 1,
+                    coverage: 1,
+                    coverageKind: "line",
+                    crap: 1,
+                }],
+            }],
+        });
+
         const architecture = await request(`${base}/api/project/architecture`);
         assert.equal(architecture.status, 200, JSON.stringify(architecture.body));
+        const architectureFiles = architecture.body.files as Array<Record<string, unknown>>;
+        const runtimeFile = architectureFiles.find((file) => file.path === "packages/runtime/src/value.ts");
+        assert.deepEqual(runtimeFile?.crap, {
+            functionName: "value",
+            crap: 1,
+            cyclomaticComplexity: 1,
+            coverage: 1,
+            coverageKind: "line",
+            collectedAt: "2026-01-01T12:00:00.000Z",
+            scope: "packages/runtime",
+            freshness: "unknown",
+        });
+
+        const refreshStatus = await request(
+            `${base}/api/project/architecture/metrics/refresh?scope=packages%2Fruntime`,
+        );
+        assert.equal(refreshStatus.status, 503, JSON.stringify(refreshStatus.body));
+        assert.deepEqual(refreshStatus.body, { error: "metrics_refresh_unavailable" });
 
         const refresh = await request(`${base}/api/project/architecture/metrics/refresh`, {
             method: "POST",

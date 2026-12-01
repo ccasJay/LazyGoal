@@ -512,7 +512,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
         </div>
 
         <div className="architecture-controls">
-          {collectableScope !== undefined && (
+          {collectableScope !== undefined && metricsRefresh.available === true && (
             <Button
               variant="ghost"
               size="sm"
@@ -527,6 +527,11 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
               <RefreshCw size={14} aria-hidden="true" />
               <span aria-live="polite">{metricsRefresh.busy ? "Collecting…" : "Refresh metrics"}</span>
             </Button>
+          )}
+          {collectableScope !== undefined && metricsRefresh.available === false && (
+            <span className="architecture-metrics-unavailable" role="status">
+              Metrics collection is unavailable in this app.
+            </span>
           )}
           <Button
             variant="ghost"

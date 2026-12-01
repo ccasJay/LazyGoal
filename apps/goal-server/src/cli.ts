@@ -393,6 +393,11 @@ export async function runServerSession(
         const workspaceHomePathsForMetrics = await resolveWorkspaceHomePaths(homePathsForSettings, root.workspaceRoot);
         root.httpService.mount("/", createBrowserArchitectureRoutes(root.workspaceRoot, {
             workspaceDataDirectory: workspaceHomePathsForMetrics.workspaceDirectory,
+            refreshMetrics: (scope) => refreshArchitectureCrap({
+                workspaceRoot: root.workspaceRoot,
+                scope,
+                workspaceDataDirectory: workspaceHomePathsForMetrics.workspaceDirectory,
+            }),
         }));
         root.httpService.mount("/", createBrowserGoalRoutes({
             list: readTriggerGoalList,

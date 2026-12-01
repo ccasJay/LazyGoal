@@ -12,7 +12,7 @@ import {
     type BrowserArchitectureReferencePreview,
 } from "../src/index";
 import browserArchitectureGraphValidator from "../../web-contracts/src/generated/architecture-graph-validator.mjs";
-import type { CrapRefreshResult } from "../src/archviewer/crap-refresh";
+import { refreshArchitectureCrap, type CrapRefreshResult } from "../src/archviewer/crap-refresh";
 import { writeCrapSnapshot, readCrapSnapshots, type CrapSnapshot } from "../src/archviewer/crap-snapshot";
 import { hashSource } from "../src/archviewer/source-fingerprint";
 import { createHttpService } from "../../http/src/index";
@@ -1263,7 +1263,10 @@ test("metrics refresh reports the shared no-score failure and keeps the snapshot
         };
         await writeCrapSnapshot(workspaceDataDirectory, previous);
 
-        const routes = createBrowserArchitectureRoutes(root, { workspaceDataDirectory });
+        const routes = createBrowserArchitectureRoutes(root, {
+            workspaceDataDirectory,
+            refreshMetrics: (scope) => refreshArchitectureCrap({ workspaceRoot: root, scope, workspaceDataDirectory }),
+        });
         const started = await postMetricsRefresh(routes, { scope: "packages/demo" });
         assert.equal(started.status, 202);
         const failed = await waitForMetricsRefresh(routes, "packages/demo", "failed");
@@ -1283,6 +1286,11 @@ test("metrics refresh is unavailable without a workspace data directory", { time
         const response = await postMetricsRefresh(routes, { scope: "packages/web-contracts" });
         assert.equal(response.status, 503);
         assert.deepEqual(await response.json(), { error: "metrics_refresh_unavailable" });
+        const status = await routes.request(
+            `${METRICS_REFRESH_PATH}?scope=${encodeURIComponent("packages/web-contracts")}`,
+        );
+        assert.equal(status.status, 503);
+        assert.deepEqual(await status.json(), { error: "metrics_refresh_unavailable" });
     } finally {
         await rm(root, { recursive: true, force: true });
     }

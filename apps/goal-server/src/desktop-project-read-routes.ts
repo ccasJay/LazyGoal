@@ -14,8 +14,8 @@ import type { ProjectReadApiDependencies } from "./project-instance";
  *
  * @remarks
  * workspace、architecture、trajectory、model-inputs 与 spec-drafts 复用 Web 入口的
- * 路由工厂；metrics 的公开路径不带 `/api` 前缀，因此挂到 `/api` 前缀下。
- * 架构路由不注入 `workspaceDataDirectory`，指标刷新在 sidecar 中返回 503。
+ * 路由工厂；architecture 读取当前项目的数据目录中的指标快照，但不装配采集端口；
+ * metrics 的公开路径不带 `/api` 前缀，因此挂到 `/api` 前缀下。
  * 指标路由使用同一 Origin allowlist，页面源不必与回环服务同源。
  *
  * @param dependencies - 项目 Runtime 的只读依赖视图。
@@ -32,7 +32,12 @@ export function createDesktopProjectReadRoutes(
 ): readonly BrowserProjectExtraRoute[] {
     return [
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },
-        { prefix: "/", routes: createBrowserArchitectureRoutes(dependencies.workspaceRoot) },
+        {
+            prefix: "/",
+            routes: createBrowserArchitectureRoutes(dependencies.workspaceRoot, {
+                workspaceDataDirectory: dependencies.workspaceDataDirectory,
+            }),
+        },
         {
             prefix: "/",
             routes: createBrowserTrajectoryRoutes(
