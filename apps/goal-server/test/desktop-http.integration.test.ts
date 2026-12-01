@@ -213,6 +213,104 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
     }
 });
 
+test("desktop Supervisor commands stay inside each project and remain idempotent", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createEnvironment();
+    await writeFile(join(readString(environment.env, "LAZYGOAL_HOME"), "agent-profiles", "supervisor.json"), JSON.stringify({
+        schemaVersion: 1,
+        id: "supervisor",
+        name: "Supervisor",
+        description: "Test supervisor",
+        systemPrompt: "Manage the workspace safely.",
+        instructions: [],
+        toolIds: ["bash"],
+    }), { mode: 0o600 });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-supervisor-test" });
+    try {
+        const address = await server.start(0);
+        const request = createClient(address.origin);
+        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
+        assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
+        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+
+        const createdA = await request(goalsA, {
+            method: "POST",
+            body: { goalId: GOAL_ID, inputId: "supervisor-a-create", intent: QUESTION_INTENT },
+        });
+        const createdB = await request(goalsB, {
+            method: "POST",
+            body: { goalId: GOAL_ID, inputId: "supervisor-b-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
+        assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
+        const runA = readString(createdA.body, "runId");
+        const runB = readString(createdB.body, "runId");
+        const waitingA = await waitForSession(request, `${goalsA}/${GOAL_ID}`, session => session.waitingFor === "ask_user");
+        const waitingB = await waitForSession(request, `${goalsB}/${GOAL_ID}`, session => session.waitingFor === "ask_user");
+        await answerPendingQuestion(request, `${goalsA}/${GOAL_ID}`, runA, readInteraction(waitingA), "supervisor-a-answer");
+        const completedA = await waitForSession(request, `${goalsA}/${GOAL_ID}`, session => session.runStatus === "completed");
+        assert.equal(completedA.runId, runA);
+        await waitForExecutionInactive(request, `${goalsA}/${GOAL_ID}`);
+
+        const stale = await request(`${goalsA}/${GOAL_ID}/supervisor`, {
+            method: "POST",
+            body: { runId: "stale-run" },
+        });
+        assert.equal(stale.status, 409);
+        assert.deepEqual(stale.body, { error: "stale_run", refresh: true });
+
+        const waitingPromotion = await request(`${goalsB}/${GOAL_ID}/supervisor`, {
+            method: "POST",
+            body: { runId: runB },
+        });
+        assert.equal(waitingPromotion.status, 409);
+        assert.deepEqual(waitingPromotion.body, { error: "supervisor_busy", refresh: true });
+
+        const promoted = await request(`${goalsA}/${GOAL_ID}/supervisor`, {
+            method: "POST",
+            body: { runId: runA },
+        });
+        assert.equal(promoted.status, 202, JSON.stringify(promoted.body));
+        assert.deepEqual(promoted.body, { goalId: GOAL_ID, runId: runA, existing: false });
+        const repeatedPromotion = await request(`${goalsA}/${GOAL_ID}/supervisor`, {
+            method: "POST",
+            body: { runId: runA },
+        });
+        assert.equal(repeatedPromotion.status, 200);
+        assert.deepEqual(repeatedPromotion.body, { goalId: GOAL_ID, runId: runA, existing: true });
+        assert.equal(((await request(`${goalsA}/${GOAL_ID}?view=state`)).body.goal as Record<string, unknown>).supervisor, true);
+
+        const untouchedB = await request(`${goalsB}/${GOAL_ID}?view=state`);
+        const goalB = untouchedB.body.goal as Record<string, unknown>;
+        assert.equal(goalB.currentRunId, runB);
+        assert.equal(goalB.runStatus, "waiting");
+        assert.equal(goalB.supervisor, undefined);
+
+        const released = await request(`${goalsA}/${GOAL_ID}/supervisor`, {
+            method: "DELETE",
+            body: { runId: runA },
+        });
+        assert.deepEqual(released.body, { goalId: GOAL_ID, runId: runA, existing: false });
+        const repeatedRelease = await request(`${goalsA}/${GOAL_ID}/supervisor`, {
+            method: "DELETE",
+            body: { runId: runA },
+        });
+        assert.deepEqual(repeatedRelease.body, { goalId: GOAL_ID, runId: runA, existing: true });
+        assert.equal(((await request(`${goalsA}/${GOAL_ID}?view=state`)).body.goal as Record<string, unknown>).supervisor, undefined);
+        const stillUntouchedB = await request(`${goalsB}/${GOAL_ID}?view=state`);
+        assert.equal((stillUntouchedB.body.goal as Record<string, unknown>).supervisor, undefined);
+        assert.equal(((await waitForSession(request, `${goalsB}/${GOAL_ID}`, () => true)).runId), runB);
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 test("a restarted desktop host restores one project's persisted Goal and leaves the other untouched", {
     timeout: 180_000,
 }, async () => {

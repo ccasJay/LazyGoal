@@ -50,7 +50,7 @@
 | 轨迹不透明游标 | 绑定 Run、水位与过滤条件；跨水位或跨过滤复用返回 `invalid_trajectory_cursor`，不静默改写可见边界。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹执行单元查询 | 定位只返回首条已提交序号；单元分页只返回显式携带该 `executionUnitId` 的事件，不混入上下文邻居。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹时间线聚合 | 按固定水位分桶返回事件计数与类型分布，不加载事件正文；超出上限返回 `trajectory_timeline_too_large`。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
-| supervisor 管理命令 | 提升与卸任经 Goal 管理服务串行执行；Run 不在边界、已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码。 | [浏览器服务边界](../README.md) | [管理服务](../src/browser-goal-command-service.ts)、[路由](../src/browser-goal-routes.ts) |
+| supervisor 管理命令 | 提升与卸任经 Goal 管理服务串行执行；单例查询跟随当前 API 端口的数据所有者。Run 不在边界、已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码。 | [浏览器服务边界](../README.md) | [管理服务](../src/browser-goal-command-service.ts)、[路由](../src/browser-goal-routes.ts) |
 | 已提交草案读取 | 会话投影 `specDrafts` 摘要；正文路由只服务已提交引用并核对摘要与字节数。 | [浏览器服务边界](../README.md) | [草案路由](../src/browser-run-spec.ts)、[会话投影](../src/browser-projection.ts) |
 | Workspace architecture graph | 当前工作区源码组件（默认根 `src`、`apps` 与 `packages`，可由 `archviewer.json` 的 `sources` 覆盖）、`sourceRoot`、采集规则派生的 `collectable`、文件归属、公开函数摘要、TypeScript 声明与转导出摘要、已解析相对导入、Rust 关系与外部 crate；文件指标摘要携带相对当前源码的 `current`、`stale` 或 `unknown` 新鲜度；工作区根规范化为真实路径，符号链接入口不进入索引；配置无效时拒绝扫描并返回指向配置项的诊断；只做扫描与边界返回，不聚合组件连线。 | [浏览器服务边界](../README.md) | [源码](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |
 | Architecture TypeScript members | TypeScript / JavaScript 文件的顶层函数、函数型变量、类（含构造函数与方法）、接口与类型别名的声明名、类别、1-based 行号与导出名，以及 `export … from` 转导出；条目按源码行排序，本地 `export { local as alias }` 只修饰声明的 `exportName`，不产生转导出，类型导出标 `typeOnly`。 | [浏览器服务边界](../README.md) | [源码提取](../src/archviewer/module-specifiers.mjs)、[模块说明](./overview.md#工作区源码架构) |

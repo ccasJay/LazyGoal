@@ -103,7 +103,8 @@ export interface ExecutionComponentDependencies {
  * @remarks
  * 命令复用现有请求、结果与拒绝边界：`launch` 创建并推进新 Goal；`advance`
  * 推进已有 Run；`resume` 回答当前等待；`continue` 在终态后创建后继 Run；
- * `steer`、`interrupt` 与权限查询/撤销由对应规则所有者处理。
+ * `steer`、`interrupt` 与权限查询/撤销由对应规则所有者处理；`promoteSupervisor`
+ * 与 `releaseSupervisor` 委派同一 Goal Store 与协调器的 Profile 绑定更新。
  * 组件不返回 Runner、提交器或整个 GoalCoordinator 实例，调用方也不需要这些
  * 内部对象即可完成任务。
  *
@@ -123,6 +124,8 @@ export type ExecutionCommands = Pick<
     | "commitContinuation"
     | "steer"
     | "interrupt"
+    | "promoteSupervisor"
+    | "releaseSupervisor"
     | "listGrants"
     | "revokeGrant"
     | "getPermissionProfile"
@@ -236,6 +239,8 @@ export function createExecutionComponents(
                 coordinator.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose),
             steer: (ref, messageId, content, ledger) => coordinator.steer(ref, messageId, content, ledger),
             interrupt: (ref, requestId, ledger) => coordinator.interrupt(ref, requestId, ledger),
+            promoteSupervisor: (ref, input, control) => coordinator.promoteSupervisor(ref, input, control),
+            releaseSupervisor: (ref, control) => coordinator.releaseSupervisor(ref, control),
             listGrants: (ref) => coordinator.listGrants(ref),
             revokeGrant: (request) => coordinator.revokeGrant(request),
             reviewActionApproval: (request, control) => coordinator.reviewActionApproval(request, control),

@@ -1488,6 +1488,10 @@ async function assembleRuntimeComposition(
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>
             runTrackedOperation("interrupt", () => rawCommands.interrupt(ref, requestId, ledger)),
+        promoteSupervisor: (ref, input, control) =>
+            runTrackedOperation("promote_supervisor", () => rawCommands.promoteSupervisor(ref, input, control)),
+        releaseSupervisor: (ref, control) =>
+            runTrackedOperation("release_supervisor", () => rawCommands.releaseSupervisor(ref, control)),
         getPermissionProfile: () => rawCommands.getPermissionProfile(),
         setPermissionProfile: (profile, expectedRevision) =>
             runTrackedOperation("set_permission_profile", () => rawCommands.setPermissionProfile(profile, expectedRevision)),

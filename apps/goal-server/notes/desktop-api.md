@@ -25,4 +25,4 @@
 | 工作区和架构视图 | `GET /api/project/workspace`、`GET /api/project/architecture`、`GET /api/project/architecture/source-revision`、`GET /api/project/architecture/reference` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)验证入口。架构指标刷新 `GET/POST /api/project/architecture/metrics/refresh` 没有可用的桌面采集端口，启动请求返回 503。 |
 | Trajectory、模型输入、Spec 草稿 | `GET /api/goals/{goalId}/trajectory` 及 `runs`、`timeline`、`events/{sequence}` 子路径，`GET /api/goals/{goalId}/model-inputs`、`GET /api/goals/{goalId}/spec-drafts/{runId}` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)验证各路由组，当前 WDIO 流程未进入这些页面。 |
 | Goal 指标读取与订阅 | `GET /goals/{goalId}/metrics`、`GET /goals/{goalId}/metrics/stream` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)覆盖读取入口，WDIO 未单独断言指标流。 |
-| 获取或释放 Supervisor | `POST/DELETE /api/goals/{goalId}/supervisor` | 界面调用与路由存在，桌面项目端口缺少处理函数，返回 `supervisor_failed`。 [共享路由](../../../packages/browser/src/browser-goal-routes.ts) · [项目 Goal 端口](../src/project-goal-api.ts) |
+| 获取或释放 Supervisor | `POST/DELETE /api/goals/{goalId}/supervisor` | 项目端口复用 Goal 命令服务与 Runtime 协调器，资格检查、幂等和快照写入只作用于目标项目。当前 Run、运行状态与其他项目都由后端校验。 |

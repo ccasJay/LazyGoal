@@ -9,7 +9,11 @@ import {
     type BrowserModelCatalog,
     type BrowserModelSource,
 } from "../../../packages/browser/src/index";
-import type { GoalModelSelection } from "../../../packages/runtime/src/index";
+import {
+    isRunEnded,
+    SUPERVISOR_PROFILE_ID,
+    type GoalModelSelection,
+} from "../../../packages/runtime/src/index";
 import type { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import type { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import type {
@@ -56,7 +60,8 @@ export interface ProjectGoalApiDependencies {
  * 不提供在线目录、模型切换或默认偏好写入。默认选择在每次目录读取与创建受理时从
  * Runtime 读取，设置文件热加载后立即生效。读取类操作不推进执行，也不修改快照。
  * Action 详情、审批预检、权限档位与豁免都委派同一项目的 Runtime 命令；终态 Goal
- * 的归档与删除先经管理服务确认终态与关闭状态，再交给 Runtime 写入。
+ * 的归档与删除先经管理服务确认终态与关闭状态，再交给 Runtime 写入。Supervisor
+ * 提升与卸任复用同一项目的 Profile、Goal Store 与 Runtime 命令，项目之间互不共享绑定。
  *
  * @param dependencies - 同一项目实例及其 Runtime、Trigger、Store 与调度器。
  * @returns 可按 `workspaceId` 挂载到 `createBrowserGoalRoutes` 的端口。
@@ -93,9 +98,22 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             revokePermissionExemption: ({ ref, exemptionId }) =>
                 runtime.commands.revokeGrant({ ref, grantId: exemptionId }),
             reviewActionApproval: (request, control) => runtime.commands.reviewActionApproval(request, control),
+            promoteSupervisor: (ref, input, control) =>
+                runtime.commands.promoteSupervisor(ref, input, control),
+            releaseSupervisor: (ref, control) => runtime.commands.releaseSupervisor(ref, control),
             getPermissionProfile: () => runtime.commands.getPermissionProfile(),
             setPermissionProfile: (profile, expectedRevision) =>
                 runtime.commands.setPermissionProfile(profile, expectedRevision),
+        },
+        supervisorProfile: () => runtime.profiles.get(SUPERVISOR_PROFILE_ID),
+        findSupervisorGoalId: async () => {
+            const history = await goals.listHistory();
+            for (const entry of history.entries) {
+                if (isRunEnded(entry.runStatus)) continue;
+                const candidate = await goals.restore(entry.goalId).catch(() => undefined);
+                if (candidate?.definition.supervisor !== undefined) return candidate.id;
+            }
+            return undefined;
         },
         activeGoalIds: () => scheduler.assignments()
             .flatMap((assignment) => assignment.goalId === undefined ? [] : [assignment.goalId]),
@@ -207,6 +225,8 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             commandService.listPermissionExemptions(goalId, runId),
         revokePermissionExemption: (goalId, command) =>
             commandService.revokePermissionExemption(goalId, command),
+        promoteSupervisor: (goalId, command) => commandService.promoteSupervisor(goalId, command),
+        releaseSupervisor: (goalId, command) => commandService.releaseSupervisor(goalId, command),
         getPermissionProfile: () => commandService.getPermissionProfile(),
         setPermissionProfile: (command) => commandService.setPermissionProfile(command),
         readInteractionDetails: async (goalId, runId, interactionId) => {
