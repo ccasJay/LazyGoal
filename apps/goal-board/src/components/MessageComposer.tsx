@@ -73,16 +73,19 @@ export function InboxIcon() {
  */
 export function SupervisorIndicator({
   busy,
+  compact = false,
   onRelease,
 }: {
   busy: boolean;
+  /** 紧凑工具栏只展示身份图标，名称仍可由辅助技术读取。 */
+  compact?: boolean;
   onRelease: () => void;
 }) {
   return (
     <span className="supervisor-indicator">
-      <span className="supervisor-indicator-label">
+      <span className="supervisor-indicator-label" title={compact ? "Supervisor" : undefined}>
         <ShieldCheck size={13} aria-hidden="true" />
-        Supervisor
+        <span className={compact ? "sr-only" : undefined}>Supervisor</span>
       </span>
       <Button
         variant="ghost"
@@ -202,6 +205,7 @@ export function MessageComposer({
   onSubmit,
   autoFocus = false,
   showHint = true,
+  keepDraftEditable = false,
   draftValue,
   onDraftChange,
   submitLabels,
@@ -227,6 +231,8 @@ export function MessageComposer({
   sendControls?: ReactNode;
   autoFocus?: boolean;
   showHint?: boolean;
+  /** 提交期间保留编辑与焦点，确认后只清除实际提交且未被继续编辑的草稿。 */
+  keepDraftEditable?: boolean;
   draftValue: string;
   onDraftChange: React.Dispatch<React.SetStateAction<string>>;
   submitLabels?: { readonly idle: string; readonly busy: string; readonly empty?: string };
@@ -257,8 +263,9 @@ export function MessageComposer({
       : hasDraft ? (submitLabels?.idle ?? "Start Goal") : (submitLabels?.empty ?? submitLabels?.idle ?? "Start Goal");
 
   async function submit(content = draftValue) {
-    if (busy || submitBlocked || !content.trim()) return;
+    if (busy || submitBlocked || sendDisabled || !content.trim()) return;
     const submittedDraft = draftValue;
+    if (keepDraftEditable) inputRef.current?.focus({ preventScroll: true });
     if (await onSubmit(content)) {
       onDraftChange((current) => (current === submittedDraft ? "" : current));
       setCommandMenuClosed(false);
@@ -349,6 +356,7 @@ export function MessageComposer({
         </CommandList></Command>
       )}
       <form
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -391,7 +399,7 @@ export function MessageComposer({
               placeholder={effectivePlaceholder}
               autoFocus={autoFocus}
               value={draftValue}
-              disabled={busy}
+              disabled={busy && !keepDraftEditable}
               onChange={(event) => {
                 onDraftChange(event.target.value);
                 setSelectedCommand(0);

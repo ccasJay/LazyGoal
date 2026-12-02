@@ -200,10 +200,24 @@ function handle(body) {
         }
         if (!messages.includes(goal.answer)) {
             return new Response(toolFrames("ask_user", {
-                questions: [{
-                    header: "Next step", question: "Should I continue after this reply?",
-                    options: [{ label: "Continue" }, { label: "Stop" }], multiSelect: false,
-                }],
+                questions: [
+                    {
+                        header: "Next step", question: "Should I continue after this reply?",
+                        options: [{ label: "Continue" }, { label: "Pause" }, { label: "Stop" }], multiSelect: false,
+                    },
+                    {
+                        header: "Report format", question: "Which report format should I use?",
+                        options: [{ label: "Summary" }, { label: "Detailed report" }], multiSelect: false,
+                    },
+                    {
+                        header: "Report output", question: "Where should I save the report?",
+                        options: [{ label: "Project root" }], multiSelect: false,
+                    },
+                    {
+                        header: "Instructions", question: "What else should I know?",
+                        options: [], multiSelect: false,
+                    },
+                ],
             }, "harness-ask"), { status: 200, headers: { "content-type": "text/event-stream" } });
         }
         if (typeof goal.reportPath === "string") {

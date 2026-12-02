@@ -8,6 +8,8 @@
 
 Executing 的完成决策只有一种形状：`complete` 携带面向用户的 `summary` 与当前 Run 的 `evidenceSequences`，没有其他完成变体。
 
+`ask_user` 一次提交 1 至 4 个问题。每题可提供 0 至 3 个预设选项，空列表用于自由回答。客户端提供自填入口，自填文本与预设选项分别使用答案中的 `otherText` 与 `optionIds`。
+
 ## TS 单源与生成绑定
 
 [TS 契约类型](../src/model-output/schema-types.ts) 是模型 canonical 输出与全部 system tool 输入字段、可选性和约束的单源；[绑定集合接口](../src/model-output/bindings.ts) 固定模型线从生成能力线接收的 `ContractBinding` 边界。模型根契约已按 `typescript-binding` 生成 Schema、Ajv standalone 校验器、Manifest 与绑定，产物位于 [`src/generated`](../src/generated)，并由 [generated-bindings.ts](../src/model-output/generated-bindings.ts) 装配为 `modelOutputBindings`。canonical `ToolCallAgentDecision` 的开放 `JsonValue` 输入不进入生成；`tool_call` 使用封闭的 `ToolCallDecisionEnvelope` 外壳并在组合时插入工具绑定。模型请求、原生工具声明、响应解码与 [Runtime 决策校验](../src/model-output/decision-validation.ts) 均消费这些生成绑定。

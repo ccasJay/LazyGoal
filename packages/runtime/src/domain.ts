@@ -575,7 +575,7 @@ export interface GoalDefinition {
  * 等待 AskUser 问答交互的挂起状态。
  *
  * @remarks
- * 包含全局请求 ID 及规范化后的 1 至 3 个问题。问答只承载信息采集，不携带
+ * 包含全局请求 ID 及规范化后的 1 至 4 个问题。问答只承载信息采集，不携带
  * 路线授权或审批语义。
  *
  * @example

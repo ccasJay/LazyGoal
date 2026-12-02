@@ -180,7 +180,8 @@ export function GoalDetails({
  * @example
  * ```tsx
  * <WaitingInteraction session={goalState} busy={false} stopping={false} stopOutcomeUnknown={false}
- *   onInterrupt={interrupt} onRefreshSession={refresh} onDecisionAccepted={recordDecision} />
+ *   questionPopover={false} control={control} onInterrupt={interrupt} onRefreshSession={refresh}
+ *   onDecisionAccepted={recordDecision} />
  * ```
  */
 export function WaitingInteraction({
@@ -188,6 +189,7 @@ export function WaitingInteraction({
   busy,
   stopping,
   stopOutcomeUnknown,
+  questionPopover,
   control,
   onInterrupt,
   onRefreshSession,
@@ -197,6 +199,8 @@ export function WaitingInteraction({
   busy: boolean;
   stopping: boolean;
   stopOutcomeUnknown: boolean;
+  /** 在 Desktop 输入区上方呈现等待中的问答。 */
+  questionPopover: boolean;
   control: ControlIntents;
   onInterrupt: () => Promise<void>;
   onRefreshSession: () => Promise<void>;
@@ -212,6 +216,7 @@ export function WaitingInteraction({
           key={`${view.runId}:${view.interactionId}`}
           view={view}
           chrome={chrome}
+          popover={questionPopover}
           control={control}
           onRefreshSession={onRefreshSession}
           onInterrupt={onInterrupt}

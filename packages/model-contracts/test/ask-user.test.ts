@@ -33,12 +33,8 @@ test("生成 AskUser 输入绑定校验合法问题并拦截选项数量非法�
     };
     assert.equal(readAskUserInput({ questions: [validQuestion] }).ok, true);
 
-    // 选项少于 2 个
-    const tooFewOptions = {
-        ...validQuestion,
-        options: [{ label: "仅一个选项" }],
-    };
-    assert.equal(readAskUserInput({ questions: [tooFewOptions] }).ok, false);
+    assert.equal(readAskUserInput({ questions: [{ ...validQuestion, options: [] }] }).ok, true);
+    assert.equal(readAskUserInput({ questions: [{ ...validQuestion, options: [{ label: "仅一个选项" }] }] }).ok, true);
 
     // 选项多于 3 个
     const tooManyOptions = {
@@ -60,7 +56,7 @@ test("生成 AskUser 输入绑定校验合法问题并拦截选项数量非法�
     assert.equal(readAskUserInput({ questions: [extraField] }).ok, false);
 });
 
-test("生成 AskUser 决策绑定限制 1 至 3 个问题并拒绝非法数量与未知字段", () => {
+test("AskUser bindings accept up to four questions and reject out-of-range counts", () => {
     const sampleQuestion: AskUserQuestionInput = {
         header: "标题",
         question: "问题？",
@@ -74,23 +70,12 @@ test("生成 AskUser 决策绑定限制 1 至 3 个问题并拒绝非法数量�
     // 1 个问题
     assert.equal(decodeAskUserDecision({ kind: "ask_user", questions: [sampleQuestion] }).ok, true);
 
-    // 3 个问题
-    assert.equal(
-        decodeAskUserDecision({
-            kind: "ask_user",
-            questions: [sampleQuestion, sampleQuestion, sampleQuestion],
-        }).ok,
-        true,
-    );
-
-    // 4 个问题
-    assert.equal(
-        decodeAskUserDecision({
-            kind: "ask_user",
-            questions: [sampleQuestion, sampleQuestion, sampleQuestion, sampleQuestion],
-        }).ok,
-        false,
-    );
+    const fourQuestions = [sampleQuestion, sampleQuestion, sampleQuestion, { ...sampleQuestion, options: [] }];
+    const fiveQuestions = [...fourQuestions, sampleQuestion];
+    assert.equal(decodeAskUserDecision({ kind: "ask_user", questions: fourQuestions }).ok, true);
+    assert.equal(readAskUserInput({ questions: fourQuestions }).ok, true);
+    assert.equal(decodeAskUserDecision({ kind: "ask_user", questions: fiveQuestions }).ok, false);
+    assert.equal(readAskUserInput({ questions: fiveQuestions }).ok, false);
 });
 
 test("normalizeAskUserRequest 为问题与选项生成稳定局部 ID 与全局请求 ID", () => {
@@ -323,7 +308,7 @@ test("三种模型协议的确定性 ask_user 响应解码为同一决策", () =
         questions: [{
             header: "H",
             question: "Q?",
-            options: [{ label: "Only one", description: null }],
+            options: ["A", "B", "C", "D"].map(label => ({ label, description: null })),
             multiSelect: false,
         }],
         memoryPatch: null,

@@ -66,10 +66,10 @@ test("生成 Provider Schema 保留数组长度、整数元素与过滤器上限
     const askProperties = askUser.parametersSchema.properties as Record<string, unknown>;
     const questions = askProperties.questions as Record<string, unknown>;
     assert.equal(questions.minItems, 1);
-    assert.equal(questions.maxItems, 3);
+    assert.equal(questions.maxItems, 4);
     const askItems = questions.items as Record<string, unknown>;
     const options = (askItems.properties as Record<string, unknown>).options as Record<string, unknown>;
-    assert.equal(options.minItems, 2);
+    assert.equal(options.minItems, undefined);
     assert.equal(options.maxItems, 3);
 
     const complete = declarations.find((declaration) => declaration.id === "system_complete_task");
@@ -120,16 +120,16 @@ test("真实绑定拒绝越界数组与非法整数元素", () => {
     assert.equal(noQuestions.ok, false);
     if (!noQuestions.ok) assert.ok(noQuestions.issues.some((issue) => issue.code === "array_min_items" && issue.path === "/questions"));
 
-    const oneOption = modelOutputBindings.systemTools.askUser.read({
+    const tooManyOptions = modelOutputBindings.systemTools.askUser.read({
         questions: [{
             header: "h",
             question: "q",
-            options: [{ label: "only" }],
+            options: ["A", "B", "C", "D"].map(label => ({ label })),
             multiSelect: false,
         }],
     }, "strip");
-    assert.equal(oneOption.ok, false);
-    if (!oneOption.ok) assert.ok(oneOption.issues.some((issue) => issue.code === "array_min_items" && issue.path === "/questions/0/options"));
+    assert.equal(tooManyOptions.ok, false);
+    if (!tooManyOptions.ok) assert.ok(tooManyOptions.issues.some((issue) => issue.code === "array_max_items" && issue.path === "/questions/0/options"));
 
     const tooManyFilters = modelOutputBindings.systemTools.contextLookup.read({
         request: {
@@ -258,7 +258,10 @@ test("真实绑定支持 strict 与 prompt-only 共用可移植 Schema", () => {
         result: { kind: "ask_user", questions: [{ header: "h", question: "q", options: [{ label: "a", description: null }, { label: "b", description: null }], multiSelect: false }], memoryPatch: null },
     }), true);
     assert.equal(validate({
-        result: { kind: "ask_user", questions: [{ header: "h", question: "q", options: [{ label: "a", description: null }], multiSelect: false }], memoryPatch: null },
+        result: { kind: "ask_user", questions: [{ header: "h", question: "q", options: [], multiSelect: false }], memoryPatch: null },
+    }), true);
+    assert.equal(validate({
+        result: { kind: "ask_user", questions: [{ header: "h", question: "q", options: ["A", "B", "C", "D"].map(label => ({ label, description: null })), multiSelect: false }], memoryPatch: null },
     }), false);
     assert.equal(bundle.shapeGuide.startsWith(SHAPE_GUIDE_PREFIX), true);
     assert.equal(JSON.parse(bundle.shapeGuide.slice(SHAPE_GUIDE_PREFIX.length + 1)).type, "object");

@@ -24,6 +24,7 @@
 | BrowserMessagePosition | 正式消息所属 Run 的已提交事实锚点与同锚点 Snapshot 次序；不表示墙钟时间或 Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserInteractionView | 当前已提交等待的类型化 wire 摘要：种类（`question`、`action_approval` 或 `action_recovery`）、稳定引用、可用决定与字段级截断标记；每类只允许自己的身份字段与决定子集。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts)、[交互不变量](../src/invariants/interaction.ts) |
 | BrowserInteractionDetailResult | 交互完整审阅内容的读取结果与稳定错误分类。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
+| BrowserSessionInteractionResponse | 统一会话输入的交互决定。逐题回答最多包含四条。 | [Web 传输契约](../README.md) | [回答命令](../src/wire.ts) |
 | BrowserGoalActivityEvent | 白名单公开的短期 SSE 活动及其来源身份；不持久化。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts) |
 | BrowserGoalEvent | Goal SSE 的唯一事件联合：控制事实与内容事实原位合并，不保留第二条事件流或旧事件双解析。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts)、[Wire 类型](../src/wire.ts) |
 | BrowserControlIntentCommand | Goal／Workspace 作用域的统一控制命令；身份、目标身份与预期修订由 wire 校验。 | [Web 传输契约](../README.md) | [控制命令 DTO](../src/control.ts) |

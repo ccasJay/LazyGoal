@@ -105,8 +105,8 @@ var require_BrowserControlIntentCommand_validator = __commonJS({
         if (data.answers !== void 0) {
           let data1 = data.answers;
           if (Array.isArray(data1)) {
-            if (data1.length > 3) {
-              const err5 = { instancePath: instancePath + "/answers", schemaPath: "#/anyOf/0/properties/answers/maxItems", keyword: "maxItems", params: { limit: 3 }, message: "must NOT have more than 3 items" };
+            if (data1.length > 4) {
+              const err5 = { instancePath: instancePath + "/answers", schemaPath: "#/anyOf/0/properties/answers/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
               if (vErrors === null) {
                 vErrors = [err5];
               } else {

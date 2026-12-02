@@ -426,7 +426,31 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer .send:disabled { border-color: var(--line); background: transparent; color: var(--subtle); opacity: 1; cursor: default; }
 .composer .send:hover:not(:disabled) { border-color: var(--accent-ink); background: var(--accent-soft); }
 .composer-actions > .composer-recover-actions { flex: none; }
-.composer .send.is-running { border-color: var(--line); background: transparent; color: var(--accent-ink); }
+.composer .stop-run { flex: none; width: 30px; height: 30px; padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); background: transparent; color: var(--accent-ink); }
+.desktop-composer-area { display: flow-root; padding-block-end: 4px; border-top-color: transparent; }
+.desktop-composer-area > .desktop-composer { position: relative; container-type: inline-size; margin-block-start: 4px; }
+.desktop-composer .composer { padding: 8px 10px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); }
+.desktop-composer .composer:has(textarea:focus) { border-color: var(--focus-ring); }
+.desktop-composer .command-candidates { inset-inline: 0; inline-size: 100%; }
+.desktop-composer .composer-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 228px); align-items: center; gap: 4px; }
+.desktop-composer .composer-controls { flex-wrap: nowrap; gap: 3px; }
+.desktop-composer .composer-actions { display: grid; grid-template-columns: 24px minmax(0, 1fr) 30px 30px; inline-size: 100%; gap: 4px; align-items: center; }
+.desktop-stop-slot { block-size: 30px; }
+.desktop-composer .desktop-model-slot .current-model-control { justify-content: start; max-inline-size: 100%; }
+.desktop-composer .current-model-control > svg { flex-shrink: 0; }
+.desktop-composer .composer-controls > .current-model-control { min-inline-size: 26px; padding-inline: 4px; }
+.desktop-composer .composer-controls > .current-model-control strong,
+.desktop-composer .composer-controls > .current-model-control svg:last-child { display: none; }
+.composer-delivery-trigger, .composer-queue-trigger { flex: none; block-size: 34px; padding-inline: 5px; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.composer-delivery-trigger { inline-size: 80px; justify-content: space-between; }
+.composer-delivery-trigger[data-fixed] { display: inline-flex; align-items: center; }
+.composer-queue-trigger { inline-size: 48px; justify-content: center; }
+.queue-status-count { font-variant-numeric: tabular-nums; }
+@container (max-width: 540px) {
+  .desktop-composer .composer-tools { grid-template-columns: minmax(0, 1fr); }
+  .desktop-composer .composer-controls { flex-wrap: wrap; min-block-size: 34px; }
+  .desktop-composer .composer-actions { inline-size: min(100%, 228px); }
+}
 @media (prefers-reduced-motion: reduce) { .composer { transition: none; } }
 .unverified-submissions { display: grid; margin: 0 0 10px; gap: 6px; }
 .unverified-submissions-group { display: grid; }
@@ -440,17 +464,8 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .state-stale { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; padding: 7px 10px; border: var(--border-width) solid var(--control-border); border-radius: 0; background: var(--surface-wash); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .state-stale button { padding: 4px 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
 .send { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-contrast); }
-.queued-input-status { margin-bottom: 8px; border: var(--border-width) solid var(--line); border-radius: 0; background: var(--surface); color: var(--text-secondary); font-size: var(--font-size-xs); }
-.queued-input-status > button[data-state] { display: flex; min-height: 34px; align-items: center; gap: 7px; padding: 6px 9px; cursor: pointer; list-style: none; }
-.queued-input-status > button[data-state]::-webkit-details-marker { display: none; }
-.queued-input-status > button[data-state] strong { color: var(--text-secondary); font-size: var(--font-size-xs); font-weight: 600; white-space: nowrap; }
-.queue-status-dot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; background: var(--success); }
-.queue-status-dot.is-paused { background: var(--warning); }
-.queue-status-count { flex: 0 0 auto; color: var(--muted); white-space: nowrap; }
-.queue-status-preview { min-width: 0; overflow: hidden; color: var(--subtle); text-overflow: ellipsis; white-space: nowrap; }
-.queue-status-chevron { flex: 0 0 auto; margin-left: auto; color: var(--muted); transition: transform 140ms ease; }
-.queued-input-status > button[data-state="open"] .queue-status-chevron { transform: rotate(90deg); }
 .queued-input-status-body { display: grid; gap: 8px; width: min(480px, var(--radix-popover-content-available-width)); max-block-size: var(--radix-popover-content-available-height); overflow: auto; overscroll-behavior: contain; padding: 8px; animation: none; }
+.queued-input-status-body > p { color: var(--muted); font-size: var(--font-size-xs); }
 .queued-input-status-body ol { max-block-size: min(164px, 23dvh); overflow: auto; }
 .run-artifacts { display: grid; gap: 4px; margin-block: 10px 14px; padding-block-start: 8px; border-block-start: var(--border-width) solid var(--line); }
 .run-artifacts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
@@ -523,6 +538,25 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .question-send { margin-inline-start: auto; }
 .question-region .interaction-status:empty { margin: 0; }
 .composer-area .structured-form.question-region { max-height: min(55dvh, 480px); }
+.timeline-pending-steer { padding-block: var(--space-2); color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.question-popover { position: absolute; inset-inline: 0; inset-block-end: calc(100% + 4px); z-index: 8; max-block-size: min(420px, var(--question-popup-space, 55dvh)); overflow: auto; overscroll-behavior: contain; border: var(--border-width) solid var(--accent-border); border-radius: var(--radius-overlay); background: var(--panel); box-shadow: 0 4px 14px var(--shadow); }
+.composer-area .question-popover > .approval { max-block-size: none; margin: 0; padding: 8px 12px; border: 0; background: transparent; overflow: visible; }
+.timeline { scroll-padding-block-end: var(--question-popup-overlap, 0px); }
+.timeline > .session-timeline-feed { padding-block-end: var(--question-popup-overlap, 0px); }
+.question-popover .question { margin: 0 0 4px; }
+.question-popup-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 4px; }
+.question-popup-heading p { margin: 0; color: var(--text); font-size: var(--font-size-base); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.question-chevron-nav { display: flex; flex-shrink: 0; align-items: center; gap: 2px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.question-chevron-nav button { inline-size: 28px; block-size: 28px; }
+.question-popover .question-options { gap: 2px; border: 0; }
+.question-popover .question-options > * { border: 0; border-radius: var(--radius-control); }
+.question-popover .answer-option, .question-popover .other-answer { align-items: center; gap: 8px; min-height: 32px; padding: 3px 6px; }
+.question-popover .answer-option > button { margin-block-start: 0; }
+.question-popover .answer-option strong { font-weight: 400; }
+.question-popover .other-answer .question-other-input { min-height: 27px; height: 27px; padding-inline: 2px; border: 0; border-block-end: var(--border-width) solid var(--accent-border); border-radius: 0; background: transparent; box-shadow: none; }
+.question-popover .other-answer .question-other-input:focus-visible { border-block-end-color: var(--text); }
+.question-popover .ask-user-actions { position: sticky; bottom: 0; background: var(--panel); }
+.question-popover .question-send { background: var(--text); color: var(--panel); }
 .approval-cancel { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .feedback-form { display: grid; gap: 7px; padding-top: 12px; border-top: var(--border-width) solid var(--warning-border); }
 .feedback-form label { color: var(--muted); font-size: var(--font-size-xs); }

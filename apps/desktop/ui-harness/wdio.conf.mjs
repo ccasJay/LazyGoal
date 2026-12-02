@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { required } from "./support/env.mjs";
 import { saveViewportScreenshot } from "./support/ui.mjs";
@@ -6,15 +7,17 @@ import { saveViewportScreenshot } from "./support/ui.mjs";
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
+const nativeOpenPreload = fileURLToPath(new URL("./support/record-native-open.cjs", import.meta.url));
 
-/** 传给 Tauri 应用的进程环境；模型响应由 preload 提供。 */
+/** 将脚本化模型和文件操作记录限于测试应用启动的 Node 进程。 */
 const appEnvironment = {
   PATH: required("UI_HARNESS_RUNTIME_PATH"),
   LAZYGOAL_HOME: required("UI_HARNESS_HOME"),
   LAZYGOAL_DESKTOP_LOG_DIR: join(artifacts, "logs"),
   LAZYGOAL_UI_HARNESS_PROJECT_FILE: required("UI_HARNESS_PROJECT_FILE"),
-  NODE_OPTIONS: `--require "${required("UI_HARNESS_PRELOAD")}"`,
+  NODE_OPTIONS: `--require "${required("UI_HARNESS_PRELOAD")}" --require "${nativeOpenPreload}"`,
   UI_HARNESS_SCENARIO: required("UI_HARNESS_SCENARIO"),
+  UI_HARNESS_NATIVE_OPEN_LOG: join(artifacts, "native-open.jsonl"),
 };
 
 export const config = {

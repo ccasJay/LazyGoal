@@ -97,31 +97,33 @@ var require_AskUserAgentDecision_validator = __commonJS({
               }
               errors++;
             }
-            if (data2.length < 2) {
-              const err8 = { instancePath: instancePath + "/options", schemaPath: "#/properties/options/minItems", keyword: "minItems", params: { limit: 2 }, message: "must NOT have fewer than 2 items" };
-              if (vErrors === null) {
-                vErrors = [err8];
-              } else {
-                vErrors.push(err8);
-              }
-              errors++;
-            }
             const len0 = data2.length;
             for (let i0 = 0; i0 < len0; i0++) {
               let data3 = data2[i0];
               if (data3 && typeof data3 == "object" && !Array.isArray(data3)) {
                 if (data3.label === void 0) {
-                  const err9 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/required", keyword: "required", params: { missingProperty: "label" }, message: "must have required property 'label'" };
+                  const err8 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/required", keyword: "required", params: { missingProperty: "label" }, message: "must have required property 'label'" };
                   if (vErrors === null) {
-                    vErrors = [err9];
+                    vErrors = [err8];
                   } else {
-                    vErrors.push(err9);
+                    vErrors.push(err8);
                   }
                   errors++;
                 }
                 for (const key1 in data3) {
                   if (!(key1 === "label" || key1 === "description")) {
-                    const err10 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                    const err9 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err9];
+                    } else {
+                      vErrors.push(err9);
+                    }
+                    errors++;
+                  }
+                }
+                if (data3.label !== void 0) {
+                  if (typeof data3.label !== "string") {
+                    const err10 = { instancePath: instancePath + "/options/" + i0 + "/label", schemaPath: "#/definitions/AskUserOptionInput/properties/label/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err10];
                     } else {
@@ -130,9 +132,9 @@ var require_AskUserAgentDecision_validator = __commonJS({
                     errors++;
                   }
                 }
-                if (data3.label !== void 0) {
-                  if (typeof data3.label !== "string") {
-                    const err11 = { instancePath: instancePath + "/options/" + i0 + "/label", schemaPath: "#/definitions/AskUserOptionInput/properties/label/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (data3.description !== void 0) {
+                  if (typeof data3.description !== "string") {
+                    const err11 = { instancePath: instancePath + "/options/" + i0 + "/description", schemaPath: "#/definitions/AskUserOptionInput/properties/description/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err11];
                     } else {
@@ -141,29 +143,29 @@ var require_AskUserAgentDecision_validator = __commonJS({
                     errors++;
                   }
                 }
-                if (data3.description !== void 0) {
-                  if (typeof data3.description !== "string") {
-                    const err12 = { instancePath: instancePath + "/options/" + i0 + "/description", schemaPath: "#/definitions/AskUserOptionInput/properties/description/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err12];
-                    } else {
-                      vErrors.push(err12);
-                    }
-                    errors++;
-                  }
-                }
               } else {
-                const err13 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err12 = { instancePath: instancePath + "/options/" + i0, schemaPath: "#/definitions/AskUserOptionInput/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err13];
+                  vErrors = [err12];
                 } else {
-                  vErrors.push(err13);
+                  vErrors.push(err12);
                 }
                 errors++;
               }
             }
           } else {
-            const err14 = { instancePath: instancePath + "/options", schemaPath: "#/properties/options/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err13 = { instancePath: instancePath + "/options", schemaPath: "#/properties/options/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err13];
+            } else {
+              vErrors.push(err13);
+            }
+            errors++;
+          }
+        }
+        if (data.multiSelect !== void 0) {
+          if (typeof data.multiSelect !== "boolean") {
+            const err14 = { instancePath: instancePath + "/multiSelect", schemaPath: "#/properties/multiSelect/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err14];
             } else {
@@ -172,23 +174,12 @@ var require_AskUserAgentDecision_validator = __commonJS({
             errors++;
           }
         }
-        if (data.multiSelect !== void 0) {
-          if (typeof data.multiSelect !== "boolean") {
-            const err15 = { instancePath: instancePath + "/multiSelect", schemaPath: "#/properties/multiSelect/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-            if (vErrors === null) {
-              vErrors = [err15];
-            } else {
-              vErrors.push(err15);
-            }
-            errors++;
-          }
-        }
       } else {
-        const err16 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err15 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err16];
+          vErrors = [err15];
         } else {
-          vErrors.push(err16);
+          vErrors.push(err15);
         }
         errors++;
       }
@@ -1442,8 +1433,8 @@ var require_AskUserAgentDecision_validator = __commonJS({
         if (data.questions !== void 0) {
           let data1 = data.questions;
           if (Array.isArray(data1)) {
-            if (data1.length > 3) {
-              const err5 = { instancePath: instancePath + "/questions", schemaPath: "#/properties/questions/maxItems", keyword: "maxItems", params: { limit: 3 }, message: "must NOT have more than 3 items" };
+            if (data1.length > 4) {
+              const err5 = { instancePath: instancePath + "/questions", schemaPath: "#/properties/questions/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
               if (vErrors === null) {
                 vErrors = [err5];
               } else {

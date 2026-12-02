@@ -917,7 +917,7 @@ export interface AskUserOptionInput {
  * AskUser 单个问题输入。
  *
  * @remarks
- * 包含简短标题、具体问题、2 至 3 个候选选项以及是否允许多选。
+ * 包含简短标题、具体问题、最多 3 个预设选项以及是否允许多选。空选项列表表示自由回答。
  *
  * @example
  * ```ts
@@ -935,9 +935,8 @@ export interface AskUserQuestionInput {
     /** 具体问题描述。 */
     readonly question: string;
     /**
-     * 候选选项；2 至 3 项。
+     * 候选选项；0 至 3 项。自填入口由客户端提供。
      *
-     * @minItems 2
      * @maxItems 3
      */
     readonly options: readonly AskUserOptionInput[];
@@ -949,7 +948,7 @@ export interface AskUserQuestionInput {
  * AskUser 用户提问决策。
  *
  * @remarks
- * 提出 1 至 3 个结构化问题；等待、回答与恢复由现有交互流程负责。
+ * 提出 1 至 4 个结构化问题；等待、回答与恢复由现有交互流程负责。
  *
  * @example
  * ```ts
@@ -968,10 +967,10 @@ export interface AskUserAgentDecision {
     /** 决策判别值。 */
     readonly kind: "ask_user";
     /**
-     * 问题列表；1 至 3 项。
+     * 问题列表；1 至 4 项。
      *
      * @minItems 1
-     * @maxItems 3
+     * @maxItems 4
      */
     readonly questions: readonly AskUserQuestionInput[];
     /** 可选的 Working Memory Patch。 */
@@ -1418,10 +1417,10 @@ export interface SystemRequestThinkInput {
  */
 export interface SystemAskUserInput {
     /**
-     * 问题列表；1 至 3 项。
+     * 问题列表；1 至 4 项。
      *
      * @minItems 1
-     * @maxItems 3
+     * @maxItems 4
      */
     readonly questions: readonly AskUserQuestionInput[];
     /** 可选的 Working Memory Patch。 */

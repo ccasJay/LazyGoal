@@ -7580,7 +7580,7 @@ class RunExecutor {
             const lines: string[] = [
                 `### ${q.header}`,
                 q.question,
-                `Options (${q.multiSelect ? "multiple choice" : "single choice"}):`,
+                q.options.length === 0 ? "Free-text answer:" : `Options (${q.multiSelect ? "multiple choice" : "single choice"}):`,
             ];
             for (const opt of q.options) {
                 const desc = opt.description ? ` - ${opt.description}` : "";

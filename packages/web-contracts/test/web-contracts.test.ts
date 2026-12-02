@@ -3,6 +3,8 @@ import test from "node:test";
 import {
     browserGoalSessionBinding,
     browserGoalSessionStateBinding,
+    browserControlIntentCommandBinding,
+    browserSessionInputCommandBinding,
     isAcceptedCommand,
     isActionDetailsResult,
     isBrowserActionReviewResult,
@@ -48,6 +50,26 @@ import {
     type BrowserActivityPage,
     type SessionMetricsSnapshot,
 } from "../src/index";
+
+test("both session input paths accept four questionnaire answers and reject a fifth", () => {
+    const input = {
+        kind: "respond",
+        inputId: "input-1",
+        runId: "run-1",
+        requestId: "req-1",
+    };
+    const answers = Array.from({ length: 5 }, (_, index) => ({
+        questionId: `q-${index + 1}`,
+        optionIds: [],
+        otherText: "User answer",
+    }));
+    for (const count of [4, 5]) {
+        const command = { ...input, response: { kind: "answer_ask_user", answers: answers.slice(0, count) } };
+        assert.equal(browserSessionInputCommandBinding.read(command, "reject").ok, count === 4);
+        const intent = { kind: "session_input", intentId: input.inputId, goalId: "goal-1", input: command };
+        assert.equal(browserControlIntentCommandBinding.read(intent, "reject").ok, count === 4);
+    }
+});
 
 test("isRunStatus classifies valid and invalid run statuses", () => {
     assert.equal(isRunStatus("created"), true);

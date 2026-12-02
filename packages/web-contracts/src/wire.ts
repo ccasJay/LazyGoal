@@ -1040,9 +1040,9 @@ export type BrowserSessionInteractionResponse =
     | {
         readonly kind: "answer_ask_user";
         /**
-         * 只包含已作答的题目；全空提交使用空数组，由 Runtime 按未回答结算。
+         * 最多四条，只包含已作答的题目。全空提交使用空数组，由 Runtime 按未回答结算。
          *
-         * @maxItems 3
+         * @maxItems 4
          */
         readonly answers: readonly {
             /** @pattern \S */

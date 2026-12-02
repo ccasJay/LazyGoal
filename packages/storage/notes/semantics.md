@@ -9,6 +9,7 @@
 | Trigger 事件与路由状态 | SQLite 直接保存经 `runtime.trigger` 生成绑定校验的不可变 Trigger；唯一 ID 冲突拒绝，独立路由标记与 FIFO Worker 绑定、权限请求结算和恢复状态分别持久化。Worker 离线 outbox 归 Worker 进程日志所有。 | [持久化实现](../README.md) | [Trigger 契约](../../runtime/src/trigger.ts)、[TriggerStore](../src/trigger-store.ts)、[Worker 进程日志](../../../apps/goal-server/src/worker-process-entry.ts) |
 | Trigger ingress validation | `validateAuthorizedTrigger` 严格校验消息、Actor 和 Goal 访问权但不写入；`receiveAuthorizedTrigger` 才在校验后持久接收。当前 Run 身份核对属于 Goal Server 路由，不属于 Storage。 | [持久化实现](../README.md) | [认证与接收](../src/trigger-ingress.ts)、[取消路由](../../../apps/goal-server/src/runtime/worker-scheduler.ts) |
 | Snapshot | Goal 最新完整持久化状态。 | [持久化实现](../README.md) | [模块说明](./overview.md) |
+| 等待问答快照 | 保存待回答请求及有序问题，按原身份恢复。 | [持久化实现](../README.md) | [Snapshot 契约](../src/goal-snapshot.ts) |
 | 动态模型执行快照 | Goal 选择保存协议、已知容量与能力；具名连接在字符估算下允许省略未知容量。 | [持久化实现](../README.md) | [Snapshot Schema](../src/goal-snapshot.ts) |
 | 输入账本快照 | 每条已受理输入的稳定身份、载荷摘要、受理序号与状态；不复制正文。 | [持久化实现](../README.md) | [Snapshot Schema](../src/goal-snapshot.ts) |
 | 消息队列快照 | 尚未应用的普通消息 FIFO、队列修订与暂停原因。 | [持久化实现](../README.md) | [Snapshot Schema](../src/goal-snapshot.ts) |

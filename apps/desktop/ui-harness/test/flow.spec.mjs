@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { required } from "../support/env.mjs";
@@ -25,6 +25,18 @@ async function modelCalls(path) {
   const contents = await readFile(path, "utf8").catch(() => "");
   if (contents.trim().length === 0) return [];
   return contents.trim().split("\n").map((line) => JSON.parse(line));
+}
+
+async function composerLayout(relativeToStatusBar = false) {
+  return browser.execute((relative) => {
+    const anchor = relative ? document.querySelector(".statusbar").getBoundingClientRect().top : 0;
+    const selectors = [".desktop-composer .composer", ".desktop-composer textarea", ".desktop-composer .permission-trigger",
+      ".desktop-model-slot", ".desktop-stop-slot", ".desktop-composer .send"];
+    return selectors.map(selector => {
+      const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+      return [x, y - anchor, width, height].map(Math.round);
+    });
+  }, relativeToStatusBar);
 }
 
 async function chooseModel(modelId) {
@@ -187,42 +199,75 @@ describe("desktop project flow", () => {
     await ui.click('//div[contains(@class, "spec-draft-modal")]//button[normalize-space(.)="Close"]');
     await ui.click('button[aria-label="Close Goal information"]');
 
+    const questionText = "Should I continue after this reply?";
+    const questionPopup = ".question-popover";
+    const nextQuestion = 'button[aria-label="Next question"]';
+    const previousQuestion = 'button[aria-label="Previous question"]';
     await withUnavailableGoalModelCatalog(async () => {
       await ui.startGoal(goalQuestion.intent);
       await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
-      await ui.waitForText(".composer-extra-controls .current-model-control strong", "harness-model");
-      await ui.click(".composer-extra-controls .current-model-control");
+      await ui.waitForText(questionPopup, questionText);
+      assert.equal(await ui.hasText(ui.TIMELINE, questionText), false);
+      const timelineHeight = await browser.execute(() => document.querySelector(".timeline").getBoundingClientRect().height);
+      const anchorDistance = await browser.execute(() => {
+        const popup = document.querySelector(".question-popover").getBoundingClientRect();
+        const anchor = document.querySelector(".desktop-composer").getBoundingClientRect();
+        return anchor.top - popup.bottom;
+      });
+      assert.ok(Math.abs(anchorDistance - 4) <= 1);
+      assert.equal(await (await browser.$$(`${questionPopup} .answer-option`)).length, 3);
+      await ui.waitForDisplayed(`${questionPopup} .question-other-input`);
+      await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-questionnaire.png"));
+
+      const firstAnswer = await ui.waitForDisplayed(".question-popover .answer-option:first-child [role=radio]");
+      await firstAnswer.click();
+      assert.equal(await firstAnswer.getAttribute("aria-checked"), "true");
+      await ui.click(nextQuestion);
+      await ui.waitForText(questionPopup, "Which report format should I use?");
+      await ui.click(`${questionPopup} .answer-option:first-child [role=radio]`);
+      await ui.click(nextQuestion);
+      await ui.waitForText(questionPopup, "Where should I save the report?");
+      await ui.click(`${questionPopup} .answer-option:first-child [role=radio]`);
+      await ui.click(nextQuestion);
+      await ui.waitForText(questionPopup, "What else should I know?");
+      assert.equal((await browser.$$(`${questionPopup} [role=radio]`)).length, 0);
+      await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).setValue(goalQuestion.answer);
+      await browser.keys("Escape");
+      assert.equal(await (await browser.$(questionPopup)).isDisplayed(), true);
+      await ui.click(previousQuestion);
+      await ui.waitForText(questionPopup, "Where should I save the report?");
+      assert.equal(await (await browser.$(`${questionPopup} .answer-option:first-child [role=radio]`)).getAttribute("aria-checked"), "true");
+      await ui.click(nextQuestion);
+      assert.equal(await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).getValue(), goalQuestion.answer);
+      assert.equal(await browser.execute(() => document.querySelector(".timeline").getBoundingClientRect().height), timelineHeight);
+      await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+      await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-questionnaire-freeform.png"));
+
+      await ui.waitForText(".desktop-model-slot .current-model-control strong", "harness-model");
+      await ui.click(".desktop-model-slot .current-model-control");
       await ui.waitForText(".model-picker .model-error", "The model catalog is unavailable.");
       await ui.saveViewportScreenshot(join(artifacts, "04a-model-picker-catalog-error.png"));
     });
     await ui.click('//button[normalize-space(.)="Refresh models"]');
     await ui.waitForText(".model-picker [cmdk-item]", "harness-model-next");
     await browser.keys("Escape");
-    const questionText = "Should I continue after this reply?";
-    await ui.waitForText(".question-region", questionText);
-    assert.equal(await ui.hasText(ui.TIMELINE, questionText), false);
-    await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-single-questionnaire.png"));
-    await ui.click('//button[normalize-space(.)="Reply instead"]');
-    const reply = await ui.waitForDisplayed('textarea[aria-label="Overall reply"]');
-    await reply.setValue(goalQuestion.answer);
-    await ui.click(".composer-extra-controls .current-model-control");
+    await ui.click(".desktop-model-slot .current-model-control");
     await chooseModel("harness-model-next");
-    await ui.waitForText(".composer-extra-controls .current-model-control strong", "harness-model-next");
-    assert.equal(await (await ui.waitForDisplayed('textarea[aria-label="Overall reply"]')).getValue(), goalQuestion.answer);
+    await ui.waitForText(".desktop-model-slot .current-model-control strong", "harness-model-next");
     assert.deepEqual(await modelCalls(goalQuestion.modelCallsFile), [{ model: "harness-model" }]);
 
-    await ui.click(".queued-input-status > button");
-    await (await ui.waitForDisplayed('textarea[name="queuedMessage"]')).setValue(goalQuestion.queuedMessage);
-    await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-queue-popover.png"));
-    await ui.click('//button[normalize-space(.)="Queue message"]');
-    await ui.waitForText(".queue-status-count", "1 queued");
-    await browser.waitUntil(async () => (await (await browser.$(".queued-input-status > button")).getAttribute("aria-expanded")) === "false");
+    const questionComposer = await ui.waitForDisplayed('textarea[aria-label="Message for the next Run"]');
+    await questionComposer.setValue(goalQuestion.queuedMessage);
+    await ui.click('button[aria-label="Queue message"]');
+    await ui.waitForDisplayed('button[aria-label="Message queue, 1 queued"]');
     await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
     assert.equal(await ui.hasText(ui.USER_MESSAGE, goalQuestion.queuedMessage), false);
+    assert.equal(await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).getValue(), goalQuestion.answer);
     await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
-    await ui.click('//button[normalize-space(.)="Send reply"]');
+    await ui.click('//button[normalize-space(.)="Send answers"]');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalQuestion.queuedResponse);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    assert.equal(await (await browser.$(questionPopup)).isExisting(), false);
     await ui.waitForText('//button[contains(@class,"timeline-run-summary")][strong[normalize-space(.)="Run 2"]]', "Started from queue");
     await ui.waitForText(ui.TIMELINE, questionText);
     assert.equal(await ui.hasText(ui.TIMELINE, "[o-1]"), false);
@@ -245,8 +290,13 @@ describe("desktop project flow", () => {
       await browser.waitUntil(() => browser.execute((key) => document.documentElement.dataset[key] === "200", `${action}ArtifactStatus`), {
         timeout: 12_000, timeoutMsg: `The Desktop rejected the ${action} file action`,
       });
-      execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
     }
+    const reportPath = await realpath(join(projectB, goalQuestion.reportPath));
+    const nativeCalls = (await readFile(join(artifacts, "native-open.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+    assert.deepEqual(nativeCalls, [
+      { file: "/usr/bin/open", args: ["-t", reportPath] },
+      { file: "/usr/bin/open", args: ["-R", reportPath] },
+    ]);
     assert.deepEqual((await modelCalls(goalQuestion.modelCallsFile)).slice(0, 2), [
       { model: "harness-model" }, { model: "harness-model-next" },
     ]);
@@ -288,7 +338,11 @@ describe("desktop project flow", () => {
     const finalBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await finalBlockedComposer.getValue(), "");
 
-    await ui.startGoal(goalSteer.intent);
+    await ui.click(ui.NEW_GOAL_BUTTON);
+    await (await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA)).setValue(goalSteer.intent);
+    const beforeStart = await composerLayout(true);
+    await ui.saveViewportScreenshot(join(artifacts, "06-desktop-before-start.png"));
+    await ui.click(ui.SEND_BUTTON);
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
     await waitFor(() => fileExists(goalSteer.waitingMarker), {
@@ -298,9 +352,80 @@ describe("desktop project flow", () => {
     await writeFile(goalSteer.startMarker, "start");
     await ui.waitForText(".message.assistant.transient-message .message-body", goalSteer.partial);
     const steerComposer = await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
+    await browser.execute(() => { window.harnessComposerInput = document.querySelector(".desktop-composer textarea"); });
+    const runningLayout = await composerLayout();
+    assert.deepEqual(await composerLayout(true), beforeStart, "starting the Agent must keep the input and control slots anchored to the status bar");
+    await steerComposer.setValue("Review the release notes in the next Run.");
+    const selectDelivery = async (label) => {
+      const control = await ui.waitForDisplayed(".composer-delivery-trigger");
+      await browser.execute(button => button.focus(), control);
+      await browser.keys("Enter");
+      await ui.click(`//*[@role="menuitemradio" and normalize-space(.)="${label}"]`);
+      await browser.waitUntil(() => browser.execute(() => document.activeElement === document.querySelector(".desktop-composer textarea")));
+    };
+    await selectDelivery("Queue for next Run");
+    const queueComposer = await ui.waitForDisplayed('textarea[aria-label="Message for the next Run"]');
+    assert.equal(await browser.execute(() => window.harnessComposerInput === document.querySelector(".desktop-composer textarea")), true);
+    assert.equal(await queueComposer.getValue(), "Review the release notes in the next Run.");
+    assert.deepEqual(await composerLayout(), runningLayout);
+    await ui.saveViewportScreenshot(join(artifacts, "06a-desktop-queue-draft.png"));
+    await browser.execute(() => {
+      const fetch = window.fetch;
+      window.fetch = async (...args) => {
+        const body = typeof args[1]?.body === "string" ? JSON.parse(args[1].body) : null;
+        if (body?.input?.kind === "message" && body.input.delivery === "queue") {
+          window.fetch = fetch;
+          await new Promise(resolve => { window.releaseComposerQueue = resolve; });
+        }
+        return fetch.apply(window, args);
+      };
+    });
+    await ui.click('button[aria-label="Queue message"]');
+    await browser.waitUntil(() => browser.execute(() => typeof window.releaseComposerQueue === "function"));
+    await ui.waitForDisplayed('button[aria-label="Queueing message"]');
+    assert.deepEqual(await composerLayout(), runningLayout);
+    const nextDraft = "Draft edited while the first message is being queued.";
+    await queueComposer.setValue(nextDraft);
+    await browser.execute(() => {
+      window.releaseComposerQueue();
+      delete window.releaseComposerQueue;
+    });
+    const queueTrigger = 'button[aria-label="Message queue, 1 queued"]';
+    await ui.waitForDisplayed(queueTrigger);
+    await browser.waitUntil(async () => await (await browser.$('button[aria-label="Queue message"]')).isEnabled());
+    assert.equal(await queueComposer.getValue(), nextDraft);
+    assert.equal(await browser.execute(() => document.activeElement === document.querySelector(".desktop-composer textarea")), true);
+    assert.deepEqual(await composerLayout(), runningLayout);
+    assert.equal(await ui.hasText(ui.USER_MESSAGE, "Review the release notes in the next Run."), false);
+    await ui.click(queueTrigger);
+    await ui.waitForText('[aria-label="Queued messages"]', "Review the release notes in the next Run.");
+    assert.equal(await browser.$(".queued-input-status-body textarea").isExisting(), false);
+    await ui.saveViewportScreenshot(join(artifacts, "06b-desktop-queue-management.png"));
+    await ui.click('button[aria-label="Remove queued message 1"]');
+    await ui.waitForText(".queued-input-status-body", "No queued messages.");
+    await browser.keys("Escape");
+    await selectDelivery("Steer this Run");
     await steerComposer.setValue(goalSteer.steerText);
     await ui.click('button[aria-label="Send steer"]');
     await ui.waitForText('[aria-label="Pending steer messages"]', `Queued steer (1): ${goalSteer.steerText}`);
+    await browser.waitUntil(async () => await steerComposer.getValue() === "");
+    assert.equal(await browser.execute(() => document.activeElement === document.querySelector(".desktop-composer textarea")), true);
+    assert.equal(await browser.$('.timeline [aria-label="Pending steer messages"]').isExisting(), true);
+    assert.deepEqual(await composerLayout(), runningLayout);
+    await ui.saveViewportScreenshot(join(artifacts, "06c-desktop-steer-receipt.png"));
+    const { width, height } = await browser.getWindowSize();
+    await browser.setWindowSize(820, height);
+    await browser.waitUntil(() => browser.execute(() => innerWidth <= 850));
+    assert.equal(await browser.execute(() => {
+      const composer = document.querySelector(".desktop-composer").getBoundingClientRect();
+      const controls = document.querySelectorAll(".composer-delivery-trigger, .composer-queue-trigger, .desktop-model-slot, .desktop-stop-slot, .desktop-composer .send");
+      return Array.from(controls).every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.left >= composer.left && rect.right <= composer.right && rect.bottom <= innerHeight;
+      });
+    }), true);
+    await ui.saveViewportScreenshot(join(artifacts, "06d-desktop-narrow-composer.png"));
+    await browser.setWindowSize(width, height);
     await writeFile(goalSteer.releaseMarker, "release");
     await waitFor(() => fileExists(goalSteer.appliedModelMarker), {
       timeoutMs: 30_000,

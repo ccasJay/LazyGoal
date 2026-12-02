@@ -109,7 +109,7 @@ export function RunRecoveryActions({
     );
   }
   return (
-    <Button variant="ghost" size="sm" type="button" className="send is-running"
+    <Button variant="ghost" size="sm" type="button" className="stop-run"
       disabled={!stop.available}
       title={stop.available ? "Stop Run" : workbenchReasonText(stop.reason)}
       onClick={onInterrupt}>

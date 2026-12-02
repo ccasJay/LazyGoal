@@ -81,7 +81,7 @@ export interface AskUserAnswer {
 /**
  * 将模型提交的 AskUser 问题列表规范化，分配稳定局部标识与全局请求标识。
  *
- * @param input - 包含 1-3 个问题的原始模型输入。
+ * @param input - 包含 1 至 4 个问题的原始模型输入。
  * @param requestId - 可选的指定请求标识，未提供时自动生成。
  * @returns 规范化后的请求对象，包含 requestId 与分配了 id 的问题数组。
  *

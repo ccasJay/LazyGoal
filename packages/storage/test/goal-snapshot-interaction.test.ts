@@ -76,6 +76,20 @@ test("Snapshot round-trip: 处于 ask_user 等待问答的 Goal 能够完整编�
                 ],
                 multiSelect: true,
             },
+            {
+                id: "q-3",
+                header: "Release tag",
+                question: "Which tag should I use?",
+                options: [{ id: "o-1", label: "v1.8.3" }],
+                multiSelect: false,
+            },
+            {
+                id: "q-4",
+                header: "Release notes",
+                question: "What else should I mention?",
+                options: [],
+                multiSelect: false,
+            },
         ],
     };
 
@@ -99,7 +113,7 @@ test("Snapshot round-trip: 处于 ask_user 等待问答的 Goal 能够完整编�
     assert.equal(decoded.state.run.pendingInteraction?.kind, "ask_user");
     if (decoded.state.run.pendingInteraction?.kind === "ask_user") {
         assert.equal(decoded.state.run.pendingInteraction.requestId, "req-123");
-        assert.equal(decoded.state.run.pendingInteraction.questions.length, 2);
+        assert.equal(decoded.state.run.pendingInteraction.questions.length, 4);
         assert.equal(decoded.state.run.pendingInteraction.questions[0]?.multiSelect, false);
         assert.equal(decoded.state.run.pendingInteraction.questions[1]?.multiSelect, true);
     }

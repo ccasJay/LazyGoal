@@ -6,27 +6,27 @@ type QueueCommand =
   | Omit<Extract<BrowserSessionInputCommand, { kind: "message" }>, "inputId">
   | Omit<Extract<BrowserSessionInputCommand, { kind: "queue_control" }>, "inputId">;
 
-/** 通过会话收据写入队列。队列和暂停状态始终来自服务端快照。 */
+/** 通过当前会话的收据写入队列。没有选中会话时不提交，队列内容和暂停状态始终来自服务端快照。 */
 export function useQueue({
   session,
   control,
   onRefreshSession,
   onCommandError,
 }: {
-  session: BrowserGoalSessionState;
+  session: BrowserGoalSessionState | null;
   control: ControlIntents;
   onRefreshSession: () => Promise<void>;
   onCommandError: (message: string | null) => void;
 }) {
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
-  const queueRevision = session.queue?.revision ?? 0;
+  const queueRevision = session?.queue?.revision ?? 0;
   const uncertain = control.state.intents.some(({ intent, phase }) =>
-    phase === "unknown" && intent.kind === "session_input" && intent.goalId === session.goalId
+    phase === "unknown" && intent.kind === "session_input" && intent.goalId === session?.goalId
     && (intent.input.kind === "queue_control" || (intent.input.kind === "message" && intent.input.delivery === "queue")));
 
   const submit = async (command: QueueCommand): Promise<boolean> => {
-    if (submitting.current || uncertain) return false;
+    if (session === null || submitting.current || uncertain) return false;
     submitting.current = true;
     setBusy(true);
     onCommandError(null);
@@ -56,7 +56,9 @@ export function useQueue({
 
   return {
     busy: busy || uncertain,
-    enqueue: (content: string) => submit({ kind: "message", delivery: "queue", runId: session.currentRunId, content }),
+    enqueue: (content: string) => session === null
+      ? Promise.resolve(false)
+      : submit({ kind: "message", delivery: "queue", runId: session.currentRunId, content }),
     continueQueue: () => submit({ kind: "queue_control", action: "continue", queueRevision }),
     clearQueue: () => submit({ kind: "queue_control", action: "clear", queueRevision }),
     removeQueuedInput: (messageId: string) => submit({ kind: "queue_control", action: "remove", messageId, queueRevision }),

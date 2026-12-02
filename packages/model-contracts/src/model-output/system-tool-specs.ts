@@ -129,7 +129,7 @@ export const SystemFindToolsSpec: SystemToolSpec<SystemFindToolsInput, AgentDeci
 /** AskUser 工具规范。 */
 export const SystemAskUserSpec: SystemToolSpec<SystemAskUserInput, AskUserAgentDecision, "ask_user"> = {
     id: "ask_user",
-    description: "Ask 1 to 3 focused structured questions when information must come from the user and materially affects scope, correctness or authorization. Do not ask for routine confirmation or facts available through tools. Users can choose options or provide free-form Other text.",
+    description: "Ask 1 to 4 focused questions when the answer must come from the user and materially affects scope, correctness or authorization. Include up to 3 useful choices per question, or an empty options array for free text. The user can always write an answer. Ask only what you need.",
     build: (args) => ({
         kind: "ask_user",
         questions: args.questions,

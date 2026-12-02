@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/model-contracts/src/model-output/schema-types.ts#SystemAskUserInput,AskUserOptionInput,AskUserQuestionInput,BlockerCreate,BlockerUpdate,FactProposal,FactScalar,FactStability,FactValue,HypothesisCreate,HypothesisUpdate,MemoryEntryScope,MemoryEntryStatus,MemoryPatchOperation,NonNegativeInteger,RetireFactProposal,WorkingMemoryPatch",
-    "sha256": "6e5f0d6b9ca683225bc98414a16203aadeb7fb06b2d7d45f08728b4728a356f6"
+    "sha256": "36f7444618806f9c3daf1a44661588fdce19e8983f7d274b68226b42ed5ba6f7"
   },
   "generator": {
     "name": "ts-json-schema-generator",

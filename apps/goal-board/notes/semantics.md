@@ -39,6 +39,7 @@
 | SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、候选预览、活动事实、Run 边界与终态；候选按 `previewId` 在原展示身份转为正式消息，推送已带正文时不需要 Activity 即可完成同一交接。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（5,000 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |
 | 输出速率展示 | 显示已结束模型调用的端到端输出速率；在调用完成事实更新后刷新。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
+| Desktop 问答浮层 | 等待时持续显示在输入区上方，左右翻页保留逐题草稿，自填框保持可见。逐题提交要求全部问题已回答。 | [Goal Board](../README.md) | [问答容器](../src/interaction-panel.tsx) |
 | 交互区域 | 按已提交等待种类分派的统一决定区：结构化问答导航与审阅、工具能力与期限审批、未知结果恢复。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |
 | 控制 reducer | 页面唯一的 `ControlState`：权威快照、意图生命周期、工具活动、独立资源与失效作用域。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[模块说明](./overview.md#控制-reducer) |
@@ -83,7 +84,7 @@
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
-| Desktop 消息队列 | 服务端持有待处理项、修订与暂停状态。入队确认后收起浮层，保留计数。由队列启动的 Run 在标题处显示来源。 | [Goal Board](../README.md) | [会话队列](../src/components/GoalMessageQueue.tsx)、[时间线](../src/components/SessionTimeline.tsx) |
+| Desktop 消息队列 | 服务端持有待处理项、修订与暂停状态。会话输入框可提交下一轮消息，工具栏浮层只提供查看和管理。由队列启动的 Run 在标题处显示来源。 | [Goal Board](../README.md) | [会话队列](../src/components/GoalMessageQueue.tsx)、[时间线](../src/components/SessionTimeline.tsx) |
 | Desktop Run 产物 | 已结算 Run 的文件列表来自已提交的写入结果，打开和定位由本机项目服务复核。 | [Goal Board](../README.md) | [文件列表](../src/components/RunArtifacts.tsx)、[Desktop API](../../goal-server/notes/desktop-api.md#项目请求) |
 | 问卷显示 | 当前待答问卷仅在输入区完整展示。答复后，时间线保留可读的问题和用户答复。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts) |
 | 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面 blocked 或问答等待可在提交决定前换模，草稿选择只用于当前新 Goal，终态 Goal 可为下一轮选型。结果不明时禁用重复选模并提供当前 Goal 状态核验。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |

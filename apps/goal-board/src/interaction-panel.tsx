@@ -7,7 +7,8 @@ import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Label } from "./components/ui/label";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, CircleHelp, Eye, Loader, Shield, ShieldAlert, Zap } from "lucide-react";
+import type { ReactNode } from "react";
+import { Check, ChevronLeft, ChevronRight, CircleHelp, Eye, Loader, Shield, ShieldAlert, Zap } from "lucide-react";
 
 import type {
   BrowserActionReview,
@@ -455,6 +456,7 @@ function QuestionAnswers({
   hasError,
   baseId,
   canSubmit,
+  composerPopup,
   onEvent,
 }: {
   questions: readonly BrowserAskUserQuestion[];
@@ -465,6 +467,7 @@ function QuestionAnswers({
   hasError: boolean;
   baseId: string;
   canSubmit: boolean;
+  composerPopup: boolean;
   onEvent: (event: QuestionViewEvent) => void;
 }) {
   if (questions.length === 0) {
@@ -480,10 +483,24 @@ function QuestionAnswers({
           describedBy={hasError ? errorId : undefined}
           disabled={disabled}
           baseId={baseId}
+          navigation={composerPopup && questions.length > 1 ? (
+            <div className="question-chevron-nav" role="group" aria-label="Question navigation">
+              <Button variant="ghost" size="icon" type="button" aria-label="Previous question"
+                disabled={disabled || currentIndex === 0} onClick={() => onEvent({ kind: "move_question", delta: -1 })}>
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <span role="status">{currentIndex + 1} of {questions.length}</span>
+              <Button variant="ghost" size="icon" type="button" aria-label="Next question"
+                disabled={disabled || currentIndex === questions.length - 1} onClick={() => onEvent({ kind: "move_question", delta: 1 })}>
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          ) : undefined}
+          compact={composerPopup}
           onEvent={onEvent}
         />
       )}
-      {questions.length > 1 && (
+      {!composerPopup && questions.length > 1 && (
         <QuestionNavigation
           questionCount={questions.length}
           currentIndex={currentIndex}
@@ -570,6 +587,7 @@ function QuestionDecisionActions({
   replyText,
   disabled,
   skipConfirmOpen,
+  answerAction,
   onEvent,
 }: {
   mode: QuestionDraftState["mode"];
@@ -577,6 +595,7 @@ function QuestionDecisionActions({
   replyText: string;
   disabled: boolean;
   skipConfirmOpen: boolean;
+  answerAction?: ReactNode;
   onEvent: (event: QuestionViewEvent) => void;
 }) {
   return (
@@ -610,7 +629,7 @@ function QuestionDecisionActions({
           <Button variant="ghost" size="sm" type="button" onClick={() => onEvent({ kind: "cancel_skip" })}>Keep answering</Button>
         </div>
       )}
-      {mode === "answers" && questionCount === 1 ? (
+      {answerAction ?? (mode === "answers" && questionCount === 1 ? (
         <Button type="button" className="question-send" disabled={disabled} onClick={() => onEvent({ kind: "submit_answers" })}>
           Send answer
         </Button>
@@ -623,7 +642,7 @@ function QuestionDecisionActions({
         >
           Send reply
         </Button>
-      ) : null}
+      ) : null)}
     </div>
   );
 }
@@ -643,6 +662,7 @@ export function QuestionInteractionView({
   submission,
   chrome,
   skipConfirmOpen,
+  composerPopup = false,
   onEvent,
 }: {
   interactionId: string;
@@ -651,6 +671,8 @@ export function QuestionInteractionView({
   submission: InteractionSubmissionState;
   chrome: InteractionRegionChrome;
   skipConfirmOpen: boolean;
+  /** 在 Desktop 输入区上方显示精简问卷，并要求逐题回答后提交。 */
+  composerPopup?: boolean;
   onEvent: (event: QuestionViewEvent) => void;
 }) {
   const baseId = useId();
@@ -661,6 +683,23 @@ export function QuestionInteractionView({
   const locked = !canSubmitDecision(submission) && submission.phase !== "editing";
   const disabled = chrome.busy || locked;
   const showProgress = draft.mode === "answers" && questions.length > 1;
+  const answers = composerPopup ? buildAnswers(draft, questions) : [];
+  const unansweredIndex = composerPopup ? questions.findIndex(question => !answers.some(answer => answer.questionId === question.id)) : -1;
+  const currentAnswered = answers.some(answer => answer.questionId === questions[currentIndex]?.id);
+  const hasNext = currentIndex < questions.length - 1;
+  const desktopAnswerAction = composerPopup && draft.mode === "answers" && questions.length > 0 ? (
+    <Button type="button" className="question-send" disabled={disabled || !currentAnswered}
+      onClick={() => {
+        if (hasNext || unansweredIndex !== -1) {
+          onEvent({ kind: "move_question", delta: hasNext ? 1 : unansweredIndex - currentIndex });
+        } else {
+          onEvent({ kind: "submit_answers" });
+        }
+      }}>
+      {hasNext ? "Next" : unansweredIndex !== -1 && currentAnswered ? "Review unanswered"
+        : questions.length === 1 ? "Send answer" : "Send answers"}
+    </Button>
+  ) : undefined;
 
   if (submission.phase === "accepted" || submission.phase === "invalidated") {
     return <DecisionSettled submission={submission} label="Interaction decision" />;
@@ -668,14 +707,14 @@ export function QuestionInteractionView({
 
   return (
     <section className="approval structured-form interaction-region question-region" aria-label="Questionnaire interaction">
-      <QuestionProgress
+      {!composerPopup && <QuestionProgress
         showProgress={showProgress}
         currentIndex={currentIndex}
         questionCount={questions.length}
         answeredCount={answeredCount}
         chrome={chrome}
         onStop={() => onEvent({ kind: "stop" })}
-      />
+      />}
       {draft.mode === "answers" ? (
         <QuestionAnswers
           questions={questions}
@@ -686,6 +725,7 @@ export function QuestionInteractionView({
           hasError={submission.error !== null}
           baseId={baseId}
           canSubmit={canSubmitAnswers(questions)}
+          composerPopup={composerPopup}
           onEvent={onEvent}
         />
       ) : (
@@ -703,6 +743,7 @@ export function QuestionInteractionView({
         replyText={draft.replyText}
         disabled={disabled}
         skipConfirmOpen={skipConfirmOpen}
+        answerAction={desktopAnswerAction}
         onEvent={onEvent}
       />
     </section>
@@ -715,6 +756,8 @@ function QuestionField({
   describedBy,
   disabled,
   baseId,
+  compact,
+  navigation,
   onEvent,
 }: {
   question: BrowserAskUserQuestion;
@@ -722,22 +765,26 @@ function QuestionField({
   describedBy?: string;
   disabled: boolean;
   baseId: string;
+  compact: boolean;
+  navigation?: ReactNode;
   onEvent: (event: QuestionViewEvent) => void;
 }) {
   const questionId = `${baseId}-q-${question.id}`;
   const customInputId = `${questionId}-other`;
   const customInput = useRef<HTMLInputElement>(null);
-  const questionLegend = useRef<HTMLLegendElement>(null);
+  const questionHeading = useRef<HTMLElement>(null);
   const previousQuestionId = useRef(question.id);
   const selectedOption = draft.optionIds[0];
   const customSelected = selectedOption === undefined && draft.otherText !== null;
-  const Options = question.multiSelect ? "div" : RadioGroup;
+  const hasPresetRadio = !question.multiSelect && question.options.length > 0;
+  const Options = hasPresetRadio ? RadioGroup : "div";
 
   useEffect(() => {
     if (previousQuestionId.current === question.id) return;
     previousQuestionId.current = question.id;
-    questionLegend.current?.focus();
-  }, [question.id]);
+    if (compact && document.activeElement?.matches(".question-chevron-nav button:enabled")) return;
+    questionHeading.current?.focus({ preventScroll: true });
+  }, [compact, question.id]);
 
   function updateOtherText(value: string): void {
     onEvent({ kind: "other_text", questionId: question.id, value });
@@ -745,9 +792,15 @@ function QuestionField({
 
   return (
     <fieldset className="question" disabled={disabled} aria-describedby={describedBy}>
-      <legend ref={questionLegend} tabIndex={-1}>{question.header}</legend>
-      <p id={`${questionId}-prompt`}>{question.question}</p>
-      <Options className="question-options" {...(question.multiSelect ? {} : {
+      <legend className={compact ? "sr-only" : undefined}
+        ref={node => { if (!compact) questionHeading.current = node; }} tabIndex={compact ? undefined : -1}>{question.header}</legend>
+      {compact ? (
+        <div className="question-popup-heading">
+          <p id={`${questionId}-prompt`} ref={node => { questionHeading.current = node; }} tabIndex={-1}>{question.question}</p>
+          {navigation}
+        </div>
+      ) : <p id={`${questionId}-prompt`}>{question.question}</p>}
+      <Options className="question-options" {...(!hasPresetRadio ? {} : {
         "aria-labelledby": `${questionId}-prompt`,
         value: selectedOption === undefined ? customSelected ? "custom" : "" : `option:${selectedOption}`,
         disabled,
@@ -773,7 +826,7 @@ function QuestionField({
           );
         })}
         <div className="other-answer">
-          {!question.multiSelect && (
+          {hasPresetRadio && (
             <Label className="other-answer-choice" htmlFor={`${customInputId}-choice`}>
               <RadioGroupItem
                 id={`${customInputId}-choice`}
@@ -1078,10 +1131,12 @@ function questionsOf(detail: InteractionDetailState): readonly BrowserAskUserQue
  * @remarks
  * 按稳定交互引用读取完整详情，并把草稿、提交状态机与事件接到统一会话输入；
  * 引用变化（新请求、新 Run、其他客户端结算）会重建草稿，不复用旧编辑状态。
+ * Desktop 浮层在请求待处理期间贴在输入区上方，翻页保留各题草稿。
  */
 export function QuestionInteractionRegion({
   view,
   chrome,
+  popover,
   control,
   onRefreshSession,
   onInterrupt,
@@ -1089,6 +1144,8 @@ export function QuestionInteractionRegion({
 }: {
   view: BrowserInteractionView;
   chrome: InteractionRegionChrome;
+  /** 在 Desktop 输入区上方呈现持续可见的问答。 */
+  popover: boolean;
   control: ControlIntents;
   onRefreshSession: () => Promise<void>;
   onInterrupt: () => Promise<void>;
@@ -1098,6 +1155,7 @@ export function QuestionInteractionRegion({
   const { submission, submitCommand, verifyFrozen } = useInteractionSubmission({ view, control, onRefreshSession, onDecisionAccepted });
   const [draft, setDraft] = useState<QuestionDraftState>(createQuestionDraft);
   const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const requestId = view.requestId ?? "";
 
   const identity = `${view.runId}:${view.interactionId}`;
@@ -1106,13 +1164,41 @@ export function QuestionInteractionRegion({
     setSkipConfirmOpen(false);
   }, [identity]);
 
+  useEffect(() => {
+    const panel = popoverRef.current;
+    const sessionRoot = panel?.closest<HTMLElement>(".session");
+    const anchor = panel?.parentElement;
+    const timeline = sessionRoot?.querySelector<HTMLElement>(".timeline");
+    const composer = sessionRoot?.querySelector<HTMLElement>(".composer-area");
+    if (panel == null || anchor == null || timeline == null || composer == null) return;
+    const measure = () => {
+      const timelineBounds = timeline.getBoundingClientRect();
+      const space = anchor.getBoundingClientRect().top - timelineBounds.top;
+      panel.style.setProperty("--question-popup-space", `${Math.max(0, space - 12)}px`);
+      const overlap = timelineBounds.bottom - panel.getBoundingClientRect().top;
+      timeline.style.setProperty("--question-popup-overlap", `${Math.max(0, overlap)}px`);
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(panel);
+    resize.observe(composer);
+    resize.observe(timeline);
+    measure();
+    return () => {
+      resize.disconnect();
+      timeline.style.removeProperty("--question-popup-overlap");
+    };
+  }, [popover]);
+
   const handlers = {
     submit_answers: () => {
+      const questions = questionsOf(detail);
+      const answers = buildAnswers(draft, questions);
+      if (popover && (questions.length === 0 || answers.length !== questions.length)) return;
       void submitCommand({
         kind: "answer_ask_user",
         runId: view.runId,
         requestId,
-        answers: buildAnswers(draft, questionsOf(detail)),
+        answers,
       });
     },
     submit_reply: () => {
@@ -1147,7 +1233,7 @@ export function QuestionInteractionRegion({
     handlers[event.kind]();
   }
 
-  return (
+  const content = (
     <QuestionRegionContent
       detail={detail}
       reload={reload}
@@ -1156,10 +1242,13 @@ export function QuestionInteractionRegion({
       submission={submission}
       chrome={chrome}
       skipConfirmOpen={skipConfirmOpen}
+      composerPopup={popover}
       onEvent={handleEvent}
       onInterrupt={onInterrupt}
     />
   );
+  if (!popover) return content;
+  return <div ref={popoverRef} className="question-popover">{content}</div>;
 }
 
 /** 详情就绪、失败与种类不匹配的渲染分支；事件处理留在区域容器中。 */
@@ -1171,6 +1260,7 @@ function QuestionRegionContent({
   submission,
   chrome,
   skipConfirmOpen,
+  composerPopup,
   onEvent,
   onInterrupt,
 }: {
@@ -1181,6 +1271,7 @@ function QuestionRegionContent({
   submission: InteractionSubmissionState;
   chrome: InteractionRegionChrome;
   skipConfirmOpen: boolean;
+  composerPopup: boolean;
   onEvent: (event: QuestionViewEvent) => void;
   onInterrupt: () => Promise<void>;
 }) {
@@ -1194,7 +1285,7 @@ function QuestionRegionContent({
         stopping={chrome.stopping}
         stopOutcomeUnknown={chrome.stopOutcomeUnknown}
         onRetry={reload}
-        onStop={() => void onInterrupt()}
+        onStop={composerPopup ? undefined : () => void onInterrupt()}
       />
     );
   }
@@ -1209,6 +1300,7 @@ function QuestionRegionContent({
       submission={submission}
       chrome={chrome}
       skipConfirmOpen={skipConfirmOpen}
+      composerPopup={composerPopup}
       onEvent={onEvent}
     />
   );
@@ -1463,7 +1555,7 @@ function InteractionDetailFailure({
   stopping: boolean;
   stopOutcomeUnknown: boolean;
   onRetry: () => void;
-  onStop: () => void;
+  onStop?: () => void;
 }) {
   return (
     <section className="approval structured-form interaction-region" role="alert">
@@ -1475,7 +1567,7 @@ function InteractionDetailFailure({
       <Button variant="ghost" size="sm" type="button" onClick={onRetry}>
         <Loader size={13} aria-hidden="true" /> Retry loading
       </Button>
-      <StopRunButton stopping={stopping} stopOutcomeUnknown={stopOutcomeUnknown} onStop={onStop} />
+      {onStop !== undefined && <StopRunButton stopping={stopping} stopOutcomeUnknown={stopOutcomeUnknown} onStop={onStop} />}
     </section>
   );
 }

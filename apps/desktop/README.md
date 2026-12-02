@@ -49,6 +49,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
 
+文件产物用例从桌面窗口点击 **Open file** 和 **Reveal in Finder**，断言接口响应以及文件操作的绝对路径和参数。测试 sidecar 将 `/usr/bin/open` 调用记录到该轮的 `native-open.jsonl`，避免启动编辑器和 Finder 窗口。
+
 需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
 
 ## 打包

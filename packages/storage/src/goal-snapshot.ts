@@ -748,6 +748,7 @@ export interface GoalSnapshotAskUserQuestionV1 {
     readonly id: string;
     readonly header: string;
     readonly question: string;
+    /** 预设选项，最多三项。空列表表示问题接受自由文本。 */
     readonly options: readonly GoalSnapshotAskUserOptionV1[];
     readonly multiSelect: boolean;
 }
@@ -760,13 +761,14 @@ export interface GoalSnapshotAskUserQuestionV1 {
  * const pending: GoalSnapshotPendingInteractionAskUserV1 = {
  *     kind: "ask_user",
  *     requestId: "req-1",
- *     questions: [],
+ *     questions: [{ id: "q-1", header: "名称", question: "请输入项目名称", options: [], multiSelect: false }],
  * };
  * ```
  */
 export interface GoalSnapshotPendingInteractionAskUserV1 {
     readonly kind: "ask_user";
     readonly requestId: string;
+    /** 按提出顺序保存的 1 至 4 个待回答问题。 */
     readonly questions: readonly GoalSnapshotAskUserQuestionV1[];
 }
 
@@ -1079,11 +1081,11 @@ const snapshotRules: readonly SnapshotRule[] = [
     integerRule(["state", "run", "currentStage", "latestReviewRejection", "rejectedAtSequence"], { min: 0 }),
     integerRule(["state", "run", "currentStage", "acceptedSequence"], { min: 0 }),
     stringRule(["state", "run", "pendingInteraction", "requestId"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "questions"], { minLength: 1, maxLength: 3 }),
+    arrayRule(["state", "run", "pendingInteraction", "questions"], { minLength: 1, maxLength: 4 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "id"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "header"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "question"], { minLength: 1 }),
-    arrayRule(["state", "run", "pendingInteraction", "questions", "*", "options"], { minLength: 2, maxLength: 3 }),
+    arrayRule(["state", "run", "pendingInteraction", "questions", "*", "options"], { maxLength: 3 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "id"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "label"], { minLength: 1 }),
     stringRule(["state", "run", "pendingInteraction", "questions", "*", "options", "*", "description"], { minLength: 1 }),

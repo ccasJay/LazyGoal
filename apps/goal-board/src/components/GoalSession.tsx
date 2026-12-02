@@ -12,12 +12,16 @@ import {
   AlertCircle,
   ArrowDown,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleHelp,
   ListChecks,
   X,
 } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import type { BrowserGoalListItem, BrowserPermissionExemptionSummary } from "../../../../packages/web-contracts/src/index";
 import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
@@ -36,9 +40,10 @@ import { useSessionModel } from "../hooks/useSessionModel";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { GoalMessageQueue } from "./GoalMessageQueue";
+import { useQueue } from "../hooks/useQueue";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
-import { RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
+import { ResumeRunButton, RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
 import { SessionBoundary } from "./error-boundary";
 import { projectSessionTimeline } from "../session-timeline";
 import { selectWaitingArea } from "../session-waiting";
@@ -237,8 +242,10 @@ export function GoalSession({
     session,
     localPauseRunId: stoppingRunId,
   });
+  const desktop = isDesktopRuntime();
   const waitingArea = selectWaitingArea(session);
-  const waitingGuide = waitingArea.guide;
+  const questionPopover = desktop && waitingArea.interaction && session?.interaction?.kind === "question";
+  const waitingGuide = questionPopover ? undefined : waitingArea.guide;
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
   const workbench = selectWorkbenchActions({
@@ -248,7 +255,7 @@ export function GoalSession({
     stale: stateStale,
     sessionUnreadable: sessionError !== null,
     canSendText: continuationAvailable,
-    stopping: stopFacts.stopping,
+    stopping: stopFacts.stopping || (desktop && stopFacts.runtimeStopping),
     stopOutcomeUnknown: stopFacts.outcomeUnknown,
   });
   const unverifiedActions = session === null
@@ -259,15 +266,41 @@ export function GoalSession({
     synced: streamSynced,
     stale: stateStale,
   });
+  const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
+  const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
+  const canEnqueue = session?.execution?.state === "active" && !stopFacts.stopping && !stopFacts.runtimeStopping
+    && (session.runStatus === "running" || waitingArea.processing || questionPopover);
+  const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
   const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
+  const waitingInteraction = session !== null && waitingArea.interaction && (
+    <WaitingInteraction
+      session={session}
+      busy={commandBusy || !connection.allowsNewDecisions || sessionError !== null}
+      stopping={stopFacts.stopping || stopFacts.runtimeStopping}
+      stopOutcomeUnknown={stopFacts.outcomeUnknown}
+      questionPopover={questionPopover}
+      control={control}
+      onInterrupt={onInterrupt}
+      onRefreshSession={refreshSelectedSession}
+      onDecisionAccepted={summary => {
+        setDecisionSummaries(current =>
+          current.some(entry => entry.interactionId === summary.interactionId && entry.runId === summary.runId)
+            ? current
+            : [...current, summary]
+        );
+      }}
+    />
+  );
   const [continuationText, setContinuationText] = useState("");
   const [steerText, setSteerText] = useState("");
+  const [preferQueue, setPreferQueue] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
   const continuationTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const focusComposerAfterDeliveryChange = useRef(false);
   const prevRunStatusRef = useRef(session?.runStatus);
   const continuationAllowedCommands = useMemo(() => [
     "spec",
@@ -275,6 +308,19 @@ export function GoalSession({
     ...(canSwitchCurrentModel ? ["model"] : []),
     ...(session?.supervisor === true ? [] : ["supergoal"]),
   ], [canSwitchCurrentModel, session?.supervisor]);
+  const blocked = waitingArea.processing && !recoveryRequired;
+  const running = session?.runStatus === "running" && !recoveryRequired;
+  const canChooseDelivery = canEnqueue && (running || blocked);
+  const delivery = questionPopover || (preferQueue && (running || blocked)) ? "queue"
+    : running ? "steer" : blocked ? "resume" : "continue";
+  const selectedDelivery = desktopDelivery[delivery];
+  const submitDesktopMessage = delivery === "queue" ? queue.enqueue
+    : delivery === "steer" ? onSubmitSteer
+      : delivery === "resume" ? onSubmitBlockedMessage : submitSessionMessage;
+  const desktopSubmitBlocked = delivery === "queue" ? !canEnqueue || queueDisabled
+    : delivery === "steer" ? !workbench.steer.available
+      : delivery === "resume" ? queueDisabled || stopFacts.stopping || stopFacts.runtimeStopping
+        : !workbench.send_message.available;
 
   const projectionGoalKey = session?.goalId ?? null;
   useEffect(() => {
@@ -286,6 +332,7 @@ export function GoalSession({
     setDecisionSummaries([]);
     setContinuationText("");
     setSteerText("");
+    setPreferQueue(false);
     setComposerMode("default");
   }, [projectionGoalKey]);
 
@@ -296,10 +343,10 @@ export function GoalSession({
   useEffect(() => {
     const previous = prevRunStatusRef.current;
     prevRunStatusRef.current = session?.runStatus;
-    if (previous === "running" && continuationAvailable && !goalInfoOpen) {
+    if (!desktop && previous === "running" && continuationAvailable && !goalInfoOpen) {
       continuationTextareaRef.current?.focus();
     }
-  }, [session?.runStatus, continuationAvailable, goalInfoOpen]);
+  }, [session?.runStatus, continuationAvailable, goalInfoOpen, desktop]);
 
   const sessionGoalId = session?.goalId;
   useEffect(() => {
@@ -325,8 +372,9 @@ export function GoalSession({
       projection: timelineProjection,
       runStatus: session?.runStatus,
       continuationAvailable,
+    pendingSteerCount: desktop ? pendingSteers.length : 0,
     }),
-    [timelineProjection, session?.runStatus, continuationAvailable],
+    [timelineProjection, session?.runStatus, continuationAvailable, desktop, pendingSteers.length],
   );
 
   const timelineScroll = useActivityScroll({
@@ -436,29 +484,41 @@ export function GoalSession({
               </Button>
             </div>
           )}
-          <div className="composer-area">
-            <MessageComposer
-              key="new-goal-draft"
-              draftValue={draftText}
-              onDraftChange={onDraftTextChange}
-              autoFocus
-              busy={commandBusy}
-              placeholder="Message LazyGoal…"
-              allowedCommands={["model"]}
-              footerControls={
-                <>
-                  {renderPermissionControl(false)}
-                  {thinkingEffortControl}
-                  <CurrentModelControl
-                    label={draftModelName}
-                    enabled={!commandBusy}
-                    onClick={() => setModelPickerTarget({ kind: "draft" })}
-                  />
-                </>
-              }
-              onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
-              sendDisabled={draftModelId === null}
-            />
+          <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
+            <div className={desktop ? "desktop-composer" : undefined}>
+              <MessageComposer
+                key="new-goal-draft"
+                draftValue={draftText}
+                onDraftChange={onDraftTextChange}
+                autoFocus
+                busy={commandBusy}
+                showHint={!desktop}
+                keepDraftEditable={desktop}
+                placeholder="Message LazyGoal…"
+                allowedCommands={["model"]}
+                footerControls={
+                  <>
+                    {renderPermissionControl(false)}
+                    {thinkingEffortControl}
+                    {!desktop && <CurrentModelControl
+                      label={draftModelName}
+                      enabled={!commandBusy}
+                      onClick={() => setModelPickerTarget({ kind: "draft" })}
+                    />}
+                  </>
+                }
+                sendControls={desktop && <>
+                  <div className="desktop-context-slot" />
+                  <div className="desktop-model-slot">
+                    <CurrentModelControl label={draftModelName} enabled={!commandBusy}
+                      onClick={() => setModelPickerTarget({ kind: "draft" })} />
+                  </div>
+                  <div className="desktop-stop-slot" />
+                </>}
+                onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
+                sendDisabled={draftModelId === null}
+              />
+            </div>
           </div>
         </>
       ) : sessionLoading && session === null ? (
@@ -591,6 +651,11 @@ export function GoalSession({
                         supervisor={"supervisor" in session && session.supervisor === true}
                       />
                     )}
+                    {desktop && pendingSteers.length > 0 && activityWindow.page?.range.newerAvailable !== true && (
+                      <div className="timeline-pending-steer" role="status" aria-label="Pending steer messages">
+                        Queued steer ({pendingSteers.length}): {pendingSteers.at(-1)?.content}
+                      </div>
+                    )}
                   </div>
                   {!follow && (
                     <Button variant="ghost" size="sm"
@@ -629,7 +694,7 @@ export function GoalSession({
           )}
 
           {sessionTab !== "Trajectory" && (
-            <div className="composer-area">
+            <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {compacting && (
                 <div className="command-notice compact-status" role="status">
                   <span className="loading-mark small" aria-hidden="true" />
@@ -645,7 +710,7 @@ export function GoalSession({
                   </Button>
                 </div>
               )}
-              {!waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
+              {!desktop && !waitingArea.interaction && !continuationAvailable && session.runStatus !== "running" && (
                 <div className="composer-extra-controls">
                   {renderPermissionControl(true)}
                   {session.continuation?.reason === "queue_pending" && canSwitchCurrentModel && (
@@ -700,23 +765,9 @@ export function GoalSession({
                   ))}
                 </div>
               )}
-              {(waitingArea.interaction || activityPlan !== undefined) && (
+              {((waitingArea.interaction && !questionPopover) || activityPlan !== undefined) && (
                 <div className="activity-dock">
-                  {waitingArea.interaction && <WaitingInteraction
-                    session={session}
-                    busy={commandBusy || !connection.allowsNewDecisions || sessionError !== null}
-                    stopping={stopFacts.stopping || stopFacts.runtimeStopping}
-                    stopOutcomeUnknown={stopFacts.outcomeUnknown}
-                    control={control}
-                    onInterrupt={onInterrupt}
-                    onRefreshSession={refreshSelectedSession}
-                    onDecisionAccepted={(summary) => {
-                      setDecisionSummaries((current) =>
-                        current.some((entry) => entry.interactionId === summary.interactionId && entry.runId === summary.runId)
-                          ? current
-                          : [...current, summary]);
-                    }}
-                  />}
+                  {!questionPopover && waitingInteraction}
                   {activityPlan !== undefined && (
                     <Button variant="ghost" size="sm" type="button" className="activity-dock-plan"
                       onClick={() => setSessionTab("Plan")}>
@@ -728,7 +779,7 @@ export function GoalSession({
                   )}
                 </div>
               )}
-              {waitingArea.interaction && (
+              {!desktop && waitingArea.interaction && (
                 <div className="composer-extra-controls">
                   {renderPermissionControl(true)}
                   <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
@@ -739,7 +790,7 @@ export function GoalSession({
                   />
                 </div>
               )}
-              {waitingArea.processing && (recoveryRequired ? (
+              {!desktop && waitingArea.processing && (recoveryRequired ? (
                 <div className="composer-note">This Goal is waiting to continue.</div>
               ) : (
                 <BlockedRunComposer
@@ -763,7 +814,7 @@ export function GoalSession({
                   onSubmit={onSubmitBlockedMessage}
                 />
               ))}
-              {session.runStatus === "running" && recoveryRequired && (
+              {!desktop && session.runStatus === "running" && recoveryRequired && (
                 <div className="composer">
                   <div className="composer-note composer-worker-note">
                     This Run stopped unexpectedly while active. Its last action may have had external effects.
@@ -792,7 +843,7 @@ export function GoalSession({
                   </div>
                 </div>
               )}
-              {session.runStatus === "running" && !recoveryRequired && (
+              {!desktop && session.runStatus === "running" && !recoveryRequired && (
                 <>
                   {(session.pendingSteers?.length ?? 0) > 0 && (
                     <div className="command-notice pending-steers-bar" role="status" aria-label="Pending steer messages">
@@ -852,7 +903,7 @@ export function GoalSession({
               {waitingArea.recording && (
                 <div className="composer-note">The approved action is being recorded.</div>
               )}
-              {continuationAvailable && (
+              {!desktop && continuationAvailable && (
                 <ContinuationComposer
                   session={session}
                   action={workbench.send_message}
@@ -876,20 +927,94 @@ export function GoalSession({
                   textareaRef={continuationTextareaRef}
                 />
               )}
-              {isDesktopRuntime() && (
-                <GoalMessageQueue
-                  key={session.goalId}
-                  session={session}
-                  control={control}
-                  canEnqueue={session.execution?.state === "active"
-                    && !stopFacts.stopping && !stopFacts.runtimeStopping
-                    && (session.runStatus === "running" || waitingArea.processing || session.interaction?.kind === "question")}
-                  disabled={commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired}
-                  onRefreshSession={refreshSelectedSession}
-                  onCommandError={setCommandError}
-                />
-              )}
               <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />
+              {desktop && (
+                <div className="desktop-composer" key={session.goalId}>
+                  {questionPopover && waitingInteraction}
+                  {waitingArea.processing && recoveryRequired && (
+                    <div className="composer-note">This Goal is waiting to continue.</div>
+                  )}
+                  {session.runStatus === "running" && recoveryRequired && (
+                    <div className="composer-recover-actions">
+                      <span className="composer-note">This Run stopped unexpectedly while active. Its last action may have had external effects.</span>
+                      <ResumeRunButton action={workbench.resume} busy={commandBusy} confirmUnknownEffects
+                        availableTitle="Review and resume this Run" onResume={onSubmitResume} />
+                    </div>
+                  )}
+                  <MessageComposer
+                    busy={commandBusy || (delivery === "queue" && queue.busy)}
+                    submitBlocked={desktopSubmitBlocked}
+                    submitBlockedReason={delivery === "steer" && !workbench.steer.available
+                      ? workbenchReasonText(workbench.steer.reason)
+                      : delivery === "continue" && !workbench.send_message.available
+                        ? workbenchReasonText(workbench.send_message.reason) : undefined}
+                    placeholder={selectedDelivery.placeholder}
+                    textareaLabel={selectedDelivery.textarea}
+                    showHint={false}
+                    keepDraftEditable
+                    draftValue={continuationText}
+                    onDraftChange={setContinuationText}
+                    textareaRef={continuationTextareaRef}
+                    allowedCommands={continuationAvailable ? continuationAllowedCommands : []}
+                    composerMode={continuationAvailable ? composerMode : "default"}
+                    onComposerModeChange={setComposerMode}
+                    submitLabels={selectedDelivery.submit}
+                    footerControls={<>
+                      {renderPermissionControl(true)}
+                      {canChooseDelivery ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="sm" type="button" className="composer-delivery-trigger"
+                              aria-label={`Message delivery: ${selectedDelivery.label}`}
+                              disabled={commandBusy}>
+                              {selectedDelivery.shortLabel}
+                              <ChevronDown data-icon aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent side="top" align="start" aria-label="Message delivery"
+                            onCloseAutoFocus={event => {
+                              if (!focusComposerAfterDeliveryChange.current) return;
+                              focusComposerAfterDeliveryChange.current = false;
+                              event.preventDefault();
+                              continuationTextareaRef.current?.focus({ preventScroll: true });
+                            }}>
+                            <DropdownMenuRadioGroup value={delivery} onValueChange={value => {
+                              focusComposerAfterDeliveryChange.current = true;
+                              setPreferQueue(value === "queue");
+                            }}>
+                              {running && <DropdownMenuRadioItem value="steer">Steer this Run</DropdownMenuRadioItem>}
+                              {blocked && <DropdownMenuRadioItem value="resume">Continue this Run</DropdownMenuRadioItem>}
+                              <DropdownMenuRadioItem value="queue">Queue for next Run</DropdownMenuRadioItem>
+                            </DropdownMenuRadioGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (delivery === "queue" || running || blocked) && (
+                        <span className="composer-delivery-trigger" data-fixed title={selectedDelivery.label}>{selectedDelivery.shortLabel}</span>
+                      )}
+                      <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} />
+                      {thinkingEffortControl}
+                      {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} onRelease={() => void releaseSupervisor()} />}
+                    </>}
+                    sendControls={<>
+                      <div className="desktop-context-slot"><ContextWindowIndicator state={metricsByGoal[session.goalId]} /></div>
+                      <div className="desktop-model-slot">
+                        <CurrentModelControl label={retainedModelLabel}
+                          enabled={canSwitchCurrentModel && !commandBusy && connection.allowsNewDecisions && sessionError === null}
+                          onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })} />
+                      </div>
+                      <div className="desktop-stop-slot">
+                        {!recoveryRequired && (session.runStatus === "running"
+                          || (session.runStatus === "waiting" && (!waitingArea.interaction || questionPopover))) && (
+                          <RunRecoveryActions recoveryRequired={false} resume={workbench.resume} stop={workbench.stop}
+                            busy={commandBusy} stopping={stopFacts.stopping || stopFacts.runtimeStopping}
+                            onInterrupt={() => void onInterrupt()} onResume={onSubmitResume} />
+                        )}
+                      </div>
+                    </>}
+                    onSubmit={submitDesktopMessage}
+                  />
+                </div>
+              )}
             </div>
           )}
         </>
@@ -897,6 +1022,29 @@ export function GoalSession({
     </section>
   );
 }
+
+const desktopDelivery = {
+  continue: {
+    label: "Send message", shortLabel: "Send",
+    placeholder: "Continue this Goal with another message…", textarea: "Continue this Goal",
+    submit: { idle: "Send message", busy: "Sending message", empty: "Type a message to send" },
+  },
+  steer: {
+    label: "Steer this Run", shortLabel: "Steer",
+    placeholder: "Send a steer message while this Run is active…", textarea: "Steer this Run",
+    submit: { idle: "Send steer", busy: "Sending steer", empty: "Type a steer message" },
+  },
+  resume: {
+    label: "Continue this Run", shortLabel: "Continue",
+    placeholder: "Reply to continue this Run…", textarea: "Continue this Run",
+    submit: { idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" },
+  },
+  queue: {
+    label: "Queue for next Run", shortLabel: "Queue",
+    placeholder: "Write a message for the next Run…", textarea: "Message for the next Run",
+    submit: { idle: "Queue message", busy: "Queueing message", empty: "Type a message to queue" },
+  },
+};
 
 function BlockedRunComposer(props: Pick<ComponentProps<typeof MessageComposer>, "busy" | "footerControls" | "sendControls" | "onSubmit">) {
   const [draft, setDraft] = useState("");

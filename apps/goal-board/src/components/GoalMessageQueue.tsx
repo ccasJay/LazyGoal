@@ -1,55 +1,37 @@
-import { useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ListOrdered, Pause } from "lucide-react";
 import type { BrowserGoalSessionState } from "../../../../packages/web-contracts/src/index";
-import { useQueue } from "../hooks/useQueue";
-import type { ControlIntents } from "../hooks/useControlIntents";
+import type { useQueue } from "../hooks/useQueue";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { Field, FieldGroup, FieldLabel } from "./ui/field";
-import { Textarea } from "./ui/textarea";
 
+/** 从会话输入区打开服务端队列，按当前修订管理待处理消息。入队由主输入框负责。 */
 export function GoalMessageQueue({
   session,
-  control,
-  canEnqueue,
+  queue,
   disabled,
-  onRefreshSession,
-  onCommandError,
 }: {
   session: BrowserGoalSessionState;
-  control: ControlIntents;
-  canEnqueue: boolean;
+  queue: ReturnType<typeof useQueue>;
   disabled: boolean;
-  onRefreshSession: () => Promise<void>;
-  onCommandError: (message: string | null) => void;
 }) {
-  const draftId = useId();
-  const titleId = useId();
-  const [draft, setDraft] = useState("");
-  const [open, setOpen] = useState(false);
-  const queue = useQueue({ session, control, onRefreshSession, onCommandError });
   const messages = session.pendingMessages ?? [];
   const paused = session.queue?.paused === true;
   const canContinue = paused && session.execution?.state === "inactive";
   const actionsDisabled = disabled || queue.busy;
 
-  if (!canEnqueue && messages.length === 0) return null;
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div className="queued-input-status">
-        <PopoverTrigger asChild>
-          <Button variant="ghost" size="sm" type="button" className="w-full justify-start">
-            <strong>Message queue</strong>
-            <span className="queue-status-count" role="status">
-              {messages.length} queued{paused ? ", paused" : ""}
-            </span>
-            <ChevronRight className="queue-status-chevron" data-icon="inline-end" aria-hidden="true" />
-          </Button>
-        </PopoverTrigger>
-      </div>
-      <PopoverContent aria-label="Message queue" side="top" align="start" className="queued-input-status-body">
-        {messages.length > 0 && (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" type="button" className="composer-queue-trigger"
+          aria-label={`Message queue, ${messages.length} queued${paused ? ", paused" : ""}`}
+          title={paused ? "Message queue paused" : "Message queue"}>
+          {paused ? <Pause data-icon aria-hidden="true" /> : <ListOrdered data-icon aria-hidden="true" />}
+          <span className="queue-status-count" aria-hidden="true">{messages.length}</span>
+        </Button>
+      </PopoverTrigger>
+      <span className="sr-only" role="status">{messages.length} queued{paused ? ", paused" : ""}</span>
+      <PopoverContent aria-label="Message queue" side="top" align="start" sideOffset={6} className="queued-input-status-body">
+        {messages.length === 0 ? <p>No queued messages.</p> : (
           <>
             <ol aria-label="Queued messages" className="grid gap-1.5">
               {messages.map((message, index) => (
@@ -77,28 +59,6 @@ export function GoalMessageQueue({
               </Button>
             </div>
           </>
-        )}
-        {canEnqueue && (
-          <form method="post" aria-labelledby={titleId} onSubmit={(event) => {
-            event.preventDefault();
-            if (actionsDisabled || draft.trim().length === 0) return;
-            void queue.enqueue(draft).then(sent => {
-              if (!sent) return;
-              setDraft("");
-              setOpen(false);
-            });
-          }}>
-            <FieldGroup>
-              <Field data-disabled={actionsDisabled}>
-                <FieldLabel id={titleId} htmlFor={draftId}>Message for the next Run</FieldLabel>
-                <Textarea name="queuedMessage" id={draftId} rows={2} required disabled={actionsDisabled}
-                  value={draft} onChange={event => setDraft(event.target.value)} />
-              </Field>
-              <Button type="submit" variant="outline" size="sm" className="self-start" disabled={actionsDisabled}>
-                Queue message
-              </Button>
-            </FieldGroup>
-          </form>
         )}
       </PopoverContent>
     </Popover>

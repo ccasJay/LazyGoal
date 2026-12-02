@@ -1,5 +1,7 @@
 # Web 传输契约
 
+`answer_ask_user` 命令可提交最多四条逐题回答。每条回答携带原题目身份，可包含预设选项标识或自填文本。未作答的题目可以省略，由 Runtime 解释。
+
 正式消息 DTO 保留 Snapshot 中的稳定消息身份、所属 Run 和 Run 内事实位置，供历史窗口和实时提交通知使用。
 
 `HealthzResponse` 定义 Goal Server `GET /healthz` 的固定 JSON 响应。它只表示 HTTP 服务可响应，不承载 Provider、凭据、workspace、Goal、存储或诊断信息；Schema 与 binding 由 Catalog 生成。
