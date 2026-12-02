@@ -1,7 +1,6 @@
 import {
     openProjectInstance,
     resolveLocalProjectIdentity,
-    ProjectClosingError,
     type ProjectInstance,
 } from "./project-instance";
 import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
