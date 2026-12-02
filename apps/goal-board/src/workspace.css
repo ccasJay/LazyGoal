@@ -61,6 +61,25 @@
 .workspace-recent button[aria-current="page"] { font-weight: 550; }
 .workspace-recent .status-dot { width: 6px; height: 6px; margin-inline: 5px; }
 .recent-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-list-items { display: flex; flex-direction: column; gap: 2px; }
+.project-list-row { display: flex; flex-direction: column; gap: 2px; }
+.project-list-row-main { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.project-list-disclosure { flex: 0 0 auto; width: 20px; min-height: 24px; color: var(--muted); }
+.project-list-disclosure svg { transition: transform 120ms ease-out; }
+.project-list-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.project-list-name { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px; padding: 5px 6px; border-radius: var(--radius-small); color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; text-align: left; }
+.project-list-name:hover { background: var(--surface-raised); color: var(--text); }
+.project-list-name[aria-current="page"] { background: var(--accent-selected); color: var(--accent-contrast); font-weight: 550; }
+.project-list-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-list-badge { flex: 0 0 auto; color: var(--danger); }
+.project-list-create { flex: 0 0 auto; width: 22px; min-height: 22px; color: var(--muted); }
+.project-list-create:hover { color: var(--text); }
+.project-list-state { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 8px 4px 26px; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.6; }
+.project-list-goals { display: flex; flex-direction: column; gap: 2px; margin-left: 20px; }
+.project-list-goals button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 26px; padding: 4px var(--space-2); border-radius: var(--radius-small); color: var(--muted); font-size: var(--font-size-xs); text-align: left; }
+.project-list-goals button:hover { background: var(--surface-raised); color: var(--text); }
+.project-list-goals .status-dot { width: 6px; height: 6px; margin-inline: 5px; }
+.project-list-add { margin-left: auto; }
 .sidebar-empty { margin: 8px 10px; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.7; }
 .workspace-sidebar-footer { margin-top: auto; padding-top: 12px; border-top: var(--border-width) solid var(--line); }
 .workspace-settings { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: 30px; min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-small); color: var(--text-secondary); font-size: var(--font-size-xs); font-weight: 400; text-align: left; }

@@ -1,0 +1,198 @@
+import {
+  readConnection,
+  selectWorkspaceForConnection,
+} from "./api-connection";
+import { addProject, openRegisteredProject } from "./desktop-projects";
+
+/** 恢复上次查看项目时使用的 cookie 名称。 */
+const LAST_PROJECT_COOKIE = "lazygoal_desktop_project";
+
+/**
+ * 切换项目后需要在新项目里继续完成的界面意图。
+ *
+ * @remarks
+ * 切换项目会重建整个工作台，因此「在某个项目里新建 Goal」或「打开某个项目的某个 Goal」
+ * 先记录意图，再由新挂载的界面消费一次。意图只对写入时的目标项目有效。
+ *
+ * @example
+ * ```ts
+ * requestProjectIntent("a1b2", { kind: "draft" });
+ * ```
+ */
+export type ProjectIntent =
+  | { readonly kind: "draft" }
+  | { readonly kind: "goal"; readonly goalId: string };
+
+interface PendingIntent {
+  readonly workspaceId: string;
+  readonly intent: ProjectIntent;
+}
+
+/** 界面意图写入后广播的事件名；当前项目已挂载时由监听方立即消费。 */
+export const PROJECT_INTENT_EVENT = "lazygoal:project-intent";
+
+let pendingIntent: PendingIntent | null = null;
+
+/**
+ * 记录切换项目后要执行的界面意图。
+ *
+ * @remarks
+ * 目标项目已经挂载时不会重建界面，因此记录后广播 {@link PROJECT_INTENT_EVENT}，由当前
+ * 挂载的界面立即消费；目标项目不同时由切换后的界面在挂载时消费。
+ *
+ * @param workspaceId - 目标项目标识。
+ * @param intent - 在新项目中执行的界面动作。
+ * @example
+ * ```ts
+ * requestProjectIntent(project.workspaceId, { kind: "draft" });
+ * ```
+ */
+export function requestProjectIntent(workspaceId: string, intent: ProjectIntent): void {
+  pendingIntent = { workspaceId, intent };
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PROJECT_INTENT_EVENT));
+}
+
+/**
+ * 取出属于指定项目的界面意图。
+ *
+ * @remarks
+ * 只有目标项目匹配时才消费，因此切换过程中其他项目的界面不会误取。遗留意图由
+ * {@link discardProjectIntent} 在界面切到别的项目时丢弃。
+ *
+ * @param workspaceId - 当前挂载的项目标识。
+ * @returns 该项目的意图；没有或属于其他项目时返回 `null`。
+ * @example
+ * ```ts
+ * const intent = takeProjectIntent(workspaceId);
+ * ```
+ */
+export function takeProjectIntent(workspaceId: string): ProjectIntent | null {
+  if (pendingIntent === null || pendingIntent.workspaceId !== workspaceId) return null;
+  const intent = pendingIntent.intent;
+  pendingIntent = null;
+  return intent;
+}
+
+/**
+ * 丢弃不属于目标项目的界面意图。
+ *
+ * @remarks
+ * 界面即将切到目标项目时调用：旧项目遗留的意图不会在用户将来回到该项目时突然生效。
+ *
+ * @param workspaceId - 界面正在切换到的项目标识。
+ * @example
+ * ```ts
+ * discardProjectIntent(workspaceId);
+ * ```
+ */
+export function discardProjectIntent(workspaceId: string): void {
+  if (pendingIntent !== null && pendingIntent.workspaceId !== workspaceId) pendingIntent = null;
+}
+
+/**
+ * 读取上次查看的项目。
+ *
+ * @returns 项目标识；从未保存或存储不可用时返回 `null`。
+ * @example
+ * ```ts
+ * const workspaceId = readLastProjectId();
+ * ```
+ */
+export function readLastProjectId(): string | null {
+  try {
+    const entry = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${LAST_PROJECT_COOKIE}=`));
+    if (entry === undefined) return null;
+    const value = decodeURIComponent(entry.slice(LAST_PROJECT_COOKIE.length + 1));
+    return value.length === 0 ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 记住当前查看的项目。
+ *
+ * @param workspaceId - 项目标识。
+ * @remarks 只保存标识，不保存本机路径。写入失败不影响当前会话。
+ * @example
+ * ```ts
+ * rememberLastProject("a1b2");
+ * ```
+ */
+export function rememberLastProject(workspaceId: string): void {
+  try {
+    document.cookie = `${LAST_PROJECT_COOKIE}=${encodeURIComponent(workspaceId)}; path=/; max-age=31536000; samesite=strict`;
+  } catch {
+    // 保存失败只影响下次启动的选择。
+  }
+}
+
+/**
+ * 打开已登记项目并切换界面到它。
+ *
+ * @remarks
+ * 打开请求可能跨过一次 sidecar 重启；只有发起时的连接仍是当前连接才切换项目。
+ *
+ * @param workspaceId - 登记表中的项目标识。
+ * @returns 界面已切换到该项目时完成。
+ * @throws 服务端拒绝或传输失败时抛出 `DesktopProjectError`；项目仍保留在侧栏。
+ * @example
+ * ```ts
+ * await openAndSelectProject("a1b2");
+ * ```
+ */
+export async function openAndSelectProject(workspaceId: string): Promise<void> {
+  const connectionAtStart = readConnection();
+  if (connectionAtStart === undefined) throw new Error("desktop_connection_missing");
+  discardProjectIntent(workspaceId);
+  const project = await openRegisteredProject(workspaceId);
+  if (readConnection() !== connectionAtStart) return;
+  if (selectWorkspaceForConnection(connectionAtStart, project.workspaceId)) {
+    rememberLastProject(project.workspaceId);
+  }
+}
+
+/**
+ * 登记一个目录、打开它并切换界面到它。
+ *
+ * @remarks
+ * 登记与打开分开：登记成功后即使打开失败，项目仍留在项目列表里并带上失败原因。
+ *
+ * @param directory - 用户选择的项目根目录。
+ * @returns 界面已切换到该项目时完成。
+ * @throws 登记或打开被拒绝时抛出 `DesktopProjectError`。
+ * @example
+ * ```ts
+ * await addAndSelectProject("/workspace/project");
+ * ```
+ */
+export async function addAndSelectProject(directory: string): Promise<void> {
+  const registered = await addProject(directory);
+  await openAndSelectProject(registered.workspaceId);
+}
+
+/**
+ * 请求用户选择一个项目目录。
+ *
+ * @remarks
+ * 常规构建调用原生目录选择器。UI harness 构建把选择交给测试命令，使自动化能用固定目录
+ * 驱动真实登记链路。
+ *
+ * @returns 选中的绝对路径；用户取消时返回 `null`。
+ * @example
+ * ```ts
+ * const directory = await chooseProjectDirectory();
+ * ```
+ */
+export async function chooseProjectDirectory(): Promise<string | null> {
+  if (import.meta.env.MODE === "ui-harness") {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string | null>("ui_harness_project_directory");
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const directory = await open({ directory: true, multiple: false, title: "Add project" });
+  return typeof directory === "string" ? directory : null;
+}

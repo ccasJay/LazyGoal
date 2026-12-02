@@ -15,6 +15,7 @@ import {
   subscribeConnectionState,
   type BackendStatus,
 } from "./api-connection";
+import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
 import "./ui.css";
 import "./patterns.css";
 import "./style.css";
@@ -38,8 +39,9 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  *
  * @remarks
  * 未取得连接时不挂载 Goal Board；sidecar 重启或失败时丢弃旧连接并展示当前状态，
- * 重新就绪后重新读取连接。项目变化通过 `WorkspaceShell` 的 key 触发整棵界面重建，
- * 因此切换项目会取消旧订阅并按新项目重新加载。
+ * 重新就绪后重新读取连接。连接就绪后先显示项目列表，再尝试恢复上次查看的项目。
+ * 项目变化通过 `WorkspaceShell` 的 key 触发整棵界面重建，因此切换项目会取消旧订阅并按
+ * 新项目重新加载。
  */
 function DesktopShell() {
   const { connection, selectedWorkspaceId } = useSyncExternalStore(
@@ -121,6 +123,14 @@ function DesktopShell() {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (connection === undefined) return;
+    const lastProject = readLastProjectId();
+    if (lastProject === null) return;
+    // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
+    void openAndSelectProject(lastProject).catch(() => undefined);
+  }, [connection]);
 
   if (connection === undefined) {
     if (status?.state === "failed") {

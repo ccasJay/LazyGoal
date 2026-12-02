@@ -62,6 +62,35 @@ test("resolveApiPath scopes non-catalog paths under the connected project", () =
   clearConnection();
 });
 
+test("resolveApiPath targets an explicit project without changing the current selection", () => {
+  clearConnection();
+  setConnection(connection());
+  selectWorkspace("ws-1");
+
+  assert.equal(resolveApiPath("/api/goals", "ws-2"), "/api/projects/ws-2/api/goals");
+  assert.equal(resolveApiPath("/api/goals"), "/api/projects/ws-1/api/goals");
+  assert.equal(readSelectedWorkspaceId(), "ws-1");
+  assert.equal(resolveApiPath("/api/goals", null), "/api/goals");
+
+  clearConnection();
+});
+
+test("resolveApiPath leaves registry and already project-scoped paths untouched", () => {
+  clearConnection();
+  setConnection(connection());
+  selectWorkspace("ws-1");
+
+  assert.equal(resolveApiPath("/api/project-registry"), "/api/project-registry");
+  assert.equal(resolveApiPath("/api/project-registry/ws-2/open"), "/api/project-registry/ws-2/open");
+  assert.equal(apiUrl("/api/project-registry"), "http://127.0.0.1:9000/api/project-registry");
+  assert.equal(
+    apiUrl("/api/projects/ws-2/api/goals"),
+    "http://127.0.0.1:9000/api/projects/ws-2/api/goals",
+  );
+
+  clearConnection();
+});
+
 test("apiUrl prefixes the sidecar origin only for an injected connection", () => {
   clearConnection();
   assert.equal(apiUrl("/api/goals"), "/api/goals");

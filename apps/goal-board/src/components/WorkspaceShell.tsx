@@ -2,7 +2,7 @@ import { Button } from "./ui/button";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Folder, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
-import { isDesktopRuntime, selectWorkspace } from "../api-connection";
+import { isDesktopRuntime, readSelectedWorkspaceId } from "../api-connection";
 import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
@@ -30,7 +30,9 @@ import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { ResizablePanelGroup, ResizablePanel } from "./ui/resizable";
+import { ProjectList } from "./ProjectList";
 import { ResizableSidebar } from "./ResizableSidebar";
+import { PROJECT_INTENT_EVENT, takeProjectIntent } from "../desktop-selection";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
 
 /** 工作区导航与当前会话的展示外壳；沿用当前服务的唯一执行目录和既有会话生命周期。 */
@@ -45,7 +47,6 @@ export function WorkspaceShell() {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const [recentOpen, setRecentOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -55,6 +56,7 @@ export function WorkspaceShell() {
   const restoredFor = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
+  const selectedWorkspaceId = readSelectedWorkspaceId();
 
   const changeActivityWidth = (width: "standard" | "wide") => {
     setActivityWidth(width);
@@ -102,6 +104,22 @@ export function WorkspaceShell() {
   }, [workspaceRoot, app.goals, app.selectGoal, app.sessionContextValue]);
 
   useEffect(() => {
+    const consume = () => {
+      const intent = selectedWorkspaceId === null ? null : takeProjectIntent(selectedWorkspaceId);
+      if (intent === null) return;
+      if (intent.kind === "draft") {
+        app.openNewGoalDraft();
+        return;
+      }
+      pendingSavedGoal.current = intent.goalId;
+      app.selectGoal(intent.goalId);
+    };
+    consume();
+    window.addEventListener(PROJECT_INTENT_EVENT, consume);
+    return () => window.removeEventListener(PROJECT_INTENT_EVENT, consume);
+  }, []);
+
+  useEffect(() => {
     if (pendingSavedGoal.current === null || app.goals.length === 0) return;
     if (!app.goals.some(goal => goal.goalId === pendingSavedGoal.current && !goal.archived)) {
       app.closeSession();
@@ -135,7 +153,6 @@ export function WorkspaceShell() {
   const workspacePath = context?.worktreeRoot ?? context?.workspaceRoot;
   const workspaceName = workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
   const goals = app.goals.filter(goal => !goal.archived);
-  const recent = goals.slice(0, 8);
   const sessionVisible = app.sessionVisible;
   const openArchitecture = () => { setSettingsOpen(false); app.closeSession(); if (mobile) setCollapsed(true); };
   const selectGoal = (goalId: string) => { setSettingsOpen(false); app.selectGoal(goalId); if (mobile) setCollapsed(true); };
@@ -158,11 +175,6 @@ export function WorkspaceShell() {
                 <strong>Current workspace</strong>
                 <dl><dt>Directory</dt><dd>{context?.workspaceRoot ?? "Workspace unavailable"}</dd><dt>Branch</dt><dd>{context?.branch ?? (context === null ? "Branch unavailable" : context.worktreeRoot === null ? "No Git branch" : "Detached HEAD")}</dd></dl>
                 <p>Goals execute in this directory.</p>
-                {isDesktopRuntime() && (
-                  <Button variant="ghost" size="sm" type="button" className="workspace-project-switch" onClick={() => selectWorkspace(null)}>
-                    Switch project
-                  </Button>
-                )}
               </PopoverContent>
             </Popover>
             <div className="workspace-quick-actions">
@@ -178,17 +190,17 @@ export function WorkspaceShell() {
                 <Network size={16} /><span>Architecture</span>
               </Button>
             </nav>
-            <div className="workspace-projects">
-              <Button variant="ghost" size="sm" className="sidebar-section-toggle" aria-expanded={recentOpen} aria-controls="sidebar-recent-goals" onClick={() => setRecentOpen(value => !value)}>
-                <ChevronRight size={12} /><span>Recent goals</span>
-              </Button>
-              {recentOpen && <nav className="workspace-recent" id="sidebar-recent-goals" aria-label="Recent goals">
-                {recent.map(goal => <Button variant="ghost" size="sm" key={goal.goalId} aria-current={!settingsOpen && app.selectedGoalId === goal.goalId ? "page" : undefined} title={goal.intent} onClick={() => selectGoal(goal.goalId)}>
-                  <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
-                </Button>)}
-                {recent.length === 0 && <p className="sidebar-empty">No recent goals yet.</p>}
-              </nav>}
-            </div>
+            {isDesktopRuntime()
+              ? <ProjectList selectedWorkspaceId={selectedWorkspaceId} />
+              : <div className="workspace-projects">
+                <span className="sidebar-section-toggle" aria-hidden="true"><ChevronRight size={12} /><span>Goals</span></span>
+                <nav className="workspace-recent" aria-label="Recent goals">
+                  {goals.slice(0, 8).map(goal => <Button variant="ghost" size="sm" key={goal.goalId} aria-current={!settingsOpen && app.selectedGoalId === goal.goalId ? "page" : undefined} title={goal.intent} onClick={() => selectGoal(goal.goalId)}>
+                    <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
+                  </Button>)}
+                  {goals.length === 0 && <p className="sidebar-empty">No recent goals yet.</p>}
+                </nav>
+              </div>}
             <footer className="workspace-sidebar-footer">
               <Button variant="ghost" size="sm" ref={settingsButton} className="workspace-settings" aria-current={settingsOpen ? "page" : undefined} onClick={() => { setSettingsOpen(true); if (mobile) setCollapsed(true); }}>
                 <Settings size={16} aria-hidden="true" />

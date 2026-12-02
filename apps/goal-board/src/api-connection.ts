@@ -225,8 +225,29 @@ export function subscribeAccessToken(listener: () => void): () => void {
   };
 }
 
-function projectPrefix(workspaceId: string): string {
-  return `/api/projects/${encodeURIComponent(workspaceId)}`;
+/**
+ * 生成某个项目的项目作用域路径。
+ *
+ * @remarks
+ * 多项目侧栏需要同时读取多个项目，因此调用方可以显式给出目标项目，不依赖当前选择。
+ *
+ * @param workspaceId - 目标项目标识。
+ * @param path - 以 `/` 开头的项目内路径，例如 `/api/goals`。
+ * @returns 带项目前缀的路径。
+ * @example
+ * ```ts
+ * projectApiPath("ws-1", "/api/goals"); // "/api/projects/ws-1/api/goals"
+ * ```
+ */
+export function projectApiPath(workspaceId: string, path: string): string {
+  return `/api/projects/${encodeURIComponent(workspaceId)}${path}`;
+}
+
+/** 不随项目前缀改写的宿主路径；这些路由本身已经登记了项目。 */
+function isHostPath(pathname: string): boolean {
+  return pathname === "/api/projects" || pathname.startsWith("/api/projects/")
+    || pathname === "/api/project-registry" || pathname.startsWith("/api/project-registry/")
+    || pathname === "/api/settings" || pathname.startsWith("/api/providers/");
 }
 
 /**
@@ -275,27 +296,31 @@ export function selectWorkspaceForConnection(
 }
 
 /**
- * 把 Web 的路径改写为当前连接的项目作用域路径。
+ * 把 Web 的路径改写为项目作用域路径。
  *
  * @remarks
- * 项目管理、设置和 Provider 动作使用宿主路径。已注入连接并选择项目时，其余 `/api/*`
- * 与 `/goals/*` 前插 `/api/projects/{workspaceId}`；没有连接或尚未打开项目时原样返回。
+ * 项目登记表、项目管理、设置和 Provider 动作使用宿主路径，以及已经带项目前缀的路径都不再
+ * 改写。其余 `/api/*` 与 `/goals/*` 前插目标项目的 `/api/projects/{workspaceId}`；没有
+ * 连接或没有目标项目时原样返回。
  *
  * @param path - 以 `/` 开头的 Web 侧路径，可带查询串。
+ * @param workspaceId - 目标项目；省略时使用当前选择的项目。
  * @returns 桌面 sidecar 可直接接收的路径。
  * @example
  * ```ts
  * resolveApiPath("/api/goals"); // "/api/projects/ws-1/api/goals"
+ * resolveApiPath("/api/goals", "ws-2"); // "/api/projects/ws-2/api/goals"
  * ```
  */
-export function resolveApiPath(path: string): string {
-  const { connection, selectedWorkspaceId } = state;
-  if (connection === undefined || selectedWorkspaceId === null) return path;
-  const pathname = path.split("?", 1)[0];
-  if (pathname === "/api/projects" || pathname?.startsWith("/api/projects/")
-    || pathname === "/api/settings" || pathname?.startsWith("/api/providers/")) return path;
+export function resolveApiPath(
+  path: string,
+  workspaceId: string | null = state.selectedWorkspaceId,
+): string {
+  if (state.connection === undefined || workspaceId === null) return path;
+  const pathname = path.split("?", 1)[0] ?? path;
+  if (isHostPath(pathname)) return path;
   if (path.startsWith("/api/") || path.startsWith("/goals/")) {
-    return `${projectPrefix(selectedWorkspaceId)}${path}`;
+    return projectApiPath(workspaceId, path);
   }
   return path;
 }
@@ -305,17 +330,18 @@ export function resolveApiPath(path: string): string {
  *
  * @remarks
  * 已注入连接时由 `baseUrl` 与 `resolveApiPath` 的结果拼接；Web 模式保持相对路径，
- * 由页面同源服务处理。
+ * 由页面同源服务处理。显式传入目标项目时按该项目拼接，不受当前选择影响。
  *
  * @param path - 以 `/` 开头的 Web 侧路径，可带查询串。
+ * @param workspaceId - 目标项目；省略时使用当前选择的项目。
  * @returns 可直接传给 `fetch` 的地址。
  * @example
  * ```ts
- * const url = apiUrl("/api/goals");
+ * const url = apiUrl("/api/goals", selectedWorkspaceId ?? undefined);
  * ```
  */
-export function apiUrl(path: string): string {
-  const resolved = resolveApiPath(path);
+export function apiUrl(path: string, workspaceId?: string | null): string {
+  const resolved = resolveApiPath(path, workspaceId === undefined ? state.selectedWorkspaceId : workspaceId);
   const connection = state.connection;
   return connection === undefined ? resolved : `${connection.baseUrl}${resolved}`;
 }
