@@ -1,29 +1,26 @@
 import {
     createBrowserHostSettingsRoutes,
     createBrowserProjectGoalRoutes,
+    createBrowserProjectRegistryRoutes,
     createBrowserProjectRoutes,
     hasValidBearerToken,
-    type BrowserProjectOpenResult,
 } from "../../../packages/browser/src/index";
 import {
     createHttpService,
     type HttpServiceAddress,
     type HttpServiceMiddleware,
 } from "../../../packages/http/src/index";
-import { LLMConfigurationError } from "../../../packages/llm-core/src/index";
 import {
     acceptsEndpointOverride,
     createBuiltinCatalogSources,
     createDefaultProviderRegistry,
 } from "../../../packages/llm-adapters/src/index";
 import { createLlmModelCatalog } from "../../../packages/model-catalog/src/index";
-import {
-    SettingsConfigurationError,
-    SettingsFileError,
-} from "../../../packages/config/src/index";
 import { LocalHost, ProjectClosingError } from "./local-host";
-import { ProjectGoalUnreadableError } from "./project-instance";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
+import { createDesktopProjectRegistryPort } from "./desktop-project-registry-port";
+import { openProjectForHttp } from "./project-open-result";
+import { ProjectRegistry } from "./project-registry";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
 import { DESKTOP_PROJECT_RUNTIME_ENV } from "./runtime";
@@ -140,44 +137,12 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         discover: (input, options) => modelCatalog.discover(input, options),
         writeSettings: request => host.writeSettings(request),
     })));
+    const registry = new ProjectRegistry(env);
+    service.mount("/", createBrowserProjectRegistryRoutes(
+        createDesktopProjectRegistryPort({ host, registry }),
+    ));
     service.mount("/", createBrowserProjectRoutes({
-        open: async (directory): Promise<BrowserProjectOpenResult> => {
-            try {
-                const project = await host.openProject(directory);
-                const unreadableGoals = project.unreadableGoals();
-                return {
-                    ok: true,
-                    project: {
-                        workspaceId: project.workspaceId,
-                        workspaceRoot: project.workspaceRoot,
-                        ...(unreadableGoals.length === 0 ? {} : { unreadableGoals }),
-                    },
-                };
-            } catch (error) {
-                if (error instanceof LLMConfigurationError) {
-                    return { ok: false, error: "project_model_configuration_required" };
-                }
-                if (error instanceof ProjectClosingError) {
-                    return { ok: false, error: "project_closing" };
-                }
-                if (error instanceof ProjectGoalUnreadableError) {
-                    return { ok: false, error: "project_goal_unreadable", diagnosis: error.diagnosis };
-                }
-                if (error instanceof SettingsFileError || error instanceof SettingsConfigurationError) {
-                    return { ok: false, error: "project_settings_invalid" };
-                }
-                const code = error instanceof Error
-                    ? (error as NodeJS.ErrnoException).code
-                    : undefined;
-                if (code === "ENOENT" || code === "ENOTDIR") {
-                    return { ok: false, error: "project_not_found" };
-                }
-                if (error instanceof Error && /locked/i.test(error.message)) {
-                    return { ok: false, error: "project_locked" };
-                }
-                return { ok: false, error: "project_open_failed" };
-            }
-        },
+        open: (directory) => openProjectForHttp(host, directory),
         list: () => host.listProjects(),
         close: async (workspaceId) => {
             try {

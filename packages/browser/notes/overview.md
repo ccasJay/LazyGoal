@@ -47,6 +47,14 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 `createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，上一实例仍在结算时打开或关闭返回 `409 project_closing`，宿主 Home 缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；关闭成功返回 `204`，结算未完整完成返回 `500 project_close_failed`。需要读取的 Goal 快照不可读时返回带 `diagnosis` 的 `409 project_goal_unreadable`；项目摘要可携带本次启动被隔离的 `unreadableGoals`。
 
+`createBrowserProjectRegistryRoutes` 提供 `GET /api/project-registry`、`POST /api/project-registry` 与
+`POST /api/project-registry/:workspaceId/open`，把「用户添加过哪些项目」「它们当前是否可用」与「按标识打开实例」
+委派给宿主端口。登记项同时携带登记表中的 `workspaceId`、`workspaceRoot` 与本次读取状态：`opened` 表示已装配，
+`closed` 表示尚未打开，`failed` 携带最近一次打开失败的错误码与不可读 Goal 诊断，`unavailable` 表示登记目录当前缺失。
+重复添加同一目录返回已有条目；未登记标识返回 `404 project_not_registered`，登记目录解析出的身份已变化返回
+`409 project_identity_changed`，登记表文件损坏返回 `500 project_registry_invalid`。登记表持久化与串行化属于宿主，
+路由只做请求校验与状态码映射。
+
 `createBrowserProjectGoalRoutes` 把现有 Goal 路由整组挂载到 `/api/projects/:workspaceId` 下：项目段后的路径以 `/api/` 开头时原样交给 `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`，因此 JSON 校验、状态码、窄投影与 SSE 编码与单项目 Web 入口共用同一实现。未打开或正在关闭的项目返回 `404 project_not_open`。调用方可通过 `createExtraRoutes(workspaceId)` 为同一项目追加路由；每条路由按自身 `prefix` 挂载，用于补齐 Web 现有只读路由。宿主访问控制由挂载方负责；桌面 sidecar 用独立 Bearer 令牌与 CORS allowlist 保护全部路由。
 
 ## 工作区源码架构

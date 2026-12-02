@@ -75,6 +75,15 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。上一实例仍在结算时打开或关闭返回 `409 project_closing`，结算完成并释放锁后才允许重开。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一目录。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
 
+`<home>/projects.json` 是项目登记表：用户显式添加过的项目按添加顺序保存 `workspaceId` 与规范化根目录，重复添加
+同一目录返回同一条目。登记表只表示用户希望项目留在列表里，与实例是否装配无关；`GET /api/project-registry`
+把登记项与本次进程状态合并报告：已装配为 `opened`，最近一次打开失败保留稳定错误码（不可读 Goal 另带诊断），
+登记目录当前缺失报告 `unavailable` 与 `directory_missing`，其余为 `closed`。失败原因只存在内存中，宿主重启后
+项目回到 `closed`，重新打开即可得到新结论。`POST /api/project-registry` 规范化并登记目录，`POST
+/api/project-registry/:workspaceId/open` 从登记表取目录并复用 `LocalHost.openProject`；打开前后比对当前身份，
+不一致时关闭刚装配的实例并返回 `409 project_identity_changed`，避免按登记标识读写另一个项目的数据。登记表损坏时
+读取、添加与按标识打开都返回 `500 project_registry_invalid`。`GET /api/projects` 仍只报告当前可受理的项目。
+
 桌面消息队列的收据与 FIFO 保存在 Goal 快照。当前拥有执行权的进程提交在途操作，释放后的 Goal 由项目调度器管理。队首应用与创建后继 Run 同次提交，重开项目时调度器凭已提交的后继 Run 重新派发。问答回复和换模由同一个执行进程按 Goal 串行提交，回复提交后才绑定模型并推进。
 
 每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用同一套 ArchViewer 采集器，每个打开的项目同时运行一项采集。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。

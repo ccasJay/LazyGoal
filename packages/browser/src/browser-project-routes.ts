@@ -48,23 +48,38 @@ export interface BrowserProjectSummary {
 }
 
 /**
+ * 拒绝打开项目时的稳定原因。
+ *
+ * @remarks
+ * 每个码对应一种可定位的失败阶段，界面据此选择文案；新增码必须在路由映射中显式处理，
+ * 不依赖错误消息文本。
+ *
+ * @example
+ * ```ts
+ * const code: BrowserProjectOpenErrorCode = "project_locked";
+ * ```
+ */
+export type BrowserProjectOpenErrorCode =
+    | "project_not_found"
+    | "project_locked"
+    | "project_closing"
+    | "project_model_configuration_required"
+    | "project_settings_invalid"
+    | "project_open_failed";
+
+/**
  * 按目录打开项目的结果。
  *
  * @remarks
- * 拒绝结果区分路径无效、项目被锁定、上一实例仍在结算、Home 缺少模型配置、设置文件无效与
- * 其他启动失败。错误码是稳定契约，路由据此映射状态码，不依赖错误消息文本。
+ * 拒绝结果区分路径无效、项目被锁定、上一实例仍在结算、Home 缺少模型配置、设置文件无效、
+ * 需要读取的 Goal 快照不可读与其他启动失败。错误码是稳定契约，路由据此映射状态码，
+ * 不依赖错误消息文本。
  */
 export type BrowserProjectOpenResult =
     | { readonly ok: true; readonly project: BrowserProjectSummary }
     | {
         readonly ok: false;
-        readonly error:
-            | "project_not_found"
-            | "project_locked"
-            | "project_closing"
-            | "project_model_configuration_required"
-            | "project_settings_invalid"
-            | "project_open_failed";
+        readonly error: BrowserProjectOpenErrorCode;
     }
     | {
         readonly ok: false;

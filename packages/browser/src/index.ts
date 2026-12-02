@@ -18,11 +18,21 @@ export {
     type BrowserProjectCloseResult,
     type BrowserProjectExtraRoute,
     type BrowserProjectGoalRoutesOptions,
+    type BrowserProjectOpenErrorCode,
     type BrowserProjectOpenResult,
     type BrowserProjectPort,
     type BrowserProjectSummary,
     type BrowserUnreadableGoal,
 } from "./browser-project-routes";
+export {
+    createBrowserProjectRegistryRoutes,
+    type BrowserProjectRegistryAddResult,
+    type BrowserProjectRegistryListResult,
+    type BrowserProjectRegistryOpenResult,
+    type BrowserProjectRegistryPort,
+    type BrowserRegisteredProject,
+    type BrowserRegisteredProjectState,
+} from "./browser-project-registry-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
     createBrowserArchitectureRoutes,
