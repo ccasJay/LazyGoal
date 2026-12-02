@@ -4,14 +4,11 @@ The React workspace reads real Goal summaries and saved sessions through the sam
 
 ## Build and run
 
-Build the page into the static directory served by `lazygoal web`, then start the local service:
+The LazyGoal Desktop app hosts this board. The `lazygoal web` entry point is retired, so build the page only for the retained Web implementation and the UI harness:
 
 ```sh
 npm run build:web
-node bin/lazygoal.cjs web
 ```
-
-Open the one-time local link printed by the command. Its fragment contains the short-lived browser access token; use the link only in the local browser session.
 
 For layout-only work, run `npm run dev:web`. Vite preview has no authenticated API connection, so the workspace shows a local-service connection instruction instead of sample data.
 

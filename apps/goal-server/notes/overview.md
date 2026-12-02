@@ -4,7 +4,7 @@
 
 ## 出站代理
 
-[`lazygoal web` 启动入口](../../../bin/lazygoal.cjs) 在 Node.js 子进程启动前解析代理，Web 服务再把同一环境传给新建 Worker。显式 `HTTP_PROXY`、`HTTPS_PROXY` 优先，缺少其中一种时复用另一种。也接受 HTTP(S) URL 形式的 `ALL_PROXY`。macOS 上没有显式代理变量时，从系统设置读取静态 HTTP 和 HTTPS 代理，翻译可用的主机名例外。本机回环地址直接访问，显式 `NO_PROXY` 可指定额外例外。系统代理变更在下次启动时生效。
+[web-proxy 启动解析](../../../bin/web-proxy.cjs) 在 Web 服务启动时把代理配置交给 Node.js 子进程，Web 服务再把同一环境传给新建 Worker；CLI 入口不再启动服务，也不再预解析代理。显式 `HTTP_PROXY`、`HTTPS_PROXY` 优先，缺少其中一种时复用另一种。也接受 HTTP(S) URL 形式的 `ALL_PROXY`。macOS 上没有显式代理变量时，从系统设置读取静态 HTTP 和 HTTPS 代理，翻译可用的主机名例外。本机回环地址直接访问，显式 `NO_PROXY` 可指定额外例外。系统代理变更在下次启动时生效。
 
 已配置代理时，Node.js 必须支持 `--use-env-proxy`。启用 PAC、自动发现或只配置 SOCKS 时，通过 `HTTPS_PROXY` 提供显式 HTTP(S) 代理。使用代理的请求在连接失败时返回错误，直连仅适用于无代理设置或命中绕过规则的目标。代理自身的出口路由由代理软件决定。
 
@@ -14,7 +14,7 @@
 
 Supervisor 保存 Worker 快照后会通知 Web 指标订阅重新读取用量。订阅读取同一 Run 的持久化调用记录，因此 Activity 与 Context 指标可以在页面保持打开时一起更新。
 
-默认 `lazygoal web` 入口把 Goal Board 的创建与控制命令交给 [Trigger Browser Session Port](../src/browser-session-port.ts)。浏览器 Bearer 能力映射为认证 `externalId`；Supervisor 在持久化前校验 Trigger.source 与连接 Actor。所有 Worker-target 消息先经 Supervisor；当前支持的取消、交互与权限决定由 WorkerScheduler 按 Goal 路由，Worker 之间没有直接连接。取消 Trigger 在持久接收前匹配当前 Run，并在路由时复核；过期 Run 保持未路由。`collaboration.requested/result` 仅保留动作标签；payload 与处理行为未定义，Supervisor 不解释额外内容。Supervisor 独占 Goal Store 写入权，并用 SQLite 直接保存不可变 Trigger、独立路由状态和 FIFO 派发队列；重复 Trigger ID 冲突，不回放旧准入结果。Goal Snapshot 发布后，队列插入与 Trigger 路由完成在同一 SQLite 事务提交。启动时清理已排队 Goal 的残留创建意图，并从存储的未路由 work Trigger 继续准入，不等待来源重交；已有冻结 Goal 创建意图优先于当前配置。未冻结的工作在恢复时重新执行模型准入，因为持久化 Actor 不能区分 Browser user 与 external。Worker 重新接管后，Supervisor 还会尝试原样路由当前状态允许的取消、交互、权限决定和 checkpoint resume；交互回答须匹配 Goal、replyTo 与当前等待，并在 Runtime 应用且 Snapshot 保存后标记路由。checkpoint resume 以 replyTo 关联已记录的 lifecycle.exited，并要求显式确认未知副作用。不适用的事件保留未路由，协作 payload 仍不解释。独立 Worker 进程推进获派 Goal，检查点、进度、交互、取消和生命周期报告经 Trigger 与 Supervisor 协调。列表、会话状态及实时流都按 Goal 查询，不把单个活动 Goal 当作全局状态。
+保留的 Web 服务入口把 Goal Board 的创建与控制命令交给 [Trigger Browser Session Port](../src/browser-session-port.ts)。浏览器 Bearer 能力映射为认证 `externalId`；Supervisor 在持久化前校验 Trigger.source 与连接 Actor。所有 Worker-target 消息先经 Supervisor；当前支持的取消、交互与权限决定由 WorkerScheduler 按 Goal 路由，Worker 之间没有直接连接。取消 Trigger 在持久接收前匹配当前 Run，并在路由时复核；过期 Run 保持未路由。`collaboration.requested/result` 仅保留动作标签；payload 与处理行为未定义，Supervisor 不解释额外内容。Supervisor 独占 Goal Store 写入权，并用 SQLite 直接保存不可变 Trigger、独立路由状态和 FIFO 派发队列；重复 Trigger ID 冲突，不回放旧准入结果。Goal Snapshot 发布后，队列插入与 Trigger 路由完成在同一 SQLite 事务提交。启动时清理已排队 Goal 的残留创建意图，并从存储的未路由 work Trigger 继续准入，不等待来源重交；已有冻结 Goal 创建意图优先于当前配置。未冻结的工作在恢复时重新执行模型准入，因为持久化 Actor 不能区分 Browser user 与 external。Worker 重新接管后，Supervisor 还会尝试原样路由当前状态允许的取消、交互、权限决定和 checkpoint resume；交互回答须匹配 Goal、replyTo 与当前等待，并在 Runtime 应用且 Snapshot 保存后标记路由。checkpoint resume 以 replyTo 关联已记录的 lifecycle.exited，并要求显式确认未知副作用。不适用的事件保留未路由，协作 payload 仍不解释。独立 Worker 进程推进获派 Goal，检查点、进度、交互、取消和生命周期报告经 Trigger 与 Supervisor 协调。列表、会话状态及实时流都按 Goal 查询，不把单个活动 Goal 当作全局状态。
 
 workspace 身份由 Git 主项目根派生：先取 `--git-common-dir` 的父目录，其次 Git toplevel，最后 `realpath(cwd)`。普通检出、子目录与 linked worktree 因此归并到同一 workspace，manifest 记录身份根，执行根仍单独传给工具与沙箱。`/supergoal` 把一个 Goal 提升为 workspace 的 supervisor：管理命令服务串行检查 Run 边界与单例，随后由 Coordinator 以一次快照提交替换 Profile 与 `authorization.toolIds`，并把提升前的 Profile 存进绑定供卸任恢复。Run 进入终态不释放身份，因为 completed、failed 与 cancelled 都能通过 continue 开启新 Run；身份只由显式卸任或删除 Goal 结束。Supervisor Goal 的 Worker 异常退出后，只有当快照没有 `outcome_unknown`、没有在途 `manual` Tool Action、没有 Interrupt 与进行中 Program 时才自动 resume，其余情况仍要求人工确认。`agent-profiles/supervisor.json` 在启动时校验，Tool 集合限定为 `bash`、Git 只读与只读文件工具。
 

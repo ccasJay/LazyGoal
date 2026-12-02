@@ -109,6 +109,26 @@ test("lazygoal CLI 显式拒绝旧终端命令 -c / resume / inspect 并返回�
             encoding: "utf8",
         });
         assert.equal(res.status, 2, `command ${cmd} should exit with code 2`);
-        assert.match(res.stderr, /已被移除.*lazygoal.*web/);
+        assert.match(res.stderr, /has been removed.*Desktop/);
     }
+});
+
+test("lazygoal CLI 无参数时指引 Desktop 且不启动 Web 服务", () => {
+    const res = spawnSync(process.execPath, [BIN_PATH], {
+        encoding: "utf8",
+        timeout: 60_000,
+    });
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /LazyGoal Desktop/);
+    assert.doesNotMatch(res.stdout + res.stderr, /http:\/\/127\.0\.0\.1/);
+});
+
+test("lazygoal CLI web 入口提示已停用并返回退出码 2", () => {
+    const res = spawnSync(process.execPath, [BIN_PATH, "web"], {
+        encoding: "utf8",
+        timeout: 60_000,
+    });
+    assert.equal(res.status, 2);
+    assert.match(res.stderr, /retired.*Desktop/);
+    assert.doesNotMatch(res.stdout + res.stderr, /http:\/\/127\.0\.0\.1/);
 });

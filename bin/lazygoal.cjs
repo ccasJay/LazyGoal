@@ -2,10 +2,8 @@
 
 const { spawnSync } = require("node:child_process");
 const { resolve } = require("node:path");
-const { resolveWebProxyEnvironment } = require("./web-proxy.cjs");
 
 const argv = process.argv.slice(2);
-const isBrowserCommand = argv.length === 0 || (argv.length === 1 && argv[0] === "web");
 const isAlfworldEval = argv[0] === "eval" && argv[1] === "alfworld";
 const isSwebenchEval = argv[0] === "eval" && argv[1] === "swebench";
 const isGaiaEval = argv[0] === "eval" && argv[1] === "gaia";
@@ -79,16 +77,7 @@ const source = isContextEval ? resolve(__dirname, "../benchmarks/context-cli.ts"
 const tsxLoader = require.resolve("tsx/esm", { paths: [__dirname] });
 
 const nodeArgs = ["--disable-warning=ExperimentalWarning", "--import", tsxLoader];
-let nodeEnv = process["env"];
-if (isBrowserCommand) {
-    try {
-        nodeEnv = resolveWebProxyEnvironment(nodeEnv);
-    } catch (error) {
-        console.error(error.message);
-        process.exitCode = 1;
-        return;
-    }
-}
+const nodeEnv = process["env"];
 
 const result = spawnSync(
     process.execPath,

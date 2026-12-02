@@ -88,7 +88,8 @@ export interface CliRunOptions extends CompositionRootOptions {
 }
 
 export type CliCommand =
-    | { readonly kind: "browser" }
+    | { readonly kind: "desktop_guidance" }
+    | { readonly kind: "web_retired" }
     | { readonly kind: "metrics_refresh"; readonly scope: string }
     | { readonly kind: "legacy"; readonly command: string };
 
@@ -111,11 +112,11 @@ export async function readOptionalModelPreference(
 
 export function parseCliArgs(argv: readonly string[]): CliCommand {
     if (argv.length === 0) {
-        return { kind: "browser" };
+        return { kind: "desktop_guidance" };
     }
     const first = argv[0];
     if (first === "web" && argv.length === 1) {
-        return { kind: "browser" };
+        return { kind: "web_retired" };
     }
     if (first === "metrics" && argv[1] === "refresh" && argv[2] === "--scope" && argv[3] !== undefined && argv.length === 4) {
         return { kind: "metrics_refresh", scope: argv[3] };
@@ -634,8 +635,18 @@ export async function runCli(
         return 2;
     }
 
+    if (command.kind === "desktop_guidance") {
+        writeOutput("LazyGoal Desktop is the interactive client. Open the LazyGoal app to create and run Goals. Standalone commands stay available, for example `lazygoal metrics refresh --scope <scope>` and `lazygoal eval ...`.");
+        return 0;
+    }
+
+    if (command.kind === "web_retired") {
+        writeError("The `lazygoal web` entry point is retired and no longer starts a server. Open the LazyGoal Desktop app to run Goals.");
+        return 2;
+    }
+
     if (command.kind === "legacy") {
-        writeError(`终端命令 "${command.command}" 已被移除。请使用 lazygoal 或 lazygoal web 启动 Web 服务。`);
+        writeError(`The terminal command "${command.command}" has been removed. Open the LazyGoal Desktop app to run Goals.`);
         return 2;
     }
 
