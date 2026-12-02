@@ -24,7 +24,7 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 - 涉及 Goal/Run、状态转换、Preparation、调度、Tool 授权、持久化、恢复、中止或关闭时，读 `packages/runtime/notes/overview.md` 和语义表。
 - 涉及 Working Context、Prompt、响应协议或 Executor 职责时，读 `packages/agent/notes/overview.md` 和语义表。
 - 涉及供应商无关接口、Adapter、消息映射或供应商错误时，读 `packages/llm/notes/overview.md` 和语义表。
-- 涉及 CLI、服务装配、Web 交互或进程退出时，读 `apps/goal-server/notes/overview.md` 和 `apps/goal-board/notes/overview.md`。
+- 涉及 CLI 或服务装配时，读 `apps/goal-server/notes/overview.md`。涉及桌面交互、窗口或 sidecar 生命周期时，读 `apps/desktop/notes/overview.md`，按需查 Goal Board 前端说明。
 - 需要理解架构决定的历史理由时，先读 `project-memory/index.md`，再只读取与候选直接相关且状态有效的 `project-memory/features/*.md`。
 
 架构文档表达当前设计意图，源码和生产调用关系表达已实现事实。两者冲突时，记录为文档漂移并降低候选置信度；不要自行选择其中一方来证明简化安全。不得把功能 Spec 当作当前架构事实来源，也不要把文档中的“当前限制”误判为已经实现的能力。

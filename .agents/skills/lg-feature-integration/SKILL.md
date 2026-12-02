@@ -5,7 +5,7 @@ description: 在 LazyGoal 仓库中检查已完成的本地功能分支是否可
 
 # LazyGoal 功能分支集成
 
-把已完成的功能分支或 Spec worktree 交接到指定目标分支。先证明源分支的验收结果适用于当前提交，再验证合并后的代码，最后更新目标分支。`lg-spec-worktree-execution` 负责逐任务实现与提交；本 Skill 从其交接状态开始。GitHub 原生堆叠 PR 的合并使用 [lg-merging-stacked-prs](../lg-merging-stacked-prs/SKILL.md)。
+把已完成的功能分支或 Spec worktree 交接到指定目标分支。先核对源分支的验收证据，再验证候选合并。[lg-spec-worktree-execution](../lg-spec-worktree-execution/SKILL.md) 负责执行交接，标准 LazySpec 的 `dev` 交付与收尾遵循 `executing-plan`。GitHub 原生堆叠 PR 的合并使用 [lg-merging-stacked-prs](../lg-merging-stacked-prs/SKILL.md)。
 
 ## 判断请求与权限
 
@@ -15,9 +15,9 @@ description: 在 LazyGoal 仓库中检查已完成的本地功能分支是否可
 
 ## 建立可合入事实
 
-1. 读取仓库根及相关 worktree 适用的 `AGENTS.md`。有对应 Spec 时，读取其 `requirements.md`、`design.md`、`tasks.md`，包括 `Feature Verification` 的 Planned Checks 和 Latest Result；fast plan 则读取对应 `plan.md`。没有 Spec 时，以用户明确的验收条件、分支交接记录和当前实现测试为依据，不虚构 Spec 状态。从当前 `package.json` 和脚本发现验证命令，不沿用 Skill 中的历史命令。
+1. 读取仓库根及相关 worktree 适用的 `AGENTS.md`。从源提交读取 `specs/<feature>/spec.md` 的验收标准、任务和执行记录，按 `using-lazyspec` 的交付规则核对。历史分支沿用该分支已批准的规格和验收记录。没有 Spec 时，以用户明确的验收条件、分支交接记录和当前实现测试为依据。验证命令以当前 manifest 和脚本为准。
 2. 用 `git worktree list`、`git status`、`git merge-base`、`git log` 和源/目标差异确认两个引用的当前提交、工作树是否干净、源分支是否已经合入，以及是否包含尚未合入的父分支。源或目标工作树有未提交改动时，不把这些改动混入集成；无法隔离时报告阻塞。
-3. 有 Spec 时，检查全部要求的 TODO 已完成，且 Feature Verification 对当前源提交及验收合同为 `passed`、`current`。没有 Spec 时，对照约定的验收条件检查当前源提交的可归属证据。复选框、单项测试通过或旧提交上的通过记录不能单独证明就绪。对于过期或缺失的证据，按适用的 Feature Verification 流程完成受影响的检查；用户只要求只读就绪审查时，只报告证据缺口。需要人工验收或真实环境检查而尚未完成时，按实际状态报告，不写成通过。
+3. 对待交付的 LazySpec，检查要求的 TODO 已完成，核对执行记录中的状态、测试提交、结果和未决事项。Feature Verification 必须为 `passed`，且证据仍适用于源提交与验收契约。对其他分支，按其约定的验收条件核对可归属证据。证据过期或缺失时按适用流程补验，只有只读审查授权时报告缺口。人工验收或真实环境检查仍待执行时，记录对应的未完成条件。
 4. 对堆叠分支核对父子关系和目标已有提交。若源分支带有未获本次合入授权的父分支改动，先报告依赖并确认合入顺序；不通过 cherry-pick、rebase 或隐式合入父分支改变范围。已合入的源分支报告当前目标提交，不重复制造合并提交。
 
 ## 验证候选合并

@@ -5,7 +5,7 @@ description: 在 LazyGoal 分支推送前选择与实际外发改动对应的本
 
 # LazyGoal 推送前检查
 
-目标是在本地取得足以证明本次外发改动的最小有效证据集；PR 的完整确定性回归、Web 构建和浏览器验收由当前 CI 执行。此 Skill 不代替 Spec、功能合入或用户明确要求的验收检查；若这些流程要求全量验证，照其要求执行。技能适用于推送准备和已授权的推送，不单独授予 commit、push、变基、`gh stack sync` 或 PR 就绪/合并权限。
+在本地取得足以验证本次外发改动的最小证据集。按当前 CI 配置确认远程检查覆盖范围，并补齐本次变更所需的 Desktop 验收。Spec、功能合入或用户指定的验收要求照常执行。提交、推送、变基、堆叠同步和 PR 操作按用户授权执行。
 
 ## 1. 确定外发范围
 
@@ -25,7 +25,8 @@ description: 在 LazyGoal 分支推送前选择与实际外发改动对应的本
 | 类型、包导入、公开入口或依赖边界 | 按影响运行 `npx tsc --noEmit`、`npx tsc --noEmit -p apps/goal-server/tsconfig.json`、`npm --prefix benchmarks run typecheck`、`npm run check:dependencies` 等现有入口。|
 | 文档、Skill、架构说明 | 核对内容与权威源码、链接及适用规则；运行 `npm run check:docs` 和 `git diff --check`。|
 | Prompt、模型决策或用户可见输出 | 找到该输出的生成者与消费者，运行对应的确定性回放、测试或评测入口；当前仓库没有通用 `test:snapshot` 命令。|
-| Web 构建、页面或浏览器交互 | 按影响运行 `npm run build:web`、相关 `npx tsx --test apps/goal-board/test/<测试文件>` 或 `npm run test:web-e2e`。浏览器环境不可用时如实报告。|
+| Desktop 前端、窗口或项目流程 | 按影响运行前端类型检查与相关组件测试。涉及用户交互、原生窗口、项目切换或 sidecar 对接时，按 [Desktop UI 验收](../../../apps/desktop/README.md#ui-验收webdriverio) 运行 `npm --prefix apps/desktop run test:ui-harness`。复用适用于当前候选的同一次窗口验收；缺少运行环境时记录未验收范围。 |
+| Desktop 宿主、sidecar 或打包 | 运行受影响的 Rust 测试和 Desktop HTTP 集成测试。修改打包输入、签名或随包运行时，按 [Desktop 打包说明](../../../apps/desktop/README.md#打包) 验证正式 `.app`。 |
 | GEPA、Benchmark Worker 或真实 Provider | 运行相应确定性测试、Python 测试或无外部费用的 smoke。真实模型、付费评测和需要外部环境的入口只在本次任务明确要求且条件具备时运行。|
 
 覆盖率只在当前任务有覆盖率目标且仓库存在适用测量入口时计算受影响源码的覆盖率；不凭测试通过声称覆盖率达标。当前根脚本没有通用局部覆盖率或包卫生命令，不引用 DeepSeek-Harness 的 `vitest`、`doc-sync` 或 `hygiene`。若变更触及整仓公共基座、CI 故障排查，或用户/已批准 Spec 要求全量检查，执行 `npm test` 等当次明确要求的入口；不能用最小证据原则削弱这些验收条件。

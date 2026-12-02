@@ -29,7 +29,7 @@ description: "在 LazyGoal 中新增或修改组件、模块、事件、命令�
 
 | 层 | 声明位置 | 生成与校验 | 最小制品 |
 | --- | --- | --- | --- |
-| Web wire | `packages/web-contracts/src/wire.ts` | Catalog 登记；HTTP／SSE 边界校验 | 生成 Schema、Ajv 与 binding |
+| Desktop 业务 HTTP／SSE 共用协议 | `packages/web-contracts/src/wire.ts` | Catalog 登记与传输边界校验 | 生成 Schema、Ajv 与 binding |
 | 持久化文件 | `packages/storage/src/goal-snapshot.ts`、`agent-profile-file.ts` | Catalog 登记；文件读取时校验 | 生成绑定与对应 codec |
 | 领域状态 | `packages/runtime/src/domain.ts` 等模块源码 | 不登记；同进程类型 | TS 类型、行为函数与 TSDoc |
 | 控制协议 | wire 控制段与 `apps/goal-board/src/control` | wire 部分登记；reducer 不登记 | intent、receipt、event 与纯 reducer |

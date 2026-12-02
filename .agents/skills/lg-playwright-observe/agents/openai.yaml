@@ -1,4 +1,0 @@
-interface:
-  display_name: "Playwright 界面观测"
-  short_description: "用 Playwright 模拟用户交互并观测页面状态和动态过程"
-  default_prompt: "使用 $lg-playwright-observe 操作目标页面并记录观察证据。"

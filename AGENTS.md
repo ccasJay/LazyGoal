@@ -82,17 +82,17 @@ Do not provide an unlinked list of changes when concrete source locations are av
 When performing a task, load and follow the matching skill under `.agents/skills/` for that task type:
 
 * Documentation work, including writing, moving, reviewing, and auditing → `lg-doc-standards`
-* Prose work, including Markdown, TSDoc, code comments, test comments, prompts, diagnostics, and Web/CLI copy → `lg-prose-standard`
-* Web UI design, implementation, and review → [lg-UI](.agents/skills/lg-ui/SKILL.md)
-* UI development workflow, including requirement routing, draft confirmation, implementation, and visual/interaction acceptance → [lg-ui-develop](.agents/skills/lg-ui-develop/SKILL.md)
-* Any HTML/CSS or client-side JS work, including UI/UX patterns, forms, dialogs, tables, dark mode, animation, accessibility, and web performance → the globally installed `modern-web-guidance` skill (`~/.agents/skills/modern-web-guidance`); search and retrieve its guides before choosing a modern platform API or fallback, then follow the repository's `lg-ui` and `lg-ui-develop` rules for layout and visual acceptance
+* Prose work, including Markdown, TSDoc, code comments, test comments, prompts, diagnostics, and Desktop/CLI copy → `lg-prose-standard`
+* Desktop UI design, implementation, and review → [lg-ui](.agents/skills/lg-ui/SKILL.md)
+* Desktop UI development, WebdriverIO acceptance, and window observation → [lg-ui-develop](.agents/skills/lg-ui-develop/SKILL.md)
+* HTML, CSS, or client-side JavaScript in the Desktop WebView → the globally installed `modern-web-guidance` skill (`~/.agents/skills/modern-web-guidance`); consult its guidance before choosing platform APIs, then follow `lg-ui` and `lg-ui-develop` for design and window acceptance
 * Domain concepts, state transitions, invariants, and cross-context contracts → `lg-domain-development`
 * Contract placement, including whether a new component, module, event, command, persisted structure, or UI state needs a contract → [lg-contracts](.agents/skills/lg-contracts/SKILL.md)
 * SDK 提炼、可嵌入运行时契约与共享装配 → [lg-sdk-extraction](.agents/skills/lg-sdk-extraction/SKILL.md)
 * Simplification audits, including dead code, duplicate state or lifecycle logic, over-design, and dependency replacement → `lg-find-simplifications`
 * Benchmark integration, sandboxed worker packaging, evaluation runners, and troubleshooting → `lg-benchmark-integration`
 * 指定 GitHub PR 的代码评审与证据化问题报告 → `lg-code-review`
-* 在独立 worktree 执行 spec → `lg-spec-worktree-execution`
+* 在独立 worktree 执行已批准的 LazySpec `spec.md` → [lg-spec-worktree-execution](.agents/skills/lg-spec-worktree-execution/SKILL.md)
 * 本地功能分支合入就绪检查或按请求合入 → `lg-feature-integration`
 * 同仓库 GitHub 堆叠 PR 的合并就绪审查与按请求落地 → `lg-merging-stacked-prs`
 * 推送前变更范围审查、靶向验证、安全推送与 PR CI 跟踪 → `lg-pre-push-checks`
