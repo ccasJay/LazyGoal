@@ -39,6 +39,7 @@
 | Provider 动作 DTO | 未保存连接参数、含标识、展示名与可选容量/能力事实的响应，以及连接测试结果；TS 类型驱动 Schema 生成、校验和未知字段提取。 | [Web 传输契约](../README.md) | [Provider DTO](../src/provider-settings.ts)、[生成绑定](../src/generated/provider-models-binding.ts) |
 | BrowserSessionStep.think | 显式 Think 的有界目标、可选已提交输出及截断标记；不计为新增 Runtime Step。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserActionReview | 只读审批预检的 wire 载荷与稳定拒绝码。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
+| 当前模型 | Goal 窄状态中的已提交模型标识。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | 当前 Run 错误摘要 | 窄状态中的已保存失败原因；只属于当前 Run，不读取历史或暴露供应商原始响应。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | 模型阶段元数据 | model_started 的可选调用阶段、身份、执行单元与来源时间；wire 拒绝未知阶段、无效时间及超长身份。 | [Web 传输契约](../README.md) | [事件 DTO](../src/events.ts)、[验证](../src/validation.ts) |
 | Activity 诊断说明 | 事实可携带最多 500 字符的安全状态说明，不含原始反馈或检索内容。 | [Web Contracts](../README.md) | [Activity DTO](../src/activity.ts) |

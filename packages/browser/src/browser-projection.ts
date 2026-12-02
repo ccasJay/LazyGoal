@@ -366,6 +366,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
+        currentModelId: goal.state.modelSelection.modelId,
         ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         currentRunStepCount: currentRun.stepCount,
         ...(terminalDetail === undefined ? {} : { currentRunTerminalDetail: terminalDetail }),

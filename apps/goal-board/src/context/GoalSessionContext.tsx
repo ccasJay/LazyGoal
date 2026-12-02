@@ -83,6 +83,8 @@ export interface GoalSessionContextValue {
   readonly streamSynced: boolean;
   readonly metricsByGoal: Record<string, MetricsState>;
   readonly currentModelCatalog: BrowserModelCatalog | null;
+  /** 会话的可选模型目录尚未返回且没有读取错误。 */
+  readonly currentModelCatalogLoading: boolean;
   readonly currentModelName: string;
   readonly canSwitchCurrentModel: boolean;
   readonly modelPickerTarget: ModelPickerTarget | null;

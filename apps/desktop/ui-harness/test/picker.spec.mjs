@@ -13,7 +13,7 @@ const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 describe("desktop project picker", () => {
   it("shows the project selection page and exits through the application quit path", async () => {
     await ui.waitForDisplayed(ui.PICKER_TITLE);
-    await browser.saveScreenshot(join(artifacts, "01-project-picker.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "01-project-picker.png"));
 
     assert.ok(processesContaining(appBinary).length > 0, "the app process must be running before quit");
     assert.ok(processesContaining(sidecarDirectory).length > 0, "the sidecar must be running before quit");

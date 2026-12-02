@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserRunSpecDraft,BrowserGoalSessionState,BrowserRunStatus,BrowserSessionRunTerminalDetail,BrowserGoalExecution,BrowserGoalContinuation,BrowserExecutionState,BrowserPendingSteer,BrowserPendingMessage,BrowserQueueState,BrowserInterruption,BrowserGoalPlan,BrowserGoalPlanItem,BrowserInteractionView,BrowserInteractionKind,BrowserInteractionDecision,BrowserPendingAction,BrowserSandboxReview,BrowserPermissionExtraFile,BrowserParentProgram,BrowserActivityHistoryMarker",
-    "sha256": "ade784acb3deac89e105ea30705974e629204c2dd414dee99eee17d01cbb7a51"
+    "sha256": "ee1eb5a7839fad18391f611035c78324708d5e710cd6267a969f68b7b2bed966"
   },
   "generator": {
     "name": "ts-json-schema-generator",

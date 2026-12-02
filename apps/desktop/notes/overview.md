@@ -76,7 +76,7 @@ Node 由 `scripts/fetch-node.mjs` 下载并校验 SHA-256，版本固定为 22.2
 
 测试构建额外注册两个命令：`ui_harness_project_directory` 读取 `LAZYGOAL_UI_HARNESS_PROJECT_FILE` 指定的目录，替代原生目录选择器；`ui_harness_quit` 调用 `AppHandle::exit(0)`，复用 Cmd+Q 的关闭路径。`LAZYGOAL_DESKTOP_LOG_DIR` 在该 feature 下覆盖 sidecar 日志目录，使每轮日志留在产物目录。
 
-WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。
+WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。
 
 ## 边界与限制
 

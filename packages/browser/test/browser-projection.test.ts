@@ -111,6 +111,7 @@ test("narrow Browser state retains waiting decision and server queue metadata", 
         ...initial,
         state: {
             ...initial.state,
+            modelSelection: { ...initial.state.modelSelection, modelId: "saved-model" },
             messageQueue: { revision: 9, items: [{ inputId: "queued-1", content: "continue later", sequence: 4 }] },
             run: {
                 ...initial.state.run,
@@ -126,6 +127,7 @@ test("narrow Browser state retains waiting decision and server queue metadata", 
     };
     const state = await readBrowserGoalSessionState(goal.id, new TestGoalStore(goal));
     assert.equal(state?.runStatus, "waiting");
+    assert.equal(state?.currentModelId, "saved-model");
     assert.equal(state?.currentRunStepCount, 3);
     assert.equal(state?.interaction?.kind, "question");
     assert.deepEqual(state?.pendingMessages, [{ inputId: "queued-1", content: "continue later" }]);

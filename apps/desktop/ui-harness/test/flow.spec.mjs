@@ -42,6 +42,30 @@ async function chooseModel(modelId) {
   await option.click();
 }
 
+async function withUnavailableGoalModelCatalog(check) {
+  await browser.execute(() => {
+    const fetch = window.fetch;
+    window.restoreHarnessModelCatalog = () => { window.fetch = fetch; };
+    delete document.documentElement.dataset.modelCatalogFailed;
+    window.fetch = (...args) => {
+      if (!/\/goals\/[^/]+\/models(?:\?|$)/.test(String(args[0]))) return fetch.apply(window, args);
+      document.documentElement.dataset.modelCatalogFailed = "true";
+      return Promise.resolve(new Response('{"error":"model_catalog_unavailable"}', {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }));
+    };
+  });
+  try {
+    await check();
+  } finally {
+    await browser.execute(() => {
+      window.restoreHarnessModelCatalog();
+      delete window.restoreHarnessModelCatalog;
+    });
+  }
+}
+
 async function openProject(directory, name) {
   await writeFile(projectFile, directory);
   await ui.click(ui.OPEN_DIRECTORY_BUTTON);
@@ -85,7 +109,7 @@ async function configureFirstModel() {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }, model);
     await ui.waitForText('.settings-dialog [role="status"]', "Default model saved.");
-    await browser.saveScreenshot(join(artifacts, "00-first-default-model.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "00-first-default-model.png"));
     await ui.click('//button[normalize-space(.)="Done"]');
 }
 
@@ -105,14 +129,20 @@ describe("desktop project flow", () => {
       const input = document.querySelector(selector);
       return input.clientHeight > 70 && input.scrollHeight - input.clientHeight <= 1;
     }, ui.COMPOSER_TEXTAREA), { timeout: 10_000, timeoutMsg: "Long draft did not expand to its content" });
-    await browser.saveScreenshot(join(artifacts, "01b-desktop-long-draft.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "01b-desktop-long-draft.png"));
     await intent.setValue(goalA.intent);
-    await ui.click(ui.SEND_BUTTON);
-    await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
+    await withUnavailableGoalModelCatalog(async () => {
+      await ui.click(ui.SEND_BUTTON);
+      await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
+      await browser.waitUntil(() => browser.execute(() => document.documentElement.dataset.modelCatalogFailed === "true"));
+      await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
+      await ui.waitForText(".composer-actions button.current-model-control:disabled strong", "harness-model");
+      await ui.saveViewportScreenshot(join(artifacts, "02a-running-model-without-catalog.png"));
+    });
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
     await writeFile(goalA.startMarker, "start");
     await ui.waitForText(".message.assistant.transient-message .message-body", goalA.partial);
-    await browser.saveScreenshot(join(artifacts, "02-project-a-streaming.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "02-project-a-streaming.png"));
 
     await ui.startGoal(goalModelA.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
@@ -132,7 +162,7 @@ describe("desktop project flow", () => {
     await ui.click(refreshMetrics);
     await ui.waitForText(refreshMetrics, "Collecting…");
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
-    await browser.saveScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
     const metricsTestFile = join(projectB, "packages", "runtime", "test", "value.test.ts");
     const passingMetricsTest = await readFile(metricsTestFile, "utf8");
@@ -140,11 +170,11 @@ describe("desktop project flow", () => {
     await ui.click(refreshMetrics);
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
-    await browser.saveScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
 
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
-    await browser.saveScreenshot(join(artifacts, "04-project-b-complete.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04-project-b-complete.png"));
 
     const specComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
     await specComposer.setValue("/spec Design a small desktop interaction.");
@@ -153,16 +183,25 @@ describe("desktop project flow", () => {
     await ui.click('button[aria-label="Goal information and permissions"]');
     await ui.click(".spec-drafts-panel button");
     await ui.waitForText(".spec-draft-content", "status: proposed");
-    await browser.saveScreenshot(join(artifacts, "04b-desktop-spec-draft.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-spec-draft.png"));
     await ui.click('//div[contains(@class, "spec-draft-modal")]//button[normalize-space(.)="Close"]');
     await ui.click('button[aria-label="Close Goal information"]');
 
-    await ui.startGoal(goalQuestion.intent);
-    await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+    await withUnavailableGoalModelCatalog(async () => {
+      await ui.startGoal(goalQuestion.intent);
+      await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+      await ui.waitForText(".composer-extra-controls .current-model-control strong", "harness-model");
+      await ui.click(".composer-extra-controls .current-model-control");
+      await ui.waitForText(".model-picker .model-error", "The model catalog is unavailable.");
+      await ui.saveViewportScreenshot(join(artifacts, "04a-model-picker-catalog-error.png"));
+    });
+    await ui.click('//button[normalize-space(.)="Refresh models"]');
+    await ui.waitForText(".model-picker [cmdk-item]", "harness-model-next");
+    await browser.keys("Escape");
     const questionText = "Should I continue after this reply?";
     await ui.waitForText(".question-region", questionText);
     assert.equal(await ui.hasText(ui.TIMELINE, questionText), false);
-    await browser.saveScreenshot(join(artifacts, "04b-desktop-single-questionnaire.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-single-questionnaire.png"));
     await ui.click('//button[normalize-space(.)="Reply instead"]');
     const reply = await ui.waitForDisplayed('textarea[aria-label="Overall reply"]');
     await reply.setValue(goalQuestion.answer);
@@ -174,13 +213,13 @@ describe("desktop project flow", () => {
 
     await ui.click(".queued-input-status > button");
     await (await ui.waitForDisplayed('textarea[name="queuedMessage"]')).setValue(goalQuestion.queuedMessage);
-    await browser.saveScreenshot(join(artifacts, "04c-desktop-queue-popover.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-queue-popover.png"));
     await ui.click('//button[normalize-space(.)="Queue message"]');
     await ui.waitForText(".queue-status-count", "1 queued");
     await browser.waitUntil(async () => (await (await browser.$(".queued-input-status > button")).getAttribute("aria-expanded")) === "false");
     await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
     assert.equal(await ui.hasText(ui.USER_MESSAGE, goalQuestion.queuedMessage), false);
-    await browser.saveScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
     await ui.click('//button[normalize-space(.)="Send reply"]');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalQuestion.queuedResponse);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
@@ -191,7 +230,7 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute((node) => node.closest(".timeline-run-block").querySelector(".timeline-run-summary strong").textContent, artifactButton), "Run 1");
     await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
     assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
-    await browser.saveScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
     await browser.execute(() => {
       const original = window.fetch;
       window.fetch = async (...args) => {
@@ -211,7 +250,7 @@ describe("desktop project flow", () => {
     assert.deepEqual((await modelCalls(goalQuestion.modelCallsFile)).slice(0, 2), [
       { model: "harness-model" }, { model: "harness-model-next" },
     ]);
-    await browser.saveScreenshot(join(artifacts, "04d-desktop-queue-applied.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "04d-desktop-queue-applied.png"));
 
     await ui.startGoal(goalC.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
@@ -270,7 +309,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.steerText);
     await ui.waitForText(ui.TIMELINE, goalSteer.steerResponse);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
-    await browser.saveScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
     await ui.openProjectPicker();
     await openProject(projectA, "project-a");
@@ -313,7 +352,7 @@ describe("desktop project flow", () => {
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
     assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }],
       "a selection request that never reached the server must not start another model call");
-    await browser.saveScreenshot(join(artifacts, "07-model-selection-not-saved.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "07-model-selection-not-saved.png"));
 
     await chooseModel("harness-model-next");
     await ui.waitForText(".composer .current-model-control strong", "harness-model-next");
@@ -321,7 +360,7 @@ describe("desktop project flow", () => {
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
     assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }],
       "a model change must not execute the Goal before the user resumes it");
-    await browser.saveScreenshot(join(artifacts, "08-model-selection-confirmed.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "08-model-selection-confirmed.png"));
 
     await modelComposer.setValue(goalModelA.blockedResumeText);
     await ui.click('.composer-actions .send');
@@ -343,7 +382,7 @@ describe("desktop project flow", () => {
       { model: "harness-model" },
       { model: "harness-model-next" },
     ]);
-    await browser.saveScreenshot(join(artifacts, "09-project-a-model-selection-resumed.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "09-project-a-model-selection-resumed.png"));
 
     await ui.openProjectPicker();
     await openProject(projectB, "project-b");
@@ -367,7 +406,7 @@ describe("desktop project flow", () => {
     await ui.click(`button[title="${goalA.intent}"]`);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
-    await browser.saveScreenshot(join(artifacts, "05-project-a-complete.png"));
+    await ui.saveViewportScreenshot(join(artifacts, "05-project-a-complete.png"));
 
     await ui.quitApp();
     await waitForProcessesGone(appBinary);

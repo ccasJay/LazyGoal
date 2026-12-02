@@ -147,16 +147,17 @@ export function useGoalBoardApp() {
     modelSelectionManager.refreshDirectory();
   }, [accessToken, sessionManager.selectedGoalId, sessionManager.refreshSelectedSession, modelSelectionManager.refreshDirectory]);
 
+  const session = sessionManager.session;
   const currentModelName = selectCurrentModelName(
     modelSelectionManager.currentModelCatalog,
     modelSelectionManager.currentModelError,
+    session?.currentModelId,
   );
 
   const draftModelName = modelSelectionManager.draftModelId === null
     ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null ? "Loading model…" : "Choose model")
     : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
-  const session = sessionManager.session;
   const sessionState = sessionManager.sessionState;
   const isBlockedWaitingRun = session !== null
     && sessionState?.goalId === session.goalId
@@ -244,6 +245,8 @@ export function useGoalBoardApp() {
     streamSynced: streamManager.streamSynced,
     metricsByGoal: goalsManager.metricsByGoal,
     currentModelCatalog: modelSelectionManager.currentModelCatalog,
+    currentModelCatalogLoading: modelSelectionManager.currentModelCatalog === null
+      && modelSelectionManager.currentModelError === null,
     currentModelName,
     canSwitchCurrentModel,
     modelPickerTarget: modelSelectionManager.modelPickerTarget,

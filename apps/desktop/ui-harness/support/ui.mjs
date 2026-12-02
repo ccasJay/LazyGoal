@@ -1,5 +1,8 @@
 /** 项目选择页的固定选择器与用户可见操作。 */
 
+import { writeFile } from "node:fs/promises";
+import { PNG } from "pngjs";
+
 export const OPEN_DIRECTORY_BUTTON = '//button[normalize-space(.)="Open directory…"]';
 export const PICKER_TITLE = "#project-picker-title";
 export const PROJECT_TRIGGER = ".workspace-project-name";
@@ -13,6 +16,19 @@ export const COMMITTED_ASSISTANT = ".message.assistant:not(.transient-message) .
 export const SESSION_STATUS = ".session-state .task-state";
 export const SESSION_STREAM_STATE = ".session-state .stream-state";
 export const TIMELINE = ".timeline";
+
+/** 保存 WebView 可视区；macOS 的嵌入式驱动可能把原生标题栏的高度附在图像底部。 */
+export async function saveViewportScreenshot(path) {
+  const screenshot = PNG.sync.read(await browser.saveScreenshot(path));
+  const { width, height } = await browser.execute(() => ({ width: innerWidth, height: innerHeight }));
+  if (width <= 0 || height <= 0) return;
+  const viewportHeight = Math.round(height * screenshot.width / width);
+  if (viewportHeight >= screenshot.height) return;
+
+  const viewport = new PNG({ width: screenshot.width, height: viewportHeight });
+  PNG.bitblt(screenshot, viewport, 0, 0, viewport.width, viewport.height, 0, 0);
+  await writeFile(path, PNG.sync.write(viewport));
+}
 
 /** 等待元素出现在页面上。 */
 export async function waitForDisplayed(selector, timeoutMs = 30_000) {

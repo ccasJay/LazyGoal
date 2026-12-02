@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { required } from "./support/env.mjs";
+import { saveViewportScreenshot } from "./support/ui.mjs";
 
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const artifacts = required("UI_HARNESS_ARTIFACTS");
@@ -45,6 +46,6 @@ export const config = {
   logLevel: "info",
   afterTest: async function (_test, _context, result) {
     if (result.error === undefined) return;
-    await browser.saveScreenshot(join(artifacts, `failure-${Date.now()}.png`)).catch(() => {});
+    await saveViewportScreenshot(join(artifacts, `failure-${Date.now()}.png`)).catch(() => {});
   },
 };

@@ -117,6 +117,9 @@ test("当前模型文案区分加载中、不可用与已加载目录", () => {
   assert.equal(selectCurrentModelName(catalog, null), "GPT-4o");
   assert.equal(selectCurrentModelName(catalog, "Refresh failed"), "GPT-4o");
   assert.equal(selectCurrentModelName({ ...catalog, currentModelId: "custom-id", models: [] }, null), "custom-id");
+  assert.equal(selectCurrentModelName(null, "Model catalog unavailable", "bound-model"), "bound-model");
+  assert.equal(selectCurrentModelName(catalog, null, "bound-model"), "bound-model");
+  assert.equal(selectCurrentModelName(catalog, "Refresh failed", "gpt-4o"), "GPT-4o");
 });
 
 test("新建 Goal 运行初期和同 Goal 切 Run 刷新期间保留模型标签与目录", () => {

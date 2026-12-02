@@ -263,12 +263,12 @@ function thinkingEffortDisabled(
  * 推导当前会话的模型按钮展示文案。
  *
  * @remarks
- * 存在可用目录（含加载或刷新失败时保留的上一份目录）时优先显示已选模型名称或标识；
- * 目录尚未就绪且无错误时显示 `Loading model…`，避免首屏加载或切换 Goal 时误报不可用；
- * 只有在目录或来源读取失败且没有可回退目录时显示 `Current model unavailable`。
+ * 已提交的模型标识优先；目录能确认同一模型时使用展示名称。只有尚无模型标识和目录时，
+ * 才按目录读取状态展示占位文案。
  *
  * @param catalog - 当前已读到或保留的模型目录；尚未加载或失败时为 `null`。
  * @param error - 当前目录或来源读取错误；正在加载或空闲时为 `null`。
+ * @param boundModelId - 当前会话已提交的模型标识。
  * @returns 展示在模型选择器按钮上的标签文本。
  * @example
  * ```ts
@@ -278,20 +278,24 @@ function thinkingEffortDisabled(
 export function selectCurrentModelName(
   catalog: BrowserModelCatalog | null,
   error: string | null,
+  boundModelId?: string,
 ): string {
-  if (catalog === null) {
+  const modelId = boundModelId ?? catalog?.currentModelId;
+  if (modelId === undefined) {
     return error === null ? "Loading model…" : "Current model unavailable";
   }
-  const displayName = catalog.models.find((model) => model.id === catalog.currentModelId)?.displayName;
-  return displayName ?? (catalog.currentModelId.trim() !== "" ? catalog.currentModelId : "Current model unavailable");
+  const displayName = catalog?.currentModelId === modelId
+    ? catalog.models.find((model) => model.id === modelId)?.displayName
+    : undefined;
+  return displayName ?? (modelId.trim() !== "" ? modelId : "Current model unavailable");
 }
 
 /**
  * 当前输入框的模型标签与推理偏好。
  *
  * @remarks
- * 模型显示只在同一个 Goal 仍在运行且目录暂缺时回退到最后可用的标签与目录；切到另一个
- * Goal 时丢弃。推理偏好随草稿或 Goal、供应商、连接名与模型 ID 变化而重置，同一 Goal 内
+ * 已提交的模型标识决定展示，目录加载期间可保留同一模型的推理档位。切到另一个 Goal
+ * 时重新读取目录。推理偏好随草稿或 Goal、供应商、连接名与模型 ID 变化而重置，同一 Goal 内
  * 续发消息产生新 Run、目录短暂刷新或由草稿创建同模型 Goal 时保持原选择；模型不再声明原档位时
  * 回到 Default。非草稿 Goal 的选择按工作区与 Goal 写入当前浏览器存储，重开或重载后
  * 在模型身份匹配且仍支持该档位时恢复；选回 Default 时删除记录。`onChange` 记录的选择
@@ -311,6 +315,7 @@ export function useSessionModel({
   draftModelCatalog,
   draftModelId,
   currentModelCatalog,
+  currentModelCatalogLoading,
   currentModelName,
   commandBusy,
   stateStale,
@@ -322,6 +327,7 @@ export function useSessionModel({
   readonly draftModelCatalog: BrowserModelCatalog | null;
   readonly draftModelId: string | null;
   readonly currentModelCatalog: BrowserModelCatalog | null;
+  readonly currentModelCatalogLoading: boolean;
   readonly currentModelName: string;
   readonly commandBusy: boolean;
   readonly stateStale: boolean;
@@ -340,7 +346,6 @@ export function useSessionModel({
       catalog: draftModelCatalog,
     };
   }
-  const catalogLoading = currentModelCatalog === null && currentModelName === "Loading model…";
   const retained = draftSessionOpen
     ? null
     : resolveRetainedDisplay(display.current, draftDisplayRef.current, {
@@ -348,7 +353,7 @@ export function useSessionModel({
       running,
       wasDraft: wasDraftRef.current,
       catalog: currentModelCatalog,
-      loading: catalogLoading,
+      loading: currentModelCatalogLoading,
     });
   useLayoutEffect(() => {
     display.current = nextModelDisplay(display.current, draftDisplayRef.current, {
@@ -359,11 +364,14 @@ export function useSessionModel({
       label: currentModelName,
     });
   }, [goalId, running, currentModelCatalog, currentModelName]);
+  const availableCatalog = effectiveCatalog(currentModelCatalog, retained);
   const context = selectSessionModel(
     draftSessionOpen,
     draftModelCatalog,
     draftModelId,
-    effectiveCatalog(currentModelCatalog, retained),
+    session?.currentModelId === undefined || availableCatalog?.currentModelId === session.currentModelId
+      ? availableCatalog
+      : null,
   );
   const identity = effortIdentity(draftSessionOpen, goalId, context);
   const modelKey = effortIdentity(false, undefined, context);
@@ -392,12 +400,12 @@ export function useSessionModel({
       wasDraftRef.current = true;
     } else if (
       currentModelCatalog !== null
-      || (!catalogLoading && !running)
+      || (!currentModelCatalogLoading && !running)
       || (goalId !== undefined && display.current !== null && display.current.goalId !== goalId)
     ) {
       wasDraftRef.current = false;
     }
-  }, [draftSessionOpen, goalId, running, catalogLoading, currentModelCatalog, context.provider, context.connectionName, context.modelId]);
+  }, [draftSessionOpen, goalId, running, currentModelCatalogLoading, currentModelCatalog, context.provider, context.connectionName, context.modelId]);
   const effortsKey = context.reasoningEfforts.join("|");
   useEffect(() => {
     if (draftSessionOpen || goalId === undefined || workspaceRoot === undefined) return;
@@ -448,7 +456,7 @@ export function useSessionModel({
     context.modelId,
   ]);
   return {
-    retainedModelLabel: retained?.label ?? currentModelName,
+    retainedModelLabel: session?.currentModelId === undefined ? retained?.label ?? currentModelName : currentModelName,
     thinkingEffort: {
       options: context.reasoningEfforts,
       value: resolveEffort(context.reasoningEfforts, reconciled, identity),

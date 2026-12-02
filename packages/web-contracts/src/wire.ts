@@ -547,6 +547,11 @@ export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly currentRunId: string;
     readonly runStatus: BrowserRunStatus;
+    /**
+     * 当前 Goal 已提交的模型标识，随 Run 状态读取；用于在模型目录尚未就绪时显示绑定。
+     * @pattern \S
+     */
+    readonly currentModelId?: string;
     /** 当前 Goal 是否持有 workspace 的 supervisor 身份。 */
     readonly supervisor?: boolean;
     /** @asType integer
