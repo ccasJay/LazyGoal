@@ -315,3 +315,16 @@ test("明确拒绝停止自动重试、标记过期并在新订阅或目标切�
   assert.equal(synced.connection.rejection, undefined);
   assert.equal(synced.connection.connected, true);
 });
+
+test("旧目标的迟到事件不写入新视图", () => {
+  const switched = selectControlGoal(createControlState(), "goal-2");
+  const late = applyControlEvent(switched, {
+    type: "run_status_changed",
+    goalId: "goal-1",
+    runId: "run-1",
+    status: "completed",
+  });
+  assert.equal(late, switched);
+  assert.equal(late.snapshot, null);
+  assert.equal(late.connection.staleScopes.length, 0);
+});
