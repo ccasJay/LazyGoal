@@ -126,7 +126,7 @@ async function createWorkspace() {
     description: "Profile used by the desktop UI harness.",
     systemPrompt: "Follow the scripted interaction.",
     instructions: ["Follow the scripted interaction."],
-    toolIds: ["bash"],
+    toolIds: ["bash", "write_file"],
   }, null, 2)}\n`);
 
   const scenario = {
@@ -198,6 +198,8 @@ async function createWorkspace() {
         rest: " The original Run completed.",
         summary: "The original question Run completed.",
         answer: "Use the selected model to answer the original question.",
+        reportPath: "question-report.md",
+        reportContent: "# Question report\n\nThe operator replied to Run 1.\n",
         queuedMessage: "Run a separate follow-up after this answer.",
         queuedResponse: "The queued message started the next Run.",
         modelCallsFile: join(root, "model-calls-b-question.jsonl"),

@@ -14,6 +14,7 @@ const RELEASE_POLL_MS = 100;
 const KEEP_ALIVE_MS = 5000;
 
 const scenario = loadScenario();
+let questionArtifactStep = 0;
 
 function loadScenario() {
     const path = process.env.UI_HARNESS_SCENARIO;
@@ -195,7 +196,7 @@ function handle(body) {
     }
     if (typeof goal.answer === "string") {
         if (messages.includes(goal.queuedMessage)) {
-            return immediateResponse({ ...goal, partial: goal.queuedResponse, rest: "" }, body);
+            return immediateResponse({ ...goal, partial: goal.queuedResponse, rest: "", summary: goal.queuedResponse }, body);
         }
         if (!messages.includes(goal.answer)) {
             return new Response(toolFrames("ask_user", {
@@ -204,6 +205,20 @@ function handle(body) {
                     options: [{ label: "Continue" }, { label: "Stop" }], multiSelect: false,
                 }],
             }, "harness-ask"), { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        if (typeof goal.reportPath === "string") {
+            const steps = [
+                ["system_start_run_stage", { target: "Write the question report", acceptanceCriteria: ["The report is saved"] }],
+                ["system_find_tools", { query: "write_file" }],
+                ["write_file", { path: goal.reportPath, content: goal.reportContent }],
+                ["system_complete_run_stage", { summary: "Report saved", evidenceSequences: evidenceSequences(body) }],
+            ];
+            const step = steps[questionArtifactStep++];
+            if (step !== undefined) {
+                return new Response(toolFrames(step[0], step[1], `harness-artifact-${questionArtifactStep}`), {
+                    status: 200, headers: { "content-type": "text/event-stream" },
+                });
+            }
         }
         return immediateResponse(goal, body);
     }

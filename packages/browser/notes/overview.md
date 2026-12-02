@@ -71,6 +71,8 @@ SIGINT 通过 Runtime 已有关闭协调器冻结检查点、取消执行并关�
 
 ## 轨迹查看
 
+Activity 按已提交来源关联问卷与队列。问卷通知投影为可读文字与交互身份，当前待答表单由会话状态决定。Run 的队列来源取自首条用户消息对应的应用事实。结算后的产物路径来自已提交的文件工具结果，供 Desktop [产物操作](../../../apps/goal-server/notes/desktop-api.md#项目请求) 复核。
+
 PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父程序 Action 和调用序号。会话步骤只计父 `execute_program`，内部调用保留在原始轨迹，轨迹摘要可通过 `programId` 与 `program_started` 反查父 Action。资源预留事件不产生会话步骤。
 
 [`browser-trajectory`](../src/browser-trajectory.ts) 使用正式工作区快照与可重建索引，提供同一访问控制下的只读 Run 目录、轨迹摘要分页和按需事件详情。Run 目录独立分页，不受 Activity 的历史数量限制。每个查询必须携带首次读取的 `committedThroughSequence`，服务端同时按 Snapshot 的 `excludedFactSequences` 排除被放弃事实后再分页与计数；分页游标是不透明字符串并绑定 Run、水位与过滤条件，跨水位或跨过滤复用返回 400，不静默改写可见边界。分类、序列范围、执行单元、Action 与模型调用筛选只匹配显式归属的已提交事件，正文全文搜索已移除。执行单元定位只返回首条已提交序号，精确查询只返回显式携带该单元身份的事件，不混入上下文邻居。读取时额外限定到本次 Snapshot 边界，不返回未提交 tail；未知 Run、事件或执行单元明确返回不存在，索引或 JSONL 读取失败返回稳定错误码。

@@ -7,6 +7,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
+import { RunArtifacts } from "./RunArtifacts";
 import { livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
 import type { LiveTextBlock } from "../live-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
@@ -119,6 +120,8 @@ export interface SessionTimelineProps {
   readonly streamConnected: boolean;
   /** 由 Goal Board 装配提供的品牌图标 URL。 */
   readonly brandMark: string;
+  /** Desktop 文件操作所用的 Goal，省略时只呈现会话记录。 */
+  readonly artifactGoalId?: string | undefined;
   /** 当前 Goal 持有 Supervisor 身份时，仅为当前 Run 的正式回答显示品牌图标。 */
   readonly supervisor?: boolean;
   /** 打开 Trajectory 并定位到成员的真实执行单元。 */
@@ -231,6 +234,7 @@ export function SessionTimeline({
   progressEntries = [],
   streamConnected,
   brandMark,
+  artifactGoalId,
   supervisor = false,
   onOpenTrajectory,
   onLoadEarlier,
@@ -453,6 +457,9 @@ export function SessionTimeline({
             tailLive,
             runOptions,
           )}
+          {expanded && artifactGoalId !== undefined && run.artifactPaths !== undefined && (
+            <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
+          )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
@@ -460,6 +467,7 @@ export function SessionTimeline({
               <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
               <strong>Run {run.position.runOrder + 1}</strong>
               <span className={`timeline-run-status ${run.status}`}><RunStatusIcon status={run.status} />{formatRunStatus(run.status)}</span>
+              {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
               {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
               {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
             </Button></CollapsibleTrigger>

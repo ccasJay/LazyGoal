@@ -45,6 +45,7 @@
 | 历史检索关联 | 四种已提交检索事实携带共同 `lookupId`，请求只公开枚举生成的类别，失败只公开白名单错误码；不复制查询、命中或原始错误消息。 | [Browser](../README.md) | [Activity 投影](../src/browser-projection.ts) |
 
 | Activity Run 终态摘要 | 按所属 Run 与固定提交水位投影受限代码和固定说明，不公开原始异常，原因缺失时省略。 | [Browser](../README.md) | [Activity 投影](../src/browser-projection.ts) |
+| Activity 文件产物 | 在已结算 Run 的固定提交水位内汇总成功文件工具写入的相对路径，补丁删除移除条目。本机操作复核当前文件。 | [Browser](../README.md) | [产物来源和操作](../src/browser-run-artifacts.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | Activity grouping context | 从已提交声明提取有界阶段目标，按 Run 及阶段／Action 提供本页完整性。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | 轨迹查询水位 | 轨迹首屏固定 `committedThroughSequence` 与被放弃事实序号并随请求传递；后续页、详情、单元与时间线在同一可见边界内解释。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |

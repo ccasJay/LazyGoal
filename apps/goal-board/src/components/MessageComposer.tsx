@@ -378,26 +378,28 @@ export function MessageComposer({
               </span>
             </div>
           )}
-          <InputGroupTextarea
-            ref={inputRef}
-            id="goal-intent-draft"
-            name="intent"
-            rows={1}
-            aria-label={specMode ? "Spec requirement" : textareaLabel}
-            aria-describedby={describedBy}
-            aria-keyshortcuts="Enter Shift+Enter"
-            title="Enter to send, Shift + Enter for a new line"
-            placeholder={effectivePlaceholder}
-            autoFocus={autoFocus}
-            value={draftValue}
-            disabled={busy}
-            onChange={(event) => {
-              onDraftChange(event.target.value);
-              setSelectedCommand(0);
-              setCommandMenuClosed(false);
-            }}
-            onKeyDown={handleKeyDown}
-          />
+          <div className="composer-textarea-wrap" data-replicated-value={draftValue}>
+            <InputGroupTextarea
+              ref={inputRef}
+              id="goal-intent-draft"
+              name="intent"
+              rows={1}
+              aria-label={specMode ? "Spec requirement" : textareaLabel}
+              aria-describedby={describedBy}
+              aria-keyshortcuts="Enter Shift+Enter"
+              title="Enter to send, Shift + Enter for a new line"
+              placeholder={effectivePlaceholder}
+              autoFocus={autoFocus}
+              value={draftValue}
+              disabled={busy}
+              onChange={(event) => {
+                onDraftChange(event.target.value);
+                setSelectedCommand(0);
+                setCommandMenuClosed(false);
+              }}
+              onKeyDown={handleKeyDown}
+            />
+          </div>
           <InputGroupAddon align="block-end" className="composer-tools">
             <div className="composer-controls">{footerControls}</div>
             <div className="composer-actions">

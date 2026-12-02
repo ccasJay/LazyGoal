@@ -1,23 +1,88 @@
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { allocateImmutableEvent, createGoal, readTrajectoryAtSnapshot, type Goal, type TrajectoryEvent } from "../../runtime/src/index";
-import { testAssistantMessage } from "../../runtime/test/current-fixtures";
+import { testAssistantMessage, testUserMessage } from "../../runtime/test/current-fixtures";
 import { browserGoalSessionStateEnvelopeBinding, isBrowserActivityPage } from "../../web-contracts/src/index";
 import { createHttpService } from "../../http/src/index";
 import { JsonFileGoalStore, JsonFileTrajectoryStore } from "../../storage/src/index";
 import {
     createBrowserGoalRoutes,
+    createBrowserRunArtifactRoutes,
     createBrowserSessionAccess,
     readBrowserGoalActivity,
     readBrowserGoalSessionState,
     readBrowserControlSnapshot,
     type BrowserGoalApiPort,
 } from "../src/index";
+
+test("Activity preserves queued Run provenance and strips questionnaire option IDs", async () => {
+    const initial = createTestGoal();
+    const runId = initial.state.run.id;
+    const goal: Goal = { ...initial, state: { ...initial.state,
+        completedRuns: [{ runId: "prior", status: "completed", stepCount: 0, committedThroughSequence: 0, messageRange: { start: 0, end: 0 } }],
+        run: { ...initial.state.run, committedThroughSequence: 2 },
+        messages: [
+            testUserMessage("Queued follow-up", { runId, source: { kind: "user_input", inputId: "queued-1" } }),
+            testAssistantMessage("### Policy\nWhich policy?\nOptions (single choice):\n- [o-1] Continue", {
+                runId, source: { kind: "runtime_notice", noticeId: "ask_user:ask-1" }, purpose: "notice",
+                position: { afterSequence: 2, order: 0 },
+            }),
+        ],
+    } };
+    const queued = allocateImmutableEvent({ goalId: goal.id, runId, phase: "executing", eventType: "session_input_applied",
+        payload: { type: "session_input_applied", inputId: "queued-1", runId, messageIndex: 0 } }, 1);
+    const activity = await readBrowserGoalActivity(goal.id, { runId }, { restore: async () => goal }, async () => ({
+        committed: [queued], uncommittedTail: [],
+    }));
+    assert.ok(activity.ok);
+    assert.equal(activity.page.runs[0]?.queuedStart, true);
+    const notice = activity.page.items.find(item => item.type === "message" && item.role === "assistant");
+    assert.ok(notice?.type === "message");
+    assert.equal(notice.questionnaireId, "question:ask-1");
+    assert.match(notice.content, /- Continue/);
+    assert.doesNotMatch(notice.content, /\[o-1\]/);
+});
+
+test("Run file actions require a committed file result and reject a replaced symlink", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lg-run-artifacts-")));
+    const initial = createTestGoal();
+    const { id: runId } = initial.state.run;
+    const goal: Goal = { ...initial, state: { ...initial.state,
+        run: { ...initial.state.run, status: "completed", committedThroughSequence: 2 },
+    } };
+    const wrote = (path: string, sequence: number) => allocateImmutableEvent({
+        goalId: goal.id, runId, phase: "executing", eventType: "tool_finished",
+        payload: { type: "tool_finished", toolId: "write_file", actionId: `write-${sequence}`,
+            observation: { kind: "success", output: { path, bytes: 5 }, summary: "Wrote file" } },
+    }, sequence);
+    const events = [wrote("report.md", 1), wrote("replacement.md", 2), wrote("tail.md", 3)];
+    const calls: string[][] = [];
+    const routes = createBrowserRunArtifactRoutes({ restore: async id => id === goal.id ? goal : undefined }, {
+        readWithBoundary: async (_query, watermark) => ({
+            committed: events.filter(event => event.sequence <= watermark), uncommittedTail: [],
+        }),
+    }, root, async (action, file) => { calls.push([action, file]); });
+    const invoke = (path: string, requestedRunId = runId) => routes.request(`/api/goals/${goal.id}/runs/${requestedRunId}/artifacts/reveal`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
+    });
+    try {
+        await writeFile(join(root, "report.md"), "hello");
+        await writeFile(join(root, "tail.md"), "hello");
+        await symlink(join(root, "report.md"), join(root, "replacement.md"));
+        assert.equal((await invoke("report.md")).status, 200);
+        assert.equal((await invoke("tail.md")).status, 404);
+        assert.equal((await invoke("replacement.md")).status, 404);
+        assert.equal((await invoke("report.md", "wrong-run")).status, 404);
+        assert.deepEqual(calls, [["reveal", join(root, "report.md")]]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("Activity 路由校验双向游标并只返回受限页", async () => {
     const calls: Array<{ goalId: string; query: Record<string, unknown> }> = [];

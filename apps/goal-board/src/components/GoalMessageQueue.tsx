@@ -4,7 +4,7 @@ import type { BrowserGoalSessionState } from "../../../../packages/web-contracts
 import { useQueue } from "../hooks/useQueue";
 import type { ControlIntents } from "../hooks/useControlIntents";
 import { Button } from "./ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { Textarea } from "./ui/textarea";
 
@@ -26,6 +26,7 @@ export function GoalMessageQueue({
   const draftId = useId();
   const titleId = useId();
   const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState(false);
   const queue = useQueue({ session, control, onRefreshSession, onCommandError });
   const messages = session.pendingMessages ?? [];
   const paused = session.queue?.paused === true;
@@ -35,17 +36,19 @@ export function GoalMessageQueue({
   if (!canEnqueue && messages.length === 0) return null;
 
   return (
-    <Collapsible className="queued-input-status">
-      <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" type="button" className="w-full justify-start">
-          <strong>Message queue</strong>
-          <span className="queue-status-count" role="status">
-            {messages.length} queued{paused ? ", paused" : ""}
-          </span>
-          <ChevronRight className="queue-status-chevron" data-icon="inline-end" aria-hidden="true" />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="queued-input-status-body">
+    <Popover open={open} onOpenChange={setOpen}>
+      <div className="queued-input-status">
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="sm" type="button" className="w-full justify-start">
+            <strong>Message queue</strong>
+            <span className="queue-status-count" role="status">
+              {messages.length} queued{paused ? ", paused" : ""}
+            </span>
+            <ChevronRight className="queue-status-chevron" data-icon="inline-end" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+      </div>
+      <PopoverContent aria-label="Message queue" side="top" align="start" className="queued-input-status-body">
         {messages.length > 0 && (
           <>
             <ol aria-label="Queued messages" className="grid gap-1.5">
@@ -79,7 +82,11 @@ export function GoalMessageQueue({
           <form method="post" aria-labelledby={titleId} onSubmit={(event) => {
             event.preventDefault();
             if (actionsDisabled || draft.trim().length === 0) return;
-            void queue.enqueue(draft).then(sent => { if (sent) setDraft(""); });
+            void queue.enqueue(draft).then(sent => {
+              if (!sent) return;
+              setDraft("");
+              setOpen(false);
+            });
           }}>
             <FieldGroup>
               <Field data-disabled={actionsDisabled}>
@@ -93,7 +100,7 @@ export function GoalMessageQueue({
             </FieldGroup>
           </form>
         )}
-      </CollapsibleContent>
-    </Collapsible>
+      </PopoverContent>
+    </Popover>
   );
 }

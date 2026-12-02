@@ -585,6 +585,7 @@ export function GoalSession({
                           .reduce((total, gap) => total + gap.itemCount, 0) ?? 0}
                         unreadCount={activityWindow.unread}
                         brandMark={brandMark}
+                        artifactGoalId={isDesktopRuntime() ? session.goalId : undefined}
                         supervisor={"supervisor" in session && session.supervisor === true}
                       />
                     )}

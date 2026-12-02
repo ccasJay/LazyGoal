@@ -109,3 +109,4 @@ export { createBrowserTrajectoryRoutes, type BrowserTrajectoryRun, type BrowserT
 
 export { createBrowserModelInputRoutes, type BrowserModelInputSummary, type BrowserModelInputDetail } from "./browser-model-input";
 export { createBrowserRunSpecRoutes } from "./browser-run-spec";
+export { createBrowserRunArtifactRoutes } from "./browser-run-artifacts";

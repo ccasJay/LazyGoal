@@ -13,7 +13,8 @@ import type {
     TrajectoryReadQuery,
     TrajectoryReadResult,
 } from "../../runtime/src/index";
-import { goalMessageSourceKey, projectInteractionView } from "../../runtime/src/index";
+import { formatInteractionId, goalMessageSourceKey, isRunEnded, projectInteractionView } from "../../runtime/src/index";
+import { projectRunArtifactPaths } from "./browser-run-artifacts";
 import {
     NETWORK_ALL_OUTBOUND_NOTICE,
     type EffectiveSandboxReview,
@@ -462,6 +463,8 @@ export async function readBrowserGoalActivity(
     const selectedRuns = window.map((item) => runById.get(item.runId)!);
     const activity: BrowserActivityItem[] = [];
     const terminalByRun = new Map<string, NonNullable<BrowserActivityRunContext["terminalDetail"]>>();
+    const artifactsByRun = new Map<string, readonly string[]>();
+    const queuedStarts = new Set<string>();
     for (const run of selectedRuns) {
         const runWindow = windowByRun.get(run.runId)!;
         const boundedMessages = run.messages.slice(0, runWindow.messageCount);
@@ -473,6 +476,15 @@ export async function readBrowserGoalActivity(
         }
         const result = await readTrajectory({ goalId, runId: run.runId });
         const committed = result.committed.filter(event => event.sequence <= runWindow.committedThroughSequence);
+        const firstInput = boundedMessages[0]?.source;
+        if (run.runOrder > 0 && firstInput?.kind === "user_input" && committed.some(({ payload }) =>
+            payload.type === "session_input_applied" && payload.inputId === firstInput.inputId)) {
+            queuedStarts.add(run.runId);
+        }
+        if (isRunEnded(run.status)) {
+            const paths = projectRunArtifactPaths(committed);
+            if (paths.length > 0) artifactsByRun.set(run.runId, paths);
+        }
         const stageBoundaries = committed.filter(({ payload }) => payload.type === "run_stage_declared"
             || payload.type === "run_stage_rejected" || payload.type === "run_stage_accepted")
             .sort((left, right) => right.sequence - left.sequence);
@@ -546,6 +558,8 @@ export async function readBrowserGoalActivity(
         runOrder: run.runOrder,
         committedThroughSequence: windowByRun.get(run.runId)!.committedThroughSequence,
         ...(terminalByRun.has(run.runId) ? { terminalDetail: terminalByRun.get(run.runId)! } : {}),
+        ...(artifactsByRun.has(run.runId) ? { artifactPaths: artifactsByRun.get(run.runId)! } : {}),
+        ...(queuedStarts.has(run.runId) ? { queuedStart: true } : {}),
     }));
     const { stages, actionGroups } = projectActivityContexts(activity, pageItems);
     const page: BrowserActivityPage = {
@@ -608,7 +622,12 @@ function projectActivityMessage(
     run: ActivityRunSnapshot,
     stageId?: string,
 ): BrowserActivityMessageItem {
-    const summary = boundedActivityMessage(message.content, MAX_MESSAGE_LENGTH);
+    const noticePrefix = "ask_user:";
+    const questionnaireId = message.source.kind === "runtime_notice" && message.source.noticeId.startsWith(noticePrefix)
+        ? formatInteractionId("question", message.source.noticeId.slice(noticePrefix.length))
+        : undefined;
+    const content = questionnaireId === undefined ? message.content : message.content.replace(/^- \[[^\]\r\n]+\] /gm, "- ");
+    const summary = boundedActivityMessage(content, MAX_MESSAGE_LENGTH);
     return {
         type: "message",
         itemId: `message:${message.messageId}`,
@@ -622,6 +641,7 @@ function projectActivityMessage(
         ...(message.source.kind === "model_text" || message.source.kind === "stage_output"
             ? { sourceKey: goalMessageSourceKey(message.source) }
             : {}),
+        ...(questionnaireId === undefined ? {} : { questionnaireId }),
         runId: run.runId,
         position: {
             runId: run.runId,
@@ -631,7 +651,7 @@ function projectActivityMessage(
             order: message.position.order,
         },
         content: summary.content,
-        contentLength: message.content.length,
+        contentLength: content.length,
         truncated: summary.truncated,
     };
 }

@@ -401,6 +401,14 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer-mode-exit { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--muted); cursor: pointer; }
 .composer-mode-exit:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .composer textarea { display: block; flex: 1 1 auto; width: 100%; min-width: 0; height: auto; min-height: 34px; max-height: min(240px, 30dvh); field-sizing: content; resize: none; padding: 2px 0; border: 0; border-radius: 0; outline: none; background: none; color: var(--text); font-family: inherit; font-size: var(--font-size-base); line-height: 22px; }
+.composer-textarea-wrap { width: 100%; min-width: 0; }
+@supports not (field-sizing: content) {
+  .composer-textarea-wrap { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .composer-textarea-wrap > textarea,
+  .composer-textarea-wrap::after { grid-area: 1 / 1; min-height: 34px; max-height: min(240px, 30dvh); padding: 2px 0; font-family: inherit; font-size: var(--font-size-base); line-height: 22px; overflow-wrap: anywhere; }
+  .composer-textarea-wrap::after { content: attr(data-replicated-value) " "; white-space: pre-wrap; visibility: hidden; overflow: hidden; }
+  .composer-textarea-wrap > textarea { height: 100%; overflow-y: auto; }
+}
 .composer textarea:focus-visible { outline: none; box-shadow: none; }
 .composer textarea::placeholder { color: var(--muted); }
 .composer-tools { display: flex; flex: 0 0 auto; width: 100%; min-width: 0; max-width: 100%; min-height: 34px; align-items: center; justify-content: space-between; gap: 8px; margin-left: 0; }
@@ -441,8 +449,15 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .queue-status-count { flex: 0 0 auto; color: var(--muted); white-space: nowrap; }
 .queue-status-preview { min-width: 0; overflow: hidden; color: var(--subtle); text-overflow: ellipsis; white-space: nowrap; }
 .queue-status-chevron { flex: 0 0 auto; margin-left: auto; color: var(--muted); transition: transform 140ms ease; }
-.queued-input-status[data-state="open"] .queue-status-chevron { transform: rotate(90deg); }
-.queued-input-status-body { display: grid; gap: 6px; max-block-size: 36dvh; overflow: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.queued-input-status > button[data-state="open"] .queue-status-chevron { transform: rotate(90deg); }
+.queued-input-status-body { display: grid; gap: 8px; width: min(480px, var(--radix-popover-content-available-width)); max-block-size: var(--radix-popover-content-available-height); overflow: auto; overscroll-behavior: contain; padding: 8px; animation: none; }
+.queued-input-status-body ol { max-block-size: min(164px, 23dvh); overflow: auto; }
+.run-artifacts { display: grid; gap: 4px; margin-block: 10px 14px; padding-block-start: 8px; border-block-start: var(--border-width) solid var(--line); }
+.run-artifacts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.run-artifact-path { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.run-artifact-path svg { flex: none; }
+.run-artifact-actions { display: flex; flex-wrap: wrap; }
+.run-artifacts [role="alert"] { color: var(--danger); }
 .queued-input-item { min-width: 0; padding: 7px 8px; border: var(--border-width) solid var(--line); border-radius: 0; background: var(--panel); }
 .queued-input-item.is-steer { border-style: dashed; }
 .queued-input-item-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: var(--font-size-xs); }

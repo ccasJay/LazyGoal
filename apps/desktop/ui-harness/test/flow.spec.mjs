@@ -98,7 +98,16 @@ describe("desktop project flow", () => {
     await configureFirstModel();
     await openProject(projectA, "project-a");
 
-    await ui.startGoal(goalA.intent);
+    await ui.click(ui.NEW_GOAL_BUTTON);
+    const intent = await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA);
+    await intent.setValue("Reconcile the source records before making a decision. ".repeat(8));
+    await browser.waitUntil(() => browser.execute((selector) => {
+      const input = document.querySelector(selector);
+      return input.clientHeight > 70 && input.scrollHeight - input.clientHeight <= 1;
+    }, ui.COMPOSER_TEXTAREA), { timeout: 10_000, timeoutMsg: "Long draft did not expand to its content" });
+    await browser.saveScreenshot(join(artifacts, "01b-desktop-long-draft.png"));
+    await intent.setValue(goalA.intent);
+    await ui.click(ui.SEND_BUTTON);
     await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
     await writeFile(goalA.startMarker, "start");
@@ -150,6 +159,10 @@ describe("desktop project flow", () => {
 
     await ui.startGoal(goalQuestion.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+    const questionText = "Should I continue after this reply?";
+    await ui.waitForText(".question-region", questionText);
+    assert.equal(await ui.hasText(ui.TIMELINE, questionText), false);
+    await browser.saveScreenshot(join(artifacts, "04b-desktop-single-questionnaire.png"));
     await ui.click('//button[normalize-space(.)="Reply instead"]');
     const reply = await ui.waitForDisplayed('textarea[aria-label="Overall reply"]');
     await reply.setValue(goalQuestion.answer);
@@ -161,14 +174,40 @@ describe("desktop project flow", () => {
 
     await ui.click(".queued-input-status > button");
     await (await ui.waitForDisplayed('textarea[name="queuedMessage"]')).setValue(goalQuestion.queuedMessage);
+    await browser.saveScreenshot(join(artifacts, "04c-desktop-queue-popover.png"));
     await ui.click('//button[normalize-space(.)="Queue message"]');
-    await ui.waitForText('[aria-label="Queued messages"]', goalQuestion.queuedMessage);
+    await ui.waitForText(".queue-status-count", "1 queued");
+    await browser.waitUntil(async () => (await (await browser.$(".queued-input-status > button")).getAttribute("aria-expanded")) === "false");
     await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
     assert.equal(await ui.hasText(ui.USER_MESSAGE, goalQuestion.queuedMessage), false);
     await browser.saveScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
     await ui.click('//button[normalize-space(.)="Send reply"]');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalQuestion.queuedResponse);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText('//button[contains(@class,"timeline-run-summary")][strong[normalize-space(.)="Run 2"]]', "Started from queue");
+    await ui.waitForText(ui.TIMELINE, questionText);
+    assert.equal(await ui.hasText(ui.TIMELINE, "[o-1]"), false);
+    const artifactButton = await ui.waitForDisplayed(`button[aria-label="Open file ${goalQuestion.reportPath}"]`);
+    assert.equal(await browser.execute((node) => node.closest(".timeline-run-block").querySelector(".timeline-run-summary strong").textContent, artifactButton), "Run 1");
+    await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
+    assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
+    await browser.saveScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
+    await browser.execute(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original.apply(window, args);
+        const action = String(args[0]).match(/\/artifacts\/(open|reveal)$/)?.[1];
+        if (action) document.documentElement.dataset[`${action}ArtifactStatus`] = String(response.status);
+        return response;
+      };
+    });
+    for (const [action, label] of [["open", `Open file ${goalQuestion.reportPath}`], ["reveal", `Reveal ${goalQuestion.reportPath} in Finder`]]) {
+      await ui.click(`button[aria-label="${label}"]`);
+      await browser.waitUntil(() => browser.execute((key) => document.documentElement.dataset[key] === "200", `${action}ArtifactStatus`), {
+        timeout: 12_000, timeoutMsg: `The Desktop rejected the ${action} file action`,
+      });
+      execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
+    }
     assert.deepEqual((await modelCalls(goalQuestion.modelCallsFile)).slice(0, 2), [
       { model: "harness-model" }, { model: "harness-model-next" },
     ]);

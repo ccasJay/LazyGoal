@@ -768,6 +768,8 @@ export interface BrowserActivityMessageItem {
      * @pattern \S
      */
     readonly sourceKey?: string;
+    /** 问卷在会话中的交互标识，用于避免重复显示当前等待的题目。 @pattern \S */
+    readonly questionnaireId?: string;
     /** @pattern \S */
     readonly runId: string;
     readonly position: BrowserActivityPosition;
@@ -846,7 +848,14 @@ export interface BrowserActivityRunTerminalDetail {
     readonly message: string;
 }
 
-/** 一次读取涉及的 Run 上下文。 */
+/**
+ * 一次读取涉及的 Run 上下文。产物路径和排队来源均来自窗口提交水位内的事实。
+ * @example
+ * ```ts
+ * const run: BrowserActivityRunContext = { runId: "run-2", status: "completed", current: true,
+ *   runOrder: 1, committedThroughSequence: 8, queuedStart: true, artifactPaths: ["report.md"] };
+ * ```
+ */
 export interface BrowserActivityRunContext {
     /** @pattern \S */
     readonly runId: string;
@@ -861,6 +870,10 @@ export interface BrowserActivityRunContext {
      * @minimum 0 */
     readonly committedThroughSequence: number;
     readonly terminalDetail?: BrowserActivityRunTerminalDetail;
+    /** 该 Run 的首条用户消息是已消费的排队消息。 */
+    readonly queuedStart?: true;
+    /** 已结算 Run 由文件工具成功写入且未删除的执行目录相对路径。文件动作仍需复核当前文件。 */
+    readonly artifactPaths?: readonly string[];
 }
 
 /** 固定 Activity 窗口中单个 Run 的消息和轨迹上界。 */

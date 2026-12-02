@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
     createBrowserArchitectureRoutes,
     createBrowserModelInputRoutes,
+    createBrowserRunArtifactRoutes,
     createBrowserRunSpecRoutes,
     createBrowserTrajectoryRoutes,
     createBrowserWorkspaceRoutes,
@@ -9,6 +12,7 @@ import {
 } from "../../../packages/browser/src/index";
 import { createSessionMetricsRoutes } from "../../../packages/session-metrics/src/index";
 import type { ProjectReadApiDependencies } from "./project-instance";
+const execute = promisify(execFile);
 
 /**
  * 构造项目查询和架构指标采集的 HTTP 路由。
@@ -17,7 +21,8 @@ import type { ProjectReadApiDependencies } from "./project-instance";
  * workspace、architecture、trajectory、model-inputs 与 spec-drafts 复用 Web 入口的
  * 路由工厂；architecture 从当前项目的数据目录读取快照，并通过项目端口启动采集。
  * metrics 的公开路径不带 `/api` 前缀，因此挂到 `/api` 前缀下。
- * 指标路由使用同一 Origin allowlist，页面源不必与回环服务同源。
+ * 指标路由使用同一 Origin allowlist，页面源不必与回环服务同源。文件产物操作由
+ * Desktop 本机路由复核已提交来源与当前文件后调用 macOS。
  *
  * @param dependencies - 项目 Runtime 的只读依赖视图。
  * @param allowedOrigins - 启动方注入的页面 Origin allowlist。
@@ -37,6 +42,18 @@ export function createDesktopProjectReadRoutes(
 ): readonly BrowserProjectExtraRoute[] {
     return [
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },
+        {
+            prefix: "/",
+            routes: createBrowserRunArtifactRoutes(
+                dependencies.workspaceGoalStore,
+                dependencies.workspaceTrajectoryStore,
+                dependencies.workspaceRoot,
+                async (action, path) => {
+                    // 文本产物交给编辑器，避免用系统文件关联启动同名脚本。
+                    await execute("/usr/bin/open", [action === "reveal" ? "-R" : "-t", path], { timeout: 5_000 });
+                },
+            ),
+        },
         {
             prefix: "/",
             routes: createBrowserArchitectureRoutes(dependencies.workspaceRoot, {

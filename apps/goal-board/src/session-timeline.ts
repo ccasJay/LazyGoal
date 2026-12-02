@@ -34,7 +34,7 @@ import type { LiveTextBlock } from "./live-timeline";
  * ```
  */
 export type SessionTimelineEntry =
-  | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
+  | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition; readonly queuedStart?: true; readonly artifactPaths?: readonly string[] }
   | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
@@ -180,6 +180,8 @@ function projectRunEntries(
   const context = createRunContext(runItems, groups, outputDisplay, goalId);
   const entries: SessionTimelineEntry[] = [runEntry(run, runItems)];
   for (const item of runItems) {
+    if (item.type === "message" && item.questionnaireId !== undefined && state.interaction?.kind === "question"
+      && state.interaction.runId === item.runId && state.interaction.interactionId === item.questionnaireId) continue;
     const entry = projectRunItem(item, run.runId, context);
     if (entry !== undefined) entries.push(entry);
   }
@@ -374,6 +376,8 @@ function runEntry(run: BrowserActivityPage["runs"][number], runItems: readonly A
     status: run.status,
     position: runItems[0]?.position ?? defaultRunPosition(run),
     ...(run.terminalDetail === undefined ? {} : { detail: run.terminalDetail }),
+    ...(run.queuedStart === undefined ? {} : { queuedStart: run.queuedStart }),
+    ...(run.artifactPaths === undefined ? {} : { artifactPaths: run.artifactPaths }),
   };
 }
 
