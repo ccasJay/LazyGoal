@@ -243,6 +243,7 @@ export function useGoalBoardApp() {
     streamConnected: streamManager.streamConnected,
     stateStale: streamManager.stateStale,
     streamSynced: streamManager.streamSynced,
+    streamRejection: streamManager.streamRejection,
     metricsByGoal: goalsManager.metricsByGoal,
     currentModelCatalog: modelSelectionManager.currentModelCatalog,
     currentModelCatalogLoading: modelSelectionManager.currentModelCatalog === null

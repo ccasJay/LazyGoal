@@ -11,6 +11,7 @@ import {
   acceptControlSnapshot,
   applyControlEvent,
   disconnectControlStream,
+  rejectControlStream,
   selectControlGoal,
   beginControlIntent,
   createControlState,
@@ -20,6 +21,7 @@ import {
   settleControlIntent,
   verifyControlIntent as verifyIntentState,
 } from "../control/reducer";
+import type { StreamRejectionReason } from "../session-stream-recovery";
 import type { ControlResources, ControlState, GoalView } from "../control/types";
 import { verifyControlIntent, type ControlVerification } from "../control/verify";
 
@@ -58,6 +60,9 @@ export function useControlIntents() {
   const disconnect = useCallback((view: GoalView): void => {
     update((current) => current.view === view ? disconnectControlStream(current) : current);
   }, [update]);
+  const reject = useCallback((view: GoalView, reason: StreamRejectionReason): void => {
+    update((current) => current.view === view ? rejectControlStream(current, reason) : current);
+  }, [update]);
 
   const submit = useCallback(async (intent: BrowserControlIntentCommand): Promise<BrowserControlReceipt> => {
     update((current) => beginControlIntent(current, intent));
@@ -91,7 +96,7 @@ export function useControlIntents() {
     update((current) => mergeControlResources(current, resources));
   }, [update]);
 
-  return { state, currentState, ownsView, selectGoal, acceptSnapshot, disconnect, submit, verify, discard, applyEvent, markFresh, mergeResources };
+  return { state, currentState, ownsView, selectGoal, acceptSnapshot, disconnect, reject, submit, verify, discard, applyEvent, markFresh, mergeResources };
 }
 
 /** 页面共享的控制状态与命令入口。 */

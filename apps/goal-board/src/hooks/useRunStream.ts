@@ -10,7 +10,7 @@ import {
   reconcileCandidatePresentation,
 } from "../session-output-consumer";
 import { readScopesForEvent } from "../control/event-routing";
-import { releaseObservation } from "../session-stream-recovery";
+import { releaseObservation, streamRejectionReason } from "../session-stream-recovery";
 import type { GoalView } from "../control/types";
 import type { ControlIntents } from "./useControlIntents";
 import {
@@ -80,7 +80,7 @@ export function useRunStream({
   onSessionConfirmed: () => void;
   onReadScopes: (view: GoalView, scopes: readonly BrowserControlScope[], signal: AbortSignal) => Promise<void>;
 }) {
-  const { currentState, ownsView, applyEvent, disconnect } = control;
+  const { currentState, ownsView, applyEvent, disconnect, reject } = control;
   const { view, snapshot, connection } = control.state;
   const selectedGoalId = view?.goalId ?? null;
   const session = snapshot?.goal ?? null;
@@ -246,9 +246,12 @@ export function useRunStream({
       });
 
     const listen = async () => {
+      // 重建订阅后先等新连接的 state_sync 确认权威状态，再接收后续进度。
+      let reconnected = false;
       while (active()) {
         const reads = new AbortController();
         connectionReads = reads;
+        let awaitingSync = reconnected;
         let resetLiveContent = false;
         const resetAfterSync = () => {
           if (!active() || reads.signal.aborted || resetLiveContent || !currentState().connection.synced) return;
@@ -279,6 +282,8 @@ export function useRunStream({
           for await (const event of browserApi.events(view.goalId, controller.signal)) {
             if (!active()) return;
             if (event.goalId !== view.goalId) continue;
+            if (event.type === "state_sync") awaitingSync = false;
+            else if (awaitingSync) continue;
             const before = currentState();
             const matchesRun = !("runId" in event) || event.runId === before.snapshot?.session.runId;
             const changed = applyEvent(view, event);
@@ -407,12 +412,27 @@ export function useRunStream({
                 break;
             }
           }
-        } catch {
+        } catch (error) {
+          const rejection = streamRejectionReason(error);
+          if (rejection !== undefined) {
+            // 明确拒绝不会再自行恢复：停止重试，保留已确认内容并标记可能过期。
+            textBatcher.clear();
+            sourceRef.current = null;
+            liveOrderRef.current = 0;
+            sourceOrdersRef.current.clear();
+            resetPreview();
+            setLiveEvents([]);
+            setProgressEntries([]);
+            setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "", candidates: [], unconfirmed: false }));
+            reject(view, rejection);
+            return;
+          }
           // 读取异常与正常断开都交由同一重连路径处理。
         } finally {
           reads.abort();
         }
         if (!active()) return;
+        reconnected = true;
         disconnect(view);
         await delay();
       }
@@ -428,7 +448,7 @@ export function useRunStream({
       if (release.cancelPendingFrames) textBatcher.dispose();
     };
   }, [acceptDelta, applyEvent, closeSource, commitPreview, currentState, disconnect, hasSession, nextLiveOrder,
-    onSessionConfirmed, ownsView, resetPreview, textBatcher, view]);
+    onSessionConfirmed, ownsView, reject, resetPreview, textBatcher, view]);
 
   return {
     liveText,
@@ -441,5 +461,6 @@ export function useRunStream({
     streamConnected: connection.connected,
     stateStale: connection.stale || connection.staleScopes.includes("session"),
     streamSynced: connection.synced,
+    streamRejection: connection.rejection ?? null,
   };
 }

@@ -109,6 +109,7 @@ export function GoalSession({
     streamConnected,
     streamSynced,
     stateStale,
+    streamRejection,
     metricsByGoal,
     currentModelName,
     currentModelCatalog,
@@ -258,6 +259,7 @@ export function GoalSession({
     connected: streamConnected,
     synced: streamSynced,
     stale: stateStale,
+    ...(streamRejection === null ? {} : { rejection: streamRejection }),
   });
   const currentRun = activityPage?.runs.find((run) => run.current);
   const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;

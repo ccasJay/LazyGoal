@@ -7,6 +7,7 @@ import type {
   BrowserSessionInputOutcome,
 } from "../../../../packages/web-contracts/src/index";
 import type { ControlConnection, ControlIntentState, ControlResources, ControlState, ControlVerification } from "./types";
+import type { StreamRejectionReason } from "../session-stream-recovery";
 import { applyToolActivityEvent } from "./tool-activity";
 
 const MAX_CONTROL_INTENTS = 64;
@@ -48,11 +49,39 @@ export function selectControlGoal(state: ControlState, goalId: string | null): C
   };
 }
 
-/** 断开当前 SSE 连接，保留最后确认的内容。 */
+/** 断开当前 SSE 连接，保留最后确认的内容。暂时断线不保留旧拒绝原因。 */
 export function disconnectControlStream(state: ControlState): ControlState {
   return {
     ...state,
-    connection: { ...state.connection, connected: false, synced: false, stale: true, syncRevision: null },
+    connection: { ...state.connection, connected: false, synced: false, stale: true, syncRevision: null, rejection: undefined },
+  };
+}
+
+/**
+ * 记录当前订阅被明确拒绝，停止后续自动重试。
+ *
+ * @remarks
+ * 保留最后确认的内容，但标记为可能过期；同一视图的新订阅成功后清除该原因。
+ *
+ * @param state - 当前控制状态。
+ * @param reason - 服务端稳定拒绝原因。
+ * @returns 带有拒绝原因的连接状态。
+ * @example
+ * ```ts
+ * const next = rejectControlStream(state, "goal_unreadable");
+ * ```
+ */
+export function rejectControlStream(state: ControlState, reason: StreamRejectionReason): ControlState {
+  return {
+    ...state,
+    connection: {
+      ...state.connection,
+      connected: false,
+      synced: false,
+      stale: true,
+      syncRevision: null,
+      rejection: reason,
+    },
   };
 }
 
@@ -355,7 +384,7 @@ function applyStateSync(
   const syncRevision = Math.max(state.connection.syncRevision ?? 0, revision);
   const connecting = {
     ...state,
-    connection: { ...state.connection, connected: true, synced: false, syncRevision },
+    connection: { ...state.connection, connected: true, synced: false, syncRevision, rejection: undefined },
   };
   if (event.snapshot?.session.commitRevision === revision && event.snapshot.session.runId === event.state.runId) {
     const next = acceptControlSnapshot(connecting, event.snapshot);

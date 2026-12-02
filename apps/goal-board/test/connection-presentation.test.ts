@@ -49,3 +49,20 @@ test("任何非 linked 状态都不把断线描述为失败或完成", () => {
     assert.equal(connection.allowsNewDecisions, false);
   }
 });
+
+test("明确拒绝优先于其他状态并显示对应原因", () => {
+  const cases = [
+    { rejection: "unauthorized", label: "Sign in again" },
+    { rejection: "project_not_open", label: "Project closed" },
+    { rejection: "goal_not_found", label: "Goal missing" },
+    { rejection: "goal_unreadable", label: "Goal unreadable" },
+  ] as const;
+  for (const { rejection, label } of cases) {
+    const connection = selectConnectionPresentation({ connected: true, synced: true, stale: false, rejection });
+    assert.equal(connection.state, "stale");
+    assert.equal(connection.label, label);
+    assert.equal(connection.allowsNewDecisions, false);
+    assert.equal(connection.isOutdated, true);
+    assert.ok(connection.detail !== undefined && connection.detail.length > 0);
+  }
+});
