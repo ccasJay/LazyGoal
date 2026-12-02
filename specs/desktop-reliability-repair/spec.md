@@ -72,6 +72,6 @@ R2、R5 的诊断使用项目标识、Goal 标识与错误类别，排除凭据�
 ## 执行记录
 
 - 状态：blocked
-- 验证：e21e26f6 · 2026-12-02T18:33:58+08:00
-- 结果：R1–R6 定向检查均通过：关闭请求期限与同一宿主重开、坏快照隔离与拒绝并保留数据、blocked Run 取消并清理恢复记录、SSE 明确拒绝停止重试、503 后自动重连并恢复已保存正文。全量 TS 测试 3467/3467 通过；check:docs、check:dependencies、GEPA adapter 与 macOS UI harness 通过（含项目重开提示、坏快照提示、拒绝与重连回归）。
-- 未决：npm test 在既有数据契约制品检查处停止：9 个生成 validator 与生成器输出不一致，在基线 25ca96f2 上同样复现，与本次改动无关；其余阶段已单独执行并通过。R3 场景未产生文件产物，产物保留仅由取消转换不触碰消息与产物引用保证。R6 覆盖 503 暂时故障，未模拟已建立连接的突然中断（同一重连路径）。UI harness 复跑一次时既有 Project A 瞬时正文断言偶发失败，重跑通过。
+- 验证：ac64388d · 2026-12-02T19:44:58+08:00
+- 结果：R1–R6 定向检查在合并后的 ac64388d 上通过：R1 关闭中重开与同一宿主重开、R2/R5 坏快照隔离与拒绝诊断、R3 blocked Run 取消并清理恢复记录、R4 SSE 明确拒绝停止重试、R6 503 自动重连。local-host 21/21、startup-goal-snapshot-scan 3/3、browser-project-routes 6/6、goal-board 定向 29/29、check:docs、check:dependencies、contracts:generate --check 通过；UI harness 通过（首次运行命中既有瞬时正文 flake）。goal-server build 仅保留 5 个基线类型错误。
+- 未决：npm test 仍有 3 个失败：2 个来自未跟踪的 apps/goal-board/test/desktop-settings.test.tsx（导入尚不存在的 DesktopSettingsPage，不属于本 Spec）；1 个 packages/runtime/test/git-sandbox-authorization.test.ts 在并行全量下失败，单文件复跑 2/2 通过，判定为并发或环境 flake。R3 未产生文件产物，产物保留由取消转换不触碰消息与产物引用保证；R6 未模拟已建立连接的突然中断。
