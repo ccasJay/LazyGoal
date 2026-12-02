@@ -22,7 +22,11 @@ const projectErrorMessages: Record<string, string> = {
     "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
   project_goal_unreadable: "This project cannot be opened because saved Goal data could not be read.",
-  project_close_failed: "The project could not be closed.",
+  project_close_failed:
+    "The project could not be closed. Goals that are already running keep going; retry Close in a moment.",
+  project_not_open: "This project is already closed. Reload the project list to see the current projects.",
+  invalid_workspace_id: "This project is no longer open in this app. Reload the project list, then reopen its directory.",
+  unauthorized: "This app is no longer signed in to the local service. Reopen the app to restore access.",
   invalid_project_request: "The selected path cannot be opened.",
   invalid_project_response: "The backend returned an unexpected project response.",
 };
@@ -171,6 +175,11 @@ export function ProjectPicker() {
         )}
         <section className="project-picker-list" aria-labelledby="project-picker-open">
           <h2 id="project-picker-open">Open projects</h2>
+          {projects !== null && projects.length > 0 && (
+            <p className="project-picker-note">
+              Goals that are running keep going after you close a project.
+            </p>
+          )}
           {listError !== null ? (
             <p className="project-picker-error" role="alert">
               {listError}
