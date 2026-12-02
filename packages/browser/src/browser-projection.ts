@@ -505,6 +505,13 @@ export async function readBrowserGoalActivity(
                 terminalByRun.set(run.runId, projectActivityTerminalDetail(committed, failed.payload, failed.sequence));
             }
         }
+        if (run.status === "cancelled") {
+            const cancelled = [...committed].reverse().find(event => event.payload.type === "run_cancelled");
+            if (cancelled?.payload.type === "run_cancelled") {
+                const detail = projectCancelledTerminalDetail(cancelled.payload.reason);
+                if (detail !== undefined) terminalByRun.set(run.runId, detail);
+            }
+        }
         const toolStates = projectActivityToolStates(committed);
         for (const event of result.committed) {
             if (event.sequence > runWindow.committedThroughSequence || !isBrowserActivityFact(event.eventType)) continue;
@@ -1671,6 +1678,21 @@ export function projectBrowserRunStages(
  * @remarks
  * 只使用来源、尝试次数与稳定分类；不复制反馈正文，避免把内部约束或模型原文带到浏览器。
  */
+/**
+ * 从已提交的取消事实生成 Activity 终态摘要。
+ *
+ * @remarks
+ * 只转换由执行所有者退出产生的取消；用户终止沿用既有展示，不额外声明原因。
+ * 摘要不包含快照正文或内部身份。
+ */
+function projectCancelledTerminalDetail(
+    reason: string,
+): NonNullable<BrowserActivityRunContext["terminalDetail"]> | undefined {
+    return reason === "execution_owner_exited"
+        ? { message: "The execution process exited while this run was waiting. The run was stopped; saved history and artifacts are kept." }
+        : undefined;
+}
+
 function projectActivityTerminalDetail(
     committed: readonly TrajectoryEvent[],
     failed: Extract<TrajectoryEvent["payload"], { readonly type: "run_failed" | "execution_error" }>,

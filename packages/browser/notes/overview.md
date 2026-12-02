@@ -71,7 +71,7 @@ SIGINT 通过 Runtime 已有关闭协调器冻结检查点、取消执行并关�
 
 ## 轨迹查看
 
-Activity 按已提交来源关联问卷与队列。问卷通知投影为可读文字与交互身份，当前待答表单由会话状态决定。Run 的队列来源取自首条用户消息对应的应用事实。结算后的产物路径来自已提交的文件工具结果，供 Desktop [产物操作](../../../apps/goal-server/notes/desktop-api.md#项目请求) 复核。
+Activity 按已提交来源关联问卷与队列。问卷通知投影为可读文字与交互身份，当前待答表单由会话状态决定。Run 的队列来源取自首条用户消息对应的应用事实。由执行所有者退出产生的取消在 Run 终态摘要中说明原因；结算后的产物路径来自已提交的文件工具结果，供 Desktop [产物操作](../../../apps/goal-server/notes/desktop-api.md#项目请求) 复核。
 
 PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父程序 Action 和调用序号。会话步骤只计父 `execute_program`，内部调用保留在原始轨迹，轨迹摘要可通过 `programId` 与 `program_started` 反查父 Action。资源预留事件不产生会话步骤。
 

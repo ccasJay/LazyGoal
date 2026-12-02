@@ -140,6 +140,15 @@ function completionResponse(body) {
         return completed(body, "The marker was written.", `approval-complete-${state.approvalCalls}`);
     }
 
+    const waitIntent = process.env.SCRIPTED_MODEL_WAIT_INTENT;
+    if (typeof waitIntent === "string" && waitIntent.length > 0
+        && JSON.stringify(body.messages).includes(waitIntent)
+        && toolNamesOf(body).includes("system_wait_for_input")) {
+        return new Response(toolFrames("system_wait_for_input", {
+            reason: "Waiting for the operator to authorize the next step.",
+        }, "scripted-wait"), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+
     state.runCalls += 1;
     if (state.runCalls === 1) {
         return new Response(toolFrames("ask_user", {

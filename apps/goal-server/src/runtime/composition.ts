@@ -1502,6 +1502,8 @@ async function assembleRuntimeComposition(
             runTrackedOperation("revoke_grant", () => rawCommands.revokeGrant(request)),
         reviewActionApproval: (request, control) =>
             runTrackedOperation("review_action_approval", () => rawCommands.reviewActionApproval(request, control)),
+        settleExitedBlockedRun: (ref, reason) =>
+            runTrackedOperation("settle_exited_blocked_run", () => rawCommands.settleExitedBlockedRun(ref, reason)),
     };
     const launcher = {
         async launch(request: Parameters<typeof launch>[0], control?: Parameters<typeof launch>[2]) {

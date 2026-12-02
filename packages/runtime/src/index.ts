@@ -497,7 +497,7 @@ export {
     RunRecoveryReader,
     type RunRecoveryReaderDependencies,
 } from "./run-recovery-reader";
-export type { RunnerDependencies, RunnerResult, SandboxPlanResolver } from "./runner";
+export type { RunnerDependencies, RunnerResult, SandboxPlanResolver, SettleExitedBlockedRunResult } from "./runner";
 export { InlineScheduler } from "./inline-scheduler";
 export { SUPERVISOR_PROFILE_ID } from "./agent-profile";
 export type {

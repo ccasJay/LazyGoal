@@ -895,6 +895,54 @@ export class TriggerStore {
     }
 
     /**
+     * 在已确认退出的 Worker 所持 Run 结算为取消后，释放队列绑定并移除恢复记录。
+     *
+     * @remarks
+     * 只处理与给定 Worker 代次匹配、仍为 `pending` 的恢复记录。调用方应已确认原 Run
+     * 不再需要派发或恢复；本方法把队列记录置为终态并删除恢复记录，不修改 Goal Snapshot。
+     * 重复调用或记录已清理时返回 `false`，不改变队列。
+     *
+     * @param owner - 当前工作区的 Supervisor 所有权。
+     * @param input - 已确认退出的 Worker 与 Goal 身份。
+     * @returns 本次是否清理了恢复记录。
+     * @throws 恢复记录与队列绑定不匹配或存储失败时抛出。
+     * @example
+     * ```ts
+     * await store.settleCancelledRecovery(owner, { goalId, workerId, generation });
+     * ```
+     */
+    async settleCancelledRecovery(
+        owner: SupervisorOwnership,
+        input: Pick<TriggerWorkerRecoveryRecord, "goalId" | "workerId" | "generation">,
+    ): Promise<boolean> {
+        return owner.runExclusive(JSON.stringify(["worker-recovery", input.goalId]), async () => {
+            this.database.exec("BEGIN IMMEDIATE");
+            try {
+                const recovery = this.workerRecovery(input.goalId);
+                if (recovery === undefined || recovery.status !== "pending"
+                    || recovery.workerId !== input.workerId || recovery.generation !== input.generation) {
+                    this.database.exec("COMMIT");
+                    return false;
+                }
+                const queue = this.queueRecord(input.goalId);
+                if (queue === undefined || queue.workerId !== input.workerId || queue.generation !== input.generation
+                    || (queue.status !== "claimed" && queue.status !== "waiting")) {
+                    throw new Error("Cancelled Goal recovery does not match an active Goal binding");
+                }
+                this.database.prepare(`UPDATE trigger_goal_queue SET status = 'terminal'
+                    WHERE goal_id = ? AND worker_id = ? AND generation = ?`)
+                    .run(input.goalId, input.workerId, input.generation);
+                this.database.prepare("DELETE FROM trigger_worker_recoveries WHERE goal_id = ?").run(input.goalId);
+                this.database.exec("COMMIT");
+                return true;
+            } catch (error) {
+                this.database.exec("ROLLBACK");
+                throw error;
+            }
+        });
+    }
+
+    /**
      * 持久化 Worker 对 Goal 的等待或终态报告。
      *
      * @remarks

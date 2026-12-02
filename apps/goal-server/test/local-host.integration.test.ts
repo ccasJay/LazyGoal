@@ -27,6 +27,7 @@ import {
     type ProjectInstance,
 } from "../src/project-instance";
 import { runServerSession } from "../src/cli";
+import { DESKTOP_PROJECT_RUNTIME_ENV } from "../src/runtime";
 import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
 
 const require = createRequire(import.meta.url);
@@ -720,6 +721,62 @@ test("reopening a project that is still closing fails fast and succeeds after se
     } finally {
         releaseRead.resolve(undefined);
         await host.close().catch(() => undefined);
+        await environment.cleanup();
+    }
+});
+
+test("a blocked Run is cancelled after its execution owner exits", { timeout: 120_000 }, async () => {
+    const environment = await createEnvironment();
+    environment.env[DESKTOP_PROJECT_RUNTIME_ENV] = "1";
+    environment.env.SCRIPTED_MODEL_WAIT_INTENT = "Wait until the operator authorizes.";
+    const goalId = "blocked-owner-exit-goal";
+    const host = new LocalHost({ env: environment.env });
+    const restartedHost = new LocalHost({ env: environment.env });
+    try {
+        const project = await host.openProject(environment.projectA);
+        await project.createGoal({
+            goalId,
+            inputId: "blocked-create",
+            intent: "Wait until the operator authorizes.",
+        });
+        const waiting = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
+        const state = await project.readState(goalId);
+        assert.equal(state?.waitingFor, "blocked");
+        assert.equal(state?.executionOwner, true);
+        const runId = waiting.state.run.id;
+        const messageIds = waiting.state.messages.map((message) => message.messageId);
+
+        await killWorkerProcesses();
+
+        const cancelled = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "cancelled");
+        assert.equal(cancelled.state.run.id, runId);
+        assert.deepEqual(cancelled.state.messages.map((message) => message.messageId), messageIds,
+            "committed history is preserved");
+        const settled = await project.readState(goalId);
+        assert.equal(settled?.queuePaused, true, "the next queue round stays paused");
+        assert.equal(settled?.needsRecovery, false);
+
+        const port = project.createGoalApiPort();
+        assert.ok(port.readActivity !== undefined);
+        const activity = await port.readActivity(goalId, {});
+        assert.equal(activity.ok, true);
+        if (!activity.ok) assert.fail("expected an activity page");
+        const run = activity.page.runs.find((item) => item.runId === runId);
+        assert.equal(run?.status, "cancelled");
+        assert.match(run?.terminalDetail?.message ?? "", /execution process exited/);
+
+        // 重复观察与重启都不会重新派发原 Run。
+        await project.listGoals();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        assert.equal((await project.readGoalState(goalId))?.state.run.status, "cancelled");
+        await host.close().catch(() => undefined);
+        const reopened = await restartedHost.openProject(environment.projectA);
+        assert.equal((await reopened.readGoalState(goalId))?.state.run.id, runId);
+        assert.equal((await reopened.readGoalState(goalId))?.state.run.status, "cancelled");
+    } finally {
+        await host.close().catch(() => undefined);
+        await restartedHost.close().catch(() => undefined);
+        await killWorkerProcesses();
         await environment.cleanup();
     }
 });

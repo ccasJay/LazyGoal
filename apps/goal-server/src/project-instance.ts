@@ -1510,10 +1510,16 @@ export async function startProject(options: {
             cwd: projectRuntime.workspaceRoot,
             dataDirectory,
             env,
-            ...(desktop ? { desktopQueueAdmission: new SessionInputAdmission({
-                store: projectRuntime.checkpointStore,
-                committer: projectRuntime.checkpointCommitter,
-            }) } : {}),
+            ...(desktop ? {
+                desktopQueueAdmission: new SessionInputAdmission({
+                    store: projectRuntime.checkpointStore,
+                    committer: projectRuntime.checkpointCommitter,
+                }),
+                settleExitedBlockedRun: async ({ goalId, runId }: { readonly goalId: string; readonly runId: string }) => {
+                    const result = await projectRuntime.commands.settleExitedBlockedRun({ goalId, runId }, "execution_owner_exited");
+                    return result.ok ? "settled" as const : "skipped" as const;
+                },
+            } : {}),
             notifyGoalSaved: (goalId) => projectRuntime.sessionMetricsService.notifyGoalSaved(goalId),
             notifyModelCallMetric: (event) => {
                 if (event.phase === "started") {
