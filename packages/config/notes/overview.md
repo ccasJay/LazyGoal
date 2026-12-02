@@ -39,6 +39,16 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 凭据只允许存在于设置文件与进程内配置，不得进入 Goal、Trajectory、Benchmark 产物或 Diagnostic Trace。
 [`api-key-mask.ts`](../src/api-key-mask.ts) 是响应与界面展示凭据的唯一掩码来源。
 
+## 项目登记表
+
+`<home>/projects.json` 记录用户显式添加过的项目：`{ schemaVersion: 1, projects: [{ workspaceId, workspaceRoot }] }`。
+`workspaceId` 来自添加时的工作区身份计算，`workspaceRoot` 是规范化后的绝对路径，同一标识最多出现一次。
+登记表只表达「用户希望它留在项目列表里」，不表示项目实例是否已装配；目录暂时不存在时条目保留，读取也不判断目录当前是否可用。
+
+文件缺失视为空列表；版本不支持、条目缺字段、根目录不是绝对路径或标识重复都按损坏拒绝，读取不修复、不迁移。
+[`project-registry.ts`](../src/project-registry.ts) 负责校验与写入；原子替换与按文件串行化由
+[`durable-file.ts`](../src/durable-file.ts) 提供，设置文件写入复用同一组原语。
+
 ## 依赖边界
 
 ```text

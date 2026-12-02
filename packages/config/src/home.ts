@@ -18,6 +18,8 @@ export interface LazyGoalHomePaths {
     readonly homeDirectory: string;
     /** 全局设置文件。 */
     readonly settingsFile: string;
+    /** 用户显式添加过的项目登记表。 */
+    readonly projectRegistryFile: string;
     /** Agent JSON Profile 目录。 */
     readonly agentProfilesDir: string;
     /** workspace 隔离目录。 */
@@ -121,6 +123,7 @@ export function resolveLazyGoalHomePaths(
     return {
         homeDirectory,
         settingsFile: join(homeDirectory, "settings.json"),
+        projectRegistryFile: join(homeDirectory, "projects.json"),
         agentProfilesDir: join(homeDirectory, "agent-profiles"),
         workspacesDir: join(homeDirectory, "workspaces"),
         cacheDir: join(homeDirectory, "cache"),

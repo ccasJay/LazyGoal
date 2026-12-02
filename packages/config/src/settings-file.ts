@@ -1,6 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
-import { chmod, link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+
+import { serializeFileWrite, writeFileAtomic } from "./durable-file";
 
 import {
     applyEdits,
@@ -15,8 +17,6 @@ import {
 /** 按路径修改时统一采用的排版：两空格缩进、`\n` 换行，仅作用于被改动的片段。 */
 const FORMATTING: FormattingOptions = { insertSpaces: true, tabSize: 2, eol: "\n" };
 
-/** 同一文件的读改写按调用顺序串行化，避免同进程内的并发写入互相覆盖。 */
-const queues = new Map<string, Promise<void>>();
 const EMPTY_SETTINGS_TEXT = "{}\n";
 const MISSING_SETTINGS_VERSION = { mtimeMs: 0, sha256: digestOf(EMPTY_SETTINGS_TEXT) };
 
@@ -197,7 +197,7 @@ export function parseSettingsText(text: string): Record<string, unknown> {
  * ```
  */
 export async function readSettingsSnapshot(filePath: string, includeMissing = false): Promise<SettingsFileSnapshot | undefined> {
-    return serialize(filePath, async () => {
+    return serializeFileWrite(filePath, async () => {
         let text: string;
         try {
             text = await readFile(filePath, "utf8");
@@ -254,9 +254,9 @@ export function applySettingsEdits(text: string, edits: readonly SettingsEdit[])
  * ```
  */
 export async function writeSettingsFile(filePath: string, text: string): Promise<SettingsFileVersion> {
-    return serialize(filePath, async () => {
+    return serializeFileWrite(filePath, async () => {
         parseSettingsText(text);
-        await writeAtomic(filePath, text);
+        await writeFileAtomic(filePath, text);
         return { mtimeMs: (await stat(filePath)).mtimeMs, sha256: digestOf(text) };
     });
 }
@@ -285,7 +285,7 @@ export async function updateSettingsFile(
     edits: readonly SettingsEdit[],
     allowCreation = false,
 ): Promise<SettingsFileVersion> {
-    return serialize(filePath, async () => {
+    return serializeFileWrite(filePath, async () => {
         const create = allowCreation && expected.mtimeMs === MISSING_SETTINGS_VERSION.mtimeMs
             && expected.sha256 === MISSING_SETTINGS_VERSION.sha256;
         const existing = await readFile(filePath, "utf8").catch((error: unknown) => {
@@ -302,7 +302,7 @@ export async function updateSettingsFile(
         const next = applySettingsEdits(existing ?? EMPTY_SETTINGS_TEXT, edits);
         parseSettingsText(next);
         try {
-            await writeAtomic(filePath, next, create);
+            await writeFileAtomic(filePath, next, create);
         } catch (error) {
             if (create && (error as NodeJS.ErrnoException).code === "EEXIST") {
                 throw new SettingsFileConflictError(expected, undefined);
@@ -313,28 +313,8 @@ export async function updateSettingsFile(
     });
 }
 
-function serialize<Result>(filePath: string, action: () => Promise<Result>): Promise<Result> {
-    const previous = queues.get(filePath) ?? Promise.resolve();
-    const result = previous.then(action, action);
-    queues.set(filePath, result.then(() => undefined, () => undefined));
-    return result;
-}
-
 function digestOf(text: string): string {
     return createHash("sha256").update(text, "utf8").digest("hex");
-}
-
-async function writeAtomic(filePath: string, text: string, createOnly = false): Promise<void> {
-    await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
-    const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        await writeFile(temporary, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
-        if (createOnly) await link(temporary, filePath);
-        else await rename(temporary, filePath);
-        if (process.platform !== "win32") await chmod(filePath, 0o600);
-    } finally {
-        await unlink(temporary).catch(() => undefined);
-    }
 }
 
 function diagnosticsOf(text: string, errors: readonly ParseError[]): readonly SettingsDiagnostic[] {

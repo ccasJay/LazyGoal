@@ -17,6 +17,19 @@ export {
     readLLMConfig,
 } from "./llm-config";
 export {
+    ProjectRegistryFileError,
+    readProjectRegistry,
+    writeProjectRegistry,
+} from "./project-registry";
+export type {
+    ProjectRegistryDocument,
+    RegisteredProject,
+} from "./project-registry";
+export {
+    serializeFileWrite,
+    writeFileAtomic,
+} from "./durable-file";
+export {
     applySettingsEdits,
     parseSettingsText,
     readSettingsSnapshot,
