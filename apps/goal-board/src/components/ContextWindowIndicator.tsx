@@ -8,9 +8,11 @@ const contextPercent = new Intl.NumberFormat("en", { style: "percent", maximumFr
 
 /** 在模型控件旁显示工作窗口；采用纯悬浮或键盘聚焦显隐，向上定位避免遮挡底部指标行。 */
 export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
-  const usage = state?.kind === "ready" ? state.value.contextUsage ?? null : null;
-  const capacity = state?.kind === "ready" ? state.value.contextCapacity : null;
+  const snapshot = state?.kind === "ready" || state?.kind === "stale" ? state.value : undefined;
+  const usage = snapshot?.contextUsage ?? null;
+  const capacity = snapshot?.contextCapacity ?? null;
   const loading = state === undefined;
+  const stale = state?.kind === "stale";
   const label = loading ? "Loading usage…" : usage === null ? "Usage unavailable" : `${contextPercent.format(usage.usedPercent)} full`;
   const tokens = usage === null ? null
     : `${usage.usedPercent === 1 ? "≥" : ""}${metricNumber(Math.round(usage.usedPercent * usage.capacityTokens))} / ${metricNumber(usage.capacityTokens)} tokens used`;
@@ -22,6 +24,7 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
   const notes = [
     usage?.estimated ? "Estimated from the request" : null,
     capacity?.source === "configured" ? "Configured limit" : null,
+    stale ? "Temporarily unavailable; showing the last recorded usage" : null,
   ].filter(Boolean).join(", ");
 
   return (
@@ -33,7 +36,7 @@ export function ContextWindowIndicator({ state }: { state?: MetricsState }) {
             variant="ghost"
             size="icon"
             className="context-window-trigger"
-            aria-label={`Context window: ${label}`}
+            aria-label={`Context window: ${label}${stale ? " (not updated)" : ""}`}
             data-context-state={loading ? "loading" : usage === null ? capacity === null ? "unavailable" : "capacity-only" : usage.estimated ? "estimated" : "reported"}
           >
             {usage === null

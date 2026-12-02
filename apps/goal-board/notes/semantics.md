@@ -10,7 +10,7 @@
 | UI harness 构建 | `--mode ui-harness` 的构建在启动前加载 WebdriverIO 前端插件，并把项目目录选择交给测试命令；常规构建不加载插件，也不调用测试命令。 | [Goal Board](../README.md) | [入口](../src/main.tsx)、[项目选择页](../src/components/ProjectPicker.tsx) |
 | shadcn UI | 官方 Radix 组件源码、Tailwind 样式与 LazyGoal 品牌语义变量；通用交互不重复自制。 | [Goal Board](../README.md) | [组件配置](../components.json)、[品牌主题](../src/ui.css) |
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |
-| 底部指标行 | 输入框下方独立展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
+| 底部指标行 | 输入框下方独立展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。暂时失败时保留上次数字并标记 Not updated，首次失败只显示状态，目标不存在时清除数字并说明原因。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
 | 历史执行折叠 | Run 默认全部展开；折叠后只保留 Run 标题行，不再保留部分来源。折叠状态按 Run 身份记录，追加内容与结算不覆盖用户选择。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
@@ -95,7 +95,7 @@
 | 轨迹时间线聚合 | 头部已提交事件总数与类型分布取自服务端 timeline 聚合，不受当前事件页限制；概览轨道仍只覆盖当前事件页。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[轨迹 API](../src/api.ts) |
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
 | 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory-event-inspector.tsx) |
-| 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖，删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
+| 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖；暂时故障保留上次快照并标记时效，恢复后替换；目标不存在时丢弃数字并保留原因；删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
 | 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 页不渲染输入区。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
 | Think activity | 同一 Step 内独立展示的显式思考目标、进行状态及已提交分析；可定位原轨迹。 | [Goal Board](../README.md) | [活动投影](../src/activity-projector.ts)、[轨迹详情](../src/trajectory-event-summary.tsx) |
 | 审批参数编辑与审阅 | 同一工具的 JSON 参数编辑、只读预检与原／最终参数差异确认；再次编辑使旧审阅失效。 | [Goal Board](../README.md) | [交互面板](../src/interaction-panel.tsx) |
@@ -104,5 +104,5 @@
 | 跨页活动上下文 | 按 Run 及阶段恢复标题，阶段／Action 来源未全部加载时保留完整性提示；相邻页合并后更新。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts)、[Activity 窗口](../src/activity-page-window.ts) |
 | Bash 活动标题 | 简单命令按确定性规则显示 Git 或测试操作；复杂／未知调用显示通用 Shell 标题。归组组合不同操作，命令摘要与结果留在展开详情。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
 | Activity 技术详情筛选 | 工具／检索摘要、公开 Think 摘要及重要状态始终可见；独立授权／执行等技术事实受开关控制。活动详情可独立展开。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
-| supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
+| supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用；Run 运行或等待时保留位置但禁用并说明何时可卸任，服务端接收时仍按当前 Run 与项目复核。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |

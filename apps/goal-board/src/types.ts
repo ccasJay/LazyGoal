@@ -23,7 +23,17 @@ import { isDesktopRuntime } from "./api-connection";
 
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
-export type MetricsState = { readonly kind: "ready"; readonly value: SessionMetricsSnapshot } | { readonly kind: "error" };
+/**
+ * Goal 会话指标的页面状态。
+ *
+ * @remarks
+ * `stale` 表示读取或订阅暂时失败，界面继续显示 `value` 中的上次成功快照并标记其时效；
+ * `error` 不携带数字：`unavailable` 表示首次读取就失败，`gone` 表示目标已不存在。
+ */
+export type MetricsState =
+  | { readonly kind: "ready"; readonly value: SessionMetricsSnapshot }
+  | { readonly kind: "stale"; readonly value: SessionMetricsSnapshot }
+  | { readonly kind: "error"; readonly reason: "unavailable" | "gone" };
 
 /**
  * 页面层交互提交：携带当前 Run 与等待身份，由 useRunCommands 映射为统一 respond 输入。

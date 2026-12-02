@@ -1,4 +1,4 @@
-import type { BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
+import type { BrowserReasoningEffort, BrowserRunStatus } from "../../../../packages/web-contracts/src/index";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,6 +10,7 @@ import { Command, CommandList, CommandItem } from "./ui/command";
 import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
 import { PopoverTrigger } from "./ui/popover";
+import { supervisorReleaseBoundary } from "../supervisor-boundary";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { ArrowUp, ChevronDown, FileText, Folder, Lightbulb, ShieldCheck, X } from "lucide-react";
@@ -70,17 +71,22 @@ export function InboxIcon() {
  * 会话输入框内的 supervisor 身份标识与卸任控件。
  *
  * @remarks 关闭控件在悬停或键盘聚焦时显现，始终保留在可聚焦树中，避免只能用鼠标操作。
+ * Run 运行或等待时按钮保留位置但禁用，提示说明何时可以卸任；最终裁决仍在服务端。
  */
 export function SupervisorIndicator({
   busy,
+  runStatus,
   compact = false,
   onRelease,
 }: {
   busy: boolean;
+  /** 当前 Run 的生命周期状态，决定卸任是否可提交。 */
+  runStatus: BrowserRunStatus;
   /** 紧凑工具栏只展示身份图标，名称仍可由辅助技术读取。 */
   compact?: boolean;
   onRelease: () => void;
 }) {
+  const boundary = supervisorReleaseBoundary(runStatus);
   return (
     <span className="supervisor-indicator">
       <span className="supervisor-indicator-label" title={compact ? "Supervisor" : undefined}>
@@ -93,8 +99,8 @@ export function SupervisorIndicator({
         type="button"
         className="supervisor-release"
         aria-label="Release supervisor"
-        title="Release supervisor"
-        disabled={busy}
+        title={boundary.hint}
+        disabled={busy || !boundary.allowed}
         onClick={onRelease}
       >
         <X size={12} aria-hidden="true" />
