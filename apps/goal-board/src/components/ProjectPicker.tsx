@@ -15,14 +15,22 @@ const projectErrorMessages: Record<string, string> = {
   access_token_missing: "The desktop connection is not ready.",
   project_not_found: "That directory does not exist or is not a folder.",
   project_locked: "Another LazyGoal instance is using that project.",
+  project_closing: "This project is still closing. Try again in a moment.",
   project_model_configuration_required:
     "Add a provider and select a default model in Settings, then open the project again.",
   project_settings_invalid:
     "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
+  project_close_failed: "The project could not be closed.",
   invalid_project_request: "The selected path cannot be opened.",
   invalid_project_response: "The backend returned an unexpected project response.",
 };
+
+/** 关闭请求的等待期限；与 sidecar 的资源结算分开，到期后界面恢复可用。 */
+const PROJECT_CLOSE_WAIT_MS = 5_000;
+
+/** 关闭尚未完成时展示的提示；与 `project_closing` 错误码的文案一致。 */
+const closePendingMessage = "This project is still closing. Try again in a moment.";
 
 function describeProjectError(cause: unknown): string {
   if (cause instanceof DesktopProjectError) {
@@ -58,6 +66,7 @@ async function chooseProjectDirectory(): Promise<string | null> {
  * @remarks
  * 列出 sidecar 当前打开的项目，并提供目录选择与关闭操作。打开目录后把连接切换到该项目，
  * 由上层重新挂载 Goal Board；关闭只影响所选项目，不停止其他项目中的 Goal。
+ * 关闭请求有独立等待期限：到期后只提示仍在关闭，界面立即恢复，其他项目继续可用。
  *
  * @example
  * ```tsx
@@ -72,7 +81,6 @@ export function ProjectPicker() {
   const [closingId, setClosingId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const busy = opening || closingId !== null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +99,7 @@ export function ProjectPicker() {
   }, [reloadToken]);
 
   const openDirectory = async () => {
-    if (busy) return;
+    if (opening) return;
     const connectionAtStart = readConnection();
     if (connectionAtStart === undefined) return;
     setOpening(true);
@@ -115,15 +123,20 @@ export function ProjectPicker() {
   };
 
   const close = async (project: DesktopProjectSummary) => {
-    if (busy) return;
+    if (closingId !== null) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), PROJECT_CLOSE_WAIT_MS);
     setClosingId(project.workspaceId);
     setActionError(null);
     try {
-      await closeProject(project.workspaceId);
+      await closeProject(project.workspaceId, controller.signal);
       setProjects((current) => current?.filter((item) => item.workspaceId !== project.workspaceId) ?? current);
     } catch (cause) {
-      setActionError(describeProjectError(cause));
+      setActionError(controller.signal.aborted ? closePendingMessage : describeProjectError(cause));
+      // 服务器可能仍在结算或已移除该项目；重新读取以反映权威列表。
+      setReloadToken((value) => value + 1);
     } finally {
+      window.clearTimeout(timer);
       setClosingId(null);
     }
   };
@@ -136,12 +149,12 @@ export function ProjectPicker() {
           <p>Choose a directory to run Goals in.</p>
         </header>
         <div className="project-picker-primary">
-          <Button type="button" onClick={() => void openDirectory()} disabled={busy}>
+          <Button type="button" onClick={() => void openDirectory()} disabled={opening}>
             {opening ? "Opening…" : "Open directory…"}
           </Button>
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogTrigger asChild>
-              <Button variant="ghost" type="button" disabled={busy}>Settings</Button>
+              <Button variant="ghost" type="button" disabled={opening}>Settings</Button>
             </DialogTrigger>
             <DialogContent className="settings-dialog" aria-describedby={undefined}>
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
@@ -157,7 +170,7 @@ export function ProjectPicker() {
           {listError !== null ? (
             <p className="project-picker-error" role="alert">
               {listError}
-              <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => setReloadToken((value) => value + 1)}>
+              <Button variant="ghost" size="sm" type="button" disabled={opening} onClick={() => setReloadToken((value) => value + 1)}>
                 Retry
               </Button>
             </p>
@@ -169,6 +182,7 @@ export function ProjectPicker() {
             <ul>
               {projects.map((project) => {
                 const name = projectName(project.workspaceRoot);
+                const rowBusy = opening || closingId === project.workspaceId;
                 return (
                   <li key={project.workspaceId}>
                     <span className="project-picker-identity">
@@ -181,7 +195,7 @@ export function ProjectPicker() {
                         size="sm"
                         type="button"
                         aria-label={`Open ${name}`}
-                        disabled={busy}
+                        disabled={rowBusy}
                         onClick={() => resume(project)}
                       >
                         Open
@@ -191,7 +205,7 @@ export function ProjectPicker() {
                         size="sm"
                         type="button"
                         aria-label={`Close ${name}`}
-                        disabled={busy}
+                        disabled={rowBusy}
                         onClick={() => void close(project)}
                       >
                         {closingId === project.workspaceId ? "Closing…" : "Close"}

@@ -446,6 +446,8 @@ export class ProjectInstance {
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
     private closePromise: Promise<void> | undefined;
+    private settlementPromise: Promise<unknown | undefined> | undefined;
+    private settled = false;
     private goalApiPort: BrowserGoalApiPort | undefined;
 
     /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
@@ -485,6 +487,28 @@ export class ProjectInstance {
     /** 项目是否已停止受理调用。 */
     get isClosing(): boolean {
         return this.closePromise !== undefined;
+    }
+
+    /**
+     * 关闭开始后资源结算的最终结果。
+     *
+     * @remarks
+     * 关闭请求可能因超过结算期限而失败，但资源仍继续结算。调用方用本结果判断项目锁
+     * 是否已经释放：`undefined` 表示结算完成，其他值表示失败原因。尚未开始关闭时为
+     * `undefined`；本 Promise 不会拒绝。
+     *
+     * @example
+     * ```ts
+     * const failure = await project.settlement;
+     * ```
+     */
+    get settlement(): Promise<unknown | undefined> | undefined {
+        return this.settlementPromise;
+    }
+
+    /** 资源结算是否已经完成；`true` 时 {@link settlement} 已确定结果。 */
+    get settlementDone(): boolean {
+        return this.settled;
     }
 
     /**
@@ -1149,7 +1173,9 @@ export class ProjectInstance {
 
     private closeWith(mode: "detach" | "terminate"): Promise<void> {
         if (this.closePromise !== undefined) return this.closePromise;
-        this.closePromise = this.dispose(mode);
+        const outcome = this.startSettlement(mode);
+        this.closePromise = outcome.request;
+        this.settlementPromise = outcome.settlement;
         return this.closePromise;
     }
 
@@ -1161,41 +1187,75 @@ export class ProjectInstance {
         return promise;
     }
 
-    private async dispose(mode: "detach" | "terminate"): Promise<void> {
+    private startSettlement(mode: "detach" | "terminate"): {
+        readonly request: Promise<void>;
+        readonly settlement: Promise<unknown | undefined>;
+    } {
         this.metricsRefreshAbort.abort(new Error("Metrics collection cancelled because the project closed."));
         for (const subscription of [...this.subscriptions]) subscription.close();
-        if (mode === "terminate") {
-            const termination = this.scheduler.terminateAll().then(
-                (): readonly unknown[] => [],
-                (error: unknown) => [error],
-            );
-            await this.waitForOperations(this.gracePeriodMs);
-            for (const subscription of [...this.subscriptions]) subscription.close();
-            const failures = [...await termination];
-            failures.push(...await settleProjectResources({ runtime: this.runtime, triggers: this.triggers, owner: this.owner }));
-            if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
-            return;
-        }
+        const released: Promise<void> = mode === "terminate"
+            ? this.releaseResourcesAfterTermination()
+            : this.releaseResourcesAfterDetach();
+        // 先登记结算结果，后续等待者才能同步读取 settled 与失败原因。
+        const settlement = released.then(
+            () => {
+                this.settled = true;
+                return undefined;
+            },
+            (error: unknown) => {
+                this.settled = true;
+                return error;
+            },
+        );
+        if (mode === "terminate") return { request: settlement.then(throwFailure), settlement };
+        return { request: this.waitForDetach(released, settlement), settlement };
+    }
+
+    /**
+     * 终止模式下的资源结算：先结束在途调用，再终止 Worker、关闭 Runtime 与存储。
+     */
+    private async releaseResourcesAfterTermination(): Promise<void> {
+        const termination = this.scheduler.terminateAll().then(
+            (): readonly unknown[] => [],
+            (error: unknown) => [error],
+        );
+        await this.waitForOperations(this.gracePeriodMs);
+        for (const subscription of [...this.subscriptions]) subscription.close();
+        const failures = [...await termination];
+        failures.push(...await settleProjectResources({ runtime: this.runtime, triggers: this.triggers, owner: this.owner }));
+        if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+    }
+
+    /**
+     * 分离模式下的资源结算：等待已受理调用，再分离 Worker 并释放项目资源。
+     */
+    private releaseResourcesAfterDetach(): Promise<void> {
         const detach = Promise.allSettled([...this.activeOperations])
             .then(() => {
                 for (const subscription of [...this.subscriptions]) subscription.close();
                 return this.scheduler.detachAll();
             })
             .then((): unknown[] => [], (error: unknown) => [error]);
-        const settlement = detach.then(async (failures) => {
+        return detach.then(async (failures) => {
             const resources = { runtime: this.runtime, triggers: this.triggers, owner: this.owner };
-            return [...failures, ...await settleProjectResources(resources)];
+            const all = [...failures, ...await settleProjectResources(resources)];
+            if (all.length > 0) throw new AggregateError(all, "Project instance did not close cleanly");
         });
+    }
+
+    /**
+     * 等待在途调用与 Worker 分离在结算期限内完成，然后返回结算结果。
+     */
+    private async waitForDetach(released: Promise<void>, settlement: Promise<unknown | undefined>): Promise<void> {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            await Promise.race([detach, new Promise<never>((_, reject) => {
+            await Promise.race([released, new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("Project operations or Worker detachment did not settle within the grace period")), this.gracePeriodMs);
             })]);
         } finally {
             if (timer !== undefined) clearTimeout(timer);
         }
-        const failures = await settlement;
-        if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+        throwFailure(await settlement);
     }
 
     private async waitForOperations(timeoutMs: number): Promise<void> {
@@ -1396,6 +1456,11 @@ async function createGoalThroughWorker(
 
 const PROJECT_RECOVERY_POLL_INTERVAL_MS = 250;
 const MAX_PROJECT_EVENT_BACKLOG = 256;
+
+/** 结算结果非 `undefined` 时抛出原错误。 */
+function throwFailure(outcome: unknown | undefined): void {
+    if (outcome !== undefined) throw outcome;
+}
 
 function projectSessionInputReceipt(receipt: SessionInputReceipt): ProjectInputReceipt {
     return {

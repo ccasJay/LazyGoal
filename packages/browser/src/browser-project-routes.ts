@@ -25,8 +25,8 @@ export interface BrowserProjectSummary {
  * 按目录打开项目的结果。
  *
  * @remarks
- * 拒绝结果区分路径无效、项目被锁定、Home 缺少模型配置、设置文件无效与其他启动失败。
- * 错误码是稳定契约，路由据此映射状态码，不依赖错误消息文本。
+ * 拒绝结果区分路径无效、项目被锁定、上一实例仍在结算、Home 缺少模型配置、设置文件无效与
+ * 其他启动失败。错误码是稳定契约，路由据此映射状态码，不依赖错误消息文本。
  */
 export type BrowserProjectOpenResult =
     | { readonly ok: true; readonly project: BrowserProjectSummary }
@@ -35,24 +35,42 @@ export type BrowserProjectOpenResult =
         readonly error:
             | "project_not_found"
             | "project_locked"
+            | "project_closing"
             | "project_model_configuration_required"
             | "project_settings_invalid"
             | "project_open_failed";
     };
 
 /**
+ * 关闭一个项目的请求结果。
+ *
+ * @remarks
+ * `project_closing` 表示关闭请求的等待期限已经用尽，但资源结算仍在继续；同一项目在结算
+ * 完成前不能重新打开。`project_close_failed` 表示结算未完整完成，关闭状态保留。
+ *
+ * @example
+ * ```ts
+ * const result: BrowserProjectCloseResult = { ok: false, error: "project_closing" };
+ * ```
+ */
+export type BrowserProjectCloseResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly error: "project_closing" | "project_close_failed" };
+
+/**
  * 项目管理路由依赖的宿主端口。
  *
  * @remarks
  * 打开按目录解析项目身份；重复打开同一项目应复用现有实例。关闭成功后允许重新打开，
- * 关闭未知项目视为成功。错误分类由宿主负责，路由只映射稳定状态码。
+ * 关闭未知项目视为成功。错误分类由宿主负责，路由只映射稳定状态码。上一实例仍在结算时
+ * 打开立即返回 `project_closing`，调用方应提示稍后重试而不是等待结算完成。
  *
  * @example
  * ```ts
  * const port: BrowserProjectPort = {
  *     open: async () => ({ ok: false, error: "project_open_failed" }),
  *     list: () => [],
- *     close: async () => undefined,
+ *     close: async () => ({ ok: true }),
  * };
  * ```
  */
@@ -61,8 +79,8 @@ export interface BrowserProjectPort {
     open(directory: string): Promise<BrowserProjectOpenResult>;
     /** 列出当前可受理请求的项目。 */
     list(): readonly BrowserProjectSummary[];
-    /** 关闭一个项目；未知标识视为已关闭。 */
-    close(workspaceId: string): Promise<void>;
+    /** 关闭一个项目；未知标识视为已关闭。结算未结束时报告 `project_closing`。 */
+    close(workspaceId: string): Promise<BrowserProjectCloseResult>;
 }
 
 /**
@@ -70,8 +88,9 @@ export interface BrowserProjectPort {
  *
  * @remarks
  * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁返回 `409 project_locked`，
- * Home 缺少可用的模型配置返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效返回
- * `409 project_settings_invalid`，其余启动失败返回 `500 project_open_failed`。
+ * 上一实例仍在结算返回 `409 project_closing`，Home 缺少可用的模型配置返回 `409 project_model_configuration_required`，
+ * `settings.json` 语法或结构无效返回 `409 project_settings_invalid`，其余启动失败返回 `500 project_open_failed`。
+ * 关闭成功返回 `204`；仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`。
  * 请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`。外层的访问控制由挂载方负责。
  *
  * @param port - 本地项目宿主端口。
@@ -103,6 +122,7 @@ export function createBrowserProjectRoutes(port: BrowserProjectPort): Hono {
                 case "project_not_found":
                     return context.json({ error: result.error }, 400);
                 case "project_locked":
+                case "project_closing":
                 case "project_model_configuration_required":
                 case "project_settings_invalid":
                     return context.json({ error: result.error }, 409);
@@ -121,8 +141,8 @@ export function createBrowserProjectRoutes(port: BrowserProjectPort): Hono {
             return context.json({ error: "invalid_workspace_id" }, 400);
         }
         try {
-            await port.close(workspaceId);
-            return context.body(null, 204);
+            const result = await port.close(workspaceId);
+            return result.ok ? context.body(null, 204) : context.json({ error: result.error }, result.error === "project_closing" ? 409 : 500);
         } catch {
             return context.json({ error: "project_close_failed" }, 500);
         }

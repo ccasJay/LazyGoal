@@ -15,6 +15,7 @@ export {
 export {
     createBrowserProjectGoalRoutes,
     createBrowserProjectRoutes,
+    type BrowserProjectCloseResult,
     type BrowserProjectExtraRoute,
     type BrowserProjectGoalRoutesOptions,
     type BrowserProjectOpenResult,

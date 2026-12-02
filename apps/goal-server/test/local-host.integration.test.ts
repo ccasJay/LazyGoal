@@ -18,7 +18,7 @@ import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
 import { createCompositionRoot } from "../src/composition-root";
-import { LocalHost } from "../src/local-host";
+import { LocalHost, ProjectClosingError } from "../src/local-host";
 import type { ProjectInstance } from "../src/project-instance";
 import { runServerSession } from "../src/cli";
 import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
@@ -680,6 +680,44 @@ test("project close reports an unsettled operation and retains ownership until i
     }
 });
 
+test("reopening a project that is still closing fails fast and succeeds after settlement", { timeout: 20_000 }, async (context) => {
+    const environment = await createEnvironment();
+    const host = new LocalHost({ env: environment.env });
+    const releaseRead = Promise.withResolvers<undefined>();
+    const releasedLock = Promise.withResolvers<void>();
+    try {
+        const projectA = await host.openProject(environment.projectA);
+        const projectB = await host.openProject(environment.projectB);
+        const restore = JsonFileGoalStore.prototype.restore;
+        context.mock.method(JsonFileGoalStore.prototype, "restore", function (this: JsonFileGoalStore, goalId: string) {
+            return goalId === "blocked-read" ? releaseRead.promise : restore.call(this, goalId);
+        });
+        const closeOwnership = SupervisorOwnership.prototype.close;
+        context.mock.method(SupervisorOwnership.prototype, "close", async function (this: SupervisorOwnership) {
+            await closeOwnership.call(this);
+            releasedLock.resolve();
+        });
+        const read = projectA.readGoalState("blocked-read");
+        await assert.rejects(host.closeProject(projectA.workspaceId), /did not settle within the grace period/);
+
+        // 关闭请求已超时，但资源仍在结算：同一宿主重开立即报告仍在关闭。
+        await assert.rejects(host.openProject(environment.projectA), (error: unknown) => error instanceof ProjectClosingError);
+        assert.deepEqual(host.listProjects().map((item) => item.workspaceId), [projectB.workspaceId]);
+        // 其他项目在 A 结算期间仍可受理请求。
+        assert.equal(await projectB.readGoalState("missing-goal"), undefined);
+
+        releaseRead.resolve(undefined);
+        await read;
+        await releasedLock.promise;
+        const reopened = await waitForProjectOpen(host, environment.projectA);
+        assert.equal(reopened.workspaceId, projectA.workspaceId, "settlement releases the lock for the same workspace identity");
+    } finally {
+        releaseRead.resolve(undefined);
+        await host.close().catch(() => undefined);
+        await environment.cleanup();
+    }
+});
+
 test("the Web entry shares project creation and interaction routing", { timeout: 90_000 }, async (context) => {
     const environment = await createEnvironment();
     const access = createBrowserSessionAccess();
@@ -1051,6 +1089,19 @@ async function waitForGoal(
         await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error(`Timed out waiting for Goal ${goalId}; last state ${lastStatus}`);
+}
+
+/** 等待项目结算完成并成功打开；仍在关闭时按固定间隔重试。 */
+async function waitForProjectOpen(host: LocalHost, directory: string, timeoutMs = 15_000): Promise<ProjectInstance> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        try {
+            return await host.openProject(directory);
+        } catch (error) {
+            if (!(error instanceof ProjectClosingError) || Date.now() >= deadline) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+    }
 }
 
 interface AskUserAnswer {

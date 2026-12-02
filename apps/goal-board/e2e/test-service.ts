@@ -391,7 +391,7 @@ httpService.mount("/", createBrowserProjectRoutes({
         }
     },
     list: () => [{ workspaceId: projectIdentity.workspaceId, workspaceRoot: projectIdentity.workspaceRoot }],
-    close: async () => undefined,
+    close: async () => ({ ok: true }),
 }));
 httpService.mount("/", createBrowserProjectGoalRoutes({
     resolve: (workspaceId) => workspaceId === projectIdentity.workspaceId ? goalApiPort : undefined,

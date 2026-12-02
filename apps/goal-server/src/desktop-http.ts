@@ -21,7 +21,7 @@ import {
     SettingsConfigurationError,
     SettingsFileError,
 } from "../../../packages/config/src/index";
-import { LocalHost } from "./local-host";
+import { LocalHost, ProjectClosingError } from "./local-host";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
@@ -154,6 +154,9 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                 if (error instanceof LLMConfigurationError) {
                     return { ok: false, error: "project_model_configuration_required" };
                 }
+                if (error instanceof ProjectClosingError) {
+                    return { ok: false, error: "project_closing" };
+                }
                 if (error instanceof SettingsFileError || error instanceof SettingsConfigurationError) {
                     return { ok: false, error: "project_settings_invalid" };
                 }
@@ -170,7 +173,14 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
             }
         },
         list: () => host.listProjects(),
-        close: (workspaceId) => host.closeProject(workspaceId),
+        close: async (workspaceId) => {
+            try {
+                await host.closeProject(workspaceId);
+                return { ok: true };
+            } catch (error) {
+                return { ok: false, error: error instanceof ProjectClosingError ? "project_closing" : "project_close_failed" };
+            }
+        },
     }));
     service.mount("/", createBrowserProjectGoalRoutes({
         resolve: (workspaceId) => host.findProject(workspaceId)?.createGoalApiPort(),
