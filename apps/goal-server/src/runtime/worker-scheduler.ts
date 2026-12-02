@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
 import type { Goal, GoalModelSelection, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
-import { isRunEnded } from "../../../../packages/runtime/src/domain";
+import { isRunEnded, resolveWaitingFor } from "../../../../packages/runtime/src/domain";
 import type { ContinuationQueueBinding } from "../../../../packages/runtime/src/goal-coordinator";
 import { computeSessionInputDigest, findSessionInputRecord, type SessionInputAdmission } from "../../../../packages/runtime/src/index";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
@@ -16,7 +16,7 @@ import {
     decodeTriggerActionPermissionReply,
     decodeTriggerActionPermissionRequest,
 } from "../../../../packages/storage/src/trigger-permission-codec";
-import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord } from "../../../../packages/storage/src/trigger-store";
+import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord, TriggerWorkerRecoveryRecord } from "../../../../packages/storage/src/trigger-store";
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
@@ -213,6 +213,8 @@ export class WorkerScheduler {
     /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
     private readonly notifiedAnswers = new Map<string, string>();
     private readonly progressTasks = new Set<Promise<void>>();
+    /** 本次启动被隔离的 Goal；其快照不可读，不参与自动派发。 */
+    private readonly isolatedGoals = new Set<string>();
     private activePump: Promise<void> | undefined;
     private pumpRequested = false;
     private detached = false;
@@ -249,6 +251,17 @@ export class WorkerScheduler {
         readonly readToolReplayPolicy?: (toolId: string) => "safe" | "manual" | undefined;
         /** 项目所有者的桌面队列受理端口，只用于执行进程已释放的 Goal。 */
         readonly desktopQueueAdmission?: SessionInputAdmission;
+        /**
+         * 结算执行所有者已确认退出、处于无交互 blocked 等待的 Run。
+         *
+         * @remarks
+         * 仅桌面项目提供。成功结算后调度器终止原队列绑定并移除恢复记录；省略时保持
+         * 既有显式恢复流程。
+         */
+        readonly settleExitedBlockedRun?: (input: {
+            readonly goalId: string;
+            readonly runId: string;
+        }) => Promise<"settled" | "skipped">;
         /** 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。 */
         readonly commitContinuation: (request: {
             readonly goalId: string;
@@ -295,6 +308,23 @@ export class WorkerScheduler {
     }
 
     /**
+     * 隔离一个本次启动不参与自动派发的 Goal。
+     *
+     * @remarks
+     * 只影响本项目进程内的自动派发，不修改队列记录、快照或恢复记录。调用方应在
+     * 首次 `pump()` 前登记不可读的已结算 Goal。
+     *
+     * @param goalId - 快照不可读的 Goal。
+     * @example
+     * ```ts
+     * scheduler.isolateGoal("goal-1");
+     * ```
+     */
+    isolateGoal(goalId: string): void {
+        this.isolatedGoals.add(goalId);
+    }
+
+    /**
      * 派发当前所有可处理的队列项，不等待 Worker 完成。
      *
      * @remarks 先恢复存活 Worker，再从持久化记录尝试路由取消、交互、权限决定和 checkpoint resume Trigger；不重新接收这些事件。目标当前不可用或身份/状态不匹配时保留未路由记录，后续 `pump()` 可继续尝试。未定义的协作消息不在此处理。
@@ -314,6 +344,8 @@ export class WorkerScheduler {
                 this.pumpRequested = false;
                 if (this.detached) return;
                 await this.recoverWorkers();
+                if (this.detached) return;
+                await this.settleExitedBlockedGoals();
                 if (this.detached) return;
                 await this.resumeUnroutedControlTriggers();
                 if (this.detached) return;
@@ -1051,6 +1083,7 @@ export class WorkerScheduler {
         for (const { goalId, status } of this.options.triggers.goalQueueRecords()) {
             if (this.detached) return;
             if (status !== "terminal") continue;
+            if (this.isolatedGoals.has(goalId)) continue;
             await this.options.owner.runExclusive(["desktop-queue", goalId].join(":"), async () => {
                 const record = this.options.triggers.queueRecord(goalId);
                 if (this.detached || record?.status !== "terminal" || this.cancellationWorker(record) !== undefined
@@ -1122,7 +1155,7 @@ export class WorkerScheduler {
                     || (queue.status !== "claimed" && queue.status !== "waiting")) return;
                 await this.options.triggers.recordWorkerRecovery(this.options.owner, {
                     goalId, workerId: slot.workerId, generation: slot.generation, lifecycleTriggerId,
-                });
+                }).then((recovery) => this.settleExitedBlockedGoal(recovery)).catch(() => undefined);
                 await this.autoResumeSupervisor(goalId, lifecycleTriggerId).catch(() => undefined);
             }).catch(() => undefined).finally(() => this.progressTasks.delete(task));
             this.progressTasks.add(task);
@@ -1265,6 +1298,46 @@ export class WorkerScheduler {
                 // 观察者故障隔离在回调边界。
             }
         }
+    }
+
+    /**
+     * 结算所有已确认退出执行者、处于无交互 blocked 等待的 Goal。
+     *
+     * @remarks
+     * 只处理仍处于待恢复状态的 Goal；单个 Goal 的结算失败不影响其他 Goal。
+     */
+    private async settleExitedBlockedGoals(): Promise<void> {
+        if (this.options.settleExitedBlockedRun === undefined) return;
+        for (const recovery of this.options.triggers.workerRecoveries()) {
+            if (this.detached) return;
+            await this.settleExitedBlockedGoal(recovery).catch(() => undefined);
+        }
+    }
+
+    /**
+     * 在确认执行者退出后取消 blocked Run，并清理队列绑定与恢复记录。
+     */
+    private async settleExitedBlockedGoal(recovery: TriggerWorkerRecoveryRecord): Promise<void> {
+        const settle = this.options.settleExitedBlockedRun;
+        if (settle === undefined || recovery.status !== "pending") return;
+        let goal: Goal | undefined;
+        try {
+            goal = await this.options.goals.restore(recovery.goalId);
+        } catch {
+            return;
+        }
+        if (goal === undefined) return;
+        const run = goal.state.run;
+        if (run.status !== "waiting") {
+            if (run.status === "cancelled") {
+                await this.options.triggers.settleCancelledRecovery(this.options.owner, recovery);
+            }
+            return;
+        }
+        if (resolveWaitingFor(run) !== "blocked") return;
+        const outcome = await settle({ goalId: goal.id, runId: run.id });
+        if (outcome !== "settled") return;
+        await this.options.triggers.settleCancelledRecovery(this.options.owner, recovery);
     }
 
     private async recoverWorkers(): Promise<void> {

@@ -114,6 +114,7 @@ export function GoalSession({
     streamConnected,
     streamSynced,
     stateStale,
+    streamRejection,
     metricsByGoal,
     currentModelName,
     currentModelCatalog,
@@ -265,6 +266,7 @@ export function GoalSession({
     connected: streamConnected,
     synced: streamSynced,
     stale: stateStale,
+    ...(streamRejection === null ? {} : { rejection: streamRejection }),
   });
   const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
   const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;

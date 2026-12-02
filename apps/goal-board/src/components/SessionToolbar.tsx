@@ -67,7 +67,7 @@ export function SessionViewTabs() {
  * ```
  */
 export function SessionStatus() {
-  const { session, draftSessionOpen, streamConnected, streamSynced, stateStale } = useGoalSessionContext();
+  const { session, draftSessionOpen, streamConnected, streamSynced, stateStale, streamRejection } = useGoalSessionContext();
   if (draftSessionOpen) {
     return (
       <div className="session-state">
@@ -76,7 +76,8 @@ export function SessionStatus() {
     );
   }
   if (session === null) return null;
-  const connection = selectConnectionPresentation({ connected: streamConnected, synced: streamSynced, stale: stateStale });
+  const connection = selectConnectionPresentation({ connected: streamConnected, synced: streamSynced, stale: stateStale,
+    ...(streamRejection === null ? {} : { rejection: streamRejection }) });
   const tone = sessionStatusTone(session);
   return (
     <div className="session-state">
@@ -84,7 +85,7 @@ export function SessionStatus() {
         <RunStatusIcon status={tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
         {sessionStatus(session)}
       </span>
-      <span className={`stream-state ${connection.state === "linked" ? "connected" : ""}`}>
+      <span className={`stream-state ${connection.state === "linked" ? "connected" : ""}`} title={connection.detail}>
         <span className="dot" />
         {connection.label}
       </span>

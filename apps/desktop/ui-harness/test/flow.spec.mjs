@@ -533,6 +533,56 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
     await ui.saveViewportScreenshot(join(artifacts, "05-project-a-complete.png"));
 
+    // 明确拒绝的订阅停止自动重试并显示原因；目标更换后按新身份重新订阅。
+    await browser.execute(() => {
+      const previousFetch = window.fetch;
+      window.__uiHarnessRestoreRejectedStream = () => { window.fetch = previousFetch; };
+      window.__uiHarnessRejectedStreamCalls = 0;
+      window.fetch = (input, init) => {
+        const raw = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        const url = new URL(raw, window.location.href);
+        if (/\/goals\/[^/]+\/events$/.test(url.pathname)) {
+          window.__uiHarnessRejectedStreamCalls += 1;
+          return Promise.resolve(new Response('{"error":"goal_not_found"}', {
+            status: 404,
+            headers: { "content-type": "application/json" },
+          }));
+        }
+        return previousFetch(input, init);
+      };
+    });
+    await ui.click(`button[title="${goalModelA.intent}"]`);
+    await ui.waitForText(ui.SESSION_STREAM_STATE, "Goal missing");
+    const rejectedCalls = await browser.execute(() => window.__uiHarnessRejectedStreamCalls);
+    assert.equal(rejectedCalls, 1, "a rejected subscription must not retry");
+    await new Promise((resolve) => setTimeout(resolve, 1_600));
+    assert.equal(await browser.execute(() => window.__uiHarnessRejectedStreamCalls), rejectedCalls,
+      "a rejected subscription must stay stopped");
+    await ui.saveViewportScreenshot(join(artifacts, "10-stream-rejected.png"));
+
+    // 暂时不可用会一直重连；恢复后以新订阅的权威同步重新显示已保存正文。
+    await browser.execute(() => {
+      window.__uiHarnessRestoreRejectedStream();
+      const previousFetch = window.fetch;
+      window.__uiHarnessReconnectFailures = 2;
+      window.fetch = (input, init) => {
+        const raw = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        const url = new URL(raw, window.location.href);
+        if (/\/goals\/[^/]+\/events$/.test(url.pathname) && window.__uiHarnessReconnectFailures > 0) {
+          window.__uiHarnessReconnectFailures -= 1;
+          return Promise.resolve(new Response('{"error":"stream_unavailable"}', {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          }));
+        }
+        return previousFetch(input, init);
+      };
+    });
+    await ui.click(`button[title="${goalA.intent}"]`);
+    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected", 30_000);
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
+    await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));
+
     await ui.quitApp();
     await waitForProcessesGone(appBinary);
     await waitForProcessesGone(sidecarDirectory);

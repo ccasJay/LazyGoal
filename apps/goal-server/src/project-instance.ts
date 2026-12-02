@@ -35,9 +35,15 @@ import { refreshArchitectureCrap, type BrowserGoalApiPort, type CrapRefreshResul
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { GoalSnapshotProtocolError } from "../../../packages/storage/src/goal-snapshot";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import type { TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import type {
+    TriggerGoalQueueRecord,
+    TriggerWorkerRecoveryRecord,
+} from "../../../packages/storage/src/trigger-store";
+import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { createProjectGoalApiPort } from "./project-goal-api";
 import {
     WorkerScheduler,
@@ -445,7 +451,10 @@ export class ProjectInstance {
     private readonly metricsRefreshAbort = new AbortController();
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
+    private readonly unreadableGoalDiagnostics: readonly BrowserUnreadableGoal[];
     private closePromise: Promise<void> | undefined;
+    private settlementPromise: Promise<unknown | undefined> | undefined;
+    private settled = false;
     private goalApiPort: BrowserGoalApiPort | undefined;
 
     /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
@@ -457,6 +466,7 @@ export class ProjectInstance {
         readonly scheduler: WorkerScheduler;
         readonly externalId: string;
         readonly gracePeriodMs?: number | undefined;
+        readonly unreadableGoals?: readonly BrowserUnreadableGoal[] | undefined;
     }) {
         this.runtime = dependencies.runtime;
         this.owner = dependencies.owner;
@@ -465,6 +475,7 @@ export class ProjectInstance {
         this.scheduler = dependencies.scheduler;
         this.externalId = dependencies.externalId;
         this.gracePeriodMs = dependencies.gracePeriodMs ?? DEFAULT_LIFECYCLE_GRACE_PERIOD_MS;
+        this.unreadableGoalDiagnostics = dependencies.unreadableGoals ?? [];
     }
 
     /** 当前项目与现有工作区计算一致的稳定标识。 */
@@ -482,9 +493,48 @@ export class ProjectInstance {
         return this.runtime.dataDirectory;
     }
 
+    /**
+     * 本次启动被隔离、未参与自动派发的不可读 Goal 诊断。
+     *
+     * @remarks
+     * 只覆盖已结算、无执行者且无待恢复记录的 Goal；诊断随实例保存，不写入或删除
+     * 任何快照。需要读取的不可读 Goal 会在启动时拒绝打开，不会出现在此列表。
+     *
+     * @returns 按持久队列顺序排列的 Goal 标识与失败类别；没有时为空数组。
+     * @example
+     * ```ts
+     * for (const goal of project.unreadableGoals()) console.warn(goal.goalId, goal.category);
+     * ```
+     */
+    unreadableGoals(): readonly BrowserUnreadableGoal[] {
+        return this.unreadableGoalDiagnostics;
+    }
+
     /** 项目是否已停止受理调用。 */
     get isClosing(): boolean {
         return this.closePromise !== undefined;
+    }
+
+    /**
+     * 关闭开始后资源结算的最终结果。
+     *
+     * @remarks
+     * 关闭请求可能因超过结算期限而失败，但资源仍继续结算。调用方用本结果判断项目锁
+     * 是否已经释放：`undefined` 表示结算完成，其他值表示失败原因。尚未开始关闭时为
+     * `undefined`；本 Promise 不会拒绝。
+     *
+     * @example
+     * ```ts
+     * const failure = await project.settlement;
+     * ```
+     */
+    get settlement(): Promise<unknown | undefined> | undefined {
+        return this.settlementPromise;
+    }
+
+    /** 资源结算是否已经完成；`true` 时 {@link settlement} 已确定结果。 */
+    get settlementDone(): boolean {
+        return this.settled;
     }
 
     /**
@@ -1149,7 +1199,9 @@ export class ProjectInstance {
 
     private closeWith(mode: "detach" | "terminate"): Promise<void> {
         if (this.closePromise !== undefined) return this.closePromise;
-        this.closePromise = this.dispose(mode);
+        const outcome = this.startSettlement(mode);
+        this.closePromise = outcome.request;
+        this.settlementPromise = outcome.settlement;
         return this.closePromise;
     }
 
@@ -1161,41 +1213,75 @@ export class ProjectInstance {
         return promise;
     }
 
-    private async dispose(mode: "detach" | "terminate"): Promise<void> {
+    private startSettlement(mode: "detach" | "terminate"): {
+        readonly request: Promise<void>;
+        readonly settlement: Promise<unknown | undefined>;
+    } {
         this.metricsRefreshAbort.abort(new Error("Metrics collection cancelled because the project closed."));
         for (const subscription of [...this.subscriptions]) subscription.close();
-        if (mode === "terminate") {
-            const termination = this.scheduler.terminateAll().then(
-                (): readonly unknown[] => [],
-                (error: unknown) => [error],
-            );
-            await this.waitForOperations(this.gracePeriodMs);
-            for (const subscription of [...this.subscriptions]) subscription.close();
-            const failures = [...await termination];
-            failures.push(...await settleProjectResources({ runtime: this.runtime, triggers: this.triggers, owner: this.owner }));
-            if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
-            return;
-        }
+        const released: Promise<void> = mode === "terminate"
+            ? this.releaseResourcesAfterTermination()
+            : this.releaseResourcesAfterDetach();
+        // 先登记结算结果，后续等待者才能同步读取 settled 与失败原因。
+        const settlement = released.then(
+            () => {
+                this.settled = true;
+                return undefined;
+            },
+            (error: unknown) => {
+                this.settled = true;
+                return error;
+            },
+        );
+        if (mode === "terminate") return { request: settlement.then(throwFailure), settlement };
+        return { request: this.waitForDetach(released, settlement), settlement };
+    }
+
+    /**
+     * 终止模式下的资源结算：先结束在途调用，再终止 Worker、关闭 Runtime 与存储。
+     */
+    private async releaseResourcesAfterTermination(): Promise<void> {
+        const termination = this.scheduler.terminateAll().then(
+            (): readonly unknown[] => [],
+            (error: unknown) => [error],
+        );
+        await this.waitForOperations(this.gracePeriodMs);
+        for (const subscription of [...this.subscriptions]) subscription.close();
+        const failures = [...await termination];
+        failures.push(...await settleProjectResources({ runtime: this.runtime, triggers: this.triggers, owner: this.owner }));
+        if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+    }
+
+    /**
+     * 分离模式下的资源结算：等待已受理调用，再分离 Worker 并释放项目资源。
+     */
+    private releaseResourcesAfterDetach(): Promise<void> {
         const detach = Promise.allSettled([...this.activeOperations])
             .then(() => {
                 for (const subscription of [...this.subscriptions]) subscription.close();
                 return this.scheduler.detachAll();
             })
             .then((): unknown[] => [], (error: unknown) => [error]);
-        const settlement = detach.then(async (failures) => {
+        return detach.then(async (failures) => {
             const resources = { runtime: this.runtime, triggers: this.triggers, owner: this.owner };
-            return [...failures, ...await settleProjectResources(resources)];
+            const all = [...failures, ...await settleProjectResources(resources)];
+            if (all.length > 0) throw new AggregateError(all, "Project instance did not close cleanly");
         });
+    }
+
+    /**
+     * 等待在途调用与 Worker 分离在结算期限内完成，然后返回结算结果。
+     */
+    private async waitForDetach(released: Promise<void>, settlement: Promise<unknown | undefined>): Promise<void> {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            await Promise.race([detach, new Promise<never>((_, reject) => {
+            await Promise.race([released, new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("Project operations or Worker detachment did not settle within the grace period")), this.gracePeriodMs);
             })]);
         } finally {
             if (timer !== undefined) clearTimeout(timer);
         }
-        const failures = await settlement;
-        if (failures.length > 0) throw new AggregateError(failures, "Project instance did not close cleanly");
+        throwFailure(await settlement);
     }
 
     private async waitForOperations(timeoutMs: number): Promise<void> {
@@ -1257,6 +1343,99 @@ export class ProjectInstance {
             mayCreateGoal,
             goalIds: goalId === undefined ? [] : [goalId],
         };
+    }
+}
+
+/**
+ * 启动需要读取的 Goal 快照不可读时拒绝打开项目的稳定错误。
+ *
+ * @remarks
+ * 只携带 Goal 标识与失败类别，不携带快照正文或凭据。原快照与恢复记录保持原样；
+ * 调用方修复或移走数据后才能重新打开该项目。
+ *
+ * @example
+ * ```ts
+ * try {
+ *     await host.openProject("/workspace/project");
+ * } catch (error) {
+ *     if (error instanceof ProjectGoalUnreadableError) console.warn(error.diagnosis);
+ * }
+ * ```
+ */
+export class ProjectGoalUnreadableError extends Error {
+    /** 稳定错误码，供宿主映射 HTTP 响应。 */
+    readonly code = "project_goal_unreadable";
+
+    /**
+     * @param diagnosis - 阻止打开的 Goal 标识与失败类别。
+     * @param options - 原始解码或读取错误。
+     */
+    constructor(
+        readonly diagnosis: BrowserUnreadableGoal,
+        options?: ErrorOptions,
+    ) {
+        super(`Goal ${diagnosis.goalId} cannot be read (${diagnosis.category})`, options);
+        this.name = "ProjectGoalUnreadableError";
+    }
+}
+
+/** 项目启动的不可读快照扫描结果。 */
+export interface StartupGoalSnapshotScan {
+    /** 已结算、可隔离的不可读 Goal；本次启动不参与自动派发。 */
+    readonly isolated: readonly string[];
+    /** 与 `isolated` 对应的可定位诊断。 */
+    readonly diagnostics: readonly BrowserUnreadableGoal[];
+}
+
+/**
+ * 在启动派发前核对需要读取的 Goal 快照。
+ *
+ * @remarks
+ * 待派发、正在执行或存在待恢复记录的 Goal 需要可信检查点，快照不可读时立即拒绝
+ * 打开并保留原数据。已结算、无执行者且无待恢复记录的 Goal 只隔离本次启动的自动
+ * 派发，其他 Goal 照常可用。
+ *
+ * @param input - Goal Store 与当前持久队列、恢复记录。
+ * @returns 被隔离 Goal 与诊断；没有不可读 Goal 时两项都为空。
+ * @throws ProjectGoalUnreadableError 需要读取的 Goal 快照不可读时抛出。
+ * @example
+ * ```ts
+ * const scan = await scanStartupGoalSnapshots({ goals, records, recoveries });
+ * ```
+ */
+export async function scanStartupGoalSnapshots(input: {
+    readonly goals: Pick<JsonFileGoalStore, "restore">;
+    readonly records: readonly TriggerGoalQueueRecord[];
+    readonly recoveries: readonly TriggerWorkerRecoveryRecord[];
+}): Promise<StartupGoalSnapshotScan> {
+    const pendingRecovery = new Set(input.recoveries.map((record) => record.goalId));
+    const isolated: string[] = [];
+    const diagnostics: BrowserUnreadableGoal[] = [];
+    for (const record of input.records) {
+        const needsSnapshot = record.status !== "terminal" || pendingRecovery.has(record.goalId);
+        const category = await readUnreadableCategory(input.goals, record.goalId);
+        if (category === undefined) continue;
+        // 已结算且无待恢复记录的 Goal 没有快照与已删除的终态 Goal 同义，保持既有容忍。
+        if (category === "snapshot_missing" && !needsSnapshot) continue;
+        const diagnosis: BrowserUnreadableGoal = { goalId: record.goalId, category };
+        if (needsSnapshot) throw new ProjectGoalUnreadableError(diagnosis);
+        isolated.push(record.goalId);
+        diagnostics.push(diagnosis);
+    }
+    return { isolated, diagnostics };
+}
+
+async function readUnreadableCategory(
+    goals: Pick<JsonFileGoalStore, "restore">,
+    goalId: string,
+): Promise<BrowserUnreadableGoal["category"] | undefined> {
+    try {
+        return await goals.restore(goalId) === undefined ? "snapshot_missing" : undefined;
+    } catch (error) {
+        if (error instanceof GoalSnapshotProtocolError) {
+            return /unsupported schemaVersion/.test(error.message) ? "unsupported_version" : "invalid_snapshot";
+        }
+        return "read_failed";
     }
 }
 
@@ -1331,10 +1510,16 @@ export async function startProject(options: {
             cwd: projectRuntime.workspaceRoot,
             dataDirectory,
             env,
-            ...(desktop ? { desktopQueueAdmission: new SessionInputAdmission({
-                store: projectRuntime.checkpointStore,
-                committer: projectRuntime.checkpointCommitter,
-            }) } : {}),
+            ...(desktop ? {
+                desktopQueueAdmission: new SessionInputAdmission({
+                    store: projectRuntime.checkpointStore,
+                    committer: projectRuntime.checkpointCommitter,
+                }),
+                settleExitedBlockedRun: async ({ goalId, runId }: { readonly goalId: string; readonly runId: string }) => {
+                    const result = await projectRuntime.commands.settleExitedBlockedRun({ goalId, runId }, "execution_owner_exited");
+                    return result.ok ? "settled" as const : "skipped" as const;
+                },
+            } : {}),
             notifyGoalSaved: (goalId) => projectRuntime.sessionMetricsService.notifyGoalSaved(goalId),
             notifyModelCallMetric: (event) => {
                 if (event.phase === "started") {
@@ -1351,6 +1536,12 @@ export async function startProject(options: {
                     queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }),
         });
         scheduler = workerScheduler;
+        const startupScan = await scanStartupGoalSnapshots({
+            goals,
+            records: triggers.goalQueueRecords(),
+            recoveries: triggers.workerRecoveries(),
+        });
+        for (const goalId of startupScan.isolated) workerScheduler.isolateGoal(goalId);
         for (const queued of triggers.goalQueueRecords()) {
             await goals.releaseCreationIntent(queued.triggerId);
         }
@@ -1361,7 +1552,7 @@ export async function startProject(options: {
             ));
         await workerScheduler.pump();
         const project = new ProjectInstance({ runtime: projectRuntime, owner, triggers, goals,
-            scheduler: workerScheduler, externalId, gracePeriodMs });
+            scheduler: workerScheduler, externalId, gracePeriodMs, unreadableGoals: startupScan.diagnostics });
         return { project, triggers, goals, scheduler: workerScheduler };
     } catch (error) {
         const cleanupFailures = await settleProjectResources({ scheduler, triggers, runtime, owner });
@@ -1396,6 +1587,11 @@ async function createGoalThroughWorker(
 
 const PROJECT_RECOVERY_POLL_INTERVAL_MS = 250;
 const MAX_PROJECT_EVENT_BACKLOG = 256;
+
+/** 结算结果非 `undefined` 时抛出原错误。 */
+function throwFailure(outcome: unknown | undefined): void {
+    if (outcome !== undefined) throw outcome;
+}
 
 function projectSessionInputReceipt(receipt: SessionInputReceipt): ProjectInputReceipt {
     return {

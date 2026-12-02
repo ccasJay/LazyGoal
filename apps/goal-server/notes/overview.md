@@ -55,9 +55,11 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 ## 本地项目宿主
 
-`LocalHost.openProject(directory)` 按工作区身份装配项目。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。`findProject(workspaceId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目身份与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
+`LocalHost.openProject(directory)` 按工作区身份装配项目。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。上一实例仍在结算时打开立即返回仍在关闭，不等待结算完成。`findProject(workspaceId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目身份与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
 
-本地宿主与 HTTP 入口使用同一项目装配。项目关闭（`LocalHost.closeProject`）先停止受理调用，在有界期限内等待已受理调用结算后分离 Worker；Worker 进程与持久绑定保留，下一次打开该项目时重新接管。宿主退出（`LocalHost.close`）走另一条入口：同时终止仍持有 Goal 的 Worker，并等待退出观察写入的恢复记录落盘，再关闭 Runtime 与项目存储。项目关闭的超时会报告关闭不完整，锁随后台资源结算释放；宿主退出终止失败时聚合报告并保留注册，供下一次接管。两者确认完成后都可以重新打开，进程退出由应用入口决定。
+本地宿主与 HTTP 入口使用同一项目装配。项目关闭（`LocalHost.closeProject`）先停止受理调用，在有界期限内等待已受理调用结算后分离 Worker；Worker 进程与持久绑定保留，下一次打开该项目时重新接管。关闭请求的等待期限与资源结算分开：请求超时后原实例继续结算，期间打开同一项目立即返回仍在关闭，结算完成并释放锁后才允许重开；结算失败时保留关闭状态。宿主退出（`LocalHost.close`）走另一条入口：同时终止仍持有 Goal 的 Worker，并等待退出观察写入的恢复记录落盘，再关闭 Runtime 与项目存储。宿主退出也等待仍在进行的结算再汇总结果。
+
+项目启动在派发前核对需要读取的 Goal 快照：待派发、正在执行或存在待恢复记录的 Goal 不可读时拒绝打开，返回带 Goal 标识与失败类别的诊断，快照与恢复记录保持原样；已结算、无执行者且无待恢复记录的 Goal 只隔离本次启动的自动派发，项目与其他可读 Goal 正常打开，诊断随项目摘要提供。桌面项目在确认执行所有者退出后，把无交互 `blocked` 等待的原 Run 结算为 `cancelled`，按既有取消规则暂停队列、清除恢复记录，并保留已提交的会话历史与产物。
 
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
@@ -71,7 +73,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。跨源页面请求先按 `LAZYGOAL_ALLOWED_ORIGINS` 的逗号分隔 allowlist 精确校验：允许的来源预检返回 `204`，其他带 `Origin` 的请求返回 `403 origin_not_allowed`；不带 `Origin` 的 CLI 请求保持原有 Bearer 行为。项目作用域路由直接返回子应用构造的 Response；CORS 中间件在结算后把 `Access-Control-Allow-Origin` 与 `Vary` 重新写入最终响应，SSE 同样适用。宿主设置与 Provider 动作在打开项目之前即可使用，并共用同一个 Bearer 与 Origin 校验。静态资源由 Tauri 交付。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。
 
-`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一目录。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
+`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。上一实例仍在结算时打开或关闭返回 `409 project_closing`，结算完成并释放锁后才允许重开。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一目录。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
 
 桌面消息队列的收据与 FIFO 保存在 Goal 快照。当前拥有执行权的进程提交在途操作，释放后的 Goal 由项目调度器管理。队首应用与创建后继 Run 同次提交，重开项目时调度器凭已提交的后继 Run 重新派发。问答回复和换模由同一个执行进程按 Goal 串行提交，回复提交后才绑定模型并推进。
 

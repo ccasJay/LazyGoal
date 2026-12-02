@@ -18,6 +18,7 @@ import {
     type RunRef,
     type SandboxGrantStore,
     type SandboxPlanResolver,
+    type SettleExitedBlockedRunResult,
     type StepExecutor,
     type ToolPolicy,
     type TrajectoryCheckpointCommitterPort,
@@ -143,6 +144,19 @@ export type ExecutionCommands = Pick<
      * 异常。
      */
     launch(request: LaunchRequest, control?: ExecutionControl): Promise<LaunchResult>;
+    /**
+     * 结算执行所有者已确认退出、处于无交互 blocked 等待的 Run。
+     *
+     * @remarks
+     * 取消原 Run、按既有取消规则暂停队列并写入带原因的 `run_cancelled` 事实；
+     * 已提交历史与产物保留。状态不再适合结算时返回稳定拒绝。
+     *
+     * @param ref - 目标 Goal 与 Run。
+     * @param reason - 写入取消事实的稳定原因编码。
+     * @returns 已结算引用或稳定拒绝。
+     * @throws Snapshot 或 Trajectory 提交失败时传播原始错误。
+     */
+    settleExitedBlockedRun(ref: RunRef, reason: string): Promise<SettleExitedBlockedRunResult>;
 };
 
 /**
@@ -210,6 +224,7 @@ export function createExecutionComponents(
     return {
         compactContext: (ref, control) => runner.compactContextNow(ref, control),
         commands: {
+            settleExitedBlockedRun: (ref, reason) => runner.settleExitedBlockedRun(ref, reason),
             launch: (request, control) => launch(
                 request,
                 {

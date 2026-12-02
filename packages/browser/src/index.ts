@@ -15,11 +15,13 @@ export {
 export {
     createBrowserProjectGoalRoutes,
     createBrowserProjectRoutes,
+    type BrowserProjectCloseResult,
     type BrowserProjectExtraRoute,
     type BrowserProjectGoalRoutesOptions,
     type BrowserProjectOpenResult,
     type BrowserProjectPort,
     type BrowserProjectSummary,
+    type BrowserUnreadableGoal,
 } from "./browser-project-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {

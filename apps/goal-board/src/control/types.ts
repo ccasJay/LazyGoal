@@ -9,6 +9,7 @@ import type {
   BrowserPermissionProfileResult,
 } from "../../../../packages/web-contracts/src/index";
 import type { ToolActivity } from "./tool-activity";
+import type { StreamRejectionReason } from "../session-stream-recovery";
 
 /**
  * 控制状态持有的独立资源投影。
@@ -96,6 +97,8 @@ export interface ControlConnection {
   readonly syncRevision: number | null;
   /** 需要重新读取的投影作用域。 */
   readonly staleScopes: readonly BrowserControlScope[];
+  /** 当前订阅被明确拒绝时的原因；此时不应自动重试。 */
+  readonly rejection?: StreamRejectionReason;
 }
 
 /** 本次选择的浏览器观察身份。对象身份区分同一 Goal 的不同打开过程。 */

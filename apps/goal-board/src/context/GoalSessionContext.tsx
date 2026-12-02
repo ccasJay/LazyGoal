@@ -10,6 +10,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import type { MetricsState, ModelPickerTarget, SessionTab } from "../types";
 import type { SessionOutputDisplay } from "../session-output-consumer";
+import type { StreamRejectionReason } from "../session-stream-recovery";
 import type { ActivityWindowState } from "../activity-page-window";
 import type { ExecutionProgressEntry } from "../execution-progress";
 import type { LiveTextBlock, OrderedGoalEvent } from "../live-timeline";
@@ -81,6 +82,8 @@ export interface GoalSessionContextValue {
   readonly stateStale: boolean;
   /** 本次连接是否已收到权威同步。 */
   readonly streamSynced: boolean;
+  /** 当前订阅被明确拒绝时的原因；此时不自动重试。 */
+  readonly streamRejection: StreamRejectionReason | null;
   readonly metricsByGoal: Record<string, MetricsState>;
   readonly currentModelCatalog: BrowserModelCatalog | null;
   /** 会话的可选模型目录尚未返回且没有读取错误。 */

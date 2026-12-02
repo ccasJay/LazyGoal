@@ -38,6 +38,7 @@ import type {
     AssistantMessagePurpose,
     GoalMessageSource,
 } from "./domain";
+import { resolveWaitingFor } from "./domain";
 import {
     appendGoalMessage,
     createModelTextSource,
@@ -1107,6 +1108,22 @@ export type RunnerResult =
  * const runner = new Runner({ store, executor });
  * ```
  */
+/**
+ * 结算执行所有者已退出的 blocked Run 的结果。
+ *
+ * @remarks
+ * `alreadySettled` 表示该 Run 已是 `cancelled`，调用方只需完成后续清理，不应重复提交。
+ * 拒绝只说明当前 Goal/Run 状态不再满足结算条件，不改变任何已保存内容。
+ *
+ * @example
+ * ```ts
+ * const result: SettleExitedBlockedRunResult = { ok: true, goalId: "goal-1", runId: "run-1", alreadySettled: false };
+ * ```
+ */
+export type SettleExitedBlockedRunResult =
+    | { readonly ok: true; readonly goalId: string; readonly runId: string; readonly alreadySettled: boolean }
+    | { readonly ok: false; readonly error: "RUN_NOT_FOUND" | "RUN_NOT_WAITING" | "RUN_NOT_BLOCKED" };
+
 export interface RunnerDependencies {
     /** 完整 Goal 的最新快照存储。 */
     readonly store: GoalStore;
@@ -1738,6 +1755,61 @@ class RunExecutor {
             if (goal !== undefined) await this.resumeInterruptedRun(goal);
         }
         return result;
+    }
+
+    /**
+     * 结算执行所有者已确认退出、处于无交互 blocked 等待的 Run。
+     *
+     * @remarks
+     * 只接受当前 `waiting` 且没有待处理问答、审批或恢复决定的 Run。取消在同一提交中
+     * 清除等待、按既有取消规则暂停消息队列，并写入带原因的 `run_cancelled` 事实；
+     * 已提交的历史与产物保持不变。已结算的同一 Run 重复调用返回 `alreadySettled`，
+     * 使调用方可以重试后续清理而不重复提交。
+     *
+     * @param ref - 目标 Goal 与 Run 的稳定身份。
+     * @param reason - 写入取消事实的稳定原因编码。
+     * @returns 已结算的引用，或当前状态不再适合结算的稳定拒绝。
+     * @throws Snapshot 或 Trajectory 提交失败时传播原始错误。
+     * @example
+     * ```ts
+     * await runner.settleExitedBlockedRun({ goalId, runId }, "execution_owner_exited");
+     * ```
+     */
+    async settleExitedBlockedRun(ref: RunRef, reason: string): Promise<SettleExitedBlockedRunResult> {
+        return withGoalMutationGate(this.store, ref.goalId, async (): Promise<SettleExitedBlockedRunResult> => {
+            const goal = await this.restore(ref);
+            if (goal === undefined || goal.state.run.id !== ref.runId) return { ok: false, error: "RUN_NOT_FOUND" };
+            const run = goal.state.run;
+            if (run.status === "cancelled") return { ok: true, goalId: goal.id, runId: run.id, alreadySettled: true };
+            if (run.status !== "waiting") return { ok: false, error: "RUN_NOT_WAITING" };
+            if (resolveWaitingFor(run) !== "blocked") return { ok: false, error: "RUN_NOT_BLOCKED" };
+            const cancelled = this.withRun(goal, this.applyTransition(run, { kind: "cancel" }));
+            const settledGoal: Goal = {
+                ...cancelled,
+                state: {
+                    ...cancelled.state,
+                    messageQueue: withQueuePause(cancelled.state.messageQueue, {
+                        reason: "user_interrupt",
+                        runId: run.id,
+                    }),
+                },
+            };
+            const closed = this.contextEpochClosedFact(settledGoal, "run_cancelled");
+            const facts: TrajectoryEventDraft[] = [
+                {
+                    goalId: goal.id,
+                    runId: run.id,
+                    phase: "executing",
+                    eventType: "run_cancelled",
+                    payload: { type: "run_cancelled", reason },
+                },
+                ...(closed === undefined ? [] : [closed]),
+            ];
+            const committed = await this.checkpointCommitter.commit(settledGoal, { facts });
+            this.publishCommittedEvents(committed);
+            this.publishCheckpointCommitted(committed, facts);
+            return { ok: true, goalId: goal.id, runId: run.id, alreadySettled: false };
+        });
     }
 
     private async resumeInterruptedRun(goal: Goal, control?: ExecutionControl): Promise<RunnerResult> {
@@ -7781,6 +7853,26 @@ export class Runner {
         ledger?: { readonly digest: SessionInputDigest },
     ): Promise<InterruptRunResult> {
         return this.executor.interrupt(ref, requestId, ledger);
+    }
+
+    /**
+     * 结算执行所有者已确认退出、处于无交互 blocked 等待的 Run。
+     *
+     * @remarks
+     * 取消原 Run、按既有取消规则暂停队列并写入带原因的 `run_cancelled` 事实；已提交的
+     * 历史与产物保留。已结算的同一 Run 重复调用返回 `alreadySettled`。
+     *
+     * @param ref - 目标 Goal 与 Run 的稳定身份。
+     * @param reason - 写入取消事实的稳定原因编码。
+     * @returns 已结算引用或稳定拒绝。
+     * @throws Snapshot 或 Trajectory 提交失败时传播原始错误。
+     * @example
+     * ```ts
+     * await runner.settleExitedBlockedRun({ goalId, runId }, "execution_owner_exited");
+     * ```
+     */
+    settleExitedBlockedRun(ref: RunRef, reason: string): Promise<SettleExitedBlockedRunResult> {
+        return this.executor.settleExitedBlockedRun(ref, reason);
     }
 }
 

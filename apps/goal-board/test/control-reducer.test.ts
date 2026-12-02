@@ -14,6 +14,7 @@ import {
   acceptControlSnapshot,
   applyControlEvent,
   disconnectControlStream,
+  rejectControlStream,
   beginControlIntent,
   createControlState,
   markControlScopesFresh,
@@ -296,4 +297,34 @@ test("迟到的旧收据与旧核验结果不降级已结算的意图", () => {
 
   state = settleControlIntent(state, { intentId: "intent-input", status: "unknown" });
   assert.equal(state.intents[0]?.phase, "applied");
+});
+
+test("明确拒绝停止自动重试、标记过期并在新订阅或目标切换后清除", () => {
+  const rejected = rejectControlStream(selectControlGoal(createControlState(), "goal-1"), "goal_unreadable");
+  assert.equal(rejected.connection.rejection, "goal_unreadable");
+  assert.equal(rejected.connection.connected, false);
+  assert.equal(rejected.connection.synced, false);
+  assert.equal(rejected.connection.stale, true);
+
+  // 暂时断线不是拒绝，保留自动重连能力。
+  assert.equal(disconnectControlStream(rejected).connection.rejection, undefined);
+  // 切换目标后按新身份重新订阅。
+  assert.equal(selectControlGoal(rejected, "goal-2").connection.rejection, undefined);
+  // 新订阅的权威同步清除旧拒绝。
+  const synced = applyControlEvent(rejected, syncEvent(4));
+  assert.equal(synced.connection.rejection, undefined);
+  assert.equal(synced.connection.connected, true);
+});
+
+test("旧目标的迟到事件不写入新视图", () => {
+  const switched = selectControlGoal(createControlState(), "goal-2");
+  const late = applyControlEvent(switched, {
+    type: "run_status_changed",
+    goalId: "goal-1",
+    runId: "run-1",
+    status: "completed",
+  });
+  assert.equal(late, switched);
+  assert.equal(late.snapshot, null);
+  assert.equal(late.connection.staleScopes.length, 0);
 });

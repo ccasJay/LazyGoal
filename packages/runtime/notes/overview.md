@@ -85,6 +85,8 @@ waiting 输入调用 `resume` 并保留当前 Run；浏览器可从 AskUser 表�
 
 用户 Interrupt 通过稳定请求身份持久化到 `RunState.interruption`，并同时暂停该 Goal 的消息队列（`user_interrupt`）与写入统一输入账本收据，再中止目标 Run 的进程内信号；受理不等待停止完成，宿主关闭仍使用独立调用信号。等待决定在 Goal mutation Gate 内重读最新 Snapshot 并与 Interrupt 顺序提交；决定先提交后，Gate 在调度前释放，Runner 收到授权 Action ID 时仍先处理已经提交的 Interrupt。停止受理与 Run 取消结算在同一 Gate 上重读并串行化，重复收尾只消费当前未完成的中断。已开始但结果未知的直接 Tool 或 PTC 操作会写入不可重试的失败 Observation 和原 Action 来源，原操作不重放。RunExecutor 不再调用模型或执行核查/修复工具，直接在同一提交中保存未知结果事实与 `run_cancelled` 并结算 `cancelled`。该终态可通过 `continue` 在同一 Goal 创建新 Run。普通服务关闭不会创建 Interrupt 记录。
 
+执行所有者确认退出后，桌面项目可调用 `Runner.settleExitedBlockedRun` 将无交互 `blocked` 等待的 Run 结算为 `cancelled`：在同一提交中清除等待、按既有 `user_interrupt` 规则暂停消息队列，并写入带原因的 `run_cancelled` 事实；已提交历史与产物保持不变，已结算的同一 Run 重复调用只报告 `alreadySettled`，供调用方重试后续清理。
+
 Runner 将调度契约委派给 RunExecutor；RunExecutor 按当前 Run 的已提交状态推进：
 
 - 每个 Run 直接以当前用户请求为目标；完成声明按当前 Run 已提交的 Tool/Observation Evidence 校验。

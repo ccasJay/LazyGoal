@@ -45,7 +45,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 ## 项目作用域路由
 
-`createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，宿主 Home 缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`。
+`createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，上一实例仍在结算时打开或关闭返回 `409 project_closing`，宿主 Home 缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；关闭成功返回 `204`，结算未完整完成返回 `500 project_close_failed`。需要读取的 Goal 快照不可读时返回带 `diagnosis` 的 `409 project_goal_unreadable`；项目摘要可携带本次启动被隔离的 `unreadableGoals`。
 
 `createBrowserProjectGoalRoutes` 把现有 Goal 路由整组挂载到 `/api/projects/:workspaceId` 下：项目段后的路径以 `/api/` 开头时原样交给 `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`，因此 JSON 校验、状态码、窄投影与 SSE 编码与单项目 Web 入口共用同一实现。未打开或正在关闭的项目返回 `404 project_not_open`。调用方可通过 `createExtraRoutes(workspaceId)` 为同一项目追加路由；每条路由按自身 `prefix` 挂载，用于补齐 Web 现有只读路由。宿主访问控制由挂载方负责；桌面 sidecar 用独立 Bearer 令牌与 CORS allowlist 保护全部路由。
 
@@ -71,7 +71,7 @@ SIGINT 通过 Runtime 已有关闭协调器冻结检查点、取消执行并关�
 
 ## 轨迹查看
 
-Activity 按已提交来源关联问卷与队列。问卷通知投影为可读文字与交互身份，当前待答表单由会话状态决定。Run 的队列来源取自首条用户消息对应的应用事实。结算后的产物路径来自已提交的文件工具结果，供 Desktop [产物操作](../../../apps/goal-server/notes/desktop-api.md#项目请求) 复核。
+Activity 按已提交来源关联问卷与队列。问卷通知投影为可读文字与交互身份，当前待答表单由会话状态决定。Run 的队列来源取自首条用户消息对应的应用事实。由执行所有者退出产生的取消在 Run 终态摘要中说明原因；结算后的产物路径来自已提交的文件工具结果，供 Desktop [产物操作](../../../apps/goal-server/notes/desktop-api.md#项目请求) 复核。
 
 PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父程序 Action 和调用序号。会话步骤只计父 `execute_program`，内部调用保留在原始轨迹，轨迹摘要可通过 `programId` 与 `program_started` 反查父 Action。资源预留事件不产生会话步骤。
 
