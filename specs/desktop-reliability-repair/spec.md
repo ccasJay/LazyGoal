@@ -1,9 +1,9 @@
 ---
 feature: desktop-reliability-repair
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-12-02
-delivered_at: null
+delivered_at: 2026-12-02
 supersedes: []
 superseded_by: null
 ---
@@ -61,13 +61,6 @@ flowchart LR
 | medium | 涉及项目所有权、持久快照读取和跨进程结算。 | 超时、损坏和重启场景使用隔离 Home、临时项目与受控模型验证。 |
 
 R2、R5 的诊断使用项目标识、Goal 标识与错误类别，排除凭据和快照正文。R3 在项目、Goal、Run 与执行世代匹配时结算。问答、审批及正在运行的恢复场景沿用既有语义。
-
-## 任务
-
-- [x] //TODO 1. 将关闭请求的等待期限与项目资源结算分开，并接通关闭中的提示及同一宿主重开 → R1；检查：运行保留项目锁与同一宿主重开的定向集成测试。
-- [x] //TODO 2. 区分可隔离的终态坏快照和妨碍派发或恢复的坏快照，并接通可定位诊断 → R2、R5；检查：运行隔离项目的坏快照启动用例。
-- [x] //TODO 3. 将执行所有者确认退出的 `blocked` Run 安全结算为取消并显示终态 → R3；检查：运行执行进程退出、重开及重复观察用例。
-- [x] //TODO 4. 接通 SSE 明确拒绝、暂时断开和恢复同步的界面状态 → R4、R6；检查：运行前端事件流定向测试。
 
 ## 执行记录
 
