@@ -102,7 +102,7 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 
 ## Provider 设置与来源选择
 
-设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；桌面 Models 分区可以从已保存连接的模型中选择默认模型，Context、Execution 和 GEPA reflection 保持只读。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：Mistral AI 按官方端点匹配既有连接。其他预设按家族匹配未覆盖端点或明确使用官方端点的连接。预设展示指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，内置预设只读显示官方端点，自定义 OpenAI compatible 连接必须填写端点，密钥可显隐且留空表示保留原值，预设连接立即列出已保存的模型，在输入或已有密钥时自动读取模型目录，并显示待保存的模型和不可用原因。保存时批量添加容量可用且支持文本执行的模型，保留既有声明。自定义连接可手动编辑模型，也可浏览在线目录并预填容量。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
+设置页（`SettingsPage`）以弹窗呈现：左侧固定侧栏提供搜索、AI 与 Appearance 分区导航和 Esc 提示，右侧内容区独立滚动，写操作固定在底部操作栏；删除连接前，确认句点名仍引用它的设置字段（`selection`、`gepa.reflection`），服务端保存时继续校验引用并以诊断拒绝悬空写入；桌面 Models 分区可以从已保存连接的模型中选择默认模型，Context、Execution 和 GEPA reflection 保持只读。AI 分区按供应商列出内置预设与 `settings.json` 中已声明的连接：Mistral AI 按官方端点匹配既有连接。其他预设按家族匹配未覆盖端点或明确使用官方端点的连接。预设展示指向供应商 API key 页面的链接，已匹配时标记 `Configured`，未匹配时提供 `Set up` 进入预填创建页；非预设连接展示端点、连接名、模型数与凭据状态；`Add Provider` 先选择 OpenAI compatible、Anthropic 或 Google 协议，再进入创建页。编辑页按 Identity、Connection、Models 分组：family 与连接名在创建后不可改，内置预设只读显示官方端点，自定义 OpenAI compatible 连接必须填写端点，密钥可显隐且留空表示保留原值，预设连接立即列出已保存的模型，在输入或已有密钥时自动读取模型目录，并显示待保存的模型和不可用原因。保存时批量添加容量可用且支持文本执行的模型，保留既有声明。自定义连接可手动编辑模型，也可浏览在线目录并预填容量。页脚提供 Delete、Cancel 与 Save changes；当前默认选择指向的连接不可删除并就地说明原因。表单从不回显已保存的明文密钥。
 
 写入按设置文件的字段路径提交并携带版本令牌：只有被改动的片段被重写，注释与键顺序保留。文件在页面之外被修改时，页面重新加载最新值、保留草稿并提示重新保存；服务端返回结构诊断时禁用保存并就地列出字段路径或行列。保存与删除期间锁定表单，失败以稳定错误码呈现。搜索按连接字段过滤行并隐藏无命中的分区，编辑页不提供搜索。
 
