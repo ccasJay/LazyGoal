@@ -21,6 +21,7 @@ export {
     type BrowserProjectOpenResult,
     type BrowserProjectPort,
     type BrowserProjectSummary,
+    type BrowserUnreadableGoal,
 } from "./browser-project-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {

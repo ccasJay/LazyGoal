@@ -59,6 +59,8 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 本地宿主与 HTTP 入口使用同一项目装配。项目关闭（`LocalHost.closeProject`）先停止受理调用，在有界期限内等待已受理调用结算后分离 Worker；Worker 进程与持久绑定保留，下一次打开该项目时重新接管。关闭请求的等待期限与资源结算分开：请求超时后原实例继续结算，期间打开同一项目立即返回仍在关闭，结算完成并释放锁后才允许重开；结算失败时保留关闭状态。宿主退出（`LocalHost.close`）走另一条入口：同时终止仍持有 Goal 的 Worker，并等待退出观察写入的恢复记录落盘，再关闭 Runtime 与项目存储。宿主退出也等待仍在进行的结算再汇总结果。
 
+项目启动在派发前核对需要读取的 Goal 快照：待派发、正在执行或存在待恢复记录的 Goal 不可读时拒绝打开，返回带 Goal 标识与失败类别的诊断，快照与恢复记录保持原样；已结算、无执行者且无待恢复记录的 Goal 只隔离本次启动的自动派发，项目与其他可读 Goal 正常打开，诊断随项目摘要提供。
+
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
 `ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定，提交后立即确认受理，后续 Run 进度独立报告。没有活跃 Worker 时不自动启动进程。

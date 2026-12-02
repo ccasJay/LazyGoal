@@ -213,6 +213,8 @@ export class WorkerScheduler {
     /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
     private readonly notifiedAnswers = new Map<string, string>();
     private readonly progressTasks = new Set<Promise<void>>();
+    /** 本次启动被隔离的 Goal；其快照不可读，不参与自动派发。 */
+    private readonly isolatedGoals = new Set<string>();
     private activePump: Promise<void> | undefined;
     private pumpRequested = false;
     private detached = false;
@@ -292,6 +294,23 @@ export class WorkerScheduler {
             if (process !== undefined) await process.close().catch(() => undefined);
             await removeWorkerProcessRegistration(this.options.dataDirectory, workerId);
         }
+    }
+
+    /**
+     * 隔离一个本次启动不参与自动派发的 Goal。
+     *
+     * @remarks
+     * 只影响本项目进程内的自动派发，不修改队列记录、快照或恢复记录。调用方应在
+     * 首次 `pump()` 前登记不可读的已结算 Goal。
+     *
+     * @param goalId - 快照不可读的 Goal。
+     * @example
+     * ```ts
+     * scheduler.isolateGoal("goal-1");
+     * ```
+     */
+    isolateGoal(goalId: string): void {
+        this.isolatedGoals.add(goalId);
     }
 
     /**
@@ -1051,6 +1070,7 @@ export class WorkerScheduler {
         for (const { goalId, status } of this.options.triggers.goalQueueRecords()) {
             if (this.detached) return;
             if (status !== "terminal") continue;
+            if (this.isolatedGoals.has(goalId)) continue;
             await this.options.owner.runExclusive(["desktop-queue", goalId].join(":"), async () => {
                 const record = this.options.triggers.queueRecord(goalId);
                 if (this.detached || record?.status !== "terminal" || this.cancellationWorker(record) !== undefined

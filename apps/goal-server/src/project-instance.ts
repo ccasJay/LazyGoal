@@ -35,9 +35,15 @@ import { refreshArchitectureCrap, type BrowserGoalApiPort, type CrapRefreshResul
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { GoalSnapshotProtocolError } from "../../../packages/storage/src/goal-snapshot";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import type { TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import type {
+    TriggerGoalQueueRecord,
+    TriggerWorkerRecoveryRecord,
+} from "../../../packages/storage/src/trigger-store";
+import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { createProjectGoalApiPort } from "./project-goal-api";
 import {
     WorkerScheduler,
@@ -445,6 +451,7 @@ export class ProjectInstance {
     private readonly metricsRefreshAbort = new AbortController();
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
+    private readonly unreadableGoalDiagnostics: readonly BrowserUnreadableGoal[];
     private closePromise: Promise<void> | undefined;
     private settlementPromise: Promise<unknown | undefined> | undefined;
     private settled = false;
@@ -459,6 +466,7 @@ export class ProjectInstance {
         readonly scheduler: WorkerScheduler;
         readonly externalId: string;
         readonly gracePeriodMs?: number | undefined;
+        readonly unreadableGoals?: readonly BrowserUnreadableGoal[] | undefined;
     }) {
         this.runtime = dependencies.runtime;
         this.owner = dependencies.owner;
@@ -467,6 +475,7 @@ export class ProjectInstance {
         this.scheduler = dependencies.scheduler;
         this.externalId = dependencies.externalId;
         this.gracePeriodMs = dependencies.gracePeriodMs ?? DEFAULT_LIFECYCLE_GRACE_PERIOD_MS;
+        this.unreadableGoalDiagnostics = dependencies.unreadableGoals ?? [];
     }
 
     /** 当前项目与现有工作区计算一致的稳定标识。 */
@@ -482,6 +491,23 @@ export class ProjectInstance {
     /** 当前项目的 Trigger、锁与 Goal 数据目录。 */
     get dataDirectory(): string {
         return this.runtime.dataDirectory;
+    }
+
+    /**
+     * 本次启动被隔离、未参与自动派发的不可读 Goal 诊断。
+     *
+     * @remarks
+     * 只覆盖已结算、无执行者且无待恢复记录的 Goal；诊断随实例保存，不写入或删除
+     * 任何快照。需要读取的不可读 Goal 会在启动时拒绝打开，不会出现在此列表。
+     *
+     * @returns 按持久队列顺序排列的 Goal 标识与失败类别；没有时为空数组。
+     * @example
+     * ```ts
+     * for (const goal of project.unreadableGoals()) console.warn(goal.goalId, goal.category);
+     * ```
+     */
+    unreadableGoals(): readonly BrowserUnreadableGoal[] {
+        return this.unreadableGoalDiagnostics;
     }
 
     /** 项目是否已停止受理调用。 */
@@ -1321,6 +1347,99 @@ export class ProjectInstance {
 }
 
 /**
+ * 启动需要读取的 Goal 快照不可读时拒绝打开项目的稳定错误。
+ *
+ * @remarks
+ * 只携带 Goal 标识与失败类别，不携带快照正文或凭据。原快照与恢复记录保持原样；
+ * 调用方修复或移走数据后才能重新打开该项目。
+ *
+ * @example
+ * ```ts
+ * try {
+ *     await host.openProject("/workspace/project");
+ * } catch (error) {
+ *     if (error instanceof ProjectGoalUnreadableError) console.warn(error.diagnosis);
+ * }
+ * ```
+ */
+export class ProjectGoalUnreadableError extends Error {
+    /** 稳定错误码，供宿主映射 HTTP 响应。 */
+    readonly code = "project_goal_unreadable";
+
+    /**
+     * @param diagnosis - 阻止打开的 Goal 标识与失败类别。
+     * @param options - 原始解码或读取错误。
+     */
+    constructor(
+        readonly diagnosis: BrowserUnreadableGoal,
+        options?: ErrorOptions,
+    ) {
+        super(`Goal ${diagnosis.goalId} cannot be read (${diagnosis.category})`, options);
+        this.name = "ProjectGoalUnreadableError";
+    }
+}
+
+/** 项目启动的不可读快照扫描结果。 */
+export interface StartupGoalSnapshotScan {
+    /** 已结算、可隔离的不可读 Goal；本次启动不参与自动派发。 */
+    readonly isolated: readonly string[];
+    /** 与 `isolated` 对应的可定位诊断。 */
+    readonly diagnostics: readonly BrowserUnreadableGoal[];
+}
+
+/**
+ * 在启动派发前核对需要读取的 Goal 快照。
+ *
+ * @remarks
+ * 待派发、正在执行或存在待恢复记录的 Goal 需要可信检查点，快照不可读时立即拒绝
+ * 打开并保留原数据。已结算、无执行者且无待恢复记录的 Goal 只隔离本次启动的自动
+ * 派发，其他 Goal 照常可用。
+ *
+ * @param input - Goal Store 与当前持久队列、恢复记录。
+ * @returns 被隔离 Goal 与诊断；没有不可读 Goal 时两项都为空。
+ * @throws ProjectGoalUnreadableError 需要读取的 Goal 快照不可读时抛出。
+ * @example
+ * ```ts
+ * const scan = await scanStartupGoalSnapshots({ goals, records, recoveries });
+ * ```
+ */
+export async function scanStartupGoalSnapshots(input: {
+    readonly goals: Pick<JsonFileGoalStore, "restore">;
+    readonly records: readonly TriggerGoalQueueRecord[];
+    readonly recoveries: readonly TriggerWorkerRecoveryRecord[];
+}): Promise<StartupGoalSnapshotScan> {
+    const pendingRecovery = new Set(input.recoveries.map((record) => record.goalId));
+    const isolated: string[] = [];
+    const diagnostics: BrowserUnreadableGoal[] = [];
+    for (const record of input.records) {
+        const needsSnapshot = record.status !== "terminal" || pendingRecovery.has(record.goalId);
+        const category = await readUnreadableCategory(input.goals, record.goalId);
+        if (category === undefined) continue;
+        // 已结算且无待恢复记录的 Goal 没有快照与已删除的终态 Goal 同义，保持既有容忍。
+        if (category === "snapshot_missing" && !needsSnapshot) continue;
+        const diagnosis: BrowserUnreadableGoal = { goalId: record.goalId, category };
+        if (needsSnapshot) throw new ProjectGoalUnreadableError(diagnosis);
+        isolated.push(record.goalId);
+        diagnostics.push(diagnosis);
+    }
+    return { isolated, diagnostics };
+}
+
+async function readUnreadableCategory(
+    goals: Pick<JsonFileGoalStore, "restore">,
+    goalId: string,
+): Promise<BrowserUnreadableGoal["category"] | undefined> {
+    try {
+        return await goals.restore(goalId) === undefined ? "snapshot_missing" : undefined;
+    } catch (error) {
+        if (error instanceof GoalSnapshotProtocolError) {
+            return /unsupported schemaVersion/.test(error.message) ? "unsupported_version" : "invalid_snapshot";
+        }
+        return "read_failed";
+    }
+}
+
+/**
  * 装配一个完整的本地项目实例。
  *
  * @param options - 已解析身份、宿主环境与外部身份。
@@ -1411,6 +1530,12 @@ export async function startProject(options: {
                     queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }),
         });
         scheduler = workerScheduler;
+        const startupScan = await scanStartupGoalSnapshots({
+            goals,
+            records: triggers.goalQueueRecords(),
+            recoveries: triggers.workerRecoveries(),
+        });
+        for (const goalId of startupScan.isolated) workerScheduler.isolateGoal(goalId);
         for (const queued of triggers.goalQueueRecords()) {
             await goals.releaseCreationIntent(queued.triggerId);
         }
@@ -1421,7 +1546,7 @@ export async function startProject(options: {
             ));
         await workerScheduler.pump();
         const project = new ProjectInstance({ runtime: projectRuntime, owner, triggers, goals,
-            scheduler: workerScheduler, externalId, gracePeriodMs });
+            scheduler: workerScheduler, externalId, gracePeriodMs, unreadableGoals: startupScan.diagnostics });
         return { project, triggers, goals, scheduler: workerScheduler };
     } catch (error) {
         const cleanupFailures = await settleProjectResources({ scheduler, triggers, runtime, owner });

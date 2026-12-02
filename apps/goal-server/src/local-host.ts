@@ -1,8 +1,10 @@
 import {
     openProjectInstance,
     resolveLocalProjectIdentity,
+    ProjectClosingError,
     type ProjectInstance,
 } from "./project-instance";
+import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { HostSettings, type HostSettingsWriteRequest, type HostSettingsWriteResult } from "./host-settings";
 
 /** 本地宿主共享的环境与外部身份。
@@ -65,7 +67,8 @@ export class ProjectClosingError extends Error {
  * 一个已打开项目的稳定身份与执行根。
  *
  * @remarks
- * 只包含可展示的路由身份，不暴露 Store、Scheduler 或 Worker 句柄。
+ * 只包含可展示的路由身份，不暴露 Store、Scheduler 或 Worker 句柄。`unreadableGoals`
+ * 只列出本次启动被隔离的不可读 Goal 诊断，不携带快照正文。
  *
  * @example
  * ```ts
@@ -77,6 +80,8 @@ export interface LocalProjectSummary {
     readonly workspaceId: string;
     /** 规范化后的项目执行根目录。 */
     readonly workspaceRoot: string;
+    /** 本次启动被隔离的不可读 Goal 诊断。 */
+    readonly unreadableGoals?: readonly BrowserUnreadableGoal[];
 }
 
 /**
@@ -212,7 +217,13 @@ export class LocalHost {
         const projects: LocalProjectSummary[] = [];
         for (const [workspaceId, entry] of this.projects) {
             if (entry.kind !== "open" || entry.instance.isClosing) continue;
-            projects.push({ workspaceId, workspaceRoot: entry.instance.workspaceRoot });
+            projects.push({
+                workspaceId,
+                workspaceRoot: entry.instance.workspaceRoot,
+                ...(entry.instance.unreadableGoals().length === 0
+                    ? {}
+                    : { unreadableGoals: entry.instance.unreadableGoals() }),
+            });
         }
         return projects;
     }

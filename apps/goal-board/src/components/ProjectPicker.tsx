@@ -21,6 +21,7 @@ const projectErrorMessages: Record<string, string> = {
   project_settings_invalid:
     "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
+  project_goal_unreadable: "This project cannot be opened because saved Goal data could not be read.",
   project_close_failed: "The project could not be closed.",
   invalid_project_request: "The selected path cannot be opened.",
   invalid_project_response: "The backend returned an unexpected project response.",
@@ -34,6 +35,9 @@ const closePendingMessage = "This project is still closing. Try again in a momen
 
 function describeProjectError(cause: unknown): string {
   if (cause instanceof DesktopProjectError) {
+    if (cause.code === "project_goal_unreadable" && cause.diagnosis !== undefined) {
+      return `This project cannot be opened: the saved data for Goal "${cause.diagnosis.goalId}" could not be read (${cause.diagnosis.category}). Fix or move that data, then try again.`;
+    }
     return projectErrorMessages[cause.code] ?? `The project request failed (${cause.code}).`;
   }
   return "Could not reach the LazyGoal backend.";
@@ -188,6 +192,12 @@ export function ProjectPicker() {
                     <span className="project-picker-identity">
                       <span className="project-picker-name">{name}</span>
                       <span className="project-picker-path" title={project.workspaceRoot}>{project.workspaceRoot}</span>
+                      {project.unreadableGoals !== undefined && project.unreadableGoals.length > 0 && (
+                        <span className="project-picker-note" role="status">
+                          {`${project.unreadableGoals.length} saved Goal${project.unreadableGoals.length === 1 ? "" : "s"} could not be read and will not run: `}
+                          {project.unreadableGoals.map((goal) => `${goal.goalId} (${goal.category})`).join(", ")}
+                        </span>
+                      )}
                     </span>
                     <span className="project-picker-row-actions">
                       <Button

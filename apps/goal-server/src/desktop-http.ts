@@ -22,6 +22,7 @@ import {
     SettingsFileError,
 } from "../../../packages/config/src/index";
 import { LocalHost, ProjectClosingError } from "./local-host";
+import { ProjectGoalUnreadableError } from "./project-instance";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
@@ -143,11 +144,13 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         open: async (directory): Promise<BrowserProjectOpenResult> => {
             try {
                 const project = await host.openProject(directory);
+                const unreadableGoals = project.unreadableGoals();
                 return {
                     ok: true,
                     project: {
                         workspaceId: project.workspaceId,
                         workspaceRoot: project.workspaceRoot,
+                        ...(unreadableGoals.length === 0 ? {} : { unreadableGoals }),
                     },
                 };
             } catch (error) {
@@ -156,6 +159,9 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                 }
                 if (error instanceof ProjectClosingError) {
                     return { ok: false, error: "project_closing" };
+                }
+                if (error instanceof ProjectGoalUnreadableError) {
+                    return { ok: false, error: "project_goal_unreadable", diagnosis: error.diagnosis };
                 }
                 if (error instanceof SettingsFileError || error instanceof SettingsConfigurationError) {
                     return { ok: false, error: "project_settings_invalid" };

@@ -7,7 +7,31 @@ const PROJECTS_PATH = "/api/projects/";
 const PROJECT_GOAL_PREFIX = "/api/projects/:workspaceId";
 
 /**
+ * 项目启动时无法读取的 Goal 及其稳定错误类别。
+ *
+ * @remarks
+ * 类别只说明失败阶段，不携带快照正文或凭据：`unsupported_version` 表示快照声明的
+ * schemaVersion 不是当前版本，`invalid_snapshot` 表示结构或跨字段校验失败，
+ * `read_failed` 表示存储读取失败，`snapshot_missing` 表示需要读取的 Goal 没有快照。
+ *
+ * @example
+ * ```ts
+ * const diagnosis: BrowserUnreadableGoal = { goalId: "goal-1", category: "invalid_snapshot" };
+ * ```
+ */
+export interface BrowserUnreadableGoal {
+    /** 无法读取的 Goal 稳定标识。 */
+    readonly goalId: string;
+    /** 失败阶段的可定位分类。 */
+    readonly category: "unsupported_version" | "invalid_snapshot" | "read_failed" | "snapshot_missing";
+}
+
+/**
  * 一个已打开项目可展示的稳定身份。
+ *
+ * @remarks
+ * `unreadableGoals` 只列出本次启动被隔离、未参与自动派发的 Goal；省略表示没有。
+ * 诊断不携带快照正文。
  *
  * @example
  * ```ts
@@ -19,6 +43,8 @@ export interface BrowserProjectSummary {
     readonly workspaceId: string;
     /** 规范化后的项目执行根目录。 */
     readonly workspaceRoot: string;
+    /** 本次启动被隔离的不可读 Goal 诊断。 */
+    readonly unreadableGoals?: readonly BrowserUnreadableGoal[];
 }
 
 /**
@@ -39,6 +65,12 @@ export type BrowserProjectOpenResult =
             | "project_model_configuration_required"
             | "project_settings_invalid"
             | "project_open_failed";
+    }
+    | {
+        readonly ok: false;
+        readonly error: "project_goal_unreadable";
+        /** 阻止打开的哪个 Goal 因何不可读。 */
+        readonly diagnosis: BrowserUnreadableGoal;
     };
 
 /**
@@ -89,7 +121,8 @@ export interface BrowserProjectPort {
  * @remarks
  * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁返回 `409 project_locked`，
  * 上一实例仍在结算返回 `409 project_closing`，Home 缺少可用的模型配置返回 `409 project_model_configuration_required`，
- * `settings.json` 语法或结构无效返回 `409 project_settings_invalid`，其余启动失败返回 `500 project_open_failed`。
+ * `settings.json` 语法或结构无效返回 `409 project_settings_invalid`，需要读取的 Goal 快照不可读返回带诊断的
+ * `409 project_goal_unreadable`，其余启动失败返回 `500 project_open_failed`。
  * 关闭成功返回 `204`；仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`。
  * 请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`。外层的访问控制由挂载方负责。
  *
@@ -126,6 +159,8 @@ export function createBrowserProjectRoutes(port: BrowserProjectPort): Hono {
                 case "project_model_configuration_required":
                 case "project_settings_invalid":
                     return context.json({ error: result.error }, 409);
+                case "project_goal_unreadable":
+                    return context.json({ error: result.error, diagnosis: result.diagnosis }, 409);
                 case "project_open_failed":
                     return context.json({ error: result.error }, 500);
             }

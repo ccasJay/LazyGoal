@@ -83,6 +83,40 @@ test("project failures surface the stable server error code", async (t) => {
   clearConnection();
 });
 
+test("project responses carry isolated unreadable Goal diagnostics", async (t) => {
+  useConnection();
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    projects: [{
+      workspaceId: "ws-1",
+      workspaceRoot: "/work/one",
+      unreadableGoals: [{ goalId: "goal-1", category: "invalid_snapshot" }],
+    }],
+  }));
+
+  assert.deepEqual(await listProjects(), [{
+    workspaceId: "ws-1",
+    workspaceRoot: "/work/one",
+    unreadableGoals: [{ goalId: "goal-1", category: "invalid_snapshot" }],
+  }]);
+  clearConnection();
+});
+
+test("an unreadable Goal diagnosis is preserved on the open failure", async (t) => {
+  useConnection();
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    error: "project_goal_unreadable",
+    diagnosis: { goalId: "goal-1", category: "unsupported_version" },
+  }, { status: 409 }));
+
+  await assert.rejects(openProject("/work/one"), (error: unknown) => {
+    assert.ok(error instanceof DesktopProjectError);
+    assert.equal(error.code, "project_goal_unreadable");
+    assert.deepEqual(error.diagnosis, { goalId: "goal-1", category: "unsupported_version" });
+    return true;
+  });
+  clearConnection();
+});
+
 test("project responses are parsed once at the HTTP boundary", async (t) => {
   useConnection();
   t.mock.method(globalThis, "fetch", async () => Response.json({ projects: [{ workspaceId: "", workspaceRoot: "/work" }] }));

@@ -15,11 +15,17 @@ import {
 } from "../../../packages/config/src/index";
 import { createBrowserSessionAccess } from "../../../packages/browser/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { goalSnapshotPath } from "../../../packages/storage/src/goal-workspace-layout";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
+import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
 import { createCompositionRoot } from "../src/composition-root";
 import { LocalHost, ProjectClosingError } from "../src/local-host";
-import type { ProjectInstance } from "../src/project-instance";
+import {
+    ProjectGoalUnreadableError,
+    resolveLocalProjectIdentity,
+    type ProjectInstance,
+} from "../src/project-instance";
 import { runServerSession } from "../src/cli";
 import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
 
@@ -714,6 +720,99 @@ test("reopening a project that is still closing fails fast and succeeds after se
     } finally {
         releaseRead.resolve(undefined);
         await host.close().catch(() => undefined);
+        await environment.cleanup();
+    }
+});
+
+test("a settled unreadable Goal is isolated while the project opens normally", { timeout: 120_000 }, async () => {
+    const environment = await createEnvironment();
+    const isolatedGoalId = "isolated-goal";
+    const readableGoalId = "readable-goal";
+    const firstHost = new LocalHost({ env: environment.env });
+    const secondHost = new LocalHost({ env: environment.env });
+    try {
+        const project = await firstHost.openProject(environment.projectA);
+        await project.createGoal({
+            goalId: readableGoalId,
+            inputId: "readable-create",
+            intent: "Ask the user one question, then wait for input.",
+        });
+        await waitForGoal(project, readableGoalId, (goal) => goal.state.run.status === "waiting");
+        await project.createGoal({
+            goalId: isolatedGoalId,
+            inputId: "isolated-create",
+            intent: "Ask the user one question, then wait for input.",
+        });
+        const waiting = await waitForGoal(project, isolatedGoalId, (goal) => goal.state.run.status === "waiting");
+        const answer = answerFor(waiting);
+        await project.respond({
+            goalId: isolatedGoalId,
+            runId: waiting.state.run.id,
+            requestId: answer.requestId,
+            inputId: "isolated-answer",
+            action: answer.action,
+        });
+        await waitForGoal(project, isolatedGoalId, (goal) => goal.state.run.status === "completed");
+        await firstHost.close();
+
+        const identity = await resolveLocalProjectIdentity(environment.projectA, environment.env);
+        const snapshotPath = goalSnapshotPath(join(identity.dataDirectory, "goals"), isolatedGoalId);
+        const corrupted = "{\"metadata\":{\"schemaVersion\":1}}";
+        await writeFile(snapshotPath, corrupted);
+
+        const reopened = await secondHost.openProject(environment.projectA);
+        assert.deepEqual(reopened.unreadableGoals(), [{ goalId: isolatedGoalId, category: "invalid_snapshot" }]);
+        assert.equal(await readFile(snapshotPath, "utf8"), corrupted, "the isolated snapshot keeps its original bytes");
+        assert.equal((await reopened.readGoalState(readableGoalId))?.state.run.status, "waiting");
+        const catalog = await reopened.listGoals();
+        assert.equal(catalog.entries.some((entry) => entry.goalId === isolatedGoalId), false);
+        assert.equal(catalog.unreadableCount, 1);
+    } finally {
+        await firstHost.close().catch(() => undefined);
+        await secondHost.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
+test("opening refuses a project whose pending-recovery Goal snapshot is unreadable", { timeout: 120_000 }, async () => {
+    const environment = await createEnvironment();
+    const goalId = "unreadable-recovery-goal";
+    const firstHost = new LocalHost({ env: environment.env });
+    const secondHost = new LocalHost({ env: environment.env });
+    try {
+        const project = await firstHost.openProject(environment.projectA);
+        await project.createGoal({
+            goalId,
+            inputId: "unreadable-create",
+            intent: "Ask the user one question, then wait for input.",
+        });
+        await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
+        await firstHost.close();
+
+        const identity = await resolveLocalProjectIdentity(environment.projectA, environment.env);
+        const snapshotPath = goalSnapshotPath(join(identity.dataDirectory, "goals"), goalId);
+        const original = await readFile(snapshotPath, "utf8");
+        const corrupted = original.slice(0, Math.floor(original.length / 2));
+        await writeFile(snapshotPath, corrupted);
+
+        await assert.rejects(secondHost.openProject(environment.projectA), (error: unknown) => {
+            assert.ok(error instanceof ProjectGoalUnreadableError);
+            assert.equal(error.diagnosis.goalId, goalId);
+            assert.equal(error.diagnosis.category, "invalid_snapshot");
+            return true;
+        });
+        assert.equal(await readFile(snapshotPath, "utf8"), corrupted, "the refused snapshot keeps its original bytes");
+        const triggers = new TriggerStore(join(identity.dataDirectory, "triggers.db"));
+        try {
+            assert.equal(triggers.workerRecovery(goalId)?.status, "pending", "recovery evidence is preserved");
+        } finally {
+            triggers.close();
+        }
+    } finally {
+        await firstHost.close().catch(() => undefined);
+        await secondHost.close().catch(() => undefined);
+        await killWorkerProcesses();
         await environment.cleanup();
     }
 });

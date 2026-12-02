@@ -50,6 +50,53 @@ test("项目路由区分关闭成功与结算失败", async () => {
     assert.deepEqual(await response.json(), { error: "project_close_failed" });
 });
 
+test("项目路由返回不可读快照的打开诊断", async () => {
+    const routes = createBrowserProjectRoutes(port({
+        open: async () => ({
+            ok: false,
+            error: "project_goal_unreadable",
+            diagnosis: { goalId: "goal-1", category: "invalid_snapshot" },
+        }),
+    }));
+    const response = await openRequest(routes);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), {
+        error: "project_goal_unreadable",
+        diagnosis: { goalId: "goal-1", category: "invalid_snapshot" },
+    });
+});
+
+test("项目摘要携带被隔离的不可读 Goal 诊断", async () => {
+    const routes = createBrowserProjectRoutes(port({
+        open: async () => ({
+            ok: true,
+            project: {
+                workspaceId: "ws-1",
+                workspaceRoot: "/workspace/project",
+                unreadableGoals: [{ goalId: "goal-1", category: "unsupported_version" }],
+            },
+        }),
+        list: () => [{
+            workspaceId: "ws-1",
+            workspaceRoot: "/workspace/project",
+            unreadableGoals: [{ goalId: "goal-1", category: "unsupported_version" }],
+        }],
+    }));
+    const opened = await openRequest(routes);
+    assert.equal(opened.status, 200);
+    assert.deepEqual(await opened.json(), {
+        workspaceId: "ws-1",
+        workspaceRoot: "/workspace/project",
+        unreadableGoals: [{ goalId: "goal-1", category: "unsupported_version" }],
+    });
+    const listed = await routes.request("/api/projects");
+    assert.deepEqual((await listed.json() as { projects: unknown }).projects, [{
+        workspaceId: "ws-1",
+        workspaceRoot: "/workspace/project",
+        unreadableGoals: [{ goalId: "goal-1", category: "unsupported_version" }],
+    }]);
+});
+
 test("项目路由把其他启动失败映射为稳定状态码", async () => {
     const notFound = createBrowserProjectRoutes(port({ open: async () => ({ ok: false, error: "project_not_found" }) }));
     assert.equal((await openRequest(notFound)).status, 400);
