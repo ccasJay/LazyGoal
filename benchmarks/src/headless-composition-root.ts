@@ -19,6 +19,7 @@ import {
     type ExecutionControl,
 } from "../../packages/execution-control/src/index.js";
 import {
+    DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     launch,
@@ -700,6 +701,7 @@ export class HeadlessCompositionRoot<TTask, TOutcome> {
                     intent,
                     profileId: this.dependencies.profile.id,
                     maxSteps: descriptor.maxSteps,
+                    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
                 },
                 {
                     profiles: profileRegistry,
