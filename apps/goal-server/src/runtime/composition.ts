@@ -1477,6 +1477,8 @@ async function assembleRuntimeComposition(
                 "resume_for_session",
                 () => rawCommands.resumeForSession(request, sessionInput, control),
             ),
+        retryModelStage: (ref, input, control) =>
+            runTrackedOperation("retry_model_stage", () => rawCommands.retryModelStage(ref, input, control)),
         scheduleAuthorizedAction: (ref, authorizedActionId, control) =>
             runTrackedOperation(
                 "schedule_authorized_action",

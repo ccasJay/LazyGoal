@@ -250,12 +250,15 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .session-timeline-feed, .timeline { min-width: 0; max-width: 100%; overflow-x: hidden; }
 .timeline-run-block { margin: 0 auto; }
 .timeline-run-block + .timeline-run-block { margin-top: var(--space-4); }
-.timeline-run-summary { display: flex; flex-wrap: wrap; width: 100%; height: auto; min-height: 40px; align-items: center; justify-content: flex-start; gap: 4px 9px; margin: 0; padding: 8px 0; border: 0; border-bottom: var(--border-width) solid var(--line); border-radius: 0; background: transparent; text-align: left; font-size: var(--font-size-xs); }
+.timeline-run-header { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.timeline-run-summary { display: flex; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; width: auto; height: auto; min-height: 40px; align-items: center; justify-content: flex-start; gap: 4px 9px; margin: 0; padding: 8px 0; border: 0; border-bottom: var(--border-width) solid var(--line); border-radius: 0; background: transparent; text-align: left; font-size: var(--font-size-xs); }
 .timeline-run-summary:hover { background: transparent; }
 .timeline-run-summary strong { margin-left: 3px; font-size: var(--font-size-xs); font-weight: 600; }
-.timeline-run-result { flex: 1 1 240px; min-width: 0; text-align: right; overflow-wrap: anywhere; color: var(--muted); font-size: var(--font-size-xs); font-weight: 400; }
+.timeline-run-summary { white-space: normal; }
+.timeline-run-result { flex: 1 1 240px; min-width: 0; text-align: right; overflow-wrap: anywhere; white-space: normal; color: var(--muted); font-size: var(--font-size-xs); font-weight: 400; }
 .timeline-run-summary.failed .timeline-run-result { color: var(--danger); }
 .timeline-run-error-code { max-width: 28%; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-xs); }
+.timeline-run-retry { flex: 0 0 auto; align-self: flex-start; margin-block: 6px; }
 .timeline-run-summary:not(:has(.timeline-run-result)) .timeline-run-error-code { margin-left: auto; }
 
 

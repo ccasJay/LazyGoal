@@ -141,6 +141,7 @@ import {
     type ExecutionControl,
 } from "../../execution-control/src/index";
 import {
+    MAX_MODEL_REQUEST_ATTEMPTS,
     ModelRequestRetriesExhaustedError,
     sanitizeModelFailureDetail,
     type ModelRequestAttemptFailure,
@@ -1316,14 +1317,14 @@ class RunExecutor {
         }
     }
 
-    /** 在同一模型阶段内执行最多三次调用；只有适配器分类的暂时故障会重试。 */
+    /** 在同一模型阶段内执行一次调用与最多五次自动重试；只有适配器分类的暂时故障会重试。 */
     private async executeModelStage<T>(
         operation: () => Promise<T>,
         control?: ExecutionControl,
         onTransientFailure?: (attempt: number, error: TransientModelRequestFailure) => Promise<void>,
     ): Promise<T> {
         const failures: ModelRequestAttemptFailure[] = [];
-        for (let attempt = 1; attempt <= 3; attempt += 1) {
+        for (let attempt = 1; attempt <= MAX_MODEL_REQUEST_ATTEMPTS; attempt += 1) {
             throwIfAborted(control);
             try {
                 return await operation();
@@ -1341,7 +1342,7 @@ class RunExecutor {
                     ...(detail === undefined ? {} : { detail }),
                 });
                 await onTransientFailure?.(attempt, error);
-                if (attempt === 3) throw new ModelRequestRetriesExhaustedError(failures);
+                if (attempt === MAX_MODEL_REQUEST_ATTEMPTS) throw new ModelRequestRetriesExhaustedError(failures);
                 const exponentialDelay = 250 * 2 ** (attempt - 1);
                 await waitForRetry(Math.min(30_000, Math.max(exponentialDelay, error.retryAfterMs ?? 0)), control);
             }

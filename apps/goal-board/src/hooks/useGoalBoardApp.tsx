@@ -281,6 +281,7 @@ export function useGoalBoardApp() {
     onSubmitDraftMessage: commandsManager.submitDraftMessage,
     onInterrupt: commandsManager.interruptCurrentRun,
     onSubmitResume: commandsManager.submitResume,
+    onRetryFailedRun: commandsManager.retryFailedRun,
     onSubmitBlockedMessage: commandsManager.onSubmitBlockedMessage,
     onSubmitContinuation: commandsManager.onSubmitContinuation,
     onSubmitSpec: commandsManager.submitSpec,

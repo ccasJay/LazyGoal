@@ -1499,6 +1499,16 @@ export type RunInput =
         readonly message: string;
     }
     | { readonly kind: "resume" }
+    | {
+        /**
+         * 恢复失败 Run 中未完成的模型阶段。
+         *
+         * @remarks
+         * 只接受由模型请求失败终结、且没有结果未知 Action 的 Run；恢复后沿用原 Run
+         * 身份、Step 计数与已提交的工作，从失败的模型阶段继续执行。
+         */
+        readonly kind: "retry_model_stage";
+    }
     | { readonly kind: "cancel" };
 
 /** 状态转换结果；非法转换返回原状态和稳定错误，不抛出异常。 */

@@ -730,3 +730,30 @@ test("stage tool execution rows stay expandable and show input summary for non-b
   assert.match(expandedRow, /Read 80 lines/);
   assert.match(expandedRow, /Result saved/);
 });
+
+test("an exhausted model request offers manual retry only for the retryable failed current run", () => {
+  const failedModelRun: SessionTimelineEntry[] = [
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0),
+      detail: { code: "MODEL_REQUEST_FAILED", message: "Model request failed after 6 attempts: the connection to the provider timed out" } },
+  ];
+  const timeline = (items: readonly SessionTimelineEntry[], retryingRunId?: string) => renderToStaticMarkup(
+    <SessionTimeline projection={{ items, stages: [], actionGroups: [] }}
+      currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false} liveActivity={null}
+      streamConnected brandMark="/logo.svg" onRetryRun={() => {}} retryingRunId={retryingRunId ?? null} />);
+
+  const retryable = timeline(failedModelRun);
+  assert.match(retryable, /Model request failed after 6 attempts: the connection to the provider timed out/);
+  assert.match(retryable, /Retry run/);
+  assert.match(timeline(failedModelRun, "run-1"), /Retrying/);
+
+  const otherFailure: SessionTimelineEntry[] = [
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0),
+      detail: { code: "INVALID_AGENT_DECISION", message: "Invalid response" } },
+  ];
+  assert.doesNotMatch(timeline(otherFailure), /Retry run/);
+
+  const runningModelRun: SessionTimelineEntry[] = [
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: position(0) },
+  ];
+  assert.doesNotMatch(timeline(runningModelRun), /Retry run/);
+});

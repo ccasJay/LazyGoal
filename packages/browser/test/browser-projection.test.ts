@@ -17,6 +17,7 @@ import { allocateImmutableEvent } from "../../runtime/src/index";
 import {
     createBrowserGoalRoutes,
     listBrowserGoals,
+    readBrowserGoalActivity,
     readBrowserGoalSession,
     readBrowserGoalSessionState,
     type BrowserGoalList,
@@ -778,7 +779,7 @@ test("会话投影展示已提交纠错尝试与稳定失败原因", async () =>
     assert.deepEqual(session?.runs[0]?.steps[0]?.recoveryAttempts, [
         "decide output retry 2",
         "decide repair feedback: INVALID_JSON",
-        "decide model request attempt 1 failed: rate_limited HTTP 429",
+        "Model request attempt 1 failed: the provider rate limited the request (HTTP 429)",
     ]);
     assert.equal(JSON.stringify(session).includes("Return valid JSON"), false);
 });
@@ -1221,4 +1222,52 @@ test("supervisor 绑定投影为会话标记", async () => {
 
     const state = await readBrowserGoalSessionState(goal.id, new TestGoalStore(goal));
     assert.equal(state?.supervisor, true);
+});
+
+test("Activity 展示耗尽自动重试的模型请求原因与该次尝试记录", async () => {
+    const goal = createTestGoal();
+    const failedGoal: Goal = {
+        ...goal,
+        state: {
+            ...goal.state,
+            run: {
+                ...goal.state.run,
+                status: "failed",
+                committedThroughSequence: 2,
+                stopReason: {
+                    kind: "execution_error",
+                    code: "MODEL_REQUEST_FAILED",
+                    message: "Model request failed after 6 attempts: the connection to the provider timed out (connect ETIMEDOUT)",
+                },
+            },
+        },
+    };
+    const committed: TrajectoryEvent[] = [
+        allocateImmutableEvent({
+            goalId: goal.id, runId: goal.state.run.id, phase: "executing",
+            stepIndex: 1, eventType: "model_request_retry_recorded",
+            payload: { type: "model_request_retry_recorded", stage: "decide", attempt: 6, reason: "timeout", detail: "connect ETIMEDOUT" },
+        }, 1),
+        allocateImmutableEvent({
+            goalId: goal.id, runId: goal.state.run.id, phase: "executing",
+            eventType: "execution_error",
+            payload: {
+                type: "execution_error",
+                code: "MODEL_REQUEST_FAILED",
+                message: "Model request failed after 6 attempts: the connection to the provider timed out (connect ETIMEDOUT)",
+            },
+        }, 2),
+    ];
+    const read = await readBrowserGoalActivity(goal.id, {}, new TestGoalStore(failedGoal), async () => ({
+        committed,
+        uncommittedTail: [],
+    }));
+    assert.equal(read.ok, true);
+    if (!read.ok) return;
+    const page = read.page;
+    assert.deepEqual(page.runs[0]?.terminalDetail, {
+        code: "MODEL_REQUEST_FAILED",
+        message: "Model request failed after 6 attempts: the connection to the provider timed out (connect ETIMEDOUT)",
+    });
+    assert.match(page.runs[0]?.terminalDetail?.message ?? "", /the connection to the provider timed out/);
 });

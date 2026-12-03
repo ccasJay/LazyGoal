@@ -843,7 +843,7 @@ test("retries the same staged Decide call without advancing the Step", async () 
     assert.equal(decideCalls, 2);
 });
 
-test("records stable causes and stops after three transient model request failures", async () => {
+test("records stable causes and stops after six transient model request failures", async () => {
     const initial = createInitialGoal("exhausted-run", "exhausted-goal", profile);
     const store = new InMemoryGoalStore();
     await store.save(initial);
@@ -860,17 +860,21 @@ test("records stable causes and stops after three transient model request failur
     const result = await runner.runUntilBlocked(createRef(initial));
     const state = requireSuccessfulState(result);
     assert.equal(state.status, "failed");
-    assert.equal(calls, 3);
+    assert.equal(calls, 6);
     const persisted = await store.restore(initial.id);
     assert.ok(persisted);
     assert.equal(persisted.state.run.stopReason?.kind, "execution_error");
-    assert.match(persisted.state.run.stopReason?.kind === "execution_error" ? persisted.state.run.stopReason.message : "", /1:service_unavailable\(503\), 2:rate_limited\(429\), 3:service_unavailable\(503\)/);
+    assert.match(persisted.state.run.stopReason?.kind === "execution_error" ? persisted.state.run.stopReason.message : "",
+        /^Model request failed after 6 attempts: the provider service was unavailable/);
     const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
     assert.deepEqual(events.filter((event) => event.eventType === "model_request_retry_recorded").map((event) =>
         event.eventType === "model_request_retry_recorded" ? [event.payload.attempt, event.payload.reason, event.payload.status] : undefined), [
         [1, "service_unavailable", 503],
         [2, "rate_limited", 429],
         [3, "service_unavailable", 503],
+        [4, "service_unavailable", 503],
+        [5, "service_unavailable", 503],
+        [6, "service_unavailable", 503],
     ]);
 });
 
@@ -891,13 +895,13 @@ test("transient retry exhaustion preserves redacted failure detail in stop reaso
     const persisted = await store.restore(initial.id);
     assert.equal(persisted?.state.run.stopReason?.kind, "execution_error");
     const stopMessage = persisted?.state.run.stopReason?.kind === "execution_error" ? persisted.state.run.stopReason.message : "";
-    assert.match(stopMessage, /1:connection, 2:connection, 3:connection/);
+    assert.match(stopMessage, /^Model request failed after 6 attempts: the connection to the provider failed/);
     assert.match(stopMessage, /ECONNREFUSED/);
     assert.doesNotMatch(stopMessage, /sk-top-secret-key/);
 
     const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
     const retries = events.filter((event) => event.eventType === "model_request_retry_recorded");
-    assert.equal(retries.length, 3);
+    assert.equal(retries.length, 6);
     for (const event of retries) {
         assert.equal(event.eventType, "model_request_retry_recorded");
         assert.match(event.payload.detail ?? "", /ECONNREFUSED/);

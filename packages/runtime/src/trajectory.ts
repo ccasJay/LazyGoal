@@ -19,6 +19,7 @@ import type {
     ModelContextEpochState,
 } from "./domain";
 import type { RuntimeFeedback } from "./runtime-feedback";
+import { MAX_MODEL_REQUEST_ATTEMPTS } from "./model-request-failure";
 import type { SessionInputKind } from "./session-input";
 import type { GoalPlanPatchOperation } from "./goal-plan";
 import type {
@@ -161,6 +162,10 @@ export type TrajectoryEventPayload =
         readonly type: "run_created";
     }
     | { readonly type: "run_resumed" }
+    | {
+        readonly type: "run_retry_requested";
+        readonly inputId: string;
+    }
     | {
         readonly type: "supervisor_promoted";
         readonly supervisorProfileId: string;
@@ -1051,6 +1056,7 @@ const TRAJECTORY_EVENT_TYPES: ReadonlySet<TrajectoryEventType> = new Set([
     "run_interrupted_action_unknown",
     "run_created",
     "run_resumed",
+    "run_retry_requested",
     "supervisor_promoted",
     "supervisor_released",
     "goal_plan_updated",
@@ -1258,6 +1264,10 @@ const SIMPLE_FIELD_ASSERTIONS: readonly (readonly [
 
 const SIMPLE_PAYLOAD_SCHEMAS: Readonly<Record<string, SimplePayloadSchema>> = {
     run_created: { allowedKeys: ["type"] },
+    run_retry_requested: {
+        allowedKeys: ["type", "inputId"],
+        nonEmptyStrings: ["inputId"],
+    },
     action_reexecution_authorized: {
         allowedKeys: ["type", "actionId", "recoveryRef"],
         nonEmptyStrings: ["actionId", "recoveryRef"],
@@ -1691,7 +1701,7 @@ function assertModelRequestRetryRecordedPayload(payload: Record<string, unknown>
         "model_request_retry_recorded stage or reason is invalid",
     );
     assertPositiveInteger(payload.attempt, "model_request_retry_recorded.attempt");
-    if (payload.attempt > 3) {
+    if (payload.attempt > MAX_MODEL_REQUEST_ATTEMPTS) {
         throw new TrajectoryProtocolError("model_request_retry_recorded exceeds its bounds");
     }
     if (payload.status !== undefined
@@ -2033,6 +2043,7 @@ export function classifyTrajectoryEvent(
         case "run_started":
         case "run_created":
         case "run_resumed":
+        case "run_retry_requested":
         case "supervisor_promoted":
         case "supervisor_released":
         case "ask_user_answered":

@@ -980,6 +980,39 @@ export function transition(
                 };
             }
             break;
+        // failed 状态只接受显式的手动重试，且必须回到同一个 Run。
+        case "failed":
+            if (input.kind !== "retry_model_stage") break;
+
+            if (
+                currentState.stopReason?.kind !== "execution_error"
+                || currentState.stopReason.code !== "MODEL_REQUEST_FAILED"
+            ) {
+                return invalidTransition(
+                    currentState,
+                    input,
+                    "Only a failed model request can be retried",
+                );
+            }
+
+            if (currentState.pendingAction !== undefined) {
+                return invalidTransition(
+                    currentState,
+                    input,
+                    "A failed Run with an unsettled Action cannot be retried",
+                );
+            }
+
+            {
+                const { stopReason: _stopReason, ...retryable } = currentState;
+                return {
+                    ok: true,
+                    state: {
+                        ...retryable,
+                        status: "running",
+                    },
+                };
+            }
     }
 
     // 所有未匹配组合均为非法转换；返回原状态而不是抛出异常。

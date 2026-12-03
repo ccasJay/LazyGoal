@@ -41,8 +41,10 @@ test("实时内容与工具进度无需重读，等待与终态仅刷新窄状�
     },
   ];
   for (const event of controlEvents) {
+    const needsActivity = event.type === "run_status_changed" || event.type === "run_result";
     const needsState = ["run_status_changed", "run_result", "interaction_opened", "interaction_settled"].includes(event.type);
-    assert.deepEqual(readScopesForEvent(event), needsState ? ["session"] : [], event.type);
+    const expected = needsActivity ? ["activity", "session"] : needsState ? ["session"] : [];
+    assert.deepEqual(readScopesForEvent(event), expected, event.type);
   }
 });
 

@@ -24,6 +24,7 @@ export type SessionInputKind =
     | "interrupt"
     | "respond"
     | "resume"
+    | "retry"
     | "queue_control"
     | "compact";
 
@@ -147,6 +148,14 @@ export type SessionInput =
         readonly content?: string | undefined;
     }
     | {
+        /** 手动重试失败 Run 中未完成的模型阶段。 */
+        readonly kind: "retry";
+        readonly inputId: string;
+        readonly runId: string;
+        /** 调用方读取到的当前提交修订；不一致时拒绝，避免重试过期失败。 */
+        readonly commitRevision: number;
+    }
+    | {
         readonly kind: "queue_control";
         readonly inputId: string;
         readonly action: "continue" | "clear" | "remove";
@@ -163,7 +172,7 @@ export type SessionInput =
 /** 目标 Run 明确的控制类输入；普通消息与队列控制不在此列。 */
 export type SessionInputControl = Extract<
     SessionInput,
-    { readonly kind: "steer" | "interrupt" | "respond" | "resume" }
+    { readonly kind: "steer" | "interrupt" | "respond" | "resume" | "retry" }
 >;
 
 /** 输入账本中的受理状态。 */
@@ -456,13 +465,14 @@ export function validateSessionInputShape(
             return undefined;
         }
         case "interrupt":
-        case "resume": {
+        case "resume":
+        case "retry": {
             if (typeof input.runId !== "string" || input.runId.trim().length === 0) {
                 return { code: "INVALID_INPUT", message: `${input.kind} input requires a target runId` };
             }
-            if (input.kind === "resume"
+            if (input.kind !== "interrupt"
                 && (!Number.isSafeInteger(input.commitRevision) || input.commitRevision < 0)) {
-                return { code: "INVALID_INPUT", message: "resume input requires a non-negative commitRevision" };
+                return { code: "INVALID_INPUT", message: `${input.kind} input requires a non-negative commitRevision` };
             }
             return undefined;
         }

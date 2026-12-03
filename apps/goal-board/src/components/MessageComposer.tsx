@@ -10,7 +10,7 @@ import { Command, CommandList, CommandItem } from "./ui/command";
 import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
 import { PopoverTrigger } from "./ui/popover";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { ArrowUp, ChevronDown, FileText, Folder, Lightbulb, ShieldCheck, X } from "lucide-react";
 import type { SlashCommandSummary } from "../../../../packages/slash-command/src/index";
@@ -193,7 +193,6 @@ export function ThinkingEffortControl({
  */
 export function MessageComposer({
   busy,
-  sendDisabled = false,
   hideSendButton = false,
   submitBlocked = false,
   submitBlockedReason,
@@ -215,12 +214,11 @@ export function MessageComposer({
   textareaRef,
 }: {
   busy: boolean;
-  sendDisabled?: boolean;
   /** 为 `true` 时隐藏提交按钮，供运行态空输入时由 Stop 按钮原地承接主动作槽位，避免工具栏横向位移。 */
   hideSendButton?: boolean;
   /** 阻止按钮、Enter 与直接提交入口，但保留草稿编辑；用于等待核验的既有意图。 */
   submitBlocked?: boolean;
-  /** `submitBlocked` 期间展示在按钮上的原因。 */
+  /** 阻止提交的原因。尝试提交后在输入框旁显示，解除阻止时清除。 */
   submitBlockedReason?: string;
   placeholder: string;
   textareaLabel?: string;
@@ -249,6 +247,14 @@ export function MessageComposer({
   const inputRef = textareaRef ?? internalTextareaRef;
   const [selectedCommand, setSelectedCommand] = useState(0);
   const [commandMenuClosed, setCommandMenuClosed] = useState(false);
+  const [blockedAttempt, setBlockedAttempt] = useState(false);
+  const blockedNoticeId = useId();
+  const blockedNotice = submitBlocked && blockedAttempt ? submitBlockedReason : undefined;
+  const textareaDescription = blockedNotice === undefined ? describedBy
+    : describedBy === undefined ? blockedNoticeId : `${describedBy} ${blockedNoticeId}`;
+  useEffect(() => {
+    if (!submitBlocked) setBlockedAttempt(false);
+  }, [submitBlocked]);
   const menu = resolveSlashMenuState(draftValue, commandMenuClosed, composerMode, allowedCommands);
   const candidates = menu.candidates;
   const activeIndex = candidates.length > 0 ? Math.min(selectedCommand, candidates.length - 1) : 0;
@@ -263,7 +269,11 @@ export function MessageComposer({
       : hasDraft ? (submitLabels?.idle ?? "Start Goal") : (submitLabels?.empty ?? submitLabels?.idle ?? "Start Goal");
 
   async function submit(content = draftValue) {
-    if (busy || submitBlocked || sendDisabled || !content.trim()) return;
+    if (busy || !content.trim()) return;
+    if (submitBlocked) {
+      setBlockedAttempt(true);
+      return;
+    }
     const submittedDraft = draftValue;
     if (keepDraftEditable) inputRef.current?.focus({ preventScroll: true });
     if (await onSubmit(content)) {
@@ -393,7 +403,7 @@ export function MessageComposer({
               name="intent"
               rows={1}
               aria-label={specMode ? "Spec requirement" : textareaLabel}
-              aria-describedby={describedBy}
+              aria-describedby={textareaDescription}
               aria-keyshortcuts="Enter Shift+Enter"
               title="Enter to send, Shift + Enter for a new line"
               placeholder={effectivePlaceholder}
@@ -418,7 +428,7 @@ export function MessageComposer({
                   className="send"
                   aria-label={submitLabel}
                   title={submitBlocked ? submitBlockedReason ?? submitLabel : submitLabel}
-                  disabled={busy || submitBlocked || sendDisabled || !hasDraft}
+                  disabled={busy || submitBlocked || !hasDraft}
                 >
                   {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
                 </Button>
@@ -427,7 +437,10 @@ export function MessageComposer({
           </InputGroupAddon>
         </InputGroup>
       </form>
-      {showHint && <div className="composer-hint">Enter to submit, Shift + Enter for a new line</div>}
+      <div id={blockedNoticeId} role="status" className={blockedNotice === undefined ? undefined : "composer-hint"}>
+        {blockedNotice}
+      </div>
+      {showHint && blockedNotice === undefined && <div className="composer-hint">Enter to submit, Shift + Enter for a new line</div>}
     </>
   );
 }

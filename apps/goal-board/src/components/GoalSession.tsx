@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useActivityScroll } from "../hooks/useActivityScroll";
+import { pendingIntentOfKind } from "../control/reducer";
 import type { ComponentProps, ReactNode } from "react";
 import {
   AlertCircle,
@@ -131,6 +132,11 @@ export function GoalSession({
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
+  const draftSubmitBlockedReason = draftModelError !== null
+    ? "Model selection is unavailable. Select Retry or choose another model."
+    : draftModelCatalog === null
+      ? "Still loading models. Send your message when a model is ready."
+      : "Choose an available model before sending.";
 
   const {
     control,
@@ -149,11 +155,15 @@ export function GoalSession({
     compactSession,
     onInterrupt,
     onSubmitResume,
+    onRetryFailedRun,
     onSubmitBlockedMessage,
     onVerifyIntent,
     onRetryIntent,
     onDiscardIntent,
   } = useRunControlContext();
+
+  const pendingRunInput = pendingIntentOfKind(control.state, "session_input");
+  const retryingRunId = pendingRunInput?.input.kind === "retry" ? pendingRunInput.input.runId : null;
 
   const { retainedModelLabel, thinkingEffort } = useSessionModel({
     session,
@@ -520,7 +530,8 @@ export function GoalSession({
                   <div className="desktop-stop-slot" />
                 </>}
                 onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
-                sendDisabled={draftModelId === null}
+                submitBlocked={draftModelId === null}
+                submitBlockedReason={draftSubmitBlockedReason}
               />
             </div>
             {desktop && <div className="session-metrics" aria-hidden="true" />}
@@ -639,6 +650,8 @@ export function GoalSession({
                         currentRunPresent={currentRun !== undefined}
                         progressEntries={progressEntries}
                         streamConnected={connection.allowsNewDecisions}
+                        retryingRunId={retryingRunId}
+                        onRetryRun={(runId) => void onRetryFailedRun(runId)}
                         onOpenTrajectory={(target) => {
                           setTrajectoryTarget({ ...target, nonce: Date.now() });
                           setSessionTab("Trajectory");

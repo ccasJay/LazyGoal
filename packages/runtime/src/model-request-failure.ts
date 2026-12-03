@@ -2,6 +2,16 @@ import type { TransientModelFailureReason } from "../../execution-control/src/in
 
 const MAX_MODEL_FAILURE_DETAIL_LENGTH = 160;
 
+/** 同一模型请求允许的总调用次数：首次调用加 5 次自动重试。 */
+export const MAX_MODEL_REQUEST_ATTEMPTS = 6;
+
+const TRANSIENT_FAILURE_SUMMARY: Readonly<Record<TransientModelFailureReason, string>> = {
+    rate_limited: "the provider rate limited the request",
+    service_unavailable: "the provider service was unavailable",
+    connection: "the connection to the provider failed",
+    timeout: "the connection to the provider timed out",
+};
+
 /**
  * 将模型请求失败细节脱敏并裁剪到安全有界长度。
  *
@@ -64,16 +74,17 @@ export interface ModelRequestAttemptFailure {
 export class ModelRequestRetriesExhaustedError extends Error {
     /** @param attempts - 已发生的每次模型请求失败摘要，顺序与实际调用一致。 */
     constructor(readonly attempts: readonly ModelRequestAttemptFailure[]) {
-        const summary = attempts
-            .map((item) => `${item.attempt}:${item.reason}${item.status === undefined ? "" : `(${item.status})`}`)
-            .join(", ");
+        const lastAttempt = attempts.at(-1);
+        const reason = lastAttempt === undefined
+            ? "the provider request failed"
+            : TRANSIENT_FAILURE_SUMMARY[lastAttempt.reason];
         const lastDetail = [...attempts]
             .reverse()
             .map((item) => sanitizeModelFailureDetail(item.detail))
             .find((item): item is string => item !== undefined);
         super(
-            `Model request failed after ${attempts.length} attempts: ${summary}${
-                lastDetail === undefined ? "" : ` — ${lastDetail}`
+            `Model request failed after ${attempts.length} attempts: ${reason}${
+                lastDetail === undefined ? "" : ` (${lastDetail})`
             }`,
         );
         this.name = "ModelRequestRetriesExhaustedError";
