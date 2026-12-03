@@ -232,6 +232,34 @@ export interface ResumeBlockedGoalRequest {
     readonly content: string;
 }
 
+/**
+ * 手动重试失败 Run 中未完成的模型阶段。
+ *
+ * @remarks
+ * 只适用于已结算的 `failed` Run；重试沿用原 Run 身份与已提交的工作。执行由新的 Worker
+ * 按该项目自己的队列状态重新派发，本请求不等待模型结果。
+ *
+ * @example
+ * ```ts
+ * await project.retryFailedRun({ goalId, runId, commitRevision: 4, inputId: "retry-1" });
+ * ```
+ */
+export interface RetryFailedRunRequest {
+    /** 目标 Goal 的稳定标识。 */
+    readonly goalId: string;
+    /** 失败 Run 的稳定标识。 */
+    readonly runId: string;
+    /** 调用方读取到的当前提交修订。 */
+    readonly commitRevision: number;
+    /** 调用方持有的稳定输入标识。 */
+    readonly inputId: string;
+}
+
+/** 已受理的失败模型阶段重试引用。 */
+export type RetryFailedRunOutcome =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly error: string };
+
 /** 已受理的 blocked 恢复引用。
  *
  * @example
@@ -963,6 +991,33 @@ export class ProjectInstance {
     }
 
     /**
+     * 手动重试已结算失败 Run 中未完成的模型阶段。
+     *
+     * @remarks
+     * 提交由 Supervisor 的 Runtime 完成，执行交给重新派发的 Worker；本方法不等待模型结果。
+     * 该 Goal 已被活跃 Worker 持有、仍在结算、或失败与提交修订不匹配时返回稳定拒绝。
+     *
+     * @param request - 目标 Goal、失败 Run、提交修订与输入身份。
+     * @returns 已受理或无可用执行通道的稳定拒绝码。
+     * @throws 项目已开始关闭或存储失败时抛出。
+     * @example
+     * ```ts
+     * await project.retryFailedRun({ goalId, runId, commitRevision: 4, inputId: "retry-1" });
+     * ```
+     */
+    retryFailedRun(request: RetryFailedRunRequest): Promise<RetryFailedRunOutcome> {
+        return this.runAccepted(async () => {
+            const retried = await this.scheduler.retryFailedRun(
+                request.goalId,
+                request.runId,
+                request.commitRevision,
+                request.inputId,
+            );
+            return retried.ok ? { ok: true } : { ok: false, error: retried.error };
+        });
+    }
+
+    /**
      * 建立 Goal 的已提交状态与后续输出订阅。
      *
      * @param goalId - 目标 Goal 的稳定标识。
@@ -1531,6 +1586,17 @@ export async function startProject(options: {
             clearModelCallMetrics: (goalId) => projectRuntime.sessionMetricsService.clearExternalActiveCalls(goalId),
             readPermissionProfile: () => projectRuntime.permissionProfileStore.get(projectRuntime.workspaceId),
             readToolReplayPolicy: (toolId) => projectRuntime.toolRegistry.get(toolId)?.replayPolicy,
+            retryFailedModelStage: async ({ goalId, runId, inputId, commitRevision }) => {
+                const admitted = await projectRuntime.sessions.sendSessionInput(goalId, {
+                    kind: "retry",
+                    inputId,
+                    runId,
+                    commitRevision,
+                });
+                return admitted.ok
+                    ? { ok: true, existing: admitted.existing }
+                    : { ok: false, code: admitted.code, message: admitted.message };
+            },
             commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding }) =>
                 projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose,
                     queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }),

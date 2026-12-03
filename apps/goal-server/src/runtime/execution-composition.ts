@@ -120,6 +120,7 @@ export type ExecutionCommands = Pick<
     | "advance"
     | "resume"
     | "resumeForSession"
+    | "retryModelStage"
     | "scheduleAuthorizedAction"
     | "continue"
     | "commitContinuation"
@@ -246,6 +247,7 @@ export function createExecutionComponents(
             resume: (request, control) => coordinator.resume(request, control),
             resumeForSession: (request, sessionInput, control) =>
                 coordinator.resumeForSession(request, sessionInput, control),
+            retryModelStage: (ref, input, control) => coordinator.retryModelStage(ref, input, control),
             scheduleAuthorizedAction: (ref, authorizedActionId, control) =>
                 coordinator.scheduleAuthorizedAction(ref, authorizedActionId, control),
             continue: (ref, content, control, continuation, queueBinding) =>

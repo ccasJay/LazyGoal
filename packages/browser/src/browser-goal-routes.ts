@@ -1269,7 +1269,7 @@ async function parseSessionInputCommand(
             : { ok: false, error: "INVALID_INPUT", status: 400 };
     }
 
-    if (command.kind === "resume") {
+    if (command.kind === "resume" || command.kind === "retry") {
         return isWireId(command.runId, 256)
             ? { ok: true, command }
             : { ok: false, error: "INVALID_INPUT", status: 400 };

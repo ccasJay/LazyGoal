@@ -23,6 +23,7 @@ const coordinator = {
     interrupt: async () => undefined,
     resume: async () => undefined,
     resumeForSession: async () => undefined,
+    retryModelStage: async () => undefined,
     scheduleAuthorizedAction: async () => undefined,
     reviewActionApproval: async () => undefined,
 } as unknown as Pick<
@@ -33,6 +34,7 @@ const coordinator = {
     | "interrupt"
     | "resume"
     | "resumeForSession"
+    | "retryModelStage"
     | "scheduleAuthorizedAction"
     | "reviewActionApproval"
 >;

@@ -861,7 +861,7 @@ export interface GoalSnapshotStateV1 {
  */
 export interface GoalSnapshotSessionInputV1 {
     readonly inputId: string;
-    readonly kind: "message" | "spec" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact";
+    readonly kind: "message" | "spec" | "steer" | "interrupt" | "respond" | "resume" | "retry" | "queue_control" | "compact";
     readonly digest: string;
     readonly sequence: number;
     readonly status: "pending" | "applied" | "cleared";

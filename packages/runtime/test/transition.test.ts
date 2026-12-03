@@ -754,3 +754,38 @@ test("approve_action_revision does not consume an unknown-outcome wait", () => {
     });
     assert.equal(rejected.ok, false);
 });
+
+test("retry_model_stage resumes the same failed Run only for an exhausted model request", () => {
+    const running = createRunningState("run-retry");
+    const failed = requireSuccessfulState(transition(running, {
+        kind: "execution_error",
+        code: "MODEL_REQUEST_FAILED",
+        message: "Model request failed after 6 attempts: the connection to the provider timed out",
+    }));
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.stepCount, 0);
+
+    const retried = requireSuccessfulState(transition(failed, { kind: "retry_model_stage" }));
+    assert.equal(retried.status, "running");
+    assert.equal(retried.id, failed.id);
+    assert.equal(retried.stepCount, failed.stepCount);
+    assert.equal(retried.stopReason, undefined);
+
+    const otherFailure = requireSuccessfulState(transition(running, {
+        kind: "execution_error",
+        code: "INVALID_AGENT_DECISION",
+        message: "The model response did not satisfy the required format.",
+    }));
+    assert.equal(requireFailedTransition(transition(otherFailure, { kind: "retry_model_stage" })).error.code, "INVALID_TRANSITION");
+
+    const unsettledAction = {
+        ...failed,
+        pendingAction: {
+            action: { actionId: "action-1", toolId: "probe", input: {} },
+            status: "outcome_unknown" as const,
+            recoveryRef: computeActionRecoveryRef("action-1", 1),
+        },
+    };
+    assert.equal(requireFailedTransition(transition(unsettledAction, { kind: "retry_model_stage" })).error.code, "INVALID_TRANSITION");
+    assert.equal(requireFailedTransition(transition(running, { kind: "retry_model_stage" })).error.code, "INVALID_TRANSITION");
+});

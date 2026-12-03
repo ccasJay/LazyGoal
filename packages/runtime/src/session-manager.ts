@@ -342,6 +342,7 @@ export interface SessionManagerDependencies {
         | "interrupt"
         | "resume"
         | "resumeForSession"
+        | "retryModelStage"
         | "scheduleAuthorizedAction"
         | "reviewActionApproval"
     >;
@@ -439,6 +440,7 @@ export class SessionManager implements SessionHandlePort {
         | "interrupt"
         | "resume"
         | "resumeForSession"
+        | "retryModelStage"
         | "scheduleAuthorizedAction"
         | "reviewActionApproval"
     >;
@@ -875,6 +877,8 @@ export class SessionManager implements SessionHandlePort {
                     ? await this.admitRespond(goalId, input)
                     : input.kind === "resume"
                         ? await this.admitResume(goalId, input)
+                        : input.kind === "retry"
+                            ? await this.admitRetry(goalId, input)
                         : input.kind === "compact"
                             ? await this.admitCompact(goalId, input)
                             : input.kind === "spec"
@@ -949,6 +953,65 @@ export class SessionManager implements SessionHandlePort {
      * 独立后台任务交接。提交可观察地失败时抛出底层异常，调用方必须按原身份查询
      * 或重试——交互解析结果以 Snapshot 为准；已提交的重复身份返回原收据且不重新推进。
      */
+    /**
+     * 受理一次针对失败模型阶段的手动重试。
+     *
+     * @remarks
+     * 只接受当前 Run 的 `failed` 状态与调用方读取到的提交修订；沿用原 Run 身份，
+     * 恢复失败原因并在同一次 Snapshot 提交中写入重试收据。重试不解除任何等待、不创建
+     * 新 Run，也不调度执行：派发边界由宿主按该项目自己的队列状态决定。
+     */
+    private async admitRetry(
+        goalId: string,
+        input: Extract<SessionInput, { readonly kind: "retry" }>,
+    ): Promise<SessionInputAdmissionResult> {
+        const shape = validateSessionInputShape(input);
+        if (shape !== undefined) return { ok: false, code: shape.code, message: shape.message };
+        const digest = computeSessionInputDigest(input);
+
+        const current = await this.store.restore(goalId);
+        if (current === undefined) {
+            return { ok: false, code: "GOAL_NOT_FOUND", message: `Goal "${goalId}" was not found` };
+        }
+        const existing = findSessionInputRecord(current, input.inputId);
+        if (existing !== undefined) {
+            return existing.digest === digest && existing.kind === "retry"
+                ? { ok: true, existing: true, receipt: toSessionInputReceipt(goalId, existing) }
+                : {
+                    ok: false,
+                    code: "INPUT_CONFLICT",
+                    message: `Input "${input.inputId}" already exists with a different kind or payload`,
+                };
+        }
+        if (current.state.run.id !== input.runId) {
+            return { ok: false, code: "RUN_NOT_FOUND", message: `Run "${input.runId}" is not the latest Run` };
+        }
+        if ((current.state.commitRevision ?? 0) !== input.commitRevision) {
+            return {
+                ok: false,
+                code: "STALE_REVISION",
+                message: `commitRevision ${input.commitRevision} does not match current ${current.state.commitRevision ?? 0}`,
+            };
+        }
+
+        const retried = await this.coordinator.retryModelStage(
+            { goalId, runId: input.runId },
+            { inputId: input.inputId, digest },
+        );
+        if (!retried.ok) {
+            return {
+                ok: false,
+                code: retried.code === "RUN_NOT_RETRYABLE" ? "RUN_NOT_RESUMABLE" : retried.code,
+                message: retried.message,
+            };
+        }
+        const record = findSessionInputRecord(retried.goal, input.inputId);
+        if (record === undefined) {
+            throw new SessionInputAdmissionError(goalId, input.inputId, "Retry receipt was not committed");
+        }
+        return { ok: true, existing: retried.existing, receipt: toSessionInputReceipt(goalId, record) };
+    }
+
     /**
      * 受理一次用户触发的上下文整理。
      *

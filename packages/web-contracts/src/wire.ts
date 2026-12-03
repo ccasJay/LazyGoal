@@ -54,6 +54,7 @@ export type BrowserSessionInputKind =
     | "interrupt"
     | "respond"
     | "resume"
+    | "retry"
     | "queue_control"
     | "compact";
 
@@ -1173,6 +1174,18 @@ export type BrowserSessionInputCommand =
         readonly content?: string;
         /** 已确认 Worker 退出后恢复运行中检查点时，承认原动作的外部副作用可能未知。 */
         readonly acknowledgeUnknownEffects?: boolean;
+    }
+    | {
+        /** 手动重试失败 Run 中未完成的模型阶段。 */
+        readonly kind: "retry";
+        /** @pattern \S */
+        readonly inputId: string;
+        /** @pattern \S */
+        readonly runId: string;
+        /** @asType integer
+         * @maximum 9007199254740991
+         * @minimum 0 */
+        readonly commitRevision: number;
     }
     | {
         readonly kind: "queue_control";

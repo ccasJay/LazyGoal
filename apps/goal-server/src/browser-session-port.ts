@@ -189,6 +189,46 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         };
     }
 
+    /**
+     * 按输入身份读取已提交的模型阶段重试收据。
+     *
+     * @remarks
+     * 重试收据只存在于 Goal 的 Runtime 输入账本；同身份重试必须命中同一种类与规范化
+     * 载荷，载荷不一致时返回冲突，而不是再次恢复失败 Run。
+     */
+    async function readRetryReceipt(
+        goalId: string,
+        input: Extract<BrowserSessionInputCommand, { readonly kind: "retry" }>,
+    ): Promise<
+        | { readonly kind: "existing"; readonly receipt: BrowserSessionInputReceipt }
+        | { readonly kind: "conflict" }
+        | undefined
+    > {
+        const goal = await goals.restore(goalId);
+        const record = goal?.state.inputLedger?.find((item) => item.inputId === input.inputId);
+        if (record === undefined) return undefined;
+        const digest = computeSessionInputDigest({
+            kind: "retry",
+            inputId: input.inputId,
+            runId: input.runId,
+            commitRevision: input.commitRevision,
+        });
+        if (record.kind !== "retry" || record.digest !== digest) return { kind: "conflict" };
+        return {
+            kind: "existing",
+            receipt: {
+                goalId,
+                inputId: record.inputId,
+                kind: record.kind,
+                sequence: record.sequence,
+                status: record.status,
+                admittedAtRevision: record.admittedAtRevision,
+                ...(record.targetRunId === undefined ? {} : { targetRunId: record.targetRunId }),
+                ...(record.appliedRunId === undefined ? {} : { appliedRunId: record.appliedRunId }),
+            },
+        };
+    }
+
     /** 与 Worker Runtime 相同的恢复载荷摘要；显式排除不进入摘要的选项字段。 */
     function resumeInputDigest(
         input: Extract<BrowserSessionInputCommand, { readonly kind: "resume" }>,
@@ -277,6 +317,34 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const current = await goals.restore(goalId);
             return { ok: true, existing: false, receipt: toReceipt(saved, triggers, goalId, "respond",
                 requiredTriggerSequence(triggers, input.inputId), commitRevision, input.runId, current?.state.run.id) };
+        }
+
+        if (input.kind === "retry") {
+            const recorded = await readRetryReceipt(goalId, input);
+            if (recorded?.kind === "conflict") return { ok: false, error: "INPUT_CONFLICT" };
+            if (recorded?.kind === "existing") return { ok: true, existing: true, receipt: recorded.receipt };
+            const goal = await goals.restore(goalId);
+            if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (goal.state.run.id !== input.runId) return { ok: false, error: "RUN_NOT_FOUND" };
+            if ((goal.state.commitRevision ?? 0) !== input.commitRevision) {
+                return { ok: false, error: "STALE_REVISION" };
+            }
+            if (goal.state.run.status !== "failed") return { ok: false, error: "RUN_NOT_RESUMABLE" };
+            const retried = await project.retryFailedRun({
+                goalId,
+                runId: input.runId,
+                commitRevision: input.commitRevision,
+                inputId: input.inputId,
+            }).catch(() => ({
+                ok: false as const,
+                error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE",
+            }));
+            const committed = await readRetryReceipt(goalId, input);
+            if (committed?.kind === "existing") {
+                return { ok: true, existing: !retried.ok, receipt: committed.receipt };
+            }
+            if (committed?.kind === "conflict") return { ok: false, error: "INPUT_CONFLICT" };
+            return { ok: false, error: retried.ok ? "input_admission_failed" : resumeRejection(retried.error) };
         }
 
         if (input.kind === "resume") {

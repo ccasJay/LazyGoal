@@ -56,6 +56,7 @@ export type ModelTrajectoryEventType =
     | "run_interrupt_requested"
     | "run_interrupted_action_unknown"
     | "run_resumed"
+    | "run_retry_requested"
     | "run_stage_accepted"
     | "run_stage_declared"
     | "run_stage_rejected"

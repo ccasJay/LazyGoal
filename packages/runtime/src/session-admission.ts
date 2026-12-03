@@ -345,6 +345,7 @@ export class SessionInputAdmission {
             case "interrupt":
             case "respond":
             case "resume":
+            case "retry":
             case "compact": {
                 return {
                     planned: false,

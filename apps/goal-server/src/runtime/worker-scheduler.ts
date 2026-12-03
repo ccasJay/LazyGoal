@@ -263,7 +263,9 @@ export class WorkerScheduler {
             readonly goalId: string;
             readonly runId: string;
         }) => Promise<"settled" | "skipped">;
-        /** 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。 */
+        /**
+         * 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。
+         */
         readonly commitContinuation: (request: {
             readonly goalId: string;
             readonly runId: string;
@@ -275,6 +277,21 @@ export class WorkerScheduler {
             readonly queueBinding?: ContinuationQueueBinding;
         }) => Promise<
             | { readonly ok: true; readonly goalId: string; readonly runId: string }
+            | { readonly ok: false; readonly code: string; readonly message: string }
+        >;
+        /**
+         * 只提交失败 Run 的模型阶段重试，不派发执行。
+         *
+         * @remarks 由 Scheduler 在确认该 Goal 已结算且没有活跃 Worker 后调用；提交成功后
+         * 由 Scheduler 重新入队并派发新的 Worker。重复身份返回既有收据。
+         */
+        readonly retryFailedModelStage: (request: {
+            readonly goalId: string;
+            readonly runId: string;
+            readonly inputId: string;
+            readonly commitRevision: number;
+        }) => Promise<
+            | { readonly ok: true; readonly existing: boolean }
             | { readonly ok: false; readonly code: string; readonly message: string }
         >;
     }) {}
@@ -590,6 +607,48 @@ export class WorkerScheduler {
                     return this.reportProgress(slot, goalId, progress);
                 })
                 .catch(() => resolve({ ok: false, error: "RUN_CONTROL_UNAVAILABLE" }));
+        });
+    }
+
+    /**
+     * 手动重试已结算失败 Run 中未完成的模型阶段。
+     *
+     * @remarks
+     * 只在目标 Goal 的执行已结算、没有活跃 Worker 绑定且没有待处理 Worker 恢复时受理。
+     * 先在 Goal 提交边界内恢复原 Run，再重新入队并派发新的 Worker；两步都在同一 Goal 的
+     * 排他区间内完成，派发不会看到只恢复了一半的状态。提交失败时 Queue 保持终态。
+     *
+     * @param goalId - 目标 Goal 稳定标识。
+     * @param runId - 失败 Run 的稳定标识。
+     * @param commitRevision - 调用方读取到的提交修订，用于拒绝重试过期失败。
+     * @param inputId - 客户端稳定输入身份，用于幂等去重与账本记录。
+     * @returns 已受理或稳定的不可用拒绝。
+     * @example
+     * ```ts
+     * const retried = await scheduler.retryFailedRun("goal-1", "run-1", 4, "retry-1");
+     * ```
+     */
+    async retryFailedRun(
+        goalId: string,
+        runId: string,
+        commitRevision: number,
+        inputId: string,
+    ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+        return this.options.owner.runExclusive(["run-retry", goalId].join(":"), async () => {
+            const queue = this.options.triggers.queueRecord(goalId);
+            if (queue?.status !== "terminal" || this.cancellationWorker(queue) !== undefined
+                || this.options.triggers.workerRecovery(goalId)?.status === "pending") {
+                return { ok: false as const, error: "RUN_CONTROL_UNAVAILABLE" };
+            }
+            const goal = await this.options.goals.restore(goalId);
+            if (goal === undefined || goal.state.run.id !== runId) {
+                return { ok: false as const, error: "RUN_NOT_FOUND" };
+            }
+            const retried = await this.options.retryFailedModelStage({ goalId, runId, inputId, commitRevision });
+            if (!retried.ok) return { ok: false as const, error: retried.code };
+            this.options.triggers.requeueGoalForContinuation(goalId);
+            void this.pump();
+            return { ok: true as const };
         });
     }
 

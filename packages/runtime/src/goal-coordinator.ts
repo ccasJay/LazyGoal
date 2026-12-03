@@ -76,6 +76,7 @@ import {
     nextSessionInputSequence,
     type SessionInputDigest,
     type SessionInputRecord,
+    type SessionInputRejectionCode,
     type SessionMessageQueue,
 } from "./session-input";
 import {
@@ -281,6 +282,31 @@ export type SessionResumeCommitResult =
             readonly code: GoalProgressErrorCode;
             readonly message: string;
         };
+    };
+
+/**
+ * 失败模型阶段手动重试的提交结果。
+ *
+ * @remarks
+ * `existing` 表示同一身份的重试已经提交过，调用方应按原 `inputId` 读取收据而不是再次
+ * 提交。拒绝结果不改变 Snapshot，也不消耗输入身份。
+ *
+ * @example
+ * ```ts
+ * const retried = await coordinator.retryModelStage({ goalId: "g-1", runId: "r-1" }, identity);
+ * if (retried.ok) console.log(retried.goal.state.run.status);
+ * ```
+ */
+export type RetryModelStageResult =
+    | {
+        readonly ok: true;
+        readonly existing: boolean;
+        readonly goal: Goal;
+    }
+    | {
+        readonly ok: false;
+        readonly code: SessionInputRejectionCode | "RUN_NOT_RETRYABLE";
+        readonly message: string;
     };
 
 type ResumeMutationResult = GoalProgressResult | {
@@ -1110,6 +1136,98 @@ export class GoalCoordinator {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };
         }
         return { ok: true, goalId: preparation.nextRef.goalId, runId: preparation.nextRef.runId };
+    }
+
+    /**
+     * 恢复失败 Run 中未完成的模型阶段。
+     *
+     * @remarks
+     * 只接受当前 `failed`、由模型请求失败终结且没有待结算 Action 的 Run。恢复沿用原
+     * Run 身份与 Step 计数，清除失败原因后回到 `running`；输入账本记录与
+     * `run_retry_requested` 事实在同一次 Snapshot 提交中生效，因此已提交的 Tool 结果
+     * 不会被重放。本方法不推进执行，调用方必须按自己的调度边界重新派发该 Run。
+     *
+     * @param ref - 目标 Goal 与失败 Run 的稳定身份。
+     * @param input - 本次重试的稳定输入身份与规范化载荷摘要。
+     * @param control - 当前调用共享的可选中止控制。
+     * @returns 恢复后的 Goal、同身份的既有收据，或稳定业务拒绝。
+     * @throws GoalStore、Trajectory 或 Snapshot 提交失败时传播原始异常。
+     * @example
+     * ```ts
+     * const retried = await coordinator.retryModelStage(
+     *     { goalId: "g-1", runId: "r-1" },
+     *     { inputId: "retry-1", digest },
+     * );
+     * ```
+     */
+    async retryModelStage(
+        ref: RunRef,
+        input: { readonly inputId: string; readonly digest: SessionInputDigest },
+        control?: ExecutionControl,
+    ): Promise<RetryModelStageResult> {
+        return withGoalMutationGate(this.store, ref.goalId, async (): Promise<RetryModelStageResult> => {
+            const goal = await this.restore(ref, control);
+            throwIfAborted(control);
+            if (goal === undefined) {
+                return {
+                    ok: false,
+                    code: "RUN_NOT_FOUND",
+                    message: `Run "${ref.runId}" is not the current Run of Goal "${ref.goalId}"`,
+                };
+            }
+            this.validateGoalProtocol(goal);
+
+            const existing = findSessionInputRecord(goal, input.inputId);
+            if (existing !== undefined) {
+                return existing.kind === "retry" && existing.digest === input.digest
+                    ? { ok: true, existing: true, goal }
+                    : {
+                        ok: false,
+                        code: "INPUT_CONFLICT",
+                        message: `Input "${input.inputId}" already exists with a different kind or payload`,
+                    };
+            }
+
+            const retried = transition(goal.state.run, { kind: "retry_model_stage" });
+            if (!retried.ok) {
+                return { ok: false, code: "RUN_NOT_RETRYABLE", message: retried.error.message };
+            }
+
+            const record: SessionInputRecord = {
+                inputId: input.inputId,
+                kind: "retry",
+                digest: input.digest,
+                sequence: nextSessionInputSequence(goal),
+                status: "applied",
+                admittedAtRevision: (goal.state.commitRevision ?? 0) + 1,
+                targetRunId: goal.state.run.id,
+                appliedRunId: goal.state.run.id,
+            };
+            const nextGoal: Goal = {
+                ...goal,
+                state: {
+                    ...goal.state,
+                    run: retried.state,
+                    inputLedger: [...(goal.state.inputLedger ?? []), record],
+                },
+            };
+
+            throwIfAborted(control);
+            const committed = await this.checkpointCommitter.commit(nextGoal, {
+                facts: [{
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    phase: goal.state.workflow.phase,
+                    eventType: "run_retry_requested",
+                    payload: { type: "run_retry_requested", inputId: input.inputId },
+                }],
+                sessionState: "caller",
+                ...(control === undefined ? {} : { control }),
+            });
+            this.publishCommittedEvents(committed, committed.events);
+            throwIfAborted(control);
+            return { ok: true, existing: false, goal: committed.goal };
+        });
     }
 
     /**
