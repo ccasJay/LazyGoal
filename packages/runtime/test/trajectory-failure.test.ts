@@ -6,7 +6,7 @@ import {
     TrajectoryCommitMarkerError,
     allocateDiagnosticTraceRecord,
     allocateImmutableEvent,
-    createGoal as createUnexposedGoal,
+    createGoal as createUnexposedGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
 } from "../src/index";
 import {
@@ -29,7 +29,10 @@ import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandS
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 function createGoal(input: Parameters<typeof createUnexposedGoal>[0]) {
-    return withDiscoveredProfileTools(createUnexposedGoal(input));
+    return withDiscoveredProfileTools(createUnexposedGoal({
+        ...input,
+        modelSelection: input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION,
+    }));
 }
 
 const profile: AgentProfile = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import type { TraceRecord } from "../../runtime/src/index";
 import type { ModelInputRecord } from "../../runtime/src/model-input";
 import type { LLMRequest } from "../../llm-core/src/index";
@@ -12,7 +12,8 @@ import { createCurrentContextAssembler, currentProtocols, currentWorkingMemory }
 
 test("model input is saved before failed Adapter calls and shares call identity with successful Think frames", async () => {
     const renderer = await createDefaultPromptBundleRenderer();
-    const created = createGoal({ id: "goal-input", runId: "run-input", intent: "Inspect architecture", promptBundleVersion: 1, ...currentProtocols, profile: { id: "profile", systemPrompt: "Inspect source evidence.", instructions: [], toolIds: [] } });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "goal-input", runId: "run-input", intent: "Inspect architecture", promptBundleVersion: 1, ...currentProtocols, profile: { id: "profile", systemPrompt: "Inspect source evidence.", instructions: [], toolIds: [] } });
     const goal = { ...created, state: { ...created.state, run: { ...created.state.run, status: "running" as const } } };
     const saved: ModelInputRecord[] = [];
     const traces: TraceRecord[] = [];
@@ -44,7 +45,8 @@ test("model input is saved before failed Adapter calls and shares call identity 
 
 test("configured model input storage failure prevents sending an unrecorded request", async () => {
     const renderer = await createDefaultPromptBundleRenderer();
-    const created = createGoal({ id: "goal-input", runId: "run-input", intent: "Inspect architecture", promptBundleVersion: 1, ...currentProtocols, profile: { id: "profile", systemPrompt: "Inspect evidence.", instructions: [], toolIds: [] } });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "goal-input", runId: "run-input", intent: "Inspect architecture", promptBundleVersion: 1, ...currentProtocols, profile: { id: "profile", systemPrompt: "Inspect evidence.", instructions: [], toolIds: [] } });
     const goal = { ...created, state: { ...created.state, run: { ...created.state.run, status: "running" as const } } };
     let calls = 0;
     const executor = new LLMStepExecutor({ renderer, contextCompactor: new DropOldestContextCompactor(), trajectoryContextAssembler: createCurrentContextAssembler(),

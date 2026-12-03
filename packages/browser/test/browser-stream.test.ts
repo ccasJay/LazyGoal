@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalSessionStream,
     projectGoalSessionState,
     projectInteractionView,
@@ -48,6 +48,7 @@ class MemoryStore implements GoalStore {
 
 function goalFor(goalId: string, runId = "run-1"): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "观察实时流",

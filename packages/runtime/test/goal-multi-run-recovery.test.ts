@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createEmptyGoalPlan,
     GoalCoordinator,
     reduceGoalPlan,
@@ -39,6 +39,7 @@ const profile: AgentProfile = {
 
 function completedGoal(id: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         intent: "首轮输入",

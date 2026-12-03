@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-    createGoal as createUnexposedGoal,
+    createGoal as createUnexposedGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type AgentDecision,
@@ -60,7 +60,10 @@ class FakeStepExecutor extends BaseTestStepExecutor {
 }
 
 function createGoal(input: Parameters<typeof createUnexposedGoal>[0]) {
-    return withDiscoveredProfileTools(createUnexposedGoal(input));
+    return withDiscoveredProfileTools(createUnexposedGoal({
+        ...input,
+        modelSelection: input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION,
+    }));
 }
 
 function createManualSandboxTool(

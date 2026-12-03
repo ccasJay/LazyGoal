@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     classifySessionStreamEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalSessionStream,
     projectGoalSessionState,
     type Goal,
@@ -33,6 +33,7 @@ class MemoryStore implements GoalStore {
 
 function goalFor(goalId: string, runId = "run-1"): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "观察类型化会话输出",

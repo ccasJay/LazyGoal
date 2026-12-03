@@ -19,7 +19,7 @@ import type {
 import {
     allocateImmutableEvent,
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
 } from "../../runtime/src/index";
 import { createEmptyWorkingMemory } from "../../working-memory/src/index";
 import { currentProtocols } from "./current-fixtures";
@@ -131,6 +131,7 @@ function goalAt(
     runId = "run-cache",
 ): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId,

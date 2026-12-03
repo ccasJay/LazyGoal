@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import { encodePathSegment } from "../src/path-segment";
 import { JsonFileGoalStore, JsonFileModelInputStore } from "../src/index";
 
@@ -17,6 +17,7 @@ test("prune-model-inputs only deletes a fully orphaned Run with --apply", async 
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-prune-model-inputs-"));
     try {
         const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             id: goalId,
             runId,
             intent: "Prune model inputs",

@@ -533,6 +533,11 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             }
         },
         setModelPreference: async () => ({ ok: false, error: "model_preference_unavailable" }),
-        selectModel: (goalId, command) => commandService.selectModel(goalId, command),
+        selectModel: async (goalId, command) => {
+            const result = await commandService.selectModel(goalId, command);
+            // 尚未开始执行的 Goal 在选定模型后才派发首个 Run；其余状态没有待派发的记录。
+            if (result.ok) await scheduler.pump();
+            return result;
+        },
     };
 }

@@ -5,7 +5,7 @@ import {
     advanceContextEpoch,
     allocateImmutableEvent,
     assertValidTrajectoryEventDraft,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createInitialContextEpoch,
     inheritContextEpochForNextRun,
     inheritExposedToolIds,
@@ -19,6 +19,7 @@ import { currentProtocols, testAssistantMessage, testUserMessage } from "./curre
 
 function goal() {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-compaction",
         runId: "run-compaction",

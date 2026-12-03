@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createToolRegistration } from "../../tool-core/src/index";
 import { createExecuteProgramRegistration, EXECUTE_PROGRAM_DEFINITION } from "../../tools/src/execute-program";
-import { createGoal } from "../src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../src/domain";
 import { resolveAuthorizedToolDefinitions } from "../src/tool";
 import { findTools } from "../src/tool-discovery";
 import type { BoundToolDefinition } from "../../tool-core/src/index";
@@ -80,6 +80,7 @@ test("discovery aliases survive registration and Profile filtering without grant
             : id === program.definition.id ? program : undefined,
     };
     const goal = (toolIds: readonly string[]) => createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "alias-goal",

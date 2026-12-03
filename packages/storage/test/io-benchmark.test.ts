@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 
-import { createGoal, type Goal, type TrajectoryEventDraft } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type Goal, type TrajectoryEventDraft } from "../../runtime/src/index";
 import type { ModelInputRecord } from "../../runtime/src/model-input";
 import { testUserMessage } from "../../runtime/test/current-fixtures";
 import { JsonFileGoalStore, JsonFileModelInputStore, JsonFileTrajectoryStore } from "../src/index";
@@ -45,6 +45,7 @@ function modelInputRecord(scale: number, callId: string): ModelInputRecord {
 
 function benchmarkGoal(scale: number, index: number): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         memoryProtocol: { kind: "structured", version: 1 },
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },

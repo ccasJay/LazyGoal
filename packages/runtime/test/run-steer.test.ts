@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -35,6 +35,7 @@ test("Steer is durably accepted during a model call and applied once in order on
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-steer",
@@ -123,6 +124,7 @@ test("Steer received during a Tool waits for its committed Observation before en
     const trajectory = trajectoryStoreFor(store);
     const toolProfile: AgentProfile = { ...profile, toolIds: ["probe"] };
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-steer-tool",
@@ -205,6 +207,7 @@ test("accepted Steer survives an execution restart and is injected once", async 
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-steer-restart",

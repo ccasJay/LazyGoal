@@ -4,7 +4,7 @@ import { validateModelOutputSemantics } from "../../model-contracts/src/index";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
-import { createGoal, ModelStageFeedbackError } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError } from "../../runtime/src/index";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
 import type { Goal } from "../../runtime/src/domain";
 import type { BoundToolDefinition } from "../../tool-core/src/index";
@@ -41,6 +41,7 @@ const profile: AgentProfile = {
 
 function createExecutingGoal(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         promptBundleVersion: 1,
         id: "goal-native-1",
         intent: mockTask.objective,

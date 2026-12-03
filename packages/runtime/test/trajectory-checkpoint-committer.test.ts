@@ -7,7 +7,7 @@ import {
     TrajectoryCommitMarkerError,
     allocateImmutableEvent,
     computeContentHash,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
 } from "../src/index";
 import type {
     AgentProfile,
@@ -31,6 +31,7 @@ const profile: AgentProfile = {
 
 function goal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "committer-goal",
         intent: "验证共享提交器",

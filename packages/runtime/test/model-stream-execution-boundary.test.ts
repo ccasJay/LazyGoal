@@ -9,7 +9,7 @@ import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index
 import { DropOldestContextCompactor } from "../../context-budget/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
-import { createGoal, Runner } from "../src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner } from "../src/index";
 import type { AgentProfile, Goal, TrajectoryEvent } from "../src/index";
 import { LLMStepExecutor } from "../../model-execution/src/index";
 import {
@@ -53,6 +53,7 @@ function bashRegistration(execute: (command: string) => Promise<{
 
 function createExecutingGoal(goalId: string, runId: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId,

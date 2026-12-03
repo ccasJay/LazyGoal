@@ -11,7 +11,7 @@ import { isSeatbeltSupported } from "../../sandbox/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { createExecuteProgramRegistration } from "../../tools/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -38,6 +38,7 @@ const profile = {
 
 function programGoal(id: string, runId: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId,

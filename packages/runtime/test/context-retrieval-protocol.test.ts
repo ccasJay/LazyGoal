@@ -7,7 +7,7 @@ import {
     CONTEXT_LOOKUP_CHAIN_LIMIT_CODE,
     CONTEXT_LOOKUP_PROTOCOL_ERROR_CODE,
     ContextLookupProtocolError,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     invokeContextLookup,
     normalizeContextLookupRequest,
@@ -69,6 +69,7 @@ class MemoryTrajectoryStore implements TrajectoryStore {
 
 function createTestGoal(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-protocol",
         runId: "run-protocol",
         intent: "验证检索协议与来源限制",

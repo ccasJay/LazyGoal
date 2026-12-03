@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import { encodePathSegment } from "../src/path-segment";
 import { goalSnapshotPath, JsonFileGoalStore } from "../src/index";
 
 function goal(id: string) {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id,
         runId: `run-${id}`,
         intent: `intent-${id}`,

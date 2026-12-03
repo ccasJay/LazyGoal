@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     computeActionRecoveryRef,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type GoalStore,
 } from "../../runtime/src/index";
@@ -35,6 +35,7 @@ class MemoryStore implements GoalStore {
 
 function baseGoal(goalId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "需要人工决定",

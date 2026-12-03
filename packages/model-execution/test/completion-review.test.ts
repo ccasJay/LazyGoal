@@ -5,7 +5,7 @@ import {
     createBoundCompletionReviewDeclaration, createBoundModelOutputContractBundle,
     modelOutputBindings, type CompletionReviewResult,
 } from "../../model-contracts/src/index";
-import { allocateImmutableEvent, CompletionReviewInputBudgetError, createGoal, ModelStageFeedbackError,
+import { allocateImmutableEvent, CompletionReviewInputBudgetError, createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError,
     type ModelInputRecord, type ModelCallMetricRecord, type TrajectoryEvent, type TraceRecord } from "../../runtime/src/index";
 import { InMemoryExecutionStreamPublisher } from "../../execution-stream/src/index";
 import type { LLMAdapter } from "../../llm-core/src/index";
@@ -26,7 +26,8 @@ function reviewAcceptResponse(callId: string): LLMResponse {
 
 const renderer = await createDefaultPromptBundleRenderer();
 function input(): CompletionReviewInput {
-    const goal = createGoal({ ...currentProtocols, id: "review-goal", runId: "review-run", intent: "Say hello",
+    const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "review-goal", runId: "review-run", intent: "Say hello",
         promptBundleVersion: 1, profile: { id: "review", systemPrompt: "Answer the user.", instructions: [], toolIds: [] } });
     return { goal, authorizedTools: [], executionUnitId: "unit-review", evidence: [],
         candidate: { kind: "complete", summary: "Hello.", evidenceSequences: [] } };

@@ -16,7 +16,7 @@ import type {
 } from "../src/index";
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRuntimeFeedback,
     ModelStageFeedbackError,
     Runner,
@@ -42,6 +42,7 @@ type ThinkInput = StepExecutionInput & {
 
 function createExecutingGoal(id: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         intent: "验证 Think 阶段链恢复",
@@ -567,7 +568,7 @@ test("Think 链的模型输入变化时 fail-closed，不调用阶段 Executor",
         state: {
             ...saved.state,
             modelSelection: {
-                ...saved.state.modelSelection,
+                ...saved.state.modelSelection!,
                 modelId: "changed-after-think",
             },
         },

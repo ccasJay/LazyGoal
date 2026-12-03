@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     type AgentProfile,
     type Goal,
@@ -34,6 +34,7 @@ class NoopScheduler implements RunScheduler {
 
 function goal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-supervisor",
         intent: "promote",
         promptBundleVersion: 1,

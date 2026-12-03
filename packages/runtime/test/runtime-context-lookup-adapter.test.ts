@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     invokeContextLookup,
     RuntimeContextLookupAdapter,
     IndexedContextLookupService,
@@ -26,6 +26,7 @@ const request: ContextLookupRequest = {
 
 function createTestGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: goalId,
         runId,
         intent: "测试适配器",

@@ -22,7 +22,7 @@ import {
     alfworldStepInputBinding,
 } from "../../../benchmarks/alfworld/src/alfworld-tools";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import { createEmptyWorkingMemory, type WorkingMemory } from "../../working-memory/src/index";
 import type {
     Goal,
@@ -91,6 +91,7 @@ function createUnapprovedGoal(
     messages: readonly GoalMessage[] = [],
 ): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-1",
@@ -123,6 +124,7 @@ function createExecutingGoal(options: {
     readonly pendingAction?: PendingAction;
 } = {}): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-1",
@@ -253,6 +255,7 @@ test("Projector 投影未批准 Goal 的 PromptContext、Conversation 与 Workin
 
 test("Projector 投影已提交 GoalPlan，且不混入 Working Memory plan", () => {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-plan-1",

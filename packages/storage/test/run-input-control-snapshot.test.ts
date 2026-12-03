@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createGoal, type AgentProfile } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type AgentProfile } from "../../runtime/src/index";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import { goalSnapshotCodec, GoalSnapshotProtocolError } from "../src/index";
 
@@ -14,6 +14,7 @@ const profile: AgentProfile = {
 
 function createGoalWithSteer() {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-snapshot-steer",

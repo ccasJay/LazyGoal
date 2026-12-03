@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
     CheckpointGateFrozenError,
     CheckpointGateGoalStore,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     ManagedResourceRegistry,
     ManagedResourceRegistryClosedError,
     transition,
@@ -31,6 +31,7 @@ function createPendingActionGoal(): Goal {
         completionCriteria: [{ text: "pendingAction 仍可恢复" }],
     };
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-shutdown",

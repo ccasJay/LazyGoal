@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
-  createGoal,
+  createGoal, DEFAULT_GOAL_MODEL_SELECTION,
   GoalSessionStream,
   projectGoalSessionState,
   Runner,
@@ -28,6 +28,7 @@ import { currentProtocols } from "../../../packages/runtime/test/current-fixture
 
 function createCandidateGoal(): Goal {
   return createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     ...currentProtocols,
     id: "candidate-presentation-goal",
     runId: "run-candidate-presentation",

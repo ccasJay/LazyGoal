@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type AgentDecision,
@@ -153,6 +153,7 @@ const profile: AgentProfile = {
 
 function createTestGoal(goalId: string, runId: string, toolIds: readonly string[] = profile.toolIds): Goal {
     const created = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

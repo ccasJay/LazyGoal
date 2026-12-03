@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { createGoal, type AgentProfile, type Goal, type SessionInputDigest } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type AgentProfile, type Goal, type SessionInputDigest } from "../../runtime/src/index";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import {
     goalSnapshotCodec,
@@ -24,6 +24,7 @@ const digest = `sha256:${"a".repeat(64)}` as const;
 
 function createGoalWithSessionState(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-session-snapshot",
@@ -158,6 +159,7 @@ test("Snapshot rejects inconsistent session ledgers and queues", () => {
 
 test("Snapshot accepts documents without session state and reports no committed revision", () => {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-without-session",

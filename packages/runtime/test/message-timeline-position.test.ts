@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     appendGoalMessage,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     projectSessionMessageRange,
     projectSessionMessageEntry,
     TrajectoryCheckpointCommitter,
@@ -31,6 +31,7 @@ const profile: AgentProfile = {
 
 function createTimelineGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-timeline-position",
         intent: "创建会话",

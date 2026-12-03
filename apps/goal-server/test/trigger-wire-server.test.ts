@@ -12,7 +12,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { publishTriggerGoal } from "../../../packages/storage/src/trigger-goal-publication";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
-import { createGoal } from "../../../packages/runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../../packages/runtime/src/domain";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { waitingTrigger, workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
 
@@ -96,7 +96,8 @@ test("a wire-received work Trigger can be routed and claimed without receiving i
         assert.equal((JSON.parse(stdout) as { ok: boolean }).ok, true);
         assert.equal(triggers.routeStatus(trigger.id), "unrouted");
 
-        const goal = createGoal({ ...currentProtocols, id: "goal-1", runId: "run-1", intent: "work", promptBundleVersion: 1,
+        const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "goal-1", runId: "run-1", intent: "work", promptBundleVersion: 1,
             profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] } });
         triggers.reserveGoal(trigger.id, goal.id);
         triggers.freezeGoal(trigger.id, goal);

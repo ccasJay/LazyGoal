@@ -27,7 +27,7 @@ import {
     alfworldStepInputBinding,
 } from "../../../benchmarks/alfworld/src/alfworld-tools";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type {
     Goal,
     GoalMessage,
@@ -82,6 +82,7 @@ function createUnapprovedGoal(
     messages: readonly GoalMessage[] = [],
 ): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-1",
@@ -115,6 +116,7 @@ function createExecutingGoal(options: {
     readonly pendingAction?: PendingAction;
 } = {}): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-1",
@@ -865,6 +867,7 @@ test("RuntimeFeedback is a tagged stage message and does not alter Conversation 
 
 test("GoalPlan Tool 与 Section 始终可用", async () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-plan-1",

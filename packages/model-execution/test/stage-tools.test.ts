@@ -4,7 +4,7 @@ import type { LLMAdapter, LLMRequest } from "../../llm-core/src/index";
 import { toolCallResponse } from "../../llm-core/test/response-fixtures";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { InMemoryToolRegistry } from "../../tool-core/src/index";
-import { createGoal, Runner } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner } from "../../runtime/src/index";
 import { currentProtocols, trajectoryStoreFor } from "../../runtime/test/current-fixtures";
 import { createCurrentContextAssembler } from "../../agent/test/current-fixtures";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
@@ -14,7 +14,8 @@ import { DropOldestContextCompactor } from "../../context-budget/src/index";
 test("model work-only tools create, revise, review and advance real Runtime stages", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
-    const goal = createGoal({ ...currentProtocols, id: "stage-tools", runId: "run-1",
+    const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "stage-tools", runId: "run-1",
         intent: "Inspect and verify", promptBundleVersion: 1,
         profile: { id: "stage-tools", systemPrompt: "Inspect", instructions: [], toolIds: [] } });
     await store.save(goal);

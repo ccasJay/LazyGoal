@@ -14,7 +14,7 @@ import { createExecuteProgramRegistration } from "../../tools/src/index";
 import { TrajectoryExecutionUnitAdapter } from "../../model-context/src/index";
 import { buildCommittedContextDocuments } from "../../context-retrieval/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -34,6 +34,7 @@ test("PTC executes a program and inner tool without an extra model step", {
     skip: !isSeatbeltSupported(),
 }, async () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "ptc-goal",
         runId: "ptc-run",
@@ -159,6 +160,7 @@ test("PTC rejects a child Tool outside the exposed set before preparation or exe
     skip: !isSeatbeltSupported(),
 }, async () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "ptc-hidden-child-goal",
         runId: "ptc-hidden-child-run",
@@ -226,6 +228,7 @@ test("PTC never automatically replays an unknown write even if the tool says saf
     skip: !isSeatbeltSupported(),
 }, async () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "ptc-unknown-goal",
         runId: "ptc-unknown-run",
@@ -314,6 +317,7 @@ test("PTC pauses for a real child approval and resumes the same code", {
     skip: !isSeatbeltSupported(),
 }, async () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "ptc-approval-goal",
         runId: "ptc-approval-run",

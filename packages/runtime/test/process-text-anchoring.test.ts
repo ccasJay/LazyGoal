@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     TrajectoryCheckpointCommitter,
     type AgentProfile,
@@ -47,6 +47,7 @@ const renderer = await createDefaultPromptBundleRenderer();
 
 function createGoalFixture(goalId: string, runId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId,
@@ -311,6 +312,7 @@ test("终态事实已追加而快照写入失败时，恢复只结算一次终�
             toolIds: ["read_file"],
         };
         const goal = withDiscoveredProfileTools(createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: goalId,
             runId,

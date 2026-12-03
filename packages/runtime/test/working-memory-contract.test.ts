@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GOAL_PROTOCOL_ERROR_CODE,
     GoalProtocolError,
 } from "../src/index";
@@ -40,6 +40,7 @@ test("Memory protocol accepts only the current structured@1 shape", () => {
 test("createGoal freezes the complete current protocol combination", () => {
     const supplied = { kind: "structured" as const, version: 1 as const };
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "structured-goal",
         intent: "验证结构化协议",
@@ -59,6 +60,7 @@ test("createGoal freezes the complete current protocol combination", () => {
     assert.deepEqual(goal.definition.modelContextProtocol, currentProtocols.modelContextProtocol);
     assert.deepEqual(goal.definition.contextRetrievalProtocol, currentProtocols.contextRetrievalProtocol);
     assert.throws(() => createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "historical-memory-goal",
         intent: "拒绝历史 Memory 协议",
@@ -135,6 +137,7 @@ test("protocol validator is a side-effect-free boundary and object input carries
     const memory: WorkingMemory = createEmptyWorkingMemory();
     const input: StepExecutionInput = {
         goal: createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "input-goal",
             intent: "对象输入",

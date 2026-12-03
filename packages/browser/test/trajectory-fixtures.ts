@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type TrajectoryEvent,
     type TrajectoryEventDraft,
@@ -18,6 +18,7 @@ export const runId = "run-1";
 
 export function goal(boundary = 500): Goal {
     const value = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: goalId,
         intent: "Inspect trajectory",
         runId,

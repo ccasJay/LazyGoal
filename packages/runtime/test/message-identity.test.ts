@@ -14,7 +14,7 @@ import {
     Runner,
     SessionManager,
     TrajectoryCheckpointCommitter,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     goalMessageSourceKey,
     type AgentDecision,
     type AgentProfile,
@@ -40,6 +40,7 @@ const profiles: AgentProfileRegistry = {
 
 function createBaseGoal(id: string, runId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId,

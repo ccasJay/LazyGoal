@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 查找、打开 Goal 和读会话 | `GET /api/goals`、`GET /api/goals/{goalId}`、同一路径的 `?view=state`、`GET /api/goals/{goalId}/activity` | 已挂载。WDIO 覆盖新建后显示会话和切回后读取原 Goal。 |
 | 创建 Goal、继续发消息、回复问题、停止、解除 blocked 等待、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作；blocked 等待用 `resume` 携带非空 `content` | 已挂载。[桌面 HTTP 验收](../test/desktop-http.integration.test.ts) 覆盖 blocked 文本恢复、同身份重试、旧修订与待交互拒绝；其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts)。 |
-| 新建 Goal 时选模 | `POST /api/control` 的 `create_session` 携带 `modelId`，可选 `name`（连接名）与 `reasoningEffort` | 项目端口解析已保存连接和可用模型，选择只绑定到新 Goal。未知连接或不可选模型返回 `409 model_not_selectable`；只给 `name` 不给 `modelId` 直接拒绝。省略 `modelId` 时按 Settings 默认选择受理；没有默认选择时创建写入内置占位选型，首次发送前的强制选模尚未生效。 |
+| 新建 Goal 时选模 | `POST /api/control` 的 `create_session` 携带 `modelId`，可选 `name`（连接名）与 `reasoningEffort` | 项目端口解析已保存连接和可用模型，选择只绑定到新 Goal。未知连接或不可选模型返回 `409 model_not_selectable`；只给 `name` 不给 `modelId` 直接拒绝。创建不要求选模：省略 `modelId` 时创建不带选型的 Goal，不套用 Settings 默认模型，`reasoningEffort` 也随之拒绝。未选型的 Goal 首次发送返回 `409 model_selection_required`；同路径 `POST /model-selection` 选定后立即派发首个 Run。 |
 | 启动 Spec Run | `POST /api/control` 的 `session_input.spec` | 上一 Run 结算后开始新的写作 Run。桌面内置校验器在 Node 中检查草案，已提交内容由 Spec 草案接口读取。 |
 | 下一轮消息队列 | `session_input.message` 加 `delivery: queue`，管理用 `session_input.queue_control` | 当前 Run 运行或等待文本输入时可排队。成功结算后按 FIFO 启动后继 Run，失败或取消后等待显式继续。管理命令使用 `queueRevision`。 |
 | 打开或定位 Run 产物 | `POST /api/goals/{goalId}/runs/{runId}/artifacts/{open\|reveal}` 携带 `path` | 项目服务核对 Run 的已提交文件结果和当前执行目录。`open` 在文本编辑器中打开，`reveal` 在 Finder 中定位。文件缺失、替换为符号链接或不属于该 Run 时返回 `404 artifact_not_found`。 |

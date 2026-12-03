@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecutionControl } from "../../execution-control/src/index";
-import { createGoal, RunRecoveryReader } from "../src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, RunRecoveryReader } from "../src/index";
 import type { GoalStore, TrajectoryStore } from "../src/index";
 import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
 
@@ -14,6 +14,7 @@ const profile = {
 
 function makeGoal() {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-reader",
         intent: "read committed state",
         promptBundleVersion: 1,

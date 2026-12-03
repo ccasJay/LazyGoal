@@ -34,7 +34,7 @@
 | Safe live activity projection | 白名单公开的 Goal 范围 SSE 活动、`state_sync`／`input_result` 与 ExecutionStream 来源身份；与 Trajectory 标识空间分离。 | [浏览器服务边界](../README.md) | [Browser Session Port](../src/browser-session-port.ts) |
 | Goal SSE 传输生命周期 | Goal 事件由 Hono `streamSSE` 以 `event: update` 写出；断开、正常结束或迭代失败结束响应并只释放一次本连接订阅，保留禁用缓存与代理缓冲的传输头；慢客户端由有界队列关闭订阅，连接可能保持到客户端断开。 | [浏览器服务边界](../README.md) | [Goal 事件路由](../src/browser-goal-routes.ts)、[Browser Session Port](../src/browser-session-port.ts) |
 | Provider 动作端点 | 在线列模型与按连接名连接测试两个只读接口；连接测试使用可取消请求并仅以非空在线目录判定成功，不写入设置文件。由宿主校验 `Origin` 与 Bearer 令牌。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts)、[Provider 端口](../src/browser-goal-routes.ts) |
-| 创建时选模 | 直接创建和 `create_session` 都把连接名与模型 ID 传给宿主会话端口解析。 | [浏览器服务边界](../README.md) | [Goal 路由](../src/browser-goal-routes.ts) |
+| 创建时选模 | 直接创建和 `create_session` 只把显式给出的连接名与模型 ID 传给宿主会话端口解析；省略时创建不带选型的 Goal。 | [浏览器服务边界](../README.md) | [Goal 路由](../src/browser-goal-routes.ts) |
 | 当前模型投影 | 从 Goal Snapshot 投影的模型标识，随窄状态提交。 | [浏览器服务边界](../README.md) | [Goal 投影](../src/browser-projection.ts) |
 | Model source dimension | 模型目录携带的来源列表与按连接名 `name` 读取指定来源目录的能力；组合根只投影启动连接。 | [浏览器服务边界](../README.md) | [Model Catalog Projection](../src/browser-model-catalog.ts) |
 | Provider model preview | 受宿主授权保护的未保存连接查询与已保存连接测试，不写入设置文件。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |

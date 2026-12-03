@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
     TrajectoryCheckpointCommitter,
     TrajectoryAppendError,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type GoalStore,
     type TrajectoryEventDraft,
@@ -46,6 +46,7 @@ class FlushCountingTrajectoryStore extends InMemoryTrajectoryStore {
 
 function runningGoal(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         memoryProtocol: { kind: "structured", version: 1 },
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },

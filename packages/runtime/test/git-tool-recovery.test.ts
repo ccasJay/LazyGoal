@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type AgentProfile,
@@ -91,6 +91,7 @@ test("Git 写操作工具在 Runner 中执行成功并正确记录", async () =>
         ]);
 
         const goal = withDiscoveredProfileTools(createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-git-rec-1",
             intent: "暂存并提交代码",

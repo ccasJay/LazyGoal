@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     type AgentDecision,
     type Goal,
@@ -27,6 +27,7 @@ const inputBinding = createTestBinding<JsonValue>("test.stream", openObjectSchem
 
 function createStreamGoal(): Goal {
     const created = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stream-runtime",

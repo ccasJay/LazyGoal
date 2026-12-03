@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type AgentDecision,
@@ -159,6 +159,7 @@ test("真实 Runtime 与 Seatbelt：workspace-write 下 Git 元数据需审批�
         });
 
         const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-git-sandbox",
             intent: "Stage one file under an explicitly approved Git metadata scope",
@@ -295,6 +296,7 @@ test("真实 Runtime 与 Seatbelt：workspace-write 下 Git 元数据需审批�
                 : { actionId: action.actionId, workspaceRoot, scope: effectiveScope },
         });
         const addWorktreeGoal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-git-worktree-add",
             intent: "Create an approved external Git worktree",
@@ -369,6 +371,7 @@ test("真实 Runtime 与 Seatbelt：workspace-write 下 Git 元数据需审批�
                 : { actionId: action.actionId, workspaceRoot, scope: effectiveScope },
         });
         const removeWorktreeGoal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-git-worktree-remove",
             intent: "Remove an approved clean Git worktree",
@@ -500,6 +503,7 @@ test("真实 Seatbelt：linked worktree 的 Git 授权不能被 Bash 或受管�
                 : { actionId: approvedAction.actionId, workspaceRoot, scope: effectiveScope },
         });
         const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-linked-git-sandbox",
             intent: "Stage a file from an approved linked worktree",

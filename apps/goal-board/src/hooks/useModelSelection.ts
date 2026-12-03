@@ -106,8 +106,13 @@ export function useModelSelection({
   const draftModelCatalog = draftChoice === undefined ? (draftSessionOpen ? activeCatalog : null)
     : chosenCatalog === undefined ? null
       : { ...chosenCatalog, currentModelId: draftChoice.modelId, defaultModelNotice: undefined };
-  const draftModelId = draftModelCatalog?.models.find(model =>
-    model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
+  // Desktop drafts start without a model: the user picks one before the first send, so the
+  // creation command carries the connection and model that the new Goal records.
+  const desktopDraft = draftSessionOpen && isDesktopRuntime();
+  const draftModelId = desktopDraft
+    ? draftChoice?.modelId ?? null
+    : draftModelCatalog?.models.find(model =>
+        model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
   let draftModelError = draftSessionOpen && draftChoice === undefined ? directoryError(view) : null;
   if (draftChoice !== undefined && draftModelId === null
     && view.sources.kind === "ready" && draftGroup?.kind !== "loading") {
@@ -306,12 +311,14 @@ export function useModelSelection({
     currentModelError,
     draftModelCatalog,
     draftModelId,
-    draftModelConnectionName: isDesktopRuntime() ? draftModelCatalog?.name : undefined,
+    draftModelConnectionName: desktopDraft ? (draftChoice === undefined ? undefined : draftModelCatalog?.name) : undefined,
     draftModelError,
     draftProvidersEmpty,
-    directoryView: draftChoice !== undefined && draftModelCatalog !== null
-      ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
-      : view,
+    directoryView: desktopDraft && draftChoice === undefined
+      ? { ...view, current: { kind: "idle" as const }, currentSource: undefined }
+      : draftChoice !== undefined && draftModelCatalog !== null
+        ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
+        : view,
     pendingModelKey: target !== null
       ? pendingSelection?.target === modelDirectoryKey(target)
         ? pendingSelection.key

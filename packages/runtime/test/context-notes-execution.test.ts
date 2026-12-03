@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGoal, Runner, type AgentProfile, type StepExecutor } from "../src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, type AgentProfile, type StepExecutor } from "../src/index";
 import { createToolRegistration, type ToolRegistry } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
@@ -61,6 +61,7 @@ test("非法 contextNotes 提议在业务副作用发生前被拦截拒绝", asy
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-notes-exec-1",
@@ -154,6 +155,7 @@ test("合法 contextNotes 随 tool_call 提交到 Trajectory，不增加额外 S
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-notes-exec-2",
@@ -269,6 +271,7 @@ test("覆盖阶段操作与 complete 路径中的 contextNotes 提交", async ()
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-notes-exec-3",

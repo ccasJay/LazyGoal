@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     Runner,
     type AgentDecision,
@@ -13,6 +13,7 @@ import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
 
 function goal(id: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId: "run-1",

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import {
-    createGoal as createUnexposedGoal,
+    createGoal as createUnexposedGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     createStepExecutor,
     GoalCoordinator,
@@ -63,7 +63,10 @@ type SandboxTestInput = {
 };
 
 function createGoal(input: Parameters<typeof createUnexposedGoal>[0]) {
-    return withDiscoveredProfileTools(createUnexposedGoal(input));
+    return withDiscoveredProfileTools(createUnexposedGoal({
+        ...input,
+        modelSelection: input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION,
+    }));
 }
 
 function createMockBashTool(onExecute?: (request: ToolExecutionRequest) => void): Tool {

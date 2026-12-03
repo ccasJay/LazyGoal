@@ -1,7 +1,7 @@
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     type StepExecutor,
 } from "../../../runtime/src/index";
@@ -28,6 +28,7 @@ const ref = { goalId: "process-ptc-goal", runId: "process-ptc-run" };
 const code = "const r = await tools.read_file({path:'a'}); await tools.write_file({path:'b',content:r.observation.output}); return {value:r.observation.output};";
 if (mode === "start") {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: ref.goalId,
         runId: ref.runId,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     saveGoalWithSessionState,
     transition,
@@ -37,6 +37,7 @@ class NoopScheduler implements RunScheduler {
 
 function goal(withAuthorization = true): Goal {
     const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-supervisor",
         intent: "become supervisor",
         promptBundleVersion: 1,

@@ -109,6 +109,11 @@ export function isSafeWaitingPointForModelSwitching(goal: Goal): boolean {
 
     if (isRunEnded(run.status)) return run.interruption === undefined || run.interruption.status === "finished";
 
+    // 尚未开始执行的 Goal 可以先选定工作模型；已有选型的创建不在此列。
+    if (run.status === "created" && goal.state.modelSelection === undefined) {
+        return run.pendingAction === undefined && run.stopReason === undefined;
+    }
+
     return run.status === "waiting" && run.pendingAction === undefined && run.stopReason === undefined;
 }
 

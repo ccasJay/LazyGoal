@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { test } from "node:test";
 
 import { createHttpService } from "../../http/src/index";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type {
     MetricsStore,
     ModelCallMetricsCoverage,
@@ -27,6 +27,7 @@ const protocols = {
 
 function createHarness() {
     let goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-http-metrics",
         intent: "测试 HTTP 指标",
         promptBundleVersion: 1,

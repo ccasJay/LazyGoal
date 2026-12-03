@@ -8,7 +8,7 @@ import { test } from "node:test";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type ModelCallMetricRecord,
     type ModelCallMetricsRecorder,
 } from "../../runtime/src/index";
@@ -38,6 +38,7 @@ const task = {
 
 function createGoalForMetrics(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-metrics",
         intent: task.objective,
         promptBundleVersion: 1,

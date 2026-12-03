@@ -6,7 +6,7 @@ import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
 import { textResponse } from "../../llm-core/test/response-fixtures";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     } from "../../runtime/src/index";
 import type {
     AgentProfile,
@@ -39,6 +39,7 @@ const profile: AgentProfile = {
 
 function createStepGoal(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         promptBundleVersion: 1,
         id: "goal-1",
         intent: "Test step cancellation",

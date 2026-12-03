@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalSessionStream,
     projectGoalSessionState,
     type Goal,
@@ -26,6 +26,7 @@ class MemoryStore implements GoalStore {
 
 function goalFor(goalId: string, runId = "run-1"): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId,

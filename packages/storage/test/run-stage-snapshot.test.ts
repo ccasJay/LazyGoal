@@ -5,7 +5,7 @@ import {
 } from "../src/goal-snapshot-codec";
 import type { GoalSnapshotV1 } from "../src/goal-snapshot";
 import type { Goal } from "../../runtime/src/domain";
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 
 const currentProtocols = {
     memoryProtocol: { kind: "structured" as const, version: 1 as const },
@@ -15,6 +15,7 @@ const currentProtocols = {
 
 test("RunStageState roundtrip in Snapshot preserves stage identity, revision, rejection, and previous refs", () => {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-stage-test",
         runId: "run-stage-1",
@@ -69,6 +70,7 @@ test("RunStageState roundtrip in Snapshot preserves stage identity, revision, re
 
 test("Snapshot without currentStage roundtrips safely as undefined", () => {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-no-stage",
         runId: "run-1",

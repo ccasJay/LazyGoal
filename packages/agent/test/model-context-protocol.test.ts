@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type AgentProfile,
 } from "../../runtime/src/index";
 import { createEmptyWorkingMemory } from "../../working-memory/src/index";
@@ -34,6 +34,7 @@ const currentProtocols = {
 
 function currentGoal() {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-current",
         intent: "验证当前模型上下文协议",
         promptBundleVersion: 1,

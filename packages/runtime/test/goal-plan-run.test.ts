@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createEmptyGoalPlan,
     createRun,
     createStepExecutor,
@@ -185,6 +185,7 @@ function planGoal(
     runStatus: "running" | "created" = "running",
 ): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "plan-run-goal",
         intent: "执行计划",
@@ -214,6 +215,7 @@ function planGoal(
 
 function emptyPlanGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "plan-update-goal",
         intent: "维护计划",

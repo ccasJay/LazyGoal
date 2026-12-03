@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     GoalCoordinator,
     InlineScheduler,
@@ -37,7 +37,8 @@ function deferred() {
 test("Interrupt persists intent, stops only the active Run, and settles it as cancelled", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
-    const initial = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt", intent: "interrupt", profile, runId: "run-interrupt" });
+    const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt", intent: "interrupt", profile, runId: "run-interrupt" });
     await store.save(initial);
     const entered = deferred();
     let calls = 0;
@@ -89,6 +90,7 @@ test("Interrupt rejects a model decision that arrives after cancellation", async
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-interrupt-late-model",
@@ -271,7 +273,8 @@ test("Interrupted Tool cancels without another model call and preserves its unkn
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const toolProfile: AgentProfile = { ...profile, toolIds: ["write_probe"] };
-    const created = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt-tool", intent: "inspect interrupted write", profile: toolProfile, runId: "run-interrupt-tool" });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt-tool", intent: "inspect interrupted write", profile: toolProfile, runId: "run-interrupt-tool" });
     const initial = {
         ...created,
         state: {
@@ -346,7 +349,8 @@ test("Interrupted Tool cancels without another model call and preserves its unkn
 
 test("recovered accepted Interrupt cancels without another model call", async () => {
     const store = new InMemoryGoalStore();
-    const created = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt-budget", intent: "repair budget", profile, runId: "run-interrupt-budget" });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, id: "goal-interrupt-budget", intent: "repair budget", profile, runId: "run-interrupt-budget" });
     const initial = {
         ...created,
         state: {
@@ -422,7 +426,8 @@ test("已受理但尚未处理的停止使旧等待失效，迟到回答不再�
     const trajectory = trajectoryStoreFor(store);
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const goalId = "goal-interrupt-pending-wait";
-    const base = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: goalId, intent: "interrupt pending wait", profile, runId: "run-interrupt-pending-wait" });
+    const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, id: goalId, intent: "interrupt pending wait", profile, runId: "run-interrupt-pending-wait" });
     // 真实持久化的中间状态：停止已受理但收尾尚未开始。
     const interruptedWaiting: Goal = {
         ...base,

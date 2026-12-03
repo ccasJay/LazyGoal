@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     computeActionRecoveryRef,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     projectInteractionView,
     readInteractionDetail,
     type AgentProfile,
@@ -22,6 +22,7 @@ const profile: AgentProfile = {
 
 function baseGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-interaction-view",
         intent: "完成用户需求",
         promptBundleVersion: 1,

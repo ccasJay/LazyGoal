@@ -7,7 +7,7 @@ import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import { ModelStageFeedbackError } from "../../runtime/src/index";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal } from "../../runtime/src/domain";
 import { createEmptyWorkingMemory } from "../../working-memory/src/index";
 import {
@@ -54,6 +54,7 @@ class RequestThinkFunctionAdapter implements LLMAdapter {
 
 function createRunningGoal(runId: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "stage-binding-goal",
         runId,

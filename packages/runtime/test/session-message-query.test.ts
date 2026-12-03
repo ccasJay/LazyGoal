@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createUserMessage,
     MAX_MESSAGE_BODY_LENGTH,
     MAX_MESSAGE_LIST_CONTENT_LENGTH,
@@ -17,6 +17,7 @@ import { currentProtocols } from "./current-fixtures";
 
 function goalFor(goalId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId: "run-1",

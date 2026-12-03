@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createGoal, type Goal } from "../../../packages/runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type Goal } from "../../../packages/runtime/src/index";
 import { canAutoResumeSupervisor } from "../src/runtime/supervisor-recovery";
 
 function goal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-supervisor",
         intent: "supervise",
         promptBundleVersion: 1,

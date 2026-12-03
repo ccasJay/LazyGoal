@@ -9,7 +9,7 @@ import { goalSnapshotPath } from "../src/index";
 import type { GoalSnapshotMessageV1 } from "../src/index";
 import {
     appendGoalMessage,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type AgentProfile,
     type Goal,
     type GoalMessage,
@@ -25,6 +25,7 @@ const profile: AgentProfile = {
 
 function createBaseGoal(id: string, runId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId,

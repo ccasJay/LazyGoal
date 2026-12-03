@@ -8,7 +8,7 @@ import { createTestBinding, openObjectSchema } from "../../tool-core/test/bindin
 import type { JsonValue } from "../../contracts/src/index";
 import { InMemoryExecutionStreamPublisher } from "../../execution-stream/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     GoalSessionStream,
     projectGoalSessionState,
@@ -198,6 +198,7 @@ async function saveWaitingSession(
     goalId: string,
 ): Promise<Goal> {
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "Collect approved notes",
@@ -271,6 +272,7 @@ async function saveWaitingSession(
 
 async function saveApprovedAction(store: JsonFileGoalStore, goalId: string): Promise<Goal> {
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "Write one file exactly once",

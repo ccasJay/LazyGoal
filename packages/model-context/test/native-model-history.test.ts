@@ -13,7 +13,7 @@ import {
     type ModelLegacyAssistantMessage,
     type NativeConversationIdentity,
 } from "../../model-contracts/src/index";
-import { allocateImmutableEvent, createGoal, Runner, GoalCoordinator, InlineScheduler, type TrajectoryEvent, type TrajectoryEventPayload } from "../../runtime/src/index";
+import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, GoalCoordinator, InlineScheduler, type TrajectoryEvent, type TrajectoryEventPayload } from "../../runtime/src/index";
 import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
 import { JsonFileGoalStore, JsonFileTrajectoryStore, InMemoryGoalStore } from "../../storage/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
@@ -35,7 +35,8 @@ const profile = { id: "native", systemPrompt: "Follow task", instructions: [], t
 const renderer = await createDefaultPromptBundleRenderer();
 const compactor = new DropOldestContextCompactor();
 const initial = () => {
-    const goal = createGoal({ ...currentProtocols, id: "native-goal", runId: "native-run", intent: "Read files", promptBundleVersion: 1, profile });
+    const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "native-goal", runId: "native-run", intent: "Read files", promptBundleVersion: 1, profile });
     return {
         ...goal,
         state: {

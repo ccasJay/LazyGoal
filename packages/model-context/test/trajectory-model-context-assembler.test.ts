@@ -25,7 +25,7 @@ import type {
 import {
     allocateImmutableEvent,
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
 } from "../../runtime/src/index";
 import { createEmptyWorkingMemory } from "../../working-memory/src/index";
 import { currentProtocols } from "./current-fixtures";
@@ -459,6 +459,7 @@ test("Assembler 默认 fixed input 按原始 Conversation 索引保留当前 Epo
         }, estimator),
     });
     const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-epoch",
         runId: "run-epoch",
@@ -559,6 +560,7 @@ test("中止在 Trajectory 读取后传播，Assembler 不保存任何状态", a
 
 function layeredExecutingGoal(committedThroughSequence: number): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-layered",
         runId: "run-layered",

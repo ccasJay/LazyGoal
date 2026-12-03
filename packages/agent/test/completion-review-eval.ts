@@ -1,6 +1,6 @@
 import { mkdir, writeFile, appendFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createGoal, allocateImmutableEvent, type ModelCallMetricRecord, type ModelInputRecord } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, allocateImmutableEvent, type ModelCallMetricRecord, type ModelInputRecord } from "../../runtime/src/index";
 import { readLLMConfig } from "../../config/src/index";
 import { createLlmAdapter } from "../../llm/src/index";
 import { LLMStepExecutor } from "../../model-execution/src/index";
@@ -61,7 +61,8 @@ export const completionReviewScenarios = [
 
 /** 构造固定候选与实际提交 Observation；不执行文件工具。 */
 export function completionReviewScenarioInput(scenario: typeof completionReviewScenarios[number]): CompletionReviewInput {
-    const created = createGoal({ ...currentProtocols, id: `eval-${scenario.id}`, runId: "run-eval", intent: scenario.request,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: `eval-${scenario.id}`, runId: "run-eval", intent: scenario.request,
         promptBundleVersion: 1, profile: { id: "completion-eval", systemPrompt: "Complete the user's request using evidence.", instructions: [], toolIds: [] } });
     const isFailure = "failureObservation" in scenario && scenario.failureObservation === true;
     const observation = "evidence" in scenario ? (isFailure ? {

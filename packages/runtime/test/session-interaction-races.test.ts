@@ -8,7 +8,7 @@ afterAllTests(async () => { await removeBoundaryWorkspace(boundaryWorkspaceRoot,
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -255,6 +255,7 @@ test("工具审批等待：Interrupt 先受理后迟到批准不执行工具", a
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const goalId = "goal-race-action-approval";
     const fixture = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,
@@ -398,6 +399,7 @@ test("未知效果中断直接取消，不调用模型或提出新的审批请�
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const goalId = "goal-race-repair";
     const fixture = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

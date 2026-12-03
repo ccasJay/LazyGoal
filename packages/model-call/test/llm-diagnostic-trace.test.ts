@@ -12,7 +12,7 @@ import type {
     Goal,
     AgentProfile,
 } from "../../runtime/src/index";
-import { createGoal, ModelStageFeedbackError } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError } from "../../runtime/src/index";
 import {
     LLMStepExecutor,
 } from "../../model-execution/src/index";
@@ -36,6 +36,7 @@ const profile: AgentProfile = {
 
 function createGoalForPhase(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-trace",
         intent: "验证诊断 Trace",
         promptBundleVersion: 1,

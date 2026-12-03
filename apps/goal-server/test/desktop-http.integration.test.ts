@@ -2042,6 +2042,74 @@ test("a project whose Home declares no provider connection reports no model sour
     }
 });
 
+test("a Goal is created without a model, rejects the first send, and starts after a model is chosen", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment({ withSettings: false });
+    await environment.writeRawSettings(`${JSON.stringify({
+        providers: { "openai-compatible": { primary: {
+            apiKey: "sk-desktop-unselected-create",
+            baseUrl: "http://127.0.0.1:9/v1",
+            models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096 }],
+        } } },
+    }, null, 2)}\n`);
+    const server = createDesktopHttpServer({
+        token: TOKEN,
+        env: environment.env,
+        externalId: "desktop-unselected-create-test",
+    });
+    try {
+        const request = createClient((await server.start(0)).origin);
+        const opened = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+
+        const created = await request(goals, {
+            method: "POST",
+            body: { goalId: "unselected-goal", inputId: "unselected-create", intent: QUESTION_INTENT },
+        });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const runId = readString(created.body, "runId");
+        const path = `${goals}/unselected-goal`;
+
+        const beforeSend = await request(`${path}?view=state`);
+        assert.equal(beforeSend.status, 200, JSON.stringify(beforeSend.body));
+        assert.equal(readSession(beforeSend.body).runStatus, "created");
+
+        const rejected = await request(`${path}/inputs`, {
+            method: "POST",
+            body: { kind: "message", inputId: "unselected-send", runId, content: "Continue without a model" },
+        });
+        assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
+        assert.equal(rejected.body.error, "model_selection_required");
+
+        const chosen = await request(`${path}/model-selection`, {
+            method: "POST",
+            body: { runId, name: "primary", modelId: "gpt-4o-mini" },
+        });
+        assert.equal(chosen.status, 200, JSON.stringify(chosen.body));
+        const sources = await request(`${path}/models?view=sources&runId=${encodeURIComponent(runId)}`);
+        assert.equal(sources.status, 200, JSON.stringify(sources.body));
+        assert.deepEqual(sources.body.current, {
+            family: "openai-compatible",
+            name: "primary",
+            modelId: "gpt-4o-mini",
+        });
+
+        const started = await waitForSession(request, path, session =>
+            session.runId === runId && (session.runStatus === "waiting" || session.runStatus === "failed"));
+        assert.equal(started.runStatus, "waiting", JSON.stringify(started));
+        assert.equal(started.waitingFor, "ask_user");
+    } finally {
+        await server.close().catch(() => undefined);
+        await killWorkerProcesses();
+        await environment.cleanup();
+    }
+});
+
 test("a project reports model configuration errors and completes a goal after settings are fixed", {
     timeout: 120_000,
 }, async () => {

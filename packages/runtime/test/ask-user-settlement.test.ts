@@ -10,7 +10,7 @@ import {
     claimsAskUserFact,
     isAskUserDecisionAction,
     planAskUserDecision,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     rebuildWorkingMemory,
     Runner,
@@ -47,6 +47,7 @@ const SKIP_CONTENT =
 
 function waitingGoal(goalId: string): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

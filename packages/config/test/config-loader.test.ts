@@ -55,11 +55,11 @@ test("loadRuntimeConfig 用设置文件解析连接、选择与其余小节", as
 
         const config = await loadRuntimeConfig({ homePaths });
 
-        assert.equal(config.llm.provider, "main");
-        assert.equal(config.llm.model, "gpt-4o-mini");
-        assert.equal(config.llm.apiKey, "sk-openai");
-        assert.equal(config.llm.contextWindowTokens, 128_000);
-        assert.equal(config.llm.maxOutputTokens, 16_384);
+        assert.equal(config.llm!.provider, "main");
+        assert.equal(config.llm!.model, "gpt-4o-mini");
+        assert.equal(config.llm!.apiKey, "sk-openai");
+        assert.equal(config.llm!.contextWindowTokens, 128_000);
+        assert.equal(config.llm!.maxOutputTokens, 16_384);
         assert.equal(config.providers?.[0]?.family, "openai");
         assert.equal(config.providers?.[0]?.models.length, 2);
         assert.deepEqual(config.context, { epochLimitTokens: 96_000, compactThresholdPercent: 70 });
@@ -75,7 +75,7 @@ test("loadRuntimeConfig 的模型覆盖只影响本次进程，不改写设置�
 
         const overridden = await loadRuntimeConfig({ homePaths, cliArgs: { model: "gpt-4o" } });
 
-        assert.equal(overridden.llm.model, "gpt-4o");
+        assert.equal(overridden.llm!.model, "gpt-4o");
         assert.equal(await readFile(homePaths.settingsFile, "utf-8"), original);
     });
 });
@@ -127,11 +127,11 @@ test("自定义连接靠声明完成接入，输出上限可省略", async () =>
 
         const config = await loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai-compatible"] });
 
-        assert.equal(config.llm.provider, "mistral");
-        assert.equal(config.llm.baseURL, "https://gateway.example.test/v1");
-        assert.equal(config.llm.apiKey, "sk-mistral");
-        assert.equal(config.llm.nativeStructuredOutput, false);
-        assert.equal(config.llm.maxOutputTokens, undefined);
+        assert.equal(config.llm!.provider, "mistral");
+        assert.equal(config.llm!.baseURL, "https://gateway.example.test/v1");
+        assert.equal(config.llm!.apiKey, "sk-mistral");
+        assert.equal(config.llm!.nativeStructuredOutput, false);
+        assert.equal(config.llm!.maxOutputTokens, undefined);
         assert.equal(config.providers?.[0]?.models[0]?.displayName, "Mistral Large");
         assert.equal(config.providers?.[0]?.models[1]?.displayName, "deepseek-v4-1-flash-1017");
     });
@@ -234,8 +234,8 @@ test("库级加载器不读取宿主环境变量，也不受无关 LLM_* 变量�
             env: { LLM_PROVIDER: "deepseek", LLM_MODEL: "deepseek-chat", LLM_API_KEY: "sk-env" },
         });
 
-        assert.equal(config.llm.provider, "main");
-        assert.equal(config.llm.apiKey, "sk-openai");
+        assert.equal(config.llm!.provider, "main");
+        assert.equal(config.llm!.apiKey, "sk-openai");
     });
 });
 
@@ -291,7 +291,7 @@ test("settings.json 存在时以它为准，旧文件不被读取也不被删除
 
         const config = await loadRuntimeConfig({ homePaths });
 
-        assert.equal(config.llm.provider, "main");
+        assert.equal(config.llm!.provider, "main");
         assert.ok(existsSync(join(homePaths.homeDirectory, "config.toml")));
     });
 });
@@ -324,7 +324,7 @@ test("端点覆盖由注入的家族事实判定，未知家族与不可覆盖�
             knownProviderFamilies: ["anthropic"],
             acceptsEndpointOverride: () => true,
         });
-        assert.equal(allowed.llm.baseURL, "https://gateway.example.test");
+        assert.equal(allowed.llm!.baseURL, "https://gateway.example.test");
     });
 });
 

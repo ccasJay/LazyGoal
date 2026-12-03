@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     computeSessionInputDigest,
     GoalCoordinator,
     InlineScheduler,
@@ -106,6 +106,7 @@ function createHarness(options: {
         runIdGenerator: nextRunId,
         onBackgroundFailure: (_goalId, error) => { failures.push(error); },
         alignModelBinding: (selection) => {
+            if (selection === undefined) return;
             aligned.push(selection.modelId);
             options.onAlign?.(selection);
         },
@@ -121,6 +122,7 @@ function createHarness(options: {
 test("explicit recovery finishes an accepted interruption without unpausing the message queue", async () => {
     const store = new InMemoryGoalStore();
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-interruption-recovery",
@@ -515,7 +517,7 @@ test("each Goal aligns the model binding to its own latest selection before runn
     assert.deepEqual(harness.aligned(), ["model-first", "model-second"]);
     const firstSaved = (await store.restore("goal-binding-first"))!;
     const secondSaved = (await store.restore("goal-binding-second"))!;
-    assert.equal(firstSaved.state.modelSelection.modelId, "model-first");
-    assert.equal(secondSaved.state.modelSelection.modelId, "model-second");
+    assert.equal(firstSaved.state.modelSelection?.modelId, "model-first");
+    assert.equal(secondSaved.state.modelSelection?.modelId, "model-second");
     assert.deepEqual(harness.failures(), []);
 });

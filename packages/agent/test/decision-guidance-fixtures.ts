@@ -8,7 +8,7 @@ import type { AgentDecision } from "../../model-contracts/src/index";
 import { allocateImmutableEvent, type TrajectoryEventDraft } from "../../runtime/src/trajectory";
 import { TrajectoryEventProjector } from "../../model-context/src/index";
 import type { Observation } from "../../runtime/src/domain";
-import { createGoal, type Goal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type Goal } from "../../runtime/src/domain";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
 import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 import { ModelInferenceProjector } from "../../model-context/src/index";
@@ -91,7 +91,8 @@ export function decisionScenarioTools(scenario: Scenario): readonly AnyBoundTool
 /** 构造固定的模型输入夹具；观察作为已提交轨迹投影提供，不执行任何业务工具。 */
 export function decisionScenarioView(scenario: Scenario): ModelInferenceView {
     const profile = { id: "decision-eval", systemPrompt: "You are a general-purpose task agent.", instructions: [], toolIds: decisionScenarioTools(scenario).map(t => t.id) };
-    const base = createGoal({ ...currentProtocols, promptBundleVersion: 1, id: "decision-eval", runId: "run-1", intent: scenario.intent, profile });
+    const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, id: "decision-eval", runId: "run-1", intent: scenario.intent, profile });
     const goal: Goal = { ...base, state: { ...base.state,
         workflow: { phase: "executing" },
         run: {

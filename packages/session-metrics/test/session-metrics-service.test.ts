@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type {
     MetricsStore,
     ModelCallMetricsCoverage,
@@ -32,6 +32,7 @@ const protocols = {
 
 function goalWithRuns(goalId = "goal-projection") {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: goalId,
         intent: "验证会话指标",
         promptBundleVersion: 1,
@@ -243,11 +244,11 @@ test("SessionMetricsService reports context capacity independently from settled 
         ...base,
         state: {
             ...base.state,
-            modelSelection: { ...base.state.modelSelection, modelId: "current-model", contextWindowTokens: 200 },
+            modelSelection: { ...base.state.modelSelection!, modelId: "current-model", contextWindowTokens: 200 },
         },
     };
     const resolveCapacity: SessionMetricsContextCapacityResolver = (current) => {
-        const window = current.state.modelSelection.contextWindowTokens;
+        const window = current.state.modelSelection?.contextWindowTokens;
         return window === undefined
             ? undefined
             : { capacityTokens: window, thresholdPercent: 80, source: "model" };
@@ -393,11 +394,11 @@ test("SessionMetricsService readSettledContextOccupancy enforces strict current-
         ...base,
         state: {
             ...base.state,
-            modelSelection: { ...base.state.modelSelection, modelId: "current-model", contextWindowTokens: 200 },
+            modelSelection: { ...base.state.modelSelection!, modelId: "current-model", contextWindowTokens: 200 },
         },
     };
     const resolveCapacity: SessionMetricsContextCapacityResolver = (current) => {
-        const window = current.state.modelSelection.contextWindowTokens;
+        const window = current.state.modelSelection?.contextWindowTokens;
         return window === undefined
             ? undefined
             : { capacityTokens: window, thresholdPercent: 80, source: "model" };
@@ -512,7 +513,7 @@ test("SessionMetricsService tracks external active Worker calls and wakes watch 
         ...base,
         state: {
             ...base.state,
-            modelSelection: { ...base.state.modelSelection, modelId: "current-model", contextWindowTokens: 200 },
+            modelSelection: { ...base.state.modelSelection!, modelId: "current-model", contextWindowTokens: 200 },
         },
     };
     const records: ModelCallMetricRecord[] = [];

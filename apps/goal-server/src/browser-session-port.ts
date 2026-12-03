@@ -546,20 +546,29 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             if (command.name !== undefined && command.modelId === undefined) {
                 return { ok: false, error: "model_not_selectable" };
             }
-            const resolved = await dependencies.resolveModelSelection(command);
-            if (!resolved.ok) return { ok: false, error: resolved.error };
-            if (command.reasoningEffort !== undefined && !supportsReasoningEffort(resolved.selection, command.reasoningEffort)) {
+            // 创建不要求工作模型：只有请求点名模型时才解析连接与模型目录，解析失败按拒绝处理。
+            // 省略 `modelId` 时先建成没有选型的 Goal，首次发送前再由选模命令补上。
+            let selected: GoalModelSelection | undefined;
+            if (command.modelId !== undefined) {
+                const resolved = await dependencies.resolveModelSelection(command);
+                if (!resolved.ok) return { ok: false, error: resolved.error };
+                selected = resolved.selection;
+            }
+            if (command.reasoningEffort !== undefined
+                && (selected === undefined || !supportsReasoningEffort(selected, command.reasoningEffort))) {
                 return { ok: false, error: "reasoning_effort_unsupported" };
             }
-            const modelSelection = command.reasoningEffort === undefined
-                ? resolved.selection
-                : { ...resolved.selection, reasoningEffort: command.reasoningEffort };
+            const modelSelection = selected === undefined
+                ? undefined
+                : command.reasoningEffort === undefined
+                    ? selected
+                    : { ...selected, reasoningEffort: command.reasoningEffort };
             try {
                 const goal = await project.createGoal({
                     goalId: command.goalId,
                     inputId: command.inputId,
                     intent: command.intent,
-                    modelSelection,
+                    ...(modelSelection === undefined ? {} : { modelSelection }),
                 });
                 const saved = triggers.read(command.inputId);
                 if (saved === undefined) return { ok: false, error: "create_failed" };
