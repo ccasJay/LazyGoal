@@ -48,9 +48,17 @@ test("the Goal composer enables Start Goal for a non-empty intent", async () => 
   assert.equal(isDisabled(button), false);
 });
 
-test("the Goal composer respects sendDisabled", async () => {
-  const button = startButton(await renderComposer({ draftValue: "Prepare a release plan", sendDisabled: true }));
+test("the Goal composer disables submission and keeps the blocked draft editable", async () => {
+  const html = await renderComposer({
+    draftValue: "Prepare a release plan",
+    submitBlocked: true,
+    submitBlockedReason: "Choose a model before sending.",
+  });
+  const button = startButton(html);
   assert.equal(isDisabled(button), true);
+  assert.match(button, /title="Choose a model before sending\."/);
+  assert.match(html, /<textarea\b[^>]*>Prepare a release plan<\/textarea>/);
+  assert.doesNotMatch(html, /<textarea\b[^>]*\sdisabled(?:=""|[\s>])/);
 });
 
 test("the Goal composer filters slash candidates by context and shows empty state for unknown commands", async () => {

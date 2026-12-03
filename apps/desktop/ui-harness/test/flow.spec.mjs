@@ -155,6 +155,22 @@ describe("desktop project flow", () => {
     await ui.click(closedProject);
     await ui.waitForProjectName("project-a");
 
+    await browser.execute(() => {
+      const fetch = window.fetch;
+      const gate = { requested: false, created: 0, release: () => {}, restore: () => { window.fetch = fetch; } };
+      const ready = new Promise(resolve => { gate.release = resolve; });
+      window.__uiHarnessDraftCatalog = gate;
+      window.fetch = async (input, init) => {
+        const url = new URL(String(input), window.location.href);
+        if (url.pathname.endsWith("/api/models") && url.searchParams.get("view") !== "sources") {
+          gate.requested = true;
+          await ready;
+        }
+        if (url.pathname.endsWith("/api/control") && typeof init?.body === "string"
+          && JSON.parse(init.body).kind === "create_session") gate.created += 1;
+        return fetch.call(window, input, init);
+      };
+    });
     await ui.click(ui.NEW_GOAL_BUTTON);
     const intent = await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA);
     await intent.setValue("Reconcile the source records before making a decision. ".repeat(8));
@@ -164,13 +180,30 @@ describe("desktop project flow", () => {
     }, ui.COMPOSER_TEXTAREA), { timeout: 10_000, timeoutMsg: "Long draft did not expand to its content" });
     await ui.saveViewportScreenshot(join(artifacts, "01b-desktop-long-draft.png"));
     await intent.setValue(goalA.intent);
+    await browser.waitUntil(() => browser.execute(() => window.__uiHarnessDraftCatalog.requested));
+    await browser.keys("Enter");
+    await ui.waitForText('.desktop-composer form + [role="status"]', "Still loading models.");
+    assert.equal(await intent.getValue(), goalA.intent);
+    assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
+    await ui.saveViewportScreenshot(join(artifacts, "01c-desktop-draft-model-loading.png"));
+    await browser.execute(() => window.__uiHarnessDraftCatalog.release());
+    const draftSend = await ui.waitForDisplayed(ui.SEND_BUTTON);
+    await draftSend.waitForClickable();
+    assert.equal(await ui.hasText('.desktop-composer form + [role="status"]', "Still loading models."), false);
+    assert.equal(await intent.getValue(), goalA.intent);
+    assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await withUnavailableGoalModelCatalog(async () => {
-      await ui.click(ui.SEND_BUTTON);
+      await browser.keys("Enter");
       await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
       await browser.waitUntil(() => browser.execute(() => document.documentElement.dataset.modelCatalogFailed === "true"));
       await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
       await ui.waitForText(".composer-actions button.current-model-control:disabled strong", "harness-model");
       await ui.saveViewportScreenshot(join(artifacts, "02a-running-model-without-catalog.png"));
+    });
+    assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 1);
+    await browser.execute(() => {
+      window.__uiHarnessDraftCatalog.restore();
+      delete window.__uiHarnessDraftCatalog;
     });
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
     await writeFile(goalA.startMarker, "start");

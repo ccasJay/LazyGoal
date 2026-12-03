@@ -131,6 +131,11 @@ export function GoalSession({
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
+  const draftSubmitBlockedReason = draftModelError !== null
+    ? "Model selection is unavailable. Select Retry or choose another model."
+    : draftModelCatalog === null
+      ? "Still loading models. Send your message when a model is ready."
+      : "Choose an available model before sending.";
 
   const {
     control,
@@ -520,7 +525,8 @@ export function GoalSession({
                   <div className="desktop-stop-slot" />
                 </>}
                 onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
-                sendDisabled={draftModelId === null}
+                submitBlocked={draftModelId === null}
+                submitBlockedReason={draftSubmitBlockedReason}
               />
             </div>
             {desktop && <div className="session-metrics" aria-hidden="true" />}
