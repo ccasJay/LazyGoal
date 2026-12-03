@@ -82,6 +82,8 @@ async function createWorkspace() {
   await mkdir(projectA, { recursive: true });
   await mkdir(join(projectB, "packages", "runtime", "src"), { recursive: true });
   await mkdir(join(projectB, "packages", "runtime", "test"));
+  await mkdir(join(projectB, "apps", "goal-board", "src"), { recursive: true });
+  await mkdir(join(projectB, "apps", "goal-board", "test"), { recursive: true });
   await mkdir(join(artifacts, "logs"), { recursive: true });
   await writeFile(projectFile, projectA);
   await writeFile(
@@ -95,6 +97,17 @@ async function createWorkspace() {
     'import { test } from "node:test";',
     'import { value } from "../src/value";',
     'test("covers value", () => { assert.equal(value(), 1); });',
+  ].join("\n"));
+  await writeFile(join(projectB, "apps", "goal-board", "package.json"), '{"type":"module","version":"0.1.0"}\n');
+  await writeFile(
+    join(projectB, "apps", "goal-board", "src", "value.ts"),
+    "export function value(flag: boolean): number { return flag ? 1 : 0; }\n",
+  );
+  await writeFile(join(projectB, "apps", "goal-board", "test", "value.test.ts"), [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    'import { value } from "../src/value";',
+    'test("covers both branches", () => { assert.equal(value(true), 1); assert.equal(value(false), 0); });',
   ].join("\n"));
 
   const projectBId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
@@ -118,6 +131,25 @@ async function createWorkspace() {
       }],
     }],
   }, null, 2)}\n`);
+
+  await writeFile(join(projectBData, "architecture-crap", "apps%2Fgoal-board.json"), JSON.stringify({
+    schemaVersion: 1,
+    collectedAt: "2026-01-01T12:00:00.000Z",
+    scope: "apps/goal-board",
+    coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+    files: [{
+      path: "apps/goal-board/src/value.ts",
+      functions: [{
+        name: "value",
+        startLine: 1,
+        endLine: 1,
+        cyclomaticComplexity: 2,
+        coverage: 1,
+        coverageKind: "line",
+        crap: 2,
+      }],
+    }],
+  }, null, 2) + "\n");
 
   await writeFile(join(home, "agent-profiles", "default.json"), `${JSON.stringify({
     schemaVersion: 1,

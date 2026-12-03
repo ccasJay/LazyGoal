@@ -86,7 +86,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 桌面消息队列的收据与 FIFO 保存在 Goal 快照。当前拥有执行权的进程提交在途操作，释放后的 Goal 由项目调度器管理。队首应用与创建后继 Run 同次提交，重开项目时调度器凭已提交的后继 Run 重新派发。问答回复和换模由同一个执行进程按 Goal 串行提交，回复提交后才绑定模型并推进。
 
-每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用同一套 ArchViewer 采集器，每个打开的项目同时运行一项采集。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
+每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用 ArchViewer 采集器，每个打开的项目同时运行一项采集。Desktop 对 `apps/goal-board` 运行 Node 测试并以 `coverage.tool=c8` 标记来源；CLI 的完整 Goal Board 覆盖仍使用 `coverage.tool=goal-board`。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
 
 `ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；当前 `blocked` Run 的选择带 `commitRevision` 并交给持有该 Goal 的 Worker Runtime，在与恢复共用的短提交边界内排序。成功只更新该 Goal 的模型，保持同一 Run 与历史；后续恢复按新选择发起请求。终态 Run 仍须 Worker 释放后才能为下一轮预选。创建 Goal 时，项目端口通过保存的连接名和模型 ID 解析本次选择，并将它绑定到创建的 Goal。没有显式选择时使用 Settings 默认模型。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 

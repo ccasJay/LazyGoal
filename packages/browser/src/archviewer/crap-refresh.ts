@@ -45,6 +45,8 @@ export interface CrapRefreshOptions {
     readonly workspaceDataDirectory: string;
     /** 从所选工作区解析 c8 与 tsx，适用于未携带开发依赖的桌面 sidecar。默认从采集器所在安装解析。 */
     readonly useWorkspaceToolchain?: boolean;
+    /** Goal Board 的覆盖率来源。省略时采集 Node 测试与浏览器场景；桌面刷新使用仅 Node 测试的来源。 */
+    readonly goalBoardCoverageMode?: "node-tests";
     /** 取消尚未发布的采集，并终止正在运行的测试进程组。 */
     readonly signal?: AbortSignal;
 }
@@ -75,9 +77,11 @@ export type CrapRefreshResult = CrapRefreshSuccess | CrapRefreshFailure;
  * @remarks
  * 支持 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board` 范围。范围及其 `src` / `test`
  * 目录必须是工作区内的真实目录，符号链接入口直接拒绝。包与 Goal Server 只扫描 `<scope>/test`
- * 下的 `.test.ts` / `.test.tsx`，用仓库锁定的 c8 在临时目录生成 LCOV；Goal Board 改为调用其
+ * 下的 `.test.ts` / `.test.tsx`，用仓库锁定的 c8 在临时目录生成 LCOV。Goal Board 默认调用其
  * 完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与 LCOV 合并），并要求至少一条
- * 记录关联到 Goal Board 源码。Goal Board 的 Node 测试失败即中止，即使 c8 已写出基线；
+ * 记录关联到 Goal Board 源码。可通过 `goalBoardCoverageMode: "node-tests"` 仅采集 Goal Board
+ * Node 测试；此模式用于 Desktop，快照来源标记为 `c8`，不包含浏览器场景。Goal Board 的 Node
+ * 测试失败即中止，即使 c8 已写出基线；
  * 构建、浏览器采集、合并或源码关联失败同样中止。采集开始前记录范围内的文件清单与
  * SHA-256 指纹，分析前复核；文件清单或正文变化时中止并保留旧快照，避免把旧覆盖率绑定到
  * 采集期间编辑过的代码。两者都分析 `<scope>/src` 的 TypeScript / TSX 函数，只有报告有效、
@@ -136,7 +140,7 @@ export async function refreshArchitectureCrap(
         ? createRequire(path.join(workspaceRoot, "package.json"))
         : require;
     let collected: CollectedCoverage;
-    if (options.scope === GOAL_BOARD_SCOPE) {
+    if (options.scope === GOAL_BOARD_SCOPE && options.goalBoardCoverageMode !== "node-tests") {
         const result = await collectGoalBoardCoverage(workspaceRoot, sourceFiles, requireTool, signal);
         signal?.throwIfAborted();
         if (!result.ok) return { ok: false, error: result.error };
@@ -395,7 +399,7 @@ async function runNodeProcess(
             }
         };
         const cancel = (): void => {
-            // SIGINT 让 Playwright 先关闭独立进程组里的浏览器，再强制终止未退出的测试。
+            // SIGINT 允许测试进程清理资源；仍未退出时再终止整个采集进程组。
             sendSignal("SIGINT");
             termination = delay(1_000).then(() => sendSignal("SIGKILL"));
         };

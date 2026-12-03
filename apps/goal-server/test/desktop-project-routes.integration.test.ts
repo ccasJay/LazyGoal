@@ -224,6 +224,86 @@ test("an opened project exposes every read-only route family", {
     }
 });
 
+test("Desktop refreshes Goal Board Node coverage without a browser harness and preserves the last snapshot on failure", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const scope = "apps/goal-board";
+    const appRoot = join(environment.project, scope);
+    const sourcePath = join(appRoot, "src", "value.ts");
+    const testPath = join(appRoot, "test", "value.test.ts");
+    const passingTest = [
+        'import assert from "node:assert/strict";',
+        'import { test } from "node:test";',
+        'import { value } from "../src/value";',
+        'test("covers both branches", () => { assert.equal(value(true), 1); assert.equal(value(false), 0); });',
+    ].join("\n");
+
+    try {
+        await writeFile(join(environment.project, "package.json"), '{"type":"module"}\n');
+        await mkdir(join(appRoot, "src"), { recursive: true });
+        await mkdir(join(appRoot, "test"), { recursive: true });
+        await writeFile(join(appRoot, "package.json"), '{"type":"module","version":"0.1.0"}\n');
+        await writeFile(sourcePath, "export function value(flag: boolean): number { return flag ? 1 : 0; }\n");
+        await writeFile(testPath, passingTest);
+        await symlink(resolve(import.meta.dirname, "../../../node_modules"), join(environment.project, "node_modules"), "junction");
+
+        await assert.rejects(
+            readFile(join(appRoot, "ui-harness", "src", "browser-coverage", "coverage.ts")),
+            { code: "ENOENT" },
+        );
+
+        const request = createClient((await server.start()).origin);
+        const opened = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const project = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const metricsPath = `${project}/api/project/architecture/metrics/refresh`;
+        const start = () => request(metricsPath, { method: "POST", body: { scope } });
+        const status = () => request(`${metricsPath}?scope=${encodeURIComponent(scope)}`);
+        async function settled(): Promise<TestResponse> {
+            for (let attempt = 0; attempt < 200; attempt++) {
+                const result = await status();
+                assert.equal(result.status, 200, JSON.stringify(result.body));
+                if (result.body.state !== "running") return result;
+                await delay(50);
+            }
+            throw new Error("Goal Board metrics collection did not settle");
+        }
+
+        assert.equal((await start()).status, 202);
+        const completed = await settled();
+        assert.equal(completed.body.state, "succeeded", JSON.stringify(completed.body));
+        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
+        const [snapshot] = await readCrapSnapshots(identity.dataDirectory);
+        assert.equal(snapshot?.scope, scope);
+        assert.equal(snapshot?.collectedAt, completed.body.collectedAt);
+        assert.equal(snapshot?.coverage.tool, "c8");
+        assert.equal(typeof snapshot?.coverage.version, "string");
+        const file = snapshot?.files.find((entry) => entry.path === `${scope}/src/value.ts`);
+        assert.equal(file?.functions[0]?.coverage, 1);
+        assert.equal(file?.functions[0]?.crap, 2);
+        const graph = await request(`${project}/api/project/architecture`);
+        const graphFiles = graph.body.files as Array<{ path: string; crap?: { collectedAt: string; crap: number } }>;
+        const graphCrap = graphFiles.find((entry) => entry.path === `${scope}/src/value.ts`)?.crap;
+        assert.equal(graphCrap?.collectedAt, completed.body.collectedAt);
+        assert.equal(graphCrap?.crap, 2);
+
+        await writeFile(testPath, passingTest.replace("value(false), 0", "value(false), 5"));
+        assert.equal((await start()).status, 202);
+        const failed = await settled();
+        assert.equal(failed.body.state, "failed");
+        assert.match(readString(failed.body, "error"), /CRAP tests failed/);
+        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), [snapshot]);
+    } finally {
+        await server.close();
+        await environment.cleanup();
+    }
+});
+
 test("desktop refreshes each project's metrics and cancels collection when that project closes", {
     timeout: 60_000,
 }, async () => {

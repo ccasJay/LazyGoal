@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -243,6 +244,45 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
+
+    await ui.click('button[aria-label="Back"]');
+    await ui.click('button[aria-label="Back"]');
+    await ui.openArchitectureScope("apps/goal-board");
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await ui.click(refreshMetrics);
+    await ui.waitForText(refreshMetrics, "Collecting…");
+    await ui.waitForText(refreshMetrics, "Refresh metrics");
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    const goalBoardWorkspaceId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
+    const goalBoardSnapshotPath = join(
+      required("UI_HARNESS_HOME"),
+      "workspaces",
+      goalBoardWorkspaceId,
+      "architecture-crap",
+      "apps%2Fgoal-board.json",
+    );
+    const goalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
+    assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
+    assert.equal(goalBoardSnapshot.coverage.tool, "c8");
+    assert.notEqual(goalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
+    assert.equal(goalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
+      ?.functions[0]?.coverage, 1);
+    await assert.rejects(
+      readFile(join(projectB, "apps", "goal-board", "ui-harness", "src", "browser-coverage", "coverage.ts")),
+      { code: "ENOENT" },
+    );
+    await ui.saveViewportScreenshot(join(artifacts, "03c-desktop-goal-board-node-metrics.png"));
+
+    const goalBoardTestFile = join(projectB, "apps", "goal-board", "test", "value.test.ts");
+    const passingGoalBoardTest = await readFile(goalBoardTestFile, "utf8");
+    await writeFile(goalBoardTestFile, passingGoalBoardTest.replace("value(false), 0", "value(false), 5"));
+    await ui.click(refreshMetrics);
+    await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    const failedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
+    assert.equal(failedGoalBoardSnapshot.collectedAt, goalBoardSnapshot.collectedAt);
+    assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
+    await writeFile(goalBoardTestFile, passingGoalBoardTest);
 
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
