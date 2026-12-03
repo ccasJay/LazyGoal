@@ -402,3 +402,40 @@ test("current failure details reach Activity without leaking into another Run", 
   const stale = projectSessionTimeline(activity.page, { ...state, currentRunId: "another-run" }, new Map());
   assert.equal(stale.items.find(item => item.kind === "terminal")?.detail, undefined);
 });
+
+test("被中断的当前 Run 显示 Interrupted，与恢复入口共用同一状态来源", async () => {
+  const initial = createGoal({
+    id: "interrupted-run", intent: "Keep working", runId: "run-interrupted", promptBundleVersion: 1,
+    memoryProtocol: { kind: "structured", version: 1 },
+    modelContextProtocol: { kind: "trajectory-layered", version: 1 },
+    contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
+    profile: { id: "profile", systemPrompt: "private", instructions: [], toolIds: [] },
+  });
+  const goal: Goal = { ...initial, state: { ...initial.state, run: { ...initial.state.run, status: "running" } } };
+  const store = { restore: async () => goal };
+  const state = await readBrowserGoalSessionState(goal.id, store);
+  const activity = await readBrowserGoalActivity(goal.id, {}, store, async () => ({ committed: [], uncommittedTail: [] }));
+  assert.ok(state);
+  assert.equal(activity.ok, true);
+  if (!activity.ok) return;
+  const projection = projectSessionTimeline(activity.page, state, new Map());
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { SessionTimeline } = await import("../src/components/SessionTimeline");
+
+  const interrupted = renderToStaticMarkup(createElement(SessionTimeline, {
+    projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
+    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    brandMark: "/mark.svg", currentRunInterrupted: true,
+  }));
+  assert.match(interrupted, /Interrupted/);
+  assert.doesNotMatch(interrupted, /Running/);
+
+  const active = renderToStaticMarkup(createElement(SessionTimeline, {
+    projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
+    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    brandMark: "/mark.svg",
+  }));
+  assert.match(active, /Running/);
+  assert.doesNotMatch(active, /Interrupted/);
+});

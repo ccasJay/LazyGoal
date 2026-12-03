@@ -18,6 +18,9 @@ export type ProjectTriggerSource = Pick<TriggerStore, "workerRecovery" | "queueR
  * @remarks
  * 恢复记录优先于队列与 Worker 归属：仍待恢复的 Goal 即使已被接管也保持
  * `recoverable`。没有任何执行所有者、队列也不在途时为 `inactive`。
+ * 队列仍绑定 Worker 但该 Worker 已不归当前调度器所有时，非终态 Run 的执行者
+ * 已经消失：这是被中断的 Run，保持 `recoverable`，让恢复入口与 Run 状态共用
+ * 同一生命周期，而不是把丢失执行者的绑定谎报为 `active`。
  *
  * @param goalId - Goal 的稳定标识。
  * @param triggers - 项目 Trigger 账本。
@@ -36,9 +39,9 @@ export function projectGoalExecutionState(
     if (triggers.workerRecovery(goalId)?.status === "pending") return "recoverable";
     const queued = triggers.queueRecord(goalId);
     const owned = scheduler.assignments().some((assignment) => assignment.goalId === goalId);
-    if (owned || queued?.status === "queued" || queued?.status === "claimed" || queued?.status === "waiting") {
-        return "active";
-    }
+    if (owned) return "active";
+    if (queued?.status === "queued") return "active";
+    if (queued?.status === "claimed" || queued?.status === "waiting") return "recoverable";
     return "inactive";
 }
 

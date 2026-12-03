@@ -111,7 +111,8 @@ interface WorkerSlot {
 
 type WorkerLifecycleEvent =
     | { readonly type: "worker_started" | "worker_reconnected"; readonly pid: number }
-    | { readonly type: "worker_exited"; readonly pid: number; readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly normal: boolean };
+    | { readonly type: "worker_exited"; readonly pid: number; readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly normal: boolean }
+    | { readonly type: "worker_unreachable" };
 
 /** 最终答复推送正文上限；与 Activity 消息投影共享同一上限。 */
 const MAX_COMMITTED_ANSWER_LENGTH = 64_000;
@@ -1197,23 +1198,23 @@ export class WorkerScheduler {
             const digest = createHash("sha256").update(canonicalJson({ workerId, generation, event })).digest("hex");
             const triggerId = `worker-lifecycle-${digest}`;
             const sentAt = triggerSentAt(this.options.triggers, triggerId);
-            const trigger: Trigger = event.type === "worker_exited"
+            const trigger: Trigger = event.type === "worker_started" || event.type === "worker_reconnected"
                 ? {
-                    id: triggerId,
-                    name: "Worker exited",
-                    type: "lifecycle",
-                    source: { role: "supervisor" },
-                    target: "supervisor",
-                    payload: { action: "exited", outcome: event.normal ? "normal" : "unexpected" },
-                    sentAt,
-                }
-                : {
                     id: triggerId,
                     name: "Worker started",
                     type: "lifecycle",
                     source: { role: "supervisor" },
                     target: "supervisor",
                     payload: { action: "started" },
+                    sentAt,
+                }
+                : {
+                    id: triggerId,
+                    name: event.type === "worker_unreachable" ? "Worker unreachable" : "Worker exited",
+                    type: "lifecycle",
+                    source: { role: "supervisor" },
+                    target: "supervisor",
+                    payload: { action: "exited", outcome: "unexpected" },
                     sentAt,
                 };
             const existing = this.options.triggers.read(triggerId);
@@ -1340,6 +1341,34 @@ export class WorkerScheduler {
         await this.options.triggers.settleCancelledRecovery(this.options.owner, recovery);
     }
 
+    /**
+     * 为不可达且仍持有队列绑定的登记补录退出证据与恢复检查点。
+     *
+     * @remarks
+     * 上一位 Supervisor 未能观察到的 Worker 退出（例如宿主被强制结束）会让
+     * claimed/waiting 绑定与未完结 Run 悬挂：调度器不会重新派发该绑定，也没有
+     * 恢复检查点，恢复入口随之消失，Resume 与 Stop 都会拒绝。挂接失败证明该
+     * 登记的 Worker 进程已不可达，这里以此为准补录 unexpected-exit 生命周期
+     * 与 pending 恢复记录，让恢复入口重新出现并可通过 Resume 重新入队。
+     * 已有恢复记录、绑定不属于该登记或绑定已不活跃时不写账本；重复调用幂等。
+     */
+    private async recordUnreachableWorkerCheckpoint(registration: WorkerProcessRegistration): Promise<void> {
+        const goalId = this.options.triggers.workerClaim(registration.workerId, registration.generation);
+        if (goalId === undefined) return;
+        const queue = this.options.triggers.queueRecord(goalId);
+        if (queue?.workerId !== registration.workerId || queue.generation !== registration.generation
+            || (queue.status !== "claimed" && queue.status !== "waiting")) return;
+        if (this.options.triggers.workerRecovery(goalId) !== undefined) return;
+        const lifecycleTriggerId = await this.recordWorkerLifecycle(registration.workerId, registration.generation,
+            { type: "worker_unreachable" });
+        await this.options.triggers.recordWorkerRecovery(this.options.owner, {
+            goalId,
+            workerId: registration.workerId,
+            generation: registration.generation,
+            lifecycleTriggerId,
+        });
+    }
+
     private async recoverWorkers(): Promise<void> {
         for (const registration of await listWorkerProcessRegistrations(this.options.dataDirectory)) {
             if (this.workers.has(registration.workerId)) continue;
@@ -1348,6 +1377,7 @@ export class WorkerScheduler {
                 process = await SupervisorWorkerProcess.attach(this.workerOptions(registration));
             } catch {
                 // An absent or unauthenticated Worker provides no evidence that its work is safe to replay.
+                await this.recordUnreachableWorkerCheckpoint(registration).catch(() => undefined);
                 continue;
             }
             const assignedGoalId = process.assignedGoalId;

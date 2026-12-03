@@ -19,7 +19,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-ingress";
 import { admitTrigger } from "../src/runtime/trigger-admission";
-import { listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
+import { createWorkerProcessRegistration, listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
@@ -1038,5 +1038,48 @@ test("被新 Supervisor 接管的 Worker 在终止时同样留下恢复证据", 
             try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
         }
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("启动发现不可达登记且队列绑定仍在时，补录退出证据与恢复检查点", async () => {
+    const fixture = await createTerminationFixture();
+    const admission = await admitTrigger(fixture.owner, fixture.triggers, fixture.goals, never,
+        workTrigger("trigger-lost-registration", "stalled in-flight run"), principal, fixture.factory);
+    const goalId = acceptedGoalId(admission);
+    try {
+        const claimed = await fixture.triggers.claimNextGoal(fixture.owner, "worker-lost", "generation-lost");
+        assert.equal(claimed, goalId);
+        await createWorkerProcessRegistration(fixture.dataDirectory, "worker-lost", "generation-lost",
+            { projectRoot: fixture.workspace, executionRoot: fixture.workspace });
+
+        await fixture.scheduler.pump();
+
+        const recovery = fixture.triggers.workerRecovery(goalId);
+        assert.ok(recovery !== undefined, "unreachable registration must leave a recovery checkpoint");
+        assert.equal(recovery.status, "pending");
+        assert.equal(recovery.workerId, "worker-lost");
+        assert.equal(recovery.generation, "generation-lost");
+        const evidence = fixture.triggers.read(recovery.lifecycleTriggerId);
+        assert.ok(evidence !== undefined);
+        assert.equal(fixture.triggers.routeStatus(evidence.id), "routed");
+        assert.equal(evidence.type, "lifecycle");
+        assert.deepEqual(evidence.payload, { action: "exited", outcome: "unexpected" });
+        assert.equal(fixture.triggers.queueRecord(goalId)?.status, "claimed");
+
+        await fixture.scheduler.pump();
+        assert.equal(fixture.triggers.workerRecovery(goalId)?.lifecycleTriggerId, recovery.lifecycleTriggerId);
+        assert.equal(fixture.triggers.queueRecord(goalId)?.status, "claimed");
+
+        const goal = await fixture.goals.restore(goalId);
+        assert.ok(goal !== undefined);
+        const resume = resumeTrigger("resume-lost-registration", goalId, goal.state.run.id, recovery.lifecycleTriggerId, false);
+        await fixture.scheduler.handleWorkerRecoveryTrigger(resume, { ...principal, goalIds: [goalId] });
+        await waitFor(() => fixture.triggers.queueRecord(goalId)?.status === "waiting", 20000);
+        assert.notEqual(fixture.triggers.queueRecord(goalId)?.workerId, "worker-lost");
+    } finally {
+        await disposeSchedulerFixture(fixture.scheduler);
+        fixture.triggers.close();
+        await fixture.owner.close();
+        await rm(fixture.root, { recursive: true, force: true });
     }
 });

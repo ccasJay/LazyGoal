@@ -97,6 +97,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .run-status-icon { inline-size: 12px; block-size: 12px; flex: 0 0 auto; }
 .run-status-icon.run-status-dot, .timeline-stage-line svg.activity-state-dot { inline-size: 7px; block-size: 7px; }
 .timeline-run-status.running { color: var(--accent-ink); }
+.timeline-run-status.interrupted { color: var(--warning); }
 .timeline-run-status.waiting { color: var(--warning); }
 .timeline-run-status.completed { color: var(--success); }
 .timeline-run-status.failed { color: var(--danger); }

@@ -249,6 +249,8 @@ export function GoalSession({
   const waitingGuide = questionPopover ? undefined : waitingArea.guide;
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
+  // 被中断与恢复入口共用同一执行状态来源，保证 Run 徽标与 Resume 按钮同生命周期。
+  const currentRunInterrupted = recoveryRequired;
   const workbench = selectWorkbenchActions({
     session,
     busy: commandBusy,
@@ -627,6 +629,7 @@ export function GoalSession({
                         projection={timelineProjection}
                         currentRunId={session.currentRunId}
                         runStatus={session.runStatus}
+                        currentRunInterrupted={currentRunInterrupted}
                         olderAvailable={activityPage.range.olderAvailable}
                         loadingEarlier={loadingEarlier}
                         showExecutionFacts={false}

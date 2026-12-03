@@ -118,6 +118,8 @@ export interface SessionTimelineProps {
   readonly progressEntries?: readonly ExecutionProgressEntry[];
   /** 当前 Goal SSE 是否已连接。 */
   readonly streamConnected: boolean;
+  /** 当前 Run 的执行者已消失且等待恢复决定；与恢复入口同源，出现与消失保持同一生命周期。 */
+  readonly currentRunInterrupted?: boolean;
   /** 由 Goal Board 装配提供的品牌图标 URL。 */
   readonly brandMark: string;
   /** Desktop 文件操作所用的 Goal，省略时只呈现会话记录。 */
@@ -233,6 +235,7 @@ export function SessionTimeline({
   currentRunPresent = true,
   progressEntries = [],
   streamConnected,
+  currentRunInterrupted = false,
   brandMark,
   artifactGoalId,
   supervisor = false,
@@ -438,6 +441,8 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const runResult = runResultLabel(run, currentRunId);
+        const runInterrupted = currentRunInterrupted && run.runId === currentRunId && run.status === "running";
+        const runStatusPresentation = runInterrupted ? "interrupted" : run.status;
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
           : [];
@@ -466,7 +471,7 @@ export function SessionTimeline({
             <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
               <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
               <strong>Run {run.position.runOrder + 1}</strong>
-              <span className={`timeline-run-status ${run.status}`}><RunStatusIcon status={run.status} />{formatRunStatus(run.status)}</span>
+              <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
               {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
               {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
               {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
@@ -1537,6 +1542,7 @@ function candidateStatusLabel(status: "generating" | "ready" | "pending-verifica
 function formatRunStatus(status: string): string {
   if (status === "created") return "Starting";
   if (status === "cancelled") return "Stopped";
+  if (status === "interrupted") return "Interrupted";
   return sharedStatusLabels[status] ?? "Pending";
 }
 
