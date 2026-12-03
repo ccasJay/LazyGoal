@@ -14,7 +14,7 @@ function formatBytes(bytes: number): string {
 function draftError(error: unknown): string {
   if (error instanceof BrowserApiError && error.status === 404) return "This draft is no longer available.";
   if (error instanceof BrowserApiError && (error.status === 401 || error.status === 403)) {
-    return "Access expired. Reopen lazygoal web.";
+    return "Access expired. Reopen LazyGoal Desktop.";
   }
   return "Could not load this draft.";
 }

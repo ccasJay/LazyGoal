@@ -43,7 +43,7 @@ export function ModelInputInspector({ goalId, runId, selection, selectionVersion
     setDetail(null); setError(null); setCopied("Copy prompt");
     if (!callId) { setError("Prompt not recorded for this historical request."); return () => controller.abort(); }
     void browserApi.modelInput(goalId, runId, callId, controller.signal).then(value => { if (!controller.signal.aborted) setDetail(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof BrowserApiError && reason.status === 413 ? "Complete input exceeds the 2 MiB viewing limit." : reason instanceof BrowserApiError && reason.status === 404 ? "Prompt not recorded for this request." : reason instanceof BrowserApiError && [401, 403].includes(reason.status) ? "Access expired. Reopen lazygoal web." : "Could not load model input."); });
+      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof BrowserApiError && reason.status === 413 ? "Complete input exceeds the 2 MiB viewing limit." : reason instanceof BrowserApiError && reason.status === 404 ? "Prompt not recorded for this request." : reason instanceof BrowserApiError && [401, 403].includes(reason.status) ? "Access expired. Reopen LazyGoal Desktop." : "Could not load model input."); });
     return () => controller.abort();
   }, [goalId, runId, callId, retry]);
   useEffect(() => { setTab(initialTab); }, [initialTab, messageIndex, selectionVersion]);

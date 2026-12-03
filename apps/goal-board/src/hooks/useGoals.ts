@@ -38,7 +38,7 @@ export function useGoals({
   const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
     if (!hasToken) {
-      onError?.("Open the local link printed by `lazygoal web` to connect this workspace.");
+      onError?.("Open this workspace from LazyGoal Desktop to connect it.");
       return;
     }
     const controller = new AbortController();

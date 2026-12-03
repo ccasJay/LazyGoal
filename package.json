@@ -27,7 +27,6 @@
     "e2e:gaia-real": "uv run --project prompt-evaluation/gepa --frozen lazygoal-gepa-gaia-e2e",
     "desktop": "npm run build:web && npm --prefix apps/desktop run tauri -- dev",
     "build:web": "npm run --prefix apps/goal-board build",
-    "dev:web": "npm run --prefix apps/goal-board dev",
     "test": "node scripts/run-regression.mjs"
   },
   "keywords": [],

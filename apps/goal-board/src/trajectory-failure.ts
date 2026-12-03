@@ -16,7 +16,7 @@ import { BrowserApiError } from "./api";
  */
 export function errorText(reason: unknown): string {
   if (reason instanceof BrowserApiError) {
-    if (reason.status === 401 || reason.status === 403) return "Access expired. Reopen the URL printed by lazygoal web.";
+    if (reason.status === 401 || reason.status === 403) return "Access expired. Reopen LazyGoal Desktop.";
     if (reason.code === "trajectory_detail_too_large") return "This event exceeds the 256 KiB detail limit. Complete Raw is unavailable.";
     if (reason.code === "trajectory_payload_too_large") return "This payload exceeds the local payload limit.";
     if (reason.code === "invalid_trajectory_cursor") return "This trajectory view has expired. Reload the Run.";
