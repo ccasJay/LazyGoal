@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LazyGoal — Desktop projects prototype</title>
+<style>
+:root {
+  color-scheme: light;
+  --panel:#fcfcfc; --surface:#f9f9f9; --raised:#f0f0f0; --hover:#e8e8e8;
+  --line:#d9d9d9; --muted:#626262; --text:#202020; --focus:#4278c5; --border:.5px;
+  --radius:6px; --overlay-radius:10px; --danger:#a23531;
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--text); background:var(--panel);
+}
+*, *::before, *::after { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; }
+button,input,textarea,select { font:inherit; color:inherit; }
+button { background:transparent; border:0; border-radius:var(--radius); cursor:pointer; }
+button:hover:not(:disabled) { background:var(--hover); }
+button:disabled { opacity:.54; cursor:default; }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+h1,h2,p { margin:0; }
+h1 { font-size:18px; font-weight:650; }
+h2 { font-size:14px; font-weight:650; }
+small,.muted,.path,.hint { color:var(--muted); font-size:12px; }
+.icon { width:16px; height:16px; display:inline-block; flex:none; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.app { height:100dvh; display:grid; grid-template:42px minmax(0,1fr) / clamp(190px,21vw,256px) minmax(0,1fr); }
+.titlebar { grid-column:1/-1; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--raised); border-bottom:var(--border) solid var(--line); }
+.titlebar img { width:86px; display:block; }
+.titlebar .muted { border-left:var(--border) solid var(--line); padding-left:12px; }
+.reset { margin-left:auto; padding:4px 8px; font-size:12px; }
+.sidebar { display:flex; flex-direction:column; min-height:0; background:var(--surface); border-right:var(--border) solid var(--line); }
+.sidebar-top { padding:12px; }
+.sidebar-scroll { overflow:auto; padding:0 12px 16px; scrollbar-width:thin; scrollbar-color:#c8c8c8 transparent; }
+.side-heading,.row,.section-head,.actions,.toolbar,.crumbs,.file-name,.composer-tools,.source-line { display:flex; align-items:center; gap:8px; }
+.side-heading { justify-content:space-between; margin:4px 1px 6px 8px; }
+.icon-button { display:inline-grid; place-items:center; flex:none; width:30px; height:30px; }
+.row { display:grid; grid-template-columns:minmax(0,1fr) 32px; align-items:stretch; min-height:34px; margin:2px 0; border-radius:var(--radius); }
+.row:hover { background:var(--hover); }
+.row.current { background:var(--raised); border-radius:var(--radius); }
+.row .project-link { min-width:0; padding-left:5px; }
+.row .project-link:hover:not(:disabled) { background:transparent; }
+.project-link .row-icons { display:flex; align-items:center; flex:none; gap:5px; }
+.project-link .project-chevron { width:14px; height:14px; }
+.row .project-create { width:auto; height:auto; }
+.row .project-create:hover:not(:disabled) { background:var(--line); }
+.nav-button { display:flex; align-items:center; gap:8px; padding:6px 8px; text-align:left; }
+.label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.goal-link { margin:2px 0 2px 24px; width:calc(100% - 24px); min-height:33px; font-size:12px; }
+.goal-link[aria-current="true"],.toolbar button[aria-pressed="true"],.node[aria-pressed="true"] { background:var(--raised); font-weight:650; }
+.workspace { min-width:0; min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); }
+.bar { display:flex; align-items:center; justify-content:space-between; gap:8px 16px; padding:8px 24px; min-height:51px; border-bottom:var(--border) solid var(--line); flex-wrap:wrap; }
+.crumbs { min-width:0; }
+.crumbs button { padding:3px 5px; }
+.crumbs strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.toolbar { flex-wrap:wrap; }
+.toolbar button { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 9px; font-size:12px; }
+.screen { min-width:0; min-height:0; overflow:auto; }
+.content { width:min(100% - 48px, 740px); margin:0 auto; }
+.project-page { padding-block:38px 28px; }
+.section-head { justify-content:space-between; flex-wrap:wrap; margin:30px 0 8px; }
+.section-head .hint { margin-top:4px; }
+.folder-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 16px; padding:12px 0; border-top:var(--border) solid var(--line); }
+.file-name { font-weight:600; flex-wrap:wrap; }
+.path { display:block; overflow-wrap:anywhere; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+.folder-row .path { margin-top:4px; }
+.tag { font-size:12px; background:var(--raised); border-radius:4px; padding:1px 6px; font-weight:400; }
+.actions { flex-wrap:wrap; justify-content:flex-end; }
+.control { min-height:34px; padding:5px 10px; border:var(--border) solid var(--line); background:var(--panel); font-size:12px; white-space:nowrap; }
+.control.quiet { border-color:transparent; background:transparent; }
+.control.primary { background:var(--text); border-color:var(--text); color:var(--panel); }
+.control.primary:hover:not(:disabled) { background:#3b3b3b; }
+.control.danger { color:var(--danger); }
+.list-goal { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:11px 8px; text-align:left; border-top:var(--border) solid var(--line); border-radius:0; }
+.list-goal .label { flex:1; }
+.list-goal small { flex:none; }
+.conversation { display:grid; grid-template-rows:minmax(0,1fr) auto; }
+.thread { min-height:0; overflow:auto; }
+.thread .content { padding-top:30px; padding-bottom:24px; }
+.run { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:var(--border) solid var(--line); padding-bottom:10px; font-weight:600; }
+.run small { font-weight:400; }
+.prompt { padding:12px 14px; margin:16px 0; border:var(--border) solid var(--line); border-radius:var(--radius); background:var(--surface); }
+.author { display:block; font-size:12px; font-weight:650; margin-bottom:4px; }
+.activity { margin:20px 0; font-size:12px; color:var(--muted); }
+.activity summary { cursor:pointer; width:fit-content; }
+.activity .path { padding:6px 0 0 14px; }
+.reply { margin:22px 0 12px; }
+.draft-heading { margin-top:20px; }
+.composer-wrap { padding:8px 0 16px; }
+.composer { background:var(--panel); border:var(--border) solid var(--line); border-radius:var(--overlay-radius); padding:10px 12px; box-shadow:0 3px 14px #0000000a; }
+.composer:focus-within { outline:var(--border) solid var(--focus); }
+.composer textarea { border:0; outline:0; resize:vertical; display:block; width:100%; min-height:52px; max-height:150px; padding:4px 0; background:transparent; }
+.composer-tools { justify-content:space-between; flex-wrap:wrap; }
+select,.input { border:var(--border) solid var(--line); background:var(--surface); border-radius:var(--radius); min-height:34px; padding:5px 8px; }
+select { font-size:12px; max-width:100%; }
+.hint { margin-top:8px; }
+.blocked { border:var(--border) solid var(--line); border-radius:var(--radius); padding:12px; margin-bottom:10px; background:var(--surface); }
+.blocked .path { margin-top:3px; }
+.blocked .control { margin-top:8px; }
+.arch { height:100%; min-height:0; display:grid; grid-template-rows:auto minmax(130px,1fr); }
+.arch-head { padding:18px 24px 14px; border-bottom:var(--border) solid var(--line); }
+.arch-head .hint { margin-top:4px; }
+.arch-head .source-line { flex-wrap:wrap; margin-top:8px; }
+.arch-body { display:grid; min-height:0; grid-template-columns:minmax(0,1fr) 218px; }
+.canvas { display:grid; place-items:center; overflow:auto; padding:24px; background:radial-gradient(#d6d6d6 .65px,transparent .65px) 0 0 / 16px 16px,var(--surface); }
+.graph { display:grid; width:min(100%,530px); grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr) 32px minmax(0,1fr); align-items:center; }
+.node { min-width:0; padding:10px 8px; display:grid; justify-items:center; gap:4px; text-align:center; border:var(--border) solid var(--line); background:var(--panel); overflow-wrap:anywhere; }
+.node strong { font-weight:600; }
+.node[aria-pressed="true"] { outline:var(--border) solid #8a8a8a; }
+.edge { height:1px; background:#a0a0a0; position:relative; }
+.edge::after { content:""; position:absolute; top:-3px; right:1px; width:6px; height:6px; border-top:1px solid #a0a0a0; border-right:1px solid #a0a0a0; transform:rotate(45deg); }
+.inspector { padding:18px 16px; overflow:auto; border-left:var(--border) solid var(--line); }
+.inspector h2 { margin:10px 0 3px; }
+.inspector p { margin-top:12px; }
+.arch-unavailable { grid-row:2; place-self:center; width:min(100% - 48px,430px); padding:20px 0; }
+.arch-unavailable .icon { color:var(--danger); width:22px; height:22px; margin-bottom:10px; }
+.arch-unavailable p { margin-top:6px; }
+.arch-unavailable .path { margin:8px 0 16px; }
+dialog { width:min(420px,calc(100% - 28px)); padding:20px; border:var(--border) solid var(--line); border-radius:var(--overlay-radius); color:var(--text); background:var(--panel); box-shadow:0 8px 24px #0002; }
+dialog:modal,dialog::backdrop { overscroll-behavior:contain; }
+dialog::backdrop { overflow:hidden; background:#0003; }
+dialog .actions { margin-top:16px; }
+dialog label { display:grid; gap:5px; margin-top:14px; }
+dialog .input { width:100%; }
+@media (max-width:850px) {
+  .arch-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(140px,1fr) auto; }
+  .inspector { border-left:0; border-top:var(--border) solid var(--line); max-height:130px; }
+  .folder-row { grid-template-columns:minmax(0,1fr); }
+  .folder-row .actions { justify-content:flex-start; }
+}
+@media (max-width:590px) {
+  .app { grid-template-columns:142px minmax(0,1fr); }
+  .sidebar-scroll,.sidebar-top { padding-inline:6px; }
+  .goal-link { margin-left:12px; width:calc(100% - 12px); }
+  .bar,.arch-head { padding-inline:12px; }
+  .content { width:calc(100% - 24px); }
+  .graph { grid-template-columns:minmax(0,1fr); width:min(100%,190px); }
+  .edge { width:1px; height:13px; justify-self:center; }
+  .edge::after { right:-2.5px; top:6px; transform:rotate(135deg); }
+  .canvas { padding:12px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <img src="../../apps/goal-board/src/assets/lazygoal/logo-on-light.svg" alt="LazyGoal">
+    <span class="muted">Prototype</span>
+    <button class="reset" id="reset" type="button">Reset demo</button>
+  </header>
+  <aside class="sidebar" aria-label="Workspace navigation">
+    <div class="sidebar-top"><button class="nav-button" id="new-goal" type="button"></button></div>
+    <div class="sidebar-scroll">
+      <div class="side-heading"><span class="muted">Projects</span><button class="icon-button" id="new-project" type="button" aria-label="New project" title="New project"></button></div>
+      <nav id="projects" aria-label="Projects"></nav>
+    </div>
+  </aside>
+  <main class="workspace">
+    <header class="bar">
+      <div class="crumbs"><button id="current-project" type="button"></button><span id="crumb-divider" class="muted" aria-hidden="true">›</span><strong id="current-goal"></strong></div>
+      <div class="toolbar" aria-label="Goal view" id="goal-tools">
+        <button id="conversation-tab" type="button" aria-controls="conversation-screen">Conversation</button>
+        <button id="architecture-tab" type="button" aria-controls="architecture-screen"></button>
+      </div>
+    </header>
+    <section id="project-screen" class="screen" aria-label="Project overview">
+      <div class="content project-page">
+        <h1 id="project-title"></h1>
+        <div class="section-head"><div><h2>Folders</h2><p class="hint">New Goals start in the main folder.</p></div><button class="control" id="attach-folder" type="button">Add folder…</button></div>
+        <div id="folders"></div>
+        <div class="section-head"><h2>Goals</h2><button class="control" id="project-new-goal" type="button">New goal</button></div>
+        <div id="project-goals"></div>
+      </div>
+    </section>
+    <section id="conversation-screen" class="conversation" aria-label="Conversation">
+      <div class="thread"><div class="content" id="thread-content"></div></div>
+      <div class="composer-wrap content">
+        <div class="blocked" id="composer-blocked"></div>
+        <form id="composer" class="composer">
+          <textarea id="message" aria-label="Message" rows="2" required></textarea>
+          <div class="composer-tools"><span class="muted">Ask for approval</span><div class="actions">
+            <select id="model" aria-label="Model" required>
+              <option value="">Choose model…</option>
+              <option value="deepseek">DeepSeek V4.1 Flash</option>
+              <option value="sonnet">Claude Sonnet</option>
+            </select>
+            <button type="submit" id="send" class="control primary">Send</button>
+          </div></div>
+        </form>
+        <div id="composer-source" class="hint"></div>
+      </div>
+    </section>
+    <section id="architecture-screen" class="screen" aria-label="Architecture">
+      <div class="arch">
+        <div class="arch-head">
+          <h1>Architecture</h1>
+          <div id="architecture-source" class="source-line"></div>
+        </div>
+        <div class="arch-body" id="architecture-graph">
+          <div class="canvas"><div id="graph-nodes" class="graph" aria-label="Module dependencies"></div></div>
+          <aside class="inspector" id="module-details" aria-label="Module details"></aside>
+        </div>
+        <div class="arch-unavailable" id="architecture-unavailable"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="modal-form" method="dialog">
+    <h1 id="modal-title"></h1>
+    <div id="modal-content"></div>
+    <div class="actions"><button value="cancel" class="control quiet" formnovalidate>Cancel</button><button value="confirm" class="control primary" id="modal-confirm">Confirm</button></div>
+  </form>
+</dialog>
+<script>
+const icons = {
+  folder:'<path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  open:'<path d="M3 17V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v1M3 17l2-6h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-3z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  right:'<path d="m9 6 6 6-6 6"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  goal:'<rect x="4" y="4" width="16" height="14" rx="3"/><path d="m7 18-2 3v-3m3-9h8m-8 4h5"/>',
+  edit:'<path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M11 13l1-4 6-6 3 3-6 6z"/>',
+  graph:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4m-6 4v-4h12v4"/>',
+  box:'<path d="m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4L3 8m9 4v9"/>',
+  warning:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>'
+};
+const icon = (name) => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + icons[name] + '</svg>';
+const byId = (id) => document.getElementById(id);
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(text, className, action, symbol) {
+  const node = element('button', className);
+  node.type = 'button';
+  if (symbol) node.innerHTML = icon(symbol);
+  if (text) node.append(element('span', 'label', text));
+  node.addEventListener('click', action);
+  return node;
+}
+const catalog = [
+  { id:'alpha', path:'~/Projects/desktop-suite/alpha', branch:'feat/desktop-backend', modules:['Goal Board','Goal Server','Runtime'] },
+  { id:'beta', path:'~/Projects/desktop-suite/beta', branch:'feat/desktop-backend', modules:['Settings','Provider API','Model catalog'] },
+  { id:'docs', path:'~/Projects/desktop-suite/docs', branch:'feat/desktop-backend', modules:['Site','Navigation','Content'] },
+  { id:'releases', path:'~/Projects/release-tools', branch:'main', modules:['Release CLI','Changelog','Publishing'] }
+];
+const worktree = {
+  path:'~/Projects/.worktrees/desktop-composer',
+  branch:'feat/floating-composer', modules:['Composer','Session client','Run commands']
+};
+const deletedWorktree = { path:'~/Projects/.worktrees/provider-audit', branch:'feat/provider-audit', missing:true };
+const rootFor = (id) => catalog.find((folder) => folder.id === id);
+function startingState() {
+  return {
+    projectId:'desktop', goalId:'recovery', view:'conversation', projects:[
+      { id:'desktop', name:'Desktop Suite', open:true, primary:'alpha', folders:['alpha','beta'], goals:[
+        { id:'recovery', title:'Improve project recovery', folderId:'alpha', root:rootFor('alpha'), model:'deepseek', reply:'I traced the project startup path and recorded the recovery cases that still need attention.' },
+        { id:'composer', title:'Review floating composer', folderId:'alpha', root:worktree, model:'deepseek', reply:'I checked the composer in the isolated worktree and verified the layout at two window widths.' },
+        { id:'provider', title:'Audit provider settings', folderId:'alpha', root:deletedWorktree, model:'sonnet', reply:'I recorded the provider settings that need clearer error messages.' }
+      ] },
+      { id:'release', name:'Release Tools', open:false, primary:'releases', folders:['releases'], goals:[
+        { id:'release-notes', title:'Prepare the next release', folderId:'releases', root:rootFor('releases'), model:'deepseek', reply:'The changelog is ready for review.' }
+      ] },
+      { id:'design', name:'Design Notes', open:false, primary:null, folders:[], goals:[] }
+    ]
+  };
+}
+const storageKey = 'lazygoal-multi-folder-prototype-v1';
+function load() {
+  try { return JSON.parse(localStorage.getItem(storageKey)) || startingState(); }
+  catch { return startingState(); }
+}
+let state = load();
+let selectedModule = 0;
+let modalAction;
+let drafts = new Map();
+const currentProject = () => state.projects.find((project) => project.id === state.projectId);
+const currentGoal = () => currentProject().goals.find((goal) => goal.id === state.goalId);
+const draftKey = () => currentProject().id + '/' + (state.goalId ?? 'new');
+function save() {
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* Preview stays usable when file storage is unavailable. */ }
+}
+function selectProject(project) {
+  state.projectId = project.id;
+  state.goalId = null;
+  state.view = 'project';
+  project.open = true;
+  render();
+}
+function selectGoal(project, goal) {
+  state.view = state.view === 'architecture' ? 'architecture' : 'conversation';
+  state.projectId = project.id;
+  state.goalId = goal.id;
+  project.open = true;
+  selectedModule = 0;
+  render();
+}
+function newGoal(project) {
+  state.projectId = project.id;
+  state.goalId = null;
+  state.view = 'conversation';
+  project.open = true;
+  render();
+  if (!byId('message').disabled) byId('message').focus();
+}
+function renderSidebar() {
+  const list = byId('projects');
+  const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.navKey : undefined;
+  list.replaceChildren();
+  for (const project of state.projects) {
+    const group = element('div');
+    const row = element('div', 'row' + (project.id === state.projectId ? ' current' : ''));
+    const projectButton = button(project.name, 'nav-button project-link', () => {
+      project.open = !project.open;
+      if (project.open && (state.view === 'project' || !project.goals.length)) {
+        selectProject(project);
+        return;
+      }
+      save();
+      projectButton.setAttribute('aria-expanded', project.open);
+      details.hidden = !project.open;
+      updateProjectIcons();
+    });
+    const projectIcons = element('span', 'row-icons');
+    function updateProjectIcons() {
+      projectIcons.innerHTML = icon(project.open ? 'down' : 'right') + icon(project.open ? 'open' : 'folder');
+      projectIcons.firstElementChild.classList.add('project-chevron');
+    }
+    updateProjectIcons();
+    projectButton.prepend(projectIcons);
+    projectButton.setAttribute('aria-expanded', project.open);
+    projectButton.setAttribute('aria-controls', 'goals-' + project.id);
+    projectButton.title = project.name;
+    const create = button('', 'icon-button project-create', () => newGoal(project), 'plus');
+    create.setAttribute('aria-label', 'New goal in ' + project.name);
+    create.title = 'New goal in ' + project.name;
+    projectButton.dataset.navKey = project.id + '/project';
+    create.dataset.navKey = project.id + '/new';
+    row.append(projectButton, create);
+    const details = element('div');
+    details.id = 'goals-' + project.id;
+    details.hidden = !project.open;
+    for (const goal of project.goals) {
+      const link = button(goal.title, 'nav-button goal-link', () => selectGoal(project, goal));
+      link.title = goal.title;
+      link.dataset.navKey = project.id + '/' + goal.id;
+      if (goal.id === state.goalId) link.setAttribute('aria-current', 'true');
+      details.append(link);
+    }
+    group.append(row, details);
+    list.append(group);
+  }
+  if (focusedKey) list.querySelector('[data-nav-key="' + CSS.escape(focusedKey) + '"]')?.focus({ preventScroll:true });
+}
+function openModal(title, confirm, content, action) {
+  const modal = byId('modal');
+  byId('modal-title').textContent = title;
+  byId('modal-confirm').textContent = confirm;
+  byId('modal-content').replaceChildren(content);
+  modalAction = action;
+  modal.showModal();
+}
+function attachFolder(project) {
+  const choices = catalog.filter((folder) => !project.folders.includes(folder.id));
+  if (!choices.length) return;
+  const select = element('select', 'input');
+  const label = element('label', '', 'Sample folder');
+  for (const folder of choices) select.add(new Option(folder.path, folder.id));
+  select.autofocus = true;
+  label.append(select);
+  openModal('Add folder', 'Add folder', label, () => {
+    project.folders.push(select.value);
+    if (!project.primary) project.primary = select.value;
+  });
+}
+function removeFolder(project, folder) {
+  const details = element('div');
+  details.append(
+    element('p', 'hint', 'Goals that start here will keep their history. Reattach this folder to continue them.'),
+    element('code', 'path', folder.path)
+  );
+  const cancel = byId('modal-form').querySelector('[value=cancel]');
+  cancel.autofocus = true;
+  openModal('Remove ' + folder.id + '?', 'Remove folder', details, () => {
+    project.folders = project.folders.filter((id) => id !== folder.id);
+    if (project.primary === folder.id) project.primary = null;
+  });
+}
+function renderProject(project) {
+  byId('project-title').textContent = project.name;
+  const folders = byId('folders');
+  folders.replaceChildren();
+  for (const id of project.folders) {
+    const folder = rootFor(id);
+    const row = element('div', 'folder-row');
+    const info = element('div');
+    const name = element('div', 'file-name');
+    name.innerHTML = icon('folder');
+    name.append(element('span', '', id));
+    if (id === project.primary) name.append(element('span', 'tag', 'Main'));
+    info.append(name, element('code', 'path', folder.path), element('small', '', folder.branch));
+    const actions = element('div', 'actions');
+    if (id !== project.primary) actions.append(button('Set as main', 'control', () => {
+      project.primary = id;
+      render();
+    }));
+    actions.append(button('Remove', 'control quiet danger', () => removeFolder(project, folder)));
+    row.append(info, actions);
+    folders.append(row);
+  }
+  if (!project.folders.length) folders.append(element('p', 'hint', 'Add a folder to start the first Goal.'));
+  else if (!project.primary) folders.append(element('p', 'hint', 'Set a main folder to start a new Goal.'));
+  byId('attach-folder').disabled = project.folders.length === catalog.length;
+  const goals = byId('project-goals');
+  goals.replaceChildren();
+  for (const goal of project.goals) {
+    const link = button(goal.title, 'list-goal', () => selectGoal(project, goal), 'goal');
+    link.append(element('small', '', goal.root.missing ? 'Worktree missing' : goal.root.id ? goal.root.id : 'Worktree'));
+    goals.append(link);
+  }
+  if (!project.goals.length) goals.append(element('p', 'hint', 'No Goals yet.'));
+}
+function renderConversation(project, goal) {
+  const content = byId('thread-content');
+  content.replaceChildren();
+  const start = goal?.root ?? rootFor(project.primary);
+  if (goal) {
+    const run = element('div', 'run', 'Run 1');
+    run.append(element('small', '', goal.reply ? 'Completed' : 'Ready'));
+    const prompt = element('div', 'prompt');
+    prompt.append(element('span', 'author', 'You'), element('span', '', goal.title));
+    const activity = element('details', 'activity');
+    activity.append(element('summary', '', 'Execution directory'), element('code', 'path', goal.root.path));
+    content.append(run, prompt, activity);
+    if (goal.reply) {
+      const reply = element('div', 'reply');
+      reply.append(element('span', 'author', 'LazyGoal'), element('p', '', goal.reply));
+      content.append(reply);
+    }
+    for (const message of goal.messages ?? []) {
+      const entry = element('div', 'prompt');
+      entry.append(element('span', 'author', 'You'), element('span', '', message));
+      content.append(entry);
+    }
+  } else {
+    content.append(element('h1', 'draft-heading', 'New goal'));
+  }
+  const blocked = byId('composer-blocked');
+  blocked.replaceChildren();
+  const detached = goal && !project.folders.includes(goal.folderId);
+  blocked.hidden = Boolean(start && !start.missing && !detached);
+  if (!blocked.hidden) {
+    const reason = !start ? 'Set a main folder to start this Goal.' :
+      start.missing ? 'The execution directory is missing.' : 'Reattach the original folder to continue this Goal.';
+    blocked.append(element('p', '', reason));
+    if (start) blocked.append(element('code', 'path', start.path));
+    if (!start || detached) blocked.append(button('Manage folders', 'control', () => selectProject(project)));
+    byId('composer-blocked').tabIndex = -1;
+  }
+  byId('composer-source').textContent = blocked.hidden ? (goal ? 'Execution directory: ' : 'Starts in: ') + start.path : '';
+  byId('composer-source').hidden = !blocked.hidden;
+  byId('message').placeholder = goal ? 'Continue this Goal…' : 'Describe what you want to accomplish…';
+  byId('message').value = drafts.get(draftKey())?.text ?? '';
+  byId('model').value = drafts.get(draftKey())?.model ?? goal?.model ?? '';
+  byId('message').disabled = !blocked.hidden;
+  byId('model').disabled = !blocked.hidden;
+  updateSend();
+}
+function updateSend() {
+  byId('send').disabled = byId('message').disabled || !byId('message').value.trim() || !byId('model').value;
+}
+function renderArchitecture(goal) {
+  const root = goal.root;
+  const source = byId('architecture-source');
+  source.replaceChildren(
+    element('span', 'tag', root.id ? 'Local folder' : 'Worktree'),
+    element('code', 'path', root.path)
+  );
+  byId('architecture-graph').hidden = Boolean(root.missing);
+  const unavailable = byId('architecture-unavailable');
+  unavailable.hidden = !root.missing;
+  unavailable.replaceChildren();
+  if (root.missing) {
+    unavailable.innerHTML = icon('warning');
+    unavailable.append(
+      element('h2', '', 'Architecture unavailable'),
+      element('p', 'muted', 'The execution directory for this Goal is missing.'),
+      element('code', 'path', root.path),
+      button('View conversation', 'control', () => changeView('conversation'))
+    );
+    byId('graph-nodes').replaceChildren();
+    byId('module-details').replaceChildren();
+    return;
+  }
+  const graph = byId('graph-nodes');
+  graph.replaceChildren();
+  root.modules.forEach((name, index) => {
+    if (index) graph.append(element('span', 'edge'));
+    const node = button(name, 'node', () => {
+      selectedModule = index;
+      for (const [i, item] of Array.from(graph.querySelectorAll('button')).entries()) {
+        item.setAttribute('aria-pressed', i === index);
+      }
+      renderModule(root);
+    }, 'box');
+    node.setAttribute('aria-pressed', index === selectedModule);
+    graph.append(node);
+  });
+  renderModule(root);
+}
+function renderModule(root) {
+  const name = root.modules[selectedModule];
+  const dependency = root.modules[selectedModule + 1];
+  byId('module-details').replaceChildren(
+    element('span', 'muted', 'Module'),
+    element('h2', '', name),
+    element('code', 'path', root.branch),
+    element('p', 'muted', dependency ? 'Depends on ' + dependency : 'No outgoing dependencies in this view.')
+  );
+}
+function changeView(view) {
+  if (state.view === view) return;
+  state.view = view;
+  selectedModule = 0;
+  render();
+}
+function render() {
+  const project = currentProject();
+  const goal = currentGoal();
+  byId('current-project').textContent = project.name;
+  byId('current-project').setAttribute('aria-label', 'Open project overview for ' + project.name);
+  byId('current-goal').textContent = goal?.title ?? 'New goal';
+  byId('crumb-divider').hidden = state.view === 'project';
+  byId('current-goal').hidden = state.view === 'project';
+  byId('goal-tools').hidden = !goal;
+  byId('conversation-tab').setAttribute('aria-pressed', state.view === 'conversation');
+  byId('architecture-tab').setAttribute('aria-pressed', state.view === 'architecture');
+  byId('project-screen').hidden = state.view !== 'project';
+  byId('conversation-screen').hidden = state.view !== 'conversation';
+  byId('architecture-screen').hidden = state.view !== 'architecture';
+  renderSidebar();
+  if (state.view === 'project') renderProject(project);
+  if (state.view === 'conversation') renderConversation(project, goal);
+  if (state.view === 'architecture') renderArchitecture(goal);
+  else {
+    byId('graph-nodes').replaceChildren();
+    byId('module-details').replaceChildren();
+  }
+  save();
+}
+byId('new-goal').innerHTML = icon('edit') + 'New goal';
+byId('new-project').innerHTML = icon('plus');
+byId('architecture-tab').innerHTML = icon('graph') + 'Architecture';
+byId('current-project').addEventListener('click', () => selectProject(currentProject()));
+byId('new-goal').addEventListener('click', () => newGoal(currentProject()));
+byId('project-new-goal').addEventListener('click', () => newGoal(currentProject()));
+byId('attach-folder').addEventListener('click', () => attachFolder(currentProject()));
+byId('conversation-tab').addEventListener('click', () => changeView('conversation'));
+byId('architecture-tab').addEventListener('click', () => changeView('architecture'));
+byId('new-project').addEventListener('click', () => {
+  const label = element('label', '', 'Project name');
+  const input = element('input', 'input');
+  input.required = true;
+  input.pattern = '.*[^ ].*';
+  input.maxLength = 72;
+  input.autofocus = true;
+  label.append(input);
+  openModal('New project', 'Create project', label, () => {
+    const project = { id:crypto.randomUUID(), name:input.value.trim(), primary:null, folders:[], goals:[], open:true };
+    state.projects.push(project);
+    state.projectId = project.id;
+    state.goalId = null;
+    state.view = 'project';
+  });
+});
+byId('modal').addEventListener('close', (event) => {
+  const modal = event.currentTarget;
+  byId('modal-form').querySelector('[value=cancel]').autofocus = false;
+  if (modal.returnValue === 'confirm') {
+    modalAction();
+    render();
+    (state.view === 'project' ? byId('current-project') : byId('architecture-tab')).focus();
+  }
+  modal.returnValue = '';
+});
+for (const field of [byId('message'), byId('model')]) field.addEventListener('input', () => {
+  drafts.set(draftKey(), { text:byId('message').value, model:byId('model').value });
+  updateSend();
+});
+byId('composer').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (byId('send').disabled) return;
+  const project = currentProject();
+  const goal = currentGoal();
+  const message = byId('message').value.trim();
+  const model = byId('model').value;
+  drafts.delete(draftKey());
+  if (goal) {
+    (goal.messages ??= []).push(message);
+    goal.model = model;
+  } else {
+    const root = rootFor(project.primary);
+    const created = { id:crypto.randomUUID(), title:message, folderId:root.id, root, model };
+    project.goals.push(created);
+    state.goalId = created.id;
+  }
+  render();
+  const thread = byId('thread-content').parentElement;
+  thread.scrollTop = thread.scrollHeight;
+});
+byId('reset').addEventListener('click', () => {
+  state = startingState();
+  selectedModule = 0;
+  drafts.clear();
+  render();
+});
+render();
+</script>
+</body>
+</html>
