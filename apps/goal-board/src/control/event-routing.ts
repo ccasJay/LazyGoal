@@ -27,6 +27,8 @@ export function readScopesForEvent(event: BrowserGoalEvent): readonly BrowserCon
       return ["activity", "session"];
     case "run_status_changed":
     case "run_result":
+      // 失败摘要与 Run 行的终态详情来自 Activity 页，终态事件必须同时重读该作用域。
+      return ["activity", "session"];
     case "interaction_opened":
     case "interaction_settled":
       return ["session"];

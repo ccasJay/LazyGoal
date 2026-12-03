@@ -63,7 +63,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
-`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定，提交后立即确认受理，后续 Run 进度独立报告。没有活跃 Worker 时不自动启动进程。
+`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定，提交后立即确认受理，后续 Run 进度独立报告。没有活跃 Worker 时不自动启动进程。失败模型阶段的手动重试只在目标 Goal 已结算、没有活跃 Worker 绑定且没有待处理恢复检查点时受理：Supervisor 的 Runtime 在 Goal 提交边界内把原 Run 从 `failed` 恢复为 `running` 并写入 `applied` 重试收据与 `run_retry_requested` 事实，随后由同一 Goal 的排他区间将队列重新入队并派发新的 Worker 继续原 Run；提交失败时队列保持终态。
 
 `subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
 

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useActivityScroll } from "../hooks/useActivityScroll";
+import { pendingIntentOfKind } from "../control/reducer";
 import type { ComponentProps, ReactNode } from "react";
 import {
   AlertCircle,
@@ -154,11 +155,15 @@ export function GoalSession({
     compactSession,
     onInterrupt,
     onSubmitResume,
+    onRetryFailedRun,
     onSubmitBlockedMessage,
     onVerifyIntent,
     onRetryIntent,
     onDiscardIntent,
   } = useRunControlContext();
+
+  const pendingRunInput = pendingIntentOfKind(control.state, "session_input");
+  const retryingRunId = pendingRunInput?.input.kind === "retry" ? pendingRunInput.input.runId : null;
 
   const { retainedModelLabel, thinkingEffort } = useSessionModel({
     session,
@@ -645,6 +650,8 @@ export function GoalSession({
                         currentRunPresent={currentRun !== undefined}
                         progressEntries={progressEntries}
                         streamConnected={connection.allowsNewDecisions}
+                        retryingRunId={retryingRunId}
+                        onRetryRun={(runId) => void onRetryFailedRun(runId)}
                         onOpenTrajectory={(target) => {
                           setTrajectoryTarget({ ...target, nonce: Date.now() });
                           setSessionTab("Trajectory");

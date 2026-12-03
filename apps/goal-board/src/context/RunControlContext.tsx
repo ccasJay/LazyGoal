@@ -36,6 +36,8 @@ export interface RunControlContextValue {
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;
+  /** 手动重试失败 Run 中未完成的模型阶段；沿用原 Run 身份与已提交的工作。 */
+  readonly onRetryFailedRun: (runId: string) => Promise<void>;
   /** 在 blocked 等待提交显式文本，解除等待并继续同一 Run。 */
   readonly onSubmitBlockedMessage: (content: string) => Promise<boolean>;
   /** 向已结算终态的手动 Goal 提交普通消息；返回是否已持久受理。 */

@@ -126,6 +126,10 @@ export interface SessionTimelineProps {
   readonly artifactGoalId?: string | undefined;
   /** 当前 Goal 持有 Supervisor 身份时，仅为当前 Run 的正式回答显示品牌图标。 */
   readonly supervisor?: boolean;
+  /** 手动重试失败的模型阶段；仅对可重试的当前失败 Run 提供。 */
+  readonly onRetryRun?: (runId: string) => void;
+  /** 正在重试的 Run 身份；按钮据此显示进行中状态。 */
+  readonly retryingRunId?: string | null;
   /** 打开 Trajectory 并定位到成员的真实执行单元。 */
   readonly onOpenTrajectory?: (target: { readonly runId: string; readonly executionUnitId: string }) => void;
   /** 读取更早一页；只读，不恢复执行。 */
@@ -239,6 +243,8 @@ export function SessionTimeline({
   brandMark,
   artifactGoalId,
   supervisor = false,
+  onRetryRun,
+  retryingRunId = null,
   onOpenTrajectory,
   onLoadEarlier,
   onLoadNewer,
@@ -466,16 +472,31 @@ export function SessionTimeline({
             <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
           )}
         </>;
+        const retryable = onRetryRun !== undefined
+          && run.status === "failed"
+          && run.runId === currentRunId
+          && run.detail?.code === "MODEL_REQUEST_FAILED";
+        const retrying = retryingRunId === run.runId;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
-            <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
-              <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
-              <strong>Run {run.position.runOrder + 1}</strong>
-              <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
-              {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
-              {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
-              {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
-            </Button></CollapsibleTrigger>
+            <div className="timeline-run-header">
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
+                <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
+                <strong>Run {run.position.runOrder + 1}</strong>
+                <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
+                {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
+                {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
+                {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
+              </Button></CollapsibleTrigger>
+              {retryable && <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="timeline-run-retry"
+                disabled={retrying || (retryingRunId ?? null) !== null}
+                onClick={() => onRetryRun?.(run.runId)}
+              >{retrying ? "Retrying" : "Retry run"}</Button>}
+            </div>
             <CollapsibleContent forceMount>{content}</CollapsibleContent>
           </Collapsible>
         </div>;

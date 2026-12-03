@@ -149,7 +149,8 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 - Agent 解析/输出契约与 Runner 的决策、Tool 选择/输入、Evidence 校验会生成类型化 `RuntimeFeedback`，只包含有界路径和安全提示，不包含原始模型输出；错误在 Action 副作用前被发现。Runner 提交反馈后在原阶段重试，单条纠错链最多三次阶段尝试（含首次）；失败耗尽后以稳定错误结束 Run。
 - Tool 未授权、未注册、输入不合法或 Policy 拒绝时，不调用 Tool，并追加相应稳定结果。工作区权限档位拒绝越界 Action 时也不调用 Tool、不终结 Run：Runner 提交 `TOOL_NOT_AUTHORIZED` 失败 Observation 后让模型继续决策。
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
-- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用三次（含首次调用）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
+- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
+- 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
 - Tool 只有显式的类型化暂时故障、`safe` 重放声明及仍有效的同一 Action 批准同时成立时才重试；尝试次数先写入 Snapshot，最多三次。`manual` 的不确定结果进入人工等待，`retryable` Observation 不触发系统重放。
 - Context Lookup 只允许历史 Conversation、执行事实或决策理由；结果保留来源 Run 边界，旧 Run 的命中不能成为当前 Run 的完成 Evidence；当前环境必须重新调用 Tool。恢复时按当前 `lastStep` 的 lookupId，从 Snapshot 提交边界内查找对应结果，不受其后的阶段尝试事实影响。
 

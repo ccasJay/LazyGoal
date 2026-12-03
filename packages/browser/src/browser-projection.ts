@@ -1005,6 +1005,14 @@ function activityToolLifecycleEntry(event: TrajectoryEvent): BrowserActivityTool
     }
 }
 
+/** 模型请求暂时故障的公开可读原因；与 Runtime 的失败摘要保持一致。 */
+const MODEL_FAILURE_REASON_LABELS: Readonly<Record<string, string>> = {
+    rate_limited: "the provider rate limited the request",
+    service_unavailable: "the provider service was unavailable",
+    connection: "the connection to the provider failed",
+    timeout: "the connection to the provider timed out",
+};
+
 function activityEventDetail(event: TrajectoryEvent): string | undefined {
     const payload = event.payload;
     switch (payload.type) {
@@ -1025,7 +1033,7 @@ function activityEventDetail(event: TrajectoryEvent): string | undefined {
             return `${subject} did not satisfy the current contract. ${attempt}`;
         }
         case "model_request_retry_recorded":
-            return `${payload.reason.replaceAll("_", " ")}, attempt ${payload.attempt} of 3${payload.status === undefined ? "" : `, HTTP ${payload.status}`}${payload.detail === undefined ? "" : `: ${payload.detail}`}`;
+            return `Attempt ${payload.attempt} of the model request failed: ${MODEL_FAILURE_REASON_LABELS[payload.reason] ?? payload.reason.replaceAll("_", " ")}${payload.status === undefined ? "" : ` (HTTP ${payload.status})`}${payload.detail === undefined ? "" : ` — ${payload.detail}`}`;
         case "context_lookup_requested": return "Searching committed execution history.";
         case "context_lookup_completed": return "Matching history was found.";
         case "context_lookup_not_found": return "No matching history was found. The agent must gather evidence another way.";
@@ -1419,7 +1427,7 @@ function projectBrowserSteps(
             } else if (payload.type === "model_repair_feedback_recorded") {
                 recoveryAttempts.push(`${payload.feedback.stage} repair feedback: ${payload.feedback.code}`);
             } else if (payload.type === "model_request_retry_recorded") {
-                recoveryAttempts.push(`${payload.stage} model request attempt ${payload.attempt} failed: ${payload.reason}${payload.status === undefined ? "" : ` HTTP ${payload.status}`}`);
+                recoveryAttempts.push(`Model request attempt ${payload.attempt} failed: ${MODEL_FAILURE_REASON_LABELS[payload.reason] ?? payload.reason}${payload.status === undefined ? "" : ` (HTTP ${payload.status})`}`);
             }
         }
 
@@ -1722,6 +1730,12 @@ function projectActivityTerminalDetail(
                 };
             }
         }
+    }
+    if (code === "MODEL_REQUEST_FAILED") {
+        return {
+            code,
+            message: boundedText(failed.message, MAX_STEP_SUMMARY_LENGTH),
+        };
     }
     return {
         ...(code === undefined ? {} : { code }),

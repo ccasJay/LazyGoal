@@ -271,6 +271,33 @@ export function useRunCommands({
     await onRefreshSession();
   }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
+  /**
+   * 手动重试失败 Run 中未完成的模型阶段。
+   *
+   * @remarks
+   * 提交沿用原 Run 身份与已提交的工作；受理后只刷新权威状态，续跑由服务端重新派发。
+   */
+  const retryFailedRun = useCallback(async (runId: string): Promise<void> => {
+    if (!session || commandBusy) return;
+    setCommandError(null);
+    const receipt = await submitInput(session.goalId, {
+      kind: "retry",
+      inputId: crypto.randomUUID(),
+      runId,
+      commitRevision: sessionState?.commitRevision ?? 0,
+    });
+    if (receipt.status === "rejected") {
+      setCommandError(receipt.error);
+      if (receipt.refresh === true) await onRefreshSession();
+      return;
+    }
+    if (receipt.status === "unknown") {
+      setCommandError("The retry result is unknown. Reload before trying again.");
+      return;
+    }
+    await onRefreshSession();
+  }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
+
   /** 在 blocked 等待提交显式文本；文本与恢复事实同次提交，继续同一 Run。 */
   const submitBlockedMessage = useCallback(async (content: string): Promise<boolean> => {
     if (!session || commandBusy) return false;
@@ -447,6 +474,7 @@ export function useRunCommands({
     compactSession,
     interruptCurrentRun,
     submitResume,
+    retryFailedRun,
     onSubmitResume: submitResume,
     onSubmitBlockedMessage: submitBlockedMessage,
     onSubmitContinuation: submitContinuation,
