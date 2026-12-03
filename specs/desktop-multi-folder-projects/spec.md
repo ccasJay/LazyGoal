@@ -73,3 +73,10 @@ flowchart LR
 - [x] //TODO 6. 主窗口复用唯一 ArchViewer，顶栏切换会话与架构，切换 Goal 后旧结果不覆盖当前视图 → R10；检查：视图状态与请求守卫的定向用例。
 - [x] //TODO 7. 把项目已挂载目录纳入 Goal 文件访问范围，且不引入其他项目的目录 → R4；检查：多根沙箱与工具访问的定向用例。
 - [x] //TODO 8. 同步受影响模块的说明与语义表 → R1–R10；检查：`npm run check:docs`。
+
+## 执行记录
+
+- 状态：pending-human
+- 验证：607221a8 · 2026-12-04T07:52:59+08:00
+- 结果：R1/R2 通过：无目录项目重启后身份与名称不变；同一临时仓库两子目录为两条目录。R4 通过：附加根登记范围、Supervisor 与 Worker 工具注册含附加根并拒绝他项目目录。R5/R6/R7 通过：新 Goal 从登记表主目录启动；换主目录后旧 Goal 保留原 executionRoot；未挂载原目录时续跑返回 goal_workspace_unmounted 并带 directory，重挂载后解除。R8/R9 通过：Goal 级架构读取快照 executionRoot，删除目录后返回 503 architecture_source_missing 与原路径。R3/R10 仅有单元、SSR 与样式验证，未做桌面窗口验收。goal-board 504 项全通过；goal-server 分组 106 项与 122 项全通过；config/browser/sandbox/tools 518 项中 517 通过，唯一失败为基线既存的 PTC watchdog 环境相关用例。
+- 未决：桌面窗口验收未执行（R3/R10 及 R8/R9 的界面呈现需在 Tauri 窗口内对照原型核对）；R8/R9 的独立 worktree 分支未单独构造用例；全量 npm test 在本工作树被环境阻断（缺 build 制品使 GEPA 与 sidecar 用例挂起），@agentclientprotocol/sdk 为本地补装未入库；数据布局不迁移，旧 workspaces/<hash>/goals 与 schemaVersion 1 登记表不再读取。
