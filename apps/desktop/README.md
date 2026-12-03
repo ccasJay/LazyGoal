@@ -46,7 +46,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 `npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
 
 1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。
-2. 从没有设置文件的 Home 启动，配置 Provider 和默认模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
+2. 从没有设置文件的 Home 启动，配置 Provider 和默认模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新（含 Goal Board 范围与后端快照核对）及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
 
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
 

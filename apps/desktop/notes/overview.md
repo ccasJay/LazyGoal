@@ -82,7 +82,7 @@ WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，�
 
 - 仅打包 macOS arm64；Intel 与 universal 产物未处理。
 - 当前只做 ad-hoc 签名，没有 Developer ID 与公证；替换签名身份后需要重新验证 JIT entitlement 与深度校验。
-- 架构指标刷新会在所选项目中运行测试。打包应用使用随包 Node 和项目已安装的开发依赖。LazyGoal 项目需要根目录的 `c8`、`tsx` 等依赖，Goal Board 还需要其前端依赖和 Playwright Chromium。
+- 架构指标刷新会在所选项目中运行测试。打包应用使用随包 Node 和项目已安装的开发依赖。LazyGoal 项目需要根目录的 `c8`、`tsx` 等依赖；Goal Board 范围不需要额外的浏览器或 Playwright 安装。
 - 项目列表与项目状态只存在于 sidecar 进程内；sidecar 重启或应用退出后，页面需要重新选择项目。
 - Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
 - 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。

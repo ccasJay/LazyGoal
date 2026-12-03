@@ -82,11 +82,22 @@ async function createWorkspace() {
   await mkdir(projectA, { recursive: true });
   await mkdir(join(projectB, "packages", "runtime", "src"), { recursive: true });
   await mkdir(join(projectB, "packages", "runtime", "test"));
+  await mkdir(join(projectB, "apps", "goal-board", "src"), { recursive: true });
+  await mkdir(join(projectB, "apps", "goal-board", "test"));
   await mkdir(join(artifacts, "logs"), { recursive: true });
   await writeFile(projectFile, projectA);
   await writeFile(
     join(projectB, "packages", "runtime", "src", "value.ts"),
     "export function value(): number { return 1; }\n",
+  );
+  await writeFile(
+    join(projectB, "apps", "goal-board", "src", "value.ts"),
+    [
+      "export function value(flag: boolean): number {",
+      "  if (flag) return 1;",
+      "  return 0;",
+      "}",
+    ].join("\n") + "\n",
   );
   await writeFile(join(projectB, "package.json"), '{"type":"module"}\n');
   await symlink(join(repositoryRoot, "node_modules"), join(projectB, "node_modules"), "dir");
@@ -95,6 +106,12 @@ async function createWorkspace() {
     'import { test } from "node:test";',
     'import { value } from "../src/value";',
     'test("covers value", () => { assert.equal(value(), 1); });',
+  ].join("\n"));
+  await writeFile(join(projectB, "apps", "goal-board", "test", "value.test.ts"), [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    'import { value } from "../src/value";',
+    'test("covers value", () => { assert.equal(value(true), 1); assert.equal(value(false), 0); });',
   ].join("\n"));
 
   const projectBId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
@@ -115,6 +132,24 @@ async function createWorkspace() {
         coverage: 1,
         coverageKind: "line",
         crap: 2,
+      }],
+    }],
+  }, null, 2)}\n`);
+  await writeFile(join(projectBData, "architecture-crap", "apps%2Fgoal-board.json"), `${JSON.stringify({
+    schemaVersion: 1,
+    collectedAt: "2026-01-01T12:00:00.000Z",
+    scope: "apps/goal-board",
+    coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
+    files: [{
+      path: "apps/goal-board/src/value.ts",
+      functions: [{
+        name: "value",
+        startLine: 1,
+        endLine: 4,
+        cyclomaticComplexity: 2,
+        coverage: 0,
+        coverageKind: "line",
+        crap: 6,
       }],
     }],
   }, null, 2)}\n`);
@@ -208,7 +243,7 @@ async function createWorkspace() {
   };
   await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);
 
-  return { root, home, projectA, projectB, projectFile, scenarioPath, runtimePath };
+  return { root, home, projectA, projectB, projectBData, projectFile, scenarioPath, runtimePath };
 }
 
 /** 按仓库既有的打包顺序构建 harness 应用。 */
@@ -259,6 +294,7 @@ async function runSpec(label, spec) {
       UI_HARNESS_PROJECT_FILE: workspace.projectFile,
       UI_HARNESS_PROJECT_A: workspace.projectA,
       UI_HARNESS_PROJECT_B: workspace.projectB,
+      UI_HARNESS_PROJECT_B_DATA: workspace.projectBData,
       UI_HARNESS_SCENARIO: workspace.scenarioPath,
       UI_HARNESS_RUNTIME_PATH: workspace.runtimePath,
       UI_HARNESS_PRELOAD: preloadPath,
