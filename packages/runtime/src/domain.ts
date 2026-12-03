@@ -1731,9 +1731,7 @@ export function createGoal(input: GoalCreationInput): Goal {
             },
             messages: initialGoalMessages(input),
             run: createRun(input.runId),
-            ...(input.modelSelection === undefined
-                ? {}
-                : { modelSelection: cloneModelSelection(input.modelSelection) }),
+            modelSelection: cloneModelSelection(input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION),
             completedRuns: [],
         },
     };

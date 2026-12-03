@@ -184,16 +184,14 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
     assert.equal(decodedNoCapacity.state.modelSelection.modelId, goalWithoutCapacity.state.modelSelection.modelId);
 });
 
-test("GoalSnapshotCodec: 缺失 modelSelection 的旧快照明确拒绝失败", () => {
+test("GoalSnapshotCodec: 缺省 modelSelection 的快照解码为尚未绑定模型", () => {
     const encoded = goalSnapshotCodec.encode(createCurrentGoal());
-    const legacySnapshot = structuredClone(encoded) as unknown as Record<string, unknown>;
-    const state = legacySnapshot["state"] as Record<string, unknown>;
+    const unboundSnapshot = structuredClone(encoded) as unknown as Record<string, unknown>;
+    const state = unboundSnapshot["state"] as Record<string, unknown>;
     delete state["modelSelection"];
 
-    assert.throws(
-        () => goalSnapshotCodec.decode(legacySnapshot),
-        assertProtocolError,
-    );
+    const decoded = goalSnapshotCodec.decode(unboundSnapshot);
+    assert.equal(decoded.state.modelSelection, undefined);
 });
 
 test("GoalSnapshotCodec: 旧 profileId 模型选择被明确拒绝并要求重新选择", () => {
