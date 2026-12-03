@@ -16,7 +16,7 @@ export type CrapCoverageTool = "c8" | "goal-board";
 
 /** CRAP 快照的采集口径。 */
 export interface CrapSnapshotCoverage {
-    /** 覆盖率数据来源：包与 Goal Server 的 c8 报告，或 Goal Board 的合并报告。 */
+    /** 覆盖率数据来源：c8 Node 测试报告，或包含 Goal Board 浏览器场景的合并报告。 */
     readonly tool: CrapCoverageTool;
     /** 采集工具或应用版本。 */
     readonly version: string;
