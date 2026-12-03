@@ -2,7 +2,7 @@
 
 React 浏览器前端，呈现固定水位 Activity 时间线、GoalPlan 与按需会话视图。
 
-阅读 [模块说明](./notes/overview.md)、[语义表](./notes/semantics.md)、[使用说明](./notes/usage.md)、[UI 验收工具](./notes/ui-harness.md)。
+阅读 [模块说明](./notes/overview.md)、[语义表](./notes/semantics.md)、[使用说明](./notes/usage.md)。
 
 ## 代码架构与目录拓扑
 
@@ -14,4 +14,3 @@ React 浏览器前端，呈现固定水位 Activity 时间线、GoalPlan 与按�
 - `src/desktop-projects.ts`：桌面项目列表、打开与关闭请求，以及返回载荷的边界解析。
 - `src/components/ProjectPicker.tsx`：桌面项目选择页，串联目录选择与项目路由。
 - `src/api.ts`：HTTP/SSE 协议请求契约封装，所有请求经连接 store 解析实际地址。
-- `ui-harness/`：独立的 Playwright UI 验收、确定性截图、视觉回归与声明式交互流程工具集。

@@ -14,16 +14,10 @@ __pycache__/
 dist/
 build/
 coverage/
-apps/goal-board/dist-coverage/
 apps/goal-board/dist-ui-harness/
 apps/desktop/src-tauri/binaries/
 apps/desktop/ui-harness/.artifacts/
-target/ui-coverage/
 *.tsbuildinfo
-test-results/
-playwright-report/
-apps/goal-board/ui-harness/visual/artifacts/
-apps/goal-board/ui-harness/.test-artifacts/
 
 # Project-local LazyGoal runtime state
 /.lazygoal/
