@@ -428,9 +428,12 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer .send:hover:not(:disabled) { border-color: var(--accent-ink); background: var(--accent-soft); }
 .composer-actions > .composer-recover-actions { flex: none; }
 .composer .stop-run { flex: none; width: 30px; height: 30px; padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); background: transparent; color: var(--accent-ink); }
-.desktop-composer-area { display: flow-root; padding-block-end: 4px; border-top-color: transparent; }
-.desktop-composer-area > .desktop-composer { position: relative; container-type: inline-size; margin-block-start: 4px; }
-.desktop-composer .composer { padding: 8px 10px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); }
+.desktop-composer-area { display: flow-root; padding-block-end: 18px; border-top-color: transparent; }
+.desktop-composer-area > .desktop-composer { position: relative; container-type: inline-size; margin-block-start: 8px; }
+.desktop-composer .composer { padding: 15px 16px 11px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: 0 4px 12px var(--shadow); }
+.desktop-composer .composer textarea { min-height: 44px; }
+.desktop-composer .composer-textarea-wrap::after { min-height: 44px; }
+.desktop-composer-area > .session-metrics { height: 30px; margin-block-start: 6px; }
 .desktop-composer .composer:has(textarea:focus) { border-color: var(--focus-ring); }
 .desktop-composer .command-candidates { inset-inline: 0; inline-size: 100%; }
 .desktop-composer .composer-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 228px); align-items: center; gap: 4px; }

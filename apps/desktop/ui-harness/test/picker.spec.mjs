@@ -22,7 +22,7 @@ describe("desktop project picker", () => {
       window.fetch = (input, init) => {
         const raw = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
         const url = new URL(raw, window.location.href);
-        if (url.pathname === "/api/projects" && init?.method === "POST") {
+        if (/^\/api\/project-registry\/[^/]+\/open$/.test(url.pathname) && init?.method === "POST") {
           return Promise.resolve(new Response('{"error":"project_closing"}', {
             status: 409,
             headers: { "content-type": "application/json" },
@@ -32,14 +32,14 @@ describe("desktop project picker", () => {
       };
     });
     await ui.click(ui.OPEN_DIRECTORY_BUTTON);
-    await ui.waitForText(".project-picker-error", "This project is still closing.");
+    await ui.waitForText(".project-list-error", "This project is still closing.");
 
     await browser.execute(() => {
       const nativeFetch = window.__uiHarnessNativeFetch;
       window.fetch = (input, init) => {
         const raw = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
         const url = new URL(raw, window.location.href);
-        if (url.pathname === "/api/projects" && init?.method === "POST") {
+        if (/^\/api\/project-registry\/[^/]+\/open$/.test(url.pathname) && init?.method === "POST") {
           return Promise.resolve(new Response(JSON.stringify({
             error: "project_goal_unreadable",
             diagnosis: { goalId: "goal-broken", category: "invalid_snapshot" },
@@ -52,7 +52,7 @@ describe("desktop project picker", () => {
       };
     });
     await ui.click(ui.OPEN_DIRECTORY_BUTTON);
-    await ui.waitForText(".project-picker-error", 'Goal "goal-broken" could not be read (invalid_snapshot)');
+    await ui.waitForText(".project-list-error", 'Goal "goal-broken" could not be read (invalid_snapshot)');
     await ui.saveViewportScreenshot(join(artifacts, "02-project-open-rejected.png"));
 
     assert.ok(processesContaining(appBinary).length > 0, "the app process must be running before quit");

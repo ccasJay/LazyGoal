@@ -85,6 +85,16 @@ async function openProject(directory, name) {
   await ui.waitForProjectName(name);
 }
 
+async function openProjectActions(name) {
+  const trigger = await browser.$(`button[aria-label="Actions for ${name}"]`);
+  await trigger.waitForExist({ timeout: 5_000 });
+  await browser.execute(button => button.focus(), trigger);
+  await trigger.waitForDisplayed({ timeout: 5_000 });
+  await browser.keys("ArrowDown");
+  await ui.waitForDisplayed('[role="menuitem"]*=Close project');
+  return trigger;
+}
+
 async function configureFirstModel() {
     await ui.click('//button[normalize-space(.)="Settings"]');
     const addProvider = await ui.waitForDisplayed('//button[normalize-space(.)="Add Provider"]');
@@ -134,6 +144,17 @@ describe("desktop project flow", () => {
     await configureFirstModel();
     await openProject(projectA, "project-a");
 
+    await ui.waitForText(".project-list", "Running Goals may continue in the background after closing a project.");
+    await openProjectActions("project-a");
+    await ui.saveViewportScreenshot(join(artifacts, "01a-desktop-close-project.png"));
+    await browser.keys("Enter");
+    await ui.waitForText(ui.PICKER_TITLE, "Open a project");
+    const closedProject = 'button[aria-label="project-a"]';
+    await ui.waitForDisplayed(closedProject);
+    assert.equal(await browser.$('button[aria-label="Actions for project-a"]').isExisting(), false);
+    await ui.click(closedProject);
+    await ui.waitForProjectName("project-a");
+
     await ui.click(ui.NEW_GOAL_BUTTON);
     const intent = await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA);
     await intent.setValue("Reconcile the source records before making a decision. ".repeat(8));
@@ -166,6 +187,12 @@ describe("desktop project flow", () => {
 
     await ui.openProjectPicker();
     await openProject(projectB, "project-b");
+    await ui.waitForDisplayed(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
+    const projectRow = await ui.waitForDisplayed('.project-list-name[aria-label="project-a"]');
+    await projectRow.moveTo();
+    await ui.waitForText('.project-card', 'project-a');
+    await browser.waitUntil(() => browser.execute(() => Number(getComputedStyle(document.querySelector('.project-card')).opacity) >= 0.99));
+    await ui.saveViewportScreenshot(join(artifacts, "02b-project-hover-card.png"));
     assert.equal(await ui.hasText(ui.TIMELINE, goalA.intent), false,
       "project B must not display project A's goal");
     await ui.openArchitectureScope("packages/runtime");
@@ -323,7 +350,7 @@ describe("desktop project flow", () => {
     assert.equal(await ui.hasText(ui.TIMELINE, blockedDraft), false,
       "switching Goals must not submit the first Goal's blocked draft");
 
-    await ui.click(`button[title="${goalC.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalC.intent}"]`);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const resumedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await resumedComposer.getValue(), "",
@@ -333,7 +360,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalC.partial + goalC.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
 
-    await ui.click(`button[title="${goalD.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalD.intent}"]`);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const finalBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await finalBlockedComposer.getValue(), "");
@@ -438,7 +465,7 @@ describe("desktop project flow", () => {
 
     await ui.openProjectPicker();
     await openProject(projectA, "project-a");
-    await ui.click(`button[title="${goalModelA.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalModelA.intent}"]`);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     let modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     await modelComposer.setValue(goalModelA.recoveryDraft);
@@ -511,13 +538,19 @@ describe("desktop project flow", () => {
 
     await ui.openProjectPicker();
     await openProject(projectB, "project-b");
-    await ui.click(`button[title="${goalD.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalD.intent}"]`);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const unchangedProjectBModel = await ui.waitForDisplayed(".composer .current-model-control strong");
     assert.equal((await unchangedProjectBModel.getText()).trim(), "harness-model",
       "project A's selection must not change project B's model");
     assert.deepEqual(await modelCalls(goalD.modelCallsFile), [{ model: "harness-model" }],
       "project B must remain blocked without an extra model request");
+
+    const backgroundProjectActions = await openProjectActions("project-a");
+    await ui.click('[role="menuitem"]*=Close project');
+    await backgroundProjectActions.waitForExist({ reverse: true });
+    assert.equal(await ui.currentProjectName(), "project-b");
+    assert.equal(await browser.$(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`).isExisting(), false);
 
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {
@@ -528,7 +561,7 @@ describe("desktop project flow", () => {
 
     await ui.openProjectPicker();
     await openProject(projectA, "project-a");
-    await ui.click(`button[title="${goalA.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
     await ui.saveViewportScreenshot(join(artifacts, "05-project-a-complete.png"));
@@ -551,7 +584,7 @@ describe("desktop project flow", () => {
         return previousFetch(input, init);
       };
     });
-    await ui.click(`button[title="${goalModelA.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalModelA.intent}"]`);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Goal missing");
     const rejectedCalls = await browser.execute(() => window.__uiHarnessRejectedStreamCalls);
     assert.equal(rejectedCalls, 1, "a rejected subscription must not retry");
@@ -578,7 +611,7 @@ describe("desktop project flow", () => {
         return previousFetch(input, init);
       };
     });
-    await ui.click(`button[title="${goalA.intent}"]`);
+    await ui.click(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected", 30_000);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));

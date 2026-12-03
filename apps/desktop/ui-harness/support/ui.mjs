@@ -3,8 +3,8 @@
 import { writeFile } from "node:fs/promises";
 import { PNG } from "pngjs";
 
-export const OPEN_DIRECTORY_BUTTON = '//button[normalize-space(.)="Open directory…"]';
-export const PICKER_TITLE = "#project-picker-title";
+export const OPEN_DIRECTORY_BUTTON = 'button[aria-label="Open project"]';
+export const PICKER_TITLE = ".project-home-main h1";
 export const PROJECT_TRIGGER = ".workspace-project-name";
 export const PROJECT_NAME = ".workspace-project-name .project-name-text";
 export const PROJECT_SWITCH = ".workspace-project-switch";
@@ -83,14 +83,6 @@ export async function waitForProjectName(name, timeoutMs = 30_000) {
 
 /** 通过项目弹层回到项目选择页。 */
 export async function openProjectPicker() {
-  await click(PROJECT_TRIGGER);
-  const switchButton = await browser.$(PROJECT_SWITCH);
-  const opened = await switchButton.waitForDisplayed({ timeout: 5_000 }).then(() => true, () => false);
-  if (!opened) {
-    // 运行中的时间线重渲染可能吞掉 WebDriver 的合成点击，用页面内点击重新打开弹层。
-    await browser.execute((selector) => document.querySelector(selector)?.click(), PROJECT_TRIGGER);
-  }
-  await click(PROJECT_SWITCH);
   await waitForDisplayed(OPEN_DIRECTORY_BUTTON);
 }
 

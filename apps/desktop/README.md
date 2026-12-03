@@ -20,19 +20,20 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 ## 开发
 
-运行前先安装依赖并生成两份产物（在仓库根目录）：
+首次运行前安装依赖并构建 sidecar（在仓库根目录）：
 
 ```bash
 npm install
 npm --prefix apps/goal-server run build:sidecar
-npm run build:web
 ```
 
-再启动桌面端（本目录）：
+在仓库根目录启动桌面端；该命令会先重新构建界面：
 
 ```bash
-npm run tauri -- dev
+npm run desktop
 ```
+
+界面修改后需要重新运行该命令；sidecar 代码修改后还需要重新构建 sidecar。该命令不会自动更新已安装的应用。
 
 Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字段：
 

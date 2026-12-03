@@ -523,6 +523,7 @@ export function GoalSession({
                 sendDisabled={draftModelId === null}
               />
             </div>
+            {desktop && <div className="session-metrics" aria-hidden="true" />}
           </div>
         </>
       ) : sessionLoading && session === null ? (
@@ -932,7 +933,7 @@ export function GoalSession({
                   textareaRef={continuationTextareaRef}
                 />
               )}
-              <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />
+              {!desktop && <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />}
               {desktop && (
                 <div className="desktop-composer" key={session.goalId}>
                   {questionPopover && waitingInteraction}
@@ -1020,6 +1021,7 @@ export function GoalSession({
                   />
                 </div>
               )}
+              {desktop && <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />}
             </div>
           )}
         </>

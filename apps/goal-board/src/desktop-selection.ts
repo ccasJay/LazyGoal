@@ -113,18 +113,20 @@ export function readLastProjectId(): string | null {
 }
 
 /**
- * 记住当前查看的项目。
+ * 更新下次启动时恢复的项目。
  *
- * @param workspaceId - 项目标识。
+ * @param workspaceId - 项目标识；为 `null` 时清除上次选择。
  * @remarks 只保存标识，不保存本机路径。写入失败不影响当前会话。
  * @example
  * ```ts
  * rememberLastProject("a1b2");
  * ```
  */
-export function rememberLastProject(workspaceId: string): void {
+export function rememberLastProject(workspaceId: string | null): void {
   try {
-    document.cookie = `${LAST_PROJECT_COOKIE}=${encodeURIComponent(workspaceId)}; path=/; max-age=31536000; samesite=strict`;
+    const value = workspaceId === null ? "" : encodeURIComponent(workspaceId);
+    const maxAge = workspaceId === null ? 0 : 31536000;
+    document.cookie = `${LAST_PROJECT_COOKIE}=${value}; path=/; max-age=${maxAge}; samesite=strict`;
   } catch {
     // 保存失败只影响下次启动的选择。
   }
@@ -193,6 +195,6 @@ export async function chooseProjectDirectory(): Promise<string | null> {
     return invoke<string | null>("ui_harness_project_directory");
   }
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const directory = await open({ directory: true, multiple: false, title: "Add project" });
+  const directory = await open({ directory: true, multiple: false, title: "Open project" });
   return typeof directory === "string" ? directory : null;
 }

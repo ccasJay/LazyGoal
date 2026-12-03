@@ -191,7 +191,7 @@ export function WorkspaceShell() {
               </Button>
             </nav>
             {isDesktopRuntime()
-              ? <ProjectList selectedWorkspaceId={selectedWorkspaceId} />
+              ? <ProjectList selectedWorkspaceId={selectedWorkspaceId} selectedGoals={app.goals} selectedGoalId={app.selectedGoalId} />
               : <div className="workspace-projects">
                 <span className="sidebar-section-toggle" aria-hidden="true"><ChevronRight size={12} /><span>Goals</span></span>
                 <nav className="workspace-recent" aria-label="Recent goals">
