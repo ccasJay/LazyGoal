@@ -70,73 +70,6 @@ async function writeModulePackageJson(workspace: string): Promise<void> {
     await writeFile(join(workspace, "package.json"), JSON.stringify({ type: "module" }) + "\n");
 }
 
-const GOAL_BOARD_COVERAGE_ENTRY_PREFIX = [
-    'import { mkdir, writeFile } from "node:fs/promises";',
-    'import { join } from "node:path";',
-    'const index = process.argv.indexOf("--output-root");',
-    "const root = index === -1 ? undefined : process.argv[index + 1];",
-    "if (root === undefined) {",
-    '    process.stderr.write("coverage_failed stage=collect: missing --output-root\\n");',
-    "    process.exitCode = 1;",
-    "} else {",
-    "    await mkdir(root, { recursive: true });",
-    "    await writeFile(join(root, \"lcov.info\"), [",
-    '        "TN:",',
-];
-const GOAL_BOARD_COVERAGE_ENTRY_SUFFIX = [
-    '        "end_of_record",',
-    '        "",',
-    '    ].join("\\n"));',
-].join("\n");
-
-function goalBoardCoverageEntry(
-    sourcePath: string,
-    afterWrite: readonly string[] = [],
-): string {
-    return [
-        ...GOAL_BOARD_COVERAGE_ENTRY_PREFIX,
-        `        "SF:${sourcePath}",`,
-        '        "FN:1,value",',
-        '        "FNDA:1,value",',
-        '        "DA:1,1",',
-        '        "DA:2,1",',
-        '        "DA:3,1",',
-        '        "DA:4,1",',
-        GOAL_BOARD_COVERAGE_ENTRY_SUFFIX,
-        ...afterWrite,
-        "}",
-    ].join("\n");
-}
-
-async function writeGoalBoardWorkspace(
-    workspace: string,
-    coverageEntry: string,
-): Promise<void> {
-    await writeModulePackageJson(workspace);
-    await mkdir(join(workspace, "apps", "goal-board", "src"), { recursive: true });
-    await mkdir(
-        join(workspace, "apps", "goal-board", "ui-harness", "src", "browser-coverage"),
-        { recursive: true },
-    );
-    await writeFile(
-        join(workspace, "apps", "goal-board", "package.json"),
-        JSON.stringify({ name: "@lazygoal/goal-board", version: "0.1.0", type: "module" }) + "\n",
-    );
-    await writeFile(
-        join(workspace, "apps", "goal-board", "src", "value.ts"),
-        [
-            "export function value(flag: boolean): number {",
-            "    if (flag) return 1;",
-            "    return 0;",
-            "}",
-        ].join("\n"),
-    );
-    await writeFile(
-        join(workspace, "apps", "goal-board", "ui-harness", "src", "browser-coverage", "coverage.ts"),
-        coverageEntry,
-    );
-}
-
 async function writeExistingGoalBoardSnapshot(
     workspace: string,
     home: string,
@@ -147,7 +80,7 @@ async function writeExistingGoalBoardSnapshot(
         schemaVersion: 1,
         collectedAt: "2026-01-01T00:00:00.000Z",
         scope: "apps/goal-board",
-        coverage: { tool: "goal-board", version: "0.1.0", format: "lcov" },
+        coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
         files: [],
     };
     await writeCrapSnapshot(workspacePaths.workspaceDirectory, snapshot);
@@ -257,14 +190,12 @@ test("metrics refresh rejects a Goal Server scope linked outside the workspace",
     }
 });
 
-test("metrics refresh collects the Goal Board scope through its coverage entry", { timeout: 60_000 }, async () => {
+test("metrics refresh collects the Goal Board scope with c8", { timeout: 60_000 }, async () => {
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-workspace-"));
     const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-home-"));
     try {
-        await writeGoalBoardWorkspace(
-            workspace,
-            goalBoardCoverageEntry("apps/goal-board/src/value.ts"),
-        );
+        await writeModulePackageJson(workspace);
+        await writeCrapFixture(workspace, "apps/goal-board");
 
         const { exitCode, output, errors } = await runMetricsRefresh(workspace, home, "apps/goal-board");
         assert.equal(exitCode, 0, errors.join("\n"));
@@ -274,7 +205,7 @@ test("metrics refresh collects the Goal Board scope through its coverage entry",
         const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspace);
         const [snapshot] = await readCrapSnapshots(workspacePaths.workspaceDirectory);
         assert.equal(snapshot?.scope, "apps/goal-board");
-        assert.deepEqual(snapshot?.coverage, { tool: "goal-board", version: "0.1.0", format: "lcov" });
+        assert.equal(snapshot?.coverage.tool, "c8");
         const file = snapshot?.files.find((candidate) => candidate.path === "apps/goal-board/src/value.ts");
         assert.equal(file?.functions[0]?.name, "value");
         assert.equal(file?.functions[0]?.coverage, 1);
@@ -284,52 +215,30 @@ test("metrics refresh collects the Goal Board scope through its coverage entry",
     }
 });
 
-test("metrics refresh fails at the node baseline even when LCOV was written", { timeout: 60_000 }, async () => {
-    const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-baseline-"));
-    const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-baseline-home-"));
+test("metrics refresh keeps the Goal Board snapshot when its tests fail", { timeout: 60_000 }, async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-failing-"));
+    const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-failing-home-"));
     try {
-        await writeGoalBoardWorkspace(
-            workspace,
-            goalBoardCoverageEntry("apps/goal-board/src/value.ts", [
-                '    process.stderr.write("coverage_failed stage=node-baseline: Node coverage tests failed (exit code 1).\\n");',
-                "    process.exitCode = 1;",
-            ]),
+        await writeModulePackageJson(workspace);
+        await writeCrapFixture(workspace, "apps/goal-board");
+        await writeFile(
+            join(workspace, "apps", "goal-board", "test", "value.test.ts"),
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { value } from "../src/value";',
+                'test("value", () => {',
+                "    assert.equal(value(true), 2);",
+                "});",
+            ].join("\n"),
         );
         const previous = await writeExistingGoalBoardSnapshot(workspace, home);
 
         const { exitCode, output, errors } = await runMetricsRefresh(workspace, home, "apps/goal-board");
 
         assert.equal(exitCode, 1);
-        assert.match(errors.join("\n"), /stage=node-baseline/);
+        assert.match(errors.join("\n"), /CRAP tests failed for apps\/goal-board \(exit code 1\)/);
         assert.deepEqual(output, []);
-        const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home });
-        const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspace);
-        const [preserved] = await readCrapSnapshots(workspacePaths.workspaceDirectory);
-        assert.deepEqual(preserved, previous);
-    } finally {
-        await rm(workspace, { recursive: true, force: true });
-        await rm(home, { recursive: true, force: true });
-    }
-});
-
-test("metrics refresh keeps the Goal Board snapshot when browser collection fails", { timeout: 60_000 }, async () => {
-    const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-browser-"));
-    const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-browser-home-"));
-    try {
-        await writeGoalBoardWorkspace(
-            workspace,
-            [
-                'process.stderr.write("coverage_failed stage=browser scenario=session-open: page crashed\\n");',
-                "process.exitCode = 1;",
-            ].join("\n"),
-        );
-        const previous = await writeExistingGoalBoardSnapshot(workspace, home);
-
-        const { exitCode, errors } = await runMetricsRefresh(workspace, home, "apps/goal-board");
-
-        assert.equal(exitCode, 1);
-        assert.match(errors.join("\n"), /stage=browser/);
-        assert.match(errors.join("\n"), /session-open/);
         const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home });
         const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspace);
         const [preserved] = await readCrapSnapshots(workspacePaths.workspaceDirectory);
@@ -385,17 +294,27 @@ test("metrics refresh rejects a Goal Board report without matching source record
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-mismatch-"));
     const home = await mkdtemp(join(tmpdir(), "lazygoal-metrics-goal-board-mismatch-home-"));
     try {
-        await writeGoalBoardWorkspace(
-            workspace,
-            goalBoardCoverageEntry("packages/other/src/value.ts"),
+        await writeModulePackageJson(workspace);
+        await writeCrapFixture(workspace, "apps/goal-board");
+        await writeCrapFixture(workspace, "packages/other");
+        // 只加载其它包的源码，Goal Board 报告因此没有任何匹配自身 src 的记录。
+        await writeFile(
+            join(workspace, "apps", "goal-board", "test", "value.test.ts"),
+            [
+                'import assert from "node:assert/strict";',
+                'import { test } from "node:test";',
+                'import { value } from "../../../packages/other/src/value";',
+                'test("imports another package", () => {',
+                "    assert.equal(value(true), 1);",
+                "});",
+            ].join("\n"),
         );
         const previous = await writeExistingGoalBoardSnapshot(workspace, home);
 
         const { exitCode, errors } = await runMetricsRefresh(workspace, home, "apps/goal-board");
 
         assert.equal(exitCode, 1);
-        assert.match(errors.join("\n"), /stage=verify/);
-        assert.match(errors.join("\n"), /apps\/goal-board\/src/);
+        assert.match(errors.join("\n"), /Goal Board coverage has no records matching apps\/goal-board\/src\./);
         const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: home });
         const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspace);
         const [preserved] = await readCrapSnapshots(workspacePaths.workspaceDirectory);

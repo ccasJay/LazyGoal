@@ -10,7 +10,7 @@
 
 ## Web 服务
 
-`node bin/lazygoal.cjs metrics refresh --scope packages/runtime`、`--scope apps/goal-server` 与 `--scope apps/goal-board` 在启动 Web 服务前直接分派到 ArchViewer 的 CRAP 刷新入口。命令按实际工作区根解析数据目录，linked worktree 使用各自的真实路径；现有 Web 路由读取同一目录下的快照。包与 Goal Server 用锁定的 c8 采集各自测试，Goal Board 调用自己的完整覆盖率入口（Node 基线、带 source map 的构建、浏览器场景与合并报告）。每个范围独立采集并原子替换自己的快照，刷新一个范围不会改动其他范围。刷新成功输出范围、文件数、函数数与采集时间，失败返回非零退出码并保留该范围的上一份成功快照。同一服务还挂载 `POST /api/project/architecture/metrics/refresh` 与对应的 `GET` 状态查询；网页启动的采集使用同一工作区数据目录与采集入口，任务状态属于当前路由实例，成功后页面重新读取架构图即可看到新快照。
+`node bin/lazygoal.cjs metrics refresh --scope packages/runtime`、`--scope apps/goal-server` 与 `--scope apps/goal-board` 直接分派到 ArchViewer 的 CRAP 刷新入口。命令按实际工作区根解析数据目录，linked worktree 使用各自的真实路径；桌面项目路由读取同一目录下的快照。每个范围都用锁定的 c8 采集 `<scope>/test`，Goal Board 还要求报告至少关联一条自身源码记录。每个范围独立采集并原子替换自己的快照，刷新一个范围不会改动其他范围。刷新成功输出范围、文件数、函数数与采集时间，失败返回非零退出码并保留该范围的上一份成功快照。桌面 sidecar 还挂载 `POST /api/project/architecture/metrics/refresh` 与对应的 `GET` 状态查询；桌面 ArchViewer 启动的采集使用同一工作区数据目录与采集入口，任务状态属于当前路由实例，成功后页面重新读取架构图即可看到新快照。
 
 Supervisor 保存 Worker 快照后会通知 Web 指标订阅重新读取用量。订阅读取同一 Run 的持久化调用记录，因此 Activity 与 Context 指标可以在页面保持打开时一起更新。
 
