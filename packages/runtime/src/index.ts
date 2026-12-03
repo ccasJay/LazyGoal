@@ -54,6 +54,7 @@ export type {
 export { findTools } from "./tool-discovery";
 export type { ToolDiscoveryResult } from "./tool-discovery";
 export {
+    MAX_MODEL_REQUEST_ATTEMPTS,
     ModelRequestRetriesExhaustedError,
 } from "./model-request-failure";
 export { CompletionReviewInputBudgetError } from "./step-executor";
