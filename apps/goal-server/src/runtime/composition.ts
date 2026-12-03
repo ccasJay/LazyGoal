@@ -369,6 +369,14 @@ export interface RuntimeCompositionOptions {
     readonly cwd?: string;
     /** 将执行工作目录映射回拥有权限账本的项目根目录。 */
     readonly workspaceIdentityRoot?: string;
+    /**
+     * 与执行根并列的已挂载目录绝对路径。
+     *
+     * @remarks
+     * 透传给默认工具注册与其沙箱：这些目录内的读写被允许，但仍按现有权限与审批裁决；
+     * 相对路径仍以执行根为基解析。省略时工具只覆盖执行根。
+     */
+    readonly additionalRoots?: readonly string[] | undefined;
     readonly dataDirectory?: string;
     readonly env?: NodeJS.ProcessEnv;
     /**
@@ -950,6 +958,7 @@ async function assembleRuntimeComposition(
         toolRegistry = new InMemoryToolRegistry(createDefaultToolRegistrations(workspaceRoot, {
             processManager,
             processSessionStore,
+            additionalRoots: options.additionalRoots,
         }));
     }
 

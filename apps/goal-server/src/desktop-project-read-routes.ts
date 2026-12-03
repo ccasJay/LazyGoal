@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
     createBrowserArchitectureRoutes,
+    createBrowserGoalArchitectureRoutes,
     createBrowserModelInputRoutes,
     createBrowserRunArtifactRoutes,
     createBrowserRunSpecRoutes,
@@ -21,17 +22,24 @@ const execute = promisify(execFile);
  * workspace、architecture、trajectory、model-inputs 与 spec-drafts 复用 Web 入口的
  * 路由工厂；architecture 从当前项目的数据目录读取快照，并通过项目端口启动采集。
  * metrics 的公开路径不带 `/api` 前缀，因此挂到 `/api` 前缀下。
+ * Goal 级 architecture 路由挂在 `/api/goals/{goalId}/architecture`：扫描根取该 Goal
+ * 快照的执行目录，执行目录不存在时报告原位置，不退化为项目根。项目级 architecture
+ * 路由仍按项目执行根提供，供尚未按 Goal 读取的调用方使用。
  * 指标路由使用同一 Origin allowlist，页面源不必与回环服务同源。文件产物操作由
  * Desktop 本机路由复核已提交来源与当前文件后调用 macOS。
  *
  * @param dependencies - 项目 Runtime 的只读依赖视图。
  * @param allowedOrigins - 启动方注入的页面 Origin allowlist。
- * @param refreshMetrics - 绑定到同一个项目的指标采集入口。
+ * @param refreshMetrics - 绑定到项目执行根的指标采集入口。
+ * @param refreshGoalMetrics - 绑定到 Goal 执行目录的指标采集入口。
  * @returns 由项目子应用按前缀挂载的路由列表。
  * @example
  * ```ts
  * const routes = createDesktopProjectReadRoutes(
- *     project.createReadApiDependencies(), allowedOrigins, (scope) => project.refreshArchitectureMetrics(scope),
+ *     project.createReadApiDependencies(),
+ *     allowedOrigins,
+ *     (scope) => project.refreshArchitectureMetrics(scope),
+ *     (executionRoot, scope) => project.refreshGoalArchitectureMetrics(executionRoot, scope),
  * );
  * ```
  */
@@ -39,6 +47,7 @@ export function createDesktopProjectReadRoutes(
     dependencies: ProjectReadApiDependencies,
     allowedOrigins: ReadonlySet<string>,
     refreshMetrics: (scope: string) => Promise<CrapRefreshResult>,
+    refreshGoalMetrics: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>,
 ): readonly BrowserProjectExtraRoute[] {
     return [
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },
@@ -59,6 +68,13 @@ export function createDesktopProjectReadRoutes(
             routes: createBrowserArchitectureRoutes(dependencies.workspaceRoot, {
                 workspaceDataDirectory: dependencies.workspaceDataDirectory,
                 refreshMetrics,
+            }),
+        },
+        {
+            prefix: "/api",
+            routes: createBrowserGoalArchitectureRoutes(dependencies.workspaceGoalStore, {
+                workspaceDataDirectory: dependencies.workspaceDataDirectory,
+                refreshMetrics: refreshGoalMetrics,
             }),
         },
         {

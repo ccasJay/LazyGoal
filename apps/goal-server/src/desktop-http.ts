@@ -16,10 +16,10 @@ import {
     createDefaultProviderRegistry,
 } from "../../../packages/llm-adapters/src/index";
 import { createLlmModelCatalog } from "../../../packages/model-catalog/src/index";
+import { ProjectRegistryFileError } from "../../../packages/config/src/index";
 import { LocalHost, ProjectClosingError } from "./local-host";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 import { createDesktopProjectRegistryPort } from "./desktop-project-registry-port";
-import { openProjectForHttp } from "./project-open-result";
 import { ProjectRegistry } from "./project-registry";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
@@ -51,7 +51,8 @@ export interface DesktopHttpServerOptions {
  *
  * @remarks
  * 服务只绑定 IPv4 回环地址；打开的项目由同一个 `LocalHost` 管理，Goal 路由按
- * `workspaceId` 委派到对应实例。关闭先停止 HTTP 监听，再结算宿主中的全部项目。
+ * `projectId` 委派到对应实例。项目只能通过登记表创建与打开。关闭先停止 HTTP 监听，
+ * 再结算宿主中的全部项目。
  *
  * @example
  * ```ts
@@ -88,8 +89,9 @@ export interface DesktopHttpServer {
  *
  * @remarks
  * 复用 Web 入口的 Goal 路由、只读路由与 SSE 编码，只把固定的单项目数据源换成按
- * `workspaceId` 解析的项目实例。设置与 Provider 动作由宿主提供，打开项目之前即可用。
- * 宿主与项目作用域路由共用同一个 Bearer 校验。
+ * `projectId` 解析的项目实例。设置与 Provider 动作由宿主提供，打开项目之前即可用；
+ * 项目登记表是项目创建、目录与主目录的唯一入口。宿主与项目作用域路由共用同一个
+ * Bearer 校验。
  * 跨源请求先按 `LAZYGOAL_ALLOWED_ORIGINS` allowlist 校验；预检在 Bearer 之前结算。
  * 本函数不启动 Tauri、不选择目录，也不生成端口报告；这些由调用方在进程边界完成。
  *
@@ -108,9 +110,11 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     }
     const env = options.env ?? process.env;
     const allowedOrigins = readAllowedOrigins(env);
+    const registry = new ProjectRegistry(env);
     const host = new LocalHost({
         env: { ...env, [DESKTOP_PROJECT_RUNTIME_ENV]: "1" },
         externalId: options.externalId ?? "desktop-host",
+        registry,
     });
     const guard: HttpServiceMiddleware = async (context, next) => {
         context.header("cache-control", "no-store");
@@ -137,16 +141,33 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         discover: (input, options) => modelCatalog.discover(input, options),
         writeSettings: request => host.writeSettings(request),
     })));
-    const registry = new ProjectRegistry(env);
     service.mount("/", createBrowserProjectRegistryRoutes(
         createDesktopProjectRegistryPort({ host, registry }),
     ));
     service.mount("/", createBrowserProjectRoutes({
-        open: (directory) => openProjectForHttp(host, directory),
-        list: () => host.listProjects(),
-        close: async (workspaceId) => {
+        async list() {
+            let registered;
             try {
-                await host.closeProject(workspaceId);
+                registered = await registry.list();
+            } catch (error) {
+                if (error instanceof ProjectRegistryFileError) {
+                    return { ok: false, error: "project_registry_invalid" };
+                }
+                throw error;
+            }
+            const projects = host.listProjects().flatMap((project) => {
+                const entry = registered.find((candidate) => candidate.projectId === project.projectId);
+                return entry === undefined ? [] : [{
+                    projectId: project.projectId,
+                    name: entry.name,
+                    mainFolderRoot: project.workspaceRoot,
+                }];
+            });
+            return { ok: true, projects };
+        },
+        close: async (projectId) => {
+            try {
+                await host.closeProject(projectId);
                 return { ok: true };
             } catch (error) {
                 return { ok: false, error: error instanceof ProjectClosingError ? "project_closing" : "project_close_failed" };
@@ -154,14 +175,15 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         },
     }));
     service.mount("/", createBrowserProjectGoalRoutes({
-        resolve: (workspaceId) => host.findProject(workspaceId)?.createGoalApiPort(),
-        createExtraRoutes: (workspaceId) => {
-            const project = host.findProject(workspaceId);
+        resolve: (projectId) => host.findProject(projectId)?.createGoalApiPort(),
+        createExtraRoutes: (projectId) => {
+            const project = host.findProject(projectId);
             if (project === undefined) return undefined;
             return createDesktopProjectReadRoutes(
                 project.createReadApiDependencies(),
                 allowedOrigins,
                 (scope) => project.refreshArchitectureMetrics(scope),
+                (executionRoot, scope) => project.refreshGoalArchitectureMetrics(executionRoot, scope),
             );
         },
     }));

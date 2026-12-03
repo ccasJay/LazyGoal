@@ -14,6 +14,7 @@ import type {
     BrowserArchitectureSourceRevision,
 } from "../../../web-contracts/src/index";
 import { browserArchitectureMetricsRefreshRequestBinding } from "../../../web-contracts/src/index";
+import type { GoalStore } from "../../../runtime/src/index";
 
 import {
     APP_DEPENDENCY_RULE,
@@ -650,6 +651,264 @@ export function createBrowserArchitectureRoutes(
     });
 
     return routes;
+}
+
+/**
+ * Goal 级架构路由的依赖。
+ *
+ * @remarks
+ * 扫描根不在这里给出：每条请求都从 Goal 快照的授权工作区解析执行目录，因此切换项目
+ * 主目录不会把旧 Goal 的请求指向别的位置。`workspaceDataDirectory` 只控制读取已有指标
+ * 快照；只有注入 `refreshMetrics` 时才允许 HTTP 启动采集。
+ *
+ * @example
+ * ```ts
+ * const options: GoalArchitectureRouteOptions = {
+ *     workspaceDataDirectory,
+ *     refreshMetrics: (executionRoot, scope) => refreshArchitectureCrap({ workspaceRoot: executionRoot, scope }),
+ * };
+ * ```
+ */
+export interface GoalArchitectureRouteOptions {
+    /** 该项目的数据目录；架构图从这里附带 CRAP 指标快照。 */
+    readonly workspaceDataDirectory: string;
+    /**
+     * 在 Goal 的实际执行目录启动指标采集。
+     *
+     * @param executionRoot - 本请求解析出的执行目录绝对路径。
+     * @param scope - 已通过扫描范围校验的组件身份。
+     */
+    readonly refreshMetrics?: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>;
+}
+
+/** 一条 Goal 架构请求解析出的执行目录。 */
+type GoalExecutionSource =
+    | { readonly ok: true; readonly root: string }
+    | {
+        readonly ok: false;
+        readonly status: 404 | 503;
+        readonly body: { readonly error: string; readonly directory?: string };
+    };
+
+/**
+ * 创建按 Goal 实际执行目录读取架构数据与引用预览的只读路由。
+ *
+ * @remarks
+ * 提供 `GET /api/goals/{goalId}/architecture`、
+ * `GET /api/goals/{goalId}/architecture/source-revision`、
+ * `GET /api/goals/{goalId}/architecture/reference`、
+ * `POST /api/goals/{goalId}/architecture/metrics/refresh` 与读取采集状态的同名 GET。
+ * 扫描根取 Goal 快照的 `authorization.workspace.executionRoot`：本地执行读取原目录，
+ * worktree 执行读取该 worktree。执行目录不存在或不是目录时返回
+ * 503 `architecture_source_missing` 并带上原目录，不退化为项目根；Goal 不存在返回
+ * 404 `goal_not_found`；快照没有授权工作区时返回 503 `architecture_source_missing`
+ * 且不带目录。指标采集按 Goal 串行：同一 Goal 已有采集时返回 409
+ * `metrics_refresh_in_progress`，不同 Goal 可以并行。扫描、引用与采集的其余状态码与
+ * {@link createBrowserArchitectureRoutes} 一致。外层须挂载会话访问控制，并把它挂到
+ * 项目作用域子应用的 `/api` 前缀下。
+ *
+ * @param goals - 项目正式 Goal Store 的读取端口；只用于解析执行目录。
+ * @param options - 指标快照目录与可选的采集入口。
+ * @returns 挂载到项目子应用的路由。
+ * @example
+ * ```ts
+ * httpService.mount("/", createBrowserGoalArchitectureRoutes(goalStore, {
+ *     workspaceDataDirectory: projectDataDirectory,
+ *     refreshMetrics: (root, scope) => refreshArchitectureCrap({ workspaceRoot: root, scope }),
+ * }));
+ * ```
+ */
+export function createBrowserGoalArchitectureRoutes(
+    goals: Pick<GoalStore, "restore">,
+    options: GoalArchitectureRouteOptions,
+): Hono {
+    const scanOptions: ArchitectureScanOptions = { workspaceDataDirectory: options.workspaceDataDirectory };
+    const refreshMetrics = options.refreshMetrics;
+    const metricsStatuses = new Map<string, BrowserArchitectureMetricsRefreshStatus>();
+    const activeScopeByGoal = new Map<string, string>();
+
+    const routes = new Hono();
+
+    /**
+     * 解析请求目标 Goal 的执行目录。
+     *
+     * @param goalId - URL 路径中的 Goal 身份。
+     * @returns 执行目录，或需要直接返回的 404／503 拒绝体。
+     */
+    const readExecutionSource = async (goalId: string): Promise<GoalExecutionSource> => {
+        let executionRoot: string | undefined;
+        try {
+            const goal = await goals.restore(goalId);
+            if (goal === undefined) return { ok: false, status: 404, body: { error: "goal_not_found" } };
+            executionRoot = goal.definition.triggerContext?.authorization.workspace.executionRoot;
+        } catch {
+            return { ok: false, status: 503, body: { error: "architecture_unavailable" } };
+        }
+        if (executionRoot === undefined) {
+            return { ok: false, status: 503, body: { error: "architecture_source_missing" } };
+        }
+        try {
+            if ((await stat(executionRoot)).isDirectory()) return { ok: true, root: executionRoot };
+        } catch {
+            // 无法读取执行目录时同样报告原位置，由页面提示该 Goal 的位置已不可用。
+        }
+        return {
+            ok: false,
+            status: 503,
+            body: { error: "architecture_source_missing", directory: executionRoot },
+        };
+    };
+
+    routes.post("/goals/:goalId/architecture/metrics/refresh", async (context) => {
+        if (refreshMetrics === undefined) {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
+        const goalId = context.req.param("goalId");
+        const source = await readExecutionSource(goalId);
+        if (!source.ok) return context.json(source.body, source.status);
+        let body: unknown;
+        try {
+            body = await context.req.json();
+        } catch {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        const parsed = browserArchitectureMetricsRefreshRequestBinding.read(body, "strip");
+        if (!parsed.ok || !isCollectableScope(parsed.data.scope)) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        let collectable: boolean;
+        try {
+            collectable = await isCollectableComponent(source.root, parsed.data.scope);
+        } catch {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
+        if (!collectable) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        if (activeScopeByGoal.has(goalId)) {
+            return context.json({ error: "metrics_refresh_in_progress" }, 409);
+        }
+
+        const scope = parsed.data.scope;
+        const key = metricsKey(goalId, scope);
+        activeScopeByGoal.set(goalId, scope);
+        const running: BrowserArchitectureMetricsRefreshStatus = { scope, state: "running" };
+        metricsStatuses.set(key, running);
+        void runGoalMetricsRefresh({
+            goalId,
+            scope,
+            executionRoot: source.root,
+            refresh: refreshMetrics,
+            statuses: metricsStatuses,
+            activeScopeByGoal,
+        });
+        return context.json(running, 202);
+    });
+
+    routes.get("/goals/:goalId/architecture/metrics/refresh", async (context) => {
+        if (refreshMetrics === undefined) {
+            return context.json({ error: "metrics_refresh_unavailable" }, 503);
+        }
+        const goalId = context.req.param("goalId");
+        const scope = context.req.query("scope");
+        if (scope === undefined || !isCollectableScope(scope)) {
+            return context.json({ error: "metrics_scope_invalid" }, 400);
+        }
+        const source = await readExecutionSource(goalId);
+        if (!source.ok) return context.json(source.body, source.status);
+        const status = metricsStatuses.get(metricsKey(goalId, scope)) ?? { scope, state: "idle" };
+        return context.json(status satisfies BrowserArchitectureMetricsRefreshStatus);
+    });
+
+    routes.get("/goals/:goalId/architecture", async (context) => {
+        const source = await readExecutionSource(context.req.param("goalId"));
+        if (!source.ok) return context.json(source.body, source.status);
+        try {
+            const graph = await scanWorkspaceArchitecture(source.root, scanOptions);
+            return context.json(graph satisfies BrowserArchitectureGraph);
+        } catch (error) {
+            return error instanceof ArchviewerConfigError
+                ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
+                : context.json({ error: "architecture_unavailable" }, 503);
+        }
+    });
+
+    routes.get("/goals/:goalId/architecture/source-revision", async (context) => {
+        const source = await readExecutionSource(context.req.param("goalId"));
+        if (!source.ok) return context.json(source.body, source.status);
+        try {
+            const sourceRevision = await readWorkspaceSourceRevision(source.root);
+            return context.json({ sourceRevision } satisfies BrowserArchitectureSourceRevision);
+        } catch {
+            return context.json({ error: "architecture_unavailable" }, 503);
+        }
+    });
+
+    routes.get("/goals/:goalId/architecture/reference", async (context) => {
+        const fromFile = context.req.query("from");
+        const toFile = context.req.query("to");
+        if (fromFile === undefined || toFile === undefined) {
+            return context.json({ error: "reference_unavailable" }, 400);
+        }
+        const kind = parseReferenceKind(context.req.query("kind"));
+        if (kind === "invalid") {
+            return context.json({ error: "reference_unavailable" }, 400);
+        }
+        const source = await readExecutionSource(context.req.param("goalId"));
+        if (!source.ok) return context.json(source.body, source.status);
+        try {
+            const result = await readArchitectureReference(source.root, fromFile, toFile, kind);
+            if (!result.ok) {
+                return context.json(
+                    { error: result.error },
+                    result.error === "reference_not_found" ? 404 : 400,
+                );
+            }
+            return context.json(result.preview satisfies BrowserArchitectureReferencePreview);
+        } catch {
+            return context.json({ error: "reference_unavailable" }, 503);
+        }
+    });
+
+    return routes;
+}
+
+/** 采集状态的键：同一组件的状态按 Goal 分开保存。 */
+function metricsKey(goalId: string, scope: string): string {
+    return `${goalId}\u0000${scope}`;
+}
+
+/**
+ * 执行一次 Goal 级指标采集并按结果更新任务状态。
+ *
+ * @remarks
+ * 与项目级采集共用失败原因收敛规则；无论成功、失败还是抛错都会释放该 Goal 的活动
+ * 任务，使后续请求可以重新开始。
+ */
+async function runGoalMetricsRefresh(input: {
+    readonly goalId: string;
+    readonly scope: string;
+    readonly executionRoot: string;
+    readonly refresh: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>;
+    readonly statuses: Map<string, BrowserArchitectureMetricsRefreshStatus>;
+    readonly activeScopeByGoal: Map<string, string>;
+}): Promise<void> {
+    const { goalId, scope, executionRoot, refresh, statuses, activeScopeByGoal } = input;
+    const key = metricsKey(goalId, scope);
+    try {
+        const result = await refresh(executionRoot, scope);
+        statuses.set(key, result.ok
+            ? { scope, state: "succeeded", collectedAt: result.collectedAt }
+            : { scope, state: "failed", error: metricsFailureReason(result.error) });
+    } catch (error) {
+        statuses.set(key, {
+            scope,
+            state: "failed",
+            error: metricsFailureReason(error instanceof Error ? error.message : String(error)),
+        });
+    } finally {
+        if (activeScopeByGoal.get(goalId) === scope) activeScopeByGoal.delete(goalId);
+    }
 }
 
 /**

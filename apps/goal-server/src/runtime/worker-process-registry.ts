@@ -30,6 +30,8 @@ export interface WorkerProcessRegistration {
     readonly workspaceIdentityRoot: string;
     readonly projectRoot: string;
     readonly executionRoot: string;
+    /** 该 Worker 的工具与沙箱可访问的其他已挂载目录；没有附加目录时为空数组。 */
+    readonly additionalRoots: readonly string[];
 }
 
 /**
@@ -225,10 +227,15 @@ function isAlreadyExists(error: unknown): boolean {
 /**
  * 为新 Worker 创建可恢复的本机通道登记。
  *
+ * @remarks
+ * 附加根随注册一起持久化，重新接管同一 Worker 时按它启动时的根集合恢复，不会因为主目录或
+ * 挂载列表变化而改变正在运行的 Worker 的访问范围。
+ *
  * @param dataDirectory - 当前 LazyGoal 数据目录。
  * @param workerId - 新 Worker 的稳定逻辑身份。
  * @param generation - 此 OS 进程代次。
  * @param workspace - 已授权的项目与执行工作区。
+ * @param additionalRoots - 工具与沙箱可访问的其他已挂载目录绝对路径。
  * @returns 已以私有权限持久化的注册信息。
  * @throws 身份冲突或文件系统写入失败时抛出。
  */
@@ -237,6 +244,7 @@ export async function createWorkerProcessRegistration(
     workerId: string,
     generation: string,
     workspace: { readonly projectRoot: string; readonly executionRoot: string },
+    additionalRoots: readonly string[],
 ): Promise<WorkerProcessRegistration> {
     if (!workerId.trim() || !generation.trim()) throw new Error("Worker identity is required");
     const directory = registryDirectory(dataDirectory);
@@ -257,6 +265,7 @@ export async function createWorkerProcessRegistration(
         workspaceIdentityRoot: workspace.projectRoot,
         projectRoot: workspace.projectRoot,
         executionRoot: workspace.executionRoot,
+        additionalRoots: [...additionalRoots],
     };
     const path = registrationFile(dataDirectory, workerId);
     const temporary = `${path}.${randomBytes(8).toString("hex")}.tmp`;
@@ -333,7 +342,9 @@ function isRegistration(value: unknown): value is WorkerProcessRegistration {
     if (typeof value !== "object" || value === null) return false;
     const item = value as Record<string, unknown>;
     return ["workerId", "generation", "socketPath", "journalPath", "secret", "cwd", "workspaceIdentityRoot", "projectRoot", "executionRoot"]
-        .every((key) => typeof item[key] === "string" && (item[key] as string).trim().length > 0);
+        .every((key) => typeof item[key] === "string" && (item[key] as string).trim().length > 0)
+        && Array.isArray(item.additionalRoots)
+        && item.additionalRoots.every((root: unknown) => typeof root === "string" && root.trim().length > 0);
 }
 
 function isMissing(error: unknown): boolean {

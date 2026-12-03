@@ -186,6 +186,9 @@ export interface SupervisorWorkerProcessOptions {
 /** Worker bundle 入口的进程级覆盖变量；由打包 sidecar 指向同级 `.mjs`。 */
 export const WORKER_ENTRY_ENV = "LAZYGOAL_WORKER_ENTRY";
 
+/** Worker 工具与沙箱可访问的附加根目录；以 JSON 数组传入，缺省表示没有附加根。 */
+export const WORKER_ADDITIONAL_ROOTS_ENV = "LAZYGOAL_WORKER_ADDITIONAL_ROOTS";
+
 /**
  * 解析后的 Worker 进程入口。
  *
@@ -415,7 +418,8 @@ export class SupervisorWorkerProcess {
                 LAZYGOAL_WORKSPACE_IDENTITY_ROOT: options.workspaceIdentityRoot,
                 LAZYGOAL_WORKER_SOCKET_PATH: options.registration.socketPath,
                 LAZYGOAL_WORKER_JOURNAL_PATH: options.registration.journalPath,
-                LAZYGOAL_WORKER_SECRET: options.registration.secret },
+                LAZYGOAL_WORKER_SECRET: options.registration.secret,
+                [WORKER_ADDITIONAL_ROOTS_ENV]: JSON.stringify(options.registration.additionalRoots) },
             execArgv: launch.packaged ? [DISABLE_EXPERIMENTAL_WARNING] : process.execArgv,
             stdio,
         });

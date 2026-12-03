@@ -230,6 +230,14 @@ export class WorkerScheduler {
         readonly cwd: string;
         readonly dataDirectory: string;
         readonly env?: NodeJS.ProcessEnv;
+        /**
+         * 本项目已挂载的其他目录绝对路径。
+         *
+         * @remarks
+         * 只随新 Worker 注册传给它的工具与沙箱，扩大合法路径集合；运行中 Worker 保留它启动时
+         * 拿到的根集合，权限与审批裁决不变。
+         */
+        readonly additionalRoots?: readonly string[] | undefined;
         /** Worker 快照保存后通知宿主刷新只读指标。回调失败不影响快照提交。 */
         readonly notifyGoalSaved?: (goalId: string) => void;
         /** Worker 发起或结束模型调用时通知宿主跟踪活跃调用并唤醒只读指标刷新。 */
@@ -314,7 +322,13 @@ export class WorkerScheduler {
         if (!workspace.projectRoot.trim() || !workspace.executionRoot.trim()) throw new Error("Worker Goal creation requires an authorized workspace");
         const workerId = `worker-creation-${randomUUID()}`;
         const generation = randomUUID();
-        const registration = await createWorkerProcessRegistration(this.options.dataDirectory, workerId, generation, workspace);
+        const registration = await createWorkerProcessRegistration(
+            this.options.dataDirectory,
+            workerId,
+            generation,
+            workspace,
+            this.options.additionalRoots ?? [],
+        );
         let process: SupervisorWorkerProcess | undefined;
         try {
             process = await SupervisorWorkerProcess.start(this.workerOptions(registration));
@@ -1118,7 +1132,13 @@ export class WorkerScheduler {
             if (slot === undefined) {
                 const workerId = `worker-${randomUUID()}`;
                 const generation = randomUUID();
-                const registration = await createWorkerProcessRegistration(this.options.dataDirectory, workerId, generation, workspace);
+                const registration = await createWorkerProcessRegistration(
+                    this.options.dataDirectory,
+                    workerId,
+                    generation,
+                    workspace,
+                    this.options.additionalRoots ?? [],
+                );
                 let process: SupervisorWorkerProcess;
                 try {
                     process = await SupervisorWorkerProcess.start(this.workerOptions(registration));

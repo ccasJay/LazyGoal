@@ -133,6 +133,49 @@ export interface BrowserProviderActionPort {
 }
 
 /**
+ * Goal 创建时授权的项目目录是否仍可执行。
+ *
+ * @remarks
+ * 判定的是「Goal 快照记录的项目目录是否仍属于该项目当前挂载的目录」，与目录当前是否
+ * 存在于磁盘无关：目录被短暂移走仍算已挂载，重新挂载同一路径后无需改写快照。
+ * `unauthorized` 表示快照没有授权工作区（例如更早的历史快照），此时沿用既有受理判定。
+ *
+ * @example
+ * ```ts
+ * const mount: BrowserGoalWorkspaceMount = { state: "unmounted", directory: "/workspace/project" };
+ * ```
+ */
+export type BrowserGoalWorkspaceMount =
+    /** 授权目录仍在项目挂载范围内，可以继续执行。 */
+    | { readonly state: "mounted" }
+    /** 授权目录已从项目移除；`directory` 是快照记录的规范化绝对路径。 */
+    | { readonly state: "unmounted"; readonly directory: string }
+    /** 快照没有授权工作区，续跑入口沿用既有受理判定。 */
+    | { readonly state: "unauthorized" };
+
+/**
+ * 续跑入口因原项目目录未挂载而返回的拒绝体。
+ *
+ * @remarks
+ * 只由会推进执行的续跑入口返回，读取 Goal 详情、轨迹与归档不受影响。`directory` 是
+ * Goal 快照记录的规范化绝对路径，界面据此提示重新挂载该目录。
+ *
+ * @example
+ * ```ts
+ * const body: BrowserGoalWorkspaceUnmountedError = {
+ *     error: "goal_workspace_unmounted",
+ *     directory: "/workspace/project",
+ * };
+ * ```
+ */
+export interface BrowserGoalWorkspaceUnmountedError {
+    /** 稳定错误码；HTTP 状态固定为 400。 */
+    readonly error: "goal_workspace_unmounted";
+    /** Goal 创建时授权的项目目录绝对路径。 */
+    readonly directory: string;
+}
+
+/**
  * 浏览器 Goal API 使用的白名单数据边界。
  *
  * @remarks
@@ -295,6 +338,26 @@ export interface BrowserGoalApiPort {
      * @throws 底层存储写入失败时拒绝。
      */
     setPermissionProfile?(command: BrowserPermissionProfileCommand): Promise<BrowserPermissionProfileResult>;
+    /**
+     * 判定 Goal 创建时授权的项目目录是否仍可执行。
+     *
+     * @remarks
+     * 续跑入口在受理前调用它：`unmounted` 时 `POST /api/goals/{goalId}/inputs` 中会推进
+     * 执行的输入与 `POST /api/goals/{goalId}/supervisor` 的提升返回
+     * `400 goal_workspace_unmounted` 并带上原目录；控制命令入口以同一错误码拒绝
+     * `session_input`，其收据只携带错误码，原目录由 Goal 列表的执行位置提供。
+     * 读取详情、轨迹与归档不经过该判定。省略时路由不做挂载判定，沿用既有受理结果。
+     * 判定失败（例如登记表损坏）不阻止受理，由既有受理路径报告结果。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @returns 挂载状态；`unmounted` 时同时返回快照记录的项目目录。
+     * @example
+     * ```ts
+     * const mount = await source.goalWorkspaceMount?.("goal-1");
+     * if (mount?.state === "unmounted") console.warn(mount.directory);
+     * ```
+     */
+    goalWorkspaceMount?(goalId: string): Promise<BrowserGoalWorkspaceMount>;
 }
 
 /**
@@ -305,7 +368,9 @@ export interface BrowserGoalApiPort {
  *   会话事件流路由和 Hono 应用。
  * @remarks
  * 缺失 Goal 返回 404；Catalog、Snapshot 或 Trajectory 损坏统一返回 500 与稳定错误码，
- * 不回传存储错误文本，也不保留浏览器旧状态。外层 BrowserSessionAccess 中间件负责授权。
+ * 不回传存储错误文本，也不保留浏览器旧状态。端口报告 Goal 授权的项目目录已被移除时，
+ * 会推进执行的输入与 supervisor 提升返回 400 `goal_workspace_unmounted` 与原目录，
+ * 读取详情、轨迹与归档不受影响。外层 BrowserSessionAccess 中间件负责授权。
  * @example
  * ```ts
  * httpService.mount("/", createBrowserGoalRoutes(readPort));
@@ -783,6 +848,10 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         }
         const session = source.session;
         if (session === undefined) return context.json({ error: "session_unavailable" }, 503);
+        if (continuesExecution(parsed.command)) {
+            const rejection = await unmountedWorkspaceRejection(source, goalId);
+            if (rejection !== undefined) return context.json(rejection, 400);
+        }
         try {
             const result = await session.submit(goalId, parsed.command);
             if (result.ok) return context.json(result, result.existing ? 200 : 202);
@@ -828,6 +897,8 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
         if (promote === undefined) {
             return context.json({ error: "supervisor_failed" }, 500);
         }
+        const rejection = await unmountedWorkspaceRejection(source, goalId);
+        if (rejection !== undefined) return context.json(rejection, 400);
         try {
             const result = await promote(goalId, parsed.command);
             if (result.ok) {
@@ -1077,6 +1148,10 @@ async function dispatchControlIntent(
             }
             const session = source.session;
             if (session === undefined) return rejectedControl(command.intentId, "session_unavailable");
+            if (continuesExecution(command.input)
+                && await unmountedWorkspaceRejection(source, command.goalId) !== undefined) {
+                return rejectedControl(command.intentId, "goal_workspace_unmounted", 400);
+            }
             const result = await session.submit(command.goalId, command.input);
             if (result.ok) return acceptedControl(command.intentId, { kind: "session_input", result }, result.existing, result.existing ? 200 : 202);
             return rejectedControl(command.intentId, result.error, sessionInputErrorStatus(result.error));
@@ -1458,6 +1533,52 @@ async function readJsonBody(
     } catch {
         return { ok: false, error: "invalid_goal_input", status: 400 };
     }
+}
+
+/**
+ * 读取原项目目录未挂载时的拒绝体。
+ *
+ * @remarks
+ * 只有会推进执行的续跑入口调用它；`mounted`、`unauthorized`、端口未实现以及判定失败
+ * 都返回 `undefined`，由既有受理路径给出结论，避免门禁自己发明执行结果。
+ *
+ * @param source - Goal API 端口。
+ * @param goalId - 目标 Goal 的稳定标识。
+ * @returns 需要拒绝时带上原目录的拒绝体。
+ */
+async function unmountedWorkspaceRejection(
+    source: BrowserGoalApiPort,
+    goalId: string,
+): Promise<BrowserGoalWorkspaceUnmountedError | undefined> {
+    if (source.goalWorkspaceMount === undefined) return undefined;
+    let mount: BrowserGoalWorkspaceMount;
+    try {
+        mount = await source.goalWorkspaceMount(goalId);
+    } catch {
+        return undefined;
+    }
+    return mount.state === "unmounted"
+        ? { error: "goal_workspace_unmounted", directory: mount.directory }
+        : undefined;
+}
+
+/**
+ * 判定一条会话输入是否会推进执行。
+ *
+ * @remarks
+ * 停止运行（`interrupt`）、写入运行中 Run（`steer`）、队列管理（`queue_control`）与
+ * 上下文压缩（`compact`）不启动或恢复 Run，因此不要求原项目目录仍挂载；其余输入都
+ * 需要一个可用的执行位置。读取历史不经过本判定。
+ *
+ * @param command - 已通过 wire 校验的输入命令。
+ * @returns 会推进执行时为 `true`。
+ */
+function continuesExecution(command: BrowserSessionInputCommand): boolean {
+    return command.kind === "message"
+        || command.kind === "spec"
+        || command.kind === "respond"
+        || command.kind === "resume"
+        || command.kind === "retry";
 }
 
 /**

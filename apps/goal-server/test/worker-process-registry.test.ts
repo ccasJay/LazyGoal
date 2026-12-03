@@ -124,7 +124,7 @@ test("注册记录保存解析出的 socket 路径并可选地回退到共享临
         const registration = await createWorkerProcessRegistration(dataDirectory, "worker-registration", "generation-1", {
             projectRoot: root,
             executionRoot: root,
-        });
+        }, []);
         assert.equal(registration.socketPath, await resolveWorkerSocketPath(dataDirectory, "worker-registration"));
         assert.ok(Buffer.byteLength(registration.socketPath) <= workerSocketPathLimit());
     });
