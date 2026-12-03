@@ -155,7 +155,8 @@ export function useGoalBoardApp() {
   );
 
   const draftModelName = modelSelectionManager.draftModelId === null
-    ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null ? "Loading model…" : "Choose model")
+    ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null
+      && !modelSelectionManager.draftProvidersEmpty ? "Loading model…" : "Choose model")
     : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
   const sessionState = sessionManager.sessionState;
@@ -264,6 +265,7 @@ export function useGoalBoardApp() {
     draftModelId: modelSelectionManager.draftModelId,
     draftModelCatalog: modelSelectionManager.draftModelCatalog,
     draftModelError: modelSelectionManager.draftModelError,
+    draftProvidersEmpty: modelSelectionManager.draftProvidersEmpty,
     draftModelName,
     loadDraftDefault: modelSelectionManager.refreshDirectory,
   };

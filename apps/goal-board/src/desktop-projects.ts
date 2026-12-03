@@ -169,7 +169,7 @@ export async function listProjects(signal?: AbortSignal): Promise<readonly Deskt
  *
  * @remarks
  * 已打开的项目复用现有实例并返回同一标识，因此重复打开不会新建项目。错误码
- * `project_model_configuration_required` 表示 sidecar 的 Home 缺少 Provider 或默认模型选择；
+ * `project_model_configuration_required` 表示 sidecar 的 Home 没有可用的 Provider 连接；
  * `project_settings_invalid` 表示 `settings.json` 的 JSON 语法或结构无效。补齐或修正配置后
  * 可以重新打开同一目录。
  *

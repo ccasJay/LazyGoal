@@ -113,6 +113,11 @@ export function useModelSelection({
     && view.sources.kind === "ready" && draftGroup?.kind !== "loading") {
     draftModelError = "The selected model is unavailable. Choose another model.";
   }
+  // A Home without any provider connection reports no sources; the draft then asks for a
+  // connection instead of repeating the catalog failure copy.
+  const draftProvidersEmpty = draftSessionOpen && view.sources.kind === "ready"
+    && (directoryValue(view.sources)?.sources.length ?? 0) === 0;
+  if (draftProvidersEmpty) draftModelError = null;
 
   const chooseModel = useCallback(
     async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void | "pending"> => {
@@ -303,6 +308,7 @@ export function useModelSelection({
     draftModelId,
     draftModelConnectionName: isDesktopRuntime() ? draftModelCatalog?.name : undefined,
     draftModelError,
+    draftProvidersEmpty,
     directoryView: draftChoice !== undefined && draftModelCatalog !== null
       ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
       : view,

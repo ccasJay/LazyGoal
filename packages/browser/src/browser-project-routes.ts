@@ -120,7 +120,7 @@ export interface BrowserProjectPort {
  *
  * @remarks
  * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁返回 `409 project_locked`，
- * 上一实例仍在结算返回 `409 project_closing`，Home 缺少可用的模型配置返回 `409 project_model_configuration_required`，
+ * 上一实例仍在结算返回 `409 project_closing`，Home 没有可用的 Provider 连接返回 `409 project_model_configuration_required`，
  * `settings.json` 语法或结构无效返回 `409 project_settings_invalid`，需要读取的 Goal 快照不可读返回带诊断的
  * `409 project_goal_unreadable`，其余启动失败返回 `500 project_open_failed`。
  * 关闭成功返回 `204`；仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`。

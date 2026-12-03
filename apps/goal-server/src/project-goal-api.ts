@@ -510,24 +510,22 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             try {
                 const read = await selectionFor(target);
                 if (!read.ok) return { ok: false, error: read.error };
+                const sources = providerSourcesFor(read.selection);
                 const modelTarget = resolveSource(undefined, read.selection);
-                if (modelTarget === undefined) {
-                    return { ok: false, error: "model_catalog_unavailable" };
-                }
+                if (modelTarget === undefined) return { ok: true, data: { sources } };
                 const preferredModelId = preferredModelIdFor(modelTarget, read.selection);
                 const modelId = declaredModelId(modelTarget, preferredModelId) ?? preferredModelId;
-                if (modelId === undefined) {
-                    return { ok: false, error: "model_catalog_unavailable" };
-                }
                 return {
                     ok: true,
                     data: {
-                        current: {
-                            family: modelTarget.family,
-                            ...(modelTarget.name === undefined ? {} : { name: modelTarget.name }),
-                            modelId,
-                        },
-                        sources: providerSourcesFor(read.selection),
+                        ...(modelId === undefined ? {} : {
+                            current: {
+                                family: modelTarget.family,
+                                ...(modelTarget.name === undefined ? {} : { name: modelTarget.name }),
+                                modelId,
+                            },
+                        }),
+                        sources,
                     },
                 };
             } catch {

@@ -142,3 +142,31 @@ test("manual refresh keeps valid rows and retries only the failed group", async 
   assert.deepEqual(calls, ["go"]);
   assert.equal(directory.view(goal).groups.get(key)?.kind, "ready");
 });
+
+test("a draft without a selected model reads candidates from the first declared source", async () => {
+  const { createModelDirectory, directoryValue, modelSourceKey } = await directoryModule();
+  const calls: string[] = [];
+  const draft = { kind: "draft", generation: 1 } as const;
+  const directory = createModelDirectory({
+    async listModelSources() { calls.push("sources"); return { sources: [{ ...primary, active: false }] }; },
+    listModels(target) { calls.push(target?.name ?? "default"); return Promise.resolve(catalog("main", "gpt-4o-mini")); },
+  });
+  directory.activate(draft);
+  await setImmediate();
+  assert.deepEqual(calls, ["sources", "default", "main"]);
+  assert.equal(directoryValue(directory.view(draft).current)?.currentModelId, "gpt-4o-mini");
+  assert.equal(directory.view(draft).currentSource, modelSourceKey(primary.kind, primary.name));
+});
+
+test("a Home without a provider connection reports an empty source list and no current model", async () => {
+  const { createModelDirectory, directoryValue } = await directoryModule();
+  const draft = { kind: "draft", generation: 1 } as const;
+  const directory = createModelDirectory({
+    async listModelSources() { return { sources: [] }; },
+    async listModels() { throw new Error("The model catalog is unavailable."); },
+  });
+  directory.activate(draft);
+  await setImmediate();
+  assert.deepEqual(directoryValue(directory.view(draft).sources), { sources: [] });
+  assert.equal(directory.view(draft).current.kind, "failed");
+});

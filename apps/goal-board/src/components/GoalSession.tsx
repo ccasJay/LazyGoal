@@ -128,6 +128,7 @@ export function GoalSession({
     draftModelId,
     draftModelCatalog,
     draftModelError,
+    draftProvidersEmpty,
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
@@ -473,9 +474,14 @@ export function GoalSession({
               </Button>
             </div>
           )}
+          {draftProvidersEmpty && (
+            <div className="command-notice" role="status">
+              <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
+            </div>
+          )}
           {draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
             <div className="ui-feedback command-error" role="alert">
-              Configured default model is unavailable. Choose another model.
+              The selected model is unavailable. Choose another model.
             </div>
           )}
           {draftModelError !== null && (

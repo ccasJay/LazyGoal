@@ -1929,6 +1929,119 @@ test("the project model catalog follows settings hot reload", { timeout: 120_000
     }
 });
 
+test("a Home without a global default selection opens the project, reads a saved Goal, and lists declared candidates", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment({ withSettings: false });
+    const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
+    await writeGoalFixture(identity.dataDirectory, "saved-goal", {
+        provider: "openai-compatible",
+        name: "primary",
+        modelId: "gpt-4o-mini",
+        contextWindowTokens: 200_000,
+        maxOutputTokens: 4_096,
+        inputEstimator: { kind: "character-v1" },
+    }, "completed");
+    await environment.writeRawSettings(`${JSON.stringify({
+        providers: { "openai-compatible": { primary: {
+            apiKey: "sk-desktop-no-default",
+            baseUrl: "http://127.0.0.1:9/v1",
+            models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096 }],
+        } } },
+    }, null, 2)}\n`);
+    const server = createDesktopHttpServer({
+        token: TOKEN,
+        env: environment.env,
+        externalId: "desktop-no-default-selection-test",
+    });
+    try {
+        const request = createClient((await server.start(0)).origin);
+        const opened = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
+
+        const goals = await request(`${base}/goals`);
+        assert.equal(goals.status, 200, JSON.stringify(goals.body));
+        assert.deepEqual(
+            (goals.body.goals as readonly { goalId: string }[]).map(goal => goal.goalId),
+            ["saved-goal"],
+        );
+        const saved = await request(`${base}/goals/saved-goal?view=state`);
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.equal(readSession(saved.body).runId, "run-saved-goal");
+
+        const models = await waitForCatalogModel(request, `${base}/models`, "gpt-4o-mini");
+        assert.equal(models.name, "primary");
+        const goalModels = await request(`${base}/goals/saved-goal/models?runId=run-saved-goal`);
+        assert.equal(goalModels.status, 200, JSON.stringify(goalModels.body));
+        assert.equal(goalModels.body.currentModelId, "gpt-4o-mini");
+
+        const sources = await request(`${base}/models?view=sources`);
+        assert.equal(sources.status, 200, JSON.stringify(sources.body));
+        assert.deepEqual(sources.body.current, {
+            family: "openai-compatible",
+            name: "primary",
+            modelId: "gpt-4o-mini",
+        });
+        assert.deepEqual(
+            (sources.body.sources as readonly { name: string }[]).map(source => source.name),
+            ["primary"],
+        );
+    } finally {
+        await server.close().catch(() => undefined);
+        await environment.cleanup();
+    }
+});
+
+test("a project whose Home declares no provider connection reports no model source and keeps saved Goals readable", {
+    timeout: 120_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment({ withSettings: false });
+    const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
+    await writeGoalFixture(identity.dataDirectory, "saved-goal", {
+        provider: "openai-compatible",
+        modelId: "test-model",
+        contextWindowTokens: 16_000,
+        maxOutputTokens: 4_096,
+        inputEstimator: { kind: "character-v1" },
+    }, "completed");
+    const server = createDesktopHttpServer({
+        token: TOKEN,
+        env: environment.env,
+        externalId: "desktop-no-connection-test",
+    });
+    try {
+        const request = createClient((await server.start(0)).origin);
+        const opened = await request("/api/projects", {
+            method: "POST",
+            body: { directory: environment.project },
+        });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
+
+        const goals = await request(`${base}/goals`);
+        assert.equal(goals.status, 200, JSON.stringify(goals.body));
+        assert.deepEqual(
+            (goals.body.goals as readonly { goalId: string }[]).map(goal => goal.goalId),
+            ["saved-goal"],
+        );
+        assert.equal((await request(`${base}/goals/saved-goal?view=state`)).status, 200);
+
+        const sources = await request(`${base}/models?view=sources`);
+        assert.equal(sources.status, 200, JSON.stringify(sources.body));
+        assert.deepEqual(sources.body, { sources: [] });
+        const models = await request(`${base}/models`);
+        assert.equal(models.status, 503, JSON.stringify(models.body));
+        assert.equal(models.body.error, "model_catalog_unavailable");
+    } finally {
+        await server.close().catch(() => undefined);
+        await environment.cleanup();
+    }
+});
+
 test("a project reports model configuration errors and completes a goal after settings are fixed", {
     timeout: 120_000,
 }, async () => {

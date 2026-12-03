@@ -17,7 +17,7 @@ const projectErrorMessages: Record<string, string> = {
   project_locked: "Another LazyGoal instance is using that project.",
   project_closing: "This project is still closing. Try again in a moment.",
   project_model_configuration_required:
-    "Add a provider and select a default model in Settings, then open the project again.",
+    "The LazyGoal settings file has no usable provider connection. Add one in Settings, then open the project again.",
   project_settings_invalid:
     "The LazyGoal settings file is invalid. Check the JSON syntax and the provider, model, and selection entries in settings.json, then open the project again.",
   project_open_failed: "The project could not be opened.",
