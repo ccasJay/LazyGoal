@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserRunSpecDraft,BrowserGoalSessionState,BrowserRunStatus,BrowserSessionRunTerminalDetail,BrowserGoalExecution,BrowserGoalContinuation,BrowserExecutionState,BrowserPendingSteer,BrowserPendingMessage,BrowserQueueState,BrowserInterruption,BrowserGoalPlan,BrowserGoalPlanItem,BrowserInteractionView,BrowserInteractionKind,BrowserInteractionDecision,BrowserPendingAction,BrowserSandboxReview,BrowserPermissionExtraFile,BrowserParentProgram,BrowserActivityHistoryMarker",
-    "sha256": "ee1eb5a7839fad18391f611035c78324708d5e710cd6267a969f68b7b2bed966"
+    "path": "packages/web-contracts/src/wire.ts#BrowserRunSpecDraft,BrowserGoalSessionState,BrowserRunStatus,BrowserSessionRunTerminalDetail,BrowserGoalExecution,BrowserGoalWorkspace,BrowserGoalContinuation,BrowserExecutionState,BrowserPendingSteer,BrowserPendingMessage,BrowserQueueState,BrowserInterruption,BrowserGoalPlan,BrowserGoalPlanItem,BrowserInteractionView,BrowserInteractionKind,BrowserInteractionDecision,BrowserPendingAction,BrowserSandboxReview,BrowserPermissionExtraFile,BrowserParentProgram,BrowserActivityHistoryMarker",
+    "sha256": "fa3928511e387b71e63a7f5a7f0b90a639e76916a34a207ed502a9763f0099bd"
   },
   "generator": {
     "name": "ts-json-schema-generator",

@@ -162,10 +162,38 @@ export interface BrowserInteractionView {
     readonly truncated: boolean;
 }
 
+/**
+ * 一个 Goal 的实际执行位置。
+ *
+ * @remarks
+ * `root` 是该 Goal 当前读写文件的工作目录；`projectRoot` 是创建时授权的目录，用于判断
+ * 原目录是否仍挂载在所属项目上。两者都是绝对路径，本地执行时相同，worktree 执行时
+ * `root` 指向 worktree。
+ *
+ * @example
+ * ```ts
+ * const place: BrowserGoalWorkspace = {
+ *     mode: "shared",
+ *     root: "/workspace/project",
+ *     projectRoot: "/workspace/project",
+ * };
+ * ```
+ */
+export interface BrowserGoalWorkspace {
+    /** 执行位置策略：本地目录或独立 worktree。 */
+    readonly mode: "shared" | "worktree";
+    /** 该 Goal 实际执行目录的绝对路径。 */
+    readonly root: string;
+    /** 创建时授权的项目目录绝对路径。 */
+    readonly projectRoot: string;
+}
+
 /** Run 提交边界与执行活动投影。 */
 export interface BrowserGoalExecution {
     readonly state: BrowserExecutionState;
     readonly committedThroughSequence: number;
+    /** 该 Goal 的实际执行位置；受理前尚无执行位置时省略。 */
+    readonly workspace?: BrowserGoalWorkspace;
 }
 
 /** 会话时间线中的用户或助手文本消息。 */

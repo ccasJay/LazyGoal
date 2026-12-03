@@ -2,17 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
 import { createGoal, SessionInputAdmission, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
-import { resolveLocalProjectIdentity } from "../src/project-instance";
 import { createRuntimeComposition } from "../src/runtime";
 
 const require = createRequire(import.meta.url);
@@ -52,9 +52,9 @@ test("desktop binds a question answer to the model saved before the answer commi
     try {
         const request = createClient((await server.start(0)).origin);
         async function question(directory: string, label: string) {
-            const opened = await request("/api/projects", { method: "POST", body: { directory } });
+            const opened = await openProjectByDirectory(request, directory);
             assert.equal(opened.status, 200, JSON.stringify(opened.body));
-            const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+            const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
             const created = await request(goals, { method: "POST", body: {
                 goalId: "shared-question", inputId: `question-${label}`, intent: `Question model order ${label}.`,
             } });
@@ -114,9 +114,9 @@ test("desktop starts a Spec Run and saves a corrected draft without Python on PA
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     try {
         const request = createClient((await server.start(0)).origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
         const created = await request(goals, { method: "POST", body: { goalId: "desktop-spec", inputId: "spec-create", intent: QUESTION_INTENT } });
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const goalPath = `${goals}/desktop-spec`;
@@ -148,10 +148,11 @@ test("desktop pauses queue draining after failure or cancellation and replays a 
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     try {
         const request = createClient((await server.start(0)).origin);
-        const open = () => request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const open = () => openProjectByDirectory(request, environment.project);
         const opened = await open();
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const projectId = readString(opened.body, "projectId");
+        const base = `/api/projects/${projectId}`;
         const goals = `${base}/goals`;
         async function pauseQueue(goalId: string, finish: "cancel" | "fail"): Promise<{ path: string; run: SessionState; inputId: string; content: string }> {
             const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent: BLOCKED_INTENT } });
@@ -197,11 +198,9 @@ test("desktop pauses queue draining after failure or cancellation and replays a 
         const interrupted = await pauseQueue("recover-queue", "cancel");
         const closed = await request(base, { method: "DELETE" });
         assert.equal(closed.status, 204, JSON.stringify(closed.body));
-        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
         const runtime = await createRuntimeComposition({
-            cwd: identity.workspaceRoot,
-            workspaceIdentityRoot: identity.workspaceIdentityRoot,
-            dataDirectory: identity.dataDirectory,
+            cwd: environment.project,
+            dataDirectory: projectDataDirectory(environment.env, projectId),
             env: environment.env,
         });
         let nextRunId: string;
@@ -248,9 +247,9 @@ test("desktop queues independent FIFO messages during execution and text waits",
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     try {
         const request = createClient((await server.start(0)).origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
         async function create(goalId: string, intent: string): Promise<{ path: string; runId: string }> {
             const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent } });
             assert.equal(created.status, 202, JSON.stringify(created.body));
@@ -334,25 +333,25 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
         assert.equal(unauthorized.status, 401);
         assert.deepEqual(await unauthorized.json(), { error: "unauthorized" });
 
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const projectIdA = readString(openedA.body, "projectId");
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const workspaceB = readString(openedB.body, "workspaceId");
-        assert.notEqual(workspaceA, workspaceB);
+        const projectIdB = readString(openedB.body, "projectId");
+        assert.notEqual(projectIdA, projectIdB);
 
         const listed = await request("/api/projects");
         assert.equal(listed.status, 200, JSON.stringify(listed.body));
         const projects = listed.body.projects;
         assert.ok(Array.isArray(projects));
         assert.deepEqual(
-            new Set((projects as readonly Record<string, unknown>[]).map((project) => project.workspaceId)),
-            new Set([workspaceA, workspaceB]),
+            new Set((projects as readonly Record<string, unknown>[]).map((project) => project.projectId)),
+            new Set([projectIdA, projectIdB]),
         );
 
-        const goalsA = `/api/projects/${workspaceA}/goals`;
-        const goalsB = `/api/projects/${workspaceB}/goals`;
+        const goalsA = `/api/projects/${projectIdA}/goals`;
+        const goalsB = `/api/projects/${projectIdB}/goals`;
         const createdA = await request(goalsA, {
             method: "POST",
             body: { goalId: GOAL_ID, inputId: "a-create", intent: QUESTION_INTENT },
@@ -490,7 +489,7 @@ test("a desktop HTTP server answers a questionnaire in one project without touch
             assert.equal(sessionB.interaction?.requestId, interactionB.requestId);
             assert.equal(sessionB.messages?.count, waitingB.messages?.count);
 
-            const closed = await request(`/api/projects/${workspaceA}`, { method: "DELETE" });
+            const closed = await request(`/api/projects/${projectIdA}`, { method: "DELETE" });
             assert.equal(closed.status, 204);
             const unopened = await request(`${goalsA}/${GOAL_ID}?view=state`);
             assert.equal(unopened.status, 404, JSON.stringify(unopened.body));
@@ -526,12 +525,12 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
-        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+        const goalsA = `/api/projects/${readString(openedA.body, "projectId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "projectId")}/goals`;
 
         const createdA = await request(goalsA, {
             method: "POST",
@@ -622,12 +621,12 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
-        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+        const goalsA = `/api/projects/${readString(openedA.body, "projectId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "projectId")}/goals`;
 
         const goalA = "blocked-resume-goal";
         const createdA = await request(goalsA, {
@@ -675,7 +674,7 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(untouched.runStatus, "waiting");
         assert.equal(untouched.commitRevision, blockedRevision);
 
-        const resumed = await request(`/api/projects/${readString(openedA.body, "workspaceId")}/api/control`, {
+        const resumed = await request(`/api/projects/${readString(openedA.body, "projectId")}/api/control`, {
             method: "POST",
             signal: AbortSignal.timeout(5_000),
             body: {
@@ -795,10 +794,10 @@ test("desktop Steer is accepted during a model call and applied to the next requ
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const opened = await openProjectByDirectory(request, environment.projectA);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const workspaceId = readString(opened.body, "workspaceId");
-        const goals = `/api/projects/${workspaceId}/goals`;
+        const projectId = readString(opened.body, "projectId");
+        const goals = `/api/projects/${projectId}/goals`;
         const goalId = "steer-during-model-call";
         const created = await request(goals, {
             method: "POST",
@@ -902,16 +901,16 @@ test("desktop model selection uses saved project models without changing the Hom
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const openedA = await openProjectByDirectory(request, environment.project);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: projectB } });
+        const openedB = await openProjectByDirectory(request, projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
-        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const workspaceB = readString(openedB.body, "workspaceId");
-        const projectAInstance = server.host.findProject(workspaceA);
-        const projectBInstance = server.host.findProject(workspaceB);
+        const goalsA = `/api/projects/${readString(openedA.body, "projectId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "projectId")}/goals`;
+        const projectIdA = readString(openedA.body, "projectId");
+        const projectIdB = readString(openedB.body, "projectId");
+        const projectAInstance = server.host.findProject(projectIdA);
+        const projectBInstance = server.host.findProject(projectIdB);
         assert.ok(projectAInstance !== undefined);
         assert.ok(projectBInstance !== undefined);
         await writeGoalFixture(projectAInstance.dataDirectory, goalId, defaultSelection, "completed");
@@ -993,9 +992,9 @@ test("desktop creation binds the requested model connection to the new Goal", {
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const project = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const project = `/api/projects/${readString(opened.body, "projectId")}`;
         const create = (goalId: string, name: string, chosenModel: string) => request(`${project}/api/control`, {
             method: "POST",
             body: {
@@ -1066,12 +1065,12 @@ test("blocked model selection and resume use the current Worker checkpoint", {
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: projectB } });
+        const openedA = await openProjectByDirectory(request, environment.project);
+        const openedB = await openProjectByDirectory(request, projectB);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const goalsA = `/api/projects/${readString(openedA.body, "workspaceId")}/goals`;
-        const goalsB = `/api/projects/${readString(openedB.body, "workspaceId")}/goals`;
+        const goalsA = `/api/projects/${readString(openedA.body, "projectId")}/goals`;
+        const goalsB = `/api/projects/${readString(openedB.body, "projectId")}/goals`;
 
         const createdA = await request(goalsA, {
             method: "POST",
@@ -1255,14 +1254,14 @@ test("a restarted desktop host restores one project's persisted Goal and leaves 
         const first = await server.start(0);
         let request = createClient(first.origin);
 
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const projectIdA = readString(openedA.body, "projectId");
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const workspaceB = readString(openedB.body, "workspaceId");
-        const goalsA = `/api/projects/${workspaceA}/goals`;
-        const goalsB = `/api/projects/${workspaceB}/goals`;
+        const projectIdB = readString(openedB.body, "projectId");
+        const goalsA = `/api/projects/${projectIdA}/goals`;
+        const goalsB = `/api/projects/${projectIdB}/goals`;
 
         const createdA = await request(goalsA, {
             method: "POST",
@@ -1297,11 +1296,11 @@ test("a restarted desktop host restores one project's persisted Goal and leaves 
         assert.equal(listed.status, 200, JSON.stringify(listed.body));
         assert.deepEqual(listed.body.projects, [], "a new host starts without selected projects");
 
-        const reopenedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const reopenedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(reopenedA.status, 200, JSON.stringify(reopenedA.body));
         assert.equal(
-            readString(reopenedA.body, "workspaceId"),
-            workspaceA,
+            readString(reopenedA.body, "projectId"),
+            projectIdA,
             "a project keeps its workspace identity across host restarts",
         );
 
@@ -1347,9 +1346,9 @@ test("a restarted desktop host restores one project's persisted Goal and leaves 
             session.runStatus === "completed");
         assert.equal(completedA.runId, runA);
 
-        const reopenedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const reopenedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(reopenedB.status, 200, JSON.stringify(reopenedB.body));
-        assert.equal(readString(reopenedB.body, "workspaceId"), workspaceB);
+        assert.equal(readString(reopenedB.body, "projectId"), projectIdB);
         const untouchedB = await waitForSession(request, `${goalsB}/${goalId}`, () => true);
         assert.equal(untouchedB.runId, runB, "answering A does not replace B's Run");
         assert.equal(untouchedB.runStatus, "waiting", "answering A does not advance B");
@@ -1370,9 +1369,9 @@ test("closing a project event stream keeps its Goal running and resubscribing re
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const opened = await openProjectByDirectory(request, environment.projectA);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
 
         const created = await request(goals, {
             method: "POST",
@@ -1431,14 +1430,14 @@ test("a project reviews and decides its own action approvals without touching an
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const projectIdA = readString(openedA.body, "projectId");
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const workspaceB = readString(openedB.body, "workspaceId");
-        const goalsA = `/api/projects/${workspaceA}/goals`;
-        const goalsB = `/api/projects/${workspaceB}/goals`;
+        const projectIdB = readString(openedB.body, "projectId");
+        const goalsA = `/api/projects/${projectIdA}/goals`;
+        const goalsB = `/api/projects/${projectIdB}/goals`;
 
         const createdA = await request(goalsA, {
             method: "POST",
@@ -1500,7 +1499,7 @@ test("a project reviews and decides its own action approvals without touching an
         });
         assert.equal(mismatchedReview.status, 422, JSON.stringify(mismatchedReview.body));
         assert.equal(mismatchedReview.body.error, "action_id_mismatch");
-        const mismatchedControlReview = await request(`/api/projects/${workspaceA}/api/control`, {
+        const mismatchedControlReview = await request(`/api/projects/${projectIdA}/api/control`, {
             method: "POST",
             body: { kind: "action_review", intentId: "intent-review", goalId, runId: runA, actionId: "action:missing" },
         });
@@ -1552,7 +1551,7 @@ test("a project reviews and decides its own action approvals without touching an
         assert.ok(workspaceGrant !== undefined, "the workspace-scoped approval stays visible as an exemption");
         const exemptionId = readString(workspaceGrant, "id");
 
-        const revoked = await request(`/api/projects/${workspaceA}/api/control`, {
+        const revoked = await request(`/api/projects/${projectIdA}/api/control`, {
             method: "POST",
             body: { kind: "exemption_revoke", intentId: "intent-revoke", goalId, runId: runA, exemptionId },
         });
@@ -1622,14 +1621,14 @@ test("a project reads and updates its permission profile while another project k
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const projectIdA = readString(openedA.body, "projectId");
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const workspaceB = readString(openedB.body, "workspaceId");
-        const projectA = `/api/projects/${workspaceA}`;
-        const projectB = `/api/projects/${workspaceB}`;
+        const projectIdB = readString(openedB.body, "projectId");
+        const projectA = `/api/projects/${projectIdA}`;
+        const projectB = `/api/projects/${projectIdB}`;
         const goalsA = `${projectA}/goals`;
         const goalsB = `${projectB}/goals`;
 
@@ -1740,15 +1739,15 @@ test("a project archives and deletes only its own terminal Goal", { timeout: 180
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const openedA = await request("/api/projects", { method: "POST", body: { directory: environment.projectA } });
+        const openedA = await openProjectByDirectory(request, environment.projectA);
         assert.equal(openedA.status, 200, JSON.stringify(openedA.body));
-        const workspaceA = readString(openedA.body, "workspaceId");
-        const openedB = await request("/api/projects", { method: "POST", body: { directory: environment.projectB } });
+        const projectIdA = readString(openedA.body, "projectId");
+        const openedB = await openProjectByDirectory(request, environment.projectB);
         assert.equal(openedB.status, 200, JSON.stringify(openedB.body));
-        const workspaceB = readString(openedB.body, "workspaceId");
-        const goalsA = `/api/projects/${workspaceA}/goals`;
-        const goalsB = `/api/projects/${workspaceB}/goals`;
-        const controlA = `/api/projects/${workspaceA}/api/control`;
+        const projectIdB = readString(openedB.body, "projectId");
+        const goalsA = `/api/projects/${projectIdA}/goals`;
+        const goalsB = `/api/projects/${projectIdB}/goals`;
+        const controlA = `/api/projects/${projectIdA}/api/control`;
 
         const createdA = await request(goalsA, {
             method: "POST",
@@ -1877,7 +1876,7 @@ test("the desktop HTTP server rejects a regular file as a project root", { timeo
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const opened = await request("/api/projects", { method: "POST", body: { directory: filePath } });
+        const opened = await openProjectByDirectory(request, filePath);
         assert.equal(opened.status, 400, JSON.stringify(opened.body));
         assert.equal(opened.body.error, "project_not_found");
         const listed = await request("/api/projects");
@@ -1895,13 +1894,10 @@ test("the project model catalog follows settings hot reload", { timeout: 120_000
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const workspaceId = readString(opened.body, "workspaceId");
-        const modelsPath = `/api/projects/${workspaceId}/models`;
+        const projectId = readString(opened.body, "projectId");
+        const modelsPath = `/api/projects/${projectId}/models`;
 
         const initial = await waitForCatalogModel(request, modelsPath, "gpt-4o-mini");
         assert.equal(initial.name, "primary");
@@ -1910,14 +1906,14 @@ test("the project model catalog follows settings hot reload", { timeout: 120_000
         const reloaded = await waitForCatalogModel(request, modelsPath, "gpt-4.1-mini");
         assert.equal(reloaded.name, "secondary");
 
-        const created = await request(`/api/projects/${workspaceId}/goals`, {
+        const created = await request(`/api/projects/${projectId}/goals`, {
             method: "POST",
             body: { goalId: "reload-goal", inputId: "reload-create", intent: QUESTION_INTENT },
         });
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const runId = readString(created.body, "runId");
         const goalModels = await request(
-            `/api/projects/${workspaceId}/goals/reload-goal/models?runId=${encodeURIComponent(runId)}`,
+            `/api/projects/${projectId}/goals/reload-goal/models?runId=${encodeURIComponent(runId)}`,
         );
         assert.equal(goalModels.status, 200, JSON.stringify(goalModels.body));
         assert.equal(goalModels.body.currentModelId, "gpt-4.1-mini");
@@ -1933,15 +1929,6 @@ test("a Home without a global default selection opens the project, reads a saved
     timeout: 120_000,
 }, async () => {
     const environment = await createHotReloadEnvironment({ withSettings: false });
-    const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
-    await writeGoalFixture(identity.dataDirectory, "saved-goal", {
-        provider: "openai-compatible",
-        name: "primary",
-        modelId: "gpt-4o-mini",
-        contextWindowTokens: 200_000,
-        maxOutputTokens: 4_096,
-        inputEstimator: { kind: "character-v1" },
-    }, "completed");
     await environment.writeRawSettings(`${JSON.stringify({
         providers: { "openai-compatible": { primary: {
             apiKey: "sk-desktop-no-default",
@@ -1956,12 +1943,19 @@ test("a Home without a global default selection opens the project, reads a saved
     });
     try {
         const request = createClient((await server.start(0)).origin);
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        // 先登记项目以取得项目标识，再写入 Goal 快照，最后打开实例读取它。
+        const projectId = await registerProject(request, environment.project);
+        await writeGoalFixture(projectDataDirectory(environment.env, projectId), "saved-goal", {
+            provider: "openai-compatible",
+            name: "primary",
+            modelId: "gpt-4o-mini",
+            contextWindowTokens: 200_000,
+            maxOutputTokens: 4_096,
+            inputEstimator: { kind: "character-v1" },
+        }, "completed");
+        const opened = await request(`/api/project-registry/${projectId}/open`, { method: "POST" });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const base = `/api/projects/${projectId}`;
 
         const goals = await request(`${base}/goals`);
         assert.equal(goals.status, 200, JSON.stringify(goals.body));
@@ -2000,14 +1994,6 @@ test("a project whose Home declares no provider connection reports no model sour
     timeout: 120_000,
 }, async () => {
     const environment = await createHotReloadEnvironment({ withSettings: false });
-    const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
-    await writeGoalFixture(identity.dataDirectory, "saved-goal", {
-        provider: "openai-compatible",
-        modelId: "test-model",
-        contextWindowTokens: 16_000,
-        maxOutputTokens: 4_096,
-        inputEstimator: { kind: "character-v1" },
-    }, "completed");
     const server = createDesktopHttpServer({
         token: TOKEN,
         env: environment.env,
@@ -2015,12 +2001,18 @@ test("a project whose Home declares no provider connection reports no model sour
     });
     try {
         const request = createClient((await server.start(0)).origin);
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        // 先登记项目以取得项目标识，再写入 Goal 快照，最后打开实例读取它。
+        const projectId = await registerProject(request, environment.project);
+        await writeGoalFixture(projectDataDirectory(environment.env, projectId), "saved-goal", {
+            provider: "openai-compatible",
+            modelId: "test-model",
+            contextWindowTokens: 16_000,
+            maxOutputTokens: 4_096,
+            inputEstimator: { kind: "character-v1" },
+        }, "completed");
+        const opened = await request(`/api/project-registry/${projectId}/open`, { method: "POST" });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const base = `/api/projects/${projectId}`;
 
         const goals = await request(`${base}/goals`);
         assert.equal(goals.status, 200, JSON.stringify(goals.body));
@@ -2060,12 +2052,9 @@ test("a Goal is created without a model, rejects the first send, and starts afte
     });
     try {
         const request = createClient((await server.start(0)).origin);
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
 
         const created = await request(goals, {
             method: "POST",
@@ -2125,24 +2114,18 @@ test("a project reports model configuration errors and completes a goal after se
         const address = await server.start(0);
         const request = createClient(address.origin);
 
-        const openedWithoutModel = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const openedWithoutModel = await openProjectByDirectory(request, environment.project);
         assert.equal(openedWithoutModel.status, 200, JSON.stringify(openedWithoutModel.body));
         const listed = await request("/api/projects");
         assert.equal(listed.status, 200, JSON.stringify(listed.body));
         assert.equal((listed.body.projects as readonly unknown[]).length, 1);
 
         // 后续用例以"未打开"为前提，先关闭这个没有默认模型的项目。
-        await request(`/api/projects/${readString(openedWithoutModel.body, "workspaceId")}`, { method: "DELETE" });
+        await request(`/api/projects/${readString(openedWithoutModel.body, "projectId")}`, { method: "DELETE" });
         await waitForProjectClosed(request, environment.project);
 
         await environment.writeRawSettings('{ "providers": ');
-        const invalidFile = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const invalidFile = await openProjectByDirectory(request, environment.project);
         assert.equal(invalidFile.status, 409, JSON.stringify(invalidFile.body));
         assert.equal(invalidFile.body.error, "project_settings_invalid");
         const listedAfterInvalidFile = await request("/api/projects");
@@ -2150,10 +2133,7 @@ test("a project reports model configuration errors and completes a goal after se
         assert.deepEqual(listedAfterInvalidFile.body.projects, []);
 
         await environment.writeSettings("primary", "gpt-4o-mini", 200_000, "undeclared-model");
-        const invalidSelection = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const invalidSelection = await openProjectByDirectory(request, environment.project);
         assert.equal(invalidSelection.status, 409, JSON.stringify(invalidSelection.body));
         assert.equal(invalidSelection.body.error, "project_settings_invalid");
         const listedAfterInvalidSelection = await request("/api/projects");
@@ -2211,22 +2191,19 @@ test("a project reports model configuration errors and completes a goal after se
         const missingProvider = await request("/api/providers/missing/test", { method: "POST" });
         assert.equal(missingProvider.status, 404);
         assert.equal(missingProvider.body.error, "provider_connection_not_found");
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
+        const opened = await openProjectByDirectory(request, environment.project);
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const workspaceId = readString(opened.body, "workspaceId");
+        const projectId = readString(opened.body, "projectId");
 
         const models = await waitForCatalogModel(
             request,
-            `/api/projects/${workspaceId}/models`,
+            `/api/projects/${projectId}/models`,
             "gpt-4o-mini",
         );
         assert.equal(models.name, "primary");
 
         const goalId = "configured-goal";
-        const goals = `/api/projects/${workspaceId}/goals`;
+        const goals = `/api/projects/${projectId}/goals`;
         const created = await request(goals, {
             method: "POST",
             body: { goalId, inputId: "configured-create", intent: QUESTION_INTENT },
@@ -2456,6 +2433,81 @@ function readString(body: Record<string, unknown>, key: string): string {
     assert.equal(typeof value, "string", `Expected ${key} to be a string`);
     if (typeof value !== "string") assert.fail(`Expected ${key}`);
     return value;
+}
+
+/** 目录数据的规范化路径；不存在时退回原值，便于让失败路径走到路由。 */
+async function canonicalPath(path: string): Promise<string> {
+    try {
+        return await realpath(path);
+    } catch {
+        return path;
+    }
+}
+
+/** 项目数据目录；Goal 快照与项目级运行文件都在其下。 */
+function projectDataDirectory(env: NodeJS.ProcessEnv, projectId: string): string {
+    return resolveProjectHomePaths(resolveLazyGoalHomePaths(env), projectId).projectDirectory;
+}
+
+/** 通过登记表把目录登记为一个新项目的主目录；失败时保留首个失败响应。 */
+async function registerProjectDirectory(
+    request: TestClient,
+    directory: string,
+): Promise<
+    | { readonly ok: true; readonly projectId: string }
+    | { readonly ok: false; readonly response: TestResponse }
+> {
+    const created = await request("/api/project-registry", {
+        method: "POST",
+        body: { name: basename(directory) },
+    });
+    if (created.status !== 200) return { ok: false, response: created };
+    const projectId = readString(created.body.project as Record<string, unknown>, "projectId");
+    const added = await request(`/api/project-registry/${projectId}/folders`, {
+        method: "POST",
+        body: { directory },
+    });
+    if (added.status !== 200) return { ok: false, response: added };
+    const folders = (added.body.project as { folders?: readonly Record<string, unknown>[] }).folders ?? [];
+    const updated = await request(`/api/project-registry/${projectId}/main-folder`, {
+        method: "PUT",
+        body: { folderId: readString(folders[0] ?? {}, "folderId") },
+    });
+    if (updated.status !== 200) return { ok: false, response: updated };
+    return { ok: true, projectId };
+}
+
+/** 登记一个新项目并返回项目标识；拒绝登记时直接失败。 */
+async function registerProject(request: TestClient, directory: string): Promise<string> {
+    const registration = await registerProjectDirectory(request, directory);
+    if (!registration.ok) {
+        assert.fail(`Project registration failed: ${JSON.stringify(registration.response.body)}`);
+    }
+    return registration.projectId;
+}
+
+/**
+ * 按登记表打开目录所属项目；目录尚未登记时先创建项目、登记目录并设为主目录。
+ *
+ * @remarks
+ * 返回值与打开路由的响应一致：成功时是项目摘要，失败时是打开错误。重复调用复用同一
+ * 项目标识，因此重新打开与宿主重启后的再次打开保持同一身份。
+ */
+async function openProjectByDirectory(request: TestClient, directory: string): Promise<TestResponse> {
+    const path = await canonicalPath(directory);
+    const registered = await request("/api/project-registry");
+    assert.equal(registered.status, 200, JSON.stringify(registered.body));
+    const projects = (registered.body.projects ?? []) as readonly Record<string, unknown>[];
+    const existing = projects.find((project) =>
+        ((project.folders ?? []) as readonly Record<string, unknown>[])
+            .some((folder) => folder.path === path));
+    if (existing !== undefined) {
+        return request(`/api/project-registry/${String(existing.projectId)}/open`, { method: "POST" });
+    }
+
+    const registration = await registerProjectDirectory(request, directory);
+    if (!registration.ok) return registration.response;
+    return request(`/api/project-registry/${registration.projectId}/open`, { method: "POST" });
 }
 
 /**

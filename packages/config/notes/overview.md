@@ -4,7 +4,7 @@
 
 ## 职责
 
-`@lazygoal/config` 拥有 LazyGoal Home 与 workspace 路径、workspace 身份清单、设置文件读写、
+`@lazygoal/config` 拥有 LazyGoal Home、项目作用域与 workspace 路径、项目清单与 workspace 身份清单、项目登记表、设置文件读写、
 运行配置加载及模型连接配置的读取与校验。共享模型调用契约（`LLMConfig`、`LLMProvider`、
 `LLMConfigurationError`）归 [`@lazygoal/llm-core`](../../llm-core/notes/overview.md)，
 本包单向依赖它，不反向被其依赖；启动入口按需组合路径与具体服务。
@@ -41,13 +41,23 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 
 ## 项目登记表
 
-`<home>/projects.json` 记录用户显式添加过的项目：`{ schemaVersion: 1, projects: [{ workspaceId, workspaceRoot }] }`。
-`workspaceId` 来自添加时的工作区身份计算，`workspaceRoot` 是规范化后的绝对路径，同一标识最多出现一次。
+`<home>/projects.json` 记录用户创建的项目：`{ schemaVersion: 2, projects: [{ projectId, name, mainFolderId, folders: [{ folderId, path }] }] }`。
+`projectId` 是创建时生成的稳定标识，与目录、Git 仓库或工作区身份无关；`name` 是去掉首尾空白后 1..72 字符的用户名；
+`path` 是添加时 `realpath` 规范化后的绝对路径，同一项目内不重复，同一 Git 仓库的两个子目录是两个目录；`folderId` 在项目内唯一，
+`mainFolderId` 引用本项目的某个目录或为 `null`。项目可以没有任何目录。
 登记表只表达「用户希望它留在项目列表里」，不表示项目实例是否已装配；目录暂时不存在时条目保留，读取也不判断目录当前是否可用。
 
-文件缺失视为空列表；版本不支持、条目缺字段、根目录不是绝对路径或标识重复都按损坏拒绝，读取不修复、不迁移。
+文件缺失视为空列表；版本不是 2、条目缺字段、项目名不合规、路径不是绝对路径、`projectId` 或项目内 `folderId` 重复、
+`mainFolderId` 引用不存在的目录都按损坏拒绝，读取不修复、不迁移。
 [`project-registry.ts`](../src/project-registry.ts) 负责校验与写入；原子替换与按文件串行化由
 [`durable-file.ts`](../src/durable-file.ts) 提供，设置文件写入复用同一组原语。
+
+## 项目作用域路径
+
+[`home.ts`](../src/home.ts) 另解析单个项目的 Home 路径：`<home>/projects/<projectId>` 下依次是 `project.json` 清单、
+`goals/`、`worktrees/`、`benchmarks/` 与 `gepa/`。项目清单 `{ schemaVersion: 1, projectId }` 只确认目录名与内容一致，
+不重复登记表里的目录、项目名与主目录。`resolveProjectHomePaths` 是纯拼接并拒绝把非单个路径段用作目录名；
+`ensureProjectManifest` 与 `ensureSecureProjectDirectories` 创建或校验它们。workspace 路径函数保留给 CLI 与 benchmark。
 
 ## 依赖边界
 

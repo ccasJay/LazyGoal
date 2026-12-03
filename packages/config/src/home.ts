@@ -22,6 +22,8 @@ export interface LazyGoalHomePaths {
     readonly projectRegistryFile: string;
     /** Agent JSON Profile 目录。 */
     readonly agentProfilesDir: string;
+    /** 项目作用域数据根目录；每个项目在其 `projectId` 子目录下拥有独立数据。 */
+    readonly projectsDir: string;
     /** workspace 隔离目录。 */
     readonly workspacesDir: string;
     /** 可重建缓存目录。 */
@@ -52,6 +54,53 @@ export interface WorkspaceHomePaths {
     readonly gepaDirectory: string;
     /** Benchmark 全局可重建 cache 根目录。 */
     readonly benchmarkCacheDirectory: string;
+}
+
+/**
+ * 一个项目在 LazyGoal Home 中的数据路径集合。
+ *
+ * @remarks
+ * 目录名就是项目的 `projectId`，因此项目身份不随主目录或 Git 仓库变化。Goal 快照、
+ * Goal 执行文件、Worker 执行 worktree、benchmark 与 GEPA 记录都限定在该目录内。
+ *
+ * @example
+ * ```ts
+ * const paths = resolveProjectHomePaths(home, "3f1b2c");
+ * console.log(paths.goalsDirectory);
+ * ```
+ */
+export interface ProjectHomePaths {
+    /** 项目稳定标识；同时是项目数据目录名。 */
+    readonly projectId: string;
+    /** 项目数据根目录 `<home>/projects/<projectId>`。 */
+    readonly projectDirectory: string;
+    /** 项目清单文件 `project.json`。 */
+    readonly manifestFile: string;
+    /** 该项目的 Goal 目录根。 */
+    readonly goalsDirectory: string;
+    /** 该项目 Goal 执行 worktree 根目录。 */
+    readonly worktreesDirectory: string;
+    /** 该项目 Benchmark 运行根目录。 */
+    readonly benchmarksDirectory: string;
+    /** 该项目 GEPA 运行根目录。 */
+    readonly gepaDirectory: string;
+}
+
+/**
+ * 项目清单的当前协议。
+ *
+ * @remarks
+ * 清单只记录项目身份，用于在读取项目数据前确认目录名与内容一致；目录、项目名和
+ * 主目录仍以 `projects.json` 为权威来源。
+ *
+ * @example
+ * ```ts
+ * const manifest: ProjectManifest = { schemaVersion: 1, projectId: "3f1b2c" };
+ * ```
+ */
+export interface ProjectManifest {
+    readonly schemaVersion: 1;
+    readonly projectId: string;
 }
 
 /**
@@ -90,6 +139,16 @@ export class WorkspaceManifestProtocolError extends Error {
     }
 }
 
+/** 项目清单协议错误。 */
+export class ProjectManifestProtocolError extends Error {
+    readonly code = "INVALID_LAZYGOAL_PROJECT_MANIFEST" as const;
+
+    constructor(message: string) {
+        super(message);
+        this.name = "ProjectManifestProtocolError";
+    }
+}
+
 /**
  * 解析 LazyGoal Home 的全局资源路径。
  *
@@ -125,8 +184,47 @@ export function resolveLazyGoalHomePaths(
         settingsFile: join(homeDirectory, "settings.json"),
         projectRegistryFile: join(homeDirectory, "projects.json"),
         agentProfilesDir: join(homeDirectory, "agent-profiles"),
+        projectsDir: join(homeDirectory, "projects"),
         workspacesDir: join(homeDirectory, "workspaces"),
         cacheDir: join(homeDirectory, "cache"),
+    };
+}
+
+/**
+ * 解析一个项目在 LazyGoal Home 中的路径。
+ *
+ * @remarks
+ * 纯路径拼接：不校验项目是否已登记，也不创建目录或清单。`projectId` 必须是单个路径
+ * 段，避免通过项目标识逃出 `projects` 目录。目录、项目名与主目录仍由登记表决定。
+ *
+ * @param home - 已解析的 LazyGoal Home。
+ * @param projectId - 已登记的项目稳定标识。
+ * @returns 该项目的数据、Goal、worktree、benchmark 与 GEPA 路径。
+ * @throws `LazyGoalHomeConfigurationError` 当 `projectId` 不是单个路径段时抛出。
+ * @example
+ * ```ts
+ * const paths = resolveProjectHomePaths(home, project.projectId);
+ * console.log(paths.manifestFile); // <home>/projects/<projectId>/project.json
+ * ```
+ */
+export function resolveProjectHomePaths(
+    home: LazyGoalHomePaths,
+    projectId: string,
+): ProjectHomePaths {
+    if (!isSinglePathSegment(projectId)) {
+        throw new LazyGoalHomeConfigurationError(
+            `项目标识不能用作目录名: "${projectId}"`,
+        );
+    }
+    const projectDirectory = join(home.projectsDir, projectId);
+    return {
+        projectId,
+        projectDirectory,
+        manifestFile: join(projectDirectory, "project.json"),
+        goalsDirectory: join(projectDirectory, "goals"),
+        worktreesDirectory: join(projectDirectory, "worktrees"),
+        benchmarksDirectory: join(projectDirectory, "benchmarks"),
+        gepaDirectory: join(projectDirectory, "gepa"),
     };
 }
 
@@ -180,6 +278,7 @@ export async function ensureSecureHomeDirectories(paths: LazyGoalHomePaths): Pro
     const directories = [
         paths.homeDirectory,
         paths.agentProfilesDir,
+        paths.projectsDir,
         paths.workspacesDir,
         paths.cacheDir,
         join(paths.cacheDir, "benchmarks"),
@@ -241,6 +340,79 @@ export async function ensureWorkspaceManifest(
 }
 
 /**
+ * 创建或校验项目清单。
+ *
+ * @remarks
+ * 已有清单必须声明同一个 `projectId`，否则说明目录被复用；首次创建通过同目录临时文件
+ * 和原子替换完成，清单与目录都按 `0600`/`0700` 收紧。清单只确认项目身份，不记录目录、
+ * 项目名或主目录。
+ *
+ * @param paths - 已解析的项目路径。
+ * @returns 清单创建或校验完成后的 Promise。
+ * @throws `ProjectManifestProtocolError` 清单损坏、版本不支持或 `projectId` 不一致时抛出。
+ * @example
+ * ```ts
+ * await ensureProjectManifest(projectPaths);
+ * ```
+ */
+export async function ensureProjectManifest(paths: ProjectHomePaths): Promise<void> {
+    if (existsSync(paths.manifestFile)) {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(await readFile(paths.manifestFile, "utf8"));
+        } catch (error) {
+            throw new ProjectManifestProtocolError(
+                `project.json 无法解析: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
+        if (!isProjectManifest(parsed) || parsed.projectId !== paths.projectId) {
+            throw new ProjectManifestProtocolError(
+                `project.json 与当前项目标识不一致: ${paths.projectId}`,
+            );
+        }
+        if (process.platform !== "win32") await chmod(paths.manifestFile, 0o600);
+        return;
+    }
+
+    await mkdir(paths.projectDirectory, { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") await chmod(paths.projectDirectory, 0o700);
+    const temporaryFile = join(paths.projectDirectory, `.project-${randomUUID()}.tmp`);
+    await writeFile(
+        temporaryFile,
+        `${JSON.stringify({ schemaVersion: 1, projectId: paths.projectId } satisfies ProjectManifest, null, 2)}\n`,
+        { encoding: "utf8", mode: 0o600 },
+    );
+    if (process.platform !== "win32") await chmod(temporaryFile, 0o600);
+    await rename(temporaryFile, paths.manifestFile);
+    if (process.platform !== "win32") await chmod(paths.manifestFile, 0o600);
+}
+
+/**
+ * 创建并修正项目数据目录。
+ *
+ * @param paths - 已解析的项目路径。
+ * @returns 项目运行目录创建和权限修正完成后的 Promise。
+ * @throws 底层文件系统创建失败时抛出。
+ * @example
+ * ```ts
+ * await ensureSecureProjectDirectories(projectPaths);
+ * ```
+ */
+export async function ensureSecureProjectDirectories(paths: ProjectHomePaths): Promise<void> {
+    const directories = [
+        paths.projectDirectory,
+        paths.goalsDirectory,
+        paths.worktreesDirectory,
+        paths.benchmarksDirectory,
+        paths.gepaDirectory,
+    ];
+    await Promise.all(directories.map((directory) => mkdir(directory, { recursive: true, mode: 0o700 })));
+    if (process.platform !== "win32") {
+        await Promise.all(directories.map((directory) => chmod(directory, 0o700)));
+    }
+}
+
+/**
  * 创建并修正当前 workspace Home 的受保护目录。
  *
  * @param paths - 已解析的 workspace Home 路径。
@@ -270,6 +442,17 @@ function isWorkspaceManifest(value: unknown): value is WorkspaceManifest {
     if (typeof value !== "object" || value === null) return false;
     const record = value as Record<string, unknown>;
     return record.schemaVersion === 1 && typeof record.workspaceRoot === "string";
+}
+
+function isProjectManifest(value: unknown): value is ProjectManifest {
+    if (typeof value !== "object" || value === null) return false;
+    const record = value as Record<string, unknown>;
+    return record.schemaVersion === 1 && typeof record.projectId === "string";
+}
+
+/** 项目标识是否可以原样作为单个目录名。 */
+function isSinglePathSegment(value: string): boolean {
+    return value.length > 0 && value !== "." && value !== ".." && !/[/\\]/u.test(value);
 }
 
 /**

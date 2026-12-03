@@ -16,6 +16,7 @@ export type {
     BrowserExecutionState,
     BrowserGoalContinuation,
     BrowserGoalExecution,
+    BrowserGoalWorkspace,
     BrowserGoalList,
     BrowserGoalListItem,
     BrowserGoalPlan,

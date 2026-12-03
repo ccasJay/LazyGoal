@@ -125,6 +125,7 @@ export async function createCompositionRoot(
                 return Promise.reject(new Error("Project instance is closed"));
             }
             projectStartup ??= startProject({
+                projectId: runtime.workspaceId,
                 dataDirectory: runtime.dataDirectory,
                 env,
                 externalId,

@@ -1,15 +1,21 @@
 export {
+    ensureProjectManifest,
     ensureSecureConfigFile,
     ensureSecureHomeDirectories,
+    ensureSecureProjectDirectories,
     ensureSecureWorkspaceDirectories,
     ensureWorkspaceManifest,
     LazyGoalHomeConfigurationError,
+    ProjectManifestProtocolError,
     resolveLazyGoalHomePaths,
+    resolveProjectHomePaths,
     resolveWorkspaceHomePaths,
     WorkspaceManifestProtocolError,
 } from "./home";
 export type {
     LazyGoalHomePaths,
+    ProjectHomePaths,
+    ProjectManifest,
     WorkspaceHomePaths,
     WorkspaceManifest,
 } from "./home";
@@ -17,6 +23,8 @@ export {
     readLLMConfig,
 } from "./llm-config";
 export {
+    normalizeProjectName,
+    PROJECT_NAME_MAX_LENGTH,
     ProjectRegistryFileError,
     readProjectRegistry,
     writeProjectRegistry,
@@ -24,6 +32,7 @@ export {
 export type {
     ProjectRegistryDocument,
     RegisteredProject,
+    RegisteredProjectFolder,
 } from "./project-registry";
 export {
     serializeFileWrite,
