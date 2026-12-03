@@ -1,4 +1,5 @@
 import type { ProcessSessionStore } from "../../runtime/src/index";
+import type { AdditionalWorkspaceRoots } from "../../sandbox/src/index";
 import {
     createToolRegistration,
     type ToolRegistration,
@@ -96,12 +97,19 @@ export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
 /**
  * 创建默认工具集时的可选运行时依赖。
  *
+ * @remarks
+ * `additionalRoots` 会透传给每个绑定工作区根目录的工具：文件类工具把它并入沙箱
+ * 越界判定，Bash 与长进程工具把它并入 Seatbelt 读写范围、`.git` 保护范围和已核准
+ * 计划的根目录匹配。它只扩大合法路径集合，不改变权限与审批裁决。
+ *
  * @example
  * ```ts
- * const registrations = createDefaultToolRegistrations("/workspace");
+ * const registrations = createDefaultToolRegistrations("/workspace", {
+ *     additionalRoots: ["/workspace-shared"],
+ * });
  * ```
  */
-export interface DefaultToolOptions {
+export interface DefaultToolOptions extends AdditionalWorkspaceRoots {
     /** 长进程生命周期管理器。 */
     readonly processManager?: ProcessManager;
     /** 进程持久化存储。 */
@@ -114,9 +122,10 @@ export interface DefaultToolOptions {
  * @remarks
  * 为指定的 `workspaceRoot` 实例化所有默认工具并封装为 `ToolRegistration`。
  *
- * @param workspaceRoot - 当前工作区根目录。
- * @param options - 可选的长进程管理器与持久化存储。
+ * @param workspaceRoot - 当前工作区主根目录。
+ * @param options - 可选的长进程管理器、持久化存储与附加工作区根目录。
  * @returns 包含默认工具绑定的 ToolRegistration 数组。
+ * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
  *
  * @example
  * ```ts
@@ -128,33 +137,37 @@ export function createDefaultToolRegistrations(
     workspaceRoot: string,
     options?: DefaultToolOptions,
 ): ToolRegistration[] {
+    const workspaceOptions: AdditionalWorkspaceRoots = {
+        additionalRoots: options?.additionalRoots,
+    };
+
     const registrations: ToolRegistration[] = [
-        createToolRegistration(new ListDirectoryTool(workspaceRoot)),
-        createToolRegistration(new FindFilesTool(workspaceRoot)),
-        createToolRegistration(new ReadFileTool(workspaceRoot)),
-        createToolRegistration(new WriteFileTool(workspaceRoot)),
-        createToolRegistration(new EditFileTool(workspaceRoot)),
-        createToolRegistration(new ApplyPatchTool(workspaceRoot)),
+        createToolRegistration(new ListDirectoryTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new FindFilesTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new ReadFileTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new WriteFileTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new EditFileTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new ApplyPatchTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new WebSearchTool()),
         createToolRegistration(new WebFetchTool()),
-        createToolRegistration(new BashTool(workspaceRoot)),
-        createToolRegistration(new GitStatusTool(workspaceRoot)),
-        createToolRegistration(new GitDiffTool(workspaceRoot)),
-        createToolRegistration(new GitLogTool(workspaceRoot)),
-        createToolRegistration(new GitShowTool(workspaceRoot)),
-        createToolRegistration(new GitBranchListTool(workspaceRoot)),
-        createToolRegistration(new GitWorktreeListTool(workspaceRoot)),
-        createToolRegistration(new GitAddTool(workspaceRoot)),
-        createToolRegistration(new GitCommitTool(workspaceRoot)),
-        createToolRegistration(new GitBranchCreateTool(workspaceRoot)),
-        createToolRegistration(new GitBranchSwitchTool(workspaceRoot)),
-        createToolRegistration(new GitWorktreeAddTool(workspaceRoot)),
-        createToolRegistration(new GitWorktreeRemoveTool(workspaceRoot)),
+        createToolRegistration(new BashTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitStatusTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitDiffTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitLogTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitShowTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitBranchListTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitWorktreeListTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitAddTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitCommitTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitBranchCreateTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitBranchSwitchTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitWorktreeAddTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new GitWorktreeRemoveTool(workspaceRoot, workspaceOptions)),
     ];
 
     if (options?.processManager !== undefined && options?.processSessionStore !== undefined) {
         registrations.push(
-            createToolRegistration(new ProcessStartTool(workspaceRoot, options.processManager)),
+            createToolRegistration(new ProcessStartTool(workspaceRoot, options.processManager, workspaceOptions)),
             createToolRegistration(new ProcessReadTool(options.processManager, options.processSessionStore)),
             createToolRegistration(new ProcessStopTool(options.processManager, options.processSessionStore)),
         );

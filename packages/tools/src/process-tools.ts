@@ -25,7 +25,10 @@ import {
     createPrivateTmpDir,
     filterSandboxEnvironment,
     isSeatbeltSupported,
+    matchesWorkspaceRoot,
     resolveGitProtectionPaths,
+    resolveWorkspaceRootPaths,
+    type AdditionalWorkspaceRoots,
     type DerivedSandboxAccess,
 } from "../../sandbox/src/index";
 import type { ProcessManager } from "../../process-runtime/src/index";
@@ -123,16 +126,24 @@ export class ProcessStartTool implements BoundTool<ProcessStartInput> {
     readonly replayPolicy = "manual" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly manager: ProcessManager;
     private readonly enableSeatbelt: boolean;
 
+    /**
+     * @param workspaceRoot - 进程工作目录所在的主工作区根目录。
+     * @param manager - 共享的长进程生命周期管理器。
+     * @param options - 可选的附加工作区根目录与 Seatbelt 开关。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
+     */
     constructor(
         workspaceRoot: string,
         manager: ProcessManager,
-        options?: { readonly enableSeatbelt?: boolean },
+        options?: AdditionalWorkspaceRoots & { readonly enableSeatbelt?: boolean },
     ) {
         if (workspaceRoot.trim() === "") throw new Error("workspaceRoot must be non-empty");
         this.workspaceRoot = resolve(workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
         this.manager = manager;
         this.enableSeatbelt = options?.enableSeatbelt ?? true;
     }
@@ -179,7 +190,10 @@ export class ProcessStartTool implements BoundTool<ProcessStartInput> {
 
         const isPlanValid = request.plan !== undefined
             && (request.plan.actionId === undefined || request.plan.actionId === request.actionId)
-            && (request.plan.workspaceRoot === this.workspaceRoot || request.plan.workspaceRoot === resolvedRoot);
+            && await matchesWorkspaceRoot(
+                [this.workspaceRoot, ...this.additionalRoots],
+                request.plan.workspaceRoot,
+            );
 
         if (requiresExtraAccess && !isPlanValid) {
             return {
@@ -204,7 +218,8 @@ export class ProcessStartTool implements BoundTool<ProcessStartInput> {
             }
 
             privateTmpDir = await createPrivateTmpDir();
-            const protectedPaths = await resolveGitProtectionPaths(resolvedRoot);
+            const canonicalAdditionalRoots = await resolveWorkspaceRootPaths(this.additionalRoots);
+            const protectedPaths = await resolveGitProtectionPaths(resolvedRoot, canonicalAdditionalRoots);
             const extraReadPaths = isPlanValid
                 ? request.plan?.scope.extraFiles
                     .filter((f) => f.access === "read" || f.access === "write")
@@ -219,6 +234,7 @@ export class ProcessStartTool implements BoundTool<ProcessStartInput> {
 
             const policy = buildSeatbeltPolicy({
                 canonicalWorkspaceRoot: resolvedRoot,
+                additionalWorkspaceRoots: canonicalAdditionalRoots,
                 privateTmpDir,
                 protectedPaths,
                 ...(extraReadPaths !== undefined ? { extraReadPaths } : {}),

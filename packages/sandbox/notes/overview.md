@@ -5,9 +5,11 @@
 
 `@lazygoal/sandbox` 提供工作区路径边界、业务 Tool 的 macOS Seatbelt 范围、受限命令与专用 Git 执行底座，以及 PTC 专用的独立 Node.js 计算进程。它不决定 Goal 状态、Profile 授权或工具审批；PTC worker 只能通过宿主控制的管道请求业务 Tool。
 
+`WorkspaceSandbox` 在单一主根之外可以绑定附加工作区根目录集合：目标解析后的真实路径落在任一成员内即合法，`root` 仍返回主根，相对路径仍以主根为基。附加根必须是绝对路径，空串与相对路径在构造时立即失败；与主根重复或彼此重复的条目被忽略。同步的 `validateRelativePath` 用构造期保存的词法根目录集合裁决输入路径：绝对路径落在主根或任一附加根内即通过，经 `..` 归一化后越界仍是 `absolute`，前缀拒绝规则按根目录内的残留路径判定。该词法判定不解析符号链接，真实路径越界仍由 `resolveTarget` 与 `resolveExistingPath` 负责。`matchesWorkspaceRoot` 用同一集合核对已核准计划的 `workspaceRoot`，接受规范化路径与真实路径两种写法，只做相等比较。
+
 `isEffectiveSandboxScopeWithin` 比较两个已解析的能力范围：网络范围不能扩大，额外文件必须由相同访问方向的授权文件或目录树覆盖。它只判断集合包含关系，不替代权限档位裁决或 Seatbelt 强制执行。
 
-`buildSeatbeltPolicy` 按 `sandboxMode` 生成文件边界：缺省 `workspace-write` 允许工作区与额外写入路径写入；`read-only` 仅保留 `/dev` 与私有临时目录可写；`danger-full-access` 放行整机读写，但仍拒绝写入工作区与用户主目录下的 `.lazygoal` 及调用方传入的 `protectedPaths`。三档都按 `network` 参数决定出站网络，`.git` 等受保护路径的写拒绝不受档位影响。
+`buildSeatbeltPolicy` 按 `sandboxMode` 生成文件边界：缺省 `workspace-write` 允许工作区与额外写入路径写入；`read-only` 仅保留 `/dev` 与私有临时目录可写；`danger-full-access` 放行整机读写，但仍拒绝写入工作区与用户主目录下的 `.lazygoal` 及调用方传入的 `protectedPaths`。三档都按 `network` 参数决定出站网络，`.git` 等受保护路径的写拒绝不受档位影响。传入 `additionalWorkspaceRoots` 时，这些根按主根同一档位放行读写，其 `.lazygoal` 同样拒绝写入；`resolveGitProtectionPaths` 按同样顺序解析每个根目录的 Git 元数据。
 
 `getSandboxProtectionStatus` 报告平台是否实际强制文件与网络边界：非 darwin 或 `sandbox-exec` 不可用时 `isProtected` 为 `false`，`description` 说明边界未强制及原因，调用方不得据此宣称已隔离。
 

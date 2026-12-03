@@ -19,6 +19,7 @@ import { getWorkspaceVersion, markWorkspaceModified } from "./internal/workspace
 import {
     createWorkspaceSandbox,
     normalizeToWorkspaceRelative,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -68,8 +69,10 @@ export interface EditFileInput {
  * 在指定 workspaceRoot 内对 UTF-8 文本文件执行精确字符串替换的 Tool。
  *
  * @remarks
- * 该 Tool 只允许相对路径，并拒绝绝对路径、`..` 路径段、`.lazygoal` 前缀
- * （保护自身持久化数据）以及解析后位于工作区外部的符号链接目标。要求
+ * 该 Tool 的路径可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径；
+ * 越界的绝对路径、相对路径中的 `..` 路径段、根目录内的 `.lazygoal` 前缀
+ * （保护自身持久化数据）以及解析后位于根目录集合之外的符号链接目标都会被
+ * 拒绝。要求
  * `old_string` 在文件中恰好出现一次：零次匹配且 `new_string` 也不存在时返回
  * `STRING_NOT_FOUND`，零次匹配但 `new_string` 已存在视为重放已应用并返回
  * 幂等成功，多次匹配返回 `STRING_NOT_UNIQUE`。替换后整文件重写。同一输入
@@ -100,11 +103,12 @@ export class EditFileTool implements BoundTool<EditFileInput> {
     private readonly failedOldStrings = new Map<string, number>();
 
     /**
-     * @param workspaceRoot - 允许编辑的工作区根目录，可为相对或绝对路径。
-     * @throws workspaceRoot 为空字符串时抛出 Error。
+     * @param workspaceRoot - 允许编辑的主工作区根目录，可为相对或绝对路径。
+     * @param options - 可选的附加工作区根目录；落在其中的目标同样可编辑。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string) {
-        this.sandbox = createWorkspaceSandbox(workspaceRoot);
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
+        this.sandbox = createWorkspaceSandbox(workspaceRoot, options);
     }
 
     /**

@@ -106,6 +106,25 @@ describe("macOS Seatbelt 沙箱档位策略", () => {
         );
     });
 
+    it("附加工作区根目录按主根档位放行读写并拒绝其 .lazygoal 写入", () => {
+        const additionalRoot = "/Users/test/shared";
+        const policy = buildSeatbeltPolicy({
+            canonicalWorkspaceRoot: WORKSPACE,
+            additionalWorkspaceRoots: [additionalRoot],
+            privateTmpDir: PRIVATE_TMP,
+        });
+
+        const writeRule = extractRule(policy, "(allow file-write*");
+        assert.ok(writeRule.includes(`(subpath "${WORKSPACE}")`));
+        assert.ok(writeRule.includes(`(subpath "${additionalRoot}")`));
+
+        const readRule = extractRule(policy, "(allow file-read*");
+        assert.ok(readRule.includes(`(subpath "${additionalRoot}")`));
+
+        const denyRule = extractRule(policy, "(deny file-write*");
+        assert.ok(denyRule.includes(`(subpath "${additionalRoot}/.lazygoal")`));
+    });
+
     it("平台无法强制边界时报告未强制及可读原因", () => {
         const status = getSandboxProtectionStatus("linux");
 

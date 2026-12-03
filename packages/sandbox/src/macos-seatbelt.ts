@@ -27,8 +27,15 @@ export const SANDBOX_EXEC_PATH = "/usr/bin/sandbox-exec";
  * ```
  */
 export interface SeatbeltPolicyOptions {
-    /** 规范化且已解析真实路径的工作区根目录。 */
+    /** 规范化且已解析真实路径的主工作区根目录。 */
     readonly canonicalWorkspaceRoot: string;
+    /**
+     * 与主根并列的附加工作区根目录真实路径。
+     *
+     * @remarks
+     * 附加根按主根同一档位放行读写，其 `.lazygoal` 同样拒绝写入。
+     */
+    readonly additionalWorkspaceRoots?: readonly string[] | undefined;
     /** 本次受限命令专用的私有临时目录。 */
     readonly privateTmpDir: string;
     /** 需要拒绝写入的受保护路径（如 .git 指针、真实 gitdir 与共享 commondir）。 */
@@ -127,8 +134,11 @@ export function getSandboxProtectionStatus(
  *
  * @remarks
  * 支持主仓库（.git 为目录）与 worktree（.git 为指向 gitdir 的文件），并解析 worktree 的 `commondir`。
+ * 传入附加根目录时按同样规则处理每个根目录的 Git 元数据，因此挂载进来的仓库不能借用
+ * 普通命令写入其 `.git`。
  *
- * @param workspaceRoot - 当前工作区根目录。
+ * @param workspaceRoot - 当前主工作区根目录。
+ * @param additionalRoots - 与主根并列的附加工作区根目录真实路径。
  * @returns 需要禁止普通命令写入的规范化路径（包含 .git、真实 gitdir 与共享 commondir）。
  *
  * @example
@@ -137,6 +147,24 @@ export function getSandboxProtectionStatus(
  * ```
  */
 export async function resolveGitProtectionPaths(
+    workspaceRoot: string,
+    additionalRoots: readonly string[] = [],
+): Promise<readonly string[]> {
+    const protectedPaths: string[] = [];
+
+    for (const root of [workspaceRoot, ...additionalRoots]) {
+        for (const protectedPath of await resolveRootGitProtectionPaths(root)) {
+            if (!protectedPaths.includes(protectedPath)) {
+                protectedPaths.push(protectedPath);
+            }
+        }
+    }
+
+    return protectedPaths;
+}
+
+/** 解析单个工作区根目录下需要禁止普通命令写入的 Git 元数据路径。 */
+async function resolveRootGitProtectionPaths(
     workspaceRoot: string,
 ): Promise<readonly string[]> {
     const gitPath = join(workspaceRoot, ".git");
@@ -230,7 +258,8 @@ function renderPathClauses(paths: readonly string[]): string {
  *
  * @remarks
  * 默认生成 `workspace-write` 策略：工作区与 `extraWritePaths` 可写，其余路径只读。
- * `read-only` 取消工作区与 `extraWritePaths` 的写权限，只保留 `/dev` 与私有临时目录可写；
+ * `additionalWorkspaceRoots` 按主根同一档位放行读写。`read-only` 取消工作区与
+ * `extraWritePaths` 的写权限，只保留 `/dev` 与私有临时目录可写；
  * `danger-full-access` 放行整机读写，但仍拒绝写入工作区与用户主目录下的 `.lazygoal`
  * 以及 `protectedPaths`。三档都按 `network` 决定是否放行出站网络。
  * 相同输入与当前用户主目录产生完全一致的策略文本。
@@ -250,6 +279,7 @@ function renderPathClauses(paths: readonly string[]): string {
 export function buildSeatbeltPolicy(options: SeatbeltPolicyOptions): string {
     const {
         canonicalWorkspaceRoot,
+        additionalWorkspaceRoots = [],
         privateTmpDir,
         protectedPaths = [],
         extraReadPaths = [],
@@ -258,7 +288,9 @@ export function buildSeatbeltPolicy(options: SeatbeltPolicyOptions): string {
         network = "none",
     } = options;
 
-    const workspaceVariants = expandPathVariants(canonicalWorkspaceRoot);
+    const workspaceVariants = Array.from(new Set(
+        [canonicalWorkspaceRoot, ...additionalWorkspaceRoots].flatMap(expandPathVariants),
+    ));
     const tmpVariants = expandPathVariants(privateTmpDir);
     const fullAccess = sandboxMode === "danger-full-access";
 

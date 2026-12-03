@@ -29,6 +29,7 @@ import {
 } from "./internal/git-sandbox-access";
 import {
     createWorkspaceSandbox,
+    type AdditionalWorkspaceRoots,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
 import {
@@ -284,7 +285,7 @@ export interface GitWorktreeListOutput {
 // 3. Helper Functions
 // ============================================================================
 
-interface BaseGitToolOptions {
+interface BaseGitToolOptions extends AdditionalWorkspaceRoots {
     readonly enableSeatbelt?: boolean | undefined;
 }
 
@@ -355,12 +356,14 @@ export class GitStatusTool implements BoundTool<GitStatusInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -396,6 +399,7 @@ export class GitStatusTool implements BoundTool<GitStatusInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -436,7 +440,7 @@ export class GitStatusTool implements BoundTool<GitStatusInput> {
             repoPath: resolved.repoPath,
             args,
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -566,12 +570,14 @@ export class GitDiffTool implements BoundTool<GitDiffInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -607,6 +613,7 @@ export class GitDiffTool implements BoundTool<GitDiffInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -658,7 +665,7 @@ export class GitDiffTool implements BoundTool<GitDiffInput> {
             repoPath: resolved.repoPath,
             args,
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -724,12 +731,14 @@ export class GitLogTool implements BoundTool<GitLogInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -765,6 +774,7 @@ export class GitLogTool implements BoundTool<GitLogInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -817,7 +827,7 @@ export class GitLogTool implements BoundTool<GitLogInput> {
             repoPath: resolved.repoPath,
             args,
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -894,12 +904,14 @@ export class GitShowTool implements BoundTool<GitShowInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -938,6 +950,7 @@ export class GitShowTool implements BoundTool<GitShowInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -952,7 +965,7 @@ export class GitShowTool implements BoundTool<GitShowInput> {
             repoPath: resolved.repoPath,
             args: ["rev-parse", "--verify", "--quiet", objectSpec],
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -995,7 +1008,7 @@ export class GitShowTool implements BoundTool<GitShowInput> {
             repoPath: resolved.repoPath,
             args: ["show", "--no-ext-diff", "--no-textconv", objectSpec],
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -1063,12 +1076,14 @@ export class GitBranchListTool implements BoundTool<GitBranchListInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -1101,6 +1116,7 @@ export class GitBranchListTool implements BoundTool<GitBranchListInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -1121,7 +1137,7 @@ export class GitBranchListTool implements BoundTool<GitBranchListInput> {
             repoPath: resolved.repoPath,
             args,
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 
@@ -1191,12 +1207,14 @@ export class GitWorktreeListTool implements BoundTool<GitWorktreeListInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly enableSeatbelt?: boolean | undefined;
 
     constructor(workspaceRoot: string, options?: BaseGitToolOptions) {
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, { additionalRoots: this.additionalRoots });
         this.enableSeatbelt = options?.enableSeatbelt;
     }
 
@@ -1229,6 +1247,7 @@ export class GitWorktreeListTool implements BoundTool<GitWorktreeListInput> {
         const authorizationFailure = await gitSandboxAuthorizationFailure({
             request,
             workspaceRoot: this.workspaceRoot,
+            additionalRoots: this.additionalRoots,
             repoInfo: resolved.repoInfo,
             access: "read",
             enableSeatbelt: this.enableSeatbelt,
@@ -1239,7 +1258,7 @@ export class GitWorktreeListTool implements BoundTool<GitWorktreeListInput> {
             repoPath: resolved.repoPath,
             args: ["worktree", "list", "--porcelain", "-z"],
             enableSeatbelt: this.enableSeatbelt,
-            authorization: createGitSandboxAuthorization(request, this.workspaceRoot),
+            authorization: createGitSandboxAuthorization(request, this.workspaceRoot, this.additionalRoots),
             signal: control?.signal,
         });
 

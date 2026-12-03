@@ -7,8 +7,10 @@ import { test } from "node:test";
 
 import {
     discoverGitRepository,
+    isGitSandboxPlanValid,
     runRestrictedGit,
     validateSafeGitArgs,
+    type SandboxExecutionPlan,
 } from "../src/index";
 
 test("validateSafeGitArgs 拦截任意危险或自由配置选项", () => {
@@ -131,6 +133,62 @@ test("runRestrictedGit 阻断 hooks 触发并禁止外部 diff/textconv", async 
         // 验证 hook 未被执行
         const { existsSync } = await import("node:fs");
         assert.equal(existsSync(hookTriggerFile), false);
+    } finally {
+        await rm(tmpDir, { recursive: true, force: true });
+    }
+});
+
+test("isGitSandboxPlanValid 接受绑定根目录集合中的计划工作区", async () => {
+    const tmpDir = await mkdtemp(join(tmpdir(), "lg-git-plan-roots-"));
+
+    try {
+        const repoDir = join(tmpDir, "project");
+        await mkdir(join(repoDir, ".git"), { recursive: true });
+        const repoInfo = await discoverGitRepository(await realpath(repoDir));
+
+        const sharedDir = join(tmpDir, "shared");
+        await mkdir(sharedDir, { recursive: true });
+        const sharedRoot = await realpath(sharedDir);
+
+        const plan: SandboxExecutionPlan = {
+            actionId: "action-1",
+            workspaceRoot: sharedRoot,
+            scope: {
+                extraFiles: [
+                    { canonicalPath: repoInfo.gitDir, access: "write", kind: "directory_tree" },
+                    { canonicalPath: repoInfo.commonDir, access: "write", kind: "directory_tree" },
+                ],
+                network: "none",
+            },
+        };
+
+        assert.equal(
+            await isGitSandboxPlanValid({
+                repoInfo,
+                access: "write",
+                authorization: {
+                    actionId: "action-1",
+                    workspaceRoot: repoInfo.workspaceRoot,
+                    additionalRoots: [sharedRoot],
+                    plan,
+                },
+            }),
+            true,
+        );
+
+        // 未绑定该附加根时，同一计划属于跨工作区复用，必须拒绝。
+        assert.equal(
+            await isGitSandboxPlanValid({
+                repoInfo,
+                access: "write",
+                authorization: {
+                    actionId: "action-1",
+                    workspaceRoot: repoInfo.workspaceRoot,
+                    plan,
+                },
+            }),
+            false,
+        );
     } finally {
         await rm(tmpDir, { recursive: true, force: true });
     }

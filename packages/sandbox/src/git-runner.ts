@@ -297,8 +297,16 @@ export interface RunRestrictedGitOptions {
 export interface GitSandboxAuthorization {
     /** 当前 Git Tool Action 的稳定标识。 */
     readonly actionId: string;
-    /** 创建该 Tool 时绑定的工作区根目录。 */
+    /** 创建该 Tool 时绑定的主工作区根目录。 */
     readonly workspaceRoot: string;
+    /**
+     * 创建该 Tool 时绑定的附加工作区根目录。
+     *
+     * @remarks
+     * 已核准计划的 `workspaceRoot` 落在其中任一成员时都视为同一工作区，避免多根项目
+     * 下把合法计划判为跨工作区复用。
+     */
+    readonly additionalRoots?: readonly string[] | undefined;
     /** 当前 Action 经 Runtime 核准的执行计划。 */
     readonly plan?: SandboxExecutionPlan | undefined;
 }
@@ -339,7 +347,8 @@ function pathIsCovered(
  *
  * @remarks
  * 对工作区、Action、网络策略及 gitdir/common-dir、额外读写目标逐项复核；路径在
- * 授权后改变真实解析结果时拒绝执行。
+ * 授权后改变真实解析结果时拒绝执行。计划的 `workspaceRoot` 只需等于绑定根目录集合
+ * 中的一员，多根项目下任一已绑定根目录都被接受。
  *
  * @param input - 当前 Git 拓扑、访问方向、附加目标和可信 Runtime 上下文。
  * @returns 所有真实路径均被当前计划覆盖时返回 `true`。
@@ -371,7 +380,12 @@ export async function isGitSandboxPlanValid(input: {
     }
 
     const canonicalWorkspaceRoot = await resolveCanonicalPath(authorization.workspaceRoot);
-    if (await resolveCanonicalPath(plan.workspaceRoot) !== canonicalWorkspaceRoot) return false;
+    const canonicalBoundRoots = new Set([
+        canonicalWorkspaceRoot,
+        ...await Promise.all((authorization.additionalRoots ?? []).map(resolveCanonicalPath)),
+    ]);
+
+    if (!canonicalBoundRoots.has(await resolveCanonicalPath(plan.workspaceRoot))) return false;
 
     const planPaths = await Promise.all(plan.scope.extraFiles.map(async (entry) => {
         const canonicalPath = await resolveCanonicalPath(entry.canonicalPath);

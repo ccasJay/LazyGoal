@@ -1,8 +1,11 @@
 export {
     createWorkspaceSandbox,
+    matchesWorkspaceRoot,
     normalizeToWorkspaceRelative,
+    resolveWorkspaceRootPaths,
     EXECUTION_ABORTED_ERROR_CODE,
     SandboxAbortedError,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type OutsideMessageRenderer,
     type RelativePathViolation,
@@ -11,6 +14,7 @@ export {
     type SandboxResolveResult,
     type ValidateRelativePathOptions,
     type WorkspaceSandbox,
+    type WorkspaceSandboxOptions,
 } from "./workspace-sandbox";
 
 export {

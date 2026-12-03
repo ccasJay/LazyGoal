@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 
 import {
     createWorkspaceSandbox,
+    matchesWorkspaceRoot,
     normalizeToWorkspaceRelative,
     EXECUTION_ABORTED_ERROR_CODE,
 } from "../src/index";
@@ -29,6 +30,39 @@ describe("WorkspaceSandbox", () => {
         );
 
         assert.equal(sandbox.validateRelativePath("src/index.ts"), undefined);
+    });
+
+    it("词法校验接受根目录集合内的绝对路径并拒绝越界路径", () => {
+        const sandbox = createWorkspaceSandbox("/workspace/project", {
+            additionalRoots: ["/workspace/shared"],
+        });
+
+        // 主根与附加根自身及其子路径都合法
+        assert.equal(sandbox.validateRelativePath("/workspace/project"), undefined);
+        assert.equal(sandbox.validateRelativePath("/workspace/shared"), undefined);
+        assert.equal(sandbox.validateRelativePath("/workspace/shared/a.txt"), undefined);
+
+        // 未挂载目录、以及经 `..` 归一化后逃出根目录的绝对路径仍为 absolute
+        assert.equal(sandbox.validateRelativePath("/workspace/unrelated/a.txt"), "absolute");
+        assert.equal(sandbox.validateRelativePath("/workspace/shared/../unrelated/a.txt"), "absolute");
+
+        // 相对路径语义保持不变
+        assert.equal(sandbox.validateRelativePath("a/b"), undefined);
+        assert.equal(sandbox.validateRelativePath("a/../../b"), "parent");
+
+        // 前缀拒绝规则按根目录内的残留路径判定，绝对路径不能绕过
+        assert.equal(
+            sandbox.validateRelativePath("/workspace/shared/.lazygoal/run.json", {
+                rejectSegments: [".lazygoal"],
+            }),
+            "rejected-segment",
+        );
+        assert.equal(
+            sandbox.validateRelativePath("/workspace/project/.lazygoal/run.json", {
+                rejectSegments: [".lazygoal"],
+            }),
+            "rejected-segment",
+        );
     });
 
     it("解析工作区内合法文件与越界符号链接", async () => {
@@ -157,6 +191,126 @@ describe("WorkspaceSandbox", () => {
         // 4. 相对路径与常规路径保留原样
         assert.equal(normalizeToWorkspaceRelative("src/index.ts", root), "src/index.ts");
         assert.equal(normalizeToWorkspaceRelative("../outside.txt", root), "../outside.txt");
+    });
+
+    it("附加根目录内的目标可读写，未挂载目录仍越界", async () => {
+        const tempRoot = await mkdtemp(join(tmpdir(), "sandbox-multi-root-"));
+
+        try {
+            const projectRoot = join(tempRoot, "project");
+            const sharedRoot = join(tempRoot, "shared");
+            const unrelatedRoot = join(tempRoot, "unrelated");
+            await mkdir(projectRoot, { recursive: true });
+            await mkdir(sharedRoot, { recursive: true });
+            await mkdir(unrelatedRoot, { recursive: true });
+
+            const sharedFile = join(sharedRoot, "data.txt");
+            await writeFile(sharedFile, "shared-content", "utf8");
+            const unrelatedFile = join(unrelatedRoot, "other.txt");
+            await writeFile(unrelatedFile, "other.txt", "utf8");
+
+            // 文件类 Tool 只提交相对路径，主根内指向附加根的符号链接是它们的实际入口。
+            await symlink(sharedRoot, join(projectRoot, "shared-link"));
+            await symlink(unrelatedRoot, join(projectRoot, "unrelated-link"));
+
+            const sandbox = createWorkspaceSandbox(projectRoot, { additionalRoots: [sharedRoot] });
+            assert.equal(sandbox.root, resolve(projectRoot));
+
+            const resolvedShared = await sandbox.resolveTarget(sharedFile, {});
+            assert.equal(resolvedShared.ok, true);
+            if (resolvedShared.ok) {
+                assert.equal(await sandbox.readTextFile(resolvedShared.path), "shared-content");
+                await sandbox.writeTextFile(resolvedShared.path, "updated-content");
+                assert.equal(await sandbox.readTextFile(resolvedShared.path), "updated-content");
+            }
+
+            const resolvedLink = await sandbox.resolveExistingPath("shared-link/data.txt");
+            assert.equal(resolvedLink.ok, true);
+
+            const resolvedUnrelated = await sandbox.resolveTarget(unrelatedFile, {});
+            assert.equal(resolvedUnrelated.ok, false);
+            if (!resolvedUnrelated.ok) {
+                assert.equal(resolvedUnrelated.failure.code, "PATH_OUTSIDE_WORKSPACE");
+            }
+
+            const resolvedUnrelatedLink = await sandbox.resolveTarget("unrelated-link/other.txt", {});
+            assert.equal(resolvedUnrelatedLink.ok, false);
+            if (!resolvedUnrelatedLink.ok) {
+                assert.equal(resolvedUnrelatedLink.failure.code, "PATH_OUTSIDE_WORKSPACE");
+            }
+        } finally {
+            await rm(tempRoot, { recursive: true, force: true });
+        }
+    });
+
+    it("未提供附加根目录时保持单根边界", async () => {
+        const tempRoot = await mkdtemp(join(tmpdir(), "sandbox-single-root-"));
+
+        try {
+            const projectRoot = join(tempRoot, "project");
+            const sharedRoot = join(tempRoot, "shared");
+            await mkdir(projectRoot, { recursive: true });
+            await mkdir(sharedRoot, { recursive: true });
+            await writeFile(join(sharedRoot, "data.txt"), "shared-content", "utf8");
+            await symlink(sharedRoot, join(projectRoot, "shared-link"));
+
+            const sandbox = createWorkspaceSandbox(projectRoot);
+            const resolved = await sandbox.resolveTarget("shared-link/data.txt", {});
+            assert.equal(resolved.ok, false);
+            if (!resolved.ok) {
+                assert.equal(resolved.failure.code, "PATH_OUTSIDE_WORKSPACE");
+            }
+        } finally {
+            await rm(tempRoot, { recursive: true, force: true });
+        }
+    });
+
+    it("附加根目录拒绝空串与相对路径", () => {
+        assert.throws(
+            () => createWorkspaceSandbox("/tmp", { additionalRoots: [""] }),
+            /additionalRoots entries must be non-empty/,
+        );
+        assert.throws(
+            () => createWorkspaceSandbox("/tmp", { additionalRoots: ["   "] }),
+            /additionalRoots entries must be non-empty/,
+        );
+        assert.throws(
+            () => createWorkspaceSandbox("/tmp", { additionalRoots: ["relative/dir"] }),
+            /additionalRoots entry must be an absolute path: relative\/dir/,
+        );
+
+        // 与主根重复或彼此重复的条目被忽略，不改变已绑定的边界。
+        assert.doesNotThrow(
+            () => createWorkspaceSandbox("/tmp", { additionalRoots: ["/tmp", "/tmp/", "/var"] }),
+        );
+    });
+});
+
+describe("工作区根目录集合", () => {
+    it("matchesWorkspaceRoot 接受任一绑定根目录的等价写法", async () => {
+        const tempRoot = await mkdtemp(join(tmpdir(), "sandbox-root-set-"));
+
+        try {
+            const projectRoot = join(tempRoot, "project");
+            const sharedRoot = join(tempRoot, "shared");
+            const unrelatedRoot = join(tempRoot, "unrelated");
+            await mkdir(projectRoot, { recursive: true });
+            await mkdir(sharedRoot, { recursive: true });
+            await mkdir(unrelatedRoot, { recursive: true });
+
+            const roots = [projectRoot, sharedRoot];
+            assert.equal(await matchesWorkspaceRoot(roots, projectRoot), true);
+            assert.equal(await matchesWorkspaceRoot(roots, sharedRoot), true);
+            assert.equal(await matchesWorkspaceRoot(roots, unrelatedRoot), false);
+
+            // 符号链接写法与真实路径写法互相等价。
+            const projectLink = join(tempRoot, "project-link");
+            await symlink(projectRoot, projectLink);
+            assert.equal(await matchesWorkspaceRoot(roots, projectLink), true);
+            assert.equal(await matchesWorkspaceRoot([projectLink], projectRoot), true);
+        } finally {
+            await rm(tempRoot, { recursive: true, force: true });
+        }
     });
 });
 

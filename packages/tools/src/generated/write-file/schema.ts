@@ -6,7 +6,7 @@ export const writeFileInputMetadata = {
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/tools/src/write-file.ts#WriteFileInput",
-    "sha256": "8ad0c2d9ea9cf56307da8b0b8f2833ffe2f993623e93057f8e0585f82d0a9ed0"
+    "sha256": "117fe4a65179ead99e1aa9a6bb6003b65d25565ca43b84ba08b95ad3594c36b0"
   },
   "generator": {
     "name": "ts-json-schema-generator",

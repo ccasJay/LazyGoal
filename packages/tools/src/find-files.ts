@@ -24,6 +24,7 @@ import {
 } from "./internal/cursor";
 import {
     createWorkspaceSandbox,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -103,7 +104,7 @@ export { findFilesInputBinding };
 
 /** FindFiles 成功输出结构。 */
 export interface FindFilesOutput {
-    /** 匹配 glob 模式的文件相对路径列表（按字符序升序排序）。 */
+    /** 匹配 glob 模式的文件路径列表（按字符序升序排序，沿用搜索根的相对或绝对写法）。 */
     readonly paths: readonly string[];
     /** 本次调用累计扫描的目录项数。 */
     readonly scannedEntries: number;
@@ -129,7 +130,9 @@ interface FindFilesCursorPayload {
  *
  * @remarks
  * 支持常见的 glob 语法（使用 picomatch），递归跳过 `.git`、`.lazygoal` 与 `node_modules`。
- * 不跟随越出工作区的符号链接或目录符号链接。支持基于遍历栈的持久化游标，单次执行受 2000 项扫描额度保护。
+ * 不跟随越出工作区的符号链接或目录符号链接。`path` 可以相对主根，也可以是指向主根或
+ * 附加工作区根目录的绝对路径，匹配结果沿用同一写法。支持基于遍历栈的持久化游标，
+ * 单次执行受 2000 项扫描额度保护。
  *
  * @example
  * ```ts
@@ -153,12 +156,20 @@ export class FindFilesTool implements BoundTool<FindFilesInput> {
     private readonly workspaceRoot: string;
     private readonly sandbox: WorkspaceSandbox;
 
-    constructor(workspaceRoot: string) {
+    /**
+     * @param workspaceRoot - 允许搜索的主工作区根目录。
+     * @param options - 可选的附加工作区根目录；落在其中的搜索范围同样可用。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
+     */
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, (path) => `Search root outside workspace: ${path}`);
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, {
+            ...options,
+            outsideMessage: (path) => `Search root outside workspace: ${path}`,
+        });
     }
 
     validate(input: FindFilesInput): ToolValidationResult {
