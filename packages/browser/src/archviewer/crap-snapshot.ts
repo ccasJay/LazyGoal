@@ -12,11 +12,11 @@ export const CRAP_SNAPSHOT_DIRECTORY = "architecture-crap";
 export const CRAP_SNAPSHOT_SCHEMA_VERSION = 1;
 
 /** CRAP 快照支持的覆盖率采集来源。 */
-export type CrapCoverageTool = "c8" | "goal-board";
+export type CrapCoverageTool = "c8";
 
 /** CRAP 快照的采集口径。 */
 export interface CrapSnapshotCoverage {
-    /** 覆盖率数据来源：c8 Node 测试报告，或包含 Goal Board 浏览器场景的合并报告。 */
+    /** 覆盖率数据来源：所有范围都由仓库锁定的 c8 生成。 */
     readonly tool: CrapCoverageTool;
     /** 采集工具或应用版本。 */
     readonly version: string;
@@ -122,7 +122,7 @@ function parseCrapSnapshot(value: unknown): CrapSnapshot | undefined {
     if (!isRecord(value) || value.schemaVersion !== CRAP_SNAPSHOT_SCHEMA_VERSION) return undefined;
     if (typeof value.collectedAt !== "string" || typeof value.scope !== "string") return undefined;
     if (!isRecord(value.coverage)
-        || (value.coverage.tool !== "c8" && value.coverage.tool !== "goal-board")
+        || value.coverage.tool !== "c8"
         || typeof value.coverage.version !== "string"
         || value.coverage.format !== "lcov") {
         return undefined;

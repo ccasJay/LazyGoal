@@ -706,9 +706,9 @@ export class ProjectInstance {
     /**
      * 在本项目中运行测试并刷新单个组件的 CRAP 快照。
      *
-     * @remarks HTTP 路由负责限制每个项目的并发采集。测试从本项目解析开发依赖；
-     * Desktop 对 apps/goal-board 只统计其 Node 测试，并在快照来源中标记 c8；该范围不包含
-     * Playwright 浏览器场景。关闭项目或退出宿主会取消尚未发布的采集，等待采集进程与快照写入结算。
+     * @remarks HTTP 路由负责限制每个项目的并发采集。测试从本项目解析开发依赖，各范围都用
+     * 仓库锁定的 c8 采集 Node 测试并把快照来源记为 c8；Goal Board 还要求报告关联自身源码。
+     * 关闭项目或退出宿主会取消尚未发布的采集，等待采集进程与快照写入结算。
      *
      * @param scope - 通过架构路由校验的组件范围。
      * @returns 已发布快照的摘要，或便于用户恢复的失败原因。
@@ -724,7 +724,6 @@ export class ProjectInstance {
             workspaceDataDirectory: this.runtime.workspaceHomeDirectory,
             scope,
             useWorkspaceToolchain: true,
-            ...(scope === "apps/goal-board" ? { goalBoardCoverageMode: "node-tests" as const } : {}),
             signal: this.metricsRefreshAbort.signal,
         }));
     }

@@ -1,5 +1,4 @@
 import { createSessionMetricsRoutes } from "../../../packages/session-metrics/src/index";
-import { createHealthzRoutes } from "../../../packages/browser/src/index";
 import {
     createHttpService,
     type HttpService,
@@ -109,7 +108,6 @@ export async function createCompositionRoot(
             return middlewareResult;
         };
     const httpService = createHttpService({ middleware: httpMiddleware });
-    httpService.mount("/", createHealthzRoutes());
     httpService.mount("/", createSessionMetricsRoutes(runtime.sessionMetricsService));
 
     return {

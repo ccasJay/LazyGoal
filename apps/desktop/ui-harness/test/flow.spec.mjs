@@ -16,6 +16,7 @@ const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
 const projectFile = required("UI_HARNESS_PROJECT_FILE");
 const projectA = required("UI_HARNESS_PROJECT_A");
 const projectB = required("UI_HARNESS_PROJECT_B");
+const projectBData = required("UI_HARNESS_PROJECT_B_DATA");
 const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 
 async function fileExists(path) {
@@ -237,6 +238,14 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
+    const runtimeSnapshotPath = join(projectBData, "architecture-crap", "packages%2Fruntime.json");
+    const runtimeSnapshot = JSON.parse(await readFile(runtimeSnapshotPath, "utf8"));
+    assert.equal(runtimeSnapshot.scope, "packages/runtime");
+    assert.equal(runtimeSnapshot.coverage.tool, "c8");
+    const runtimeValue = runtimeSnapshot.files[0].functions.find((fn) => fn.name === "value");
+    assert.equal(runtimeValue.coverage, 1);
+    assert.equal(runtimeValue.crap, 1);
+
     const metricsTestFile = join(projectB, "packages", "runtime", "test", "value.test.ts");
     const passingMetricsTest = await readFile(metricsTestFile, "utf8");
     await writeFile(metricsTestFile, passingMetricsTest.replace("value(), 1", "value(), 2"));
@@ -244,6 +253,29 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
+    assert.deepEqual(
+      JSON.parse(await readFile(runtimeSnapshotPath, "utf8")),
+      runtimeSnapshot,
+      "a failed refresh must keep the previous metrics snapshot",
+    );
+
+    await ui.click('nav[aria-label="Architecture breadcrumb"] button[title="Workspace"]');
+    await ui.openArchitectureScope("apps/goal-board");
+    await ui.waitForText(".architecture-node-crap", "CRAP 6.0");
+    await ui.click(refreshMetrics);
+    await ui.waitForText(refreshMetrics, "Collecting…");
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await ui.saveViewportScreenshot(join(artifacts, "03c-project-b-goal-board-metrics.png"));
+
+    const goalBoardSnapshot = JSON.parse(
+      await readFile(join(projectBData, "architecture-crap", "apps%2Fgoal-board.json"), "utf8"),
+    );
+    assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
+    assert.equal(goalBoardSnapshot.coverage.tool, "c8");
+    assert.equal(goalBoardSnapshot.files[0].path, "apps/goal-board/src/value.ts");
+    const goalBoardValue = goalBoardSnapshot.files[0].functions.find((fn) => fn.name === "value");
+    assert.equal(goalBoardValue.coverage, 1);
+    assert.equal(goalBoardValue.crap, 2);
 
     await ui.click('button[aria-label="Back"]');
     await ui.click('button[aria-label="Back"]');

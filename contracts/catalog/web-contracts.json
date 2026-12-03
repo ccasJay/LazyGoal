@@ -4149,8 +4149,7 @@
       "relations": [],
       "consumers": [
         "packages/browser/src/archviewer/browser-architecture.ts",
-        "apps/goal-board/src/api.ts",
-        "apps/goal-board/ui-harness/src/fixture-server.ts"
+        "apps/goal-board/src/api.ts"
       ],
       "protocol": {
         "identity": {

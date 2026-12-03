@@ -6,7 +6,6 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
 import {
   clearConnection,
-  isDesktopRuntime,
   parseBackendConnection,
   parseBackendStatus,
   readConnectionState,
@@ -183,9 +182,7 @@ async function bootstrap() {
   if (import.meta.env.MODE === "ui-harness") {
     await import("@wdio/tauri-plugin");
   }
-  createRoot(document.getElementById("root")!).render(
-    isDesktopRuntime() ? <DesktopShell /> : <WorkspaceShell />,
-  );
+  createRoot(document.getElementById("root")!).render(<DesktopShell />);
 }
 
 void bootstrap();
