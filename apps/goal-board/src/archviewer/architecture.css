@@ -913,3 +913,64 @@
     display: none;
   }
 }
+
+.architecture-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 24px 14px;
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-head h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-title);
+  font-weight: 650;
+}
+
+.architecture-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.architecture-source-path {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.architecture-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  align-self: center;
+  width: min(100% - 48px, 430px);
+  padding: 20px 0;
+  color: var(--text);
+}
+
+.architecture-unavailable > svg {
+  color: var(--danger);
+}
+
+.architecture-unavailable h2 {
+  margin: 4px 0 0;
+  font-size: var(--font-size-base);
+  font-weight: 650;
+}
+
+.architecture-unavailable p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.7;
+}
+
+.architecture-unavailable button {
+  margin-top: 10px;
+}

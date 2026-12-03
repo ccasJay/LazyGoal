@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+(globalThis as any).React = React;
+
+if (typeof globalThis.window === "undefined") {
+  (globalThis as any).window = {
+    location: { hash: "", host: "localhost", protocol: "http:" },
+    setTimeout,
+    clearTimeout,
+  };
+}
+
+const { ProjectOverview } = await import("../src/components/ProjectOverview");
+const { ProjectList } = await import("../src/components/ProjectList");
+const { default: ReactDOMServer } = await import("react-dom/server");
+
+function goal(goalId: string, title: string, projectRoot: string) {
+  return {
+    goalId,
+    runId: `run-${goalId}`,
+    title,
+    intent: title,
+    workflowPhase: "executing",
+    runStatus: "running" as const,
+    execution: { state: "active" as const, committedThroughSequence: 1, workspace: { mode: "shared" as const, root: projectRoot, projectRoot } },
+    updatedAt: "2026-12-03T10:00:00.000Z",
+    archived: false,
+  };
+}
+
+const project = {
+  projectId: "project-1",
+  name: "Desktop Suite",
+  mainFolderId: "folder-1",
+  folders: [
+    { folderId: "folder-1", path: "/workspace/alpha", branch: "feat/desktop", missing: false },
+    { folderId: "folder-2", path: "/workspace/beta", branch: null, missing: false },
+  ],
+  state: "opened" as const,
+};
+
+test("项目概览展示目录、Main 标签与非主目录的 Set as main", () => {
+  const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project,
+    goals: [goal("goal-1", "Improve recovery", "/workspace/alpha"), goal("goal-2", "Retired folder work", "/workspace/gamma")],
+    goalsError: null,
+    onSelectGoal: () => {},
+    onNewGoal: () => {},
+  }));
+
+  assert.match(html, /Desktop Suite/);
+  assert.match(html, /New Goals start in the main folder\./);
+  assert.match(html, /\/workspace\/alpha/);
+  assert.match(html, /feat\/desktop/);
+  assert.match(html, /class="tag">Main</);
+  assert.equal(html.match(/Set as main/g)?.length, 1);
+  assert.match(html, /Improve recovery/);
+  assert.match(html, /Folder removed from this project/);
+});
+
+test("没有目录的项目概览给出添加目录的空态", () => {
+  const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project: { ...project, mainFolderId: null, folders: [] },
+    goals: [],
+    goalsError: null,
+    onSelectGoal: () => {},
+    onNewGoal: () => {},
+  }));
+
+  assert.match(html, /Add a folder to start the first Goal\./);
+  assert.match(html, /No Goals yet\./);
+  assert.equal(html.match(/Set as main/g)?.length ?? 0, 0);
+});
+
+test("有目录但没有主目录时提示设置主目录", () => {
+  const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project: { ...project, mainFolderId: null },
+    goals: [],
+    goalsError: null,
+    onSelectGoal: () => {},
+    onNewGoal: () => {},
+  }));
+
+  assert.match(html, /Set a main folder to start a new Goal\./);
+});
+
+test("侧栏项目行分别渲染展开与新建入口，并保留全部 Goal", () => {
+  const goals = Array.from({ length: 8 }, (_, index) => goal(`goal-${index}`, `Goal ${index}`, "/workspace/alpha"));
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement(ProjectList, {
+    selectedProjectId: "project-1",
+    projects: [project, { ...project, projectId: "project-2", name: "Release Tools", state: "closed" }],
+    registryError: null,
+    onRefreshRegistry: () => {},
+    currentView: "conversation",
+    selectedGoals: goals,
+    selectedGoalId: "goal-3",
+  }));
+
+  assert.match(html, /data-nav-key="project-1\/project"/);
+  assert.match(html, /data-nav-key="project-1\/new"/);
+  assert.match(html, /aria-label="New goal in Release Tools"/);
+  assert.match(html, /Goal 0/);
+  assert.match(html, /Goal 7/);
+  assert.match(html, /data-nav-key="project-1\/goal-3" aria-current="true"/);
+  assert.doesNotMatch(html, /Recents/);
+  assert.doesNotMatch(html, /status-dot/);
+});
+
+test("项目行尾的新建入口与行主体是相邻的两个原生按钮", () => {
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement(ProjectList, {
+    selectedProjectId: "project-1",
+    projects: [project],
+    registryError: null,
+    onRefreshRegistry: () => {},
+    currentView: "project",
+    selectedGoals: [],
+    selectedGoalId: null,
+  }));
+
+  const body = html.match(/<button[^>]*class="[^"]*project-list-name[^"]*"[^>]*>/);
+  assert.ok(body, "project row body button required");
+  assert.match(body![0], /aria-expanded="true"/);
+  assert.match(body![0], /aria-controls="project-goals-project-1"/);
+  assert.doesNotMatch(body![0], /tabindex=|role="/, "行主体必须保持原生按钮，Enter 与 Space 由浏览器激活");
+  assert.match(html, /<\/button><div class="project-list-row-tail">/,
+    "行尾动作必须是行主体的兄弟节点，点击留白与点击新建因此互不嵌套");
+});

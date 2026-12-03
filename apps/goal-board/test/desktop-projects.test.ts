@@ -3,9 +3,14 @@ import { test } from "node:test";
 import { setConnection, clearConnection } from "../src/api-connection";
 import {
   DesktopProjectError,
+  addProjectFolder,
   closeProject,
-  listProjects,
-  openProject,
+  createProject,
+  listProjectGoals,
+  listProjectRegistry,
+  openRegisteredProject,
+  removeProjectFolder,
+  setMainFolder,
 } from "../src/desktop-projects";
 
 function useConnection(): void {
@@ -16,41 +21,139 @@ function useConnection(): void {
   });
 }
 
-test("listProjects reads the project catalog from the sidecar with the connection token", async (t) => {
+const project = {
+  projectId: "project-1",
+  name: "Desktop Suite",
+  mainFolderId: "folder-1",
+  folders: [{ folderId: "folder-1", path: "/workspace/alpha", branch: "feat/desktop", missing: false }],
+  state: "opened",
+};
+
+test("listProjectRegistry reads the registry with the connection token", async (t) => {
   useConnection();
   const requests: Array<{ url: string; authorization: string | null }> = [];
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
     requests.push({ url, authorization: new Headers(init?.headers).get("authorization") });
-    return Response.json({ projects: [{ workspaceId: "ws-1", workspaceRoot: "/work/one" }] });
+    return Response.json({ projects: [project] });
   });
 
-  assert.deepEqual(await listProjects(), [{ workspaceId: "ws-1", workspaceRoot: "/work/one" }]);
+  assert.deepEqual(await listProjectRegistry(), [project]);
   assert.deepEqual(requests, [
-    { url: "http://127.0.0.1:9000/api/projects", authorization: "Bearer connection-token" },
+    { url: "http://127.0.0.1:9000/api/project-registry", authorization: "Bearer connection-token" },
   ]);
   clearConnection();
 });
 
-test("openProject posts the selected directory and returns its identity", async (t) => {
+test("registry folders keep the branch, missing flag and ordering reported by the host", async (t) => {
   useConnection();
-  const requests: Array<{ url: string; method: string | undefined; body: string | undefined; contentType: string | null }> = [];
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    projects: [{
+      ...project,
+      mainFolderId: null,
+      folders: [
+        { folderId: "folder-1", path: "/workspace/alpha", branch: null, missing: false },
+        { folderId: "folder-2", path: "/workspace/beta", branch: "main", missing: true },
+      ],
+    }],
+  }));
+
+  const [registered] = await listProjectRegistry();
+  assert.equal(registered?.mainFolderId, null);
+  assert.deepEqual(registered?.folders, [
+    { folderId: "folder-1", path: "/workspace/alpha", branch: null, missing: false },
+    { folderId: "folder-2", path: "/workspace/beta", branch: "main", missing: true },
+  ]);
+  clearConnection();
+});
+
+test("createProject posts the new name and returns the project", async (t) => {
+  useConnection();
+  const requests: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
-    const headers = new Headers(init?.headers);
-    requests.push({
-      url,
-      method: init?.method,
-      body: typeof init?.body === "string" ? init.body : undefined,
-      contentType: headers.get("content-type"),
-    });
-    return Response.json({ workspaceId: "ws-2", workspaceRoot: "/work/two" });
+    requests.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+    return Response.json({ project: { ...project, mainFolderId: null, folders: [], state: "closed" } });
   });
 
-  assert.deepEqual(await openProject("/work/two"), { workspaceId: "ws-2", workspaceRoot: "/work/two" });
+  const created = await createProject("Desktop Suite");
+  assert.equal(created.name, "Desktop Suite");
+  assert.deepEqual(created.folders, []);
   assert.deepEqual(requests, [{
-    url: "http://127.0.0.1:9000/api/projects",
+    url: "http://127.0.0.1:9000/api/project-registry",
     method: "POST",
-    body: JSON.stringify({ directory: "/work/two" }),
-    contentType: "application/json",
+    body: JSON.stringify({ name: "Desktop Suite" }),
+  }]);
+  clearConnection();
+});
+
+test("addProjectFolder posts the directory to the encoded project folder route", async (t) => {
+  useConnection();
+  const requests: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    requests.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+    return Response.json({ project });
+  });
+
+  await addProjectFolder("project 1", "/workspace/alpha");
+  assert.deepEqual(requests, [{
+    url: "http://127.0.0.1:9000/api/project-registry/project%201/folders",
+    method: "POST",
+    body: JSON.stringify({ directory: "/workspace/alpha" }),
+  }]);
+  clearConnection();
+});
+
+test("removeProjectFolder deletes the encoded folder identity", async (t) => {
+  useConnection();
+  const requests: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    requests.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+    return Response.json({ project: { ...project, mainFolderId: null, folders: [], state: "closed" } });
+  });
+
+  const updated = await removeProjectFolder("project-1", "folder 1");
+  assert.equal(updated.mainFolderId, null);
+  assert.deepEqual(requests, [{
+    url: "http://127.0.0.1:9000/api/project-registry/project-1/folders/folder%201",
+    method: "DELETE",
+    body: undefined,
+  }]);
+  clearConnection();
+});
+
+test("setMainFolder puts the new main folder identity", async (t) => {
+  useConnection();
+  const requests: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    requests.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
+    return Response.json({ project: { ...project, mainFolderId: "folder-2" } });
+  });
+
+  const updated = await setMainFolder("project-1", "folder-2");
+  assert.equal(updated.mainFolderId, "folder-2");
+  assert.deepEqual(requests, [{
+    url: "http://127.0.0.1:9000/api/project-registry/project-1/main-folder",
+    method: "PUT",
+    body: JSON.stringify({ folderId: "folder-2" }),
+  }]);
+  clearConnection();
+});
+
+test("openRegisteredProject posts the open route and returns the project summary", async (t) => {
+  useConnection();
+  const requests: Array<{ url: string; method: string | undefined }> = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    requests.push({ url, method: init?.method });
+    return Response.json({ projectId: "project-1", name: "Desktop Suite", mainFolderRoot: "/workspace/alpha" });
+  });
+
+  assert.deepEqual(await openRegisteredProject("project-1"), {
+    projectId: "project-1",
+    name: "Desktop Suite",
+    mainFolderRoot: "/workspace/alpha",
+  });
+  assert.deepEqual(requests, [{
+    url: "http://127.0.0.1:9000/api/project-registry/project-1/open",
+    method: "POST",
   }]);
   clearConnection();
 });
@@ -63,41 +166,60 @@ test("closeProject deletes the encoded project identity", async (t) => {
     return new Response(null, { status: 204 });
   });
 
-  await closeProject("ws 1");
+  await closeProject("project 1");
   assert.deepEqual(requests, [{
-    url: "http://127.0.0.1:9000/api/projects/ws%201",
+    url: "http://127.0.0.1:9000/api/projects/project%201",
     method: "DELETE",
   }]);
   clearConnection();
 });
 
-test("project failures surface the stable server error code", async (t) => {
+test("listProjectGoals reads the project scoped Goal list", async (t) => {
   useConnection();
-  t.mock.method(globalThis, "fetch", async () => Response.json({ error: "project_not_found" }, { status: 400 }));
-
-  await assert.rejects(openProject("/missing"), (error: unknown) => {
-    assert.ok(error instanceof DesktopProjectError);
-    assert.equal(error.code, "project_not_found");
-    return true;
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return Response.json({
+      goals: [{
+        goalId: "goal-1",
+        runId: "run-1",
+        intent: "Improve recovery",
+        workflowPhase: "executing",
+        runStatus: "running",
+        execution: {
+          state: "active",
+          committedThroughSequence: 12,
+          workspace: { mode: "worktree", root: "/workspace/.worktrees/goal-1", projectRoot: "/workspace/alpha" },
+        },
+        updatedAt: "2026-12-03T10:00:00.000Z",
+        archived: false,
+      }],
+      unreadableCount: 1,
+    });
   });
+
+  const result = await listProjectGoals("project-1");
+  assert.equal(result.goals[0]?.goalId, "goal-1");
+  assert.deepEqual(result.goals[0]?.execution?.workspace, {
+    mode: "worktree",
+    root: "/workspace/.worktrees/goal-1",
+    projectRoot: "/workspace/alpha",
+  });
+  assert.equal(result.unreadableCount, 1);
+  assert.deepEqual(requests, ["http://127.0.0.1:9000/api/projects/project-1/api/goals"]);
   clearConnection();
 });
 
-test("project responses carry isolated unreadable Goal diagnostics", async (t) => {
+test("project failures surface the stable server error code", async (t) => {
   useConnection();
-  t.mock.method(globalThis, "fetch", async () => Response.json({
-    projects: [{
-      workspaceId: "ws-1",
-      workspaceRoot: "/work/one",
-      unreadableGoals: [{ goalId: "goal-1", category: "invalid_snapshot" }],
-    }],
-  }));
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "project_main_folder_required" }, { status: 409 }));
 
-  assert.deepEqual(await listProjects(), [{
-    workspaceId: "ws-1",
-    workspaceRoot: "/work/one",
-    unreadableGoals: [{ goalId: "goal-1", category: "invalid_snapshot" }],
-  }]);
+  await assert.rejects(openRegisteredProject("project-1"), (error: unknown) => {
+    assert.ok(error instanceof DesktopProjectError);
+    assert.equal(error.code, "project_main_folder_required");
+    return true;
+  });
   clearConnection();
 });
 
@@ -108,7 +230,7 @@ test("an unreadable Goal diagnosis is preserved on the open failure", async (t) 
     diagnosis: { goalId: "goal-1", category: "unsupported_version" },
   }, { status: 409 }));
 
-  await assert.rejects(openProject("/work/one"), (error: unknown) => {
+  await assert.rejects(openRegisteredProject("project-1"), (error: unknown) => {
     assert.ok(error instanceof DesktopProjectError);
     assert.equal(error.code, "project_goal_unreadable");
     assert.deepEqual(error.diagnosis, { goalId: "goal-1", category: "unsupported_version" });
@@ -117,11 +239,27 @@ test("an unreadable Goal diagnosis is preserved on the open failure", async (t) 
   clearConnection();
 });
 
-test("project responses are parsed once at the HTTP boundary", async (t) => {
+test("registry responses are parsed once at the HTTP boundary", async (t) => {
   useConnection();
-  t.mock.method(globalThis, "fetch", async () => Response.json({ projects: [{ workspaceId: "", workspaceRoot: "/work" }] }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    projects: [{ ...project, state: "archived" }],
+  }));
 
-  await assert.rejects(listProjects(), (error: unknown) => {
+  await assert.rejects(listProjectRegistry(), (error: unknown) => {
+    assert.ok(error instanceof DesktopProjectError);
+    assert.equal(error.code, "invalid_project_response");
+    return true;
+  });
+  clearConnection();
+});
+
+test("a folder without the missing flag is rejected instead of guessed", async (t) => {
+  useConnection();
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    projects: [{ ...project, folders: [{ folderId: "folder-1", path: "/workspace/alpha", branch: null }] }],
+  }));
+
+  await assert.rejects(listProjectRegistry(), (error: unknown) => {
     assert.ok(error instanceof DesktopProjectError);
     assert.equal(error.code, "invalid_project_response");
     return true;

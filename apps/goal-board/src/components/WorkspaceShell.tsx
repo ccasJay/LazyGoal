@@ -1,9 +1,8 @@
 import { Button } from "./ui/button";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Folder, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
+import { ChevronRight, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
 import { isDesktopRuntime, readSelectedWorkspaceId } from "../api-connection";
-import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
@@ -20,6 +19,7 @@ import {
 } from "../workspace-preferences";
 import { GoalSession } from "./GoalSession";
 import { ArchitecturePage } from "../archviewer";
+import { ProjectOverview } from "./ProjectOverview";
 import { GoalSearch } from "./GoalSearch";
 import { SessionStatus, SessionViewTabs } from "./SessionToolbar";
 import { ModelPicker } from "./ModelPicker";
@@ -28,17 +28,30 @@ import { SessionBoundary } from "./error-boundary";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { Popover } from "./ui/popover";
 import { ResizablePanelGroup, ResizablePanel } from "./ui/resizable";
 import { ProjectList } from "./ProjectList";
 import { ResizableSidebar } from "./ResizableSidebar";
+import { openRegisteredProject } from "../desktop-projects";
+import { selectGoalScopeBlock } from "../desktop-project-presentation";
+import { refreshProjectRegistry, useProjectRegistry } from "../hooks/useProjectRegistry";
+import { resolveWorkspaceView, viewAfterGoalSelected, type WorkspaceView } from "../workspace-view";
 import { PROJECT_INTENT_EVENT, takeProjectIntent } from "../desktop-selection";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
 
-/** 工作区导航与当前会话的展示外壳；沿用当前服务的唯一执行目录和既有会话生命周期。 */
+/**
+ * 当前项目的工作台外壳。
+ *
+ * @remarks
+ * 主内容区在项目概览、会话与架构三个显式视图之间切换：项目概览是默认视图，打开架构不会
+ * 清除当前 Goal 的选择，删除了 Goal 或关闭草稿后回落到项目概览。项目登记表由
+ * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
+ * 因此会话流、指标轮询与界面状态按项目重新建立。
+ */
 export function WorkspaceShell() {
   const app = useGoalBoardApp();
-  const [architectureGraph, setArchitectureGraph] = useState<BrowserArchitectureGraph>();
+  const registry = useProjectRegistry();
+  const [view, setView] = useState<WorkspaceView>("project");
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   useEffect(() => {
@@ -56,7 +69,18 @@ export function WorkspaceShell() {
   const restoredFor = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
-  const selectedWorkspaceId = readSelectedWorkspaceId();
+  const selectedProjectId = readSelectedWorkspaceId();
+  const currentProject = registry.projects?.find(project => project.projectId === selectedProjectId) ?? null;
+  const conversationAvailable = app.sessionVisible;
+  const architectureAvailable = app.activeGoal !== undefined;
+  const activeView = resolveWorkspaceView(view, {
+    conversation: conversationAvailable,
+    architecture: architectureAvailable,
+  });
+  const scopeBlock = currentProject === null ? undefined : selectGoalScopeBlock({
+    project: currentProject,
+    ...(app.activeGoal?.execution?.workspace === undefined ? {} : { workspace: app.activeGoal.execution.workspace }),
+  });
 
   const changeActivityWidth = (width: "standard" | "wide") => {
     setActivityWidth(width);
@@ -99,24 +123,31 @@ export function WorkspaceShell() {
     if (state.value.selectedGoalId !== null) {
       pendingSavedGoal.current = state.value.selectedGoalId;
       app.selectGoal(state.value.selectedGoalId);
+      setView("conversation");
     }
     app.sessionContextValue.setSessionTab(state.value.view);
   }, [workspaceRoot, app.goals, app.selectGoal, app.sessionContextValue]);
 
   useEffect(() => {
-    const consume = () => {
-      const intent = selectedWorkspaceId === null ? null : takeProjectIntent(selectedWorkspaceId);
+    // 挂载时消费的意图来自另一次项目切换，按新项目的默认视图进入会话；同一挂载内的事件来自
+    // 当前侧栏，沿用架构视图保持规则，使切换 Goal 不离开 Architecture。
+    const consume = (initial: boolean) => () => {
+      const intent = selectedProjectId === null ? null : takeProjectIntent(selectedProjectId);
       if (intent === null) return;
       if (intent.kind === "draft") {
         app.openNewGoalDraft();
+        setView("conversation");
         return;
       }
       pendingSavedGoal.current = intent.goalId;
       app.selectGoal(intent.goalId);
+      setView(current => initial ? "conversation" : viewAfterGoalSelected(current));
     };
-    consume();
-    window.addEventListener(PROJECT_INTENT_EVENT, consume);
-    return () => window.removeEventListener(PROJECT_INTENT_EVENT, consume);
+    const initial = consume(true);
+    const onIntent = consume(false);
+    initial();
+    window.addEventListener(PROJECT_INTENT_EVENT, onIntent);
+    return () => window.removeEventListener(PROJECT_INTENT_EVENT, onIntent);
   }, []);
 
   useEffect(() => {
@@ -150,48 +181,72 @@ export function WorkspaceShell() {
       setWidthSaveError("Could not save this setting. It will reset when the page is reloaded.");
     }
   }, [workspaceRoot, collapsed, activityWidth, app.selectedGoalId, app.sessionContextValue.sessionTab]);
-  const workspacePath = context?.worktreeRoot ?? context?.workspaceRoot;
-  const workspaceName = workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) ?? "Workspace";
+  const workspaceName = currentProject?.name ?? "Project";
   const goals = app.goals.filter(goal => !goal.archived);
-  const sessionVisible = app.sessionVisible;
-  const openArchitecture = () => { setSettingsOpen(false); app.closeSession(); if (mobile) setCollapsed(true); };
-  const selectGoal = (goalId: string) => { setSettingsOpen(false); app.selectGoal(goalId); if (mobile) setCollapsed(true); };
+  const sessionVisible = conversationAvailable && activeView === "conversation";
+  const openArchitecture = () => {
+    setSettingsOpen(false);
+    setView("architecture");
+    if (mobile) setCollapsed(true);
+  };
+  const openOverview = () => {
+    setSettingsOpen(false);
+    setView("project");
+    if (mobile) setCollapsed(true);
+  };
+  const selectGoal = (goalId: string) => {
+    setSettingsOpen(false);
+    app.selectGoal(goalId);
+    setView(viewAfterGoalSelected(activeView));
+    if (mobile) setCollapsed(true);
+  };
+  const startNewGoal = async () => {
+    setSettingsOpen(false);
+    if (currentProject !== null && currentProject.state !== "opened") {
+      try {
+        await openRegisteredProject(currentProject.projectId);
+      } catch {
+        setView("project");
+        refreshProjectRegistry();
+        return;
+      }
+      refreshProjectRegistry();
+    }
+    app.openNewGoalDraft();
+    setView("conversation");
+    if (mobile) setCollapsed(true);
+  };
 
   const navigation = (
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row">
-              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open Architecture" onClick={openArchitecture}>
+              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open project overview" onClick={openOverview}>
                 <picture className="brand-logo"><source media="(max-width: 760px)" srcSet={markOnLight} /><img className="sidebar-full-logo" src={logoOnLight} alt="LazyGoal" width={124} height={30} /></picture>
               </Button>
               <Button variant="ghost" size="sm" className="icon workspace-mobile-close" aria-label="Close sidebar" data-modal-autofocus onClick={() => setCollapsed(true)}><X size={17} /></Button>
             </div>
-            <Popover>
-              <PopoverTrigger asChild><Button variant="ghost" className="workspace-project-name" title={workspacePath ?? "Current workspace"} aria-label={`Workspace details: ${workspaceName}`}>
-                <span className="project-symbol">{workspaceName[0]?.toUpperCase()}</span>
-                <span className="project-name-text sidebar-label">{workspaceName}</span>
-                <ChevronDown size={14} className="workspace-details-chevron sidebar-label" />
-              </Button></PopoverTrigger>
-              <PopoverContent align="start" className="workspace-popover">
-                <strong>Current workspace</strong>
-                <dl><dt>Directory</dt><dd>{context?.workspaceRoot ?? "Workspace unavailable"}</dd><dt>Branch</dt><dd>{context?.branch ?? (context === null ? "Branch unavailable" : context.worktreeRoot === null ? "No Git branch" : "Detached HEAD")}</dd></dl>
-                <p>Goals execute in this directory.</p>
-              </PopoverContent>
-            </Popover>
+            <Button variant="ghost" className="workspace-project-name" title={currentProject?.name ?? "Current project"} aria-label={`Open project overview for ${workspaceName}`} onClick={openOverview}>
+              <span className="project-symbol">{workspaceName[0]?.toUpperCase()}</span>
+              <span className="project-name-text sidebar-label">{workspaceName}</span>
+            </Button>
             <div className="workspace-quick-actions">
               <Button variant="ghost" size="sm" className="workspace-search" title={`Search goals (${searchShortcut})`} aria-label="Search all goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={() => { if (mobile) setCollapsed(true); setSearchOpen(true); }}>
                 <Search size={16} /><span className="sidebar-label">Search goals</span><kbd className="sidebar-label">{searchShortcut}</kbd>
               </Button>
-              <Button variant="ghost" size="sm" className="workspace-new-goal primary" aria-current={!settingsOpen && app.draftSessionOpen ? "page" : undefined} aria-label="New goal" title="New goal" onClick={() => { setSettingsOpen(false); app.openNewGoalDraft(); if (mobile) setCollapsed(true); }} disabled={!browserApi.hasAccessToken}>
+              <Button variant="ghost" size="sm" className="workspace-new-goal primary" aria-current={!settingsOpen && app.draftSessionOpen ? "page" : undefined} aria-label="New goal" title="New goal" onClick={() => void startNewGoal()} disabled={!browserApi.hasAccessToken}>
                 <SquarePen size={16} /><span className="sidebar-label">New goal</span>
               </Button>
             </div>
-            <nav className="workspace-nav" aria-label="Main navigation">
-              <Button variant="ghost" size="sm" aria-label="Architecture" aria-current={!settingsOpen && !sessionVisible ? "page" : undefined} onClick={openArchitecture} title="Architecture">
-                <Network size={16} /><span>Architecture</span>
-              </Button>
-            </nav>
             {isDesktopRuntime()
-              ? <ProjectList selectedWorkspaceId={selectedWorkspaceId} selectedGoals={app.goals} selectedGoalId={app.selectedGoalId} />
+              ? <ProjectList
+                  selectedProjectId={selectedProjectId}
+                  projects={registry.projects}
+                  registryError={registry.error}
+                  onRefreshRegistry={registry.refresh}
+                  currentView={activeView}
+                  selectedGoals={app.goals}
+                  selectedGoalId={app.selectedGoalId}
+                />
               : <div className="workspace-projects">
                 <span className="sidebar-section-toggle" aria-hidden="true"><ChevronRight size={12} /><span>Goals</span></span>
                 <nav className="workspace-recent" aria-label="Recent goals">
@@ -245,32 +300,51 @@ export function WorkspaceShell() {
                     <Button variant="ghost" size="sm" ref={sidebarToggle} className="icon workspace-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
                       {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
                     </Button>
-                    {sessionVisible ? <Breadcrumb className="breadcrumb"><BreadcrumbList><BreadcrumbItem><Button variant="ghost" size="sm" onClick={openArchitecture}>Architecture</Button></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb> : <h1>Architecture</h1>}
+                    <Breadcrumb className="breadcrumb"><BreadcrumbList>
+                      <BreadcrumbItem><Button variant="ghost" size="sm" className="breadcrumb-project" onClick={openOverview}>{workspaceName}</Button></BreadcrumbItem>
+                      {activeView !== "project" && <BreadcrumbSeparator />}
+                      {activeView !== "project" && <BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem>}
+                    </BreadcrumbList></Breadcrumb>
                     {sessionVisible && <SessionViewTabs />}
                   </div>
                   <div className="header-actions">
                     {!settingsOpen && sessionVisible && <SessionStatus />}
                     {!settingsOpen && sessionVisible && <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />}
                     {!settingsOpen && sessionVisible && app.isCurrentGoalSelected && <Button variant="ghost" size="sm" className="icon goal-info-toggle" aria-label="Goal information and permissions" title="Goal information and permissions" onClick={() => app.setGoalInfoOpen(true)}><PanelRight size={17} aria-hidden="true" /></Button>}
-                    {!settingsOpen && sessionVisible && <Button variant="ghost" size="sm" className="icon" title="Back to Architecture" aria-label="Close session" onClick={app.closeSession}><X size={17} /></Button>}
-                    {!settingsOpen && !sessionVisible && <span className="workspace-heading-location" title={workspacePath}><Folder size={14} />{workspaceName}</span>}
+                    {!settingsOpen && architectureAvailable && (
+                      <div className="topbar-view-switch" role="group" aria-label="Goal view">
+                        <Button variant="ghost" size="sm" aria-pressed={activeView === "conversation"} onClick={() => { setSettingsOpen(false); setView("conversation"); }}>Conversation</Button>
+                        <Button variant="ghost" size="sm" aria-pressed={activeView === "architecture"} onClick={openArchitecture}><Network size={14} aria-hidden="true" />Architecture</Button>
+                      </div>
+                    )}
                   </div>
                 </header>
-                <div className={`content ${sessionVisible ? "session-open" : ""}`}>
+                <div className={`content${sessionVisible ? " session-open" : ""}`}>
                   <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
                   {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
-                  {!sessionVisible && (
+                  {activeView === "project" && (
+                    <ProjectOverview
+                      project={currentProject}
+                      goals={app.goals}
+                      goalsError={app.goalsError}
+                      onSelectGoal={selectGoal}
+                      onNewGoal={() => void startNewGoal()}
+                    />
+                  )}
+                  {activeView === "architecture" && app.activeGoal !== undefined && selectedProjectId !== null && (
                     <ArchitecturePage
-                      workspaceRoot={workspaceRoot}
-                      cachedGraph={architectureGraph}
-                      onGraphLoaded={setArchitectureGraph}
+                      projectId={selectedProjectId}
+                      goalId={app.activeGoal.goalId}
+                      workspace={app.activeGoal.execution?.workspace}
+                      onViewConversation={() => setView("conversation")}
                     />
                   )}
                   {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot} draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
-                        onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} />
+                        onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId}
+                        scopeBlock={scopeBlock} onManageFolders={openOverview} />
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}

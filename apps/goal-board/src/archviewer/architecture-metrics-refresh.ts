@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { BrowserApiError, browserApi } from "../api";
+import { BrowserApiError } from "../api";
+import type { GoalArchitectureApi } from "./goal-architecture";
 
 const METRICS_POLL_INTERVAL_MS = 750;
 
@@ -37,12 +38,14 @@ export interface ArchitectureMetricsRefresh {
  * ```
  */
 export function useArchitectureMetricsRefresh(options: {
+    /** 当前 Goal 的架构数据入口；切换 Goal 后旧请求不会写入新状态。 */
+    readonly api: GoalArchitectureApi;
     readonly scope: string | undefined;
     /** 当前组件在图中的最新快照采集时间；用于判断完成状态是否尚未反映到图上。 */
     readonly graphCollectedAt: string | undefined;
     readonly onSucceeded: () => void;
 }): ArchitectureMetricsRefresh {
-    const { scope } = options;
+    const { api, scope } = options;
     const succeededRef = useRef(options.onSucceeded);
     const graphCollectedAtRef = useRef(options.graphCollectedAt);
     useEffect(() => {
@@ -63,7 +66,7 @@ export function useArchitectureMetricsRefresh(options: {
         setStatusUnavailable(false);
         if (scope === undefined) return;
         const controller = new AbortController();
-        browserApi.readArchitectureMetricsRefresh(scope, controller.signal).then(
+        api.readMetricsRefresh(scope, controller.signal).then(
             (status) => {
                 if (controller.signal.aborted) return;
                 setAvailable(true);
@@ -93,7 +96,7 @@ export function useArchitectureMetricsRefresh(options: {
         let cancelled = false;
         const poll = async (): Promise<void> => {
             try {
-                const status = await browserApi.readArchitectureMetricsRefresh(scope, controller.signal);
+                const status = await api.readMetricsRefresh(scope, controller.signal);
                 if (cancelled) return;
                 setAvailable(true);
                 setStatusUnavailable(false);
@@ -125,14 +128,14 @@ export function useArchitectureMetricsRefresh(options: {
             controller.abort();
             if (timer !== undefined) clearTimeout(timer);
         };
-    }, [collecting, scope]);
+    }, [api, collecting, scope]);
 
     const start = useCallback(() => {
         if (scope === undefined) return;
         setFailure(null);
         setStatusUnavailable(false);
         setStarting(true);
-        browserApi.startArchitectureMetricsRefresh(scope).then(
+        api.startMetricsRefresh(scope).then(
             (status) => {
                 setStarting(false);
                 if (status.state === "running") {
@@ -154,7 +157,7 @@ export function useArchitectureMetricsRefresh(options: {
                 setFailure(startFailureText(error));
             },
         );
-    }, [scope]);
+    }, [api, scope]);
 
     return {
         available,

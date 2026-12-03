@@ -24,28 +24,111 @@ export interface DesktopUnreadableGoal {
 }
 
 /**
- * 桌面宿主持有的一个已打开项目。
+ * 项目登记的一个本地目录及其当前状态。
  *
  * @remarks
- * `workspaceId` 按项目根目录计算，重复打开同一目录得到相同标识；`workspaceRoot` 是规范化
- * 后的绝对路径，用于展示与区分同名目录。两者都由 sidecar 的项目路由返回。
- * `unreadableGoals` 只列出本次启动被隔离的 Goal；省略表示没有。
+ * `path` 是添加时 realpath 规范化后的绝对路径，同一项目内不重复；同一 Git 仓库的两个
+ * 子目录仍是两个独立条目。`branch` 是该目录当前检出的分支，非 Git 仓库或读取失败时为
+ * `null`。`missing` 表示这次读取时目录已不存在，此时项目不能从该目录启动新 Goal，但已
+ * 创建的 Goal 历史和其中记录的旧执行位置不受影响。
  *
  * @example
  * ```ts
- * const project: DesktopProjectSummary = {
- *   workspaceId: "a1b2",
- *   workspaceRoot: "/workspace/project",
+ * const folder: DesktopProjectFolder = {
+ *   folderId: "folder-1",
+ *   path: "/workspace/project",
+ *   branch: "main",
+ *   missing: false,
+ * };
+ * ```
+ */
+export interface DesktopProjectFolder {
+  /** 项目内唯一的目录标识。 */
+  readonly folderId: string;
+  /** 添加时规范化的绝对路径。 */
+  readonly path: string;
+  /** 该目录当前 Git 分支；非 Git 仓库或读取失败时为 `null`。 */
+  readonly branch: string | null;
+  /** 这次读取时目录是否已不存在。 */
+  readonly missing: boolean;
+}
+
+/**
+ * 项目实例当前是否可用。
+ *
+ * @remarks
+ * `opened` 表示 sidecar 已装配实例且主目录可用，可以受理 Goal 请求；`closed` 表示
+ * 尚未装配；`failed` 表示装配失败；`unavailable` 表示项目没有主目录或主目录已缺失。
+ * 后两者都在 `error` 中给出稳定原因，项目仍留在侧栏。
+ *
+ * @example
+ * ```ts
+ * const state: DesktopRegisteredProjectState = "unavailable";
+ * ```
+ */
+export type DesktopRegisteredProjectState = "opened" | "closed" | "failed" | "unavailable";
+
+/**
+ * 项目登记表中的一个项目及其当前状态。
+ *
+ * @remarks
+ * `projectId` 是项目身份，与目录和 Git 仓库身份无关；名称来自用户输入。`state`、`error`
+ * 与诊断是这次读取时的运行状态。`mainFolderId` 为空或指向的目录已缺失时，项目不能创建
+ * 新 Goal，但既有 Goal 仍按各自记录的执行目录读取。
+ *
+ * @example
+ * ```ts
+ * const project: DesktopRegisteredProject = {
+ *   projectId: "project-1",
+ *   name: "Desktop Suite",
+ *   mainFolderId: "folder-1",
+ *   folders: [{ folderId: "folder-1", path: "/workspace/alpha", branch: "main", missing: false }],
+ *   state: "opened",
+ * };
+ * ```
+ */
+export interface DesktopRegisteredProject {
+  /** 项目身份，与目录和 Git 仓库身份无关。 */
+  readonly projectId: string;
+  /** 用户指定的项目名称。 */
+  readonly name: string;
+  /** 新 Goal 的启动目录；没有主目录时为 `null`。 */
+  readonly mainFolderId: string | null;
+  /** 项目已登记的本地目录，顺序与登记表一致。 */
+  readonly folders: readonly DesktopProjectFolder[];
+  /** 这次读取时的运行状态。 */
+  readonly state: DesktopRegisteredProjectState;
+  /** 当前不可用的稳定原因。 */
+  readonly error?: string;
+  /** 阻止打开的 Goal 诊断；仅 `project_goal_unreadable` 时存在。 */
+  readonly diagnosis?: DesktopUnreadableGoal;
+  /** 已打开项目本次启动被隔离的 Goal 诊断。 */
+  readonly unreadableGoals?: readonly DesktopUnreadableGoal[];
+}
+
+/**
+ * 已装配项目向界面提供的摘要。
+ *
+ * @remarks
+ * 打开登记项目成功后返回，用于确认界面应切换到哪个项目。`mainFolderRoot` 是本次打开
+ * 使用的主目录绝对路径；项目没有主目录时打开会被拒绝，因此成功的摘要总有该路径。
+ *
+ * @example
+ * ```ts
+ * const summary: DesktopProjectSummary = {
+ *   projectId: "project-1",
+ *   name: "Desktop Suite",
+ *   mainFolderRoot: "/workspace/alpha",
  * };
  * ```
  */
 export interface DesktopProjectSummary {
-  /** 项目作用域路由使用的稳定标识。 */
-  readonly workspaceId: string;
-  /** 规范化后的项目根目录。 */
-  readonly workspaceRoot: string;
-  /** 本次启动被隔离的不可读 Goal 诊断。 */
-  readonly unreadableGoals?: readonly DesktopUnreadableGoal[];
+  /** 已装配项目的身份。 */
+  readonly projectId: string;
+  /** 项目名称。 */
+  readonly name: string;
+  /** 本次打开使用的主目录绝对路径。 */
+  readonly mainFolderRoot: string;
 }
 
 const unreadableCategories: ReadonlySet<string> = new Set([
@@ -54,6 +137,8 @@ const unreadableCategories: ReadonlySet<string> = new Set([
   "read_failed",
   "snapshot_missing",
 ]);
+
+const registeredStates: ReadonlySet<string> = new Set(["opened", "closed", "failed", "unavailable"]);
 
 /**
  * 项目请求失败时携带的稳定错误码。
@@ -65,7 +150,7 @@ const unreadableCategories: ReadonlySet<string> = new Set([
  * @example
  * ```ts
  * try {
- *   await listProjects();
+ *   await listProjectRegistry();
  * } catch (error) {
  *   if (error instanceof DesktopProjectError) console.warn(error.code);
  * }
@@ -107,21 +192,59 @@ function parseUnreadableGoals(value: unknown): readonly DesktopUnreadableGoal[] 
   });
 }
 
-function parseProject(value: unknown): DesktopProjectSummary {
+function parseFolder(value: unknown): DesktopProjectFolder {
   if (!isRecord(value)) throw new DesktopProjectError("invalid_project_response");
-  const { workspaceId, workspaceRoot, unreadableGoals } = value;
-  if (typeof workspaceId !== "string" || workspaceId.length === 0) {
+  const { folderId, path, branch, missing } = value;
+  if (typeof folderId !== "string" || folderId.length === 0) {
     throw new DesktopProjectError("invalid_project_response");
   }
-  if (typeof workspaceRoot !== "string" || workspaceRoot.length === 0) {
+  if (typeof path !== "string" || path.length === 0) {
     throw new DesktopProjectError("invalid_project_response");
   }
+  if (branch !== null && typeof branch !== "string") throw new DesktopProjectError("invalid_project_response");
+  if (typeof missing !== "boolean") throw new DesktopProjectError("invalid_project_response");
+  return { folderId, path, branch, missing };
+}
+
+function parseRegisteredProject(value: unknown): DesktopRegisteredProject {
+  if (!isRecord(value)) throw new DesktopProjectError("invalid_project_response");
+  const { projectId, name, mainFolderId, folders, state, error, diagnosis, unreadableGoals } = value;
+  if (typeof projectId !== "string" || projectId.length === 0) {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  if (typeof name !== "string" || name.length === 0) throw new DesktopProjectError("invalid_project_response");
+  if (mainFolderId !== null && (typeof mainFolderId !== "string" || mainFolderId.length === 0)) {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  if (!Array.isArray(folders)) throw new DesktopProjectError("invalid_project_response");
+  if (typeof state !== "string" || !registeredStates.has(state)) {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  const parsedDiagnosis = parseUnreadableGoal(diagnosis);
   const diagnostics = parseUnreadableGoals(unreadableGoals);
   return {
-    workspaceId,
-    workspaceRoot,
+    projectId,
+    name,
+    mainFolderId,
+    folders: folders.map(parseFolder),
+    state: state as DesktopRegisteredProjectState,
+    ...(typeof error === "string" && error.length > 0 ? { error } : {}),
+    ...(parsedDiagnosis === undefined ? {} : { diagnosis: parsedDiagnosis }),
     ...(diagnostics === undefined ? {} : { unreadableGoals: diagnostics }),
   };
+}
+
+function parseSummary(value: unknown): DesktopProjectSummary {
+  if (!isRecord(value)) throw new DesktopProjectError("invalid_project_response");
+  const { projectId, name, mainFolderRoot } = value;
+  if (typeof projectId !== "string" || projectId.length === 0) {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  if (typeof name !== "string" || name.length === 0) throw new DesktopProjectError("invalid_project_response");
+  if (typeof mainFolderRoot !== "string" || mainFolderRoot.length === 0) {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  return { projectId, name, mainFolderRoot };
 }
 
 async function readError(response: Response): Promise<DesktopProjectError> {
@@ -144,170 +267,42 @@ async function readProjectJson(response: Response): Promise<unknown> {
   }
 }
 
-/**
- * 读取 sidecar 当前打开的项目。
- *
- * @param signal - 取消请求的信号。
- * @returns 已打开项目列表；顺序由 sidecar 决定。
- * @throws 未注入桌面连接、请求失败或响应不符合契约时抛出 `DesktopProjectError`。
- * @example
- * ```ts
- * const projects = await listProjects();
- * ```
- */
-export async function listProjects(signal?: AbortSignal): Promise<readonly DesktopProjectSummary[]> {
-  const response = await fetch(apiUrl("/api/projects"), {
-    headers: authorization(),
-    signal,
-  });
-  if (!response.ok) throw await readError(response);
+/** 读取响应信封中的 `project` 字段；信封不符合契约时归为响应错误。 */
+async function readProjectEnvelope(response: Response): Promise<DesktopRegisteredProject> {
   const body = await readProjectJson(response);
-  if (!isRecord(body) || !Array.isArray(body.projects)) {
-    throw new DesktopProjectError("invalid_project_response");
-  }
-  return body.projects.map(parseProject);
+  if (!isRecord(body)) throw new DesktopProjectError("invalid_project_response");
+  return parseRegisteredProject(body.project);
 }
 
-/**
- * 按目录打开项目。
- *
- * @remarks
- * 已打开的项目复用现有实例并返回同一标识，因此重复打开不会新建项目。错误码
- * `project_model_configuration_required` 表示 sidecar 的 Home 没有可用的 Provider 连接；
- * `project_settings_invalid` 表示 `settings.json` 的 JSON 语法或结构无效。补齐或修正配置后
- * 可以重新打开同一目录。
- *
- * @param directory - 用户选择的项目根目录绝对路径。
- * @param signal - 取消请求的信号。
- * @returns 打开后的项目身份。
- * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时，
- * 错误码为 `project_not_found`、`project_locked`、`project_closing`、`project_model_configuration_required`、
- * `project_settings_invalid`、`project_goal_unreadable`、`invalid_project_request` 或 `project_open_failed`；
- * `project_goal_unreadable` 另带 `diagnosis`。
- * @example
- * ```ts
- * const project = await openProject("/workspace/project");
- * ```
- */
-export async function openProject(
-  directory: string,
+function registryPath(projectId: string, path: string): string {
+  return `/api/project-registry/${encodeURIComponent(projectId)}${path}`;
+}
+
+async function writeRegistry(
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  body?: unknown,
   signal?: AbortSignal,
-): Promise<DesktopProjectSummary> {
+): Promise<DesktopRegisteredProject> {
   const headers = authorization();
-  headers.set("content-type", "application/json");
-  const response = await fetch(apiUrl("/api/projects"), {
-    method: "POST",
+  if (body !== undefined) headers.set("content-type", "application/json");
+  const response = await fetch(apiUrl(path), {
+    method,
     headers,
-    body: JSON.stringify({ directory }),
-    signal,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal === undefined ? {} : { signal }),
   });
   if (!response.ok) throw await readError(response);
-  return parseProject(await readProjectJson(response));
+  return readProjectEnvelope(response);
 }
 
 /**
- * 关闭一个已打开项目。
+ * 读取项目登记表及其当前状态。
  *
  * @remarks
- * 关闭会停止该项目后续请求；sidecar 把未知标识视为已关闭，因此重复关闭成功。
- *
- * @param workspaceId - 要关闭的项目标识。
- * @param signal - 取消请求的信号。
- * @throws 未注入桌面连接或 sidecar 关闭失败时抛出 `DesktopProjectError`。
- * @example
- * ```ts
- * await closeProject("a1b2");
- * ```
- */
-export async function closeProject(workspaceId: string, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(apiUrl(`/api/projects/${encodeURIComponent(workspaceId)}`), {
-    method: "DELETE",
-    headers: authorization(),
-    signal,
-  });
-  if (response.ok) return;
-  throw await readError(response);
-}
-
-/**
- * 登记项当前是否可用。
- *
- * @remarks
- * `failed` 与 `unavailable` 都在 `error` 中给出稳定原因，项目仍留在侧栏；`opened` 表示
- * 当前 sidecar 已装配该项目，可以受理 Goal 请求。
- *
- * @example
- * ```ts
- * const state: DesktopRegisteredProjectState = "opened";
- * ```
- */
-export type DesktopRegisteredProjectState = "opened" | "closed" | "failed" | "unavailable";
-
-/**
- * 项目登记表中的一个项目及其当前状态。
- *
- * @remarks
- * `workspaceId` 与 `workspaceRoot` 是登记表中的权威身份，`state`、`error` 与诊断是本次
- * 读取时的运行状态。目录已不存在时 `error` 为 `directory_missing`；登记目录现在解析到别的
- * 工作区身份时打开会被拒绝并报告 `project_identity_changed`。
- *
- * @example
- * ```ts
- * const project: DesktopRegisteredProject = {
- *   workspaceId: "a1b2",
- *   workspaceRoot: "/workspace/project",
- *   state: "failed",
- *   error: "project_open_failed",
- * };
- * ```
- */
-export interface DesktopRegisteredProject {
-  /** 添加时计算出的稳定工作区标识。 */
-  readonly workspaceId: string;
-  /** 添加时规范化后的项目根目录。 */
-  readonly workspaceRoot: string;
-  /** 本次读取时的运行状态。 */
-  readonly state: DesktopRegisteredProjectState;
-  /** 当前不可用的稳定原因。 */
-  readonly error?: string;
-  /** 阻止打开的 Goal 诊断；仅 `project_goal_unreadable` 时存在。 */
-  readonly diagnosis?: DesktopUnreadableGoal;
-  /** 已打开项目本次启动被隔离的 Goal 诊断。 */
-  readonly unreadableGoals?: readonly DesktopUnreadableGoal[];
-}
-
-const registeredStates: ReadonlySet<string> = new Set(["opened", "closed", "failed", "unavailable"]);
-
-function parseRegisteredProject(value: unknown): DesktopRegisteredProject {
-  if (!isRecord(value)) throw new DesktopProjectError("invalid_project_response");
-  const { workspaceId, workspaceRoot, state, error, diagnosis, unreadableGoals } = value;
-  if (typeof workspaceId !== "string" || workspaceId.length === 0) {
-    throw new DesktopProjectError("invalid_project_response");
-  }
-  if (typeof workspaceRoot !== "string" || workspaceRoot.length === 0) {
-    throw new DesktopProjectError("invalid_project_response");
-  }
-  if (typeof state !== "string" || !registeredStates.has(state)) {
-    throw new DesktopProjectError("invalid_project_response");
-  }
-  const parsedDiagnosis = parseUnreadableGoal(diagnosis);
-  const diagnostics = parseUnreadableGoals(unreadableGoals);
-  return {
-    workspaceId,
-    workspaceRoot,
-    state: state as DesktopRegisteredProjectState,
-    ...(typeof error === "string" && error.length > 0 ? { error } : {}),
-    ...(parsedDiagnosis === undefined ? {} : { diagnosis: parsedDiagnosis }),
-    ...(diagnostics === undefined ? {} : { unreadableGoals: diagnostics }),
-  };
-}
-
-/**
- * 读取已登记项目及其当前状态。
- *
- * @remarks
- * 登记表是侧栏的权威来源；本次读取同时报告每个项目是否已装配、最近一次打开失败的原因，
- * 以及登记目录是否仍然存在。登记表文件损坏时以 `project_registry_invalid` 拒绝。
+ * 登记表是侧栏的权威来源；这次读取同时报告每个项目是否已装配、最近一次打开失败的
+ * 原因，以及每个登记目录是否仍然存在。登记表文件损坏时以 `project_registry_invalid`
+ * 拒绝。
  *
  * @param signal - 取消请求的信号。
  * @returns 按登记顺序排列的项目。
@@ -333,69 +328,172 @@ export async function listProjectRegistry(
 }
 
 /**
- * 登记一个本地项目目录。
+ * 创建一个尚无目录的项目。
  *
  * @remarks
- * 目录由 sidecar 规范化并复用现有工作区身份计算，重复添加同一目录返回同一条目。
- * 登记不会装配项目实例；需要受理 Goal 请求时再调用 {@link openRegisteredProject}。
+ * 名称去掉首尾空白后必须为 1 到 72 个字符。项目身份由 sidecar 生成，与目录无关，因此
+ * 创建后可以先在项目概览里添加目录，再创建第一个 Goal。创建不会装配项目实例；需要受理
+ * Goal 请求时再调用 {@link openRegisteredProject}。
  *
- * @param directory - 用户选择的项目根目录绝对路径。
+ * @param name - 用户输入的项目名称。
  * @param signal - 取消请求的信号。
- * @returns 登记后的权威条目及其当前状态。
- * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码为
- * `project_not_found`、`project_registry_invalid` 或 `invalid_project_request`。
+ * @returns 新建项目及其当前状态。
+ * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
+ * 为 `invalid_project_request` 或 `project_registry_invalid`。
  * @example
  * ```ts
- * const project = await addProject("/workspace/project");
+ * const project = await createProject("Desktop Suite");
  * ```
  */
-export async function addProject(
+export async function createProject(
+  name: string,
+  signal?: AbortSignal,
+): Promise<DesktopRegisteredProject> {
+  return await writeRegistry("/api/project-registry", "POST", { name }, signal);
+}
+
+/**
+ * 为一个项目添加本地目录。
+ *
+ * @remarks
+ * 目录由 sidecar 规范化成绝对路径并保存在该项目下。同一项目内重复添加同一路径返回已有
+ * 条目而不是新建条目；同一仓库的两个不同子目录是两个独立条目。添加目录不会自动把它
+ * 设为主目录。
+ *
+ * @param projectId - 目标项目身份。
+ * @param directory - 用户选择的目录绝对路径。
+ * @param signal - 取消请求的信号。
+ * @returns 更新后的项目。
+ * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
+ * 为 `project_not_registered`、`project_not_found`、`invalid_project_request` 或
+ * `project_registry_invalid`。
+ * @example
+ * ```ts
+ * const project = await addProjectFolder("project-1", "/workspace/alpha");
+ * ```
+ */
+export async function addProjectFolder(
+  projectId: string,
   directory: string,
   signal?: AbortSignal,
 ): Promise<DesktopRegisteredProject> {
-  const headers = authorization();
-  headers.set("content-type", "application/json");
-  const response = await fetch(apiUrl("/api/project-registry"), {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ directory }),
+  return await writeRegistry(registryPath(projectId, "/folders"), "POST", { directory }, signal);
+}
+
+/**
+ * 从项目中移除一个目录。
+ *
+ * @remarks
+ * 移除只解除目录与项目的挂载关系：以该目录启动的 Goal 及其历史仍保留，重新添加同一路径
+ * 后可以继续执行。移除主目录会把主目录置空，此后创建新 Goal 需要先设置主目录。
+ *
+ * @param projectId - 目标项目身份。
+ * @param folderId - 要移除的目录标识。
+ * @param signal - 取消请求的信号。
+ * @returns 更新后的项目。
+ * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
+ * 为 `project_not_registered`、`project_folder_not_found`、`invalid_project_request` 或
+ * `project_registry_invalid`。
+ * @example
+ * ```ts
+ * const project = await removeProjectFolder("project-1", "folder-1");
+ * ```
+ */
+export async function removeProjectFolder(
+  projectId: string,
+  folderId: string,
+  signal?: AbortSignal,
+): Promise<DesktopRegisteredProject> {
+  return await writeRegistry(
+    registryPath(projectId, `/folders/${encodeURIComponent(folderId)}`),
+    "DELETE",
+    undefined,
     signal,
-  });
-  if (!response.ok) throw await readError(response);
-  const body = await readProjectJson(response);
-  if (!isRecord(body)) throw new DesktopProjectError("invalid_project_response");
-  return parseRegisteredProject(body.project);
+  );
+}
+
+/**
+ * 把项目的主目录改为另一个已登记目录。
+ *
+ * @remarks
+ * 主目录只决定后续新 Goal 的启动目录；已创建的 Goal 继续使用各自的执行位置。切换主目录
+ * 不改变任何目录的挂载关系，也不会装配或关闭项目实例。
+ *
+ * @param projectId - 目标项目身份。
+ * @param folderId - 新的主目录标识，必须是该项目已登记的目录。
+ * @param signal - 取消请求的信号。
+ * @returns 更新后的项目。
+ * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
+ * 为 `project_not_registered`、`project_folder_not_found`、`invalid_project_request` 或
+ * `project_registry_invalid`。
+ * @example
+ * ```ts
+ * const project = await setMainFolder("project-1", "folder-2");
+ * ```
+ */
+export async function setMainFolder(
+  projectId: string,
+  folderId: string,
+  signal?: AbortSignal,
+): Promise<DesktopRegisteredProject> {
+  return await writeRegistry(registryPath(projectId, "/main-folder"), "PUT", { folderId }, signal);
 }
 
 /**
  * 按登记标识打开项目实例。
  *
  * @remarks
- * 目录由 sidecar 从登记表读取，调用方不能再指定路径。登记目录现在解析到别的工作区身份时
- * 宿主返回 `project_identity_changed` 而不装配实例，避免按错误身份读写 Goal。
+ * 启动目录由 sidecar 从登记表读取，调用方不能再指定路径。项目没有主目录时以
+ * `project_main_folder_required` 拒绝；主目录已不存在时以 `directory_missing` 拒绝。
  *
- * @param workspaceId - 登记表中的稳定标识。
+ * @param projectId - 登记表中的项目身份。
  * @param signal - 取消请求的信号。
- * @returns 打开后的项目身份。
- * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码为
- * `project_not_registered`、`project_identity_changed`、`project_not_found`、`project_locked`、
- * `project_closing`、`project_model_configuration_required`、`project_settings_invalid`、
- * `project_goal_unreadable` 或 `project_open_failed`；`project_goal_unreadable` 另带诊断。
+ * @returns 打开后的项目摘要。
+ * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
+ * 为 `project_not_registered`、`project_main_folder_required`、`directory_missing`、
+ * `invalid_project_request`、`project_registry_invalid` 或 `project_open_failed`；
+ * `project_goal_unreadable` 另带诊断。
  * @example
  * ```ts
- * const project = await openRegisteredProject("a1b2");
+ * const project = await openRegisteredProject("project-1");
  * ```
  */
 export async function openRegisteredProject(
-  workspaceId: string,
+  projectId: string,
   signal?: AbortSignal,
 ): Promise<DesktopProjectSummary> {
-  const response = await fetch(
-    apiUrl(`/api/project-registry/${encodeURIComponent(workspaceId)}/open`),
-    { method: "POST", headers: authorization(), signal },
-  );
+  const response = await fetch(apiUrl(registryPath(projectId, "/open")), {
+    method: "POST",
+    headers: authorization(),
+    signal,
+  });
   if (!response.ok) throw await readError(response);
-  return parseProject(await readProjectJson(response));
+  return parseSummary(await readProjectJson(response));
+}
+
+/**
+ * 关闭一个已打开项目。
+ *
+ * @remarks
+ * 关闭会停止该项目后续请求；sidecar 把未知标识视为已关闭，因此重复关闭成功。关闭不影响
+ * 登记表，项目仍留在侧栏。
+ *
+ * @param projectId - 要关闭的项目身份。
+ * @param signal - 取消请求的信号。
+ * @throws 未注入桌面连接或 sidecar 关闭失败时抛出 `DesktopProjectError`。
+ * @example
+ * ```ts
+ * await closeProject("project-1");
+ * ```
+ */
+export async function closeProject(projectId: string, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(apiUrl(`/api/projects/${encodeURIComponent(projectId)}`), {
+    method: "DELETE",
+    headers: authorization(),
+    signal,
+  });
+  if (response.ok) return;
+  throw await readError(response);
 }
 
 /**
@@ -403,21 +501,22 @@ export async function openRegisteredProject(
  *
  * @remarks
  * 请求显式携带目标项目，不依赖界面当前选择，因此多个项目可以同时读取而不互相覆盖。
+ * 项目尚未打开时以 404 `project_not_open` 拒绝。
  *
- * @param workspaceId - 目标项目标识。
+ * @param projectId - 目标项目身份。
  * @param signal - 取消请求的信号。
  * @returns 该项目当前的 Goal 列表。
  * @throws 未注入桌面连接、请求失败或响应不符合契约时抛出 `DesktopProjectError`。
  * @example
  * ```ts
- * const goals = await listProjectGoals("a1b2");
+ * const goals = await listProjectGoals("project-1");
  * ```
  */
 export async function listProjectGoals(
-  workspaceId: string,
+  projectId: string,
   signal?: AbortSignal,
 ): Promise<BrowserGoalList> {
-  const response = await fetch(apiUrl(projectApiPath(workspaceId, "/api/goals")), {
+  const response = await fetch(apiUrl(projectApiPath(projectId, "/api/goals")), {
     headers: authorization(),
     signal,
   });

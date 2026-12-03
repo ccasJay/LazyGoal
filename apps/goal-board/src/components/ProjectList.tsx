@@ -1,37 +1,49 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Ellipsis, Folder, FolderOpen, Plus } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { readConnection, readSelectedWorkspaceId, selectWorkspace } from "../api-connection";
 import {
   closeProject,
   listProjectGoals,
-  listProjectRegistry,
   openRegisteredProject,
   type DesktopRegisteredProject,
 } from "../desktop-projects";
 import {
-  addAndSelectProject,
-  chooseProjectDirectory,
   discardProjectIntent,
   openAndSelectProject,
   readLastProjectId,
   rememberLastProject,
   requestProjectIntent,
+  requestSidebarFocus,
   takeProjectIntent,
+  takeSidebarFocus,
 } from "../desktop-selection";
-import { describeProjectFailure, describeProjectState, projectName } from "../desktop-project-presentation";
-import { goalDisplayTitle, statusClass, statusFromRun } from "../types";
+import {
+  describeProjectFailure,
+  isFolderSetupFailure,
+  selectProjectRowState,
+} from "../desktop-project-presentation";
+import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
+import type { WorkspaceView } from "../workspace-view";
+import { goalDisplayTitle } from "../types";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { NewProjectDialog } from "./NewProjectDialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
-/** 一个项目中展示在侧栏的 Goal 数量上限。 */
-const GOALS_PER_PROJECT = 6;
 const PROJECT_CLOSED_EVENT = "lazygoal:project-closed";
 
 interface ProjectListProps {
-  /** 当前界面正在查看的项目；没有选择时为 `null`。 */
-  readonly selectedWorkspaceId: string | null;
+  /** 界面当前查看的项目；没有选择时为 `null`。 */
+  readonly selectedProjectId: string | null;
+  /** 登记表读取结果；尚未成功读取时为 `null`。 */
+  readonly projects: readonly DesktopRegisteredProject[] | null;
+  /** 登记表读取失败原因；成功后为 `null`。 */
+  readonly registryError: string | null;
+  /** 重新读取登记表。 */
+  readonly onRefreshRegistry: () => void;
+  /** 主内容区当前显示的视图；决定展开项目时是否切到项目概览。 */
+  readonly currentView: WorkspaceView;
   /** 当前项目已加载的 Goal；更新后立即反映在侧栏。 */
   readonly selectedGoals?: readonly BrowserGoalListItem[];
   /** 当前打开的 Goal。 */
@@ -42,80 +54,79 @@ interface ProjectListProps {
  * 侧栏中的常驻项目列表。
  *
  * @remarks
- * 列表读取宿主的项目登记表，与当前是否打开无关：项目可以在未打开时展开，展开会按该项目
- * 的 `workspaceId` 单独打开实例并读取 Goal。每一行末尾的 `+` 明确为该行项目创建草稿，
- * 即使界面正在查看另一个项目。项目不可用时在名称旁提示并允许重试；读取失败只影响该行。
- * 行内菜单关闭项目后保留登记项，当前项目关闭后回到无项目选中的工作台。Recents 只汇总
- * 已打开项目的未归档 Goal。
+ * 每行主体（名称与展开图标）负责展开或折叠该项目的 Goal，行尾独立的 `+` 为该行项目创建
+ * 新 Goal。两者是独立操作：展开不改变当前 Goal，新建会切换项目并打开草稿。项目行主体在
+ * 主内容区正显示项目概览、或该项目还没有 Goal 时同时把该项目切换为当前项目，使概览始终
+ * 可达；不可用原因以徽标和行内提示表达，项目仍保留在列表中。Goal 行缩进表达归属，选中
+ * 时使用 `aria-current="true"`。项目不可用时打开失败只在行内报告；可以靠添加目录或设置
+ * 主目录修复的失败仍切换项目，让项目概览承载后续操作。
+ *
+ * 切换项目会重建侧栏，因此键盘操作前记录目标行的 `data-nav-key`，重建后把焦点放回同一行。
  *
  * @example
  * ```tsx
- * <ProjectList selectedWorkspaceId={selectedWorkspaceId} />
+ * <ProjectList selectedProjectId={projectId} projects={projects} registryError={error}
+ *   onRefreshRegistry={refresh} currentView="conversation" selectedGoals={goals} selectedGoalId={goalId} />
  * ```
  */
-export function ProjectList({ selectedWorkspaceId, selectedGoals, selectedGoalId }: ProjectListProps) {
-  const [projects, setProjects] = useState<readonly DesktopRegisteredProject[] | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
+export function ProjectList({
+  selectedProjectId,
+  projects,
+  registryError,
+  onRefreshRegistry,
+  currentView,
+  selectedGoals,
+  selectedGoalId,
+}: ProjectListProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const [busyProjects, setBusyProjects] = useState<ReadonlySet<string>>(new Set());
-  const [adding, setAdding] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
-    new Set(selectedWorkspaceId === null ? [] : [selectedWorkspaceId]));
+    new Set(selectedProjectId === null ? [] : [selectedProjectId]));
   const [goals, setGoals] = useState<Readonly<Record<string, readonly BrowserGoalListItem[]>>>({});
   const [goalErrors, setGoalErrors] = useState<Readonly<Record<string, string>>>({});
   const goalRequests = useRef(new Map<string, number>());
+  const rowContainer = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const refresh = () => setReloadToken((value) => value + 1);
-    window.addEventListener(PROJECT_CLOSED_EVENT, refresh);
-    return () => window.removeEventListener(PROJECT_CLOSED_EVENT, refresh);
+    const navKey = takeSidebarFocus();
+    if (navKey === null) return;
+    const target = [...(rowContainer.current?.querySelectorAll<HTMLElement>("[data-nav-key]") ?? [])]
+      .find(element => element.dataset.navKey === navKey);
+    target?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    listProjectRegistry(controller.signal).then(
-      (value) => {
-        if (controller.signal.aborted) return;
-        setProjects(value);
-        setListError(null);
-      },
-      (cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setListError(describeProjectFailure(cause));
-      },
-    );
-    return () => controller.abort();
-  }, [reloadToken]);
+    window.addEventListener(PROJECT_CLOSED_EVENT, onRefreshRegistry);
+    return () => window.removeEventListener(PROJECT_CLOSED_EVENT, onRefreshRegistry);
+  }, [onRefreshRegistry]);
 
   const openedKey = (projects ?? [])
     .filter((project) => project.state === "opened")
-    .map((project) => project.workspaceId)
+    .map((project) => project.projectId)
     .join(",");
 
   useEffect(() => {
-    const opened = new Set(openedKey.length === 0 ? [] : openedKey.split(","));
-    const targets = [...opened];
-    if (targets.length === 0) return;
-    const controllers = targets.map((workspaceId) => {
-      const requestId = (goalRequests.current.get(workspaceId) ?? 0) + 1;
-      goalRequests.current.set(workspaceId, requestId);
+    if (openedKey.length === 0) return;
+    const controllers = openedKey.split(",").map((projectId) => {
+      const requestId = (goalRequests.current.get(projectId) ?? 0) + 1;
+      goalRequests.current.set(projectId, requestId);
       const controller = new AbortController();
-      listProjectGoals(workspaceId, controller.signal).then(
+      listProjectGoals(projectId, controller.signal).then(
         (result) => {
-          if (controller.signal.aborted || goalRequests.current.get(workspaceId) !== requestId) return;
-          setGoals((current) => ({ ...current, [workspaceId]: result.goals }));
+          if (controller.signal.aborted || goalRequests.current.get(projectId) !== requestId) return;
+          setGoals((current) => ({ ...current, [projectId]: result.goals }));
           setGoalErrors((current) => {
-            if (current[workspaceId] === undefined) return current;
+            if (current[projectId] === undefined) return current;
             const next = { ...current };
-            delete next[workspaceId];
+            delete next[projectId];
             return next;
           });
         },
         (cause: unknown) => {
-          if (controller.signal.aborted || goalRequests.current.get(workspaceId) !== requestId) return;
-          setGoalErrors((current) => ({ ...current, [workspaceId]: describeProjectFailure(cause) }));
+          if (controller.signal.aborted || goalRequests.current.get(projectId) !== requestId) return;
+          setGoalErrors((current) => ({ ...current, [projectId]: describeProjectFailure(cause) }));
         },
       );
       return controller;
@@ -123,266 +134,263 @@ export function ProjectList({ selectedWorkspaceId, selectedGoals, selectedGoalId
     return () => { for (const controller of controllers) controller.abort(); };
   }, [openedKey]);
 
-  const projectGoalsFor = (workspaceId: string) => workspaceId === selectedWorkspaceId && selectedGoals !== undefined
-    ? selectedGoals : goals[workspaceId];
-  const recentGoals = (projects ?? []).filter(project => project.state === "opened").flatMap(project =>
-    (projectGoalsFor(project.workspaceId) ?? [])
-      .filter(goal => !goal.archived)
-      .map(goal => ({ project, goal })),
-  ).sort((a, b) => b.goal.updatedAt.localeCompare(a.goal.updatedAt)).slice(0, 12);
+  const projectGoalsFor = (projectId: string): readonly BrowserGoalListItem[] | undefined =>
+    projectId === selectedProjectId && selectedGoals !== undefined ? selectedGoals : goals[projectId];
 
-  const setRowError = (workspaceId: string, message: string | undefined) => {
+  const setRowError = (projectId: string, message: string | undefined) => {
     setRowErrors((current) => {
       if (message === undefined) {
-        if (current[workspaceId] === undefined) return current;
+        if (current[projectId] === undefined) return current;
         const next = { ...current };
-        delete next[workspaceId];
+        delete next[projectId];
         return next;
       }
-      return { ...current, [workspaceId]: message };
+      return { ...current, [projectId]: message };
     });
   };
 
-  const setProjectBusy = (workspaceId: string, busy: boolean) => {
+  const setProjectBusy = (projectId: string, busy: boolean) => {
     setBusyProjects((current) => {
       const next = new Set(current);
-      if (busy) next.add(workspaceId);
-      else next.delete(workspaceId);
+      if (busy) next.add(projectId);
+      else next.delete(projectId);
       return next;
     });
   };
 
   const openInBackground = async (project: DesktopRegisteredProject): Promise<boolean> => {
-    setProjectBusy(project.workspaceId, true);
-    setRowError(project.workspaceId, undefined);
+    setProjectBusy(project.projectId, true);
+    setRowError(project.projectId, undefined);
     try {
-      await openRegisteredProject(project.workspaceId);
+      await openRegisteredProject(project.projectId);
       return true;
     } catch (cause) {
-      setRowError(project.workspaceId, describeProjectFailure(cause));
+      setRowError(project.projectId, describeProjectFailure(cause));
       return false;
     } finally {
-      setProjectBusy(project.workspaceId, false);
-      setReloadToken((value) => value + 1);
+      setProjectBusy(project.projectId, false);
+      refreshProjectRegistry();
     }
   };
 
-  const toggle = async (project: DesktopRegisteredProject) => {
-    if (project.state === "opened" && expanded.has(project.workspaceId)) {
+  /**
+   * 把项目切换为当前项目；打开失败但可由项目概览修复时仍切换，使概览承载后续操作。
+   *
+   * @remarks
+   * 已经显示且已装配的项目不再重复选择；新建项目会先显示概览但尚未装配，此时仍要打开，
+   * 否则行尾 `+` 得到的输入区提交不到任何项目。
+   */
+  const select = async (project: DesktopRegisteredProject): Promise<void> => {
+    if (project.projectId === selectedProjectId && project.state === "opened") return;
+    if (project.state === "opened") {
+      discardProjectIntent(project.projectId);
+      rememberLastProject(project.projectId);
+      selectWorkspace(project.projectId);
+      return;
+    }
+    setProjectBusy(project.projectId, true);
+    setActionError(null);
+    setRowError(project.projectId, undefined);
+    try {
+      await openAndSelectProject(project.projectId);
+    } catch (cause) {
+      setRowError(project.projectId, describeProjectFailure(cause));
+      if (isFolderSetupFailure(cause)) {
+        const connection = readConnection();
+        if (connection !== undefined && readSelectedWorkspaceId() !== project.projectId) {
+          rememberLastProject(project.projectId);
+          selectWorkspace(project.projectId);
+        }
+      }
+    } finally {
+      setProjectBusy(project.projectId, false);
+      refreshProjectRegistry();
+    }
+  };
+
+  const toggle = async (project: DesktopRegisteredProject): Promise<void> => {
+    if (expanded.has(project.projectId)) {
       setExpanded((current) => {
         const next = new Set(current);
-        next.delete(project.workspaceId);
+        next.delete(project.projectId);
         return next;
       });
       return;
     }
     if (project.state !== "opened" && !await openInBackground(project)) return;
-    setExpanded((current) => new Set(current).add(project.workspaceId));
-  };
-
-  const select = async (project: DesktopRegisteredProject) => {
-    if (project.workspaceId === selectedWorkspaceId && project.state === "opened") return;
-    if (project.state === "opened") {
-      discardProjectIntent(project.workspaceId);
-      rememberLastProject(project.workspaceId);
-      selectWorkspace(project.workspaceId);
-      return;
-    }
-    setProjectBusy(project.workspaceId, true);
-    setActionError(null);
-    setRowError(project.workspaceId, undefined);
-    try {
-      await openAndSelectProject(project.workspaceId);
-    } catch (cause) {
-      setRowError(project.workspaceId, describeProjectFailure(cause));
-    } finally {
-      setProjectBusy(project.workspaceId, false);
-      setReloadToken((value) => value + 1);
+    setExpanded((current) => new Set(current).add(project.projectId));
+    const projectGoals = projectGoalsFor(project.projectId);
+    const showsGoalList = currentView === "project" || (projectGoals !== undefined && projectGoals.length === 0);
+    if (showsGoalList && project.projectId !== selectedProjectId) {
+      requestSidebarFocus(`${project.projectId}/project`);
+      await select(project);
     }
   };
 
-  const close = async (workspaceId: string) => {
+  const close = async (projectId: string) => {
     const connection = readConnection();
-    setProjectBusy(workspaceId, true);
+    setProjectBusy(projectId, true);
     setActionError(null);
-    setRowError(workspaceId, undefined);
+    setRowError(projectId, undefined);
     try {
-      await closeProject(workspaceId);
+      await closeProject(projectId);
       if (readConnection() !== connection) return;
-
-      setProjects((current) => current?.map(project => project.workspaceId === workspaceId
-        ? { workspaceId, workspaceRoot: project.workspaceRoot, state: "closed" }
-        : project) ?? null);
       setExpanded((current) => {
         const next = new Set(current);
-        next.delete(workspaceId);
+        next.delete(projectId);
         return next;
       });
-      takeProjectIntent(workspaceId);
-      if (readLastProjectId() === workspaceId) rememberLastProject(null);
-      if (readSelectedWorkspaceId() === workspaceId) selectWorkspace(null);
+      takeProjectIntent(projectId);
+      if (readLastProjectId() === projectId) rememberLastProject(null);
+      if (readSelectedWorkspaceId() === projectId) selectWorkspace(null);
     } catch (cause) {
       setActionError(describeProjectFailure(cause));
     } finally {
-      setProjectBusy(workspaceId, false);
-      // 切换项目会重建侧栏，关闭结果仍须通知当前挂载的列表。
+      setProjectBusy(projectId, false);
       if (readConnection() === connection) window.dispatchEvent(new Event(PROJECT_CLOSED_EVENT));
     }
   };
 
   const createDraft = async (project: DesktopRegisteredProject) => {
-    requestProjectIntent(project.workspaceId, { kind: "draft" });
+    if (project.projectId !== selectedProjectId) requestSidebarFocus(`${project.projectId}/new`);
+    requestProjectIntent(project.projectId, { kind: "draft" });
     await select(project);
   };
 
   const openGoal = async (project: DesktopRegisteredProject, goalId: string) => {
-    requestProjectIntent(project.workspaceId, { kind: "goal", goalId });
+    if (project.projectId !== selectedProjectId) requestSidebarFocus(`${project.projectId}/${goalId}`);
+    requestProjectIntent(project.projectId, { kind: "goal", goalId });
     await select(project);
   };
 
-  const add = async () => {
-    if (adding) return;
-    setAdding(true);
-    setActionError(null);
-    try {
-      const directory = await chooseProjectDirectory();
-      if (directory === null) return;
-      await addAndSelectProject(directory);
-    } catch (cause) {
-      setActionError(describeProjectFailure(cause));
-    } finally {
-      setAdding(false);
-      setReloadToken((value) => value + 1);
-    }
-  };
-
   return (
-    <div className="workspace-projects project-list">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="sidebar-section-toggle"
-        aria-label="Open project"
-        title="Open project"
-        disabled={adding}
-        onClick={() => void add()}
-      >
-        <span>{adding ? "Opening project…" : "Projects"}</span>
-        <Plus size={12} className="sidebar-label project-list-add" aria-hidden="true" />
-      </Button>
+    <div className="workspace-projects project-list" ref={rowContainer}>
+      <div className="project-list-heading">
+        <span className="project-list-section">Projects</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="icon project-list-new-project"
+          aria-label="New project"
+          title="New project"
+          onClick={() => setCreatingProject(true)}
+        >
+          <Plus size={12} aria-hidden="true" />
+        </Button>
+      </div>
+      <NewProjectDialog open={creatingProject} onOpenChange={setCreatingProject} />
       {actionError !== null && <p className="sidebar-empty project-list-error" role="alert">{actionError}</p>}
-      {listError !== null && (
+      {registryError !== null && (
         <p className="sidebar-empty project-list-error" role="alert">
-          {listError}
-          <Button variant="ghost" size="sm" type="button" onClick={() => setReloadToken((value) => value + 1)}>Retry</Button>
+          {registryError}
+          <Button variant="ghost" size="sm" type="button" onClick={onRefreshRegistry}>Retry</Button>
         </p>
       )}
-      {projects === null && listError === null && <p className="sidebar-empty">Loading projects…</p>}
+      {projects === null && registryError === null && <p className="sidebar-empty">Loading projects…</p>}
       {projects !== null && projects.length === 0 && (
-        <p className="sidebar-empty">No projects yet.</p>
+        <p className="sidebar-empty">No projects yet. Create one to get started.</p>
       )}
       {projects !== null && projects.length > 0 && (
         <nav className="project-list-items" aria-label="Projects">
           {projects.map((project) => {
-            const name = projectName(project.workspaceRoot);
-            const isExpanded = project.state === "opened" && expanded.has(project.workspaceId);
-            const reason = describeProjectState(project);
-            const rowError = rowErrors[project.workspaceId];
-            const projectGoals = project.state === "opened" ? projectGoalsFor(project.workspaceId) : undefined;
-            const busy = busyProjects.has(project.workspaceId);
+            const row = selectProjectRowState(project, selectedProjectId);
+            const isExpanded = expanded.has(project.projectId);
+            const rowError = rowErrors[project.projectId];
+            const projectGoals = project.state === "opened" ? projectGoalsFor(project.projectId) : undefined;
+            const busy = busyProjects.has(project.projectId);
+            const notice = rowError ?? row.notice;
             return (
-              <div className={`project-list-row${project.state === "opened" ? " is-opened" : ""}`} key={project.workspaceId}>
+              <div className={`project-list-row${row.current ? " current" : ""}`} key={project.projectId}>
                 <div className="project-list-row-main">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="icon project-list-disclosure"
-                    aria-label={isExpanded ? `Collapse ${name}` : `Expand ${name}`}
-                    aria-expanded={isExpanded}
-                    aria-controls={`project-goals-${project.workspaceId}`}
-                    disabled={busy}
-                    onClick={() => void toggle(project)}
-                  >
-                    {isExpanded ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}
-                  </Button>
                   <TooltipProvider delayDuration={250}><Tooltip>
                   <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
                     size="sm"
                     className="project-list-name"
-                    aria-label={`${name}${rowError ?? reason ? `: ${rowError ?? reason}` : ""}`}
-                    aria-current={project.workspaceId === selectedWorkspaceId ? "page" : undefined}
+                    data-nav-key={`${project.projectId}/project`}
+                    aria-expanded={isExpanded}
+                    aria-controls={`project-goals-${project.projectId}`}
+                    aria-label={notice === undefined ? row.name : `${row.name}: ${notice}`}
                     disabled={busy}
-                    onClick={() => void select(project)}
+                    onClick={() => void toggle(project)}
                   >
-                    <span className="project-list-label">{name}</span>
-                    {(rowError !== undefined || reason !== undefined) && (
+                    <span className="project-list-chevron" aria-hidden="true">
+                      {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </span>
+                    <span className="project-list-label">{row.name}</span>
+                    {notice !== undefined && (
                       <AlertCircle size={12} aria-hidden="true" className="project-list-badge" />
                     )}
                   </Button>
                   </TooltipTrigger>
                   <TooltipContent side="right" align="start" collisionPadding={12} className="project-card">
-                    <strong>{name}</strong>
+                    <strong>{row.name}</strong>
                     <span>{projectGoals === undefined
-                      ? goalErrors[project.workspaceId] ?? (project.state === "opened" ? "Loading goals…" : "Open project to load goals")
+                      ? goalErrors[project.projectId] ?? (project.state === "opened" ? "Loading goals…" : "Open project to load goals")
                       : `${projectGoals.filter(goal => !goal.archived).length} goals`}</span>
-                    <span className="project-card-path">{project.workspaceRoot}</span>
-                    {(rowError ?? reason) && <span className="project-card-error">{rowError ?? reason}</span>}
+                    {project.folders.map(folder => (
+                      <span className="project-card-path" key={folder.folderId}>{folder.path}</span>
+                    ))}
+                    {notice !== undefined && <span className="project-card-error">{notice}</span>}
                   </TooltipContent>
                   </Tooltip></TooltipProvider>
-                  {project.state === "opened" && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="icon project-list-action"
-                          aria-label={`Actions for ${name}`}
-                          disabled={busy}
-                        >
-                          <Ellipsis aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" side="right" sideOffset={6}>
-                        <DropdownMenuItem onSelect={() => void close(project.workspaceId)}>
-                          Close project
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="icon project-list-action"
-                    aria-label={`New goal in ${name}`}
-                    title={`New goal in ${name}`}
-                    disabled={busy}
-                    onClick={() => void createDraft(project)}
-                  >
-                    <Plus size={13} aria-hidden="true" />
-                  </Button>
+                  <div className="project-list-row-tail">
+                    {project.state === "opened" && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="icon project-list-action"
+                            aria-label={`Actions for ${row.name}`}
+                            disabled={busy}
+                          >
+                            <Ellipsis aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" side="right" sideOffset={6}>
+                          <DropdownMenuItem onSelect={() => void close(project.projectId)}>
+                            Close project
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="icon project-list-action project-list-create"
+                      data-nav-key={`${project.projectId}/new`}
+                      aria-label={`New goal in ${row.name}`}
+                      title={`New goal in ${row.name}`}
+                      disabled={busy}
+                      onClick={() => void createDraft(project)}
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
                 {isExpanded && (
-                  <div className="project-list-goals" id={`project-goals-${project.workspaceId}`}>
-                    {goalErrors[project.workspaceId] !== undefined && (
-                      <p className="sidebar-empty" role="alert">{goalErrors[project.workspaceId]}</p>
+                  <div className="project-list-goals" id={`project-goals-${project.projectId}`}>
+                    {goalErrors[project.projectId] !== undefined && (
+                      <p className="sidebar-empty" role="alert">{goalErrors[project.projectId]}</p>
                     )}
-                    {goalErrors[project.workspaceId] === undefined && projectGoals?.length === 0 && (
+                    {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && (
                       <p className="sidebar-empty">No goals yet.</p>
                     )}
-                    {(projectGoals ?? []).filter(goal => !goal.archived).slice(0, GOALS_PER_PROJECT).map((goal) => (
+                    {(projectGoals ?? []).filter(goal => !goal.archived).map((goal) => (
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="project-list-goal"
                         key={goal.goalId}
                         title={goal.intent}
-                        aria-current={project.workspaceId === selectedWorkspaceId && selectedGoalId === goal.goalId ? "page" : undefined}
+                        data-nav-key={`${project.projectId}/${goal.goalId}`}
+                        aria-current={project.projectId === selectedProjectId && selectedGoalId === goal.goalId ? "true" : undefined}
                         disabled={busy}
                         onClick={() => void openGoal(project, goal.goalId)}
                       >
-                        <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} aria-hidden="true" />
                         <span className="recent-title">{goalDisplayTitle(goal)}</span>
                       </Button>
                     ))}
@@ -394,17 +402,6 @@ export function ProjectList({ selectedWorkspaceId, selectedGoals, selectedGoalId
         </nav>
       )}
       {openedKey !== "" && <p className="sidebar-empty">Running Goals may continue in the background after closing a project.</p>}
-      <div className="project-recents-heading">Recents</div>
-      <nav className="workspace-recent" aria-label="Recent goals">
-        {recentGoals.map(({ project, goal }) => (
-          <Button variant="ghost" size="sm" key={`${project.workspaceId}:${goal.goalId}`}
-            title={goal.intent} aria-current={project.workspaceId === selectedWorkspaceId && selectedGoalId === goal.goalId ? "page" : undefined}
-            disabled={busyProjects.has(project.workspaceId)}
-            onClick={() => void openGoal(project, goal.goalId)}>
-            <span className="recent-title">{goalDisplayTitle(goal)}</span>
-          </Button>
-        ))}
-      </nav>
     </div>
   );
 }

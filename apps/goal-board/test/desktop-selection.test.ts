@@ -1,43 +1,55 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { discardProjectIntent, requestProjectIntent, takeProjectIntent } from "../src/desktop-selection";
-import { describeProjectState, projectName } from "../src/desktop-project-presentation";
+import {
+  discardProjectIntent,
+  requestProjectIntent,
+  requestSidebarFocus,
+  takeProjectIntent,
+  takeSidebarFocus,
+} from "../src/desktop-selection";
+import { describeProjectState, pathDisplayName } from "../src/desktop-project-presentation";
 import type { DesktopRegisteredProject } from "../src/desktop-projects";
 
 test("takeProjectIntent 只把意图交给记录时的项目并消费一次", () => {
-  assert.equal(takeProjectIntent("ws-1"), null);
+  assert.equal(takeProjectIntent("project-1"), null);
 
-  requestProjectIntent("ws-1", { kind: "draft" });
-  assert.deepEqual(takeProjectIntent("ws-1"), { kind: "draft" });
-  assert.equal(takeProjectIntent("ws-1"), null);
+  requestProjectIntent("project-1", { kind: "draft" });
+  assert.deepEqual(takeProjectIntent("project-1"), { kind: "draft" });
+  assert.equal(takeProjectIntent("project-1"), null);
 });
 
 test("takeProjectIntent 只有目标项目匹配时才消费意图", () => {
-  requestProjectIntent("ws-1", { kind: "goal", goalId: "goal-1" });
+  requestProjectIntent("project-1", { kind: "goal", goalId: "goal-1" });
 
-  assert.equal(takeProjectIntent("ws-2"), null);
-  assert.deepEqual(takeProjectIntent("ws-1"), { kind: "goal", goalId: "goal-1" });
-  assert.equal(takeProjectIntent("ws-1"), null);
+  assert.equal(takeProjectIntent("project-2"), null);
+  assert.deepEqual(takeProjectIntent("project-1"), { kind: "goal", goalId: "goal-1" });
+  assert.equal(takeProjectIntent("project-1"), null);
 });
 
 test("discardProjectIntent 在界面切到其他项目时丢弃遗留意图", () => {
-  requestProjectIntent("ws-1", { kind: "draft" });
-  discardProjectIntent("ws-1");
-  assert.deepEqual(takeProjectIntent("ws-1"), { kind: "draft" });
+  requestProjectIntent("project-1", { kind: "draft" });
+  discardProjectIntent("project-1");
+  assert.deepEqual(takeProjectIntent("project-1"), { kind: "draft" });
 
-  requestProjectIntent("ws-1", { kind: "draft" });
-  discardProjectIntent("ws-2");
-  assert.equal(takeProjectIntent("ws-1"), null);
+  requestProjectIntent("project-1", { kind: "draft" });
+  discardProjectIntent("project-2");
+  assert.equal(takeProjectIntent("project-1"), null);
 });
 
 test("describeProjectState 只报告阻塞打开的原因", () => {
-  const base: DesktopRegisteredProject = { workspaceId: "ws-1", workspaceRoot: "/workspace/a", state: "closed" };
+  const base: DesktopRegisteredProject = {
+    projectId: "project-1",
+    name: "Desktop Suite",
+    mainFolderId: null,
+    folders: [],
+    state: "closed",
+  };
   assert.equal(describeProjectState(base), undefined);
   assert.equal(describeProjectState({ ...base, state: "opened" }), undefined);
   assert.match(
     describeProjectState({ ...base, state: "unavailable", error: "directory_missing" }) ?? "",
-    /directory is missing/,
+    /main folder of this project is missing/,
   );
   assert.match(
     describeProjectState({
@@ -50,7 +62,21 @@ test("describeProjectState 只报告阻塞打开的原因", () => {
   );
 });
 
-test("projectName 使用路径末段作为项目名", () => {
-  assert.equal(projectName("/workspace/project"), "project");
-  assert.equal(projectName("/"), "/");
+test("pathDisplayName 使用路径末段作为展示名称", () => {
+  assert.equal(pathDisplayName("/workspace/alpha"), "alpha");
+  assert.equal(pathDisplayName("/"), "/");
+});
+
+test("侧栏焦点请求只消费一次", () => {
+  assert.equal(takeSidebarFocus(), null);
+
+  requestSidebarFocus("project-1/project");
+  assert.equal(takeSidebarFocus(), "project-1/project");
+  assert.equal(takeSidebarFocus(), null);
+});
+
+test("新的焦点请求替换尚未消费的目标行", () => {
+  requestSidebarFocus("project-1/project");
+  requestSidebarFocus("project-2/new");
+  assert.equal(takeSidebarFocus(), "project-2/new");
 });
