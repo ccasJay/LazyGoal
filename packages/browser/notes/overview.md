@@ -1,8 +1,6 @@
 # 浏览器服务边界
 
-本机浏览器会话的访问检查、Goal 命令、历史读取与投影路由；不拥有前端视图。本文描述当前实现、使用边界与限制；[公开入口](../src/index.ts)。
-
-`GET /healthz` 路由只返回 `{ status: "ok" }`，不读取运行时依赖或诊断信息。宿主访问中间件保留 Host、Origin 与 Fetch Metadata 检查，仅对该精确 GET 路径省略 bearer token 校验。
+桌面项目作用域与本机进程内宿主共用的访问检查、Goal 命令、历史读取与投影路由；不拥有前端视图。本文描述当前实现、使用边界与限制；[公开入口](../src/index.ts)。
 
 
 会话投影从当前 Snapshot 公开用户中断的 `requested`／`finished` 状态及未知工具效果标记，不推断模型收尾进度。执行语义见 [Runtime](../../runtime/notes/overview.md)。
@@ -11,11 +9,11 @@
 
 正式消息投影保留 Snapshot 中的稳定消息身份、所属 Run 和事实锚点位置；窄状态摘要、Activity 历史、消息读取与 SSE 提交通知复用同一位置，不依据连接到达时间排序。
 
-[`@lazygoal/browser`](../src/index.ts) 负责本机浏览器入口的短期能力令牌、Host/Origin 检查、安全响应头、静态资源路由、正式工作区 Goal 投影、类型化命令、当前工作区源码架构扫描和实时事件。它不拥有 Goal 状态或持久化。
+[`@lazygoal/browser`](../src/index.ts) 负责本机入口的短期能力令牌、Host/Origin 检查、安全响应头、正式工作区 Goal 投影、类型化命令、当前工作区源码架构扫描和实时事件。它不拥有 Goal 状态或持久化。
 
 ## 入口与访问边界
 
-`lazygoal` 与 `lazygoal web` 都由独立 `apps/goal-server` 启动 Web 服务。服务创建随机能力令牌，将其放入页面 URL fragment，并从同一令牌派生不含凭据的稳定 `externalId`，供 Goal Server 把通过 Bearer 校验的浏览器连接映射为 Trigger Actor；同源 HTTP Host 上提供 API、SSE 与已构建的 Goal Board 静态资源。服务监听 `127.0.0.1` 上的操作系统分配端口；静态页面根文档、favicon 和 `/assets/` 可不带令牌读取。其他请求须匹配精确 Host、同源约束和 Bearer 令牌。静态响应限制来源、禁止 referrer 并禁用缓存。
+进程内宿主通过 `createBrowserSessionAccess` 创建随机能力令牌，并从同一令牌派生不含凭据的稳定 `externalId`，供 Goal Server 把通过 Bearer 校验的连接映射为 Trigger Actor。绑定监听 Origin 后，请求须匹配精确 Host、同源约束与 Bearer 令牌；安全响应头禁止缓存与嵌套。桌面 sidecar 使用自己的随机令牌与 CORS 中间件，复用同一 Bearer 语义。
 
 授权后，`GET /api/goals` 从正式工作区 Catalog 返回真实 Goal 摘要，并同时给出 `unreadableCount`：无法解码的旧版本快照按条跳过并计数，搜索面板据此说明列表不完整，而不是把不可读数据当作不存在；只有目录级读取失败才返回 `goal_list_unavailable`。`GET /api/goals/:goalId` 从正式 Snapshot 和各 Run 的 Trajectory 返回完整会话投影。`GET /api/goals/:goalId?view=state` 返回 Snapshot-only 窄状态，不内嵌消息、步骤和阶段历史；当前失败 Run 的错误摘要从 Snapshot stopReason 投影到 `currentRunTerminalDetail`，无需读取 Trajectory；它保留当前 Run、等待与 Action、队列、中断、GoalPlan 及当前会话摘要。Goal 列表读取使用 Composition Root 暴露的正式工作区 Store 与 Trajectory 读取器，不经过含 Benchmark 的聚合目录。
 

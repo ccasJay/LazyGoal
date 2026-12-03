@@ -10,7 +10,6 @@
 | 项目登记表路由 | `GET /api/project-registry`、`POST /api/project-registry` 与 `POST /api/project-registry/:workspaceId/open` 只映射宿主端口：登记项携带 `opened`／`closed`／`failed`／`unavailable` 与稳定原因，重复添加返回同一条目，未登记返回 `404 project_not_registered`，身份变化返回 `409 project_identity_changed`，登记表损坏返回 `500 project_registry_invalid`。 | [浏览器服务边界](../README.md) | [登记表路由](../src/browser-project-registry-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目作用域 Goal 路由 | 按路径 `workspaceId` 解析 Goal API 端口；项目段后的 `/api/...` 原样复用，`/goals/...` 简写补上 `/api`；未打开或正在关闭返回 `project_not_open`，解析、投影与 SSE 编码不另建实现。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目附加路由 | `createExtraRoutes(workspaceId)` 返回带前缀的路由组，追加到同一项目子应用；用于接入 workspace、轨迹、模型输入、Spec 草案与指标等只读路由。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts) |
-| Health probe route | 精确的 `GET /healthz` 固定返回 `{"status":"ok"}`，不读取业务依赖或诊断信息；仅该路由免 Bearer 校验，Host 与已提供的 Origin／Fetch Metadata 校验仍生效。 | [浏览器服务边界](../README.md) | [路由](../src/browser-healthz.ts)、[访问边界](../src/browser-session-access.ts) |
 | Goal 列表响应 | 可读取的 Goal 摘要与因本地快照不兼容而无法读取的历史 Goal 数量；单条不可读快照不使整份列表失败。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | 共享命令合同解析 | JSON 请求体经 web-contracts 严格命令合同解析，route 只保留 wire ID、路径身份、跨字段关系与 HTTP 错误映射。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | BrowserGoalCommandService | 未迁入统一 inputs 入口的管理命令适配；Desktop 等待点选模由当前执行所有者复核修订及 blocked 状态，过期命令保持拒绝；Supervisor 与权限命令复用 Runtime。 | [浏览器服务边界](../README.md) | [模块说明](./overview.md) |

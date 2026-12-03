@@ -13,20 +13,17 @@ import {
     resolveLazyGoalHomePaths,
     resolveWorkspaceHomePaths,
 } from "../../../packages/config/src/index";
-import { createBrowserSessionAccess } from "../../../packages/browser/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { goalSnapshotPath } from "../../../packages/storage/src/goal-workspace-layout";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
-import { createCompositionRoot } from "../src/composition-root";
 import { LocalHost, ProjectClosingError } from "../src/local-host";
 import {
     ProjectGoalUnreadableError,
     resolveLocalProjectIdentity,
     type ProjectInstance,
 } from "../src/project-instance";
-import { runServerSession } from "../src/cli";
 import { DESKTOP_PROJECT_RUNTIME_ENV } from "../src/runtime";
 import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
 
@@ -869,143 +866,6 @@ test("opening refuses a project whose pending-recovery Goal snapshot is unreadab
     } finally {
         await firstHost.close().catch(() => undefined);
         await secondHost.close().catch(() => undefined);
-        await killWorkerProcesses();
-        await environment.cleanup();
-    }
-});
-
-test("the Web entry shares project creation and interaction routing", { timeout: 90_000 }, async (context) => {
-    const environment = await createEnvironment();
-    const access = createBrowserSessionAccess();
-    let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
-    try {
-        root = await createCompositionRoot({
-            cwd: environment.projectA,
-            env: environment.env,
-            httpMiddleware: access.middleware,
-            exitPort: { exit() {} },
-        });
-        const launchReady = Promise.withResolvers<string>();
-        void runServerSession(root, access, (url) => launchReady.resolve(url)).catch(() => undefined);
-        const launchUrl = new URL(await withTimeout(launchReady.promise, 10_000, "Web server did not start"));
-        const origin = launchUrl.origin;
-        const token = launchUrl.hash.slice(1);
-        const request = async (path: string, method: string, body?: unknown) => {
-            const response = await fetch(`${origin}${path}`, {
-                method,
-                headers: {
-                    authorization: `Bearer ${token}`,
-                    origin,
-                    ...(body === undefined ? {} : { "content-type": "application/json" }),
-                },
-                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            });
-            const text = await response.text();
-            return {
-                status: response.status,
-                body: text.length === 0 || !text.startsWith("{") ? {} : JSON.parse(text) as Record<string, unknown>,
-            };
-        };
-
-        const settingsFile = resolveLazyGoalHomePaths(environment.env).settingsFile;
-        await writeFile(settingsFile, '{\n  "providers": {}\n}\n', { mode: 0o600 });
-        const settingsRead = await request("/api/settings", "GET");
-        assert.equal(settingsRead.status, 200, JSON.stringify(settingsRead.body));
-        const settingsVersion = (settingsRead.body.settings as { readonly version?: unknown } | undefined)?.version;
-        assert.ok(settingsVersion !== undefined);
-        const settingsWrite = await request("/api/settings", "PATCH", {
-            expected: settingsVersion,
-            edits: [{
-                path: ["providers", "openai", "web-test"],
-                value: { apiKey: "sk-web-test", models: [{ id: "text-model", contextWindow: 1024 }] },
-            }],
-        });
-        assert.equal(settingsWrite.status, 200, JSON.stringify(settingsWrite.body));
-        assert.match(await readFile(settingsFile, "utf8"), /sk-web-test/);
-
-        const created = await request("/api/control", "POST", {
-            kind: "create_session",
-            intentId: "web-work",
-            goalId: "web-goal",
-            inputId: "web-work",
-            intent: "Ask the user one question, then wait for input.",
-            modelId: "test-model",
-        });
-        assert.equal(created.status, 202, JSON.stringify(created.body));
-        const createdReceipt = await request("/api/goals/web-goal/inputs/web-work", "GET");
-        assert.equal(createdReceipt.status, 200, JSON.stringify(createdReceipt.body));
-        const createdReceiptBody = createdReceipt.body.receipt as { readonly kind?: unknown; readonly status?: unknown } | undefined;
-        assert.equal(createdReceiptBody?.kind, "message");
-        assert.equal(createdReceiptBody?.status, "applied");
-
-        const goals = new JsonFileGoalStore(root.goalsDirectory);
-        const waiting = await waitForStoredGoal(goals, "web-goal", (goal) => goal.state.run.status === "waiting");
-        const answer = answerFor(waiting);
-        const rejected = await request("/api/goals/web-goal/inputs", "POST", {
-            kind: "respond",
-            inputId: "web-invalid-answer",
-            runId: waiting.state.run.id,
-            requestId: answer.requestId,
-            response: {
-                kind: "answer_ask_user",
-                answers: answer.action.answers.map((item) => ({ ...item, optionIds: ["invalid-option"] })),
-            },
-        });
-        assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
-        assert.equal(rejected.body.error, "INTERACTION_MISMATCH");
-        assert.equal((await goals.restore("web-goal"))?.state.run.pendingInteraction?.requestId, answer.requestId);
-        const response = await request("/api/goals/web-goal/inputs", "POST", {
-            kind: "respond",
-            inputId: "web-answer",
-            runId: waiting.state.run.id,
-            requestId: answer.requestId,
-            response: {
-                kind: "answer_ask_user",
-                answers: answer.action.answers,
-            },
-        });
-        assert.equal(response.status, 202, JSON.stringify(response.body));
-        const completed = await waitForStoredGoal(goals, "web-goal", (goal) => goal.state.run.status === "completed");
-        assert.equal(completed.state.run.id, waiting.state.run.id);
-
-        await context.test("responds to a real Worker approval", { skip: !isSeatbeltSupported() }, async () => {
-            const approvalGoalId = "web-approval";
-            const created = await request("/api/control", "POST", {
-                kind: "create_session",
-                intentId: "web-approval-create",
-                inputId: "web-approval-create",
-                goalId: approvalGoalId,
-                intent: "Run the approval fixture",
-                modelId: "test-model",
-            });
-            assert.equal(created.status, 202, JSON.stringify(created.body));
-            const waiting = await waitForStoredGoal(goals, approvalGoalId, (goal) =>
-                goal.state.run.pendingAction?.status === "awaiting_approval");
-            const actionId = waiting.state.run.pendingAction?.action.actionId;
-            assert.ok(actionId !== undefined);
-            const input = { kind: "respond", runId: waiting.state.run.id, requestId: actionId };
-            const inputsUrl = `/api/goals/${approvalGoalId}/inputs`;
-            const stale = await request(inputsUrl, "POST", {
-                ...input, inputId: "web-stale-approval",
-                response: { kind: "approve_action_revision", actionId, input: { command: "true" }, reviewRef: "stale-review" },
-            });
-            assert.equal(stale.status, 409, JSON.stringify(stale.body));
-            const approved = await request(inputsUrl, "POST", {
-                ...input, inputId: "web-approve", response: { kind: "approve_action", actionId },
-            });
-            assert.equal(approved.status, 202, JSON.stringify(approved.body));
-            assert.equal(await readFile(join(environment.projectA, "approved.txt"), "utf8"), "approved");
-            const completed = await waitForStoredGoal(goals, approvalGoalId, (goal) =>
-                goal.state.run.status === "completed" || goal.state.run.status === "failed");
-            assert.equal(completed.state.run.status, "completed", JSON.stringify(completed.state.run));
-            assert.equal(completed.state.run.id, waiting.state.run.id);
-        });
-
-        const { project } = await root.openProject(access.externalId);
-        await root.shutdownCoordinator.shutdown();
-        await assert.rejects(project.readGoalState("web-goal"), /closed/i);
-    } finally {
-        await root?.shutdownCoordinator.shutdown().catch(() => undefined);
         await killWorkerProcesses();
         await environment.cleanup();
     }

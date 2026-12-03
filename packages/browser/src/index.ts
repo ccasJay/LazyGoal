@@ -1,10 +1,8 @@
 export {
     createBrowserSessionAccess,
-    createBrowserStaticRoutes,
     hasValidBearerToken,
     type BrowserSessionAccess,
 } from "./browser-session-access";
-export { createHealthzRoutes } from "./browser-healthz";
 export {
     createBrowserGoalRoutes,
     createBrowserHostSettingsRoutes,
