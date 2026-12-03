@@ -1200,7 +1200,14 @@ export interface GoalState {
     readonly workflow: GoalWorkflowState;
     readonly messages: readonly GoalMessage[];
     readonly run: RunState;
-    readonly modelSelection: GoalModelSelection;
+    /**
+     * 当前工作模型选择。
+     *
+     * @remarks
+     * Goal 可以在没有模型的情况下被创建，选型在首次发送内容或显式选定时写入；省略表示
+     * 尚未确定工作模型，此时不得启动依赖模型的执行。
+     */
+    readonly modelSelection?: GoalModelSelection | undefined;
     /** 可选的 Goal 进度计划；与当前 Run 的状态独立。 */
     readonly goalPlan?: GoalPlan;
     /** 已归档终态 Run 的只读摘要；初始 Goal 为空。 */
@@ -1724,7 +1731,9 @@ export function createGoal(input: GoalCreationInput): Goal {
             },
             messages: initialGoalMessages(input),
             run: createRun(input.runId),
-            modelSelection: cloneModelSelection(input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION),
+            ...(input.modelSelection === undefined
+                ? {}
+                : { modelSelection: cloneModelSelection(input.modelSelection) }),
             completedRuns: [],
         },
     };

@@ -341,6 +341,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         if (input.kind === "spec") {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            if (goal.state.modelSelection === undefined) return { ok: false, error: "model_selection_required" };
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
             if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
                 return { ok: false, error: "INPUT_CONFLICT" };
@@ -398,6 +399,8 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         if (input.kind === "message") {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+            // 首次发送必须已经确定工作模型；未选模的发送不得受理。
+            if (goal.state.modelSelection === undefined) return { ok: false, error: "model_selection_required" };
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
             if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
                 return { ok: false, error: "INPUT_CONFLICT" };

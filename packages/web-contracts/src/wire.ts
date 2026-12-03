@@ -1009,6 +1009,7 @@ export type BrowserSessionInputErrorCode =
     | "INVALID_INPUT"
     | "SPEC_UNAVAILABLE"
     | "SPEC_CHECKER_UNAVAILABLE"
+    | "model_selection_required"
     | "reasoning_effort_unsupported"
     | "INPUT_CONFLICT"
     | "INPUT_NOT_FOUND"

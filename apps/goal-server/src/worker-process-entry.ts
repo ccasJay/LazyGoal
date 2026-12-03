@@ -386,7 +386,11 @@ async function readAssignedSnapshot(goalId: string): Promise<Goal | undefined> {
 }
 
 function bindGoalModel(currentRuntime: Awaited<ReturnType<typeof ensureRuntime>>, goal: Goal): void {
-    currentRuntime.alignModelBinding(goal.state.modelSelection);
+    const selection = goal.state.modelSelection;
+    if (selection === undefined) {
+        throw new Error(`Goal "${goal.id}" has no model selection; choose a model before running it`);
+    }
+    currentRuntime.alignModelBinding(selection);
     const runId = goal.state.run.id;
     if (liveActivity?.runId === runId && !liveActivity.subscription.closed) return;
     liveActivity?.subscription.close();

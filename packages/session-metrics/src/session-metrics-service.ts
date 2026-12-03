@@ -293,7 +293,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
         ]);
         const calls = collectRunCalls(goal.id, runId, records, runGaps);
         const strictUsage = extractSettledUsage([...calls.values()].filter(isWorkingWindowCall).at(-1));
-        if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection.modelId) {
+        if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection?.modelId) {
             return null;
         }
         return Object.freeze({
@@ -384,11 +384,12 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             ? null
             : safeRatio(throughputOutputTokens, requestDurationMs / 1000);
         const capacity = this.resolveCapacity?.(goal);
-        const displayUsage = capacity === undefined
+        const workingModelId = goal.state.modelSelection?.modelId;
+        const displayUsage = capacity === undefined || workingModelId === undefined
             ? null
             : selectDisplayContextUsage(
                 projections,
-                goal.state.modelSelection.modelId,
+                workingModelId,
                 resolveDisplayEpochBoundary(goal),
             );
         const contextUsage = capacity === undefined || displayUsage === null

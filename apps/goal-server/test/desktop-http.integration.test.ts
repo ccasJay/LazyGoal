@@ -1944,15 +1944,18 @@ test("a project reports model configuration errors and completes a goal after se
         const address = await server.start(0);
         const request = createClient(address.origin);
 
-        const rejected = await request("/api/projects", {
+        const openedWithoutModel = await request("/api/projects", {
             method: "POST",
             body: { directory: environment.project },
         });
-        assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
-        assert.equal(rejected.body.error, "project_model_configuration_required");
+        assert.equal(openedWithoutModel.status, 200, JSON.stringify(openedWithoutModel.body));
         const listed = await request("/api/projects");
         assert.equal(listed.status, 200, JSON.stringify(listed.body));
-        assert.deepEqual(listed.body.projects, []);
+        assert.equal((listed.body.projects as readonly unknown[]).length, 1);
+
+        // 后续用例以"未打开"为前提，先关闭这个没有默认模型的项目。
+        await request(`/api/projects/${readString(openedWithoutModel.body, "workspaceId")}`, { method: "DELETE" });
+        await waitForProjectClosed(request, environment.project);
 
         await environment.writeRawSettings('{ "providers": ');
         const invalidFile = await request("/api/projects", {
@@ -2652,4 +2655,20 @@ async function killWorkerProcesses(): Promise<void> {
     } catch {
         // 清理只用于避免测试进程遗留 Worker；失败不覆盖测试结果。
     }
+}
+
+/** 轮询项目列表，直到该项目不再出现。 */
+async function waitForProjectClosed(
+    request: TestClient,
+    directory: string,
+    timeoutMs = 30_000,
+): Promise<void> {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+        const listed = await request("/api/projects");
+        const projects = listed.body.projects as readonly { readonly workspaceRoot: string }[];
+        if (!projects.some(project => project.workspaceRoot === directory)) return;
+        await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 100));
+    }
+    throw new Error("Timed out waiting for the project to close");
 }

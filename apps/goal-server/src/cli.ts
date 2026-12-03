@@ -50,6 +50,7 @@ import {
     createCompositionRoot,
     type CompositionRoot,
     type CompositionRootOptions,
+    type RuntimeComposition,
 } from "./composition-root";
 import { createHostSettingsPorts } from "./host-settings-ports";
 import { createTriggerBrowserSessionPort } from "./browser-session-port";
@@ -133,6 +134,20 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
     throw new Error(`Unknown command line arguments: ${argv.join(" ")}`);
 }
 
+/**
+ * 读取本实例的默认选型。
+ *
+ * @remarks Web 入口只有一套启动连接；没有可用连接时无法提供模型目录或创建 Goal，
+ * 因此以可执行的配置指引失败，而不是借用占位模型。
+ */
+function requireDefaultModelSelection(root: RuntimeComposition): GoalModelSelection {
+    const selection = root.defaultModelSelection;
+    if (selection === undefined) {
+        throw new Error("No model selection is available; declare providers in settings.json and select a model, or pass the LLM_* environment variables.");
+    }
+    return selection;
+}
+
 export async function runServerSession(
     root: CompositionRoot,
     access: BrowserSessionAccess,
@@ -171,9 +186,16 @@ export async function runServerSession(
             process.stderr.write("警告: WebUI 尚未构建，已启用引导模式。可运行 npm run build:web 进行构建。\n");
         }
         const preferenceStore = new JsonFileModelPreferenceStore(root.workspaceHomeDirectory);
+        /**
+         * 本实例的默认选型。
+         *
+         * @remarks Web 入口要求存在可用连接；没有连接时给出可执行的配置指引，而不是
+         * 借用占位模型。
+         */
+        const defaultSelection = requireDefaultModelSelection(root);
         /** 启动连接所属的适配器家族与连接名；环境变量启动连接没有名字。 */
         const bootSource = (): { readonly family: string; readonly name?: string } => {
-            const selection = root.defaultModelSelection;
+            const selection = defaultSelection;
             return {
                 family: selection.provider,
                 ...(selection.name === undefined ? {} : { name: selection.name }),
@@ -234,7 +256,7 @@ export async function runServerSession(
             readonly signal?: AbortSignal | undefined;
             readonly requireTokenCapacity: boolean;
         }): Promise<readonly LlmModelDescriptor[]> => {
-            const declaration = root.defaultModelSelection.name === undefined ? undefined
+            const declaration = defaultSelection.name === undefined ? undefined
                 : root.providerDeclarations().find(connection => connection.provider === config.provider);
             const models = await root.modelCatalog.list(config, options);
             if (declaration === undefined) return models;
@@ -283,7 +305,7 @@ export async function runServerSession(
             if (target === undefined) {
                 throw new Error("Model catalog unavailable.");
             }
-            const configured = root.defaultModelSelection;
+            const configured = defaultSelection;
             const preferredModelId = preference !== undefined
                 && preference.family === target.family
                 && preference.name === target.name
@@ -316,20 +338,21 @@ export async function runServerSession(
         };
         /** 由本机模型目录验证 ID 并构造完整非敏感选择。 */
         const resolveModelSelection = async (
-            modelId: string,
-            current: GoalModelSelection,
+            modelId: string | undefined,
+            current: GoalModelSelection | undefined,
             name?: string,
         ): Promise<GoalModelSelection | undefined> => {
-            const target = resolveSource(name ?? current.name);
+            const target = resolveSource(name ?? current?.name);
             if (target === undefined) return undefined;
-            const config = connectionConfig(target, modelId);
+            const inputEstimator = current?.inputEstimator ?? defaultSelection.inputEstimator;
+            const config = connectionConfig(target, modelId ?? current?.modelId ?? defaultSelection.modelId);
             const models = await listConnectionModels(
                 config,
-                { requireTokenCapacity: current.inputEstimator.kind === "token-encoding" },
+                { requireTokenCapacity: inputEstimator.kind === "token-encoding" },
             );
             const model = models.find((entry) => entry.provider === config.provider && entry.id === modelId && entry.selectable);
             if (model === undefined) return undefined;
-            return selectionForModel(target, model, current.inputEstimator);
+            return selectionForModel(target, model, inputEstimator);
         };
         const executionStateFor = (goalId: string): BrowserExecutionState =>
             projectGoalExecutionState(goalId, triggerStore, workerScheduler);
@@ -378,12 +401,12 @@ export async function runServerSession(
                 try {
                     const { selection } = await readDraftModel();
                     if (command.modelId === undefined) {
-                        return { ok: true, selection: selection ?? root.defaultModelSelection };
+                        return { ok: true, selection: selection ?? defaultSelection };
                     }
                     const resolved = selection?.modelId === command.modelId
                         && (command.name === undefined || selection.name === command.name)
                         ? selection
-                        : await resolveModelSelection(command.modelId, root.defaultModelSelection, command.name);
+                        : await resolveModelSelection(command.modelId, defaultSelection, command.name);
                     return resolved === undefined ? { ok: false, error: "model_not_selectable" } : { ok: true, selection: resolved };
                 } catch {
                     return { ok: false, error: "model_catalog_unavailable" };
@@ -464,7 +487,7 @@ export async function runServerSession(
                 > => {
                     const target = resolveSource(name);
                     if (target === undefined) return { ok: false, error: "model_catalog_unavailable" };
-                    const configured = root.defaultModelSelection;
+                    const configured = defaultSelection;
                     let selectable = false;
                     try {
                         const config = connectionConfig(target, modelId);
@@ -510,10 +533,10 @@ export async function runServerSession(
                     const goal = await root.workspaceGoalStore.restore(target.goalId);
                     if (goal === undefined) return { ok: false, error: "goal_not_found" };
                     if (goal.state.run.id !== target.runId) return { ok: false, error: "stale_run" };
-                    const current = goal.state.modelSelection;
+                    const current = goal.state.modelSelection ?? defaultSelection;
                     selection = { family: current.provider, name: current.name, modelId: current.modelId };
                 } else {
-                    const configured = root.defaultModelSelection;
+                    const configured = defaultSelection;
                     const matchesPreference = preference !== undefined && sources.some(source =>
                         source.kind === preference.family && source.name === preference.name)
                         && (preference.name === undefined || declarations.some(connection =>
@@ -541,19 +564,22 @@ export async function runServerSession(
                         return { ok: false, error: "model_catalog_unavailable" };
                     }
                 }
-                let currentModelId = root.defaultModelSelection.modelId;
-                let requireTokenCapacity = root.defaultModelSelection.inputEstimator.kind === "token-encoding";
+                let currentModelId = defaultSelection.modelId;
+                let requireTokenCapacity = defaultSelection.inputEstimator.kind === "token-encoding";
                 let targetSource = resolveSource(name);
                 if (target !== undefined) {
                     const goal = await root.workspaceGoalStore.restore(target.goalId);
                     if (goal === undefined) return { ok: false, error: "goal_not_found" };
                     if (goal.state.run.id !== target.runId) return { ok: false, error: "stale_run" };
-                    currentModelId = goal.state.modelSelection.modelId;
-                    requireTokenCapacity = goal.state.modelSelection.inputEstimator.kind === "token-encoding";
+                    const savedSelection = goal.state.modelSelection;
+                    if (savedSelection !== undefined) {
+                        currentModelId = savedSelection.modelId;
+                        requireTokenCapacity = savedSelection.inputEstimator.kind === "token-encoding";
+                    }
                     // 快照引用的连接已不可解析时，目录回退到本实例服务的启动连接，
                     // 以便用户重新选择；该回退只影响可选列表，不发布绑定也不改写快照。
                     targetSource = name === undefined
-                        ? resolveSource(goal.state.modelSelection.name) ?? resolveSource(undefined)
+                        ? resolveSource(savedSelection?.name) ?? resolveSource(undefined)
                         : resolveSource(name);
                 }
                 if (targetSource === undefined) return { ok: false, error: "model_catalog_unavailable" };

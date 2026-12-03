@@ -3,6 +3,7 @@ import type { ModelInputStore, ModelInputRecord } from "../../runtime/src/model-
 import { randomUUID } from "node:crypto";
 
 import type { LLMAdapter } from "../../llm-core/src/index";
+import { ModelBindingNotEstablishedError } from "./model-execution-binding";
 import type {
     AgentDecision,
     Goal,
@@ -576,7 +577,11 @@ export class LLMStepExecutor implements StepExecutor {
         onStreamEvent?: ModelCallInput["onStreamEvent"],
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
-        const { reasoningEffort } = goal.state.modelSelection;
+        const selection = goal.state.modelSelection;
+        if (selection === undefined) {
+            throw new ModelBindingNotEstablishedError();
+        }
+        const { reasoningEffort } = selection;
         this.assertEpochCapacity?.(goal);
         return callModel({
             adapter,
@@ -596,7 +601,7 @@ export class LLMStepExecutor implements StepExecutor {
                 goalId: goal.id,
                 runId: goal.state.run.id,
                 stepIndex: goal.state.run.stepCount + 1,
-                modelId: goal.state.modelSelection.modelId,
+                modelId: selection.modelId,
                 conversationMessages: goal.state.messages,
                 ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                 sections,

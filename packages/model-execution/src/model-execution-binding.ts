@@ -218,11 +218,35 @@ export function createModelExecutionBinding(
 }
 
 /**
+ * 尚未建立模型执行绑定时读取当前绑定产生的专用错误。
+ *
+ * @remarks
+ * Goal 可以在没有模型的情况下被受理，绑定在首次执行前才发布；此时任何依赖当前绑定的
+ * 模型调用都必须失败而不是借用另一个 Goal 或进程默认值。
+ *
+ * @example
+ * ```ts
+ * try {
+ *     binding.current();
+ * } catch (error) {
+ *     if (error instanceof ModelBindingNotEstablishedError) console.warn("no model yet");
+ * }
+ * ```
+ */
+export class ModelBindingNotEstablishedError extends Error {
+    constructor() {
+        super("No model execution binding has been published for this instance yet");
+        this.name = "ModelBindingNotEstablishedError";
+    }
+}
+
+/**
  * 支持同步发布新 generation 绑定的模型执行绑定提供者实现。
  *
  * @remarks
  * 管理当前进程内的活动模型执行绑定。当用户完成模型切换并成功持久化 Snapshot 后，
- * 通过 publish 方法同步替换当前绑定并递增 generation。
+ * 通过 publish 方法同步替换当前绑定并递增 generation。构造时可以不提供初始绑定：
+ * 此时实例处于未建立状态，直到第一次发布，且首个发布使用 generation 1。
  *
  * @example
  * ```ts
@@ -232,32 +256,47 @@ export function createModelExecutionBinding(
  * ```
  */
 export class MutableModelBinding implements ModelExecutionBindingProvider {
-    private binding: Readonly<ModelExecutionBinding>;
+    private binding: Readonly<ModelExecutionBinding> | undefined;
 
     /**
-     * @param initialBinding - 初始生效的模型执行绑定。
+     * @param initialBinding - 初始生效的模型执行绑定；省略表示尚未建立绑定。
      */
-    constructor(initialBinding: Readonly<ModelExecutionBinding>) {
+    constructor(initialBinding?: Readonly<ModelExecutionBinding>) {
         this.binding = initialBinding;
     }
 
     /**
+     * @returns 当前是否已有可用的模型执行绑定。
+     */
+    isBound(): boolean {
+        return this.binding !== undefined;
+    }
+
+    /**
      * @returns 当前生效的模型执行绑定快照。
+     * @throws ModelBindingNotEstablishedError 尚未发布任何绑定时抛出。
      */
     current(): Readonly<ModelExecutionBinding> {
+        if (this.binding === undefined) throw new ModelBindingNotEstablishedError();
         return this.binding;
     }
 
     /**
      * 同步发布下一个代号的模型执行绑定。
      *
-     * @param nextBinding - 新构造的候选绑定；其 generation 必须严格大于当前 generation。
+     * @param nextBinding - 新构造的候选绑定；已有绑定时其 generation 必须严格大于当前 generation。
      * @throws RangeError 当 nextBinding 的 generation 未单调递增时抛出。
      */
     publish(nextBinding: Readonly<ModelExecutionBinding>): void {
-        if (!Number.isSafeInteger(nextBinding.generation) || nextBinding.generation <= this.binding.generation) {
+        if (!Number.isSafeInteger(nextBinding.generation) || nextBinding.generation <= 0) {
             throw new RangeError(
-                `Next binding generation (${nextBinding.generation}) must be strictly greater than current generation (${this.binding.generation})`,
+                `Next binding generation (${nextBinding.generation}) must be a positive safe integer`,
+            );
+        }
+        const current = this.binding;
+        if (current !== undefined && nextBinding.generation <= current.generation) {
+            throw new RangeError(
+                `Next binding generation (${nextBinding.generation}) must be strictly greater than current generation (${current.generation})`,
             );
         }
         this.binding = nextBinding;
@@ -267,9 +306,9 @@ export class MutableModelBinding implements ModelExecutionBindingProvider {
      * 基于当前 generation 离线构造下一代候选绑定。
      *
      * @remarks
-     * 构造成功但尚未发布时，不会影响当前 generation。
+     * 构造成功但尚未发布时，不会影响当前 generation。尚未建立绑定时候选从 generation 1 开始。
      *
-     * @param input - 构造参数（不包含 generation，自动设为 current.generation + 1）。
+     * @param input - 构造参数（不包含 generation，自动设为当前 generation + 1）。
      * @returns 候选模型执行绑定。
      */
     createCandidate(input: {
@@ -282,7 +321,7 @@ export class MutableModelBinding implements ModelExecutionBindingProvider {
     }): Readonly<ModelExecutionBinding> {
         return createModelExecutionBinding({
             ...input,
-            generation: this.binding.generation + 1,
+            generation: this.binding === undefined ? 1 : this.binding.generation + 1,
         });
     }
 }

@@ -81,21 +81,62 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
     const { project, runtime, triggers, goals, scheduler, externalId } = dependencies;
     type ModelTarget = { readonly family: string; readonly name?: string };
 
-    const bootSource = (): ModelTarget => ({
-        family: runtime.defaultModelSelection.provider,
-        ...(runtime.defaultModelSelection.name === undefined ? {} : { name: runtime.defaultModelSelection.name }),
-    });
+    const declarationOf = (name: string) =>
+        runtime.providerDeclarations().find(connection => connection.provider === name);
 
-    const resolveSource = (name: string | undefined): ModelTarget | undefined => {
-        if (name === undefined) return bootSource();
-        if (runtime.defaultModelSelection.name === undefined) return undefined;
-        const declaration = runtime.providerDeclarations().find(connection => connection.provider === name);
-        return declaration === undefined ? undefined : { family: declaration.family, name };
+    /** 第一个可以列出候选模型的已声明连接；没有时省略。 */
+    const firstDeclaredSource = (): ModelTarget | undefined => {
+        const declaration = runtime.providerDeclarations().find(connection =>
+            connection.models.length > 0 || usesPresetModelDiscovery(connection.family, connection.baseURL));
+        return declaration === undefined
+            ? undefined
+            : { family: declaration.family, name: declaration.provider };
     };
 
-    const declaredModelId = (target: ModelTarget, preferredModelId: string): string | undefined => {
+    /**
+     * 目录读取使用的输入估算器描述。
+     *
+     * @remarks
+     * 有 Goal 或实例选型时沿用其契约；两者都没有时按实例已配置的容量推导，
+     * 未配置 Token 编码时使用字符估算。
+     */
+    const inputEstimatorOf = (
+        selection: GoalModelSelection | undefined,
+    ): GoalModelSelection["inputEstimator"] => {
+        if (selection !== undefined) return selection.inputEstimator;
+        const tokenEstimator = runtime.modelCapabilities?.tokenEstimator;
+        return tokenEstimator !== undefined && "encoding" in tokenEstimator
+            ? { kind: "token-encoding", encoding: tokenEstimator.encoding as "cl100k_base" | "o200k_base" }
+            : { kind: "character-v1" };
+    };
+
+    const sourceOfSelection = (selection: GoalModelSelection): ModelTarget => ({
+        family: selection.provider,
+        ...(selection.name === undefined ? {} : { name: selection.name }),
+    });
+
+    /**
+     * 解析候选模型来源。
+     *
+     * @remarks
+     * 请求具名连接优先，其次 Goal 当前保存的连接，最后第一个已声明连接。具名请求无法
+     * 解析时返回 `undefined`，不静默改用其它连接；没有连接与当前选型时同样省略。
+     */
+    const resolveSource = (
+        name: string | undefined,
+        current?: GoalModelSelection | undefined,
+    ): ModelTarget | undefined => {
+        if (name !== undefined) {
+            const declaration = declarationOf(name);
+            return declaration === undefined ? undefined : { family: declaration.family, name };
+        }
+        if (current !== undefined) return sourceOfSelection(current);
+        return firstDeclaredSource();
+    };
+
+    const declaredModelId = (target: ModelTarget, preferredModelId: string | undefined): string | undefined => {
         if (target.name === undefined) return preferredModelId;
-        const declaration = runtime.providerDeclarations().find(connection => connection.provider === target.name);
+        const declaration = declarationOf(target.name);
         if (declaration === undefined) return undefined;
         if (usesPresetModelDiscovery(declaration.family, declaration.baseURL)) return preferredModelId;
         return declaration.models.some(model => model.id === preferredModelId)
@@ -103,13 +144,44 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             : declaration.models[0]?.id;
     };
 
-    const connectionConfig = (target: ModelTarget, preferredModelId: string) => {
+    /**
+     * 候选目录查询使用的首选模型标识。
+     *
+     * @remarks 目标连接与当前选型一致时沿用当前模型；否则使用该连接声明的首个模型。
+     */
+    const preferredModelIdFor = (
+        target: ModelTarget,
+        current: GoalModelSelection | undefined,
+    ): string | undefined => {
+        if (current !== undefined && current.provider === target.family && current.name === target.name) {
+            return current.modelId;
+        }
+        if (target.name === undefined) return current?.modelId;
+        return declarationOf(target.name)?.models[0]?.id ?? current?.modelId;
+    };
+
+    /**
+     * 解析候选目录使用的连接配置与首选模型。
+     *
+     * @returns 连接配置与目录显示的当前模型；没有可命名的模型时省略，调用方按目录不可用处理。
+     */
+    const resolveCatalogTarget = (
+        target: ModelTarget,
+        preferredModelId: string | undefined,
+    ): {
+        readonly config: ReturnType<RuntimeComposition["resolveModelCatalogConnection"]>;
+        readonly modelId: string;
+    } | undefined => {
         const modelId = declaredModelId(target, preferredModelId) ?? preferredModelId;
-        return runtime.resolveModelCatalogConnection({
-            family: target.family,
-            ...(target.name === undefined ? {} : { name: target.name }),
+        if (modelId === undefined) return undefined;
+        return {
             modelId,
-        });
+            config: runtime.resolveModelCatalogConnection({
+                family: target.family,
+                ...(target.name === undefined ? {} : { name: target.name }),
+                modelId,
+            }),
+        };
     };
 
     const listConnectionModels = async (
@@ -117,8 +189,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         signal: AbortSignal | undefined,
         inputEstimator: GoalModelSelection["inputEstimator"],
     ): Promise<readonly LlmModelDescriptor[]> => {
-        const declaration = runtime.defaultModelSelection.name === undefined ? undefined
-            : runtime.providerDeclarations().find(connection => connection.provider === config.provider);
+        const declaration = declarationOf(config.provider);
         const models = await runtime.modelCatalog.list(config, {
             ...(signal === undefined ? {} : { signal }),
             requireTokenCapacity: inputEstimator.kind === "token-encoding",
@@ -154,8 +225,8 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         };
     });
 
-    const providerSourcesFor = (selection: GoalModelSelection): readonly BrowserModelSourceRef[] => {
-        if (selection.name === undefined) {
+    const providerSourcesFor = (selection: GoalModelSelection | undefined): readonly BrowserModelSourceRef[] => {
+        if (selection !== undefined && selection.name === undefined) {
             return [{ kind: selection.provider, label: selection.provider, active: true }];
         }
         return runtime.providerDeclarations()
@@ -164,7 +235,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
                 kind: connection.family,
                 name: connection.provider,
                 label: connection.provider,
-                active: connection.provider === selection.name,
+                active: connection.provider === selection?.name,
             }));
     };
 
@@ -201,17 +272,28 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         };
     };
 
+    /**
+     * 从已声明连接的候选目录解析完整模型选择。
+     *
+     * @remarks
+     * `modelId` 省略时取目标连接声明顺序中的首个可选模型；连接与模型都必须来自当前
+     * 声明视图，无法解析时返回 `undefined`，不回退其它连接。
+     */
     const resolveModelSelection = async (
-        modelId: string,
-        current: GoalModelSelection,
+        modelId: string | undefined,
+        current: GoalModelSelection | undefined,
         name?: string,
     ): Promise<GoalModelSelection | undefined> => {
-        const target = resolveSource(name ?? current.name);
+        const target = resolveSource(name, current);
         if (target === undefined) return undefined;
-        const config = connectionConfig(target, modelId);
-        const models = await listConnectionModels(config, undefined, current.inputEstimator);
-        const model = models.find(entry => entry.provider === config.provider && entry.id === modelId && entry.selectable);
-        return model === undefined ? undefined : selectionForModel(target, model, current.inputEstimator);
+        const inputEstimator = inputEstimatorOf(current);
+        const catalogTarget = resolveCatalogTarget(target, modelId ?? preferredModelIdFor(target, current));
+        if (catalogTarget === undefined) return undefined;
+        const models = await listConnectionModels(catalogTarget.config, undefined, inputEstimator);
+        const model = models.find(entry => entry.provider === catalogTarget.config.provider
+            && (modelId === undefined || entry.id === modelId)
+            && entry.selectable);
+        return model === undefined ? undefined : selectionForModel(target, model, inputEstimator);
     };
 
     const session = createTriggerBrowserSessionPort({
@@ -224,12 +306,14 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         goals,
         project,
         resolveModelSelection: async ({ modelId, name }) => {
-            const current = runtime.defaultModelSelection;
-            if (modelId === undefined || (name === undefined && modelId === current.modelId)) {
-                return { ok: true, selection: current };
+            // 创建请求不要求显式选模：没有默认连接时从已声明连接解析首个可服务模型。
+            const configured = runtime.defaultModelSelection;
+            if (modelId !== undefined && name === undefined && configured !== undefined
+                && modelId === configured.modelId) {
+                return { ok: true, selection: configured };
             }
             try {
-                const selection = await resolveModelSelection(modelId, current, name);
+                const selection = await resolveModelSelection(modelId, configured, name);
                 return selection === undefined
                     ? { ok: false, error: "model_not_selectable" }
                     : { ok: true, selection };
@@ -308,15 +392,19 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
      * 解析目录目标对应的模型选择。
      *
      * @returns 省略目标时为项目默认选择；目标存在但不匹配当前 Run 时为稳定错误。
+     *   Goal 尚未确定工作模型时选择为 `undefined`，由候选来源与声明连接补足。
      */
     const selectionFor = async (
         target?: { readonly goalId: string; readonly runId: string },
-    ): Promise<GoalModelSelection | { readonly error: "goal_not_found" | "stale_run" }> => {
-        if (target === undefined) return runtime.defaultModelSelection;
+    ): Promise<
+        | { readonly ok: true; readonly selection: GoalModelSelection | undefined }
+        | { readonly ok: false; readonly error: "goal_not_found" | "stale_run" }
+    > => {
+        if (target === undefined) return { ok: true, selection: runtime.defaultModelSelection };
         const goal = await goals.restore(target.goalId);
-        if (goal === undefined) return { error: "goal_not_found" };
-        if (goal.state.run.id !== target.runId) return { error: "stale_run" };
-        return goal.state.modelSelection;
+        if (goal === undefined) return { ok: false, error: "goal_not_found" };
+        if (goal.state.run.id !== target.runId) return { ok: false, error: "stale_run" };
+        return { ok: true, selection: goal.state.modelSelection };
     };
 
     return {
@@ -383,31 +471,34 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         session,
         models: async (target, signal, name): Promise<BrowserModelCatalogReadResult> => {
             try {
-                const selection = await selectionFor(target);
-                if ("error" in selection) return { ok: false, error: selection.error };
-                const modelTarget = resolveSource(name ?? selection.name);
+                const read = await selectionFor(target);
+                if (!read.ok) return { ok: false, error: read.error };
+                const modelTarget = resolveSource(name, read.selection);
                 if (modelTarget === undefined) {
                     return { ok: false, error: "model_catalog_unavailable" };
                 }
-                const preferredModelId = modelTarget.family === selection.provider && modelTarget.name === selection.name
-                    ? selection.modelId
-                    : runtime.defaultModelSelection.modelId;
-                const config = connectionConfig(modelTarget, preferredModelId);
+                const catalogTarget = resolveCatalogTarget(
+                    modelTarget,
+                    preferredModelIdFor(modelTarget, read.selection),
+                );
+                if (catalogTarget === undefined) {
+                    return { ok: false, error: "model_catalog_unavailable" };
+                }
                 const models = await listConnectionModels(
-                    config,
+                    catalogTarget.config,
                     signal,
-                    selection.inputEstimator,
+                    inputEstimatorOf(read.selection),
                 );
                 return {
                     ok: true,
                     catalog: projectBrowserModelCatalog(
-                        config.provider,
-                        preferredModelId,
-                        toBrowserModelSources(models, modelTarget.family, config.baseURL),
+                        catalogTarget.config.provider,
+                        catalogTarget.modelId,
+                        toBrowserModelSources(models, modelTarget.family, catalogTarget.config.baseURL),
                         undefined,
                         {
                             ...(modelTarget.name === undefined ? {} : { name: modelTarget.name }),
-                            sources: providerSourcesFor(selection),
+                            sources: providerSourcesFor(read.selection),
                         },
                     ),
                 };
@@ -417,17 +508,26 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         },
         modelSources: async (target) => {
             try {
-                const selection = await selectionFor(target);
-                if ("error" in selection) return { ok: false, error: selection.error };
+                const read = await selectionFor(target);
+                if (!read.ok) return { ok: false, error: read.error };
+                const modelTarget = resolveSource(undefined, read.selection);
+                if (modelTarget === undefined) {
+                    return { ok: false, error: "model_catalog_unavailable" };
+                }
+                const preferredModelId = preferredModelIdFor(modelTarget, read.selection);
+                const modelId = declaredModelId(modelTarget, preferredModelId) ?? preferredModelId;
+                if (modelId === undefined) {
+                    return { ok: false, error: "model_catalog_unavailable" };
+                }
                 return {
                     ok: true,
                     data: {
                         current: {
-                            family: selection.provider,
-                            ...(selection.name === undefined ? {} : { name: selection.name }),
-                            modelId: selection.modelId,
+                            family: modelTarget.family,
+                            ...(modelTarget.name === undefined ? {} : { name: modelTarget.name }),
+                            modelId,
                         },
-                        sources: providerSourcesFor(selection),
+                        sources: providerSourcesFor(read.selection),
                     },
                 };
             } catch {

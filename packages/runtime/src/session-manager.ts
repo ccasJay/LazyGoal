@@ -392,9 +392,10 @@ export interface SessionManagerDependencies {
      *
      * @remarks
      * 每次推进或创建后继 Run 前以最新快照的 `modelSelection` 调用一次，避免继承
-     * 另一个 Goal 的进程绑定；省略时不改变 Binding。
+     * 另一个 Goal 的进程绑定；省略时不改变 Binding。Goal 尚未绑定工作模型时以
+     * `undefined` 调用，由装配决定是否拒绝推进。
      */
-    readonly alignModelBinding?: ((selection: GoalModelSelection) => void) | undefined;
+    readonly alignModelBinding?: ((selection: GoalModelSelection | undefined) => void) | undefined;
     /**
      * 创建 Session 时未显式指定模型选择所用的默认选择。
      *
@@ -450,7 +451,7 @@ export class SessionManager implements SessionHandlePort {
     private readonly trackBackgroundTask: ((label: string, task: Promise<void>) => void) | undefined;
     private readonly onBackgroundFailure: ((goalId: string, error: unknown) => void) | undefined;
     private readonly specDraftChecker: SpecDraftChecker | undefined;
-    private readonly alignModelBinding: ((selection: GoalModelSelection) => void) | undefined;
+    private readonly alignModelBinding: ((selection: GoalModelSelection | undefined) => void) | undefined;
     private readonly defaultModelSelection: GoalModelSelection | undefined;
     private readonly executionStream: ExecutionStreamPublisher | undefined;
     private readonly revisionMonitor: GoalRevisionMonitor;
