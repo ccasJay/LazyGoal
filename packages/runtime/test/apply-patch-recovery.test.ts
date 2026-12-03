@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     GoalCoordinator,
     InlineScheduler,
@@ -49,6 +49,7 @@ test("ApplyPatchTool manual 重放策略在崩溃中断后进入 manual 恢复�
         assert.equal(patchTool.replayPolicy, "manual");
 
         const goal = withDiscoveredProfileTools(createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-patch-rec-1",
             intent: "应用文本补丁",
@@ -139,6 +140,7 @@ test("ApplyPatchTool 晚期故障时 failure.details 完整贯通并被持久化
         const toolRegistry = new InMemoryToolRegistry([createToolRegistration(patchTool)]);
 
         const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-patch-details",
             intent: "应用补丁并保留失败详情",

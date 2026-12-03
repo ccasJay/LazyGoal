@@ -595,3 +595,19 @@ test("editing a custom connection keeps its own name and key prompt", async () =
   assert.doesNotMatch(html, /••••/);
 });
 
+
+test("删除仍然被引用的连接前点名引用来源", async () => {
+  const { deleteConnectionConfirmation } = await import("../src/components/SettingsPage");
+
+  const unreferenced = deleteConnectionConfirmation([]);
+  assert.match(unreferenced, /Goals that use it need another model selection on resume\./);
+  assert.doesNotMatch(unreferenced, /still reference it/);
+
+  const referenced = deleteConnectionConfirmation([
+    "the default selection (selection)",
+    "the GEPA reflection selection (gepa.reflection)",
+  ]);
+  assert.match(referenced, /the default selection \(selection\)/);
+  assert.match(referenced, /the GEPA reflection selection \(gepa\.reflection\)/);
+  assert.match(referenced, /Settings that still reference it:/);
+});

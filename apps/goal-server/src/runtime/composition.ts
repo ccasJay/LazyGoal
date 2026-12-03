@@ -371,7 +371,23 @@ export interface RuntimeCompositionOptions {
     readonly workspaceIdentityRoot?: string;
     readonly dataDirectory?: string;
     readonly env?: NodeJS.ProcessEnv;
+    /**
+     * 注入的启动适配器。
+     *
+     * @remarks
+     * 提供时它就是本实例唯一的连接；省略且没有任何可用选型时，实例不持有启动适配器，
+     * 直到某个 Goal 的选型被解析并发布为模型绑定。
+     */
     readonly adapter?: LLMAdapter;
+    /**
+     * 允许在没有运行模型选择的情况下完成装配。
+     *
+     * @remarks
+     * 供按连接与候选模型工作、把选型推迟到首次执行的宿主使用：Home 只有 `providers`
+     * 或完全没有设置文件时仍然打开实例，供应商声明与候选目录照常可用，但实例不持有
+     * 默认选型与启动适配器。执行前必须先由 Goal 快照确定工作模型。
+     */
+    readonly allowUnconfiguredModels?: boolean;
     /** 由 Supervisor 持有的 Goal 快照 Port；注入后本实例不直接写 Goal 文件。 */
     readonly goalStore?: GoalStore;
     readonly thinkAdapter?: LLMAdapter;
@@ -512,7 +528,14 @@ export interface RuntimeComposition {
     readonly modelCapabilities?: ModelCapabilities;
     readonly modelContextPolicy: ModelContextBudgetPolicy;
     readonly trajectoryContextAssembler: TrajectoryModelContextAssembler;
-    readonly adapter: LLMAdapter;
+    /**
+     * 启动适配器。
+     *
+     * @remarks
+     * 允许缺省选型的实例在没有可用连接时不持有它；调用方不得把它当成默认模型，
+     * 需要按 Goal 快照解析出的选择构造适配器。
+     */
+    readonly adapter?: LLMAdapter | undefined;
     /**
      * 为一次性纯文本请求构造指定模型选择对应的摘要 Adapter。
      *
@@ -555,16 +578,17 @@ export interface RuntimeComposition {
      * @remarks
      * 选择与当前绑定时，不发布新 generation，也不重建适配器。连接不可解析时抛出异常并保留当前绑定。
      */
-    readonly alignModelBinding: (selection: GoalModelSelection) => void;
+    readonly alignModelBinding: (selection: GoalModelSelection | undefined) => void;
     readonly goalModelSelectionCoordinator: GoalModelSelectionCoordinator;
     /**
      * 当前生效的默认模型选择。
      *
      * @remarks
      * 启动连接来自设置文件时，热加载成功后立即反映新的 `selection`；来自环境变量时
-     * 保持启动时的快照。新 Goal 在这个属性被读取时冻结它的值。
+     * 保持启动时的快照。没有启动连接的实例（只有供应商声明，或完全没有设置文件）
+     * 省略该属性：工作模型由各 Goal 的创建或选模请求决定。
      */
-    readonly defaultModelSelection: GoalModelSelection;
+    readonly defaultModelSelection?: GoalModelSelection | undefined;
     /**
      * 按选择坐标解析连接配置；所有凭据与端点获取的唯一路径。
      *
@@ -756,8 +780,16 @@ async function assembleRuntimeComposition(
     let settingsDocument: SettingsDocument | undefined;
     /** 启动连接所属的适配器家族；环境变量与注入适配器路径省略。 */
     let bootFamily: string | undefined;
-    let adapter: LLMAdapter;
+    /**
+     * 启动适配器。
+     *
+     * @remarks
+     * 允许缺省选型且没有任何可用连接时为 `undefined`；此时执行前必须先解析 Goal 的
+     * 工作模型并发布绑定，实例不会借用其它连接或占位模型。
+     */
+    let adapter: LLMAdapter | undefined;
     let configuredStageAdapters: Readonly<LlmStageAdapters> | undefined;
+    const allowUnconfiguredModels = options.allowUnconfiguredModels === true;
     if (options.adapter !== undefined) {
         adapter = options.adapter;
         try {
@@ -772,12 +804,13 @@ async function assembleRuntimeComposition(
             llmConfig = readLLMConfig(env, { acceptsEndpointOverride });
         } catch (error) {
             const hasHomeConfig = existsSync(homePaths.settingsFile);
-            if (hasHomeConfig) {
+            if (hasHomeConfig || allowUnconfiguredModels) {
                 const runtimeConfig = await loadRuntimeConfig({
                     env,
                     homePaths,
                     knownProviderFamilies: providerRegistry.ids(),
                     acceptsEndpointOverride,
+                    ...(allowUnconfiguredModels ? { allowMissingSelection: true } : {}),
                 });
                 llmConfig = runtimeConfig.llm;
                 settingsDocument = runtimeConfig.document;
@@ -794,8 +827,10 @@ async function assembleRuntimeComposition(
                 throw error;
             }
         }
-        configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
-        adapter = configuredStageAdapters.decideAdapter;
+        if (llmConfig !== undefined) {
+            configuredStageAdapters = createLlmStageAdapters(configuredModelAdapterConfig(llmConfig), { registry: runtimeRegistry });
+            adapter = configuredStageAdapters.decideAdapter;
+        }
     }
     if (llmConfig !== undefined) {
         const declared = declaredProviders.some(entry => entry.provider === llmConfig!.provider);
@@ -836,7 +871,7 @@ async function assembleRuntimeComposition(
         ? llmConfig.contextWindowTokens
         : modelCapabilities?.contextWindowTokens;
     const resolveGoalEpochCapacity = (goal: Goal): EpochCapacity => resolveEpochCapacity({
-        modelContextWindowTokens: goal.state.modelSelection.contextWindowTokens
+        modelContextWindowTokens: goal.state.modelSelection?.contextWindowTokens
             ?? configuredContextWindowTokens(),
         configuredLimitTokens: contextConfig?.epochLimitTokens,
         thresholdPercent: contextConfig?.compactThresholdPercent,
@@ -984,7 +1019,7 @@ async function assembleRuntimeComposition(
         };
     const metricsStore = new JsonFileMetricsStore(goalsDirectory);
     const sessionMetricsService = new SessionMetricsService(store, metricsStore, metricsStore, (goal) => tryResolveEpochCapacity({
-        modelContextWindowTokens: goal.state.modelSelection.contextWindowTokens
+        modelContextWindowTokens: goal.state.modelSelection?.contextWindowTokens
             ?? modelCapabilities?.contextWindowTokens,
         configuredLimitTokens: contextConfig?.epochLimitTokens,
         thresholdPercent: contextConfig?.compactThresholdPercent,
@@ -1054,44 +1089,64 @@ async function assembleRuntimeComposition(
     /** 启动连接所属的适配器家族；设置文件权威时由设置文档给出。 */
     const bootProviderFamily = bootFamily
         ?? llmConfig?.provider
-        ?? (adapter as { readonly provider?: string }).provider
+        ?? (adapter as { readonly provider?: string } | undefined)?.provider
         ?? "openai";
     /** 启动连接实例名；只有设置文件声明的连接才有名字。 */
     const bootConnectionName = bootFamily === undefined ? undefined : llmConfig?.provider;
     const defaultExecutionMetadata = bootProviderFamily === "opencode-go" && llmConfig !== undefined
         ? resolveOpenCodeGoExecutionMetadata(llmConfig.model)
         : undefined;
-    const bootModelSelection: GoalModelSelection = options.modelBinding?.current().selection ?? {
-        provider: bootProviderFamily,
-        ...(bootConnectionName === undefined ? {} : { name: bootConnectionName }),
-        modelId: llmConfig?.model ?? (adapter as { readonly modelId?: string }).modelId ?? "default-model",
-        ...(defaultExecutionMetadata === undefined ? {} : { protocol: defaultExecutionMetadata.protocol }),
-        ...(defaultExecutionMetadata === undefined ? {} : { reasoning: defaultExecutionMetadata.reasoning }),
-        ...(defaultExecutionMetadata === undefined ? {} : { vision: defaultExecutionMetadata.vision }),
-        ...(defaultExecutionMetadata === undefined
-            ? {}
-            : { supportsRequiredToolChoice: defaultExecutionMetadata.supportsRequiredToolChoice }),
-        ...(defaultExecutionMetadata !== undefined ? {
-            contextWindowTokens: defaultExecutionMetadata.contextWindowTokens,
-            maxOutputTokens: defaultExecutionMetadata.maxOutputTokens,
-        } : llmConfig !== undefined && "contextWindowTokens" in llmConfig ? {
-            contextWindowTokens: llmConfig.contextWindowTokens,
-            maxOutputTokens: llmConfig.maxOutputTokens,
-        } : modelCapabilities === undefined ? {
-            contextWindowTokens: DEFAULT_GOAL_MODEL_SELECTION.contextWindowTokens!,
-            maxOutputTokens: DEFAULT_GOAL_MODEL_SELECTION.maxOutputTokens!,
-        } : {
-            contextWindowTokens: modelCapabilities.contextWindowTokens,
-            maxOutputTokens: modelCapabilities.maxOutputTokens,
-        }),
-        inputEstimator,
+    /** 已发布的绑定选型；注入绑定尚未建立时省略。 */
+    const boundModelSelection = options.modelBinding?.isBound() === true
+        ? options.modelBinding.current().selection
+        : undefined;
+    /** 由启动连接推导的默认选型；本实例没有启动连接时省略。 */
+    const bootSelectionFromConnection = (): GoalModelSelection | undefined => {
+        if (options.adapter === undefined && options.adapterFactory === undefined && llmConfig === undefined) {
+            return undefined;
+        }
+        return {
+            provider: bootProviderFamily,
+            ...(bootConnectionName === undefined ? {} : { name: bootConnectionName }),
+            modelId: llmConfig?.model
+                ?? (adapter as { readonly modelId?: string } | undefined)?.modelId
+                ?? "default-model",
+            ...(defaultExecutionMetadata === undefined ? {} : { protocol: defaultExecutionMetadata.protocol }),
+            ...(defaultExecutionMetadata === undefined ? {} : { reasoning: defaultExecutionMetadata.reasoning }),
+            ...(defaultExecutionMetadata === undefined ? {} : { vision: defaultExecutionMetadata.vision }),
+            ...(defaultExecutionMetadata === undefined
+                ? {}
+                : { supportsRequiredToolChoice: defaultExecutionMetadata.supportsRequiredToolChoice }),
+            ...(defaultExecutionMetadata !== undefined ? {
+                contextWindowTokens: defaultExecutionMetadata.contextWindowTokens,
+                maxOutputTokens: defaultExecutionMetadata.maxOutputTokens,
+            } : llmConfig !== undefined && "contextWindowTokens" in llmConfig ? {
+                contextWindowTokens: llmConfig.contextWindowTokens,
+                maxOutputTokens: llmConfig.maxOutputTokens,
+            } : modelCapabilities === undefined ? {
+                contextWindowTokens: DEFAULT_GOAL_MODEL_SELECTION.contextWindowTokens!,
+                maxOutputTokens: DEFAULT_GOAL_MODEL_SELECTION.maxOutputTokens!,
+            } : {
+                contextWindowTokens: modelCapabilities.contextWindowTokens,
+                maxOutputTokens: modelCapabilities.maxOutputTokens,
+            }),
+            inputEstimator,
+        };
     };
-    const initialStageAdapters = Object.freeze({
+    /**
+     * 启动时冻结的默认选型。
+     *
+     * @remarks
+     * 只有本实例确实持有可用连接（注入绑定、注入适配器、适配器工厂或已解析连接）时才存在；
+     * 允许缺省选型的宿主没有启动连接，工作模型由各自 Goal 的请求决定。
+     */
+    const bootModelSelection: GoalModelSelection | undefined = boundModelSelection ?? bootSelectionFromConnection();
+    const initialStageAdapters = bootModelSelection === undefined ? undefined : Object.freeze({
         thinkAdapter: options.thinkAdapter
             ?? (options.adapterFactory !== undefined
                 ? options.adapterFactory(bootModelSelection, "think")
-                : configuredStageAdapters?.thinkAdapter ?? adapter),
-        decideAdapter: adapter,
+                : configuredStageAdapters?.thinkAdapter ?? adapter!),
+        decideAdapter: adapter!,
     });
     /**
      * 按设置文件的 `selection` 重建默认模型选择。
@@ -1121,8 +1176,8 @@ async function assembleRuntimeComposition(
             inputEstimator,
         };
     };
-    /** 当前生效的默认选择：设置文件权威时跟随热加载，否则保持启动快照。 */
-    const currentDefaultModelSelection = (): GoalModelSelection =>
+    /** 当前生效的默认选择：设置文件权威时跟随热加载，否则保持启动快照；没有启动连接时省略。 */
+    const currentDefaultModelSelection = (): GoalModelSelection | undefined =>
         settingsDocument === undefined || options.modelBinding !== undefined
             ? bootModelSelection
             : settingsDefaultSelection(settingsDocument) ?? bootModelSelection;
@@ -1292,18 +1347,30 @@ async function assembleRuntimeComposition(
         if (settingsDocument !== undefined || llmConfig !== undefined) {
             return createLlmStageAdapters(connectionConfigFor(selection), { registry: runtimeRegistry });
         }
+        if (adapter === undefined) {
+            throw new ModelBindingUnavailableError(
+                {
+                    family: selection.provider,
+                    ...(selection.name === undefined ? {} : { name: selection.name }),
+                    modelId: selection.modelId,
+                },
+                "this instance holds no provider connection",
+            );
+        }
         assertInjectedAdapterServes(selection);
         return Object.freeze({ thinkAdapter: adapter, decideAdapter: adapter });
     };
     const modelBinding = options.modelBinding ?? new MutableModelBinding(
-        createModelExecutionBinding({
-            generation: 1,
-            selection: bootModelSelection,
-            ...initialStageAdapters,
-            trajectoryStore,
-            modelContextBudget: options.modelContextBudget,
-            customEstimator: modelInputEstimator,
-        }),
+        bootModelSelection === undefined || initialStageAdapters === undefined
+            ? undefined
+            : createModelExecutionBinding({
+                generation: 1,
+                selection: bootModelSelection,
+                ...initialStageAdapters,
+                trajectoryStore,
+                modelContextBudget: options.modelContextBudget,
+                customEstimator: modelInputEstimator,
+            }),
     );
     /**
      * 判断两个选择是否描述同一个模型绑定。
@@ -1336,12 +1403,16 @@ async function assembleRuntimeComposition(
      * 不能因为“看起来是同一选择”而沿用旧绑定。缺失或本进程不可服务的模型选择会明确失败，
      * 而不是回退另一个 Goal、另一个连接或进程默认配置；失败时 Run 保留真实可恢复状态。
      */
-    const alignModelBinding = (selection: GoalModelSelection): void => {
+    const alignModelBinding = (selection: GoalModelSelection | undefined): void => {
+        // 尚未选定工作模型的 Goal 不建立绑定；启动执行前已由会话端口拒绝。
+        if (selection === undefined) return;
         const ownsConnection = options.adapterFactory === undefined
             && (settingsDocument !== undefined || llmConfig !== undefined);
         if (ownsConnection) connectionConfigFor(selection);
-        else if (options.adapterFactory === undefined) assertInjectedAdapterServes(selection);
-        if (sameModelSelection(modelBinding.current().selection, selection)) return;
+        else if (options.adapterFactory === undefined && adapter !== undefined) {
+            assertInjectedAdapterServes(selection);
+        }
+        if (modelBinding.isBound() && sameModelSelection(modelBinding.current().selection, selection)) return;
         const candidate = modelBinding.createCandidate({
             selection,
             ...createStageAdaptersForSelection(selection),
@@ -1428,8 +1499,11 @@ async function assembleRuntimeComposition(
         protocolValidator,
         trajectoryStore,
         traceSink,
-        alignModelBinding,
-        defaultModelSelection: bootModelSelection,
+        alignModelBinding: (selection) => {
+            if (selection === undefined) return;
+            alignModelBinding(selection);
+        },
+        ...(bootModelSelection === undefined ? {} : { defaultModelSelection: bootModelSelection }),
         executionStream,
         specDraftChecker,
         onBackgroundFailure: (goalId, error) => {
@@ -1460,12 +1534,22 @@ async function assembleRuntimeComposition(
             release();
         }
     };
+    /**
+     * 为未指定选型的启动请求补上本实例的默认选型。
+     *
+     * @remarks 没有启动连接时保持请求原样：由 Goal 快照或调用方决定工作模型，不填充占位值。
+     */
+    const withDefaultModelSelection = (
+        request: Parameters<typeof launch>[0],
+    ): Parameters<typeof launch>[0] => {
+        if (request.modelSelection !== undefined) return request;
+        const fallback = currentDefaultModelSelection();
+        return fallback === undefined ? request : { ...request, modelSelection: fallback };
+    };
     const commands: ExecutionCommands = {
         launch: (request, control) =>
             runTrackedOperation("launch", () => rawCommands.launch(
-                request.modelSelection === undefined
-                    ? { ...request, modelSelection: currentDefaultModelSelection() }
-                    : request,
+                withDefaultModelSelection(request),
                 control,
             )),
         advance: (ref, control) =>
@@ -1516,25 +1600,20 @@ async function assembleRuntimeComposition(
                     // 覆盖标记旁路失败忽略
                 }
                 // 未指定选择时冻结本实例真正服务的默认选择，避免记录无法在本实例执行的占位值。
-                return rawCommands.launch(
-                    request.modelSelection === undefined
-                        ? { ...request, modelSelection: currentDefaultModelSelection() }
-                        : request,
-                    control,
-                );
+                return rawCommands.launch(withDefaultModelSelection(request), control);
             });
         },
     };
     const browserLauncher = {
         async launch(request: Parameters<typeof launch>[0], control?: Parameters<typeof launch>[2]) {
             if (request.modelSelection === undefined) throw new Error("Browser launch requires model selection");
-            const previous = modelBinding.current().selection;
+            const previous = modelBinding.isBound() ? modelBinding.current().selection : undefined;
             alignModelBinding(request.modelSelection);
             try {
                 return await launcher.launch(request, control);
             } finally {
                 const saved = await primaryGoalStore.restore(request.goalId);
-                if (saved === undefined) alignModelBinding(previous);
+                if (saved === undefined && previous !== undefined) alignModelBinding(previous);
             }
         },
     };

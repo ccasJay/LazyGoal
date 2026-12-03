@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
-import { createGoal, createInitialRunStage, Runner, type StepExecutor } from "../src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, createInitialRunStage, Runner, type StepExecutor } from "../src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
@@ -17,7 +17,8 @@ import { createTestToolRegistration } from "../../tool-core/test/helpers";
 test("Normal Run keeps its existing write Tool access behind the current RunStage", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
-    const initial = createGoal({ ...currentProtocols, id: "normal-write-stage", runId: "run-1", intent: "Change the workspace", promptBundleVersion: 1,
+    const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "normal-write-stage", runId: "run-1", intent: "Change the workspace", promptBundleVersion: 1,
         profile: { id: "test", systemPrompt: "Make the change", instructions: [], toolIds: ["write"] } });
     await store.save({
         ...initial,

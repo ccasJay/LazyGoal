@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LLMAdapter } from "../../../packages/llm-core/src/index";
 import { readModelMessageText } from "../../../packages/model-contracts/src/index";
-import { createGoal } from "../../../packages/runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../../packages/runtime/src/domain";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
@@ -18,7 +18,8 @@ function mockAdapter(handler: LLMAdapter["generate"]): LLMAdapter {
     return { generate: handler };
 }
 function factory(intent: string, reserved: string | undefined, workspaceMode: "shared" | "worktree" = "shared") {
-    return Promise.resolve({ goal: createGoal({ ...currentProtocols, id: reserved ?? `goal-${intent}`, runId: "run", intent,
+    return Promise.resolve({ goal: createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: reserved ?? `goal-${intent}`, runId: "run", intent,
         promptBundleVersion: 1, profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] } }), authorization: { workspace: workspaceMode === "shared"
             ? { mode: "shared" as const, projectRoot: "/workspace", executionRoot: "/workspace" }
             : { mode: "worktree" as const, projectRoot: "/workspace", executionRoot: "/workspace/.worktrees/goal", branch: "lazygoal/goal-test", baseBranch: "main", baseCommit: "a".repeat(40) },

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     type AgentDecision,
     type AgentProfile,
@@ -418,6 +418,7 @@ test("替换为文件 Store 与另一执行器可继续同一等待点，无需�
 
 function createInitialGoalForTest(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         memoryProtocol: { kind: "structured", version: 1 },
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },

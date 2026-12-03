@@ -992,8 +992,10 @@ export class GoalCoordinator {
                     const messageIndex = appended.reused
                         ? priorMessages.findIndex((message) => message.messageId === appended.message.messageId)
                         : appended.goal.state.messages.length - 1;
-                    const { reasoningEffort: _previousEffort, ...modelSelection } = goal.state.modelSelection;
-                    const reasoningEffort = continuation?.reasoningEffort;
+                    const modelSelection = carryModelSelection(
+                        goal.state.modelSelection,
+                        continuation?.reasoningEffort,
+                    );
                     const clearedPause = requireEmptyQueue && goal.state.messageQueue?.pause !== undefined
                         ? withoutQueuePause(goal.state.messageQueue) : undefined;
                     const nextGoal: Goal = {
@@ -1001,9 +1003,7 @@ export class GoalCoordinator {
                         state: {
                             ...appended.goal.state,
                             run: nextRun,
-                            modelSelection: reasoningEffort === undefined
-                                ? modelSelection
-                                : { ...modelSelection, reasoningEffort },
+                            ...(modelSelection === undefined ? {} : { modelSelection }),
                             completedRuns: [...priorHistory, history],
                             ...(clearedPause === undefined ? {} : { messageQueue: clearedPause }),
                             ...(queueState === undefined
@@ -2984,4 +2984,20 @@ function cloneAgentProfile(profile: AgentProfile): AgentProfile {
         instructions: [...profile.instructions],
         toolIds: [...profile.toolIds],
     };
+}
+
+/**
+ * 把上一 Run 的模型选择带入后继 Run，并替换推理档位。
+ *
+ * @remarks
+ * 上一 Run 记录的推理档位属于该 Run，不继承；Goal 尚未绑定工作模型时保持未绑定，
+ * 由执行前的绑定核验决定是否可推进。
+ */
+function carryModelSelection(
+    selection: GoalModelSelection | undefined,
+    reasoningEffort: GoalModelSelection["reasoningEffort"],
+): GoalModelSelection | undefined {
+    if (selection === undefined) return undefined;
+    const { reasoningEffort: _previousEffort, ...rest } = selection;
+    return reasoningEffort === undefined ? rest : { ...rest, reasoningEffort };
 }

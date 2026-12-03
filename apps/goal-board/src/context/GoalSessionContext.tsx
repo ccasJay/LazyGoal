@@ -122,6 +122,8 @@ export interface GoalSessionContextValue {
   readonly draftModelId: string | null;
   readonly draftModelCatalog: BrowserModelCatalog | null;
   readonly draftModelError: string | null;
+  /** 草稿的来源清单为空：Home 没有可读取的 Provider 连接。 */
+  readonly draftProvidersEmpty: boolean;
   readonly draftModelName: string;
   readonly loadDraftDefault: () => void;
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readModelMessageText } from "../../llm-core/src/index";
 
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal, GoalMessage } from "../../runtime/src/domain";
 import type { GoalPlan } from "../../runtime/src/goal-plan";
 import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
@@ -91,6 +91,7 @@ function createRunningGoal(input: {
     readonly conversation?: readonly GoalMessage[];
 } = {}): Goal {
     const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "section-recovery-goal",
         runId: "section-recovery-run",

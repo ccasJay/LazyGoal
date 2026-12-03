@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
+import { createGoal, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
+import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
+import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { createDesktopHttpServer } from "../src/desktop-http";
 import { resolveLocalProjectIdentity } from "../src/project-instance";
 
@@ -93,6 +96,53 @@ function createClient(origin: string): TestClient {
     };
 }
 
+/** 读取响应体中的第一段 SSE 帧，用于断言指标流真的推送了快照。 */
+async function readFirstSseFrame(response: Response): Promise<string> {
+    const reader = response.body?.getReader();
+    if (reader === undefined) throw new Error("Metrics stream has no body");
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+        while (!buffer.includes("\n\n")) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+        }
+    } finally {
+        await reader.cancel();
+    }
+    return buffer;
+}
+
+/** 写入一个已结束的 Goal 快照，让只读路由能读到成功响应而不是仅有的 404 分支。 */
+async function writeSeededGoal(
+    dataDirectory: string,
+    goalId: string,
+    selection: GoalModelSelection,
+): Promise<void> {
+    const created = createGoal({
+        ...currentProtocols,
+        id: goalId,
+        intent: "Read the saved Goal through the project routes",
+        runId: `run-${goalId}`,
+        promptBundleVersion: 1,
+        modelSelection: selection,
+        profile: { id: "default", systemPrompt: "Test", instructions: [], toolIds: [] },
+    });
+    const started = transition(created.state.run, { kind: "start" });
+    if (!started.ok) throw new Error("Could not start the seeded Run");
+    const completed = transition(started.state, {
+        kind: "decision",
+        decision: { kind: "complete", summary: "Seeded complete", evidenceSequences: [] },
+    });
+    if (!completed.ok) throw new Error("Could not complete the seeded Run");
+    const store = new JsonFileGoalStore(join(dataDirectory, "goals"));
+    await store.save({
+        ...created,
+        state: { ...created.state, run: { ...completed.state, status: "completed" } },
+    });
+}
+
 function readString(body: Record<string, unknown>, key: string): string {
     const value = body[key];
     assert.equal(typeof value, "string", `expected ${key} to be a string`);
@@ -109,6 +159,16 @@ test("an opened project exposes every read-only route family", {
         externalId: "desktop-read-routes-test",
     });
     try {
+        const seededGoalId = "seeded-goal";
+        const seededIdentity = await resolveLocalProjectIdentity(environment.project, environment.env);
+        await writeSeededGoal(seededIdentity.dataDirectory, seededGoalId, {
+            provider: "openai-compatible",
+            modelId: "test-model",
+            contextWindowTokens: 16_000,
+            maxOutputTokens: 4_096,
+            inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" },
+        });
+
         const address = await server.start(0);
         const request = createClient(address.origin);
 
@@ -178,6 +238,24 @@ test("an opened project exposes every read-only route family", {
         );
         assert.equal(refreshStatus.status, 200, JSON.stringify(refreshStatus.body));
         assert.deepEqual(refreshStatus.body, { scope: "packages/runtime", state: "idle" });
+
+        const trajectoryRuns = await request(`${base}/api/goals/${seededGoalId}/trajectory/runs?offset=0`);
+        assert.equal(trajectoryRuns.status, 200, JSON.stringify(trajectoryRuns.body));
+        const modelInputsForGoal = await request(`${base}/api/goals/${seededGoalId}/model-inputs?runId=run-${seededGoalId}&offset=0`);
+        assert.equal(modelInputsForGoal.status, 200, JSON.stringify(modelInputsForGoal.body));
+        const specDraft = await request(`${base}/api/goals/${seededGoalId}/spec-drafts/run-${seededGoalId}`);
+        assert.equal(specDraft.status, 404, JSON.stringify(specDraft.body));
+        assert.deepEqual(specDraft.body, { error: "spec_draft_not_found" });
+        const goalMetrics = await request(`${base}/goals/${seededGoalId}/metrics`);
+        assert.equal(goalMetrics.status, 200, JSON.stringify(goalMetrics.body));
+        assert.equal(goalMetrics.body.goalId, seededGoalId);
+        assert.equal(typeof goalMetrics.body.roundCount, "number");
+
+        const metricsStream = await fetch(`${address.origin}${base}/goals/${seededGoalId}/metrics/stream`, {
+            headers: { authorization: `Bearer ${TOKEN}`, origin: ORIGIN, accept: "text/event-stream" },
+        });
+        assert.equal(metricsStream.status, 200);
+        assert.match(await readFirstSseFrame(metricsStream), /event: snapshot/u);
 
         const trajectory = await request(`${base}/api/goals/missing-goal/trajectory/runs`);
         assert.equal(trajectory.status, 404, JSON.stringify(trajectory.body));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type AgentProfile,
     type Goal,
 } from "../../runtime/src/index";
@@ -25,6 +25,7 @@ const profile: AgentProfile = {
 
 function createPlanGoal(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-plan-snapshot",
         intent: "实现计划快照",
         promptBundleVersion: 1,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGoal, ModelStageFeedbackError } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError } from "../../runtime/src/index";
 import { LLMResponseProtocolError, decodeToolCallOutcome } from "../../model-response/src/index";
 import {
     createBoundRunStageToolDeclarations,
@@ -10,7 +10,8 @@ import {
 import { toModelStageFeedback } from "../src/stage-feedback";
 import { currentProtocols } from "../../agent/test/current-fixtures";
 
-const goal = createGoal({ ...currentProtocols, id: "feedback", runId: "run-1", intent: "Inspect repository", promptBundleVersion: 1,
+const goal = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "feedback", runId: "run-1", intent: "Inspect repository", promptBundleVersion: 1,
     profile: { id: "test", systemPrompt: "Inspect sources", instructions: [], toolIds: [] } });
 const systemDeclarations = createBoundUnifiedToolDeclarations([], modelOutputBindings);
 const completeRunDeclaration = systemDeclarations.find(declaration => declaration.id === "system_complete_task")!;

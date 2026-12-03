@@ -841,7 +841,8 @@ export interface GoalSnapshotStateV1 {
     readonly workflow: GoalSnapshotWorkflowV1;
     readonly messages: readonly GoalSnapshotMessageV1[];
     readonly run: GoalSnapshotRunStateV1;
-    readonly modelSelection: GoalSnapshotModelSelectionV1;
+    /** 当前工作模型选择；省略表示 Goal 尚未确定工作模型。 */
+    readonly modelSelection?: GoalSnapshotModelSelectionV1 | undefined;
     readonly goalPlan?: GoalSnapshotGoalPlanV1 | undefined;
     readonly completedRuns: readonly GoalSnapshotCompletedRunV1[];
 }
@@ -1827,6 +1828,7 @@ function validateSnapshotFieldRefinements(
     }
 
     const selection = goal.state.modelSelection;
+    if (selection === undefined) return;
     if (selection.protocol !== undefined && !selection.protocol.trim()) {
         addInvariantIssue(
             context,

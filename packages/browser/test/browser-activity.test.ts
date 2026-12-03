@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { allocateImmutableEvent, createGoal, readTrajectoryAtSnapshot, type Goal, type TrajectoryEvent } from "../../runtime/src/index";
+import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION, readTrajectoryAtSnapshot, type Goal, type TrajectoryEvent } from "../../runtime/src/index";
 import { testAssistantMessage, testUserMessage } from "../../runtime/test/current-fixtures";
 import { browserGoalSessionStateEnvelopeBinding, isBrowserActivityPage } from "../../web-contracts/src/index";
 import { createHttpService } from "../../http/src/index";
@@ -260,6 +260,7 @@ test("Activity 真实读取在多 Run 与长历史中固定水位、双向排页
 
     const previousRun = currentGoal.state.run;
     const nextGoal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: currentGoal.id,
         intent: currentGoal.definition.intent,
         promptBundleVersion: currentGoal.definition.promptBundleVersion,
@@ -574,6 +575,7 @@ test("Activity HTTP 访问控制在 Host、Origin 或 Bearer 拒绝时先于任�
 
 function createTestGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "activity-goal",
         intent: "读取有界历史",
         promptBundleVersion: 1,
@@ -788,7 +790,8 @@ test("tool decision without a committed lifecycle stays a fact instead of a runn
 });
 
 test("跨页阶段上下文保留有界目标而不复制验收条件", async () => {
-    const initial = createGoal({ id: "stage-context", intent: "Verify", promptBundleVersion: 1,
+    const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "stage-context", intent: "Verify", promptBundleVersion: 1,
         memoryProtocol: { kind: "structured", version: 1 }, modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
         profile: { id: "p", systemPrompt: "", instructions: [], toolIds: [] }, runId: "run-1" });
@@ -860,6 +863,7 @@ test("Activity associates process messages with committed stages across pages", 
 
 test("Activity 中的模型正文携带 Runtime 来源键，其它来源不带", async () => {
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-source-key",
         intent: "观察已提交正文来源",
         promptBundleVersion: 1,

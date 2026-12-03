@@ -211,7 +211,6 @@ test("launch saves an initial executing Goal before Coordinator.advance", async 
                     openedAtSequence: 0,
                 },
             },
-            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             completedRuns: [],
         },
     };

@@ -4,7 +4,7 @@ import { ExecutionAbortedError } from "../../execution-control/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     RunNavigationRecoveryError,
     Runner,
     TrajectoryProtocolError,
@@ -143,6 +143,7 @@ function navigationGoal(input: {
     }[];
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: input.id,
         runId: input.currentRunId,
@@ -383,6 +384,7 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
     const store = new InMemoryGoalStore();
     const trajectoryStore = new InMemoryTrajectoryStore();
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "navigation-live-cold",
         runId: "run-live-cold",
@@ -496,6 +498,7 @@ test("Snapshot 已保存但 marker 缺失时导航仍读取到提交水位内的
     const backingStore = new InMemoryGoalStore();
     const backingTrajectory = new InMemoryTrajectoryStore();
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "navigation-marker-missing",
         runId: "run-marker-missing",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalSessionStream,
     projectGoalSessionState,
     Runner,
@@ -56,6 +56,7 @@ function createCandidateExecutor(options: {
 
 function createGoalFor(goalId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId: "run-1",

@@ -244,7 +244,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         if (route === "reattached-completion") {
             const changed = await new DefaultGoalModelSelectionCoordinator({ store: goals }).updateModelSelection({
                 ref: { goalId, runId: waitingGoal.state.run.id },
-                selection: { ...waitingGoal.state.modelSelection, modelId: switchedModel },
+                selection: { ...waitingGoal.state.modelSelection!, modelId: switchedModel },
             });
             assert.equal(changed.ok, true);
         }

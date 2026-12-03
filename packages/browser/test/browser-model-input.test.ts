@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrowserModelInputSummary, BrowserModelInputDetail } from "../src/index";
 import { Hono } from "hono";
-import { createGoal, type TrajectoryQueryPort } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type TrajectoryQueryPort } from "../../runtime/src/index";
 import type { ModelInputRecord } from "../../runtime/src/model-input";
 import { createBrowserModelInputRoutes, createBrowserSessionAccess } from "../src/index";
 
 function goalWithBoundary(boundary: number) {
-    const goal = createGoal({ id: "goal-1", runId: "run-1", intent: "Inspect", promptBundleVersion: 1, memoryProtocol: { kind: "structured", version: 1 }, modelContextProtocol: { kind: "trajectory-layered", version: 1 }, contextRetrievalProtocol: { kind: "bm25-lite", version: 1 }, profile: { id: "profile", systemPrompt: "current config must not substitute historical prompt", instructions: [], toolIds: [] } });
+    const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "goal-1", runId: "run-1", intent: "Inspect", promptBundleVersion: 1, memoryProtocol: { kind: "structured", version: 1 }, modelContextProtocol: { kind: "trajectory-layered", version: 1 }, contextRetrievalProtocol: { kind: "bm25-lite", version: 1 }, profile: { id: "profile", systemPrompt: "current config must not substitute historical prompt", instructions: [], toolIds: [] } });
     return { ...goal, state: { ...goal.state, run: { ...goal.state.run, committedThroughSequence: boundary } } };
 }
 

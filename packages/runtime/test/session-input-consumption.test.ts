@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     SessionManager,
     TrajectoryCheckpointCommitter,
     type AgentProfileRegistry,
@@ -69,6 +69,7 @@ class FailingSaveStore implements GoalStore {
 
 function goalFor(goalId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId: `${goalId}-run`,

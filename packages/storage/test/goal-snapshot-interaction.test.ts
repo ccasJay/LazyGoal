@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type PendingInteractionAskUser,
 } from "../../runtime/src/index";
@@ -26,6 +26,7 @@ const baseProfile = {
 
 function createBaseGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-test-1",
         intent: "测试交互恢复",
         promptBundleVersion: 1,

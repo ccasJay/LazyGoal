@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { ModelInferenceProjector } from "../src/index";
 import type { WorkingMemory } from "../../working-memory/src/index";
-import { createGoal, transition } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, transition } from "../../runtime/src/index";
 import {
     SPEC_WRITING_UPSTREAM_COMMIT,
     buildSpecWritingSection,
@@ -27,6 +27,7 @@ const workingMemory: WorkingMemory = {
 
 function runningGoal(goalId: string, purpose?: "spec") {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         promptBundleVersion: 1,
         id: goalId,

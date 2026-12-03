@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type AgentDecision,
@@ -67,6 +67,7 @@ const profile: AgentProfile = {
 
 function createTestGoal(goalId: string, runId: string): Goal {
     return withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         intent: "测试网页工具权限与沙箱控制",

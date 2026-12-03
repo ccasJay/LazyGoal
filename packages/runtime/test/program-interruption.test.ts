@@ -15,7 +15,7 @@ import { isSeatbeltSupported, resolveEffectiveSandboxScope } from "../../sandbox
 import { InMemoryGoalStore, JsonFileGoalStore, JsonFileTrajectoryStore } from "../../storage/src/index";
 import { createExecuteProgramRegistration } from "../../tools/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -36,6 +36,7 @@ import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 function setup(code: string, tool?: ReturnType<typeof createToolRegistration>, completeAfterFirst = false) {
     const created = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: `program-interruption-${Math.random()}`,
         runId: "run",
@@ -546,6 +547,7 @@ test("重开 JSON Snapshot 后 pendingStop 的获批 Action 准备、沙箱计�
             "return 1;",
         ].join("");
         const created = withDiscoveredProfileTools(createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-ptc-pending-stop-reopen",
             runId: "run-ptc-pending-stop-reopen",

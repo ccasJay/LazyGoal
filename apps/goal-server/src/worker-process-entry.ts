@@ -104,6 +104,8 @@ function ensureRuntime(): Promise<Awaited<ReturnType<typeof createRuntimeComposi
             workspaceIdentityRoot,
             dataDirectory,
             goalStore,
+            // Worker 执行的是各自快照里的选型，进程级默认选型可以缺省。
+            allowUnconfiguredModels: true,
             onModelCallMetric: (event) => {
                 send({ kind: "metrics-call", ...event });
             },
@@ -360,6 +362,7 @@ async function handle(message: ParentMessage): Promise<void> {
 async function executeGoalCreation(message: Extract<ParentMessage, { readonly kind: "create-goal" }>): Promise<void> {
     try {
         const currentRuntime = await ensureRuntime();
+        const selection = message.modelSelection ?? currentRuntime.defaultModelSelection;
         const goal = createGoal({
             id: message.goalId,
             intent: message.intent,
@@ -369,7 +372,7 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
             contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
             profile: currentRuntime.profile,
             runId: currentRuntime.runIdGenerator(),
-            modelSelection: message.modelSelection ?? currentRuntime.defaultModelSelection,
+            ...(selection === undefined ? {} : { modelSelection: selection }),
         });
         send({ kind: "create-goal-result", requestId: message.requestId, ok: true, snapshot: goalSnapshotCodec.encode(goal) });
     } catch {
@@ -386,7 +389,11 @@ async function readAssignedSnapshot(goalId: string): Promise<Goal | undefined> {
 }
 
 function bindGoalModel(currentRuntime: Awaited<ReturnType<typeof ensureRuntime>>, goal: Goal): void {
-    currentRuntime.alignModelBinding(goal.state.modelSelection);
+    const selection = goal.state.modelSelection;
+    if (selection === undefined) {
+        throw new Error(`Goal "${goal.id}" has no model selection; choose a model before running it`);
+    }
+    currentRuntime.alignModelBinding(selection);
     const runId = goal.state.run.id;
     if (liveActivity?.runId === runId && !liveActivity.subscription.closed) return;
     liveActivity?.subscription.close();

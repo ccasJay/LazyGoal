@@ -2,7 +2,7 @@ import { ExecutionAbortedError, throwIfAborted } from "../../execution-control/s
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     createStepExecutor,
     GoalCoordinator,
@@ -45,6 +45,7 @@ function createExecutingGoal(
     toolIds: readonly string[] = [],
 ): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-1",

@@ -11,7 +11,7 @@ import {
 } from "../../model-contracts/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     transition,
     type Goal,
@@ -61,6 +61,7 @@ class ScriptedAdapter implements LLMAdapter {
 
 function createGoalFor(toolIds: readonly string[], id: string): Goal {
     return withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId: "run-1",

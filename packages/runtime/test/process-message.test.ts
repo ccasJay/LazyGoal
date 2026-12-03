@@ -8,7 +8,7 @@ afterAllTests(async () => { await removeBoundaryWorkspace(boundaryWorkspaceRoot,
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -58,6 +58,7 @@ const renderer = await createDefaultPromptBundleRenderer();
 
 function createGoalFixture(): Goal {
     return withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "process-message-goal",
         runId: "process-message-run",

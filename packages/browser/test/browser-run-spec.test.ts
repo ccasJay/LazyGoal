@@ -5,7 +5,7 @@ import { Hono } from "hono";
 
 import { createBrowserRunSpecRoutes } from "../src/index";
 import { projectBrowserGoalSessionState } from "../src/browser-projection";
-import { createGoal, transition, type Goal, type RunSpecArtifact } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, transition, type Goal, type RunSpecArtifact } from "../../runtime/src/index";
 
 const protocols = {
     memoryProtocol: { kind: "structured" as const, version: 1 as const },
@@ -21,6 +21,7 @@ function artifact(submissionId: string, feature: string): RunSpecArtifact {
 
 function goalWithDrafts(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         promptBundleVersion: 1,
         id: "goal-1",
@@ -111,6 +112,7 @@ test("the spec draft route reports unreadable or size-mismatched drafts", async 
 
 function goalWithoutDrafts(): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         promptBundleVersion: 1,
         id: "goal-empty",

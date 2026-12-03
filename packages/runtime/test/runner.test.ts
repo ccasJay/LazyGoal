@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
     computeActionRecoveryRef,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     createStepExecutor,
     GoalCoordinator,
@@ -296,6 +296,7 @@ function createInitialGoal(
     exposedToolIds: readonly string[] = runProfile.toolIds,
 ): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

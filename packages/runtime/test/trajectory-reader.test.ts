@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     readTrajectoryAtSnapshot,
     type Goal,
     type GoalStore,
@@ -17,6 +17,7 @@ import { currentProtocols } from "./current-fixtures";
 
 function createSnapshot(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-reader",
         intent: "读取轨迹",

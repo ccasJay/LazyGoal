@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal, StepRecord } from "../../runtime/src/domain";
 import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 import { goalSnapshotCodec } from "../../storage/src/index";
@@ -53,6 +53,7 @@ function createExecutingGoal(options: {
     readonly workflow?: Goal["state"]["workflow"];
 } = {}): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-cache-test",

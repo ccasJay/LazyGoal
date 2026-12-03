@@ -8,7 +8,7 @@ import type { ModelConversationMessage, ModelLegacyAssistantMessage, NativeConve
 import { readModelMessageText } from "../../llm-core/src/index";
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type TrajectoryEvent,
     type TrajectoryEventPayload,
@@ -102,6 +102,7 @@ function settledExchange(options: { readonly observationOutput?: string; readonl
 /** 构造带同源过程正文、同文用户消息与同文独立答案的 Goal。 */
 function createGoalWithProcessMessage(modelCallId = "call-0"): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "dedup-goal",
         runId: "dedup-run",

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
     TrajectoryCheckpointCommitter,
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     selectCommittedModelContextFrames,
 } from "../src/index";
 import type {
@@ -29,6 +29,7 @@ const profile = {
 
 function createTestGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "frame-goal",
         intent: "保存模型可见 Section frame",

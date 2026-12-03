@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
     createGoal,
     createRun,
-    DEFAULT_GOAL_MODEL_SELECTION,
     isContextRetrievalProtocol,
     isRunEnded,
     RUN_END_STATUSES,
@@ -107,10 +106,10 @@ test("createGoal creates an initial executing snapshot with independent IDs", ()
                     openedAtSequence: 0,
                 },
             },
-            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             completedRuns: [],
         },
     });
+    assert.equal(goal.state.modelSelection, undefined, "a Goal created without a model keeps no selection");
     assert.notEqual(goal.id, goal.state.run.id);
     assert.equal(goal.state.workflow.phase, "executing");
     assert.equal(goal.state.run.stepCount, 0);

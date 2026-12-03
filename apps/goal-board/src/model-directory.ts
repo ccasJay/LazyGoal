@@ -75,9 +75,10 @@ export function createModelDirectory(client: Pick<typeof browserApi, "listModels
 
   function defaultGroup(entry: Entry, sources: BrowserModelSources, preferConfirmed: boolean) {
     const confirmed = preferConfirmed ? sources.sources.find(source => sourceKey(source) === entry.currentSource) : undefined;
-    return confirmed ?? sources.sources.find(source =>
-      source.kind === sources.current.family && source.name === sources.current.name)
-      ?? sources.sources.find(source => source.active);
+    const current = sources.current;
+    const configured = current === undefined ? undefined
+      : sources.sources.find(source => source.kind === current.family && source.name === current.name);
+    return confirmed ?? configured ?? sources.sources.find(source => source.active);
   }
 
   function cancelDefault(entry: Entry) {

@@ -96,9 +96,9 @@ test("loadRuntimeConfig 从 providers 声明解析选型", async () => {
 }
 `);
         const runtimeConfig = await loadRuntimeConfig({ homePaths });
-        assert.equal(runtimeConfig.llm.provider, "main");
-        assert.equal(runtimeConfig.llm.model, "gpt-4o");
-        assert.equal("structuredOutputMode" in runtimeConfig.llm, false);
+        assert.equal(runtimeConfig.llm!.provider, "main");
+        assert.equal(runtimeConfig.llm!.model, "gpt-4o");
+        assert.equal("structuredOutputMode" in runtimeConfig.llm!, false);
     } finally {
         await rm(tempDir, { recursive: true, force: true });
     }

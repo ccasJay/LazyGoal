@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
     allocateImmutableEvent,
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     Runner,
     IndexedContextLookupService,
@@ -70,6 +70,7 @@ class MemoryTrajectoryStore implements TrajectoryStore {
 
 function runningGoal(committedThroughSequence = 0): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: `goal-bm25-lite-${committedThroughSequence}`,
         runId: `run-bm25-lite-${committedThroughSequence}`,
         intent: "检索历史上下文",

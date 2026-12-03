@@ -36,7 +36,7 @@ export type TriggerAdmissionResult =
  * @param owner - 工作区的 Supervisor 所有权。
  * @param triggers - Trigger 与 Goal 派发状态存储。
  * @param goals - Goal 快照存储。
- * @param adapter - Supervisor 的模型 Adapter。
+ * @param adapter - Supervisor 的模型 Adapter；没有可用连接时为 `undefined`。
  * @param input - 新 work Trigger。
  * @param principal - 可信传输来源与目标权限。
  * @param createGoal - 通过 Worker Runtime 构造 Goal；恢复时沿用 Supervisor 预留 ID。
@@ -51,7 +51,7 @@ export async function admitTrigger(
     owner: SupervisorOwnership,
     triggers: TriggerStore,
     goals: JsonFileGoalStore,
-    adapter: LLMAdapter,
+    adapter: LLMAdapter | undefined,
     input: Trigger,
     principal: TriggerIngressPrincipal,
     createGoal: (intent: string, reservedGoalId: string | undefined, workspaceMode: "shared" | "worktree") => Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }>,
@@ -72,7 +72,7 @@ export async function admitTrigger(
  * @param owner - 工作区的 Supervisor 所有权。
  * @param triggers - 当前工作区的 Trigger 与 Goal 派发存储。
  * @param goals - 同一工作区的 Goal 快照存储。
- * @param adapter - Supervisor 的准入模型 Adapter。
+ * @param adapter - Supervisor 的准入模型 Adapter；没有可用连接时为 `undefined`。
  * @param triggerId - `unroutedTriggers()` 返回的 work Trigger ID。
  * @param createGoal - 通过 Worker Runtime 为尚未冻结的 Trigger 构造 Goal。
  * @returns 当前恢复决定；不会把已保存 Trigger 重新提交到存储。
@@ -86,7 +86,7 @@ export async function resumeUnroutedWorkTrigger(
     owner: SupervisorOwnership,
     triggers: TriggerStore,
     goals: JsonFileGoalStore,
-    adapter: LLMAdapter,
+    adapter: LLMAdapter | undefined,
     triggerId: string,
     createGoal: (intent: string, reservedGoalId: string | undefined, workspaceMode: "shared" | "worktree") => Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }>,
 ): Promise<TriggerAdmissionResult> {
@@ -109,7 +109,7 @@ export async function resumeUnroutedWorkTrigger(
  * @param owner - 工作区的 Supervisor 所有权。
  * @param triggers - 当前工作区的 Trigger 与 Goal 派发存储。
  * @param goals - 同一工作区的 Goal 快照存储。
- * @param adapter - Supervisor 的准入模型 Adapter。
+ * @param adapter - Supervisor 的准入模型 Adapter；没有可用连接时为 `undefined`。
  * @param createGoal - 通过 Worker Runtime 为尚未冻结的 Trigger 构造 Goal。
  * @returns 所有符合条件的已存储 Trigger 均已尝试路由；准入模型失败的项继续保持未路由。
  * @throws 持久化记录损坏或 Worker Goal 构造/发布失败时抛出。
@@ -122,7 +122,7 @@ export async function resumeUnroutedWorkTriggers(
     owner: SupervisorOwnership,
     triggers: TriggerStore,
     goals: JsonFileGoalStore,
-    adapter: LLMAdapter,
+    adapter: LLMAdapter | undefined,
     createGoal: (intent: string, reservedGoalId: string | undefined, workspaceMode: "shared" | "worktree") => Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }>,
 ): Promise<void> {
     for (const queueRecord of triggers.goalQueueRecords()) {
@@ -141,7 +141,7 @@ async function admitStoredWorkTrigger(
     owner: SupervisorOwnership,
     triggers: TriggerStore,
     goals: JsonFileGoalStore,
-    adapter: LLMAdapter,
+    adapter: LLMAdapter | undefined,
     trigger: Trigger,
     acceptDirectUserWork: boolean,
     createGoal: (intent: string, reservedGoalId: string | undefined, workspaceMode: "shared" | "worktree") => Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }>,
@@ -165,6 +165,11 @@ async function admitStoredWorkTrigger(
         if (workspace === undefined) throw new Error("Frozen Goal has no workspace authorization");
         workspaceMode = workspace.mode;
     } else if (!acceptDirectUserWork) {
+        if (adapter === undefined) {
+            // 没有可用连接时无法决定非用户来源的准入；保留未路由 Trigger 供后续重试。
+            triggers.recordAdmissionFailure(trigger.id, "model-failed");
+            return { kind: "pending", reason: "model-failed" };
+        }
         let response;
         try {
             const request: LLMRequest = {

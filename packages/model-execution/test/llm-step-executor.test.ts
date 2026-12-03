@@ -9,7 +9,7 @@ import { readAssistantText, readModelMessageText, readModelToolCalls } from "../
 import { readToolCalls } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     ModelStageFeedbackError,
     Runner,
 } from "../../runtime/src/index";
@@ -61,6 +61,7 @@ function createExecutingGoal(
     runTask = task,
 ): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         promptBundleVersion: 1,
         id: goalId,
         intent: task.objective,
@@ -239,7 +240,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     ]);
     const currentGoal: Goal = {
         ...goal,
-        state: { ...goal.state, modelSelection: { ...goal.state.modelSelection, reasoningEffort: "high" } },
+        state: { ...goal.state, modelSelection: { ...goal.state.modelSelection!, reasoningEffort: "high" } },
     };
     const responseContent = JSON.stringify({
         result: {
@@ -1104,7 +1105,8 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
             return call("system_complete_task", { summary: "The rules require source inspection and evidence.", evidenceSequences: [evidence.sequence], memoryPatch: null });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-repair-read", intent: "Evaluate repository rules", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-repair-read", intent: "Evaluate repository rules", promptBundleVersion: 1,
         profile: { ...profile, toolIds: definitions.map(tool => tool.id) } });
     const initial = {
         ...created,
@@ -1240,7 +1242,8 @@ test("Runner 把零调用正文本提交为 Assistant 消息，不推进 Step �
             return blockResponse({ type: "text", format: "plain", text: `我先说明判断，这是第 ${requests.length} 次只说话。` });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-assistant-text", intent: "Explain the workspace", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-assistant-text", intent: "Explain the workspace", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["bash"] } });
     await store.save(created);
     const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter), toolRegistry: registry });
@@ -1281,7 +1284,8 @@ test("Runner 的不推进预算与协议纠错预算互不占用", async () => {
             return blockResponse({ type: "tool_call", callId: `call-${requests.length}`, toolId: "read_file", argumentsJson: JSON.stringify({ command: "ls" }) });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-independent-budget", intent: "Explain the workspace", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-independent-budget", intent: "Explain the workspace", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_file"] } });
     await store.save(created);
     const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter), toolRegistry: registry });
@@ -1316,7 +1320,8 @@ test("Runner 在有效 request_think 后重新开始不推进计数", async () =
             return blockResponse({ type: "text", format: "plain", text: `第 ${requests.length} 次只说话。` });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-think-reset", intent: "Explain the workspace", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-think-reset", intent: "Explain the workspace", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_file"] } });
     await store.save(created);
     const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter), toolRegistry: registry });
@@ -1355,7 +1360,8 @@ test("Runner 按模型返回顺序执行多调用批次，各计一次 Step 且 
             return blockResponse({ type: "text", format: "plain", text: "已完成全部读取。" });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-order", intent: "Read three files", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-order", intent: "Read three files", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "read_b", "read_c"] } });
     await store.save({
         ...created,
@@ -1417,7 +1423,8 @@ test("Runner 顺序执行两调用批次后回到模型并正常终止", async (
                 : blockResponse({ type: "text", format: "plain", text: "批次已完成。" });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-two", intent: "Read two files", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-two", intent: "Read two files", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "read_b"] } });
     await store.save({
         ...created,
@@ -1532,7 +1539,8 @@ test("Runner 在批次中途需要审批时停止后续执行并保留已执行�
                 : blockResponse({ type: "text", format: "plain", text: "等待审批。" });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-approval", intent: "Read and write", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-approval", intent: "Read and write", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "write_b", "read_c"] } });
     await store.save({
         ...created,
@@ -1574,7 +1582,8 @@ test("Runner 拒绝重放已提交结果的 Action，并在有界尝试后终止
             );
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-replay", intent: "Read twice", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-replay", intent: "Read twice", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "read_b"] } });
     await store.save({
         ...created,
@@ -1617,7 +1626,8 @@ test("Runner 在批次执行中被取消时不再启动后续 Action", async () 
             );
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-cancel", intent: "Read two files", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-cancel", intent: "Read two files", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "read_b"] } });
     await store.save({
         ...created,
@@ -1659,7 +1669,8 @@ test("Trajectory 记录多调用批次事实，可与单调用、零调用区分
                 : blockResponse({ type: "text", format: "plain", text: "只有文本，没有工具调用。" });
         },
     };
-    const created = createGoal({ ...currentProtocols, id: goalId, runId: "run-batch-event", intent: "Read two files", promptBundleVersion: 1,
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-batch-event", intent: "Read two files", promptBundleVersion: 1,
         profile: { ...profile, toolIds: ["read_a", "read_b"] } });
     await store.save({
         ...created,

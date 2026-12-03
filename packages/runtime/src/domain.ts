@@ -1180,7 +1180,7 @@ export const DEFAULT_GOAL_MODEL_SELECTION: GoalModelSelection = Object.freeze({
  *   workflow: { phase: "executing" },
  *   messages: [],
  *   run: createRun("run-1"),
- *   modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+ *   modelSelection: { provider: "openai", modelId: "gpt-4o", inputEstimator: { kind: "character-v1" } },
  * };
  * ```
  */
@@ -1200,7 +1200,14 @@ export interface GoalState {
     readonly workflow: GoalWorkflowState;
     readonly messages: readonly GoalMessage[];
     readonly run: RunState;
-    readonly modelSelection: GoalModelSelection;
+    /**
+     * 当前工作模型选择。
+     *
+     * @remarks
+     * Goal 可以在没有模型的情况下被创建，选型在首次发送内容或显式选定时写入；省略表示
+     * 尚未确定工作模型，此时不得启动依赖模型的执行。
+     */
+    readonly modelSelection?: GoalModelSelection | undefined;
     /** 可选的 Goal 进度计划；与当前 Run 的状态独立。 */
     readonly goalPlan?: GoalPlan;
     /** 已归档终态 Run 的只读摘要；初始 Goal 为空。 */
@@ -1595,7 +1602,12 @@ export interface GoalCreationInput {
      * `afterSequence: 0` 的连续 `order`；调用方提供的 Run 归属与位置不生效。
      */
     readonly messages?: readonly GoalInitialMessageDraft[];
-    /** 可选的模型选择状态；未提供时使用 DEFAULT_GOAL_MODEL_SELECTION。 */
+    /**
+     * 创建时已知的工作模型。
+     *
+     * @remarks
+     * 省略表示创建时还没有工作模型：快照不保存选型，首次发送内容前必须选定模型。
+     */
     readonly modelSelection?: GoalModelSelection | undefined;
 }
 
@@ -1694,6 +1706,11 @@ function initialGoalMessages(input: GoalCreationInput): readonly GoalMessage[] {
 
 /**
  * 创建统一 executing 生命周期的确定性 Goal 聚合。
+ *
+ * @remarks
+ * 只有调用方给出工作模型时才写入 `state.modelSelection`；省略时 Goal 处于尚未选择
+ * 模型的状态，执行前须由选模命令补上。
+ *
  * @param input - Goal ID、原始意图、冻结 Prompt Bundle 版本、Profile、Run ID 与执行策略。
  * @returns 处于 executing 阶段且 Run 为 created/0 的全新 Goal。
  * @throws maxSteps 不是非负整数或协议字段不是当前组合时抛出 Error。
@@ -1734,7 +1751,9 @@ export function createGoal(input: GoalCreationInput): Goal {
             },
             messages: initialGoalMessages(input),
             run: createRun(input.runId),
-            modelSelection: cloneModelSelection(input.modelSelection ?? DEFAULT_GOAL_MODEL_SELECTION),
+            ...(input.modelSelection === undefined
+                ? {}
+                : { modelSelection: cloneModelSelection(input.modelSelection) }),
             completedRuns: [],
         },
     };

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { JsonFileTrajectoryStore } from "../../storage/src/index";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal } from "../../runtime/src/domain";
 import {
     allocateImmutableEvent,
@@ -79,6 +79,7 @@ class MemoryTrajectoryStore implements TrajectoryStore {
 
 function layeredGoal(committedThroughSequence: number): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-layered",
         runId: "run-layered",

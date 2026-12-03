@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     projectTrajectoryEventCorrelation,
     projectTrajectoryEventSummary,
     trajectoryWatermark,
@@ -162,6 +162,7 @@ test("summary uses only supplied relations for cross-event previews and model id
 
 test("watermark resolves the current run, completed runs and unknown runs", () => {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         intent: "查询边界",

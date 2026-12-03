@@ -106,13 +106,23 @@ export function useModelSelection({
   const draftModelCatalog = draftChoice === undefined ? (draftSessionOpen ? activeCatalog : null)
     : chosenCatalog === undefined ? null
       : { ...chosenCatalog, currentModelId: draftChoice.modelId, defaultModelNotice: undefined };
-  const draftModelId = draftModelCatalog?.models.find(model =>
-    model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
+  // Desktop drafts start without a model: the user picks one before the first send, so the
+  // creation command carries the connection and model that the new Goal records.
+  const desktopDraft = draftSessionOpen && isDesktopRuntime();
+  const draftModelId = desktopDraft
+    ? draftChoice?.modelId ?? null
+    : draftModelCatalog?.models.find(model =>
+        model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
   let draftModelError = draftSessionOpen && draftChoice === undefined ? directoryError(view) : null;
   if (draftChoice !== undefined && draftModelId === null
     && view.sources.kind === "ready" && draftGroup?.kind !== "loading") {
     draftModelError = "The selected model is unavailable. Choose another model.";
   }
+  // A Home without any provider connection reports no sources; the draft then asks for a
+  // connection instead of repeating the catalog failure copy.
+  const draftProvidersEmpty = draftSessionOpen && view.sources.kind === "ready"
+    && (directoryValue(view.sources)?.sources.length ?? 0) === 0;
+  if (draftProvidersEmpty) draftModelError = null;
 
   const chooseModel = useCallback(
     async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void | "pending"> => {
@@ -301,11 +311,14 @@ export function useModelSelection({
     currentModelError,
     draftModelCatalog,
     draftModelId,
-    draftModelConnectionName: isDesktopRuntime() ? draftModelCatalog?.name : undefined,
+    draftModelConnectionName: desktopDraft ? (draftChoice === undefined ? undefined : draftModelCatalog?.name) : undefined,
     draftModelError,
-    directoryView: draftChoice !== undefined && draftModelCatalog !== null
-      ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
-      : view,
+    draftProvidersEmpty,
+    directoryView: desktopDraft && draftChoice === undefined
+      ? { ...view, current: { kind: "idle" as const }, currentSource: undefined }
+      : draftChoice !== undefined && draftModelCatalog !== null
+        ? { ...view, current: { kind: "ready" as const, value: draftModelCatalog }, currentSource: draftSourceKey }
+        : view,
     pendingModelKey: target !== null
       ? pendingSelection?.target === modelDirectoryKey(target)
         ? pendingSelection.key

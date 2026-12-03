@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     createEmptyGoalPlan,
     reduceGoalPlan,
@@ -28,6 +28,7 @@ const profile: AgentProfile = {
 
 function completedGoal(withGoalPlan = false): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: `goal-continue-${withGoalPlan ? "plan" : "normal"}`,
         intent: "首轮输入",
@@ -188,7 +189,8 @@ test("failed Run can accept a new message while preserving its failure in histor
 
 test("cancelled Run can accept a continuation in the same Goal", async () => {
     const store = new InMemoryGoalStore();
-    const created = createGoal({ ...currentProtocols, id: "goal-continue-cancelled", intent: "被终止的工作", promptBundleVersion: 1, profile, runId: "run-cancelled" });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "goal-continue-cancelled", intent: "被终止的工作", promptBundleVersion: 1, profile, runId: "run-cancelled" });
     const started = transition(created.state.run, { kind: "start" });
     assert.equal(started.ok, true);
     if (!started.ok) return;
@@ -374,7 +376,7 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
     assert.equal(persisted.state.run.id, "run-committed");
     assert.equal(persisted.state.run.status, "created");
     const restored = goalSnapshotCodec.decode(goalSnapshotCodec.encode(persisted));
-    assert.equal(restored.state.modelSelection.reasoningEffort, "high");
+    assert.equal(restored.state.modelSelection?.reasoningEffort, "high");
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.messageId, "input-continue-1");
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.nextRunId, "run-committed");
     assert.equal(persisted.state.messages.at(-1)?.content, "继续执行下一项");
@@ -395,7 +397,7 @@ test("continuation without an explicit thinking effort uses the provider default
         ...initial,
         state: {
             ...initial.state,
-            modelSelection: { ...initial.state.modelSelection, reasoningEffort: "high" },
+            modelSelection: { ...initial.state.modelSelection!, reasoningEffort: "high" },
         },
     });
     const coordinator = new GoalCoordinator({
@@ -410,7 +412,7 @@ test("continuation without an explicit thinking effort uses the provider default
         "input-default",
     );
     assert.equal(result.ok, true);
-    assert.equal((await store.restore(initial.id))?.state.modelSelection.reasoningEffort, undefined);
+    assert.equal((await store.restore(initial.id))?.state.modelSelection?.reasoningEffort, undefined);
 });
 
 test("continuation inherits contextEpoch origin and authorized exposedToolIds across Runs", async () => {

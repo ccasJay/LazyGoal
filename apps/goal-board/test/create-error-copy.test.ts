@@ -88,3 +88,38 @@ test("会话输入大写 wire 错误码全部映射到友好英文提示", async
         assert.doesNotMatch(message, new RegExp(code), `${code} should not leak raw code text`);
     }
 });
+
+test("项目与会话操作失败码都不落到通用句", async () => {
+    const [{ BrowserApiError }, { errorMessage }] = await Promise.all([
+        import("../src/api"),
+        import("../src/types"),
+    ]);
+    const operationCodes = ["unauthorized", "project_not_open", "stale_revision"] as const;
+    for (const code of operationCodes) {
+        const message = errorMessage(new BrowserApiError(code, 409, false));
+        assert.notEqual(message, genericMessage(code), `${code} fell back to the generic sentence`);
+        assert.doesNotMatch(message, new RegExp(code), `${code} should not leak raw code text`);
+    }
+});
+
+test("Desktop 运行时的鉴权与执行不可用文案不指引 Web 入口", async () => {
+    const [{ BrowserApiError }, { errorMessage }] = await Promise.all([
+        import("../src/api"),
+        import("../src/types"),
+    ]);
+    const location = (globalThis as any).window.location;
+    const originalProtocol = location.protocol;
+    location.protocol = "tauri:";
+    try {
+        const unauthorized = errorMessage(new BrowserApiError("unauthorized", 401, false));
+        assert.match(unauthorized, /reopen the app/ui);
+        assert.doesNotMatch(unauthorized, /lazygoal web/u);
+
+        const executionUnavailable = errorMessage(new BrowserApiError("execution_unavailable", 503, false));
+        assert.match(executionUnavailable, /retry/ui);
+        assert.match(executionUnavailable, /restart the app/ui);
+        assert.doesNotMatch(executionUnavailable, /TMPDIR/u);
+    } finally {
+        location.protocol = originalProtocol;
+    }
+});

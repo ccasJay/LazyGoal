@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import { SupervisorOwnership } from "../src/supervisor-ownership";
 import { goalDirectory, goalSnapshotPath } from "../src/index";
@@ -17,7 +17,8 @@ import { workTrigger } from "../../runtime/test/trigger-fixtures";
 import { publishTriggerGoal } from "../src/trigger-goal-publication";
 
 function goal(id: string) {
-    return createGoal({ ...currentProtocols, id, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
+    return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
         profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] } });
 }
 

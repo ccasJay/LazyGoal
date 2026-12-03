@@ -19,6 +19,7 @@ import {
   type SlashCommandEffect,
 } from "../../../packages/slash-command/src/index";
 import { BrowserApiError } from "./api";
+import { isDesktopRuntime } from "./api-connection";
 
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
@@ -321,7 +322,9 @@ export function goalDisplayTitle(goal: { readonly title?: string; readonly inten
 export function errorMessage(error: unknown): string {
   if (error instanceof BrowserApiError) {
     switch (error.code) {
-      case "unauthorized": return "This connection has expired. Restart LazyGoal Desktop.";
+      case "unauthorized": return isDesktopRuntime()
+        ? "This app is no longer signed in to the local service. Reopen the app to restore access."
+        : "This connection has expired. Restart the app.";
       case "goal_busy": return "Another Goal is active. Check its progress before trying again.";
       case "model_not_selectable": return "This model is unavailable. Choose another model from the current provider.";
       case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";
@@ -354,13 +357,17 @@ export function errorMessage(error: unknown): string {
       case "activity_read_failed": return "This Goal's saved Activity could not be read. Its local history may be from an incompatible version.";
       case "stale_run":
       case "stale_request":
+      case "stale_revision":
       case "action_not_waiting":
       case "goal_not_waiting": return "The session changed. The latest saved state is being loaded.";
       case "structured_interaction_required": return "Use the answer or approval form shown for this request.";
       case "request_too_large": return "This request is too long. Shorten it and try again.";
       case "goal_id_conflict": return "A Goal with this request identity already exists.";
       case "input_conflict": return "A request with this identity was already submitted. Reload the board before retrying.";
-      case "execution_unavailable": return "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart LazyGoal Desktop with a shorter TMPDIR: local Worker sockets are limited to roughly 100 characters.";
+      case "execution_unavailable": return isDesktopRuntime()
+        ? "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart the app."
+        : "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart the app with a shorter TMPDIR: local Worker sockets are limited to roughly 100 characters.";
+      case "project_not_open": return "This project is closed. Reopen it from the project list to continue.";
       case "create_failed": return "The local service could not finish creating this Goal. Your draft is kept; retry to try again.";
       case "profile_not_found": return "The selected Agent profile is no longer available. Choose another profile and retry.";
       case "goal_unreadable": return "The saved Goal for this request could not be read. Its local data may be from an incompatible version.";

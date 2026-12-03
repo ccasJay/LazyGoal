@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import {
     GoalSnapshotProtocolError,
@@ -24,6 +24,7 @@ import {
 
 function goal() {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-generated-binding",
         intent: "验证生成绑定",

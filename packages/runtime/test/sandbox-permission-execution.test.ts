@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRun,
     Runner,
     transition,
@@ -121,6 +121,7 @@ const profile: AgentProfile = {
 
 function createTestGoal(goalId = "goal-1", runId = "run-1"): Goal {
     return withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

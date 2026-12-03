@@ -1107,6 +1107,8 @@ export class WorkerScheduler {
             if (nextGoalId === undefined) return;
             const goal = await this.options.goals.restore(nextGoalId);
             if (goal === undefined) throw new Error("Queued Goal snapshot is missing");
+            // 没有工作模型的 Goal 不能派发：保持队首记录待派发，等选模命令写入后再由 pump 认领。
+            if (goal.state.modelSelection === undefined) return;
             const workspace = goal.definition.triggerContext?.authorization.workspace;
             if (workspace === undefined || !workspace.projectRoot.trim() || !workspace.executionRoot.trim()) throw new Error("Queued Goal has no authorized workspace");
 

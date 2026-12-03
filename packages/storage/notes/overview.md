@@ -51,7 +51,7 @@ Retrieval Index Sidecar 顶层已使用生成绑定；嵌套文档、倒排索�
 
 每次 Profile `load` 只访问 `<directory>/<profileId>.json`：文件缺失返回 `undefined`；不安全 ID、读取失败、非法 JSON、生成绑定拒绝或文件内 ID 不一致抛出 `AgentProfileConfigurationError`（稳定错误码 `INVALID_AGENT_PROFILE`）。结构错误保留 Profile ID、文件路径和有界的字段路径/问题分类，不包含字段值或原始正文；非法 JSON 不保留可能回显正文的解析异常。
 
-Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，缺失或非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1。语义校验同时保证 GoalPlan 的 Todo ID 唯一、position 连续且至多一个 in_progress，历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本、缺失 `modelSelection` 的旧开发快照和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
+Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1；`modelSelection` 可以缺失，表示该 Goal 尚未确定工作模型。语义校验同时保证 GoalPlan 的 Todo ID 唯一、position 连续且至多一个 in_progress，历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
 
 具名预设选型可记录适配器线格式协议。字符估算下允许供应商省略容量；精确 Token 估算和无连接名的协议选型须同时记录上下文和输出容量。Codec 保留协议及推理、视觉和工具选择能力。Trigger 准入创建的 Goal Snapshot 保存来源 Trigger ID、项目根与执行工作区映射及由可信宿主冻结的动作范围；范围本身不等于有效授权。Snapshot 不保存 Base URL、API Key 或认证头，schemaVersion 仍为 1。
 

@@ -580,7 +580,9 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 ...(run.stopReason === undefined ? {} : { stopReason: structuredClone(run.stopReason) }),
                 contextEpoch: structuredClone(run.contextEpoch),
             },
-            modelSelection: encodeModelSelection(goal.state.modelSelection),
+            ...(goal.state.modelSelection === undefined
+                ? {}
+                : { modelSelection: encodeModelSelection(goal.state.modelSelection) }),
             ...(goal.state.goalPlan === undefined ? {} : { goalPlan: encodeGoalPlan(goal.state.goalPlan) }),
             completedRuns: (goal.state.completedRuns ?? []).map(encodeCompletedRun),
         },
@@ -1060,7 +1062,9 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                 ...(run.stopReason === undefined ? {} : { stopReason: structuredClone(run.stopReason) }),
                 contextEpoch: structuredClone(run.contextEpoch),
             },
-            modelSelection: decodeModelSelection(snapshot.state.modelSelection),
+            ...(snapshot.state.modelSelection === undefined
+                ? {}
+                : { modelSelection: decodeModelSelection(snapshot.state.modelSelection) }),
             ...(snapshot.state.goalPlan === undefined ? {} : { goalPlan: decodeGoalPlan(snapshot.state.goalPlan) }),
             completedRuns: snapshot.state.completedRuns.map(decodeCompletedRun),
         },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -301,6 +301,7 @@ test("自动放行的工具不触发审批处理器，恢复请求不落入普�
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const goalId = "goal-handler-auto-allow";
     const fixture = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,
@@ -519,6 +520,7 @@ test("未知结果恢复请求只由 onActionRecovery 处理，不落入普通�
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const goalId = "goal-handler-recovery";
     const fixture = withDiscoveredProfileTools(createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: goalId,

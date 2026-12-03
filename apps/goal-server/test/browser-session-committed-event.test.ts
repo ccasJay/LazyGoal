@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import type { LLMAdapter } from "../../../packages/llm-core/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     projectGoalSessionState,
     type Session,
     type SessionOutputEvent,
@@ -34,6 +34,7 @@ const profile = {
 
 function goalFixture(goalId: string, runId: string): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: goalId,
         runId,

@@ -51,6 +51,7 @@ import {
     allocateGoalWorkspace,
     admitTrigger,
     createRuntimeComposition,
+    deriveTriggerName,
     resolveWorkspaceIdentityRoot,
     resolveWorkspaceRoot,
     resumeUnroutedWorkTriggers,
@@ -583,11 +584,20 @@ export class ProjectInstance {
             if (this.triggers.read(inputId) !== undefined) throw new Error("Input ID already exists");
             if (request.intent.trim().length === 0) throw new Error("Goal intent must not be empty");
             const goalId = request.goalId ?? this.runtime.goalIdGenerator();
+            // 创建允许没有工作模型：没有解析出选型时只持久化 Goal 与它的意图，执行前必须先选模。
             const modelSelection = request.modelSelection ?? this.runtime.defaultModelSelection;
-            const summaryAdapter = this.runtime.createSummaryAdapterForSelection(modelSelection);
-            const name = await summarizeTriggerName(summaryAdapter, request.intent, goalId, {
-                ...(modelSelection.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelSelection.maxOutputTokens }),
-            });
+            const name = modelSelection === undefined
+                ? deriveTriggerName(request.intent)
+                : await summarizeTriggerName(
+                    this.runtime.createSummaryAdapterForSelection(modelSelection),
+                    request.intent,
+                    goalId,
+                    {
+                        ...(modelSelection.maxOutputTokens === undefined
+                            ? {}
+                            : { maxOutputTokens: modelSelection.maxOutputTokens }),
+                    },
+                );
             const trigger: Trigger = {
                 id: inputId,
                 name,
@@ -1528,6 +1538,8 @@ export async function openProjectInstance(options: {
             workspaceIdentityRoot: identity.workspaceIdentityRoot,
             dataDirectory: identity.dataDirectory,
             env,
+            // 宿主界面按 Goal 逐个选模：Home 没有全局默认模型时项目仍可打开。
+            allowUnconfiguredModels: true,
         }),
     });
     return project;
@@ -1638,11 +1650,15 @@ async function createGoalThroughWorker(
     scheduler: WorkerScheduler,
     goalId: string,
     intent: string,
-    modelSelection: GoalModelSelection,
+    modelSelection: GoalModelSelection | undefined,
     workspaceMode: "shared" | "worktree",
 ): Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }> {
     const workspace = await allocateGoalWorkspace(runtime.workspaceRoot, runtime.dataDirectory, goalId, workspaceMode);
-    const goal = await scheduler.createGoal({ goalId, intent, modelSelection }, workspace);
+    const goal = await scheduler.createGoal({
+        goalId,
+        intent,
+        ...(modelSelection === undefined ? {} : { modelSelection }),
+    }, workspace);
     return {
         goal,
         authorization: {

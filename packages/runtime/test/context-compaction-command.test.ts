@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     Runner,
     type ContextCompactionInput,
@@ -23,6 +23,7 @@ const RUN_ID = "run-command-compaction";
 
 function goalWithHistory(): Goal {
     const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: GOAL_ID,
         runId: RUN_ID,

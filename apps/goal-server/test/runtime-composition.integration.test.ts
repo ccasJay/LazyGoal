@@ -171,7 +171,8 @@ async function setupFixture(): Promise<{
         home,
         dataDirectory,
         cleanup: async () => {
-            await rm(root, { recursive: true, force: true });
+            // 后台 Worker 可能在结算后仍写入片刻，重试避免删除竞态掩盖用例结果。
+            await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 });
         },
     };
 }
@@ -224,7 +225,7 @@ test("经目录入口构造无界面运行时：无 HTTP、无进程信号、只
         // 配置路径与优先级保持：注入适配器时使用调用方模型，数据写入显式目录。
         assert.equal(runtime.dataDirectory, fixture.dataDirectory);
         assert.equal(runtime.llmConfig, undefined);
-        assert.equal(runtime.defaultModelSelection.modelId, adapter.modelId);
+        assert.equal(runtime.defaultModelSelection!.modelId, adapter.modelId);
 
         const goalId = "goal-runtime-composition";
         const launched = await runtime.commands.launch({
@@ -347,7 +348,7 @@ test("在途权限、模型与归档删除操作参与关闭结算，关闭后�
 
         // 等待点上的模型选择与归档在受理边界内结算。
         const selection: GoalModelSelection = {
-            ...runtime.defaultModelSelection,
+            ...runtime.defaultModelSelection!,
             modelId: "model-runtime-composition",
         };
         const updated = await runtime.goalModelSelectionCoordinator.updateModelSelection({ ref, selection });

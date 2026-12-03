@@ -2,7 +2,7 @@ import { ExecutionAbortedError } from "../../execution-control/src/index";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    CompletionReviewInputBudgetError, createGoal, createStepExecutor,
+    CompletionReviewInputBudgetError, createGoal, DEFAULT_GOAL_MODEL_SELECTION, createStepExecutor,
     Runner,
     type AgentDecision, type Goal, type GoalStore,
 } from "../src/index";
@@ -13,7 +13,8 @@ import { createTestBinding, objectInputSchema } from "../../tool-core/test/bindi
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 function goal(id: string): Goal {
-    const created = createGoal({ ...currentProtocols, id, runId: "run-1", intent: "Explain implementation behavior with source evidence",
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id, runId: "run-1", intent: "Explain implementation behavior with source evidence",
         promptBundleVersion: 1, maxSteps: 8,
         profile: { id: "review-test", systemPrompt: "Inspect the source.", instructions: [], toolIds: ["read"] } });
     return { ...created, state: { ...created.state, run: { ...created.state.run, exposedToolIds: ["read"] } } };

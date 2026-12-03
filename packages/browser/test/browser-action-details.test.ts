@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type GoalStore,
 } from "../../runtime/src/index";
@@ -32,6 +32,7 @@ class MemoryStore implements GoalStore {
 
 function goalAwaitingAction(goalId: string): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: goalId,
         intent: "审批 Action",

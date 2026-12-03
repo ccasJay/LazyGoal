@@ -601,6 +601,43 @@ export function ProviderEditor(props: {
 }
 
 /**
+ * 列出仍引用该连接的设置字段。
+ *
+ * @remarks
+ * 删除只看 `providers.<family>.<name>`；旧 `selection` 与 `gepa.reflection` 仍按连接坐标引用，
+ * 因此删除前要点名来源。服务端保存时继续校验引用，悬空写入以 `settings_invalid` 与诊断拒绝。
+ */
+function connectionReferences(
+  settings: BrowserSettings | undefined,
+  connection: BrowserSettingsConnection,
+): readonly string[] {
+  if (settings === undefined) return [];
+  const references = (selection: BrowserSettingsSelection | undefined): boolean =>
+    selection !== undefined && selection.family === connection.family && selection.name === connection.name;
+  return [
+    references(settings.selection) ? "the default selection (selection)" : null,
+    references(settings.gepa?.reflection) ? "the GEPA reflection selection (gepa.reflection)" : null,
+  ].filter((entry): entry is string => entry !== null);
+}
+
+/**
+ * 拼出删除连接确认的完整说明。
+ *
+ * @param references - 仍引用该连接的设置字段说明，来自 {@link connectionReferences}。
+ * @returns 确认句；没有其它引用时只保留 Goal 恢复提示。
+ * @example
+ * ```ts
+ * deleteConnectionConfirmation(["the default selection (selection)"]);
+ * ```
+ */
+export function deleteConnectionConfirmation(references: readonly string[]): string {
+  const resumeNote = "Delete this connection? Goals that use it need another model selection on resume.";
+  return references.length === 0
+    ? resumeNote
+    : `${resumeNote} Settings that still reference it: ${references.join(" and ")}.`;
+}
+
+/**
  * 连接编辑页的固定操作栏。
  *
  * @remarks
@@ -616,6 +653,8 @@ export function ProviderEditorActions(props: {
   readonly testConnectionResult?: { readonly kind: "success" | "error"; readonly message: string } | undefined;
   readonly blocked: boolean;
   readonly missing: boolean;
+  /** 删除确认中要说明的引用来源；为空表示没有其它设置引用该连接。 */
+  readonly deleteReferences?: readonly string[] | undefined;
   readonly onTestConnection?: (() => void) | undefined;
   readonly onSave: () => void;
   readonly onCancel: () => void;
@@ -624,7 +663,7 @@ export function ProviderEditorActions(props: {
   const [confirming, setConfirming] = useState(false);
   if (confirming) {
     return <div className="settings-foot-confirm" role="group" aria-label="Delete connection">
-      <p>Delete this connection? Goals that use it need another model selection on resume.</p>
+      <p>{deleteConnectionConfirmation(props.deleteReferences ?? [])}</p>
       <span className="settings-foot-spacer" />
       <Button variant="ghost" size="sm" type="button" className="secondary"
         onClick={() => setConfirming(false)}>Cancel</Button>
@@ -1177,6 +1216,7 @@ export function SettingsPage(props: {
           testingConnection={testingProvider} testConnectionResult={providerTestResult}
           onTestConnection={() => void testProviderConnection()}
           missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
+          deleteReferences={original === undefined ? [] : connectionReferences(settings, original)}
           onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,
       },
       {

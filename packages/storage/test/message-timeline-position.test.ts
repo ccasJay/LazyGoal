@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createGoal, type AgentProfile, type Goal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type AgentProfile, type Goal } from "../../runtime/src/index";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import { GoalSnapshotProtocolError, goalSnapshotCodec } from "../src/index";
 
@@ -14,6 +14,7 @@ const profile: AgentProfile = {
 
 function createTimelineGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-timeline-position-storage",
         intent: "存储消息位置",

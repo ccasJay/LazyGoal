@@ -14,7 +14,7 @@ import type {
     ThinkStageResult,
 } from "../src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
 } from "../src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
@@ -29,6 +29,7 @@ const profile: AgentProfile = {
 
 function createExecutingGoal(id: string): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         intent: "验证 Decide 与 Think 阶段循环",

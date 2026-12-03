@@ -202,7 +202,7 @@ async function prepare(terminal: Terminal) {
     });
 
     const goalId = `goal-${terminal}`;
-    const goal = terminalGoal(goalId, terminal, workspace, composition.defaultModelSelection);
+    const goal = terminalGoal(goalId, terminal, workspace, composition.defaultModelSelection!);
     await goals.save(goal);
     const work = workTrigger(`work-${goalId}`, "Complete the requested work", { role: "external", externalId: EXTERNAL_ID });
     triggers.receive(work, "web-manual");
@@ -237,7 +237,7 @@ for (const terminal of ["completed", "failed", "cancelled"] as const) {
             const selectedModel = "next-run-model";
             const selection = await composition.goalModelSelectionCoordinator.updateModelSelection({
                 ref: { goalId, runId: previousRunId },
-                selection: { ...goal.state.modelSelection, modelId: selectedModel },
+                selection: { ...goal.state.modelSelection!, modelId: selectedModel },
             });
             assert.equal(selection.ok, true);
             const input = `Continue after ${terminal}`;

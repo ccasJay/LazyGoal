@@ -1010,6 +1010,7 @@ export type BrowserSessionInputErrorCode =
     | "INVALID_INPUT"
     | "SPEC_UNAVAILABLE"
     | "SPEC_CHECKER_UNAVAILABLE"
+    | "model_selection_required"
     | "reasoning_effort_unsupported"
     | "INPUT_CONFLICT"
     | "INPUT_NOT_FOUND"
@@ -2881,6 +2882,10 @@ export interface BrowserModelSourceRef {
 /**
  * 选模界面的来源清单，可在调用供应商目录前读取。
  *
+ * @remarks
+ * 草稿还没有工作模型时省略 `current`；来源为空表示这个项目没有可读取的 Provider 连接，
+ * 界面据此提示先配置连接而不是报告目录故障。
+ *
  * @example
  * ```ts
  * const sources: BrowserModelSources = {
@@ -2890,8 +2895,8 @@ export interface BrowserModelSourceRef {
  * ```
  */
 export interface BrowserModelSources {
-    /** 当前 Goal 选型或草稿默认候选；各连接目录决定候选是否可选。 */
-    readonly current: {
+    /** 当前 Goal 选型；草稿未选模时省略，各连接目录决定候选是否可选。 */
+    readonly current?: {
         readonly family: string;
         readonly name?: string;
         readonly modelId: string;

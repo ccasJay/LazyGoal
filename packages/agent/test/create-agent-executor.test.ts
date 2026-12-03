@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal } from "../../runtime/src/domain";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMResponse } from "../../llm-core/src/index";
@@ -30,6 +30,7 @@ const profile = {
 
 function executingGoal(id = "agent-factory-goal"): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId: "agent-factory-run",

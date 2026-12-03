@@ -7,7 +7,7 @@ import {
     WorkingMemorySession,
     WorkingMemorySessionClosedError,
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     rebuildWorkingMemory,
 } from "../src/index";
 import { createCanonicalFactId } from "../../working-memory/src/index";
@@ -34,6 +34,7 @@ function structuredGoal(
     promptBundleVersion: 1 = 1,
 ): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-session",
         intent: "Restore structured Memory",

@@ -15,7 +15,7 @@ import {
     JsonFileAgentProfileStore,
     JsonFileGoalStore,
 } from "../src/index";
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 
 const defaultProfile = {
@@ -181,6 +181,7 @@ test("loaded Profile metadata survives Goal snapshot persistence", async () => {
     assert.ok(profile);
 
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-profile-metadata",

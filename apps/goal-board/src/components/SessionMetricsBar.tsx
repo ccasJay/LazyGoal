@@ -22,7 +22,13 @@ function contextDetail(
 
 /** 在输入框下方独立一行展示 Goal 聚合指标；计量说明和当前 Run 状态按需打开。 */
 export function SessionMetricsBar({ state, runStatus }: { state?: MetricsState; runStatus?: string }) {
-  const metrics = state?.kind === "ready" ? state.value : undefined;
+  const metrics = state?.kind === "ready" || state?.kind === "stale" ? state.value : undefined;
+  const stale = state?.kind === "stale";
+  const unavailableNote = state?.kind === "error"
+    ? state.reason === "gone"
+      ? "This Goal no longer exists, so its recorded metrics were cleared."
+      : "Recorded metrics are temporarily unavailable."
+    : undefined;
   const coverage = metrics === undefined ? null : metricCoverage(metrics);
   const contextUsage = metrics?.contextUsage ?? null;
   const contextCapacity = metrics?.contextCapacity ?? null;
@@ -33,7 +39,7 @@ export function SessionMetricsBar({ state, runStatus }: { state?: MetricsState; 
     <PopoverContent side="top" align="center" className="metrics-popover">
       {runStatus && <p className="text-xs text-muted-foreground">Current run: {runStatus}</p>}
       <h3 className="text-sm font-medium py-2">Goal metrics</h3>
-      {metrics === undefined ? <p className="text-xs text-muted-foreground">{state?.kind === "error" ? "Recorded metrics unavailable" : "Loading recorded metrics…"}</p> : <>
+      {metrics === undefined ? <p className="text-xs text-muted-foreground">{state === undefined ? "Loading recorded metrics…" : "Recorded metrics unavailable"}</p> : <>
         <dl className="metrics-details">
           <dt>Runs / committed steps</dt><dd>{metrics.roundCount} / {metrics.stepCount}</dd>
           <dt>Input / output tokens</dt><dd>{metricNumber(metrics.inputTokens)} / {metricNumber(metrics.outputTokens)}</dd>
@@ -42,14 +48,24 @@ export function SessionMetricsBar({ state, runStatus }: { state?: MetricsState; 
           <dt>Context used</dt><dd>{metricPercent(contextUsage?.usedPercent ?? null)}<small>{detail}</small></dd>
           <dt>Usage coverage</dt><dd>{coverage ?? "Complete coverage"}</dd>
         </dl>
+        {stale && <p className="text-xs text-muted-foreground">Temporarily unavailable; showing the last recorded values.</p>}
       </>}
     </PopoverContent>
     </Popover>
-    {metrics === undefined ? <span className="session-metric">{state?.kind === "error" ? "Metrics unavailable" : "Loading metrics…"}</span> : <>
+    {metrics === undefined ? (
+      <span className="session-metric" role="status">
+        {state?.kind === "error" ? unavailableNote : "Loading metrics…"}
+      </span>
+    ) : <>
       <span className="session-metric">{metrics.roundCount} {metrics.roundCount === 1 ? "run" : "runs"}, {metrics.stepCount} {metrics.stepCount === 1 ? "step" : "steps"}</span>
       <span className="session-metric" title="Input / output tokens">{metricNumber(metrics.inputTokens)} in / {metricNumber(metrics.outputTokens)} out</span>
       <span className="session-metric" title="Application-observed end-to-end provider request rate">{metricSpeed(metrics.tokensPerSecond)} tok/s</span>
       <span className="session-metric">Cache {metricPercent(metrics.cacheHitRate)}</span>
+      {stale && (
+        <span className="session-metric session-metric-stale" role="status" title={unavailableNote}>
+          Not updated
+        </span>
+      )}
     </>}
   </div>;
 }

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     transition,
     type AgentProfile,
     type Goal,
@@ -32,6 +32,7 @@ const profile: AgentProfile = {
 
 function createCurrentGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-current-version",
         intent: "验证当前快照协议",
@@ -181,19 +182,17 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
     });
     const encodedNoCapacity = goalSnapshotCodec.encode(goalWithoutCapacity);
     const decodedNoCapacity = goalSnapshotCodec.decode(encodedNoCapacity);
-    assert.equal(decodedNoCapacity.state.modelSelection.modelId, goalWithoutCapacity.state.modelSelection.modelId);
+    assert.equal(decodedNoCapacity.state.modelSelection?.modelId, goalWithoutCapacity.state.modelSelection?.modelId);
 });
 
-test("GoalSnapshotCodec: 缺失 modelSelection 的旧快照明确拒绝失败", () => {
+test("GoalSnapshotCodec: 缺省 modelSelection 的快照解码为尚未绑定模型", () => {
     const encoded = goalSnapshotCodec.encode(createCurrentGoal());
-    const legacySnapshot = structuredClone(encoded) as unknown as Record<string, unknown>;
-    const state = legacySnapshot["state"] as Record<string, unknown>;
+    const unboundSnapshot = structuredClone(encoded) as unknown as Record<string, unknown>;
+    const state = unboundSnapshot["state"] as Record<string, unknown>;
     delete state["modelSelection"];
 
-    assert.throws(
-        () => goalSnapshotCodec.decode(legacySnapshot),
-        assertProtocolError,
-    );
+    const decoded = goalSnapshotCodec.decode(unboundSnapshot);
+    assert.equal(decoded.state.modelSelection, undefined);
 });
 
 test("GoalSnapshotCodec: 旧 profileId 模型选择被明确拒绝并要求重新选择", () => {
@@ -563,6 +562,7 @@ test("Snapshot rejects a legacy approved task", () => {
 
 test("GoalPlan 更新 Step 可以通过当前 Snapshot 编解码", () => {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-plan-step-roundtrip",
         intent: "验证计划更新 Step",

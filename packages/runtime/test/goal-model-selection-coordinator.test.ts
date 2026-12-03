@@ -31,6 +31,19 @@ function createBaseTestGoal(runId = "run-1"): Goal {
         promptBundleVersion: 1,
         profile,
         runId,
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+    });
+}
+
+/** 创建时还没有工作模型的 Goal。 */
+function createUnselectedGoal(runId = "run-created-without-model"): Goal {
+    return createGoal({
+        ...currentProtocols,
+        id: "goal-created-without-model",
+        intent: "先创建再选模",
+        promptBundleVersion: 1,
+        profile,
+        runId,
     });
 }
 
@@ -301,6 +314,22 @@ test("同一 ask_user 等待只接受一次并发决定", async () => {
     assert.equal(store.goal?.state.run.status, "running");
     assert.equal(store.goal?.state.messages.filter((message) => message.source.kind === "interaction_response").length, 1);
     assert.equal(results.filter((result) => result.ok === false && result.error.code === "GOAL_NOT_WAITING").length, 1);
+});
+
+test("没有工作模型的 created Goal 允许首次选模，选型写入后不再是切换边界", async () => {
+    const goal = createUnselectedGoal();
+    const store = new FakeGoalStore(goal);
+    const coordinator = new DefaultGoalModelSelectionCoordinator({ store });
+    assert.equal(isSafeWaitingPointForModelSwitching(goal), true);
+
+    const result = await coordinator.updateModelSelection({
+        ref: { goalId: goal.id, runId: goal.state.run.id },
+        selection: targetSelection,
+    });
+    assert.equal(result.ok, true);
+    const saved = await store.restore(goal.id);
+    assert.deepEqual(saved?.state.modelSelection, targetSelection);
+    assert.equal(saved === undefined ? true : isSafeWaitingPointForModelSwitching(saved), false);
 });
 
 test("GoalModelSelectionCoordinator: 运行中、Action 审批点与取消态严格拒绝换模", async () => {

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 列出、打开、关闭项目 | `GET/POST /api/projects`、`DELETE /api/projects/{workspaceId}` | 路由按项目身份委派给 LocalHost。桌面侧栏通过项目菜单关闭实例，保留登记项。WDIO 覆盖关闭当前项目、重开登记项，以及关闭后台项目后仍在当前项目工作；关闭有 [HTTP 集成测试](../test/desktop-http.integration.test.ts)。 |
 | 读取、添加已登记项目并按标识打开 | `GET/POST /api/project-registry`、`POST /api/project-registry/{workspaceId}/open` | 登记表来自 Home 的 `projects.json`；登记项报告 `opened`／`closed`／`failed`／`unavailable`。重复添加返回同一条目，目录缺失仍保留登记项，打开失败的原因留在侧栏。[HTTP 集成测试](../test/desktop-project-registry.integration.test.ts)覆盖添加、去重、重启读取、目录缺失、并发添加与失败隔离。 |
-| 打开 Settings、编辑 Provider、保存默认模型 | `GET/PATCH /api/settings` | 空 Home 返回可用于首次保存的版本。支持 Provider 与完整默认选择，凭据脱敏，版本冲突时拒绝写入。有 [HTTP 验收](../test/desktop-http.integration.test.ts) 和 WDIO 首次配置流程。 |
+| 打开 Settings、编辑 Provider、保存默认模型 | `GET/PATCH /api/settings` | 空 Home 返回可用于首次保存的版本。支持 Provider 与默认选择；默认选择可省略，打开项目、读取历史与列候选都不依赖它。凭据脱敏，版本冲突时拒绝写入。有 [HTTP 验收](../test/desktop-http.integration.test.ts) 和 WDIO 首次配置流程。 |
 | 浏览连接的模型 | `POST /api/providers/models` | 支持测试表单中的连接和从 Home 读取凭据的已保存连接。WDIO 使用测试目录响应。 |
 | 测试已保存的 Provider 连接 | `POST /api/providers/{connectionName}/test` | Settings 编辑页仅在连接凭据和端点没有未保存改动时提供测试按钮。成功要求供应商实际返回非空模型目录，超时和上游失败显示为失败。 |
 

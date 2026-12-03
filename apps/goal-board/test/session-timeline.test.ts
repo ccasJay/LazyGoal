@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   allocateImmutableEvent,
-  createGoal,
+  createGoal, DEFAULT_GOAL_MODEL_SELECTION,
   type Goal,
   type TrajectoryEvent,
   type TrajectoryEventDraft,
@@ -15,6 +15,7 @@ import { collectActivityProjections } from "../src/collect-activity-projections"
 
 test("history lookups fold by lookupId while not found and failure remain distinct", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "lookup-timeline-goal", intent: "Find prior evidence", promptBundleVersion: 1,
     memoryProtocol: { kind: "structured", version: 1 },
     modelContextProtocol: { kind: "trajectory-layered", version: 1 },
@@ -62,6 +63,7 @@ test("history lookups fold by lookupId while not found and failure remain distin
 
 test("saved multi-Run activity keeps stable source order across duplicate sync and refresh", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "timeline-goal",
     intent: "Review the issue",
     promptBundleVersion: 1,
@@ -196,6 +198,7 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
 
 test("显式 Think 在时间线中保留获准摘要与详情定位入口", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "timeline-think-goal",
     intent: "Review the issue",
     promptBundleVersion: 1,
@@ -247,6 +250,7 @@ test("显式 Think 在时间线中保留获准摘要与详情定位入口", asyn
 
 test("one tool action folds permission, retry and result facts into a single timeline activity", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "timeline-action-goal",
     intent: "Inspect the workspace",
     promptBundleVersion: 1,
@@ -313,6 +317,7 @@ test("one tool action folds permission, retry and result facts into a single tim
 
 test("a waiting permission action stays a visible activity with an explicit approval state", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "timeline-waiting-goal",
     intent: "Inspect the workspace",
     promptBundleVersion: 1,
@@ -368,6 +373,7 @@ test("a waiting permission action stays a visible activity with an explicit appr
 
 test("current failure details reach Activity without leaking into another Run", async () => {
   const initial = createGoal({
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
     id: "failed-activity", intent: "hi", runId: "failed-run", promptBundleVersion: 1,
     memoryProtocol: { kind: "structured", version: 1 },
     modelContextProtocol: { kind: "trajectory-layered", version: 1 },

@@ -7,7 +7,7 @@ import {
     allocateImmutableEvent,
     assertContextLookupResultOwnership,
     buildCommittedEvidenceIndex,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     getCommittedRunBoundaries,
     readTrajectoryAtSnapshot,
     validateContextLookupResult,
@@ -71,6 +71,7 @@ class MemoryGoalStore implements GoalStore {
 
 function createMultiRunGoal(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: goalId,
         runId: currentRunId,
         intent: "执行多 Run 历史查询",

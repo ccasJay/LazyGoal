@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createGoal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { transition } from "../../../packages/runtime/src/transition";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { PERMISSION_PRESETS } from "../../../packages/permission/src/index";
@@ -332,7 +332,8 @@ test("FIFO 派发让不同 Goal 并行，等待绑定保留，终态后复用匹
         assert.deepEqual(exitEvidence.source, { role: "supervisor" });
         const exitTriggerId = exitEvidence.id;
         const waitingCheckpoint = (await goals.restore(fourthGoalId))!;
-        const runningBaseline = createGoal({ ...currentProtocols, id: fourthGoalId, intent: waitingCheckpoint.definition.intent,
+        const runningBaseline = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: fourthGoalId, intent: waitingCheckpoint.definition.intent,
             runId: waitingCheckpoint.state.run.id, promptBundleVersion: 1, profile: waitingCheckpoint.definition.profile });
         const runningTransition = transition(runningBaseline.state.run, { kind: "start" });
         assert.equal(runningTransition.ok, true);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { createGoal } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import { goalSnapshotPath, JsonFileGoalStore } from "../src/index";
 import { encodePathSegment } from "../src/path-segment";
 
@@ -21,6 +21,7 @@ test("JsonFileGoalStore.readRevision 使用 hint 并在外部写入后回退恢�
     try {
         const store = new JsonFileGoalStore(directory);
         const goal = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             id: "goal-revision",
             runId: "run-revision",
             intent: "revision",

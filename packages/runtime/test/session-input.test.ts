@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     MAX_PENDING_SESSION_INPUTS,
     MAX_PENDING_SESSION_INPUT_TEXT_LENGTH,
     MAX_SESSION_INPUT_TEXT_LENGTH,
@@ -42,6 +42,7 @@ function createSessionGoal(options?: {
     readonly runId?: string;
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: options?.goalId ?? "goal-session-input",

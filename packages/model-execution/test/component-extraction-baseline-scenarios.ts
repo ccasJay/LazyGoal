@@ -20,7 +20,7 @@ import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { toolCallResponse } from "../../llm-core/test/response-fixtures";
 import type { NativeConversationIdentity } from "../../model-contracts/src/index";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal, GoalMessage } from "../../runtime/src/domain";
 import {
     allocateImmutableEvent,
@@ -108,6 +108,7 @@ function createBaselineGoal(options: {
     readonly messages?: readonly GoalMessage[];
 } = {}): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "baseline-goal",

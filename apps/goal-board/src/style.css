@@ -497,6 +497,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .session-metric { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .session-metric svg { flex-shrink: 0; color: var(--muted); stroke-width: 1.7; }
 .session-metric-divider { color: var(--subtle); }
+.session-metric-stale { color: var(--warning); }
 .context-window-trigger { position: relative; flex: none; width: 24px; height: 24px; padding: 0; color: var(--muted); }
 .context-window-trigger:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 2px; }
 .context-window-trigger svg { width: 14px; height: 14px; }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createHttpService } from "../../../packages/http/src/index";
-import { createGoal } from "../../../packages/runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../../packages/runtime/src/domain";
 import type {
     MetricsStore,
     ModelCallMetricsCoverageStore,
@@ -19,6 +19,7 @@ const GOAL_ID = "goal-cors";
 
 function createMetricsService(): SessionMetricsService {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: GOAL_ID,
         intent: "CORS route test",
         promptBundleVersion: 1,

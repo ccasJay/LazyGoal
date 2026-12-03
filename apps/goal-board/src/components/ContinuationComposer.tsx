@@ -80,7 +80,7 @@ export function ContinuationComposer({
       footerControls={permissionControls}
       sendControls={
         <>
-          {supervisor && <SupervisorIndicator busy={busy} onRelease={onReleaseSupervisor} />}
+          {supervisor && <SupervisorIndicator busy={busy} runStatus={session.runStatus} onRelease={onReleaseSupervisor} />}
           <ContextWindowIndicator state={metrics} />
           {thinkingEffort}
           <CurrentModelControl

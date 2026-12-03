@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import { SupervisorOwnership } from "../src/supervisor-ownership";
 import { TriggerStore } from "../src/trigger-store";
@@ -170,6 +170,7 @@ test("Goal reservation survives restart and acceptance commits queue order with 
         first.reserveGoal(secondTrigger.id, "goal-2");
 
         const makeGoal = (id: string) => createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols, id, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
             profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
         });
@@ -207,6 +208,7 @@ test("dispatch claims persist FIFO Trigger bindings and cannot reuse a busy Work
             store.receive(trigger);
             store.reserveGoal(trigger.id, `goal-${id}`);
             store.freezeGoal(trigger.id, createGoal({
+                modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
                 ...currentProtocols, id: `goal-${id}`, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
                 profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
             }));
@@ -261,6 +263,7 @@ test("同一终态只接受一个续接输入，并可按受理顺序重新排�
         store.receive(work, "web-manual");
         store.reserveGoal(work.id, "goal-continue");
         store.freezeGoal(work.id, createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols, id: "goal-continue", runId: "run-1", intent: "work", promptBundleVersion: 1,
             profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
         }));
@@ -289,6 +292,7 @@ test("同一终态只接受一个续接输入，并可按受理顺序重新排�
         store.receive(later);
         store.reserveGoal(later.id, "goal-later");
         store.freezeGoal(later.id, createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols, id: "goal-later", runId: "run-later", intent: "later", promptBundleVersion: 1,
             profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
         }));
@@ -315,6 +319,7 @@ test("recordWorkerRecovery 校验活动绑定与异常退出证据，支持幂�
         store.receive(work);
         store.reserveGoal(work.id, "goal-recover");
         store.freezeGoal(work.id, createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols, id: "goal-recover", runId: "run-recover", intent: "recover work", promptBundleVersion: 1,
             profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
         }));

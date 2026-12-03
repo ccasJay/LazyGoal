@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readModelMessageText } from "../../llm-core/src/index";
 
 import type { NativeConversationIdentity } from "../../model-contracts/src/index";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type { Goal, GoalMessage } from "../../runtime/src/domain";
 import {
     CharacterModelInputEstimator,
@@ -78,6 +78,7 @@ function renderer() {
 
 function goal(messages: readonly GoalMessage[] = []): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "request-goal",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     Runner,
     type AgentProfile,
     type StepExecutor,
@@ -62,6 +62,7 @@ function createTestToolRegistry(): ToolRegistry {
 
 test("恢复后不重复创建已提交的 notes，且支持基于原 revision 修订", async () => {
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-recovery-notes-1",
         runId: "run-recovery-notes-1",

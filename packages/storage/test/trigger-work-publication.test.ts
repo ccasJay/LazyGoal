@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGoal } from "../../runtime/src/domain";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import { currentProtocols } from "../../runtime/test/current-fixtures";
 import { SupervisorOwnership } from "../src/supervisor-ownership";
 import { JsonFileGoalStore } from "../src/goal-store";
@@ -13,7 +13,8 @@ import { publishTriggerGoal } from "../src/trigger-goal-publication";
 import { workTrigger } from "../../runtime/test/trigger-fixtures";
 
 function goal(id: string) {
-    return createGoal({ ...currentProtocols, id, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
+    return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id, runId: `run-${id}`, intent: "work", promptBundleVersion: 1,
         profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] } });
 }
 
@@ -52,6 +53,38 @@ test("different direct work Triggers can publish duplicate work as separate Goal
         assert.equal(triggers.routeStatus(forged.id), undefined);
         await owner.close();
         triggers.close();
+    } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a frozen Goal without a model keeps its creation identity and has no selection after publication", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trigger-work-recovery-"));
+    try {
+        const path = join(dir, "triggers.db");
+        const owner = new SupervisorOwnership(join(dir, "owner.db"));
+        const first = new TriggerStore(path);
+        const trigger = workTrigger("unselected-work-trigger");
+        first.receive(trigger);
+        first.reserveGoal(trigger.id, "unselected-goal");
+        first.freezeGoal(trigger.id, createGoal({
+            ...currentProtocols,
+            id: "unselected-goal",
+            runId: "run-unselected-goal",
+            intent: "work before a model is chosen",
+            promptBundleVersion: 1,
+            profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
+        }));
+        first.close();
+
+        const reopened = new TriggerStore(path);
+        const goals = new JsonFileGoalStore(join(dir, "goals"));
+        assert.deepEqual(await publishTriggerGoal(owner, reopened, goals, trigger.id),
+            { kind: "accepted", goalId: "unselected-goal" });
+        const published = await goals.restore("unselected-goal");
+        assert.equal(published?.id, "unselected-goal");
+        assert.equal(published?.state.modelSelection, undefined);
+        assert.deepEqual(reopened.goalQueueRecords().map((record) => record.triggerId), [trigger.id]);
+        await owner.close();
+        reopened.close();
     } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

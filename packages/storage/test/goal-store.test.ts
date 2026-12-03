@@ -17,7 +17,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     Runner,
     transition,
@@ -61,6 +61,7 @@ function createExecutingGoal(input: {
     readonly runId: string;
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: input.id,
         intent: input.objective,
@@ -362,6 +363,7 @@ test("GoalSnapshotCodec round-trips bounded Action memory and approval state", (
 
 test("GoalSnapshotCodec restores the complete Runtime State for every phase", () => {
     const planning: Goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-planning",
         intent: "先准备",

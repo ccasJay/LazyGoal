@@ -53,7 +53,7 @@ export interface LaunchRequest {
     readonly profileId: string;
     /** 非负 executing Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number;
-    /** 可选的初始模型选择状态；未提供时由 createGoal 赋予默认基准。 */
+    /** 可选的初始模型选择状态；省略时新建 Goal 不带选型，需在首次执行前由选模命令补上。 */
     readonly modelSelection?: GoalModelSelection | undefined;
 }
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createStepExecutor,
     Runner,
     type ContextCompactionInput,
@@ -22,6 +22,7 @@ const RUN_ID = "run-compaction";
 
 function goalWithHistory(): Goal {
     const base = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "goal-threshold",
         runId: RUN_ID,
@@ -137,6 +138,7 @@ test("少轮次对话但存在已提交工具观测时仍可执行阈值压缩�
         const store = new JsonFileGoalStore(join(directory, "goals"));
         const trajectoryStore = new JsonFileTrajectoryStore(join(directory, "goals"));
         const base = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "goal-tool-compact",
             runId: RUN_ID,

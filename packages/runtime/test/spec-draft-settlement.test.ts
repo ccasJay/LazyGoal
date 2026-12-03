@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     rebuildWorkingMemory,
     Runner,
     transition,
@@ -44,6 +44,7 @@ function startedGoal(options: {
     readonly interrupted?: boolean;
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: options.goalId,

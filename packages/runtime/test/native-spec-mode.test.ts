@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     SessionInputAdmission,
     TrajectoryCheckpointCommitter,
@@ -28,6 +28,7 @@ function goalIn(options: {
     readonly status: "running" | "completed";
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: options.goalId,

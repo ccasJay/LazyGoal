@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
     computeActionRecoveryRef,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     transition,
 } from "../../runtime/src/index";
 import { JsonFileGoalStore } from "../src/index";
@@ -73,6 +73,7 @@ function createExecutingGoal(input: {
     readonly profile: AgentProfile;
 }): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: input.id,

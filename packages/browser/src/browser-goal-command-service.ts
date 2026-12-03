@@ -140,9 +140,16 @@ export interface BrowserGoalCommandDependencies {
     /** 复用本机 GoalCoordinator；浏览器不能直接修改 Goal Snapshot。 */
     readonly coordinator: BrowserGoalCoordinator;
     /** 由本机模型目录验证 ID 并构造完整非敏感选择。 */
+    /**
+     * 按模型与连接解析可选型。
+     *
+     * @param modelId - 目标模型标识；省略时按连接声明的候选解析。
+     * @param current - Goal 当前保存的选择；尚未绑定工作模型时为 `undefined`。
+     * @param name - 目标连接实例名；省略时按默认候选来源解析。
+     */
     readonly resolveModelSelection?: (
-        modelId: string,
-        current: GoalModelSelection,
+        modelId: string | undefined,
+        current: GoalModelSelection | undefined,
         name?: string,
     ) => Promise<GoalModelSelection | undefined>;
     /** 在安全等待点或已结算终态持久化已验证的模型选择。 */

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type AgentProfile,
     type Goal,
 } from "../../runtime/src/index";
@@ -27,6 +27,7 @@ const profile: AgentProfile = {
 
 function aliasingGoal(): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         id: "goal-aliasing",
         intent: "alias",
         promptBundleVersion: 1,

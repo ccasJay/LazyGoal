@@ -75,8 +75,8 @@ const chosen: GoalModelSelection = {
     inputEstimator: { kind: "character-v1" },
 };
 
-function serviceFor(store: Store, resolve = async (modelId: string, current: GoalModelSelection): Promise<GoalModelSelection | undefined> =>
-    modelId === "gpt-new" && current.provider === "openai" ? chosen : undefined,
+function serviceFor(store: Store, resolve = async (modelId: string | undefined, current: GoalModelSelection | undefined): Promise<GoalModelSelection | undefined> =>
+    modelId === "gpt-new" && current?.provider === "openai" ? chosen : undefined,
     saveModelPreference?: (selection: GoalModelSelection) => Promise<void>,
     activeGoalIds?: () => readonly string[],
     allowWaitingModelSelection?: boolean,
@@ -159,7 +159,7 @@ test("Goal 切换成功后偏好写入失败报告部分成功，随后可单独
         selection: { modelId: "gpt-new" },
         defaultPreference: { ok: false, error: "model_preference_save_failed" },
     });
-    assert.equal(store.goal?.state.modelSelection.modelId, "gpt-new");
+    assert.equal(store.goal?.state.modelSelection?.modelId, "gpt-new");
     assert.deepEqual(await service.selectModel("goal-1", {
         runId: "run-1", modelId: "gpt-new", commitRevision: store.goal?.state.commitRevision ?? 0,
         persistAsDefault: true,
@@ -228,7 +228,7 @@ test("没有执行所有者时拒绝 blocked 换模且不修改快照", async ()
         runId: "run-1", modelId: "gpt-new", commitRevision: 0,
     }), { ok: false, error: "model_switch_not_allowed" });
     assert.equal(store.saves, 0);
-    assert.equal(store.goal?.state.modelSelection.modelId, "gpt-old");
+    assert.equal(store.goal?.state.modelSelection?.modelId, "gpt-old");
 });
 
 test("Action 审批拒绝选模；其他 Goal 运行期间仍可为已取消 Run 选模；保存失败保留原选择", async () => {
@@ -252,7 +252,7 @@ test("Action 审批拒绝选模；其他 Goal 运行期间仍可为已取消 Run
     }), {
         ok: false, error: "model_selection_failed",
     });
-    assert.equal(store.goal.state.modelSelection.modelId, "gpt-old");
+    assert.equal(store.goal?.state.modelSelection?.modelId, "gpt-old");
 });
 
 test("模型提交剥离精确 wire 之外的字段，并隐藏服务端错误内容", async () => {

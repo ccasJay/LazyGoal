@@ -19,7 +19,7 @@ import {
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore, JsonFileGoalStore, JsonFileTrajectoryStore } from "../../storage/src/index";
 import {
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -77,6 +77,7 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
         "return {first:first.observation.kind, second:second.observation.kind, revision:first.revision ?? null};",
     ].join("");
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "ptc-revision-goal",
         runId: "ptc-revision-run",
@@ -246,6 +247,7 @@ test("未保存的旧 action_revised 不覆盖后来提交的原样批准", {
             "return {first:first.revision ?? null, second:second.observation.kind};",
         ].join("");
         const created = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "ptc-stale-revision-tail-goal",
             runId: "ptc-stale-revision-tail-run",
@@ -419,6 +421,7 @@ test("PTC 拒绝未知重试后重开 worker，按同一修订信封恢复结算
             "return {code:result.observation.code, finalPath:result.revision.finalInput.path};",
         ].join("");
         const created = createGoal({
+            modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
             ...currentProtocols,
             id: "ptc-decline-revision-goal",
             runId: "ptc-decline-revision-run",

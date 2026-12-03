@@ -72,9 +72,9 @@ test("设置文件的 selection 提供启动连接与默认模型选择", async 
             assert.equal(root.llmConfig?.apiKey, SETTINGS_KEY);
             assert.equal(root.llmConfig?.model, "gpt-4.1-mini");
             assert.equal((root.llmConfig as { baseURL?: string } | undefined)?.baseURL, "https://gateway.example/v1");
-            assert.equal(root.defaultModelSelection.provider, "openai", "默认选择的 provider 是适配器家族");
-            assert.equal(root.defaultModelSelection.name, "main", "默认选择记录连接实例名");
-            assert.equal(root.defaultModelSelection.modelId, "gpt-4.1-mini");
+            assert.equal(root.defaultModelSelection!.provider, "openai", "默认选择的 provider 是适配器家族");
+            assert.equal(root.defaultModelSelection!.name, "main", "默认选择记录连接实例名");
+            assert.equal(root.defaultModelSelection!.modelId, "gpt-4.1-mini");
             assert.deepEqual(root.providerDeclarations().map(declaration => declaration.provider), ["main"]);
         } finally {
             await root.resources.closeAll().catch(() => undefined);
@@ -269,7 +269,7 @@ test("快照引用的连接不可解析时，恢复推进被阻断且不回退�
 
             const recovered = await root.workspaceGoalStore.restore(goal.id);
             assert.ok(recovered);
-            assert.equal(recovered.state.modelSelection.name, "retired", "阻断不得改写快照中的选择");
+            assert.equal(recovered.state.modelSelection?.name, "retired", "阻断不得改写快照中的选择");
             assert.equal(
                 recovered.state.run.status !== "completed" && recovered.state.run.status !== "cancelled",
                 true,
@@ -312,7 +312,7 @@ test("恢复时按连接名从设置文件解析凭据，不使用启动连接�
             toolPolicy: createDefaultToolPolicy(),
         });
         try {
-            assert.equal(root.defaultModelSelection.name, "primary");
+            assert.equal(root.defaultModelSelection!.name, "primary");
             const goal = createGoal({
                 ...currentProtocols,
                 id: "goal-named-connection",

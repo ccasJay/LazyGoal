@@ -129,6 +129,7 @@ export function GoalSession({
     draftModelId,
     draftModelCatalog,
     draftModelError,
+    draftProvidersEmpty,
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
@@ -485,9 +486,14 @@ export function GoalSession({
               </Button>
             </div>
           )}
+          {draftProvidersEmpty && (
+            <div className="command-notice" role="status">
+              <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
+            </div>
+          )}
           {draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
             <div className="ui-feedback command-error" role="alert">
-              Configured default model is unavailable. Choose another model.
+              The selected model is unavailable. Choose another model.
             </div>
           )}
           {draftModelError !== null && (
@@ -819,7 +825,7 @@ export function GoalSession({
                   sendControls={
                     <>
                       {session.supervisor === true && (
-                        <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                        <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                       )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
@@ -842,7 +848,7 @@ export function GoalSession({
                     <div className="composer-controls">{renderPermissionControl(true)}</div>
                     <div className="composer-actions">
                       {session.supervisor === true && (
-                        <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                        <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                       )}
                       <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
@@ -888,7 +894,7 @@ export function GoalSession({
                     sendControls={
                       <>
                         {session.supervisor === true && (
-                          <SupervisorIndicator busy onRelease={() => void releaseSupervisor()} />
+                          <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                         )}
                         <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                         {thinkingEffortControl}
@@ -1012,7 +1018,7 @@ export function GoalSession({
                       )}
                       <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} />
                       {thinkingEffortControl}
-                      {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} onRelease={() => void releaseSupervisor()} />}
+                      {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />}
                     </>}
                     sendControls={<>
                       <div className="desktop-context-slot"><ContextWindowIndicator state={metricsByGoal[session.goalId]} /></div>
@@ -1086,7 +1092,7 @@ function supervisorErrorMessage(error: unknown): string {
   const code = error instanceof BrowserApiError ? error.code : "supervisor_failed";
   switch (code) {
     case "supervisor_busy":
-      return "Supervisor can only be promoted before the Run starts or after it ends.";
+      return "The supervisor can only be released before the Run starts or after it ends.";
     case "supervisor_exists":
       return "Another Goal is already the supervisor in this workspace.";
     case "supervisor_profile_unavailable":

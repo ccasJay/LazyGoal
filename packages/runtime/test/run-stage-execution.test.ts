@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGoal, Runner, type AgentProfile, type Goal, type StepExecutor } from "../src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, type AgentProfile, type Goal, type StepExecutor } from "../src/index";
 import { createToolRegistration, type ToolRegistry } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
@@ -31,7 +31,8 @@ for (const duringReview of [false, true]) {
 test(`A stage changed during ${duringReview ? "review" : "Decide"} is never overwritten by the old request`, async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
-    const created = createGoal({ ...currentProtocols, id: `stage-conflict-${duringReview}`, runId: "run-1", intent: "Inspect", promptBundleVersion: 1, profile });
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: `stage-conflict-${duringReview}`, runId: "run-1", intent: "Inspect", promptBundleVersion: 1, profile });
     const initial: Goal = { ...created, state: { ...created.state, run: { ...created.state.run,
         currentStage: { stageId: "stage-1", revision: 1, status: "executing", target: "Original", acceptanceCriteria: ["Evidence"] },
     } } };
@@ -103,6 +104,7 @@ test(`accepted stage: Business tool call without an active run stage is rejected
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-exec-1",
@@ -229,6 +231,7 @@ test("Stage update with invalid target or stale revision is rejected with feedba
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-exec-2",
@@ -314,6 +317,7 @@ test("Stage declarations advance Step, keep Goal/Run identity and do not call co
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-exec-3",
@@ -392,6 +396,7 @@ test("Steer inputs are durably accepted and applied during stage updates without
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-steer",
@@ -463,6 +468,7 @@ test("Business tool call without declared stage (currentStage === undefined) is 
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-exec-undefined",
@@ -568,6 +574,7 @@ test("阶段完成与 notes 提交后，历史阶段与 notes 真实接入后续
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-stage-nav-e2e",
@@ -701,6 +708,7 @@ test("跨 Run 场景下，新 Run 自动恢复前序 Run 的历史阶段与 note
 
     // 1. 先运行 Run 1
     const goalRun1 = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "goal-cross-run-nav",

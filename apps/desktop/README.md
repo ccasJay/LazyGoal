@@ -14,7 +14,7 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 1. 在项目选择页打开 `Settings`，从 AI 分区设置一个 Provider。可从预设开始，也可通过 `Add Provider` 配置自定义连接。填写凭据并浏览或手动添加模型，然后保存。
 2. 在 Models 分区选择 `Default model`，再点击 `Done`。桌面端将配置写入 LazyGoal Home 的 `settings.json`，默认 Home 为 `~/.lazygoal`。
-3. 点击 `Open directory…` 打开项目，再点 `New goal` 发送第一条消息。Goal 会使用已保存的默认模型。
+3. 点击 `Open directory…` 打开项目，再点 `New goal` 发送第一条消息。Goal 使用输入框当前选择的模型；没有可用连接时先到 Settings 配置 Provider。
 
 如果设置文件无效，按 Settings 中的诊断修正文件，再重新打开项目。模型配置与端点细节见 [配置模块说明](../../packages/config/notes/overview.md#设置文件)。
 

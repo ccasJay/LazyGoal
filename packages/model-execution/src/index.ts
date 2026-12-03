@@ -14,6 +14,7 @@ export type {
 
 export {
     createModelExecutionBinding,
+    ModelBindingNotEstablishedError,
     MutableModelBinding,
 } from "./model-execution-binding";
 export type {

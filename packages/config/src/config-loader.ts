@@ -40,14 +40,23 @@ export interface LoadConfigOptions {
     readonly knownProviderFamilies?: readonly string[];
     /** 端点可覆盖性判定，由适配器注册表提供。 */
     readonly acceptsEndpointOverride?: (family: string) => boolean;
+    /**
+     * 允许在没有选型的情况下返回配置。
+     *
+     * @remarks
+     * 供按连接与候选模型工作、把选型推迟到首次执行的宿主使用：设置文件只有 `providers`
+     * 或完全没有设置文件时返回省略 `llm` 的配置，而不是抛出 {@link LLMConfigurationError}。
+     * 显式给出的选型若无法解析仍然失败，不回退。
+     */
+    readonly allowMissingSelection?: boolean;
 }
 
 /**
  * 一次启动解析出的运行配置。
  *
  * @remarks
- * `llm` 是已解析的连接配置；`providers` 是不含凭据的供应商事实，供组合根生成目录来源。
- * 未配置的字段整体省略，不以空值伪装成已配置。
+ * `llm` 是已解析的连接配置；只有允许缺省选型的加载路径才会省略它。`providers` 是不含
+ * 凭据的供应商事实，供组合根生成目录来源。未配置的字段整体省略，不以空值伪装成已配置。
  *
  * @example
  * ```ts
@@ -55,7 +64,8 @@ export interface LoadConfigOptions {
  * ```
  */
 export interface LazyGoalRuntimeConfig {
-    readonly llm: LLMConfig;
+    /** 已解析的连接配置；只有 `allowMissingSelection` 路径可能省略。 */
+    readonly llm?: LLMConfig;
     /**
      * 选型所属的适配器家族；环境变量路径省略。
      *
@@ -88,10 +98,10 @@ export interface LazyGoalRuntimeConfig {
  * 部分环境变量被视为错误而不是静默回退。设置文件的声明校验、选择解析与容量判定全部在加载期完成。
  *
  * @param options - 环境、路径、已注册家族与进程级覆盖。
- * @returns 已解析的运行配置。
+ * @returns 已解析的运行配置；`allowMissingSelection` 且没有选型时省略 `llm`。
  * @throws SettingsFileError 设置文件语法非法。
  * @throws SettingsConfigurationError 设置文件结构非法。
- * @throws LLMConfigurationError 选型缺失或无法解析。
+ * @throws LLMConfigurationError 需要选型才能继续时选型缺失或无法解析。
  * @example
  * ```ts
  * const config = await loadRuntimeConfig({ knownProviderFamilies: ["openai"] });
@@ -111,13 +121,15 @@ export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promis
     const selection = resolved === undefined || options.cliArgs?.model === undefined
         ? resolved
         : { ...resolved, model: options.cliArgs.model };
-    const llm = selection === undefined || document === undefined
-        ? resolveRuntimeLlm(document, options.cliArgs, options.selection)
-        : resolveSelectionConfig(document, selection);
+    const llm = selection === undefined && options.allowMissingSelection === true
+        ? undefined
+        : selection === undefined || document === undefined
+            ? resolveRuntimeLlm(document, options.cliArgs, options.selection)
+            : resolveSelectionConfig(document, selection);
     const executionMode = options.cliArgs?.executionMode ?? document?.executionMode;
     const workspaceRoot = options.cliArgs?.workspaceRoot ?? document?.workspaceRoot;
     return {
-        llm,
+        ...(llm === undefined ? {} : { llm }),
         ...(selection === undefined ? {} : { family: selection.family }),
         ...(document === undefined ? {} : { document }),
         ...(providers.length === 0 ? {} : { providers }),

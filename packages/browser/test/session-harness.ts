@@ -1,6 +1,6 @@
 import {
     allocateImmutableEvent,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
     InlineScheduler,
     Runner,
@@ -147,6 +147,7 @@ export function goalFor(goalId: string, options: {
     readonly commitRevision?: number;
 } = {}): Goal {
     const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...sessionProtocols,
         promptBundleVersion: 1,
         id: goalId,

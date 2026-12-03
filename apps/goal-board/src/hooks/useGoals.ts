@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
-import { browserApi } from "../api";
+import { BrowserApiError, browserApi } from "../api";
 import { type MetricsState, errorMessage } from "../types";
 import { pendingIntentOfKind } from "../control/reducer";
 import type { ControlIntents } from "./useControlIntents";
+
+/** 目标已不存在：读取与订阅都返回该码，此时不再沿用已清空目标的数字。 */
+function isGoalGone(error: unknown): boolean {
+  return error instanceof BrowserApiError && (error.code === "goal_not_found" || error.code === "GOAL_NOT_FOUND");
+}
+
+/**
+ * 由一次读取或订阅失败推导指标状态。
+ *
+ * @remarks
+ * 暂时故障保留上次成功快照为 `stale`；首次失败没有可保留的数字时为 `unavailable`。
+ * 目标不存在时丢弃数字并保留原因，下一次成功读取会替换整个状态。
+ */
+function metricsFailure(previous: MetricsState | undefined, error: unknown): MetricsState {
+  if (isGoalGone(error)) return { kind: "error", reason: "gone" };
+  return previous === undefined || previous.kind === "error"
+    ? { kind: "error", reason: "unavailable" }
+    : { kind: "stale", value: previous.value };
+}
 
 export function useGoals({
   selectedGoalId,
@@ -66,11 +85,11 @@ export function useGoals({
           ...current,
           [selectedGoalId]: { kind: "ready", value },
         }));
-      } catch {
+      } catch (error: unknown) {
         if (controller.signal.aborted || streamed) return;
         setMetricsByGoal((current) => ({
           ...current,
-          [selectedGoalId]: { kind: "error" },
+          [selectedGoalId]: metricsFailure(current[selectedGoalId], error),
         }));
       }
     };
@@ -85,11 +104,11 @@ export function useGoals({
               [selectedGoalId]: { kind: "ready", value },
             }));
           }
-        } catch {
+        } catch (error: unknown) {
           if (controller.signal.aborted) return;
           setMetricsByGoal((current) => ({
             ...current,
-            [selectedGoalId]: { kind: "error" },
+            [selectedGoalId]: metricsFailure(current[selectedGoalId], error),
           }));
         }
         await new Promise<void>((resolve) => {

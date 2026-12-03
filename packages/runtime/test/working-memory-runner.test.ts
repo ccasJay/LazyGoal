@@ -4,7 +4,7 @@ import {
     Runner,
     allocateImmutableEvent,
     classifyTrajectoryTail,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     rebuildWorkingMemory,
 } from "../src/index";
 import {
@@ -88,6 +88,7 @@ class RecordingStepExecutor implements StepExecutor {
 
 function executingGoal(id: string): Goal {
     const goal = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id,
         runId: `${id}-run`,

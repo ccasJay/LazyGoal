@@ -93,6 +93,8 @@ async function verifyModelSelection(
       goalId: intent.goalId,
       runId: intent.runId,
     });
+    // A Goal without a saved selection cannot confirm the requested model change.
+    if (current === undefined) return "unknown";
     if (current.modelId === intent.modelId && current.name === intent.name) return "applied";
     if (intent.commitRevision === undefined) return "not_applied";
     if (state.session?.runId === intent.runId && state.session.commitRevision === intent.commitRevision) {

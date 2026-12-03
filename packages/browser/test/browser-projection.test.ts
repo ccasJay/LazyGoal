@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
     computeActionRecoveryRef,
-    createGoal,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type Goal,
     type GoalCatalog,
     type GoalCatalogEntry,
@@ -35,6 +35,7 @@ const protocols = {
 
 function createTestGoal(): Goal {
     return createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...protocols,
         id: "goal-real-1",
         intent: "验证浏览器真实会话",
@@ -112,7 +113,7 @@ test("narrow Browser state retains waiting decision and server queue metadata", 
         ...initial,
         state: {
             ...initial.state,
-            modelSelection: { ...initial.state.modelSelection, modelId: "saved-model" },
+            modelSelection: { ...initial.state.modelSelection!, modelId: "saved-model" },
             messageQueue: { revision: 9, items: [{ inputId: "queued-1", content: "continue later", sequence: 4 }] },
             run: {
                 ...initial.state.run,
