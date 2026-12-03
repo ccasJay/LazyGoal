@@ -69,7 +69,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：e922df47 · 2026-12-03T15:57:48+08:00
+- 结果：R1：无参数入口 exit 0 只输出用法，web 子命令 exit 2 报未知命令；cli.ts 不再含 httpService.start，静态页面与 healthz 路由已删除，入口不监听端口。R2：项目级只读路由用例 2/2 通过；desktop-http 的会话输出、审批、模型选择用例 3/3 通过；goal-board 单测 441/441 通过，build:web 通过。R3：lazygoal web 与普通未知命令同为 exit 2 且无输出监听地址。R4：无参数输出 Usage 与 metrics/eval/grade/load/gepa/harness2 分派。R5：metrics-command 8/8 通过（含 Goal Board 范围 c8 采集与快照写入）；项目级 metrics/refresh 用例 2/2 通过；WDIO 指标场景显示 CRAP 6.0→2.0 并核对 apps%2Fgoal-board.json 的 coverage.tool=c8、coverage=1、crap=2。R6：测试失败与缺少匹配源码记录均返回失败并保留上一份快照，metrics-command 覆盖两种注入。R7：npm --prefix apps/desktop run test:ui-harness exit 0（headSha e922df47，工作树干净，双 spec 通过）；check:docs 51 模块 185 说明通过，check:dependencies 653 源文件通过，仓库内无 Playwright 引用与相关脚本。R8：entrypoint 分派用例 6/6 通过（eval/grade 入口与指标分派，无模型评测）。
+- 未决：基线分支既有 tsc 错误未处理：apps/goal-server/src/desktop-project-registry-port.ts(126) 与 apps/goal-server/test/runtime-composition.integration.test.ts(719)；随独立浏览器入口退役，其专用验收用例（session-output、browser-session、goal-list-unreadable-snapshots、healthz、session-output-approval）一并移除，会话输出/审批/模型选择由项目级用例承接；未跑全量回归。
