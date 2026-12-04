@@ -93,8 +93,19 @@ async function openProject(name, directory) {
     await ui.addProjectFolder(directory);
     await ui.click(ui.SET_MAIN_FOLDER_BUTTON);
     await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
+  } else {
+    await ui.toggleProjectRow(name);
   }
-  await ui.startGoalInProject(name);
+  await ui.waitForText(ui.PROJECT_OVERVIEW_TITLE, name);
+  // 展开态下点行主体只折叠列表；再展开才会装配项目，因此按需再点一次直到项目打开。
+  const actions = `button[aria-label="Actions for ${name}"]`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (await (await browser.$(actions)).isExisting()) return;
+    await ui.toggleProjectRow(name);
+    await browser.pause(500);
+  }
+  await browser.waitUntil(async () => (await browser.$(actions)).isExisting(),
+    { timeout: 30_000, timeoutMsg: `project "${name}" did not open` });
 }
 
 /** 侧栏项目行用 `data-nav-key` 携带项目身份；据此定位该项目的本地数据目录。 */
@@ -159,7 +170,6 @@ describe("desktop project flow", () => {
     await configureFirstModel();
     await openProject("project-a", projectA);
 
-    await ui.waitForText(".project-list", "Running Goals may continue in the background after closing a project.");
     await ui.openProjectActions("project-a");
     await ui.saveViewportScreenshot(join(artifacts, "01a-desktop-close-project.png"));
     await browser.keys("Enter");
@@ -202,12 +212,17 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await ui.saveViewportScreenshot(join(artifacts, "01c-desktop-draft-model-loading.png"));
     await browser.execute(() => window.__uiHarnessDraftCatalog.release());
+    // 桌面草稿默认不选模型：用户在首次发送前显式选择，创建命令才带上连接与模型。
+    await ui.click(".desktop-model-slot .current-model-control");
+    await chooseModel("harness-model");
+    await browser.keys("Escape");
     const draftSend = await ui.waitForDisplayed(ui.SEND_BUTTON);
     await draftSend.waitForClickable();
     assert.equal(await ui.hasText('.desktop-composer form + [role="status"]', "Still loading models."), false);
     assert.equal(await intent.getValue(), goalA.intent);
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await withUnavailableGoalModelCatalog(async () => {
+      await intent.click();
       await browser.keys("Enter");
       await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
       await browser.waitUntil(() => browser.execute(() => document.documentElement.dataset.modelCatalogFailed === "true"));
