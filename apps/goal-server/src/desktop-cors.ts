@@ -2,7 +2,7 @@ import type { HttpServiceMiddleware } from "../../../packages/http/src/index";
 
 const ALLOWED_ORIGINS_ENV = "LAZYGOAL_ALLOWED_ORIGINS";
 const ALLOW_HEADERS = "authorization, content-type, accept";
-const ALLOW_METHODS = "GET, POST, PATCH, DELETE, OPTIONS";
+const ALLOW_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 const MAX_AGE_SECONDS = "600";
 
 /**
