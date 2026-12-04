@@ -65,7 +65,7 @@ export function createDesktopProjectReadRoutes(
         },
         {
             prefix: "/",
-            routes: createBrowserArchitectureRoutes(dependencies.workspaceRoot, {
+            routes: createBrowserArchitectureRoutes(dependencies.mainFolderRoot, {
                 workspaceDataDirectory: dependencies.workspaceDataDirectory,
                 refreshMetrics,
             }),

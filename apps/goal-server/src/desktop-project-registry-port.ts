@@ -53,28 +53,6 @@ export function createDesktopProjectRegistryPort(options: {
     const failures = new Map<string, OpenFailure>();
 
     /**
-     * 关闭并重开一个仍在运行的项目实例。
-     *
-     * @remarks
-     * 目录或主目录变化后实例装配的执行根、附加目录已经在登记表里变了；重开让运行状态与
-     * 登记表一致，且不改数据目录与 Goal 快照。关闭失败或重开失败都只记录原因：项目保持
-     * 关闭状态，等用户重新打开时再得到新结论。项目当前没有实例时什么都不做。
-     *
-     * @param project - 变更后的登记项。
-     */
-    const reopen = async (project: RegisteredProject): Promise<void> => {
-        if (options.host.findProject(project.projectId) === undefined) return;
-        try {
-            await options.host.closeProject(project.projectId);
-        } catch {
-            // 关闭未完整完成时保留关闭状态与原因，不尝试在旧实例之上再装配一个实例。
-            failures.set(project.projectId, { error: "project_close_failed" });
-            return;
-        }
-        await openEntry(project);
-    };
-
-    /**
      * 按登记项打开项目并记录失败原因。
      *
      * @param project - 目标登记项。
@@ -184,7 +162,6 @@ export function createDesktopProjectRegistryPort(options: {
         describe: (project: RegisteredProject) => Promise<BrowserRegisteredProject>,
     ): Promise<BrowserProjectRegistryMutationResult> {
         if (!result.ok) return result;
-        await reopen(result.project);
         return { ok: true, project: await describe(result.project) };
     }
 }

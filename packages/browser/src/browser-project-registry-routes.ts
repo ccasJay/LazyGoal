@@ -55,7 +55,7 @@ export interface BrowserRegisteredProjectFolder {
  * @remarks
  * `projectId`、`name`、`mainFolderId` 与 `folders` 来自登记表，是侧栏展示与项目路由的权威
  * 身份；`state` 是本次读取时的运行状态，不写回登记表。`error` 只说明当前不可用的原因：
- * 打开错误码、`directory_missing`，或按新目录重开前关闭旧实例时的 `project_close_failed`。
+ * 打开错误码、`directory_missing`，或关闭项目失败时的 `project_close_failed`。
  * 诊断不携带快照正文。
  *
  * @example

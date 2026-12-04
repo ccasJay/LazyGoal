@@ -544,9 +544,12 @@ export async function readArchitectureReference(
  * ```
  */
 export function createBrowserArchitectureRoutes(
-    workspaceRoot: string,
+    workspaceRoot: string | (() => Promise<string>),
     options: ArchitectureRouteOptions = {},
 ): Hono {
+    /** 每次请求都解析当前根目录；传入静态路径时保持原有语义。 */
+    const resolveRouteRoot = async (): Promise<string> =>
+        typeof workspaceRoot === "string" ? workspaceRoot : await workspaceRoot();
     const workspaceDataDirectory = options.workspaceDataDirectory;
     const refreshMetrics = options.refreshMetrics;
     const scanOptions: ArchitectureScanOptions = workspaceDataDirectory === undefined
@@ -573,7 +576,7 @@ export function createBrowserArchitectureRoutes(
         }
         let collectable: boolean;
         try {
-            collectable = await isCollectableComponent(workspaceRoot, parsed.data.scope);
+            collectable = await isCollectableComponent(await resolveRouteRoot(), parsed.data.scope);
         } catch {
             return context.json({ error: "metrics_refresh_unavailable" }, 503);
         }
@@ -608,7 +611,7 @@ export function createBrowserArchitectureRoutes(
 
     routes.get("/api/project/architecture", async (context) => {
         try {
-            const graph = await scanWorkspaceArchitecture(workspaceRoot, scanOptions);
+            const graph = await scanWorkspaceArchitecture(await resolveRouteRoot(), scanOptions);
             return context.json(graph satisfies BrowserArchitectureGraph);
         } catch (error) {
             return error instanceof ArchviewerConfigError
@@ -619,7 +622,7 @@ export function createBrowserArchitectureRoutes(
 
     routes.get("/api/project/architecture/source-revision", async (context) => {
         try {
-            const sourceRevision = await readWorkspaceSourceRevision(workspaceRoot);
+            const sourceRevision = await readWorkspaceSourceRevision(await resolveRouteRoot());
             return context.json({ sourceRevision } satisfies BrowserArchitectureSourceRevision);
         } catch {
             return context.json({ error: "architecture_unavailable" }, 503);
@@ -637,7 +640,7 @@ export function createBrowserArchitectureRoutes(
             return context.json({ error: "reference_unavailable" }, 400);
         }
         try {
-            const result = await readArchitectureReference(workspaceRoot, fromFile, toFile, kind);
+            const result = await readArchitectureReference(await resolveRouteRoot(), fromFile, toFile, kind);
             if (!result.ok) {
                 return context.json(
                     { error: result.error },

@@ -505,6 +505,14 @@ export async function resolveLocalProjectIdentity(
 export interface ProjectReadApiDependencies {
     /** 规范化后的项目执行根目录。 */
     readonly workspaceRoot: string;
+    /**
+     * 读取登记表当前的主目录；没有登记表或主目录缺失时回落到打开时的执行根。
+     *
+     * @remarks
+     * 项目级架构路由用它表达“项目现在的主目录”，因此切换主目录后不必重开项目实例。
+     * 读取失败同样回落到执行根，避免一次登记表读取失败让页面整体不可用。
+     */
+    readonly mainFolderRoot: () => Promise<string>;
     /** 该项目独立的数据目录；架构路由从此读取指标快照。 */
     readonly workspaceDataDirectory: string;
     /** 正式工作区 Goal Store；只读路由用它验证 Goal 与已提交引用。 */
@@ -792,6 +800,7 @@ export class ProjectInstance {
     createReadApiDependencies(): ProjectReadApiDependencies {
         return {
             workspaceRoot: this.runtime.workspaceRoot,
+            mainFolderRoot: async () => await this.currentMainFolderRoot(),
             workspaceDataDirectory: this.runtime.dataDirectory,
             workspaceGoalStore: this.runtime.workspaceGoalStore,
             workspaceTrajectoryStore: this.runtime.workspaceTrajectoryStore,
@@ -880,6 +889,30 @@ export class ProjectInstance {
         return isFolderMounted(registered, projectRoot)
             ? { state: "mounted" }
             : { state: "unmounted", directory: projectRoot };
+    }
+
+    /**
+     * 读取登记表当前的主目录绝对路径。
+     *
+     * @remarks
+     * 项目级只读路由用它表达“项目现在的主目录”，因此切换主目录后不需要重开项目实例。
+     * 没有登记表（单工作区宿主）、没有主目录或登记表读取失败时回落到打开时的执行根，
+     * 保持只读路由始终可服务。
+     *
+     * @returns 当前主目录；不可用时为打开时的执行根。
+     * @example
+     * ```ts
+     * const root = await project.currentMainFolderRoot();
+     * ```
+     */
+    async currentMainFolderRoot(): Promise<string> {
+        if (this.registry === undefined) return this.runtime.workspaceRoot;
+        try {
+            const registered = await readRegisteredProject(this.registry, this.projectIdentity);
+            return mainFolderPath(registered) ?? this.runtime.workspaceRoot;
+        } catch {
+            return this.runtime.workspaceRoot;
+        }
     }
 
     /**
