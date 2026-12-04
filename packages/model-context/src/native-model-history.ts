@@ -3,7 +3,7 @@ import {
     readModelToolCalls,
     sameNativeIdentity,
     type NativeConversationIdentity,
-    type ModelAssistantMessage,
+    type ModelToolCall,
 } from "../../model-contracts/src/index";
 import type { TrajectoryEvent } from "../../runtime/src/trajectory";
 import type { NativeModelExchange } from "../../model-view/src/index";
@@ -78,17 +78,24 @@ export function collectNativeModelExchanges(
         const unitId = response.executionUnitId;
         if (unitId === undefined) throw new ModelContextSourceError("Native response has no execution unit identity");
         const message = response.payload.message;
-        const call = readModelToolCalls(message)[0];
-        if (call === undefined) throw new ModelContextSourceError("Committed Decide response has no native tool call");
+        const calls = readModelToolCalls(message);
+        if (calls.length === 0) throw new ModelContextSourceError("Committed Decide response has no native tool call");
         const unitEvents = events.filter(event => event.executionUnitId === unitId);
-        const settlement = settle(message, response.sequence, unitEvents, projector, events);
-        if (settlement === undefined) continue;
+        const settlements = calls.length === 1
+            ? [settle(calls[0]!, response.sequence, unitEvents, projector, events)]
+            : settleBatch(calls, response.sequence, unitEvents, projector, events);
+        if (settlements === undefined || settlements.some(settlement => settlement === undefined)) continue;
         const exchange: NativeModelExchange = {
             conversationPosition: response.payload.conversationPosition,
             responseSequence: response.sequence,
-            settledThroughSequence: settlement.sequence,
+            settledThroughSequence: Math.max(...settlements.map(settlement => settlement!.sequence)),
             modelCallId: response.payload.modelCallId,
-            messages: [message, { role: "tool", callId: call.callId, toolId: call.toolId, content: JSON.stringify(settlement.result) }],
+            messages: [message, ...calls.map((call, index) => ({
+                role: "tool" as const,
+                callId: call.callId,
+                toolId: call.toolId,
+                content: JSON.stringify(settlements[index]!.result),
+            }))],
         };
         const existing = groups.get(unitId) ?? [];
         existing.push(exchange);
@@ -108,13 +115,12 @@ function boundedRevisionSummary(value: unknown): { readonly text: string; readon
 }
 
 function settle(
-    message: ModelAssistantMessage,
+    call: ModelToolCall,
     responseSequence: number,
     events: readonly TrajectoryEvent[],
     projector: TrajectoryEventProjector,
     allEvents: readonly TrajectoryEvent[],
 ): { sequence: number; result: unknown } | undefined {
-    const call = readModelToolCalls(message)[0]!;
     if (call.toolId === "system_request_think") {
         const request = events.filter(event => event.eventType === "think_requested" && event.sequence < responseSequence).at(-1);
         if (request?.eventType !== "think_requested") throw new ModelContextSourceError("Native Think call is missing its committed request");
@@ -130,32 +136,7 @@ function settle(
     const decision = decisionEvent.payload.decision;
     if (decision.kind === "tool_call") {
         if (decision.action.toolId !== call.toolId) throw new ModelContextSourceError("Native call and committed action disagree");
-        const observation = events.find(event => event.eventType === "observation_recorded" && event.payload.actionId === decision.action.actionId);
-        if (observation?.eventType !== "observation_recorded") return undefined;
-        const projected = projector.project(observation).payload as { observation: unknown };
-        // 实际执行的参数与原请求差异随结果一起给出；原生调用本身保持原文。
-        const started = events.find(event => event.eventType === "tool_started"
-            && event.payload.actionId === decision.action.actionId);
-        const revision = started?.eventType === "tool_started" ? started.payload.revision : undefined;
-        const programRevisions = collectProgramRevisions(events, allEvents);
-        return {
-            sequence: observation.sequence,
-            result: {
-                actionId: decision.action.actionId,
-                sourceSequence: observation.sequence,
-                observation: projected.observation,
-                ...(revision === undefined ? {} : {
-                    revision: {
-                        reviewRef: revision.reviewRef,
-                        originalInput: boundedRevisionSummary(revision.originalInput),
-                        executedInput: boundedRevisionSummary(
-                            started?.eventType === "tool_started" ? started.payload.input : undefined,
-                        ),
-                    },
-                }),
-                ...(programRevisions.length === 0 ? {} : { programRevisions }),
-            },
-        };
+        return settleAction(decision.action.actionId, events, projector, allEvents);
     }
     if (decision.kind === "context_lookup") {
         const request = events.find(event => event.eventType === "context_lookup_requested");
@@ -171,6 +152,61 @@ function settle(
         kind: "decision_accepted", decisionKind: decision.kind,
         ...(terminal === undefined ? {} : { state: terminal.eventType }),
     } };
+}
+
+function settleBatch(
+    calls: readonly ModelToolCall[],
+    responseSequence: number,
+    unitEvents: readonly TrajectoryEvent[],
+    projector: TrajectoryEventProjector,
+    allEvents: readonly TrajectoryEvent[],
+) {
+    const decisionEvent = unitEvents.find(event => event.eventType === "decision_received" && event.sequence > responseSequence);
+    if (decisionEvent?.eventType !== "decision_received" || decisionEvent.payload.decision.kind !== "tool_call") return undefined;
+    const firstActionId = decisionEvent.payload.decision.action.actionId;
+    const batch = unitEvents.find(event => event.eventType === "decide_batch_accepted"
+        && event.sequence < responseSequence && event.payload.callIds[0] === firstActionId);
+    if (batch?.eventType !== "decide_batch_accepted") return undefined;
+    if (unitEvents.some(event => event.eventType === "model_response_received"
+        && event.sequence > responseSequence && event.sequence < decisionEvent.sequence)) return undefined;
+    if (batch.payload.callIds.length !== calls.length) throw new ModelContextSourceError("Native calls and committed batch disagree");
+    return batch.payload.callIds.map(actionId => settleAction(actionId, allEvents, projector, allEvents));
+}
+
+function settleAction(
+    actionId: string,
+    events: readonly TrajectoryEvent[],
+    projector: TrajectoryEventProjector,
+    allEvents: readonly TrajectoryEvent[],
+) {
+    const observation = events.find(event => event.eventType === "observation_recorded" && event.payload.actionId === actionId);
+    if (observation?.eventType !== "observation_recorded") return undefined;
+    const projected = projector.project(observation).payload as { observation: unknown };
+    // 实际执行的参数与原请求差异随结果一起给出；原生调用本身保持原文。
+    const started = events.find(event => event.eventType === "tool_started"
+        && event.payload.actionId === actionId);
+    const revision = started?.eventType === "tool_started" ? started.payload.revision : undefined;
+    const programRevisions = collectProgramRevisions(
+        events.filter(event => event.executionUnitId === observation.executionUnitId), allEvents,
+    );
+    return {
+        sequence: observation.sequence,
+        result: {
+            actionId,
+            sourceSequence: observation.sequence,
+            observation: projected.observation,
+            ...(revision === undefined ? {} : {
+                revision: {
+                    reviewRef: revision.reviewRef,
+                    originalInput: boundedRevisionSummary(revision.originalInput),
+                    executedInput: boundedRevisionSummary(
+                        started?.eventType === "tool_started" ? started.payload.input : undefined,
+                    ),
+                },
+            }),
+            ...(programRevisions.length === 0 ? {} : { programRevisions }),
+        },
+    };
 }
 
 

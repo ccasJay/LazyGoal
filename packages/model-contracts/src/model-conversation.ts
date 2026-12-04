@@ -285,7 +285,6 @@ export function isModelAssistantMessage(value: unknown): value is ModelAssistant
     const blockMessage = Object.hasOwn(value, "blocks");
     if (blockMessage) {
         if (!keys(value, ["role", "blocks", "continuation"]) || !Array.isArray(value.blocks)) return false;
-        let toolCallCount = 0;
         for (let index = 0; index < value.blocks.length; index += 1) {
             const block = value.blocks[index];
             if (!isRecord(block) || block.index !== index) return false;
@@ -299,10 +298,8 @@ export function isModelAssistantMessage(value: unknown): value is ModelAssistant
             } else if (block.type === "tool_call") {
                 if (!keys(block, ["index", "type", "callId", "toolId", "argumentsJson"])
                     || !nonempty(block.callId) || !nonempty(block.toolId) || typeof block.argumentsJson !== "string") return false;
-                toolCallCount += 1;
             } else return false;
         }
-        if (toolCallCount > 1) return false;
         if (!isModelContinuation(value.continuation, true)) return false;
         return continuationCallsMatch(value.continuation, readModelToolCalls(value as unknown as ModelBlockAssistantMessage));
     }

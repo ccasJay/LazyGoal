@@ -1426,8 +1426,7 @@ function assertModelResponseReceivedPayload(payload: Record<string, unknown>): v
         throw new TrajectoryProtocolError("model_response_received contains invalid native response data");
     }
     const toolCalls = readModelToolCalls(payload.message);
-    const expectedToolCalls = payload.stage === "decide" ? 1 : 0;
-    if (toolCalls.length !== expectedToolCalls) {
+    if (payload.stage === "decide" ? toolCalls.length === 0 : toolCalls.length !== 0) {
         throw new TrajectoryProtocolError("model_response_received tool calls disagree with stage");
     }
     for (const call of toolCalls) {

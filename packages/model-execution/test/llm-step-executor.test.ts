@@ -31,8 +31,9 @@ import {
     MutableModelBinding,
 } from "../src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
-import { DropOldestContextCompactor, EpochCapacityError } from "../../context-budget/src/index";
+import { createDefaultModelContextBudgetPolicy, DropOldestContextCompactor, EpochCapacityError } from "../../context-budget/src/index";
 import { buildStepRequest } from "../../model-request/src/index";
+import { TrajectoryModelContextAssembler } from "../../model-context/src/index";
 import { createCurrentContextAssembler, createInMemoryTrajectoryStore, currentProtocols, currentWorkingMemory } from "../../agent/test/current-fixtures";
 import { bindMessagesToRun, messageOutline, testAssistantMessage, testUserMessage } from "../../runtime/test/current-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
@@ -1440,7 +1441,7 @@ test("Runner 顺序执行两调用批次后回到模型并正常终止", async (
     assert.equal(result.state.stepCount, 2);
 });
 
-test("OpenAI-compatible Decide rejects a multi-call response before execution and retries with feedback only", async () => {
+test("OpenAI-compatible Decide executes a multi-call response in order and preserves tool call history", async () => {
     const store = new InMemoryGoalStore();
     const trajectoryStore = createInMemoryTrajectoryStore();
     const executed: string[] = [];
@@ -1478,15 +1479,39 @@ test("OpenAI-compatible Decide rejects a multi-call response before execution an
             return { ...response, continuation: { identity } };
         },
     };
-    const created = createTestGoal("run-openai-single-call", runProfile);
-    await store.save(created);
-    const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter), toolRegistry: registry });
-    const result = await runner.run({ goalId, runId: "run-openai-single-call" });
+    const created = createTestGoal("run-openai-multiple-calls", runProfile);
+    await store.save({
+        ...created,
+        state: {
+            ...created.state,
+            run: {
+                ...created.state.run,
+                currentStage: {
+                    stageId: "stage-1",
+                    revision: 1,
+                    status: "executing",
+                    target: "Read both files",
+                    acceptanceCriteria: ["Both files have been read"],
+                },
+            },
+        },
+    });
+    const executor = new LLMStepExecutor({
+        adapter,
+        renderer,
+        contextCompactor,
+        trajectoryContextAssembler: new TrajectoryModelContextAssembler({
+            trajectoryStore,
+            policy: createDefaultModelContextBudgetPolicy(),
+        }),
+    });
+    const runner = new Runner({ store, trajectoryStore, executor, toolRegistry: registry });
+    const result = await runner.run({ goalId, runId: "run-openai-multiple-calls" });
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "waiting");
-    assert.deepEqual(executed, []);
+    assert.deepEqual(executed, ["a.md", "b.md"]);
     assert.equal(requests.length, 4);
     assert.equal(requests[0]?.toolChoice, "auto");
     assert.equal(requests[1]?.toolChoice, "auto");
@@ -1495,8 +1520,13 @@ test("OpenAI-compatible Decide rejects a multi-call response before execution an
     const firstReplyMessages = requests[1]?.messages.filter(message => message.role === "assistant"
         && readModelMessageText(message).includes("I will read a.md and b.md.")) ?? [];
     assert.deepEqual(firstReplyMessages.map(message => ({ role: message.role, content: readModelMessageText(message).slice(-800) })), []);
-    assert.equal(requests[2]?.messages.some(message => message.role === "assistant"
-        && readModelToolCalls(message).some(call => call.callId === "call-a" || call.callId === "call-b")), false);
+    const batchMessage = requests[2]?.messages.find(message => message.role === "assistant"
+        && readModelToolCalls(message).some(call => call.callId === "call-a"));
+    assert.ok(batchMessage);
+    assert.deepEqual(readModelToolCalls(batchMessage).map(call => call.callId), ["call-a", "call-b"]);
+    assert.deepEqual(requests[2]?.messages.flatMap(message => message.role === "tool"
+        ? [[message.callId, JSON.parse(message.content).observation.output.value.text]]
+        : []), [["call-a", "a.md"], ["call-b", "b.md"]]);
     assert.equal(requests[3]?.messages.some(message => message.role === "assistant"
         && readModelToolCalls(message).some(call => call.callId === "call-invalid")), false);
     const parseFeedback = (request: LLMRequest | undefined, code: string) => request?.messages
@@ -1507,7 +1537,6 @@ test("OpenAI-compatible Decide rejects a multi-call response before execution an
         })
         .find(message => message?.source === "runtime_feedback" && message.issues?.some(issue => issue.code === code));
     assert.ok(parseFeedback(requests[1], "no_usable_result"));
-    assert.ok(parseFeedback(requests[2], "multiple_tool_calls"));
     assert.ok(parseFeedback(requests[3], "missing_field"));
 });
 
