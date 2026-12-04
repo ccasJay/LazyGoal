@@ -93,13 +93,24 @@ test("AI providers list presets with icons and API key links", async () => {
   assert.match(html, /0 models/);
   assert.match(html, /No credential saved\./);
   assert.doesNotMatch(html, /AIza\.\.\.77ab/);
-  assert.match(html, /aria-label="Configure Mistral AI"/);
+  assert.match(html, /aria-label="Configure mistral"/);
   assert.match(html, /aria-label="Configure local"/);
-  assert.match(html, /aria-label="Configure Google Gemini"/);
+  assert.match(html, /aria-label="Configure gemini"/);
 
   // 列表只呈现掩码，不携带任何明文凭据字段。
   assert.equal(html.includes("apiKey"), false);
   assert.equal(html.includes("sk-live-plaintext"), false);
+});
+
+test("two connections to Mistral are both configurable under the Mistral preset", async () => {
+  const { AiSection } = await import("../src/components/SettingsPage");
+  const { PROVIDER_PRESETS } = await import("../src/provider-presets");
+  const team = { ...mistralConnection, family: "openai-compatible", name: "team-mistral" };
+  const html = await render(<AiSection connections={[mistralConnection, team]} presets={PROVIDER_PRESETS} onAdd={noop} onEdit={noop} />);
+  const group = html.slice(html.indexOf('data-testid="settings-preset-mistral"'), html.indexOf('data-testid="settings-preset-opencode-go"'));
+  assert.match(group, /aria-label="Configure mistral"/);
+  assert.match(group, /aria-label="Configure team-mistral"/);
+  assert.doesNotMatch(html, /settings-connection-openai-compatible-team-mistral/);
 });
 
 test("an unconfigured preset offers setup with its own action", async () => {
@@ -125,8 +136,8 @@ test("presets match existing endpoints and generate unique connection names", as
   assert.equal(PROVIDER_PRESETS[0]?.apiKeyURL, "https://console.mistral.ai/api-keys");
 
   const { matched, others } = matchProviderPresets(settings.providers, PROVIDER_PRESETS);
-  assert.equal(matched.get("mistral")?.name, "mistral");
-  assert.equal(matched.get("google")?.name, "gemini");
+  assert.equal(matched.get("mistral")?.[0]?.name, "mistral");
+  assert.equal(matched.get("google")?.[0]?.name, "gemini");
   assert.deepEqual(others.map(connection => connection.name), ["local"]);
 
   assert.equal(uniqueConnectionName("mistral", settings.providers), "mistral-2");
@@ -135,7 +146,7 @@ test("presets match existing endpoints and generate unique connection names", as
 
   // 端点尾部斜杠不影响预设匹配。
   const trailing = { ...mistralConnection, baseURL: "https://api.mistral.ai/v1/" };
-  assert.equal(matchProviderPresets([trailing], PROVIDER_PRESETS).matched.get("mistral")?.name, "mistral");
+  assert.equal(matchProviderPresets([trailing], PROVIDER_PRESETS).matched.get("mistral")?.[0]?.name, "mistral");
 });
 
 test("add provider protocols map to registered families", async () => {
@@ -151,7 +162,7 @@ test("OpenCode Go matches its adapter family and keeps the endpoint provider-man
   const { buildConnectionEdit, createConnectionDraft } = await import("../src/settings-draft");
   const preset = PROVIDER_PRESETS.find(candidate => candidate.id === "opencode-go")!;
   const connection = { ...localConnection, family: "opencode-go", name: "personal" };
-  assert.equal(matchProviderPresets([localConnection, connection], PROVIDER_PRESETS).matched.get(preset.id), connection);
+  assert.deepEqual(matchProviderPresets([localConnection, connection], PROVIDER_PRESETS).matched.get(preset.id), [connection]);
   assert.equal(preset.endpoint, "https://opencode.ai/inference/go/openai/v1");
   assert.equal(providerFamilyAcceptsEndpoint(preset.family), false);
   assert.deepEqual(buildConnectionEdit(undefined, {
@@ -175,7 +186,7 @@ test("official provider presets create connections in their adapter families", a
   for (const [family, label, url] of cases) {
     const preset = PROVIDER_PRESETS.find(candidate => candidate.id === family)!;
     const connection = { ...localConnection, family };
-    assert.equal(matchProviderPresets([connection], PROVIDER_PRESETS).matched.get(family), connection);
+    assert.deepEqual(matchProviderPresets([connection], PROVIDER_PRESETS).matched.get(family), [connection]);
     assert.ok(html.includes(`aria-label="Set up ${label}"`));
     assert.ok(html.includes(`href="${url}"`));
     assert.deepEqual(buildConnectionEdit(undefined, {
@@ -187,7 +198,7 @@ test("official provider presets create connections in their adapter families", a
   }
   const explicit = { ...geminiConnection, baseURL: "https://generativelanguage.googleapis.com/v1beta/" };
   const custom = { ...geminiConnection, baseURL: "https://gateway.example/v1beta" };
-  assert.equal(matchProviderPresets([explicit], PROVIDER_PRESETS).matched.get("google"), explicit);
+  assert.deepEqual(matchProviderPresets([explicit], PROVIDER_PRESETS).matched.get("google"), [explicit]);
   assert.deepEqual(matchProviderPresets([custom], PROVIDER_PRESETS).others, [custom]);
 });
 
@@ -569,10 +580,11 @@ test("editing a preset connection shows the provider name and masks the saved ke
     onChange={noop}
     onCancel={noop}
   />);
-  assert.match(html, /class="settings-page-title">Mistral AI</);
-  assert.doesNotMatch(html, /settings-page-title">main</);
-  assert.doesNotMatch(html, /Connection name/);
-  assert.match(html, /aria-label="Edit Mistral AI"/);
+  assert.match(html, /class="settings-page-title">main</);
+  assert.match(html, /settings-value">Mistral AI</);
+  assert.match(html, /settings-value">OpenAI compatible</);
+  assert.doesNotMatch(html, /Provider family/);
+  assert.match(html, /aria-label="Edit main"/);
   assert.match(html, /placeholder="••••••••••••"/);
   assert.match(html, /A key is saved\. Leave blank to keep it\./);
 });
@@ -590,7 +602,7 @@ test("editing a custom connection keeps its own name and key prompt", async () =
     onCancel={noop}
   />);
   assert.match(html, /class="settings-page-title">gateway</);
-  assert.match(html, /Connection name/);
+  assert.match(html, /settings-value">OpenAI compatible</);
   assert.match(html, /placeholder="Enter your API key"/);
   assert.doesNotMatch(html, /••••/);
 });

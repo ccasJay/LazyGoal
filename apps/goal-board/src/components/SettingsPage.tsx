@@ -3,8 +3,12 @@ import { Command, CommandInput, CommandItem, CommandList } from "./ui/command";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { FieldSet } from "./ui/field";
@@ -25,7 +29,6 @@ import {
   matchProviderPresets,
   matchesProviderPreset,
   providerFamilyAcceptsEndpoint,
-  providerFamilyLabel,
   providerFamilyRequiresEndpoint,
   providerProtocolLabel,
   uniqueConnectionName,
@@ -232,7 +235,7 @@ export function SettingsDiagnostics(props: {
  * AI 页：供应商预设与 `settings.json` 中已声明连接的统一列表。
  *
  * @remarks
- * 预设按端点匹配既有连接；未匹配的连接保持可见，并按适配器家族展示。
+ * 预设聚合所有匹配连接；未匹配的连接按用户保存的连接名展示。
  * 凭据只以“已保存”与掩码呈现，列表数据本身不含明文。
  */
 export function AiSection(props: {
@@ -252,13 +255,13 @@ export function AiSection(props: {
     </div>
     <ul className="settings-provider-list">
       {props.presets.map(preset => {
-        const connection = matched.get(preset.id);
+        const connections = matched.get(preset.id) ?? [];
         return <li key={preset.id} className="settings-provider-entry" data-testid={`settings-preset-${preset.id}`}>
           <div className="settings-provider-entry-main">
             <div className="settings-provider-heading">
               <ProviderPresetIcon preset={preset} />
               <strong>{preset.name}</strong>
-              {connection !== undefined && <span className="settings-provider-state">Configured</span>}
+              {connections.length > 0 && <span className="settings-provider-state">Configured</span>}
             </div>
             <div className="settings-provider-api">
               <p className="settings-provider-subhead">API key</p>
@@ -270,33 +273,45 @@ export function AiSection(props: {
               </p>
             </div>
           </div>
-          <div className="settings-row-control">
+          {connections.length === 0 && <div className="settings-row-control">
             <Button variant="ghost" size="sm" type="button" className="secondary"
-              aria-label={connection === undefined ? `Set up ${preset.name}` : `Configure ${preset.name}`}
-              onClick={() => connection === undefined ? props.onAdd({ kind: "preset", preset }) : props.onEdit(connection)}>
-              {connection === undefined ? "Set up" : "Configure"}<ChevronRight size={13} aria-hidden="true" />
+              aria-label={`Set up ${preset.name}`} onClick={() => props.onAdd({ kind: "preset", preset })}>
+              Set up<ChevronRight size={13} aria-hidden="true" />
             </Button>
-          </div>
+          </div>}
+          {connections.length > 0 && <ul className="settings-provider-connections" aria-label={`${preset.name} connections`}>
+            {connections.map(connection => <li key={connection.name}>
+              <span>{connection.name}</span>
+              <ConfigureConnectionButton connection={connection} onEdit={props.onEdit} />
+            </li>)}
+          </ul>}
         </li>;
       })}
       {others.map(connection => <li key={`${connection.family}/${connection.name}`} className="settings-provider-entry"
         data-testid={`settings-connection-${connection.family}-${connection.name}`}>
         <div className="settings-provider-entry-main">
           <div className="settings-provider-heading">
-            <strong>{providerFamilyLabel(connection.family)}</strong>
+            <strong>{connection.name}</strong>
           </div>
           <ConnectionFacts connection={connection} />
         </div>
         <div className="settings-row-control">
-          <Button variant="ghost" size="sm" type="button" className="secondary"
-            aria-label={`Configure ${connection.name}`} onClick={() => props.onEdit(connection)}>
-            Configure<ChevronRight size={13} aria-hidden="true" />
-          </Button>
+          <ConfigureConnectionButton connection={connection} onEdit={props.onEdit} />
         </div>
       </li>)}
     </ul>
     {props.presets.length === 0 && others.length === 0 && <p className="settings-empty-note">No providers are available.</p>}
   </>;
+}
+
+function ConfigureConnectionButton({ connection, onEdit }: {
+  readonly connection: BrowserSettingsConnection;
+  readonly onEdit: (connection: BrowserSettingsConnection) => void;
+}) {
+  return <Button variant="ghost" size="sm" type="button" className="secondary"
+    aria-label={`Configure ${connection.name}`} onClick={() => onEdit(connection)}>
+    Configure<ChevronRight size={13} aria-hidden="true" />
+  </Button>;
 }
 
 /** 预设供应商的品牌图标；未登记图标的预设不渲染。 */
@@ -325,12 +340,11 @@ function ProviderPresetIcon(props: { readonly preset: ProviderPreset }) {
   }
 }
 
-/** 一个已声明连接的端点、实例名、模型数与凭据状态。 */
+/** 一个已声明连接的端点、模型数与凭据状态。 */
 function ConnectionFacts(props: { readonly connection: BrowserSettingsConnection }) {  const { connection } = props;
   return <>
     <p className="settings-row-desc">{connection.baseURL ?? "Provider default endpoint"}</p>
     <p className="settings-provider-meta">
-      <span>Connection {connection.name}</span>
       <span>{connection.models.length} {connection.models.length === 1 ? "model" : "models"}</span>
       {connection.hasApiKey
         ? <span>Credential saved{connection.apiKeyMask.length === 0 ? "" : <span className="settings-credential-mask"> ({connection.apiKeyMask})</span>}</span>
@@ -339,7 +353,7 @@ function ConnectionFacts(props: { readonly connection: BrowserSettingsConnection
   </>;
 }
 
-/** Add Provider：先选择线格式协议，再由调用方进入创建页。 */
+/** 已知供应商使用预设配置，自定义连接由用户选择调用协议。 */
 function AddProviderMenu(props: { readonly onSelect: (target: ProviderCreateTarget) => void }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
@@ -348,14 +362,29 @@ function AddProviderMenu(props: { readonly onSelect: (target: ProviderCreateTarg
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="settings-add-menu">
-      <DropdownMenuLabel>Protocol</DropdownMenuLabel>
-      {PROVIDER_PROTOCOLS.map(protocol => <DropdownMenuItem key={protocol.family}
-        onSelect={() => props.onSelect({ kind: "protocol", protocol })}>
-        <span className="settings-add-item">
-          <span>{protocol.label}</span>
-          <span className="settings-add-item-desc">{protocol.description}</span>
-        </span>
-      </DropdownMenuItem>)}
+      <DropdownMenuGroup>
+        {PROVIDER_PRESETS.map(preset => <DropdownMenuItem key={preset.id}
+          onSelect={() => props.onSelect({ kind: "preset", preset })}>
+          {preset.name}
+        </DropdownMenuItem>)}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Custom provider</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="settings-add-menu">
+            <DropdownMenuGroup>
+              {PROVIDER_PROTOCOLS.map(protocol => <DropdownMenuItem key={protocol.family}
+                onSelect={() => props.onSelect({ kind: "protocol", protocol })}>
+                <span className="settings-add-item">
+                  <span>{protocol.label}</span>
+                  <span className="settings-add-item-desc">{protocol.description}</span>
+                </span>
+              </DropdownMenuItem>)}
+            </DropdownMenuGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuGroup>
     </DropdownMenuContent>
   </DropdownMenu>;
 }
@@ -372,9 +401,9 @@ export function ProviderEditor(props: {
   readonly creating: boolean;
   /** 创建页标题；编辑页在未匹配预设时使用连接名。 */
   readonly title: string;
-  /** 匹配到的内置预设名称；提供时以它代替内部连接名作为页面标题。 */
+  /** 匹配到的内置预设品牌，与连接名分别展示。 */
   readonly presetName?: string | undefined;
-  /** 创建页展示的协议名称。 */
+  /** 连接详情里展示的协议名称。 */
   readonly protocolLabel: string;
   /** 该协议是否必须声明端点。 */
   readonly requiresEndpoint: boolean;
@@ -463,8 +492,7 @@ export function ProviderEditor(props: {
   };
 
   const acceptsEndpoint = providerFamilyAcceptsEndpoint(props.draft.family);
-  /** 页面标题与表单标签使用的展示名：预设连接用供应商名称，自定义连接用连接名。 */
-  const displayName = props.creating ? props.title : props.presetName ?? props.draft.name;
+  const displayName = props.creating ? props.title : props.draft.name;
 
   return (
     <form className="settings-provider-form" data-testid="settings-provider-form"
@@ -477,20 +505,16 @@ export function ProviderEditor(props: {
       {props.conflict !== undefined && <p className="ui-feedback settings-notice settings-error" role="alert">{props.conflict}</p>}
       <FieldSet className="settings-fields" disabled={props.busy}>
         <SettingsGroup label="Identity" />
-        {props.creating
-          ? <SettingsRow title="Protocol"><span className="settings-value">{props.protocolLabel}</span></SettingsRow>
-          : <SettingsRow title="Provider family"><span className="settings-value">{props.draft.family}</span></SettingsRow>}
+        {props.presetName !== undefined && <SettingsRow title="Provider"><span className="settings-value">{props.presetName}</span></SettingsRow>}
         {props.creating
           ? <SettingsRow title="Connection name" htmlFor={nameId}
-            description="Identifies this connection under its family and must be unique there.">
+            description="Choose a unique name for this connection.">
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
-          </SettingsRow>
-          : props.presetName === undefined
-            ? <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>
-            : null}
+          </SettingsRow> : null}
 
         <SettingsGroup label="Connection" />
+        <SettingsRow title="Protocol"><span className="settings-value">{props.protocolLabel}</span></SettingsRow>
         {props.presetEndpoint !== undefined && <SettingsRow title="Endpoint">
           <span className="settings-value">{props.presetEndpoint}</span>
         </SettingsRow>}
@@ -1115,10 +1139,13 @@ export function SettingsPage(props: {
 
   const normalizedQuery = query.trim().toLowerCase();
   const matches = (text: string) => normalizedQuery.length === 0 || text.toLowerCase().includes(normalizedQuery);
-  const visiblePresets = PROVIDER_PRESETS.filter(preset =>
+  const matchingPresets = PROVIDER_PRESETS.filter(preset =>
     matches([preset.name, preset.description, preset.protocol.label, preset.endpoint].join(" ")));
   const visibleConnections = settings === undefined ? [] : settings.providers.filter(connection =>
-    matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
+    matchingPresets.some(preset => matchesProviderPreset(connection, preset))
+      || matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
+  const visiblePresets = PROVIDER_PRESETS.filter(preset => matchingPresets.includes(preset)
+    || visibleConnections.some(connection => matchesProviderPreset(connection, preset)));
   const aiEntries = matchProviderPresets(visibleConnections, visiblePresets);
   const aiMatchCount = visiblePresets.length + aiEntries.others.length;
   const modelsText = [
@@ -1194,11 +1221,11 @@ export function SettingsPage(props: {
         matchCount: 1,
         searchable: false,
         content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"}
-          title={editor.kind === "create" && editor.target.kind === "preset" ? `Add ${editor.target.preset.name}` : "Add provider"}
+          title={editor.kind === "create" && editor.target.kind === "preset" ? `Add ${editor.target.preset.name}` : "Add custom provider"}
           presetName={editor.kind === "edit" ? editor.preset?.name : undefined}
           protocolLabel={editor.kind === "create"
             ? editor.target.kind === "preset" ? editor.target.preset.protocol.label : editor.target.protocol.label
-            : providerProtocolLabel(editor.draft.family)}
+            : editor.preset?.protocol.label ?? providerProtocolLabel(editor.draft.family)}
           requiresEndpoint={providerFamilyRequiresEndpoint(editor.draft.family)}
           presetEndpoint={editor.kind === "edit" ? editor.preset?.endpoint
             : editor.target.kind === "preset" ? editor.target.preset.endpoint : undefined}

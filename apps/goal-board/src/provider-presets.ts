@@ -67,7 +67,7 @@ const GOOGLE: ProviderProtocol = {
     requiresEndpoint: false,
 };
 
-/** 当前可创建的协议；顺序即 Add Provider 菜单顺序。 */
+/** 自定义连接可选择的协议。 */
 export const PROVIDER_PROTOCOLS: readonly ProviderProtocol[] = [OPENAI_COMPATIBLE, ANTHROPIC, GOOGLE];
 
 /** 当前内置的供应商预设。 */
@@ -180,24 +180,28 @@ export function uniqueConnectionName(base: string, connections: readonly Browser
 /**
  * 把已声明连接分配到预设与其余连接。
  *
- * @returns `matched` 以预设标识为键；`others` 保持传入顺序。
+ * @returns `matched` 按预设标识收录该供应商的全部连接，组内与 `others` 均保持传入顺序。
  */
 export function matchProviderPresets(
     connections: readonly BrowserSettingsConnection[],
     presets: readonly ProviderPreset[],
 ): {
-    readonly matched: ReadonlyMap<string, BrowserSettingsConnection>;
+    readonly matched: ReadonlyMap<string, readonly BrowserSettingsConnection[]>;
     readonly others: readonly BrowserSettingsConnection[];
 } {
-    const matched = new Map<string, BrowserSettingsConnection>();
-    const claimed = new Set<BrowserSettingsConnection>();
-    for (const preset of presets) {
-        const connection = connections.find(candidate => matchesProviderPreset(candidate, preset));
-        if (connection === undefined) continue;
-        matched.set(preset.id, connection);
-        claimed.add(connection);
+    const matched = new Map<string, BrowserSettingsConnection[]>();
+    const others: BrowserSettingsConnection[] = [];
+    for (const connection of connections) {
+        const preset = presets.find(candidate => matchesProviderPreset(connection, candidate));
+        if (preset === undefined) {
+            others.push(connection);
+            continue;
+        }
+        const group = matched.get(preset.id);
+        if (group === undefined) matched.set(preset.id, [connection]);
+        else group.push(connection);
     }
-    return { matched, others: connections.filter(connection => !claimed.has(connection)) };
+    return { matched, others };
 }
 
 function normalizeEndpoint(value: string): string {

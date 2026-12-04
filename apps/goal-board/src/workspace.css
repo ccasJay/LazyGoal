@@ -241,6 +241,8 @@
 .settings-provider-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; padding: 16px 0; border-bottom: var(--border-width) solid var(--line); }
 .settings-provider-entry:last-child { border-bottom: 0; }
 .settings-provider-entry-main { min-width: 0; }
+.settings-provider-connections { grid-column: 1 / -1; display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.settings-provider-connections li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 0 12px; overflow-wrap: anywhere; }
 .settings-provider-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .settings-provider-heading strong { color: var(--text); font-size: var(--font-size-base); font-weight: 600; overflow-wrap: anywhere; }
 .settings-provider-icon { width: 18px; height: 18px; flex-shrink: 0; object-fit: contain; }

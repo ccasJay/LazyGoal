@@ -250,6 +250,15 @@ function install() {
     const originalFetch = globalThis.fetch.bind(globalThis);
     const scriptedFetch = async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
+        if (url === "https://api.mistral.ai/v1/models") {
+            const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+            if (headers.get("authorization") !== "Bearer harness-mistral-key") return new Response(null, { status: 401 });
+            return Response.json({ data: ["mistral-harness-chat", "mistral-harness-reasoning"].map(id => ({
+                id,
+                max_context_length: 200_000,
+                capabilities: { completion_chat: true, function_calling: true },
+            })) });
+        }
         if (url === "http://127.0.0.1:9/v1/models") {
             return Response.json({ data: ["harness-model", "harness-model-next"].map(id => ({
                 id,

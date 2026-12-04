@@ -240,7 +240,7 @@ async function createWorkspace() {
   };
   await writeFile(scenarioPath, `${JSON.stringify(scenario, null, 2)}\n`);
 
-  return { root, home, projectA, projectB, projectFile, scenarioPath, runtimePath };
+  return { root, home, projectA, projectB, projectBData, projectFile, scenarioPath, runtimePath };
 }
 
 /** 按仓库既有的打包顺序构建 harness 应用。 */
@@ -291,6 +291,7 @@ async function runSpec(label, spec) {
       UI_HARNESS_PROJECT_FILE: workspace.projectFile,
       UI_HARNESS_PROJECT_A: workspace.projectA,
       UI_HARNESS_PROJECT_B: workspace.projectB,
+      UI_HARNESS_PROJECT_B_DATA: workspace.projectBData,
       UI_HARNESS_SCENARIO: workspace.scenarioPath,
       UI_HARNESS_RUNTIME_PATH: workspace.runtimePath,
       UI_HARNESS_PRELOAD: preloadPath,

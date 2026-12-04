@@ -97,21 +97,19 @@ async function openProjectActions(name) {
   return trigger;
 }
 
+async function openAddProviderMenu() {
+  const addProvider = await ui.waitForDisplayed('//button[normalize-space(.)="Add Provider"]');
+  await browser.execute((button) => button.focus(), addProvider);
+  await browser.keys("ArrowDown");
+}
+
 async function configureFirstModel() {
     await ui.click('//button[normalize-space(.)="Settings"]');
-    const addProvider = await ui.waitForDisplayed('//button[normalize-space(.)="Add Provider"]');
-    await addProvider.click();
-    const providerMenuItem = '[role="menuitem"]*=OpenAI compatible';
-    await browser.execute((button) => button.dispatchEvent(new PointerEvent("pointerdown", {
-      bubbles: true,
-      cancelable: true,
-      pointerId: 1,
-      pointerType: "mouse",
-      isPrimary: true,
-      button: 0,
-      buttons: 1,
-    })), addProvider);
-    await ui.click(providerMenuItem);
+    await openAddProviderMenu();
+    const customProvider = await ui.waitForDisplayed('[role="menuitem"]*=Custom provider');
+    await browser.execute((item) => item.focus(), customProvider);
+    await browser.keys("ArrowRight");
+    await ui.click('[role="menuitem"]*=OpenAI compatible');
     await (await ui.waitForDisplayed('input[id$="-name"]')).setValue("primary");
     await (await ui.waitForDisplayed('input[type="url"]')).setValue("http://127.0.0.1:9/v1");
     await (await ui.waitForDisplayed('input[type="password"]')).setValue("harness-key");
@@ -134,6 +132,23 @@ async function configureFirstModel() {
     }, model);
     await ui.waitForText('.settings-dialog [role="status"]', "Default model saved.");
     await ui.saveViewportScreenshot(join(artifacts, "00-first-default-model.png"));
+    await ui.click('//button[normalize-space(.)="AI"]');
+    await openAddProviderMenu();
+    await ui.click('[role="menuitem"]*=Mistral AI');
+    const editor = '[data-testid="settings-provider-form"]';
+    assert.equal(await browser.$(`${editor} input[type="url"]`).isExisting(), false);
+    await (await ui.waitForDisplayed(`${editor} input[type="password"]`)).setValue("harness-mistral-key");
+    await ui.waitForText(`${editor} [role="status"]`, "2 models available in the model selector after saving.");
+    await ui.click('[data-testid="settings-save"]');
+    await ui.waitForDisplayed('[data-testid="settings-preset-mistral"] button[aria-label="Configure mistral"]');
+    await ui.click('//button[normalize-space(.)="Models"]');
+    const modelSelector = await ui.waitForDisplayed(".settings-dialog select");
+    const discoveredOptions = await browser.execute(
+      (select) => Array.from(select.options, (option) => option.text).filter((name) => name.startsWith("mistral-harness-")),
+      modelSelector,
+    );
+    assert.deepEqual(discoveredOptions.sort(), ["mistral-harness-chat", "mistral-harness-reasoning"]);
+    await ui.saveViewportScreenshot(join(artifacts, "00-mistral-models-after-saving.png"));
     await ui.click('//button[normalize-space(.)="Done"]');
 }
 
@@ -293,11 +308,11 @@ describe("desktop project flow", () => {
       "architecture-crap",
       "apps%2Fgoal-board.json",
     );
-    const goalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
-    assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
-    assert.equal(goalBoardSnapshot.coverage.tool, "c8");
-    assert.notEqual(goalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
-    assert.equal(goalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
+    const refreshedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
+    assert.equal(refreshedGoalBoardSnapshot.scope, "apps/goal-board");
+    assert.equal(refreshedGoalBoardSnapshot.coverage.tool, "c8");
+    assert.notEqual(refreshedGoalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
+    assert.equal(refreshedGoalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
       ?.functions[0]?.coverage, 1);
     await assert.rejects(
       readFile(join(projectB, "apps", "goal-board", "ui-harness", "src", "browser-coverage", "coverage.ts")),
@@ -312,7 +327,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const failedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
-    assert.equal(failedGoalBoardSnapshot.collectedAt, goalBoardSnapshot.collectedAt);
+    assert.equal(failedGoalBoardSnapshot.collectedAt, refreshedGoalBoardSnapshot.collectedAt);
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
     await writeFile(goalBoardTestFile, passingGoalBoardTest);
 
