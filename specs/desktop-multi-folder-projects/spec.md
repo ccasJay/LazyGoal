@@ -77,6 +77,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：pending-human
-- 验证：607221a8 · 2026-12-04T07:52:59+08:00
-- 结果：R1/R2 通过：无目录项目重启后身份与名称不变；同一临时仓库两子目录为两条目录。R4 通过：附加根登记范围、Supervisor 与 Worker 工具注册含附加根并拒绝他项目目录。R5/R6/R7 通过：新 Goal 从登记表主目录启动；换主目录后旧 Goal 保留原 executionRoot；未挂载原目录时续跑返回 goal_workspace_unmounted 并带 directory，重挂载后解除。R8/R9 通过：Goal 级架构读取快照 executionRoot，删除目录后返回 503 architecture_source_missing 与原路径。R3/R10 仅有单元、SSR 与样式验证，未做桌面窗口验收。goal-board 504 项全通过；goal-server 分组 106 项与 122 项全通过；config/browser/sandbox/tools 518 项中 517 通过，唯一失败为基线既存的 PTC watchdog 环境相关用例。
-- 未决：桌面窗口验收未执行（R3/R10 及 R8/R9 的界面呈现需在 Tauri 窗口内对照原型核对）；R8/R9 的独立 worktree 分支未单独构造用例；全量 npm test 在本工作树被环境阻断（缺 build 制品使 GEPA 与 sidecar 用例挂起），@agentclientprotocol/sdk 为本地补装未入库；数据布局不迁移，旧 workspaces/<hash>/goals 与 schemaVersion 1 登记表不再读取。
+- 验证：73b7faaf · 2026-12-04T10:35:06+08:00
+- 结果：R1/R2 通过：无目录项目重启后身份与名称不变；同一临时仓库两子目录为两条目录。R4 通过：附加根登记范围、Supervisor 与 Worker 工具注册含附加根并拒绝他项目目录。R5/R6/R7 通过：新 Goal 从登记表主目录启动；换主目录后旧 Goal 保留原 executionRoot；未挂载原目录时续跑返回 goal_workspace_unmounted 并带 directory，重挂载后解除。R8/R9 通过：Goal 级架构读取快照 executionRoot，删除目录后返回 503 architecture_source_missing 与原路径。真机窗口验收：picker 脚本通过（新建项目、添加目录、Set as main 后显示 Main 标签、退出路径），并借此修掉 PUT 预检缺失与项目级架构根目录过期两处缺陷；flow 脚本仍在草稿模型选择处失败。除此之外 goal-board 504 项、goal-server 分组 106/122 项、config/browser/sandbox/tools 517/518 项通过。
+- 未决：flow 窗口脚本未通过：桌面草稿默认不选模型，脚本按“默认模型已继承”编写，每个新建草稿都需要显式选模型（product 设计如此），属脚本待改而非产品缺陷；因此 R10 的窗口级证据仍缺。R8/R9 的独立 worktree 分支未单独构造用例。全量 npm test 在本工作树受环境阻断（缺 build 制品使 GEPA 与 sidecar 用例挂起），@agentclientprotocol/sdk 为本地补装未入库。数据布局不迁移，旧 workspaces/<hash>/goals 与 schemaVersion 1 登记表不再读取。
