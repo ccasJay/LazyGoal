@@ -1,7 +1,6 @@
 import { stat } from "node:fs/promises";
 
 import type {
-    BrowserProjectOpenErrorCode,
     BrowserProjectRegistryAddResult,
     BrowserProjectRegistryListResult,
     BrowserProjectRegistryOpenResult,
@@ -16,7 +15,7 @@ import { ProjectRegistry } from "./project-registry";
 
 /** 一次打开失败留下的可定位原因。 */
 interface OpenFailure {
-    readonly error: BrowserProjectOpenErrorCode | "project_identity_changed";
+    readonly error: NonNullable<BrowserRegisteredProject["error"]>;
     readonly diagnosis?: BrowserUnreadableGoal;
 }
 

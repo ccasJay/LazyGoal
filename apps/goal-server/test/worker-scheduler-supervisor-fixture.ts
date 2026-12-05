@@ -8,6 +8,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { resumeUnroutedWorkTriggers } from "../src/runtime/trigger-admission";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
+import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 
@@ -61,6 +62,7 @@ const scheduler = new WorkerScheduler({
     dataDirectory,
     env: { LAZYGOAL_HOME: home, LLM_PROVIDER: "openai", LLM_MODEL: "gpt-4o-mini", LLM_API_KEY: "test" },
     readPermissionProfile: permissionProfileReader,
+    retryFailedModelStage: unexpectedModelStageRetry,
     commitContinuation: unusedContinuation,
 });
 

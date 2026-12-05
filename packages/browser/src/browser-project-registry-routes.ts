@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 
 import type {
-    BrowserProjectOpenErrorCode,
     BrowserProjectOpenResult,
     BrowserUnreadableGoal,
 } from "./browser-project-routes";
@@ -50,7 +49,9 @@ export interface BrowserRegisteredProject {
     /** 本次读取时的运行状态。 */
     readonly state: BrowserRegisteredProjectState;
     /** 当前不可用的稳定原因；`opened` 与 `closed` 省略。 */
-    readonly error?: BrowserProjectOpenErrorCode | "directory_missing" | "project_identity_changed";
+    readonly error?: Extract<BrowserProjectOpenResult, { readonly ok: false }>["error"]
+        | "directory_missing"
+        | "project_identity_changed";
     /** 阻止打开的 Goal 诊断；仅 `project_goal_unreadable` 时存在。 */
     readonly diagnosis?: BrowserUnreadableGoal;
     /** 已打开项目本次启动被隔离的 Goal 诊断；没有时省略。 */

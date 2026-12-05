@@ -18,6 +18,7 @@ import { admitTrigger } from "../src/runtime/trigger-admission";
 import { SupervisorWorkerProcess } from "../src/runtime/worker-process";
 import type { WorkerOfflineProgress } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
+import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 const readPermissionProfile = async () => ({
@@ -148,7 +149,12 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         await saveGoal(goal);
     });
     const never = { async generate() { throw new Error("No permission decision is expected"); } };
-    let scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+    let scheduler = new WorkerScheduler({
+        owner, triggers, goals, cwd: workspace, dataDirectory, env,
+        readPermissionProfile,
+        retryFailedModelStage: unexpectedModelStageRetry,
+        commitContinuation: unusedContinuation,
+    });
     let storesOpen = true;
     let workerPids: number[] = [];
     const operations: Promise<unknown>[] = [];
@@ -260,7 +266,12 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
             owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
             triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
             storesOpen = true;
-            scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+            scheduler = new WorkerScheduler({
+                owner, triggers, goals, cwd: workspace, dataDirectory, env,
+                readPermissionProfile,
+                retryFailedModelStage: unexpectedModelStageRetry,
+                commitContinuation: unusedContinuation,
+            });
         }
         const answering = track(route === "direct"
             ? scheduler.handleInteractionTrigger(interaction, interactionPrincipal).then(() => undefined)

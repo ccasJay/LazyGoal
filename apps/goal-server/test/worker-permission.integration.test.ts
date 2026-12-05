@@ -15,6 +15,7 @@ import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-ingress";
 import { admitTrigger } from "../src/runtime/trigger-admission";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
+import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 
@@ -128,7 +129,12 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
             return { blocks: [{ index: 0, type: "text", format: "json", text: JSON.stringify({ kind: "accept", reason: null }) }] };
         },
     };
-    const scheduler = new WorkerScheduler({ owner, triggers, goals, cwd: workspace, dataDirectory, env, readPermissionProfile, commitContinuation: unusedContinuation });
+    const scheduler = new WorkerScheduler({
+        owner, triggers, goals, cwd: workspace, dataDirectory, env,
+        readPermissionProfile,
+        retryFailedModelStage: unexpectedModelStageRetry,
+        commitContinuation: unusedContinuation,
+    });
     const principal = { role: "user", externalId: "test-actor", mayCreateGoal: true, goalIds: [] } as const;
     try {
         const admitGoal = async (suffix: string, intent: string): Promise<string> => {

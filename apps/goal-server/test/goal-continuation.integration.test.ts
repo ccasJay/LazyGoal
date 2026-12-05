@@ -16,6 +16,7 @@ import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ow
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { createRuntimeComposition } from "../src/runtime/index";
 import { WorkerScheduler } from "../src/runtime/index";
+import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 
 const EXTERNAL_ID = "continuation-actor";
 const readPermissionProfile = async () => ({
@@ -197,6 +198,7 @@ async function prepare(terminal: Terminal) {
         dataDirectory,
         env,
         readPermissionProfile,
+        retryFailedModelStage: unexpectedModelStageRetry,
         commitContinuation: ({ goalId, runId, inputId, content }) =>
             composition.commands.commitContinuation({ goalId, runId }, content, inputId),
     });

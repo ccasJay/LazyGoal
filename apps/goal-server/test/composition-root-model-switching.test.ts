@@ -139,6 +139,11 @@ async function setupTestWorkspace(): Promise<{ workspace: string; dataDirectory:
     };
 }
 
+function requireBootModel(root: Awaited<ReturnType<typeof createCompositionRoot>>): GoalModelSelection {
+    assert.ok(root.defaultModelSelection, "this fixture requires an explicit boot model");
+    return root.defaultModelSelection;
+}
+
 test("Intent 阶段选择模型后，创建新 Goal 使用所选模型并冻结到快照", async () => {
     const { workspace, dataDirectory, cleanup } = await setupTestWorkspace();
     try {
@@ -162,14 +167,15 @@ test("Intent 阶段选择模型后，创建新 Goal 使用所选模型并冻结�
             },
             toolPolicy: createDefaultToolPolicy(),
         });
-        const chosen: GoalModelSelection = { ...root.defaultModelSelection, modelId: "model-upgraded" };
+        const chosen: GoalModelSelection = { ...requireBootModel(root), modelId: "model-upgraded" };
         const created = await root.browserLauncher.launch({
             goalId: "goal-1", intent: "Build new feature", profileId: "default",
             modelSelection: chosen,
         });
         assert.equal(created.ok, true);
         const savedGoal = await root.workspaceGoalStore.restore("goal-1");
-        assert.equal(savedGoal?.state.modelSelection.modelId, "model-upgraded");
+        assert.ok(savedGoal?.state.modelSelection);
+        assert.equal(savedGoal.state.modelSelection.modelId, "model-upgraded");
         assert.equal(root.modelBinding.current().selection.modelId, "model-upgraded");
     } finally {
         await cleanup();
@@ -192,12 +198,13 @@ test("显式 CLI 配置的登记模型使用服务端执行元数据构造动态
             profile: { id: "default", systemPrompt: "System prompt", instructions: [], toolIds: [] },
             toolPolicy: createDefaultToolPolicy(),
         });
-        assert.equal(root.defaultModelSelection.provider, "opencode-go");
-        assert.equal(root.defaultModelSelection.modelId, "minimax-m3.1-flash-free");
-        assert.equal(root.defaultModelSelection.protocol, "chat-completions");
-        assert.equal(root.defaultModelSelection.contextWindowTokens, 1_000_000);
-        assert.equal(root.defaultModelSelection.maxOutputTokens, 524_288);
-        assert.equal("availabilitySource" in root.defaultModelSelection, false, "configured ID is not represented as an online availability claim");
+        const bootModel = requireBootModel(root);
+        assert.equal(bootModel.provider, "opencode-go");
+        assert.equal(bootModel.modelId, "minimax-m3.1-flash-free");
+        assert.equal(bootModel.protocol, "chat-completions");
+        assert.equal(bootModel.contextWindowTokens, 1_000_000);
+        assert.equal(bootModel.maxOutputTokens, 524_288);
+        assert.equal("availabilitySource" in bootModel, false, "configured ID is not represented as an online availability claim");
 
         const connection = (root.modelBinding.current().decideAdapter as unknown as {
             readonly connection: {
@@ -238,7 +245,7 @@ test("新进程从 Snapshot 恢复动态模型 API 与容量，并使用当前 P
             adapterFactory: (selection) => new CompleteAdapter(selection.modelId),
         });
         const savedSelection: GoalModelSelection = {
-            ...firstRoot.defaultModelSelection,
+            ...requireBootModel(firstRoot),
             modelId: "minimax-m3.1-flash-free",
             protocol: "chat-completions",
             contextWindowTokens: 1_000_000,
@@ -327,7 +334,7 @@ test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Bind
 
         const created = await root.browserLauncher.launch({
             goalId: "goal-1", intent: "Prepare task", profileId: "default",
-            modelSelection: { ...root.defaultModelSelection, modelId: "model-initial" },
+            modelSelection: { ...requireBootModel(root), modelId: "model-initial" },
         });
         assert.equal(created.ok, true);
 
@@ -336,10 +343,10 @@ test("活动 Goal 在安全等待点切换模型：保存成功后发布新 Bind
         const initialGen = root.modelBinding.current().generation;
         const switched = await root.goalModelSelectionCoordinator.updateModelSelection({
             ref: { goalId: "goal-1", runId: savedGoal.state.run.id },
-            selection: { ...root.defaultModelSelection, modelId: "model-switched" },
+            selection: { ...requireBootModel(root), modelId: "model-switched" },
         });
         assert.equal(switched.ok, true);
-        root.alignModelBinding({ ...root.defaultModelSelection, modelId: "model-switched" });
+        root.alignModelBinding({ ...requireBootModel(root), modelId: "model-switched" });
 
         assert.equal(root.modelBinding.current().generation, initialGen + 1);
         assert.equal(root.modelBinding.current().selection.modelId, "model-switched");
@@ -377,12 +384,12 @@ test("相同模型选择不发布新绑定：generation 与适配器实例保持
         assert.deepEqual(created, []);
 
         // 真实切换仍发布下一代绑定，并重建两个阶段的适配器。
-        root.alignModelBinding({ ...root.defaultModelSelection, modelId: "model-next" });
+        root.alignModelBinding({ ...requireBootModel(root), modelId: "model-next" });
         assert.equal(root.modelBinding.current().generation, currentGeneration + 1);
         assert.deepEqual(created, ["model-next:think", "model-next:decide"]);
 
         // 同一新选择的再次对齐同样不重复发布。
-        root.alignModelBinding({ ...root.defaultModelSelection, modelId: "model-next" });
+        root.alignModelBinding({ ...requireBootModel(root), modelId: "model-next" });
         assert.equal(root.modelBinding.current().generation, currentGeneration + 1);
         assert.deepEqual(created, ["model-next:think", "model-next:decide"]);
     } finally {
@@ -427,7 +434,7 @@ test("活动 Goal 保存失败时维持旧选择与旧 Binding", async () => {
 
         const created = await root.browserLauncher.launch({
             goalId: "goal-1", intent: "Build feature", profileId: "default",
-            modelSelection: { ...root.defaultModelSelection, modelId: "model-initial" },
+            modelSelection: { ...requireBootModel(root), modelId: "model-initial" },
         });
         assert.equal(created.ok, true);
 
@@ -435,7 +442,7 @@ test("活动 Goal 保存失败时维持旧选择与旧 Binding", async () => {
 
         const switched = await root.goalModelSelectionCoordinator.updateModelSelection({
             ref: { goalId: "goal-1", runId: "run-1" },
-            selection: { ...root.defaultModelSelection, modelId: "model-target" },
+            selection: { ...requireBootModel(root), modelId: "model-target" },
         });
 
         assert.equal(switched.ok, false);
@@ -500,7 +507,7 @@ test("恢复 Goal 时，若快照 Provider 与当前环境不兼容，则阻止�
         assert.equal(initialAdapter.calls.length, 0);
         assert.equal(root.modelBinding.current().selection.provider, "openai");
         const recovered = await root.workspaceGoalStore.restore("goal-incompatible");
-        assert.ok(recovered);
+        assert.ok(recovered?.state.modelSelection);
         assert.equal(recovered.state.modelSelection.provider, "anthropic");
         assert.equal(recovered.state.run.status !== "completed" && recovered.state.run.status !== "cancelled", true);
     } finally {
@@ -536,7 +543,9 @@ test("浏览器 Launcher 在首次调用前对齐模型，并在初始保存前�
             modelSelection: chosen,
         });
         assert.equal(created.ok, true);
-        assert.equal((await root.workspaceGoalStore.restore("goal-browser-selected"))?.state.modelSelection.modelId, "model-selected");
+        const savedGoal = await root.workspaceGoalStore.restore("goal-browser-selected");
+        assert.ok(savedGoal?.state.modelSelection);
+        assert.equal(savedGoal.state.modelSelection.modelId, "model-selected");
         assert.equal(root.modelBinding.current().selection.modelId, "model-selected");
         assert.ok(adapters.some((adapter) => adapter.modelId === "model-selected" && adapter.calls.length > 0));
 
@@ -570,8 +579,8 @@ test("浏览器推进交替恢复各 Goal 的模型绑定，不串用上一个 G
             toolPolicy: createDefaultToolPolicy(),
         });
         closeRoot = () => root.resources.closeAll();
-        const firstSelection: GoalModelSelection = { ...root.defaultModelSelection, modelId: "model-first" };
-        const secondSelection: GoalModelSelection = { ...root.defaultModelSelection, modelId: "model-second" };
+        const firstSelection: GoalModelSelection = { ...requireBootModel(root), modelId: "model-first" };
+        const secondSelection: GoalModelSelection = { ...requireBootModel(root), modelId: "model-second" };
         const first = await root.sessions.create({
             goalId: "goal-first", inputId: "input-first-1", content: "First goal", profileId: "default", modelSelection: firstSelection,
         });
@@ -679,7 +688,7 @@ test("服务重启后首次 Web 推进从 Snapshot 恢复模型而不回退默�
             toolPolicy: createDefaultToolPolicy(),
         });
         closeRoot = () => firstRoot.resources.closeAll();
-        const savedSelection: GoalModelSelection = { ...firstRoot.defaultModelSelection, modelId: "model-saved" };
+        const savedSelection: GoalModelSelection = { ...requireBootModel(firstRoot), modelId: "model-saved" };
         const launched = await firstRoot.browserLauncher.launch({
             goalId: "goal-after-restart", intent: "Persist selected model", profileId: "default", modelSelection: savedSelection,
         });
