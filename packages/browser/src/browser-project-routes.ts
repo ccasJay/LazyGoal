@@ -2,9 +2,8 @@ import { Hono } from "hono";
 
 import { createBrowserGoalRoutes, type BrowserGoalApiPort } from "./browser-goal-routes";
 
-const MAX_WORKSPACE_ID_LENGTH = 128;
 const PROJECTS_PATH = "/api/projects/";
-const PROJECT_GOAL_PREFIX = "/api/projects/:workspaceId";
+const PROJECT_GOAL_PREFIX = "/api/projects/:projectId";
 
 /**
  * 项目启动时无法读取的 Goal 及其稳定错误类别。
@@ -30,21 +29,25 @@ export interface BrowserUnreadableGoal {
  * 一个已打开项目可展示的稳定身份。
  *
  * @remarks
- * `unreadableGoals` 只列出本次启动被隔离、未参与自动派发的 Goal；省略表示没有。
- * 诊断不携带快照正文。
+ * `projectId` 与 `name` 来自项目登记表，`mainFolderRoot` 是打开时使用的主目录。
+ * 打开后的执行根可能与登记路径不同（例如符号链接），以打开结果为准。
  *
  * @example
  * ```ts
- * const summary: BrowserProjectSummary = { workspaceId: "a1b2", workspaceRoot: "/workspace/project" };
+ * const summary: BrowserProjectSummary = {
+ *     projectId: "a1b2",
+ *     name: "Desktop Suite",
+ *     mainFolderRoot: "/workspace/project",
+ * };
  * ```
  */
 export interface BrowserProjectSummary {
-    /** 按工作区身份计算的稳定标识；项目作用域路由使用它定位实例。 */
-    readonly workspaceId: string;
-    /** 规范化后的项目执行根目录。 */
-    readonly workspaceRoot: string;
-    /** 本次启动被隔离的不可读 Goal 诊断。 */
-    readonly unreadableGoals?: readonly BrowserUnreadableGoal[];
+    /** 项目登记表中的稳定标识；项目作用域路由使用它定位实例。 */
+    readonly projectId: string;
+    /** 用户给定的项目显示名。 */
+    readonly name: string;
+    /** 打开时使用的主目录绝对路径。 */
+    readonly mainFolderRoot: string;
 }
 
 /**
@@ -52,7 +55,7 @@ export interface BrowserProjectSummary {
  *
  * @remarks
  * 每个码对应一种可定位的失败阶段，界面据此选择文案；新增码必须在路由映射中显式处理，
- * 不依赖错误消息文本。
+ * 不依赖错误消息文本。`project_main_folder_required` 表示项目还没有主目录。
  *
  * @example
  * ```ts
@@ -61,6 +64,7 @@ export interface BrowserProjectSummary {
  */
 export type BrowserProjectOpenErrorCode =
     | "project_not_found"
+    | "project_main_folder_required"
     | "project_locked"
     | "project_closing"
     | "project_model_configuration_required"
@@ -68,12 +72,12 @@ export type BrowserProjectOpenErrorCode =
     | "project_open_failed";
 
 /**
- * 按目录打开项目的结果。
+ * 按登记项打开项目的结果。
  *
  * @remarks
- * 拒绝结果区分路径无效、项目被锁定、上一实例仍在结算、Home 缺少模型配置、设置文件无效、
- * 需要读取的 Goal 快照不可读与其他启动失败。错误码是稳定契约，路由据此映射状态码，
- * 不依赖错误消息文本。
+ * 拒绝结果区分主目录缺失、路径无效、项目被锁定、上一实例仍在结算、Home 缺少模型配置、
+ * 设置文件无效、需要读取的 Goal 快照不可读与其他启动失败。错误码是稳定契约，路由据此
+ * 映射状态码，不依赖错误消息文本。
  */
 export type BrowserProjectOpenResult =
     | { readonly ok: true; readonly project: BrowserProjectSummary }
@@ -89,7 +93,23 @@ export type BrowserProjectOpenResult =
     };
 
 /**
- * 关闭一个项目的请求结果。
+ * 读取已打开项目列表的结果。
+ *
+ * @remarks
+ * `project_registry_invalid` 表示登记表损坏，此时无法给出项目名，界面应先提示修复文件；
+ * 其他读取失败传播原错误。
+ *
+ * @example
+ * ```ts
+ * const result: BrowserProjectListResult = { ok: true, projects: [] };
+ * ```
+ */
+export type BrowserProjectListResult =
+    | { readonly ok: true; readonly projects: readonly BrowserProjectSummary[] }
+    | { readonly ok: false; readonly error: "project_registry_invalid" };
+
+/**
+ * 关闭一个项目的结果。
  *
  * @remarks
  * `project_closing` 表示关闭请求的等待期限已经用尽，但资源结算仍在继续；同一项目在结算
@@ -108,38 +128,33 @@ export type BrowserProjectCloseResult =
  * 项目管理路由依赖的宿主端口。
  *
  * @remarks
- * 打开按目录解析项目身份；重复打开同一项目应复用现有实例。关闭成功后允许重新打开，
+ * 项目只能通过登记表打开，本端口只列出与关闭已装配的实例。关闭成功后允许重新打开，
  * 关闭未知项目视为成功。错误分类由宿主负责，路由只映射稳定状态码。上一实例仍在结算时
- * 打开立即返回 `project_closing`，调用方应提示稍后重试而不是等待结算完成。
+ * 关闭立即返回 `project_closing`，调用方应提示稍后重试而不是等待结算完成。
  *
  * @example
  * ```ts
  * const port: BrowserProjectPort = {
- *     open: async () => ({ ok: false, error: "project_open_failed" }),
- *     list: () => [],
+ *     list: async () => ({ ok: true, projects: [] }),
  *     close: async () => ({ ok: true }),
  * };
  * ```
  */
 export interface BrowserProjectPort {
-    /** 按目录打开项目并返回其稳定身份。 */
-    open(directory: string): Promise<BrowserProjectOpenResult>;
-    /** 列出当前可受理请求的项目。 */
-    list(): readonly BrowserProjectSummary[];
+    /** 列出当前已打开、可受理请求的项目及其登记名称。 */
+    list(): Promise<BrowserProjectListResult>;
     /** 关闭一个项目；未知标识视为已关闭。结算未结束时报告 `project_closing`。 */
-    close(workspaceId: string): Promise<BrowserProjectCloseResult>;
+    close(projectId: string): Promise<BrowserProjectCloseResult>;
 }
 
 /**
- * 创建打开、列出与关闭项目的 HTTP 路由。
+ * 创建列出与关闭已打开项目的 HTTP 路由。
  *
  * @remarks
- * 目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁返回 `409 project_locked`，
- * 上一实例仍在结算返回 `409 project_closing`，Home 没有可用的 Provider 连接返回 `409 project_model_configuration_required`，
- * `settings.json` 语法或结构无效返回 `409 project_settings_invalid`，需要读取的 Goal 快照不可读返回带诊断的
- * `409 project_goal_unreadable`，其余启动失败返回 `500 project_open_failed`。
- * 关闭成功返回 `204`；仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`。
- * 请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`。外层的访问控制由挂载方负责。
+ * `GET /api/projects` 返回已打开项目及其登记名称，登记表损坏返回
+ * `500 project_registry_invalid`。`DELETE /api/projects/{projectId}` 关闭成功返回 `204`；
+ * 仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`，
+ * 未知项目视为已关闭。打开项目只能通过项目登记表路由完成。外层的访问控制由挂载方负责。
  *
  * @param port - 本地项目宿主端口。
  * @returns 可挂载到本机 HTTP 服务的项目管理路由。
@@ -151,48 +166,18 @@ export interface BrowserProjectPort {
 export function createBrowserProjectRoutes(port: BrowserProjectPort): Hono {
     const routes = new Hono();
 
-    routes.post("/api/projects", async (context) => {
-        let body: unknown;
-        try {
-            body = await context.req.json();
-        } catch {
-            return context.json({ error: "invalid_project_request" }, 400);
-        }
-        const directory = typeof body === "object" && body !== null && "directory" in body
-            ? (body as { readonly directory?: unknown }).directory
-            : undefined;
-        if (typeof directory !== "string" || directory.trim().length === 0) {
-            return context.json({ error: "invalid_project_request" }, 400);
-        }
-        const result = await port.open(directory);
-        if (!result.ok) {
-            switch (result.error) {
-                case "project_not_found":
-                    return context.json({ error: result.error }, 400);
-                case "project_locked":
-                case "project_closing":
-                case "project_model_configuration_required":
-                case "project_settings_invalid":
-                    return context.json({ error: result.error }, 409);
-                case "project_goal_unreadable":
-                    return context.json({ error: result.error, diagnosis: result.diagnosis }, 409);
-                case "project_open_failed":
-                    return context.json({ error: result.error }, 500);
-            }
-        }
-        return context.json(result.project);
+    routes.get("/api/projects", async (context) => {
+        const result = await port.list();
+        if (!result.ok) return context.json({ error: result.error }, 500);
+        return context.json({ projects: result.projects });
     });
 
-    routes.get("/api/projects", (context) => context.json({ projects: port.list() }));
-
-    routes.delete("/api/projects/:workspaceId", async (context) => {
-        const workspaceId = context.req.param("workspaceId");
-        if (workspaceId.trim().length === 0 || workspaceId.length > MAX_WORKSPACE_ID_LENGTH) {
-            return context.json({ error: "invalid_workspace_id" }, 400);
-        }
+    routes.delete("/api/projects/:projectId", async (context) => {
         try {
-            const result = await port.close(workspaceId);
-            return result.ok ? context.body(null, 204) : context.json({ error: result.error }, result.error === "project_closing" ? 409 : 500);
+            const result = await port.close(context.req.param("projectId"));
+            return result.ok
+                ? context.body(null, 204)
+                : context.json({ error: result.error }, result.error === "project_closing" ? 409 : 500);
         } catch {
             return context.json({ error: "project_close_failed" }, 500);
         }
@@ -231,8 +216,8 @@ export interface BrowserProjectExtraRoute {
  * ```
  */
 export interface BrowserProjectGoalRoutesOptions {
-    /** 按路径中的工作区标识返回可受理请求的 Goal API 端口。 */
-    resolve(workspaceId: string): BrowserGoalApiPort | undefined;
+    /** 按路径中的项目标识返回可受理请求的 Goal API 端口。 */
+    resolve(projectId: string): BrowserGoalApiPort | undefined;
     /**
      * 为已解析的项目追加路由。
      *
@@ -240,17 +225,17 @@ export interface BrowserProjectGoalRoutesOptions {
      * 返回的每条路由按自身 `prefix` 挂到项目子应用；只读路由以 `/api` 开头，
      * 路径不带 `/api` 的既有路由使用 `prefix: "/api"`。同一端口只调用一次，
      * 调用方应返回稳定实例。
-     * @param workspaceId - 已解析项目的稳定工作区标识。
+     * @param projectId - 已解析项目的稳定标识。
      * @returns 附加路由列表；省略时不追加。
      */
-    createExtraRoutes?(workspaceId: string): readonly BrowserProjectExtraRoute[] | undefined;
+    createExtraRoutes?(projectId: string): readonly BrowserProjectExtraRoute[] | undefined;
 }
 
 /**
- * 把现有 Goal API 挂载到 `/api/projects/:workspaceId` 下。
+ * 把现有 Goal API 挂载到 `/api/projects/:projectId` 下。
  *
  * @remarks
- * 请求按路径中的 `workspaceId` 解析端口；项目段后的路径以 `/api/` 开头时原样交给
+ * 请求按路径中的 `projectId` 解析端口；项目段后的路径以 `/api/` 开头时原样交给
  * `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`。解析、状态码、
  * 结果映射与 SSE 编码因此与 Web 入口完全一致。未打开或正在关闭的项目返回
  * `404 project_not_open`。同一端口对象只构造一次子路由，调用方应让打开的项目复用
@@ -271,8 +256,8 @@ export function createBrowserProjectGoalRoutes(options: BrowserProjectGoalRoutes
     const apps = new WeakMap<BrowserGoalApiPort, Hono>();
 
     routes.all(`${PROJECT_GOAL_PREFIX}/*`, async (context) => {
-        const workspaceId = context.req.param("workspaceId");
-        const port = options.resolve(workspaceId);
+        const projectId = context.req.param("projectId");
+        const port = options.resolve(projectId);
         if (port === undefined) {
             return context.json({ error: "project_not_open" }, 404);
         }
@@ -290,7 +275,7 @@ export function createBrowserProjectGoalRoutes(options: BrowserProjectGoalRoutes
         let app = apps.get(port);
         if (app === undefined) {
             app = createBrowserGoalRoutes(port);
-            for (const extra of options.createExtraRoutes?.(workspaceId) ?? []) {
+            for (const extra of options.createExtraRoutes?.(projectId) ?? []) {
                 app.route(extra.prefix, extra.routes);
             }
             apps.set(port, app);

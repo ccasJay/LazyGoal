@@ -7,6 +7,8 @@ export {
     createBrowserGoalRoutes,
     createBrowserHostSettingsRoutes,
     type BrowserGoalApiPort,
+    type BrowserGoalWorkspaceMount,
+    type BrowserGoalWorkspaceUnmountedError,
     type BrowserProviderActionPort,
     type BrowserSettingsPort,
 } from "./browser-goal-routes";
@@ -16,6 +18,7 @@ export {
     type BrowserProjectCloseResult,
     type BrowserProjectExtraRoute,
     type BrowserProjectGoalRoutesOptions,
+    type BrowserProjectListResult,
     type BrowserProjectOpenErrorCode,
     type BrowserProjectOpenResult,
     type BrowserProjectPort,
@@ -24,21 +27,25 @@ export {
 } from "./browser-project-routes";
 export {
     createBrowserProjectRegistryRoutes,
-    type BrowserProjectRegistryAddResult,
     type BrowserProjectRegistryListResult,
+    type BrowserProjectRegistryMutationError,
+    type BrowserProjectRegistryMutationResult,
     type BrowserProjectRegistryOpenResult,
     type BrowserProjectRegistryPort,
     type BrowserRegisteredProject,
+    type BrowserRegisteredProjectFolder,
     type BrowserRegisteredProjectState,
 } from "./browser-project-registry-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
     createBrowserArchitectureRoutes,
+    createBrowserGoalArchitectureRoutes,
     readArchitectureReference,
     scanWorkspaceArchitecture,
     type ArchitectureReferencePreviewResult,
     type ArchitectureRouteOptions,
     type ArchitectureScanOptions,
+    type GoalArchitectureRouteOptions,
 } from "./archviewer/browser-architecture";
 export {
     refreshArchitectureCrap,

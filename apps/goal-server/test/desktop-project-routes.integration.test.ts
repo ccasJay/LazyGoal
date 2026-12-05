@@ -9,8 +9,8 @@ import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/
 import { createGoal, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
-import { resolveLocalProjectIdentity } from "../src/project-instance";
 
 const TOKEN = "desktop-project-routes-token";
 const ORIGIN = "tauri://localhost";
@@ -149,6 +149,41 @@ function readString(body: Record<string, unknown>, key: string): string {
     return value as string;
 }
 
+/** 项目数据目录；Goal 快照与 CRAP 快照都在其下。 */
+function projectDataDirectory(env: NodeJS.ProcessEnv, projectId: string): string {
+    return resolveProjectHomePaths(resolveLazyGoalHomePaths(env), projectId).projectDirectory;
+}
+
+/** 通过登记表创建项目、登记主目录并把它设为唯一目录。 */
+async function registerProject(request: TestClient, name: string, directory: string): Promise<string> {
+    const created = await request("/api/project-registry", { method: "POST", body: { name } });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const projectId = readString(created.body.project as Record<string, unknown>, "projectId");
+
+    const added = await request(`/api/project-registry/${projectId}/folders`, {
+        method: "POST",
+        body: { directory },
+    });
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+    const folders = (added.body.project as { folders?: readonly Record<string, unknown>[] }).folders ?? [];
+    const folderId = readString(folders[0] ?? {}, "folderId");
+
+    const updated = await request(`/api/project-registry/${projectId}/main-folder`, {
+        method: "PUT",
+        body: { folderId },
+    });
+    assert.equal(updated.status, 200, JSON.stringify(updated.body));
+    return projectId;
+}
+
+/** 创建项目、登记主目录并打开实例。 */
+async function openProject(request: TestClient, name: string, directory: string): Promise<string> {
+    const projectId = await registerProject(request, name, directory);
+    const opened = await request(`/api/project-registry/${projectId}/open`, { method: "POST" });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    return projectId;
+}
+
 test("an opened project exposes every read-only route family", {
     timeout: 120_000,
 }, async () => {
@@ -160,15 +195,6 @@ test("an opened project exposes every read-only route family", {
     });
     try {
         const seededGoalId = "seeded-goal";
-        const seededIdentity = await resolveLocalProjectIdentity(environment.project, environment.env);
-        await writeSeededGoal(seededIdentity.dataDirectory, seededGoalId, {
-            provider: "openai-compatible",
-            modelId: "test-model",
-            contextWindowTokens: 16_000,
-            maxOutputTokens: 4_096,
-            inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" },
-        });
-
         const address = await server.start(0);
         const request = createClient(address.origin);
 
@@ -178,13 +204,17 @@ test("an opened project exposes every read-only route family", {
         assert.equal(unauthorized.status, 401);
         assert.equal(unauthorized.headers.get("access-control-allow-origin"), ORIGIN);
 
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
+        const seedProjectId = await registerProject(request, "Seeded Project", environment.project);
+        await writeSeededGoal(projectDataDirectory(environment.env, seedProjectId), seededGoalId, {
+            provider: "openai-compatible",
+            modelId: "test-model",
+            contextWindowTokens: 16_000,
+            maxOutputTokens: 4_096,
+            inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" },
         });
+        const opened = await request(`/api/project-registry/${seedProjectId}/open`, { method: "POST" });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const workspaceId = readString(opened.body, "workspaceId");
-        const base = `/api/projects/${workspaceId}`;
+        const base = `/api/projects/${readString(opened.body, "projectId")}`;
 
         const listed = await request("/api/projects");
         assert.equal(listed.status, 200, JSON.stringify(listed.body));
@@ -198,8 +228,7 @@ test("an opened project exposes every read-only route family", {
 
         await mkdir(join(environment.project, "packages", "runtime", "src"), { recursive: true });
         await writeFile(join(environment.project, "packages", "runtime", "src", "value.ts"), "export const value = 1;\n");
-        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
-        await writeCrapSnapshot(identity.dataDirectory, {
+        await writeCrapSnapshot(projectDataDirectory(environment.env, seedProjectId), {
             schemaVersion: 1,
             collectedAt: "2026-01-01T12:00:00.000Z",
             scope: "packages/runtime",
@@ -333,12 +362,8 @@ test("Desktop refreshes Goal Board Node coverage without a browser harness and p
         );
 
         const request = createClient((await server.start()).origin);
-        const opened = await request("/api/projects", {
-            method: "POST",
-            body: { directory: environment.project },
-        });
-        assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const project = `/api/projects/${readString(opened.body, "workspaceId")}`;
+        const projectId = await openProject(request, "Goal Board Project", environment.project);
+        const project = `/api/projects/${projectId}`;
         const metricsPath = `${project}/api/project/architecture/metrics/refresh`;
         const start = () => request(metricsPath, { method: "POST", body: { scope } });
         const status = () => request(`${metricsPath}?scope=${encodeURIComponent(scope)}`);
@@ -355,8 +380,8 @@ test("Desktop refreshes Goal Board Node coverage without a browser harness and p
         assert.equal((await start()).status, 202);
         const completed = await settled();
         assert.equal(completed.body.state, "succeeded", JSON.stringify(completed.body));
-        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
-        const [snapshot] = await readCrapSnapshots(identity.dataDirectory);
+        const dataDirectory = projectDataDirectory(environment.env, projectId);
+        const [snapshot] = await readCrapSnapshots(dataDirectory);
         assert.equal(snapshot?.scope, scope);
         assert.equal(snapshot?.collectedAt, completed.body.collectedAt);
         assert.equal(snapshot?.coverage.tool, "c8");
@@ -375,7 +400,7 @@ test("Desktop refreshes Goal Board Node coverage without a browser harness and p
         const failed = await settled();
         assert.equal(failed.body.state, "failed");
         assert.match(readString(failed.body, "error"), /CRAP tests failed/);
-        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), [snapshot]);
+        assert.deepEqual(await readCrapSnapshots(dataDirectory), [snapshot]);
     } finally {
         await server.close();
         await environment.cleanup();
@@ -411,13 +436,10 @@ test("desktop refreshes each project's metrics and cancels collection when that 
         await prepareProject(otherProject);
         await symlink(resolve(import.meta.dirname, "../../../node_modules"), join(environment.project, "node_modules"), "junction");
         const request = createClient((await server.start()).origin);
-        async function open(directory: string): Promise<string> {
-            const response = await request("/api/projects", { method: "POST", body: { directory } });
-            assert.equal(response.status, 200, JSON.stringify(response.body));
-            return `/api/projects/${readString(response.body, "workspaceId")}`;
-        }
-        const project = await open(environment.project);
-        const other = await open(otherProject);
+        const metricsProjectId = await openProject(request, "Metrics Project", environment.project);
+        const otherProjectId = await openProject(request, "Other Metrics Project", otherProject);
+        const project = `/api/projects/${metricsProjectId}`;
+        const other = `/api/projects/${otherProjectId}`;
         const metricsPath = (base: string): string => `${base}/api/project/architecture/metrics/refresh`;
         const start = (base: string) => request(metricsPath(base), { method: "POST", body: { scope } });
         const status = (base: string) => request(`${metricsPath(base)}?scope=${encodeURIComponent(scope)}`);
@@ -435,8 +457,8 @@ test("desktop refreshes each project's metrics and cancels collection when that 
         assert.equal((await status(other)).body.state, "idle");
         const completed = await settled(project);
         assert.equal(completed.body.state, "succeeded", JSON.stringify(completed.body));
-        const identity = await resolveLocalProjectIdentity(environment.project, environment.env);
-        const snapshots = await readCrapSnapshots(identity.dataDirectory);
+        const dataDirectory = projectDataDirectory(environment.env, metricsProjectId);
+        const snapshots = await readCrapSnapshots(dataDirectory);
         assert.equal(snapshots[0]?.collectedAt, completed.body.collectedAt);
         assert.equal(snapshots[0]?.files[0]?.functions[0]?.crap, 2);
         const graph = await request(`${project}/api/project/architecture`);
@@ -455,7 +477,7 @@ test("desktop refreshes each project's metrics and cancels collection when that 
         const failed = await settled(project);
         assert.equal(failed.body.state, "failed");
         assert.match(readString(failed.body, "error"), /CRAP tests failed/);
-        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), snapshots);
+        assert.deepEqual(await readCrapSnapshots(dataDirectory), snapshots);
 
         const marker = join(environment.project, "metrics-test-pid");
         await writeFile(testPath, [
@@ -477,9 +499,12 @@ test("desktop refreshes each project's metrics and cancels collection when that 
         assert.equal((await request(project, { method: "DELETE" })).status, 204);
         assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
         assert.equal((await status(project)).status, 404);
-        assert.equal(await open(environment.project), project);
+        // 关闭后重新打开同一项目：项目标识不变，指标快照仍属于该项目的数据目录。
+        const reopened = await request(`/api/project-registry/${metricsProjectId}/open`, { method: "POST" });
+        assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+        assert.equal(readString(reopened.body, "projectId"), metricsProjectId);
         assert.equal((await status(project)).body.state, "idle");
-        assert.deepEqual(await readCrapSnapshots(identity.dataDirectory), snapshots);
+        assert.deepEqual(await readCrapSnapshots(dataDirectory), snapshots);
     } finally {
         await server.close();
         await environment.cleanup();

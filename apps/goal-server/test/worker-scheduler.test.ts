@@ -1051,7 +1051,7 @@ test("启动发现不可达登记且队列绑定仍在时，补录退出证据�
         const claimed = await fixture.triggers.claimNextGoal(fixture.owner, "worker-lost", "generation-lost");
         assert.equal(claimed, goalId);
         await createWorkerProcessRegistration(fixture.dataDirectory, "worker-lost", "generation-lost",
-            { projectRoot: fixture.workspace, executionRoot: fixture.workspace });
+            { projectRoot: fixture.workspace, executionRoot: fixture.workspace }, []);
 
         await fixture.scheduler.pump();
 

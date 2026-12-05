@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Readable } from "node:stream";
@@ -156,24 +156,38 @@ async function run(): Promise<void> {
         assert.deepEqual(listed.body.projects, []);
         ok("the host starts without an open project");
 
-        const opened = await api(origin, "/api/projects", {
+        const registered = await api(origin, "/api/project-registry", {
+            method: "POST",
+            body: { name: basename(project) },
+        });
+        assert.equal(registered.status, 200, JSON.stringify(registered.body));
+        const projectId = readString(registered.body.project as Record<string, unknown>, "projectId");
+        const folderAdded = await api(origin, `/api/project-registry/${projectId}/folders`, {
             method: "POST",
             body: { directory: project },
         });
+        assert.equal(folderAdded.status, 200, JSON.stringify(folderAdded.body));
+        const folders = (folderAdded.body.project as { folders?: readonly Record<string, unknown>[] }).folders ?? [];
+        const folderId = readString(folders[0] ?? {}, "folderId");
+        const mainFolder = await api(origin, `/api/project-registry/${projectId}/main-folder`, {
+            method: "PUT",
+            body: { folderId },
+        });
+        assert.equal(mainFolder.status, 200, JSON.stringify(mainFolder.body));
+        const opened = await api(origin, `/api/project-registry/${projectId}/open`, { method: "POST" });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
-        const workspaceId = readString(opened.body, "workspaceId");
         ok("project open loads every bundled prompt asset");
 
-        const catalog = await api(origin, `/api/projects/${workspaceId}/models`);
+        const catalog = await api(origin, `/api/projects/${projectId}/models`);
         assert.equal(catalog.status, 200, JSON.stringify(catalog.body));
         assert.equal(catalog.body.currentModelId, MODEL_ID);
         ok("the project model catalog follows the host settings");
 
-        const goals = `/api/projects/${workspaceId}/goals`;
-        await completeQuestionGoal(origin, goals, workspaceId);
+        const goals = `/api/projects/${projectId}/goals`;
+        await completeQuestionGoal(origin, goals, projectId);
         ok("a scripted Goal completes through the bundled sidecar and Worker");
 
-        await startHangingGoal(origin, goals, workspaceId, hangMarker);
+        await startHangingGoal(origin, goals, projectId, hangMarker);
         ok("a second Goal is running when shutdown begins");
 
         const workers = await workerPidsUnder(sidecarPid, target.assets);
@@ -196,7 +210,7 @@ async function run(): Promise<void> {
     }
 }
 
-async function completeQuestionGoal(origin: string, goals: string, workspaceId: string): Promise<void> {
+async function completeQuestionGoal(origin: string, goals: string, projectId: string): Promise<void> {
     const created = await api(origin, goals, {
         method: "POST",
         body: { goalId: QUESTION_GOAL_ID, inputId: "smoke-question", intent: QUESTION_INTENT },
@@ -204,7 +218,7 @@ async function completeQuestionGoal(origin: string, goals: string, workspaceId: 
     assert.equal(created.status, 202, JSON.stringify(created.body));
     const runId = readString(created.body, "runId");
 
-    const waiting = await waitForSession(origin, workspaceId, QUESTION_GOAL_ID, (session) =>
+    const waiting = await waitForSession(origin, projectId, QUESTION_GOAL_ID, (session) =>
         session.waitingFor === "ask_user");
     const interaction = readInteraction(waiting);
     const details = await api(
@@ -227,7 +241,7 @@ async function completeQuestionGoal(origin: string, goals: string, workspaceId: 
     });
     assert.equal(answered.status, 202, JSON.stringify(answered.body));
 
-    const completed = await waitForSession(origin, workspaceId, QUESTION_GOAL_ID, (session) =>
+    const completed = await waitForSession(origin, projectId, QUESTION_GOAL_ID, (session) =>
         session.runStatus === "completed");
     assert.equal(completed.runId, runId);
 
@@ -244,7 +258,7 @@ async function completeQuestionGoal(origin: string, goals: string, workspaceId: 
 async function startHangingGoal(
     origin: string,
     goals: string,
-    workspaceId: string,
+    projectId: string,
     hangMarker: string,
 ): Promise<void> {
     const created = await api(origin, goals, {
@@ -252,7 +266,7 @@ async function startHangingGoal(
         body: { goalId: HANG_GOAL_ID, inputId: "smoke-hang", intent: HANG_INTENT },
     });
     assert.equal(created.status, 202, JSON.stringify(created.body));
-    await waitForSession(origin, workspaceId, HANG_GOAL_ID, (session) => session.runStatus === "running");
+    await waitForSession(origin, projectId, HANG_GOAL_ID, (session) => session.runStatus === "running");
     await waitForFile(hangMarker);
 }
 
@@ -410,11 +424,11 @@ interface SessionState extends Record<string, unknown> {
 
 async function waitForSession(
     origin: string,
-    workspaceId: string,
+    projectId: string,
     goalId: string,
     predicate: (session: SessionState) => boolean,
 ): Promise<SessionState> {
-    const path = `/api/projects/${workspaceId}/goals/${goalId}?view=state`;
+    const path = `/api/projects/${projectId}/goals/${goalId}?view=state`;
     const deadline = Date.now() + GOAL_TIMEOUT_MS;
     let last = "unreadable";
     while (Date.now() < deadline) {

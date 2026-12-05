@@ -11,7 +11,7 @@ import type { Goal, GoalUserAction } from "../../../packages/runtime/src/index";
 import {
     readSettingsSnapshot,
     resolveLazyGoalHomePaths,
-    resolveWorkspaceHomePaths,
+    resolveProjectHomePaths,
 } from "../../../packages/config/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { goalSnapshotPath } from "../../../packages/storage/src/goal-workspace-layout";
@@ -21,11 +21,10 @@ import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
 import { LocalHost, ProjectClosingError } from "../src/local-host";
 import {
     ProjectGoalUnreadableError,
-    resolveLocalProjectIdentity,
+    type LocalProjectOpenRequest,
     type ProjectInstance,
 } from "../src/project-instance";
 import { DESKTOP_PROJECT_RUNTIME_ENV } from "../src/runtime";
-import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
 
 const require = createRequire(import.meta.url);
 require("./support/scripted-model-fetch.cjs");
@@ -38,12 +37,12 @@ test("a local host runs two projects and resumes a detached run after reopening"
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     try {
         const [a, aAgain, b] = await Promise.all([
-            host.openProject(environment.projectA),
-            host.openProject(environment.projectA),
-            host.openProject(environment.projectB),
+            host.openProject(environment.open(environment.projectA)),
+            host.openProject(environment.open(environment.projectA)),
+            host.openProject(environment.open(environment.projectB)),
         ]);
         assert.equal(aAgain, a, "concurrent opens of the same project share one instance");
-        assert.notEqual(a.workspaceId, b.workspaceId);
+        assert.notEqual(a.projectId, b.projectId);
 
         const aCreated = await a.createGoal({
             goalId: GOAL_ID,
@@ -64,7 +63,7 @@ test("a local host runs two projects and resumes a detached run after reopening"
         const aAnswer = answerFor(aWaiting);
         const bAnswer = answerFor(bWaiting);
 
-        await host.closeProject(a.workspaceId);
+        await host.closeProject(a.projectId);
         await assert.rejects(a.readGoalState(GOAL_ID), /closed/i);
         await b.respond({
             goalId: GOAL_ID,
@@ -76,7 +75,7 @@ test("a local host runs two projects and resumes a detached run after reopening"
         const bCompleted = await waitForGoal(b, GOAL_ID, (goal) => goal.state.run.status === "completed");
         assert.equal(bCompleted.state.run.id, bWaiting.state.run.id);
 
-        const reopened = await host.openProject(environment.projectA);
+        const reopened = await host.openProject(environment.open(environment.projectA));
         assert.notEqual(reopened, a);
         const restored = await reopened.readGoalState(GOAL_ID);
         assert.ok(restored !== undefined);
@@ -102,7 +101,7 @@ test("a local host runs two projects and resumes a detached run after reopening"
         );
 
         await reopened.close();
-        const reopenedAgain = await host.openProject(environment.projectA);
+        const reopenedAgain = await host.openProject(environment.open(environment.projectA));
         assert.notEqual(reopenedAgain, reopened);
         assert.equal((await reopenedAgain.readGoalState(GOAL_ID))?.state.run.id, aWaiting.state.run.id);
     } finally {
@@ -117,7 +116,7 @@ test("the project interface restores a waiting Goal and its committed answer aft
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "interface-goal";
     try {
-        let project = await host.openProject(environment.projectA);
+        let project = await host.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "interface-create",
@@ -156,8 +155,8 @@ test("the project interface restores a waiting Goal and its committed answer aft
         assert.equal(firstEvent.value.state.runStatus, "waiting");
         firstSubscription.close();
 
-        await host.closeProject(project.workspaceId);
-        project = await host.openProject(environment.projectA);
+        await host.closeProject(project.projectId);
+        project = await host.openProject(environment.open(environment.projectA));
         const restoredState = await project.readState(goalId);
         assert.equal(restoredState?.runId, waiting.state.run.id);
         assert.equal(restoredState?.runStatus, "waiting");
@@ -231,7 +230,7 @@ test("a project subscription receives Worker generation and its committed answer
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "interface-live-output";
     try {
-        const project = await host.openProject(environment.projectA);
+        const project = await host.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "interface-live-output-create",
@@ -297,8 +296,8 @@ test("host settings writes validate versions with every project closed", { timeo
     const environment = await createEnvironment();
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     try {
-        const project = await host.openProject(environment.projectA);
-        await host.closeProject(project.workspaceId);
+        const project = await host.openProject(environment.open(environment.projectA));
+        await host.closeProject(project.projectId);
         const settingsFile = resolveLazyGoalHomePaths(environment.env).settingsFile;
         await writeFile(settingsFile, '{\n  "providers": {}\n}\n', { mode: 0o600 });
         const snapshot = await readSettingsSnapshot(settingsFile);
@@ -340,7 +339,7 @@ test("the project interface reviews and resumes an approval after reopening", { 
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "interface-approval";
     try {
-        let project = await host.openProject(environment.projectA);
+        let project = await host.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "interface-approval-create",
@@ -351,8 +350,8 @@ test("the project interface reviews and resumes an approval after reopening", { 
         const actionId = waiting.state.run.pendingAction?.action.actionId;
         assert.ok(actionId !== undefined);
 
-        await host.closeProject(project.workspaceId);
-        project = await host.openProject(environment.projectA);
+        await host.closeProject(project.projectId);
+        project = await host.openProject(environment.open(environment.projectA));
         const interaction = await project.readInteraction(goalId);
         assert.equal(interaction?.view.kind, "action_approval");
         assert.equal(interaction?.detail.kind, "action_approval");
@@ -421,7 +420,7 @@ test("the project interface resumes a confirmed Worker exit with explicit acknow
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "interface-recovery";
     try {
-        const project = await host.openProject(environment.projectA);
+        const project = await host.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "interface-recovery-create",
@@ -523,8 +522,8 @@ test("project subscriptions isolate two projects that share a Goal ID", { timeou
     const goalId = "shared-interface-goal";
     try {
         const [a, b] = await Promise.all([
-            host.openProject(environment.projectA),
-            host.openProject(environment.projectB),
+            host.openProject(environment.open(environment.projectA)),
+            host.openProject(environment.open(environment.projectB)),
         ]);
         await a.createGoal({ goalId, inputId: "a-interface-create", intent: "Ask the user one question, then wait for input." });
         await b.createGoal({ goalId, inputId: "b-interface-create", intent: "Ask the user one question, then wait for input." });
@@ -587,17 +586,16 @@ test("a failed project startup releases its lock and leaves other projects usabl
     const environment = await createEnvironment();
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     try {
-        const homePaths = resolveLazyGoalHomePaths(environment.env);
-        const workspacePaths = await resolveWorkspaceHomePaths(
-            homePaths,
-            await resolveWorkspaceIdentityRoot(environment.projectA),
+        const projectPaths = resolveProjectHomePaths(
+            resolveLazyGoalHomePaths(environment.env),
+            environment.open(environment.projectA).projectId,
         );
-        const blockedTriggerPath = join(workspacePaths.workspaceDirectory, "triggers.db");
+        const blockedTriggerPath = join(projectPaths.projectDirectory, "triggers.db");
         await mkdir(blockedTriggerPath, { recursive: true });
 
-        await assert.rejects(host.openProject(environment.projectA), /EISDIR|directory|illegal operation/i);
+        await assert.rejects(host.openProject(environment.open(environment.projectA)), /EISDIR|directory|illegal operation/i);
 
-        const b = await host.openProject(environment.projectB);
+        const b = await host.openProject(environment.open(environment.projectB));
         const bCreated = await b.createGoal({
             goalId: "project-b-goal",
             inputId: "b-create",
@@ -606,7 +604,7 @@ test("a failed project startup releases its lock and leaves other projects usabl
         const bWaiting = await waitForGoal(b, bCreated.id, (goal) => goal.state.run.status === "waiting");
 
         await rm(blockedTriggerPath, { recursive: true, force: true });
-        const a = await host.openProject(environment.projectA);
+        const a = await host.openProject(environment.open(environment.projectA));
         const aCreated = await a.createGoal({
             goalId: "project-a-goal",
             inputId: "a-create",
@@ -616,7 +614,7 @@ test("a failed project startup releases its lock and leaves other projects usabl
 
         assert.equal(bWaiting.state.run.status, "waiting");
         assert.equal(aWaiting.state.run.status, "waiting");
-        assert.notEqual(a.workspaceId, b.workspaceId);
+        assert.notEqual(a.projectId, b.projectId);
     } finally {
         await host.close().catch(() => undefined);
         await killWorkerProcesses();
@@ -628,10 +626,11 @@ test("the host reports incomplete project startup cleanup", async (context) => {
     const environment = await createEnvironment();
     const host = new LocalHost({ env: environment.env });
     try {
-        const workspacePaths = await resolveWorkspaceHomePaths(
-            resolveLazyGoalHomePaths(environment.env), await resolveWorkspaceIdentityRoot(environment.projectA),
+        const projectPaths = resolveProjectHomePaths(
+            resolveLazyGoalHomePaths(environment.env),
+            environment.open(environment.projectA).projectId,
         );
-        await mkdir(join(workspacePaths.workspaceDirectory, "triggers.db"), { recursive: true });
+        await mkdir(join(projectPaths.projectDirectory, "triggers.db"), { recursive: true });
 
         const release = SupervisorOwnership.prototype.close;
         context.mock.method(SupervisorOwnership.prototype, "close", async function (this: SupervisorOwnership) {
@@ -640,7 +639,7 @@ test("the host reports incomplete project startup cleanup", async (context) => {
         }, { times: 1 });
 
         let startupFailure: unknown;
-        await assert.rejects(host.openProject(environment.projectA), (error: unknown) => {
+        await assert.rejects(host.openProject(environment.open(environment.projectA)), (error: unknown) => {
             startupFailure = error;
             return error instanceof AggregateError && /cleanup was incomplete/.test(error.message);
         });
@@ -659,7 +658,7 @@ test("project close reports an unsettled operation and retains ownership until i
     const releaseRead = Promise.withResolvers<undefined>();
     const releasedLock = Promise.withResolvers<void>();
     try {
-        const project = await host.openProject(environment.projectA);
+        const project = await host.openProject(environment.open(environment.projectA));
         const restore = JsonFileGoalStore.prototype.restore;
         context.mock.method(JsonFileGoalStore.prototype, "restore", function (this: JsonFileGoalStore, goalId: string) {
             return goalId === "blocked-read" ? releaseRead.promise : restore.call(this, goalId);
@@ -670,12 +669,12 @@ test("project close reports an unsettled operation and retains ownership until i
             releasedLock.resolve();
         });
         const read = project.readGoalState("blocked-read");
-        await assert.rejects(host.closeProject(project.workspaceId), /did not settle within the grace period/);
-        await assert.rejects(otherHost.openProject(environment.projectA), /locked/i);
+        await assert.rejects(host.closeProject(project.projectId), /did not settle within the grace period/);
+        await assert.rejects(otherHost.openProject(environment.open(environment.projectA)), /locked/i);
         releaseRead.resolve(undefined);
         await read;
         await releasedLock.promise;
-        await otherHost.openProject(environment.projectA);
+        await otherHost.openProject(environment.open(environment.projectA));
     } finally {
         releaseRead.resolve(undefined);
         await host.close().catch(() => undefined);
@@ -690,8 +689,8 @@ test("reopening a project that is still closing fails fast and succeeds after se
     const releaseRead = Promise.withResolvers<undefined>();
     const releasedLock = Promise.withResolvers<void>();
     try {
-        const projectA = await host.openProject(environment.projectA);
-        const projectB = await host.openProject(environment.projectB);
+        const projectA = await host.openProject(environment.open(environment.projectA));
+        const projectB = await host.openProject(environment.open(environment.projectB));
         const restore = JsonFileGoalStore.prototype.restore;
         context.mock.method(JsonFileGoalStore.prototype, "restore", function (this: JsonFileGoalStore, goalId: string) {
             return goalId === "blocked-read" ? releaseRead.promise : restore.call(this, goalId);
@@ -702,19 +701,19 @@ test("reopening a project that is still closing fails fast and succeeds after se
             releasedLock.resolve();
         });
         const read = projectA.readGoalState("blocked-read");
-        await assert.rejects(host.closeProject(projectA.workspaceId), /did not settle within the grace period/);
+        await assert.rejects(host.closeProject(projectA.projectId), /did not settle within the grace period/);
 
         // 关闭请求已超时，但资源仍在结算：同一宿主重开立即报告仍在关闭。
-        await assert.rejects(host.openProject(environment.projectA), (error: unknown) => error instanceof ProjectClosingError);
-        assert.deepEqual(host.listProjects().map((item) => item.workspaceId), [projectB.workspaceId]);
+        await assert.rejects(host.openProject(environment.open(environment.projectA)), (error: unknown) => error instanceof ProjectClosingError);
+        assert.deepEqual(host.listProjects().map((item) => item.projectId), [projectB.projectId]);
         // 其他项目在 A 结算期间仍可受理请求。
         assert.equal(await projectB.readGoalState("missing-goal"), undefined);
 
         releaseRead.resolve(undefined);
         await read;
         await releasedLock.promise;
-        const reopened = await waitForProjectOpen(host, environment.projectA);
-        assert.equal(reopened.workspaceId, projectA.workspaceId, "settlement releases the lock for the same workspace identity");
+        const reopened = await waitForProjectOpen(host, environment.open(environment.projectA));
+        assert.equal(reopened.projectId, projectA.projectId, "settlement releases the lock for the same workspace identity");
     } finally {
         releaseRead.resolve(undefined);
         await host.close().catch(() => undefined);
@@ -730,7 +729,7 @@ test("a blocked Run is cancelled after its execution owner exits", { timeout: 12
     const host = new LocalHost({ env: environment.env });
     const restartedHost = new LocalHost({ env: environment.env });
     try {
-        const project = await host.openProject(environment.projectA);
+        const project = await host.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "blocked-create",
@@ -767,7 +766,7 @@ test("a blocked Run is cancelled after its execution owner exits", { timeout: 12
         await new Promise((resolve) => setTimeout(resolve, 250));
         assert.equal((await project.readGoalState(goalId))?.state.run.status, "cancelled");
         await host.close().catch(() => undefined);
-        const reopened = await restartedHost.openProject(environment.projectA);
+        const reopened = await restartedHost.openProject(environment.open(environment.projectA));
         assert.equal((await reopened.readGoalState(goalId))?.state.run.id, runId);
         assert.equal((await reopened.readGoalState(goalId))?.state.run.status, "cancelled");
     } finally {
@@ -785,7 +784,7 @@ test("a settled unreadable Goal is isolated while the project opens normally", {
     const firstHost = new LocalHost({ env: environment.env });
     const secondHost = new LocalHost({ env: environment.env });
     try {
-        const project = await firstHost.openProject(environment.projectA);
+        const project = await firstHost.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId: readableGoalId,
             inputId: "readable-create",
@@ -809,12 +808,12 @@ test("a settled unreadable Goal is isolated while the project opens normally", {
         await waitForGoal(project, isolatedGoalId, (goal) => goal.state.run.status === "completed");
         await firstHost.close();
 
-        const identity = await resolveLocalProjectIdentity(environment.projectA, environment.env);
-        const snapshotPath = goalSnapshotPath(join(identity.dataDirectory, "goals"), isolatedGoalId);
+        const dataDirectory = projectDataDirectory(environment, environment.projectA);
+        const snapshotPath = goalSnapshotPath(join(dataDirectory, "goals"), isolatedGoalId);
         const corrupted = "{\"metadata\":{\"schemaVersion\":1}}";
         await writeFile(snapshotPath, corrupted);
 
-        const reopened = await secondHost.openProject(environment.projectA);
+        const reopened = await secondHost.openProject(environment.open(environment.projectA));
         assert.deepEqual(reopened.unreadableGoals(), [{ goalId: isolatedGoalId, category: "invalid_snapshot" }]);
         assert.equal(await readFile(snapshotPath, "utf8"), corrupted, "the isolated snapshot keeps its original bytes");
         assert.equal((await reopened.readGoalState(readableGoalId))?.state.run.status, "waiting");
@@ -835,7 +834,7 @@ test("opening refuses a project whose pending-recovery Goal snapshot is unreadab
     const firstHost = new LocalHost({ env: environment.env });
     const secondHost = new LocalHost({ env: environment.env });
     try {
-        const project = await firstHost.openProject(environment.projectA);
+        const project = await firstHost.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "unreadable-create",
@@ -844,20 +843,20 @@ test("opening refuses a project whose pending-recovery Goal snapshot is unreadab
         await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
         await firstHost.close();
 
-        const identity = await resolveLocalProjectIdentity(environment.projectA, environment.env);
-        const snapshotPath = goalSnapshotPath(join(identity.dataDirectory, "goals"), goalId);
+        const dataDirectory = projectDataDirectory(environment, environment.projectA);
+        const snapshotPath = goalSnapshotPath(join(dataDirectory, "goals"), goalId);
         const original = await readFile(snapshotPath, "utf8");
         const corrupted = original.slice(0, Math.floor(original.length / 2));
         await writeFile(snapshotPath, corrupted);
 
-        await assert.rejects(secondHost.openProject(environment.projectA), (error: unknown) => {
+        await assert.rejects(secondHost.openProject(environment.open(environment.projectA)), (error: unknown) => {
             assert.ok(error instanceof ProjectGoalUnreadableError);
             assert.equal(error.diagnosis.goalId, goalId);
             assert.equal(error.diagnosis.category, "invalid_snapshot");
             return true;
         });
         assert.equal(await readFile(snapshotPath, "utf8"), corrupted, "the refused snapshot keeps its original bytes");
-        const triggers = new TriggerStore(join(identity.dataDirectory, "triggers.db"));
+        const triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
         try {
             assert.equal(triggers.workerRecovery(goalId)?.status, "pending", "recovery evidence is preserved");
         } finally {
@@ -890,7 +889,17 @@ interface TestEnvironment {
     readonly projectA: string;
     readonly projectB: string;
     readonly env: NodeJS.ProcessEnv;
+    /** 以测试目录为主目录构造打开请求；每个目录固定对应一个项目。 */
+    readonly open: (directory: string) => LocalProjectOpenRequest;
     readonly cleanup: () => Promise<void>;
+}
+
+/** 测试目录对应的项目数据目录。 */
+function projectDataDirectory(environment: TestEnvironment, directory: string): string {
+    return resolveProjectHomePaths(
+        resolveLazyGoalHomePaths(environment.env),
+        environment.open(directory).projectId,
+    ).projectDirectory;
 }
 
 test("host exit terminates the Worker while project close keeps it adoptable", { timeout: 120_000 }, async () => {
@@ -899,7 +908,7 @@ test("host exit terminates the Worker while project close keeps it adoptable", {
     const secondHost = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "host-exit-goal";
     try {
-        const project = await firstHost.openProject(environment.projectA);
+        const project = await firstHost.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "host-exit-create",
@@ -907,14 +916,14 @@ test("host exit terminates the Worker while project close keeps it adoptable", {
         });
         const waiting = await waitForGoal(project, goalId, (goal) => goal.state.run.status === "waiting");
 
-        await firstHost.closeProject(project.workspaceId);
-        const adopted = await firstHost.openProject(environment.projectA);
+        await firstHost.closeProject(project.projectId);
+        const adopted = await firstHost.openProject(environment.open(environment.projectA));
         assert.equal((await adopted.readState(goalId))?.needsRecovery, false);
         assert.equal((await adopted.readGoalState(goalId))?.state.run.status, "waiting");
 
         await firstHost.close();
 
-        const restarted = await secondHost.openProject(environment.projectA);
+        const restarted = await secondHost.openProject(environment.open(environment.projectA));
         const recovered = await restarted.readState(goalId);
         assert.equal(recovered?.runStatus, "waiting");
         assert.equal(recovered?.needsRecovery, true);
@@ -956,7 +965,7 @@ test("the next host recovers a Goal after the previous host exit", { timeout: 12
     const goalId = "cli-exit-goal";
     try {
         firstHost = new LocalHost({ env: environment.env });
-        const project = await firstHost.openProject(environment.projectA);
+        const project = await firstHost.openProject(environment.open(environment.projectA));
         await project.createGoal({
             goalId,
             inputId: "cli-exit-create",
@@ -967,7 +976,7 @@ test("the next host recovers a Goal after the previous host exit", { timeout: 12
         await firstHost.close();
 
         secondHost = new LocalHost({ env: environment.env });
-        const reopened = await secondHost.openProject(environment.projectA);
+        const reopened = await secondHost.openProject(environment.open(environment.projectA));
         const recovered = await reopened.readState(goalId);
         assert.equal(recovered?.runStatus, "waiting");
         assert.equal(recovered?.needsRecovery, true);
@@ -1033,11 +1042,20 @@ async function createEnvironment(): Promise<TestEnvironment> {
         LLM_TOKENIZER_ENCODING: "cl100k_base",
         NODE_OPTIONS: nodeOptions,
     };
+    const projectIds = new Map<string, string>([
+        [projectA, "test-project-a"],
+        [projectB, "test-project-b"],
+    ]);
     return {
         root,
         projectA,
         projectB,
         env,
+        open: (directory) => {
+            const projectId = projectIds.get(directory);
+            if (projectId === undefined) throw new Error(`Unknown test project directory: ${directory}`);
+            return { projectId, mainFolderRoot: directory };
+        },
         cleanup: async () => { await rm(root, { recursive: true, force: true }); },
     };
 }
@@ -1108,11 +1126,15 @@ async function waitForGoal(
 }
 
 /** 等待项目结算完成并成功打开；仍在关闭时按固定间隔重试。 */
-async function waitForProjectOpen(host: LocalHost, directory: string, timeoutMs = 15_000): Promise<ProjectInstance> {
+async function waitForProjectOpen(
+    host: LocalHost,
+    request: LocalProjectOpenRequest,
+    timeoutMs = 15_000,
+): Promise<ProjectInstance> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
         try {
-            return await host.openProject(directory);
+            return await host.openProject(request);
         } catch (error) {
             if (!(error instanceof ProjectClosingError) || Date.now() >= deadline) throw error;
             await new Promise((resolve) => setTimeout(resolve, 25));

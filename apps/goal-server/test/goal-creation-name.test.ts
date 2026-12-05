@@ -101,6 +101,7 @@ async function createHarness(summaryAdapter: LLMAdapter): Promise<CreationHarnes
         externalId: "browser-owner",
         root,
         project: new ProjectInstance({
+            projectId: "test-project",
             runtime: root,
             owner,
             triggers,

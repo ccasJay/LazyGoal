@@ -6,7 +6,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
-import { createRuntimeComposition, decodeWorkerInteractionPayload, DESKTOP_PROJECT_RUNTIME_ENV, readWorkerQueueInput, type WorkerLiveActivity, type WorkerModelSelectionOutcome, type WorkerProgress, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./runtime/index";
+import { createRuntimeComposition, decodeWorkerInteractionPayload, DESKTOP_PROJECT_RUNTIME_ENV, readWorkerQueueInput, WORKER_ADDITIONAL_ROOTS_ENV, type WorkerLiveActivity, type WorkerModelSelectionOutcome, type WorkerProgress, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./runtime/index";
 import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
@@ -72,6 +72,21 @@ function requiredEnvironment(name: string): string {
     return value;
 }
 
+/**
+ * 解析 Supervisor 传入的附加根目录。
+ *
+ * @remarks 缺省表示本项目没有附加目录；值必须是 JSON 字符串数组，非法内容直接抛错，避免用
+ * 一个静默的空集合假装工具仍能访问用户挂载的目录。
+ */
+function readAdditionalRoots(value: string | undefined): readonly string[] {
+    if (value === undefined || value.trim() === "") return [];
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.some((root: unknown) => typeof root !== "string" || root.trim() === "")) {
+        throw new Error("Worker additional roots configuration is invalid");
+    }
+    return parsed;
+}
+
 const workerId = requiredEnvironment("LAZYGOAL_WORKER_ID");
 const generation = requiredEnvironment("LAZYGOAL_WORKER_GENERATION");
 const dataDirectory = requiredEnvironment("LAZYGOAL_WORKER_DATA_DIRECTORY");
@@ -79,6 +94,7 @@ const workspaceIdentityRoot = requiredEnvironment("LAZYGOAL_WORKSPACE_IDENTITY_R
 const socketPath = requiredEnvironment("LAZYGOAL_WORKER_SOCKET_PATH");
 const journalPath = requiredEnvironment("LAZYGOAL_WORKER_JOURNAL_PATH");
 const secret = requiredEnvironment("LAZYGOAL_WORKER_SECRET");
+const additionalRoots = readAdditionalRoots(process.env[WORKER_ADDITIONAL_ROOTS_ENV]);
 const desktopRuntime = process.env[DESKTOP_PROJECT_RUNTIME_ENV] === "1";
 if (process.send === undefined) throw new Error("Worker process IPC is unavailable");
 
@@ -103,6 +119,7 @@ function ensureRuntime(): Promise<Awaited<ReturnType<typeof createRuntimeComposi
             cwd: process.cwd(),
             workspaceIdentityRoot,
             dataDirectory,
+            additionalRoots,
             goalStore,
             // Worker 执行的是各自快照里的选型，进程级默认选型可以缺省。
             allowUnconfiguredModels: true,

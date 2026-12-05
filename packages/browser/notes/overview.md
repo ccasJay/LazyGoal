@@ -29,7 +29,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 所有 JSON 请求体先经传输层校验（Content-Type、字节上限与 UTF-8/JSON 解码），再由 `@lazygoal/web-contracts` 生成的命令绑定读取并剥离未知字段；route 保留 wire ID、路径身份、kind/跨字段关系、固定 HTTP 错误映射与有界未知字段诊断，不维护第二套 body 字段白名单。Provider 动作端点只接受已声明的查询字段，`apiKey: null` 与空白值被合同拒绝。
 
-`POST /api/goals/:goalId/inputs` 受理统一会话输入联合：`message`、`steer`、`interrupt`、`respond`、`resume`、`queue_control` 与 `compact`，每项都携带 Goal 内稳定 `inputId`。`compact` 只携带目标 `runId`，由 Runtime 绑定 Goal 的当前 Epoch 执行一轮整理：不写入对话、不创建业务 Run；无法切换窗口时以 `context_compaction_unavailable` 返回稳定原因。Browser 只做严格 wire 校验与安全投影，受理、去重、队列、执行所有权与恢复判定全部委派 Runtime 会话所有者：新受理返回 202，同身份同载荷的既有收据返回 200，业务拒绝返回稳定错误码（字段错误 400、文本超限 413、Goal 缺失 404、身份／状态／容量冲突与 busy 409、关闭或保存结果不明 503）。`respond` 携带当前 `runId`、`requestId` 与问答回答或 Action 批准／拒绝／恢复载荷，由 Runtime 再次校验等待类型与身份；旧身份、错配等待点或载荷冲突不写入收据，普通文本也不能代答结构化等待。`GET /api/goals/:goalId/inputs/:inputId` 按身份返回持久化收据及应用关联，未找到与读取失败分别返回明确结果。
+`POST /api/goals/:goalId/inputs` 受理统一会话输入联合：`message`、`steer`、`interrupt`、`respond`、`resume`、`queue_control` 与 `compact`，每项都携带 Goal 内稳定 `inputId`。端口通过 `goalWorkspaceMount` 报告 Goal 授权的项目目录是否仍在项目挂载范围内：`unmounted` 时 `message`、`spec`、`respond`、`resume` 与 `retry` 在受理前返回 `400 goal_workspace_unmounted` 与 `directory`，`interrupt`、`steer`、`queue_control` 与 `compact` 不推进执行因此不受限制；`POST /api/goals/:goalId/supervisor` 的提升同样先做该判定，卸任不做；`POST /api/control` 的 `session_input` 以同一错误码拒绝同一组输入（收据只携带错误码，原目录来自 Goal 列表的执行位置）。读取列表、详情、Activity、Trajectory 与归档不经过该判定。端口省略该能力或判定失败时不阻止受理，由既有受理路径给出结论。`compact` 只携带目标 `runId`，由 Runtime 绑定 Goal 的当前 Epoch 执行一轮整理：不写入对话、不创建业务 Run；无法切换窗口时以 `context_compaction_unavailable` 返回稳定原因。Browser 只做严格 wire 校验与安全投影，受理、去重、队列、执行所有权与恢复判定全部委派 Runtime 会话所有者：新受理返回 202，同身份同载荷的既有收据返回 200，业务拒绝返回稳定错误码（字段错误 400、文本超限 413、Goal 缺失 404、身份／状态／容量冲突与 busy 409、关闭或保存结果不明 503）。`respond` 携带当前 `runId`、`requestId` 与问答回答或 Action 批准／拒绝／恢复载荷，由 Runtime 再次校验等待类型与身份；旧身份、错配等待点或载荷冲突不写入收据，普通文本也不能代答结构化等待。`GET /api/goals/:goalId/inputs/:inputId` 按身份返回持久化收据及应用关联，未找到与读取失败分别返回明确结果。
 
 `GET /api/goals/:goalId/actions/:actionId?runId=...` 仅在该 Goal/Run 仍处于对应 Action 审批等待时返回完整 canonical Tool 输入。常规会话投影只携带限长输入预览；写入类 Tool 额外投影目标路径。`GET /api/goals/:goalId/exemptions?runId=...` 只列出当前 Goal 与 workspace 的边界越界豁免摘要，不暴露精确输入摘要；`DELETE /api/goals/:goalId/exemptions/:exemptionId` 按豁免身份撤销并返回更新后的列表。`GET /api/project/permission-profile` 读取工作区当前档位与修订；`POST /api/project/permission-profile` 携带读取到的修订提交 `sandbox`、`approvals`、`reviewer` 与 `writableRoots`，并发覆盖返回冲突。这些端点均受 BrowserSessionAccess 保护；按 Goal 读取或撤销豁免时，服务层重验当前 Run 身份。
 
@@ -43,17 +43,22 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 ## 项目作用域路由
 
-`createBrowserProjectRoutes` 提供 `POST /api/projects`、`GET /api/projects` 与 `DELETE /api/projects/:workspaceId`，把目录打开、可受理项目列表与关闭委派给宿主端口，只负责稳定的 HTTP 状态码。请求体不是含非空 `directory` 的对象时返回 `400 invalid_project_request`；目录不存在或规范化路径不是目录返回 `400 project_not_found`，其他进程持有项目锁时返回 `409 project_locked`，上一实例仍在结算时打开或关闭返回 `409 project_closing`，宿主 Home 缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；关闭成功返回 `204`，结算未完整完成返回 `500 project_close_failed`。需要读取的 Goal 快照不可读时返回带 `diagnosis` 的 `409 project_goal_unreadable`；项目摘要可携带本次启动被隔离的 `unreadableGoals`。
+`createBrowserProjectRoutes` 只提供 `GET /api/projects` 与 `DELETE /api/projects/:projectId`：前者把已打开项目与登记名称委派给宿主端口，登记表损坏时返回 `500 project_registry_invalid`；后者关闭成功返回 `204`，上一实例仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`，未知项目视为已关闭。项目只能通过登记表路由创建与打开，按目录打开不再提供。
 
-`createBrowserProjectRegistryRoutes` 提供 `GET /api/project-registry`、`POST /api/project-registry` 与
-`POST /api/project-registry/:workspaceId/open`，把「用户添加过哪些项目」「它们当前是否可用」与「按标识打开实例」
-委派给宿主端口。登记项同时携带登记表中的 `workspaceId`、`workspaceRoot` 与本次读取状态：`opened` 表示已装配，
-`closed` 表示尚未打开，`failed` 携带最近一次打开失败的错误码与不可读 Goal 诊断，`unavailable` 表示登记目录当前缺失。
-重复添加同一目录返回已有条目；未登记标识返回 `404 project_not_registered`，登记目录解析出的身份已变化返回
-`409 project_identity_changed`，登记表文件损坏返回 `500 project_registry_invalid`。登记表持久化与串行化属于宿主，
-路由只做请求校验与状态码映射。
+`createBrowserProjectRegistryRoutes` 提供项目登记表的六条路由：`GET /api/project-registry` 返回 `{ projects }`；
+`POST /api/project-registry` 接收 `{ name }` 创建没有目录的项目；`POST /api/project-registry/:projectId/folders` 接收
+`{ directory }` 添加目录；`DELETE /api/project-registry/:projectId/folders/:folderId` 移除目录；
+`PUT /api/project-registry/:projectId/main-folder` 接收 `{ folderId }`（或 `null` 清除）设置主目录；`POST
+/api/project-registry/:projectId/open` 打开实例。写操作都返回 `{ project }`。登记项携带登记表中的 `projectId`、`name`、
+`mainFolderId` 与 `folders[]`（含 `branch` 与 `missing`）以及本次读取状态：`opened` 表示已装配，`closed` 表示尚未打开，
+`failed` 携带最近一次打开失败的错误码与不可读 Goal 诊断，`unavailable` 表示没有主目录或主目录当前缺失。
+未登记项目返回 `404 project_not_registered`，项目内无该目录返回 `404 project_folder_not_found`，磁盘上没有该目录返回
+`400 project_not_found`，没有主目录时打开返回 `409 project_main_folder_required`，请求无效返回 `400 invalid_project_request`，
+登记表文件损坏返回 `500 project_registry_invalid`。登记表持久化与串行化属于宿主，路由只做请求校验与状态码映射。
 
-`createBrowserProjectGoalRoutes` 把现有 Goal 路由整组挂载到 `/api/projects/:workspaceId` 下：项目段后的路径以 `/api/` 开头时原样交给 `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`，因此 JSON 校验、状态码、窄投影与 SSE 编码与单项目 Web 入口共用同一实现。未打开或正在关闭的项目返回 `404 project_not_open`。调用方可通过 `createExtraRoutes(workspaceId)` 为同一项目追加路由；每条路由按自身 `prefix` 挂载，用于补齐 Web 现有只读路由。宿主访问控制由挂载方负责；桌面 sidecar 用独立 Bearer 令牌与 CORS allowlist 保护全部路由。
+`createBrowserGoalArchitectureRoutes` 提供 Goal 级架构路由 `GET /api/goals/:goalId/architecture`、同前缀的 `/source-revision`、`/reference` 与 `GET/POST /metrics/refresh`，项目子应用按 `/api` 前缀挂载后即 `/api/projects/:projectId/api/goals/:goalId/architecture…`。每条请求按 Goal 快照的 `authorization.workspace.executionRoot` 解析扫描根：本地执行读原目录，worktree 执行读该 worktree，切换项目主目录不影响旧 Goal。执行目录不存在或不是目录时返回 `503 architecture_source_missing` 与原目录，不退化为项目根；Goal 不存在返回 `404 goal_not_found`，快照没有授权工作区时返回同样的 503 且不带目录。指标任务按 Goal 串行：同一 Goal 已有采集返回 `409 metrics_refresh_in_progress`，不同 Goal 可以并行，任务状态只在当前路由实例内。项目级 `createBrowserArchitectureRoutes` 仍按项目执行根提供同一组路由。
+
+`createBrowserProjectGoalRoutes` 把现有 Goal 路由整组挂载到 `/api/projects/:projectId` 下：项目段后的路径以 `/api/` 开头时原样交给 `createBrowserGoalRoutes`，其余简写（如 `/goals/...`）补上 `/api`，因此 JSON 校验、状态码、窄投影与 SSE 编码与单项目 Web 入口共用同一实现。未打开或正在关闭的项目返回 `404 project_not_open`。调用方可通过 `createExtraRoutes(projectId)` 为同一项目追加路由；每条路由按自身 `prefix` 挂载，用于补齐 Web 现有只读路由。宿主访问控制由挂载方负责；桌面 sidecar 用独立 Bearer 令牌与 CORS allowlist 保护全部路由。
 
 ## 工作区源码架构
 

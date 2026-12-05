@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { glob, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { ChatGPTPlan } from "../src/chatgpt-plan";
@@ -152,9 +152,24 @@ globalThis.fetch = async (input, init) => {
         const next = await restarted.start(0);
         const status = await liveFetch(`${next.origin}/api/providers/chatgpt-plan`, { headers });
         assert.deepEqual(await status.json(), { status: "connected", email: "fixture@example.test" });
-        const opened = await liveFetch(`${next.origin}/api/projects`, { method: "POST", headers,
-            body: JSON.stringify({ directory: project }) });
-        const openedBody = await opened.json() as { workspaceId: string };
+        const registered = await liveFetch(`${next.origin}/api/project-registry`, { method: "POST", headers,
+            body: JSON.stringify({ name: basename(project) }) });
+        const registeredBody = await registered.json() as { project: { projectId: string } };
+        assert.equal(registered.status, 200, JSON.stringify(registeredBody));
+        const projectId = registeredBody.project.projectId;
+        const folderAdded = await liveFetch(`${next.origin}/api/project-registry/${projectId}/folders`, {
+            method: "POST", headers, body: JSON.stringify({ directory: project }),
+        });
+        const folderBody = await folderAdded.json() as { project: { folders: readonly { folderId: string }[] } };
+        assert.equal(folderAdded.status, 200, JSON.stringify(folderBody));
+        const folderId = folderBody.project.folders[0]?.folderId;
+        assert.ok(folderId !== undefined);
+        const mainFolder = await liveFetch(`${next.origin}/api/project-registry/${projectId}/main-folder`, {
+            method: "PUT", headers, body: JSON.stringify({ folderId }),
+        });
+        assert.equal(mainFolder.status, 200);
+        const opened = await liveFetch(`${next.origin}/api/project-registry/${projectId}/open`, { method: "POST", headers });
+        const openedBody = await opened.json() as { projectId: string };
         assert.equal(opened.status, 200, JSON.stringify(openedBody));
         const refreshModels = () => liveFetch(`${next.origin}/api/providers/chatgpt-plan/models`, { method: "POST", headers });
         modelWindow = 272_000;
@@ -164,13 +179,13 @@ globalThis.fetch = async (input, init) => {
             .providers.openai["chatgpt-plan"].models[0].contextWindow, 128_000);
         modelListUnavailable = false;
         assert.equal((await refreshModels()).status, 200);
-        const catalog = await liveFetch(`${next.origin}/api/projects/${openedBody.workspaceId}/models?name=chatgpt-plan`, { headers });
+        const catalog = await liveFetch(`${next.origin}/api/projects/${projectId}/models?name=chatgpt-plan`, { headers });
         const catalogBody = await catalog.json() as { models: { id: string; selectable: boolean; contextWindowTokens: number; reasoningEfforts: string[] }[] };
         assert.equal(catalog.status, 200, JSON.stringify(catalogBody));
         assert.ok(catalogBody.models.some(entry => entry.id === "fixture-model" && entry.selectable), JSON.stringify(catalogBody));
         assert.deepEqual(catalogBody.models.find(entry => entry.id === "fixture-model")?.reasoningEfforts, ["low", "high"]);
         assert.equal(catalogBody.models.find(entry => entry.id === "fixture-model")?.contextWindowTokens, 272_000);
-        const goals = `${next.origin}/api/projects/${openedBody.workspaceId}/goals`;
+        const goals = `${next.origin}/api/projects/${projectId}/goals`;
         const createGoal = (reasoningEffort: string) => liveFetch(goals, { method: "POST", headers, body: JSON.stringify({
             goalId: "chatgpt-fixture-goal", inputId: "start-fixture", intent: "Verify ChatGPT plan inference.",
             name: "chatgpt-plan", modelId: "fixture-model", reasoningEffort,

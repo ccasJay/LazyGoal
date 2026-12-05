@@ -1,111 +1,146 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 
-import type { BrowserArchitectureGraph } from "../../../../packages/web-contracts/src/index";
-import { browserApi, BrowserApiError } from "../api";
+import type {
+  BrowserArchitectureGraph,
+  BrowserGoalWorkspace,
+} from "../../../../packages/web-contracts/src/index";
+import { BrowserApiError } from "../api";
+import { Button } from "../components/ui/button";
 import { ArchitectureWorkspace } from "./ArchitectureWorkspace";
 import { useArchitectureSourceUpdates } from "./architecture-source-updates";
-import { Button } from "../components/ui/button";
+import {
+  goalArchitectureApi,
+  selectGoalArchitectureFailureView,
+} from "./goal-architecture";
 
 type LoadState =
-  | { kind: "loading" }
-  | { kind: "error"; detail?: string }
+  | { readonly kind: "loading" }
   | {
-      kind: "ready";
-      graph: BrowserArchitectureGraph;
-      /** 产生当前图的成功加载标识；同一 `reloadToken` 只对应一次成功结果。 */
-      loadId: number;
-      refreshing: boolean;
-      refreshFailed: boolean;
-      refreshDetail?: string;
+      readonly kind: "unavailable";
+      readonly explanation: string;
+      /** 显示的原位置：优先取 sidecar 报告的目录，退回到 Goal 记录的执行位置。 */
+      readonly path?: string;
+    }
+  | { readonly kind: "error"; readonly detail?: string }
+  | {
+      readonly kind: "ready";
+      /** 图对应的 Goal；与当前 Goal 不同时按加载中展示，避免显示上一个 Goal 的图。 */
+      readonly goalId: string;
+      readonly graph: BrowserArchitectureGraph;
+      /** 产生当前图的成功加载标识；同一 `goalId` 只对应一次成功结果。 */
+      readonly loadId: number;
+      readonly refreshing: boolean;
+      readonly refreshFailed: boolean;
+      readonly refreshDetail?: string;
     };
 
-/** 架构页所需的工作区身份。 */
+/** Goal 架构视图所需的目标与返回入口。 */
 export interface ArchitecturePageProps {
-  /** 当前工作区根目录；用于按工作区保存与恢复浏览现场，未就绪时为 `undefined`。 */
-  readonly workspaceRoot?: string;
-  /** 当前工作区会话最近成功的扫描结果，用于进入页面时直接恢复画布。 */
-  readonly cachedGraph?: BrowserArchitectureGraph;
-  /** 完整扫描成功后更新工作区会话中的图；请求失败或中止时不调用。 */
-  readonly onGraphLoaded: (graph: BrowserArchitectureGraph) => void;
+  /** Goal 所属项目身份。 */
+  readonly projectId: string;
+  /** 当前选中的 Goal；架构数据按该 Goal 的执行位置读取。 */
+  readonly goalId: string;
+  /** Goal 列表项记录的执行位置；尚未受理或数据缺失时省略。 */
+  readonly workspace?: BrowserGoalWorkspace;
+  /** 返回会话视图。不可用状态只提供该返回入口，不提供重试。 */
+  readonly onViewConversation: () => void;
 }
 
 /**
- * 读取当前工作区源码架构图并交给层级画布。
+ * 显示当前 Goal 实际执行目录的架构，并标明来源。
  *
  * @remarks
- * 没有缓存时显示首次加载状态；带缓存进入时直接显示缓存图并立即检查源码版本。
- * 已有成功结果后的刷新保持画布挂载：成功时替换
- * 图数据，失败时保留上一份成功结果并提示可重试。服务端返回的配置诊断随失败结果显示，
- * 例如指向无效的 `archviewer.json` 配置项。请求在页面卸载或下一次刷新时中止。
- * `workspaceRoot` 只用于按工作区保存与恢复画布浏览现场；未就绪时仍可正常浏览。
- * 已有成功结果后，页面定时检查扫描范围的源码版本；版本与当前图不同时显示
- * **Architecture update available**，用户点击后才重新扫描。检查结果绑定到发起
- * 检查时的成功加载：新图加载后旧结果立即失效并重新检查；刷新期间与提示出现后
- * 暂停检查；刷新失败保留旧图与提示，检查失败静默重试。
+ * 扫描根来自该 Goal 记录的执行位置：本地执行读取原目录，worktree 执行读取该 worktree，
+ * 切换项目主目录不会改变结果。顶部始终显示来源标签（`Local folder` 或 `Worktree`）与绝对
+ * 路径。没有记录执行位置、或 sidecar 报告该目录已删除时显示不可用状态：说明原因、给出原
+ * 位置并提供返回会话的入口，不提供重试，因为重试不会恢复目录。其他读取失败保留重试。
+ *
+ * 主窗口只挂载一个 Architecture 视图；切换 Goal 时按 `goalId` 递增请求令牌，迟到的旧结果
+ * 直接丢弃，不会覆盖当前 Goal 的图或来源。已有成功结果后的刷新保持画布挂载。
  *
  * @example
  * ```tsx
- * <ArchitecturePage workspaceRoot={workspaceRoot} cachedGraph={graph} onGraphLoaded={setGraph} />
+ * <ArchitecturePage projectId={projectId} goalId={goalId} workspace={goal.execution?.workspace}
+ *   onViewConversation={() => setView("conversation")} />
  * ```
  */
-export function ArchitecturePage({ workspaceRoot, cachedGraph, onGraphLoaded }: ArchitecturePageProps) {
-  const [loadState, setLoadState] = useState<LoadState>(() => cachedGraph === undefined
-    ? { kind: "loading" }
-    : { kind: "ready", graph: cachedGraph, loadId: 0, refreshing: false, refreshFailed: false });
-  const [reloadToken, setReloadToken] = useState<number | undefined>(
-    cachedGraph === undefined ? 0 : undefined,
-  );
-  const sourceUpdateAvailable = useArchitectureSourceUpdates({
-    graphRevision: loadState.kind === "ready" ? loadState.graph.sourceRevision : undefined,
-    loadId: loadState.kind === "ready" ? loadState.loadId : undefined,
-    refreshing: loadState.kind === "ready" && loadState.refreshing,
-  });
+export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation }: ArchitecturePageProps) {
+  const api = useMemo(() => goalArchitectureApi(projectId, goalId), [projectId, goalId]);
+  const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
+  const [reloadToken, setReloadToken] = useState(0);
+  const requestId = useRef(0);
+  const workspaceMode = workspace?.mode;
+  const workspaceRoot = workspace?.root;
+  const workspaceProjectRoot = workspace?.projectRoot;
 
   useEffect(() => {
-    if (reloadToken === undefined) return;
+    const id = ++requestId.current;
+    const current = () => requestId.current === id;
+    if (workspaceMode === undefined) {
+      setLoadState({
+        kind: "unavailable",
+        explanation: "This Goal has no execution directory yet. Its architecture becomes available after the first message.",
+      });
+      return;
+    }
     const controller = new AbortController();
-    const loadId = reloadToken;
-    setLoadState((current) => current.kind === "ready"
-      ? { ...current, refreshing: true, refreshFailed: false, refreshDetail: undefined }
+    setLoadState(currentLoad => currentLoad.kind === "ready" && currentLoad.goalId === goalId
+      ? { ...currentLoad, refreshing: true, refreshFailed: false, refreshDetail: undefined }
       : { kind: "loading" });
-    browserApi.readArchitecture(controller.signal).then(
+    api.readGraph(controller.signal).then(
       (graph) => {
-        if (controller.signal.aborted) return;
-        onGraphLoaded(graph);
-        setLoadState({
-          kind: "ready",
-          graph,
-          loadId,
-          refreshing: false,
-          refreshFailed: false,
-        });
+        if (controller.signal.aborted || !current()) return;
+        setLoadState({ kind: "ready", goalId, graph, loadId: id, refreshing: false, refreshFailed: false });
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
-        const detail = error instanceof BrowserApiError ? error.detail : undefined;
-        setLoadState((current) => current.kind === "ready"
-          ? { ...current, refreshing: false, refreshFailed: true, refreshDetail: detail }
-          : { kind: "error", ...(detail === undefined ? {} : { detail }) });
+        if (controller.signal.aborted || !current()) return;
+        setLoadState(currentLoad => describeFailure(error, currentLoad, { root: workspaceRoot, projectRoot: workspaceProjectRoot }));
       },
     );
     return () => controller.abort();
-  }, [onGraphLoaded, reloadToken]);
+  }, [api, goalId, reloadToken, workspaceMode, workspaceProjectRoot, workspaceRoot]);
 
-  const reload = useCallback(() => setReloadToken((value) => (value ?? 0) + 1), []);
+  const view: LoadState = loadState.kind === "ready" && loadState.goalId !== goalId
+    ? { kind: "loading" }
+    : loadState;
+  const sourceUpdateAvailable = useArchitectureSourceUpdates({
+    readSourceRevision: api.readSourceRevision,
+    graphRevision: view.kind === "ready" ? view.graph.sourceRevision : undefined,
+    loadId: view.kind === "ready" ? view.loadId : undefined,
+    refreshing: view.kind === "ready" && view.refreshing,
+  });
+  const reload = useCallback(() => setReloadToken(value => value + 1), []);
 
   return (
     <div className="architecture-page">
-      {loadState.kind === "loading" && (
-        <div className="ui-empty architecture-status" role="status">Scanning workspace sources.</div>
+      <header className="architecture-head">
+        <h1>Architecture</h1>
+        <div className="architecture-source">
+          {workspace === undefined
+            ? <span className="tag">No execution folder</span>
+            : <span className="tag">{workspace.mode === "worktree" ? "Worktree" : "Local folder"}</span>}
+          {workspace !== undefined && <code className="architecture-source-path">{workspace.root}</code>}
+        </div>
+      </header>
+      {view.kind === "loading" && (
+        <div className="ui-empty architecture-status" role="status">Scanning Goal sources.</div>
       )}
-      {loadState.kind === "error" && (
+      {view.kind === "unavailable" && (
+        <ArchitectureUnavailable
+          explanation={view.explanation}
+          {...(view.path === undefined ? {} : { path: view.path })}
+          onViewConversation={onViewConversation}
+        />
+      )}
+      {view.kind === "error" && (
         <div className="ui-empty architecture-status" role="alert">
           <p>Architecture data is unavailable.</p>
-          {loadState.detail !== undefined && <p>{loadState.detail}</p>}
+          {view.detail !== undefined && <p>{view.detail}</p>}
           <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
         </div>
       )}
-      {loadState.kind === "ready" && (
+      {view.kind === "ready" && (
         <>
           {sourceUpdateAvailable && (
             <div className="architecture-refresh-status architecture-update-available" role="status">
@@ -113,25 +148,75 @@ export function ArchitecturePage({ workspaceRoot, cachedGraph, onGraphLoaded }: 
               <Button variant="outline" size="sm" type="button" onClick={reload}>Refresh architecture</Button>
             </div>
           )}
-          {loadState.refreshing && (
+          {view.refreshing && (
             <div className="architecture-refresh-status" role="status">
-              <span>Refreshing workspace sources.</span>
+              <span>Refreshing Goal sources.</span>
             </div>
           )}
-          {loadState.refreshFailed && (
+          {view.refreshFailed && (
             <div className="architecture-refresh-status architecture-refresh-error" role="alert">
               <span>
                 Refresh failed. Showing the last successful scan.
-                {loadState.refreshDetail !== undefined && (
-                  <span className="architecture-refresh-detail">{loadState.refreshDetail}</span>
+                {view.refreshDetail !== undefined && (
+                  <span className="architecture-refresh-detail">{view.refreshDetail}</span>
                 )}
               </span>
               <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
             </div>
           )}
-          <ArchitectureWorkspace graph={loadState.graph} workspaceRoot={workspaceRoot} onRefresh={reload} />
+          <ArchitectureWorkspace
+            graph={view.graph}
+            workspaceRoot={workspaceRoot}
+            api={api}
+            onRefresh={reload}
+          />
         </>
       )}
     </div>
   );
+}
+
+/**
+ * 执行目录已不存在时的不可用状态。
+ *
+ * @remarks
+ * 显示原因与 sidecar 报告的原位置，只提供返回会话的入口。不提供重试，因为重试不会恢复
+ * 已从磁盘删除的目录。
+ *
+ * @example
+ * ```tsx
+ * <ArchitectureUnavailable explanation="The execution directory for this Goal is missing."
+ *   path="/Users/me/repo" onViewConversation={() => setView("conversation")} />
+ * ```
+ */
+export function ArchitectureUnavailable({ explanation, path, onViewConversation }: {
+  /** 说明为什么无法读取架构。 */
+  readonly explanation: string;
+  /** 原位置的绝对路径；没有记录时省略。 */
+  readonly path?: string;
+  /** 返回到该 Goal 的会话视图。 */
+  readonly onViewConversation: () => void;
+}) {
+  return (
+    <div className="architecture-unavailable" role="status">
+      <AlertTriangle size={22} aria-hidden="true" />
+      <h2>Architecture unavailable</h2>
+      <p>{explanation}</p>
+      {path !== undefined && <code className="architecture-source-path">{path}</code>}
+      <Button variant="outline" size="sm" type="button" onClick={onViewConversation}>View conversation</Button>
+    </div>
+  );
+}
+
+/** 把一次架构读取失败转换成展示状态；已成功加载时保留结果并标记刷新失败。 */
+function describeFailure(
+  error: unknown,
+  current: LoadState,
+  location: { readonly root?: string; readonly projectRoot?: string },
+): LoadState {
+  const view = selectGoalArchitectureFailureView(error, location);
+  if (view.kind === "unavailable") return view;
+  return current.kind === "ready"
+    ? { ...current, refreshing: false, refreshFailed: true, refreshDetail: view.detail }
+    : view;
 }

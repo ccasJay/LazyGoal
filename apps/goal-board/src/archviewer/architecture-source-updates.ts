@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { browserApi } from "../api";
+import type { BrowserArchitectureSourceRevision } from "../../../../packages/web-contracts/src/index";
 
 /** 两次源码版本检查之间的间隔。 */
 const CHECK_INTERVAL_MS = 5_000;
 
 /** 源码更新检查的当前图版本、加载标识与刷新状态。 */
 export interface ArchitectureSourceUpdatesOptions {
+  /** 读取当前 Goal 执行目录的源码版本；随 Goal 切换替换。 */
+  readonly readSourceRevision: (signal?: AbortSignal) => Promise<BrowserArchitectureSourceRevision>;
   /** 当前显示图的源码版本；尚无成功扫描结果时为 `undefined`。 */
   readonly graphRevision?: string;
   /** 当前成功图对应的加载标识；尚无成功结果时为 `undefined`。 */
@@ -48,6 +50,11 @@ export function useArchitectureSourceUpdates(options: ArchitectureSourceUpdatesO
     && checkResult.loadId === options.loadId
     && checkResult.sourceRevision !== options.graphRevision;
 
+  const readSourceRevisionRef = useRef(options.readSourceRevision);
+  useEffect(() => {
+    readSourceRevisionRef.current = options.readSourceRevision;
+  });
+
   useEffect(() => {
     if (options.loadId === undefined || options.graphRevision === undefined || options.refreshing) return;
     if (updateAvailable) return;
@@ -61,7 +68,7 @@ export function useArchitectureSourceUpdates(options: ArchitectureSourceUpdatesO
       const controller = new AbortController();
       inFlight = controller;
       try {
-        const result = await browserApi.readArchitectureSourceRevision(controller.signal);
+        const result = await readSourceRevisionRef.current(controller.signal);
         if (!disposed && !controller.signal.aborted) {
           setCheckResult({ loadId, sourceRevision: result.sourceRevision });
         }

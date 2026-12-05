@@ -23,6 +23,7 @@ import { invalidInput } from "./internal/invalid-input";
 import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
+    type AdditionalWorkspaceRoots,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
 
@@ -108,15 +109,23 @@ function stripGitPrefix(filePath?: string): string | undefined {
     return filePath;
 }
 
-function normalizeRelativePath(p: string): string {
-    return p.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "").replace(/\/+$/, "");
+/**
+ * 归一化补丁头中的目标路径：统一 POSIX 分隔符，去掉前导 `./` 与尾部斜杠。
+ *
+ * @remarks
+ * 绝对路径保留前导斜杠，交由沙箱按工作区根目录集合做词法判定，因此补丁可以指向
+ * 附加工作区根目录；相对路径仍以主根为基解析。
+ */
+function normalizePatchTargetPath(p: string): string {
+    return p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
 /**
  * 在指定工作区应用严格校验的多文件 unified / Git 补丁的工具。
  *
  * @remarks
- * 支持创建文件、修改文件、删除文件、空文件及保留/修改执行模式。
+ * 支持创建文件、修改文件、删除文件、空文件及保留/修改执行模式。补丁头中的目标路径可以
+ * 相对主根，也可以是指向主根或附加工作区根目录的绝对路径，越界目标在写入前的预检阶段被拒绝。
  * 实行严格的两阶段执行：先在内存完整预检所有目标文件及 hunks 的唯一匹配（允许偏移行号，禁止模糊匹配或自动转换），
  * 任何校验失败均在首个文件写入前完全拒绝，确保零写入。
  * 若在写入阶段发生并发变化或晚期写入故障，停止后续写入并通过 `failure.details` 返回已应用、失败与待处理文件。
@@ -145,12 +154,20 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
     private readonly workspaceRoot: string;
     private readonly sandbox: WorkspaceSandbox;
 
-    constructor(workspaceRoot: string) {
+    /**
+     * @param workspaceRoot - 允许打补丁的主工作区根目录，可为相对或绝对路径。
+     * @param options - 可选的附加工作区根目录；落在其中的目标同样可打补丁。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
+     */
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, (path) => `Target path outside workspace: ${path}`);
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, {
+            ...options,
+            outsideMessage: (path) => `Target path outside workspace: ${path}`,
+        });
     }
 
     validate(input: ApplyPatchInput): ToolValidationResult {
@@ -270,8 +287,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                         retryable: false,
                     };
                 }
-                const normOld = normalizeRelativePath(rawOld);
-                const normNew = normalizeRelativePath(rawNew);
+                const normOld = normalizePatchTargetPath(rawOld);
+                const normNew = normalizePatchTargetPath(rawNew);
                 if (normOld !== normNew) {
                     return {
                         kind: "failure",
@@ -283,7 +300,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 targetRaw = normNew;
             }
 
-            const targetPath = normalizeRelativePath(targetRaw);
+            const targetPath = normalizePatchTargetPath(targetRaw);
 
             const pathViolation = this.sandbox.validateRelativePath(targetPath);
             if (pathViolation !== undefined) {

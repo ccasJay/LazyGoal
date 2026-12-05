@@ -24,6 +24,7 @@ import { firstRowScrollLeft, layoutArchitectureLevel } from "./architecture-layo
 import { ARCHITECTURE_CANVAS_GUTTER, ArchitectureCanvas } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
 import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
+import type { GoalArchitectureApi } from "./goal-architecture";
 import {
   ARCHITECTURE_MAX_ZOOM,
   ARCHITECTURE_MIN_ZOOM,
@@ -41,10 +42,12 @@ import { Button } from "../components/ui/button";
 
 /** 架构画布的当前工作区来源与刷新入口。 */
 export interface ArchitectureWorkspaceProps {
-  /** 服务端返回的当前工作区源码架构图。 */
+  /** 服务端返回的当前 Goal 执行目录源码架构图。 */
   readonly graph: BrowserArchitectureGraph;
-  /** 当前工作区根目录；用于按工作区保存浏览现场，未就绪时为 `undefined`。 */
+  /** 当前 Goal 执行目录；用于按目录保存浏览现场，未就绪时为 `undefined`。 */
   readonly workspaceRoot?: string;
+  /** 当前 Goal 的架构数据入口；指标采集与源码预览都通过它请求。 */
+  readonly api: GoalArchitectureApi;
   /** 请求上层重新扫描并保留当前画布状态。 */
   readonly onRefresh: () => void;
 }
@@ -87,10 +90,10 @@ const NODE_DOUBLE_CLICK_WINDOW_MS = 150;
  *
  * @example
  * ```tsx
- * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} onRefresh={reload} />
+ * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
@@ -144,6 +147,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
     return latest;
   }, [collectableScope, graph.files]);
   const metricsRefresh = useArchitectureMetricsRefresh({
+    api,
     scope: collectableScope,
     graphCollectedAt,
     onSucceeded: onRefresh,
@@ -655,7 +659,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, onRefresh }: Archi
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
           <div key={selectedFile?.path} className="architecture-detail-scroll">
             {selectedConnection !== undefined ? (
-              <ConnectionDetails connection={selectedConnection} />
+              <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
@@ -840,9 +844,10 @@ function ExternalCrateDetails({ crate }: ExternalCrateDetailsProps) {
 
 interface ConnectionDetailsProps {
   readonly connection: ArchitectureConnection;
+  readonly readReference: GoalArchitectureApi["readReference"];
 }
 
-function ConnectionDetails({ connection }: ConnectionDetailsProps) {
+function ConnectionDetails({ connection, readReference }: ConnectionDetailsProps) {
   return (
     <>
       <div className="architecture-detail-title">
@@ -857,7 +862,7 @@ function ConnectionDetails({ connection }: ConnectionDetailsProps) {
             key={`${file.from}\u0000${file.to}\u0000${file.kind ?? "import"}`}
             className="architecture-detail-item"
           >
-            <ArchitectureFilePair file={file} />
+            <ArchitectureFilePair file={file} readReference={readReference} />
             <ArrowRight className="architecture-detail-arrow" size={12} aria-hidden="true" />
             <code>{file.to}</code>
             {file.kind !== undefined && (

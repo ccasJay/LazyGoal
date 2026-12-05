@@ -27,8 +27,8 @@ export type SessionTab = "Activity" | "Plan" | "Trajectory";
  * Goal 会话指标的页面状态。
  *
  * @remarks
- * 暂时读取失败时，`stale` 保留上次成功的快照。
- * 无快照可显示时，`error` 区分指标不可用与 Goal 已不存在。
+ * `stale` 表示读取或订阅暂时失败，界面继续显示 `value` 中的上次成功快照并标记其时效；
+ * `error` 不携带数字：`unavailable` 表示首次读取就失败，`gone` 表示目标已不存在。
  */
 export type MetricsState =
   | { readonly kind: "ready"; readonly value: SessionMetricsSnapshot }

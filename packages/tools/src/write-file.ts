@@ -21,6 +21,7 @@ import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
     normalizeToWorkspaceRelative,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -55,7 +56,8 @@ const WRITE_FILE_DOMAIN_FAILURES: DomainFailureMessages = {
  * `write_file` 的结构化输入。
  *
  * @remarks
- * `path` 必须是工作区相对路径；`content` 为完整 UTF-8 文本，覆盖已有内容。
+ * `path` 可以是工作区相对路径，也可以是落在主根或附加工作区根目录内的绝对路径；
+ * `content` 为完整 UTF-8 文本，覆盖已有内容。
  */
 export interface WriteFileInput {
     /** 工作区相对文件路径。 */
@@ -68,8 +70,10 @@ export interface WriteFileInput {
  * 在指定 workspaceRoot 内写入 UTF-8 文本文件的 Tool。
  *
  * @remarks
- * 该 Tool 只允许相对路径，并拒绝绝对路径、`..` 路径段、`.lazygoal` 前缀
- * （保护自身持久化数据）以及解析后位于工作区外部的符号链接目标或父目录。
+ * 该 Tool 的路径可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径；
+ * 越界的绝对路径、相对路径中的 `..` 路径段、根目录内的 `.lazygoal` 前缀
+ * （保护自身持久化数据）以及解析后位于根目录集合之外的符号链接目标或父目录
+ * 都会被拒绝。
  * 父目录必须已存在，不会自动创建目录。写入是幂等操作：同一输入重放会
  * 重写相同内容，因此声明为 `safe`，进程中断后可沿用原 `actionId` 重放
  * 以自愈半写状态。文件不存在、权限不足或目标为目录等领域问题返回
@@ -97,11 +101,12 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
     private readonly sandbox: WorkspaceSandbox;
 
     /**
-     * @param workspaceRoot - 允许写入的工作区根目录，可为相对或绝对路径。
-     * @throws workspaceRoot 为空字符串时抛出 Error。
+     * @param workspaceRoot - 允许写入的主工作区根目录，可为相对或绝对路径。
+     * @param options - 可选的附加工作区根目录；落在其中的目标同样可写。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string) {
-        this.sandbox = createWorkspaceSandbox(workspaceRoot);
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
+        this.sandbox = createWorkspaceSandbox(workspaceRoot, options);
     }
 
     /**

@@ -23,6 +23,7 @@ import {
 } from "./internal/cursor";
 import {
     createWorkspaceSandbox,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -88,7 +89,7 @@ export type DirectoryEntryType = "file" | "directory" | "symlink";
 export interface DirectoryEntry {
     /** 文件或目录名称。 */
     readonly name: string;
-    /** 相对工作区的规范化 POSIX 路径。 */
+    /** 条目的 POSIX 路径，沿用本次请求的相对或绝对写法。 */
     readonly path: string;
     /** 条目类型：file、directory 或 symlink。 */
     readonly type: DirectoryEntryType;
@@ -115,7 +116,8 @@ interface ListDirectoryCursorPayload {
  *
  * @remarks
  * 只返回直接子项，不递归展开。目录符号链接只列举本身（type: "symlink"），不递归跟随。
- * 项按相对路径字符序升序排序，支持基于游标分页。
+ * `path` 可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径，条目路径沿用
+ * 同一写法。项按条目路径字符序升序排序，支持基于游标分页。
  *
  * @example
  * ```ts
@@ -140,15 +142,19 @@ export class ListDirectoryTool implements BoundTool<ListDirectoryInput> {
     private readonly sandbox: WorkspaceSandbox;
 
     /**
-     * @param workspaceRoot - 允许操作的工作区根目录。
-     * @throws workspaceRoot 为空字符串时抛出 Error。
+     * @param workspaceRoot - 允许操作的主工作区根目录。
+     * @param options - 可选的附加工作区根目录；落在其中的目录同样可列出。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string) {
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }
         this.workspaceRoot = resolve(workspaceRoot);
-        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, (path) => `Target directory outside workspace: ${path}`);
+        this.sandbox = createWorkspaceSandbox(this.workspaceRoot, {
+            ...options,
+            outsideMessage: (path) => `Target directory outside workspace: ${path}`,
+        });
     }
 
     validate(input: ListDirectoryInput): ToolValidationResult {

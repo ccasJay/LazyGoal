@@ -87,12 +87,46 @@ import {
   type ContractDiagnostic,
   type SessionMetricsSnapshot,
 } from "../../../packages/web-contracts/src/index";
-import { apiUrl, readAccessToken } from "./api-connection";
+import { apiUrl, projectApiPath, readAccessToken } from "./api-connection";
 import { readSseMessages } from "./sse";
 
 export { readAccessToken, subscribeAccessToken } from "./api-connection";
 
-/** 浏览器 API 请求失败时携带的稳定错误码与可选的服务端诊断。 */
+/**
+ * 构造某个 Goal 架构数据的项目作用域路径。
+ *
+ * @param projectId - Goal 所属项目身份。
+ * @param goalId - 目标 Goal 的稳定标识。
+ * @param suffix - 架构路由内的子路径，例如 `/source-revision`；读取图本身时为空串。
+ * @returns 带项目前缀与 Goal 段落的完整路径。
+ * @example
+ * ```ts
+ * goalArchitecturePath("project-1", "goal-1", ""); // "/api/projects/project-1/api/goals/goal-1/architecture"
+ * ```
+ */
+function goalArchitecturePath(projectId: string, goalId: string, suffix: string): string {
+  return projectApiPath(
+    projectId,
+    `/api/goals/${encodeURIComponent(goalId)}/architecture${suffix}`,
+  );
+}
+
+/**
+ * 浏览器 API 请求失败时携带的稳定错误码与可选的服务端诊断。
+ *
+ * @remarks
+ * `detail` 对应响应体的 `message`，`directory` 对应响应体的 `directory`。目录缺失类失败
+ * 用 `directory` 报告原位置的绝对路径，界面据此指出 Goal 的执行目录已不存在。
+ *
+ * @example
+ * ```ts
+ * try {
+ *   await browserApi.readGoalArchitecture(projectId, goalId);
+ * } catch (error) {
+ *   if (error instanceof BrowserApiError) console.log(error.code, error.directory);
+ * }
+ * ```
+ */
 export class BrowserApiError extends Error {
   constructor(
     readonly code: string,
@@ -100,6 +134,8 @@ export class BrowserApiError extends Error {
     readonly refresh: boolean,
     /** 服务端返回的面向用户的诊断；只在响应包含 `message` 时提供。 */
     readonly detail?: string,
+    /** 服务端报告的原位置绝对路径；只在响应包含 `directory` 时提供。 */
+    readonly directory?: string,
   ) {
     super(code);
     this.name = "BrowserApiError";
@@ -512,6 +548,135 @@ export const browserApi = {
     return requestContract("/api/project/architecture", browserArchitectureGraphBinding, signal);
   },
 
+  /**
+   * 读取某个 Goal 实际执行目录的架构图。
+   *
+   * @remarks
+   * 扫描根由 sidecar 按该 Goal 记录的执行位置决定：本地执行读取原目录，worktree 执行读取
+   * 该 worktree。调用方显式给出项目与 Goal，因此切换项目或主目录不会把请求指向别的位置。
+   *
+   * @param projectId - Goal 所属项目身份。
+   * @param goalId - 目标 Goal 的稳定标识。
+   * @param signal - 中止尚未完成的读取。
+   * @throws 执行目录已不存在时以 `architecture_source_missing` 拒绝并带 `directory` 原位置；
+   *   其他失败由 `BrowserApiError.code` 区分。
+   * @example
+   * ```ts
+   * const graph = await browserApi.readGoalArchitecture("project-1", "goal-1");
+   * ```
+   */
+  readGoalArchitecture(
+    projectId: string,
+    goalId: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserArchitectureGraph> {
+    return requestContract(goalArchitecturePath(projectId, goalId, ""), browserArchitectureGraphBinding, signal);
+  },
+
+  /**
+   * 读取某个 Goal 执行目录当前源码版本。
+   *
+   * @param projectId - Goal 所属项目身份。
+   * @param goalId - 目标 Goal 的稳定标识。
+   * @param signal - 中止尚未完成的读取。
+   * @throws 执行目录已不存在时以 `architecture_source_missing` 拒绝并带 `directory` 原位置。
+   * @example
+   * ```ts
+   * const revision = await browserApi.readGoalArchitectureSourceRevision("project-1", "goal-1");
+   * ```
+   */
+  readGoalArchitectureSourceRevision(
+    projectId: string,
+    goalId: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserArchitectureSourceRevision> {
+    return requestContract(
+      goalArchitecturePath(projectId, goalId, "/source-revision"),
+      browserArchitectureSourceRevisionBinding,
+      signal,
+    );
+  },
+
+  /**
+   * 读取某个 Goal 执行目录中两个源文件之间第一处依赖的只读源码预览。
+   *
+   * @param projectId - Goal 所属项目身份。
+   * @param goalId - 目标 Goal 的稳定标识。
+   * @param from - 导入、调用或声明方源文件的仓库相对 POSIX 路径。
+   * @param to - 被导入方、命令所在或模块源文件的仓库相对 POSIX 路径。
+   * @param signal - 中止尚未完成的读取。
+   * @param kind - 要定位的边类型；普通导入省略。
+   * @example
+   * ```ts
+   * const preview = await browserApi.readGoalArchitectureReference("project-1", "goal-1", "a.ts", "b.ts");
+   * ```
+   */
+  readGoalArchitectureReference(
+    projectId: string,
+    goalId: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+    kind?: BrowserArchitectureDependencyKind,
+  ): Promise<BrowserArchitectureReferencePreview> {
+    const params = new URLSearchParams({ from, to });
+    if (kind !== undefined) params.set("kind", kind);
+    return requestContract(
+      `${goalArchitecturePath(projectId, goalId, "/reference")}?${params.toString()}`,
+      browserArchitectureReferencePreviewBinding,
+      signal,
+    );
+  },
+
+  /**
+   * 为某个 Goal 执行目录中的一个范围启动指标采集。
+   *
+   * @param projectId - Goal 所属项目身份。
+   * @param goalId - 目标 Goal 的稳定标识。
+   * @param scope - 可采集组件的稳定身份，例如 `packages/runtime`。
+   * @example
+   * ```ts
+   * await browserApi.startGoalArchitectureMetricsRefresh("project-1", "goal-1", "packages/runtime");
+   * ```
+   */
+  startGoalArchitectureMetricsRefresh(
+    projectId: string,
+    goalId: string,
+    scope: string,
+  ): Promise<BrowserArchitectureMetricsRefreshStatus> {
+    return postContract(
+      goalArchitecturePath(projectId, goalId, "/metrics/refresh"),
+      { scope },
+      browserArchitectureMetricsRefreshStatusBinding,
+    );
+  },
+
+  /**
+   * 读取某个 Goal 执行目录中一个范围最近的指标采集状态。
+   *
+   * @param projectId - Goal 所属项目身份。
+   * @param goalId - 目标 Goal 的稳定标识。
+   * @param scope - 可采集组件的稳定身份。
+   * @param signal - 中止尚未完成的读取。
+   * @example
+   * ```ts
+   * const status = await browserApi.readGoalArchitectureMetricsRefresh("project-1", "goal-1", "packages/runtime");
+   * ```
+   */
+  readGoalArchitectureMetricsRefresh(
+    projectId: string,
+    goalId: string,
+    scope: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserArchitectureMetricsRefreshStatus> {
+    const params = new URLSearchParams({ scope });
+    return requestContract(
+      `${goalArchitecturePath(projectId, goalId, "/metrics/refresh")}?${params.toString()}`,
+      browserArchitectureMetricsRefreshStatusBinding,
+      signal,
+    );
+  },
+
   readArchitectureSourceRevision(signal?: AbortSignal): Promise<BrowserArchitectureSourceRevision> {
     return requestContract(
       "/api/project/architecture/source-revision",
@@ -771,5 +936,6 @@ async function responseError(response: Response): Promise<BrowserApiError> {
     response.status,
     body.refresh === true,
     typeof body.message === "string" ? body.message : undefined,
+    typeof body.directory === "string" ? body.directory : undefined,
   );
 }

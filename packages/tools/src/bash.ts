@@ -25,8 +25,11 @@ import {
     createPrivateTmpDir,
     filterSandboxEnvironment,
     isSeatbeltSupported,
+    matchesWorkspaceRoot,
     resolveGitProtectionPaths,
+    resolveWorkspaceRootPaths,
     SANDBOX_EXEC_PATH,
+    type AdditionalWorkspaceRoots,
 } from "../../sandbox/src/index";
 import { bashInputBinding } from "./generated/bash/binding";
 
@@ -171,7 +174,7 @@ export { bashInputBinding };
  * const tool = new BashTool("/workspace/project", { enableSeatbelt: false });
  * ```
  */
-export interface BashToolOptions {
+export interface BashToolOptions extends AdditionalWorkspaceRoots {
     /**
      * 是否在受支持的平台（如 macOS）上启用 Seatbelt 沙箱保护。
      *
@@ -565,7 +568,9 @@ function runShellCommand(
  *
  * @remarks
  * 非 Windows 平台通过 `/bin/bash -c` 执行，`cwd` 固定为 workspaceRoot 的
- * 真实路径。命令带超时（默认 30 秒，输入可在 120 秒上限内覆盖），超时与
+ * 真实路径。绑定附加工作区根目录时，它们在 macOS Seatbelt 策略内按主根同一
+ * 档位放行读写，其 `.git` 同样拒绝普通命令写入。
+ * 命令带超时（默认 30 秒，输入可在 120 秒上限内覆盖），超时与
  * 中止共用同一双阶段终止：先向整个受管进程组发送 SIGTERM，固定宽限
  * （内部常量，约 2 秒）后升级 SIGKILL，因此命令连同后台派生进程最迟在
  * `timeoutMs` 加固定宽限内终止并返回；主动脱离进程组（如 `setsid`）的
@@ -602,14 +607,15 @@ export class BashTool implements BoundTool<BashInput> {
     readonly replayPolicy = "manual" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly enableSeatbelt: boolean;
     private readonly truncationMode: "tail" | "head_tail";
     private readonly failedCommands = new Map<string, { version: number; lastErrorSummary: string }>();
 
     /**
-     * @param workspaceRoot - 命令执行时的工作区根目录，可为相对或绝对路径。
-     * @param options - 可选配置项，控制是否启用操作系统级沙箱等选项。
-     * @throws workspaceRoot 为空字符串时抛出 Error。
+     * @param workspaceRoot - 命令执行时的工作区主根目录，可为相对或绝对路径。
+     * @param options - 可选配置项，控制附加工作区根目录、操作系统级沙箱与截断模式。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
     constructor(workspaceRoot: string, options?: BashToolOptions) {
         if (workspaceRoot.trim() === "") {
@@ -617,6 +623,7 @@ export class BashTool implements BoundTool<BashInput> {
         }
 
         this.workspaceRoot = resolve(workspaceRoot);
+        this.additionalRoots = options?.additionalRoots ?? [];
         this.enableSeatbelt = options?.enableSeatbelt ?? true;
         this.truncationMode = options?.truncationMode ?? "tail";
     }
@@ -766,7 +773,10 @@ export class BashTool implements BoundTool<BashInput> {
 
         const isPlanValid = request.plan !== undefined
             && (request.plan.actionId === undefined || request.plan.actionId === request.actionId)
-            && (request.plan.workspaceRoot === this.workspaceRoot || request.plan.workspaceRoot === resolvedRoot);
+            && await matchesWorkspaceRoot(
+                [this.workspaceRoot, ...this.additionalRoots],
+                request.plan.workspaceRoot,
+            );
 
         if (requiresExtraAccess && !isPlanValid) {
             return {
@@ -791,7 +801,8 @@ export class BashTool implements BoundTool<BashInput> {
             }
 
             privateTmpDir = await createPrivateTmpDir();
-            const protectedPaths = await resolveGitProtectionPaths(resolvedRoot);
+            const canonicalAdditionalRoots = await resolveWorkspaceRootPaths(this.additionalRoots);
+            const protectedPaths = await resolveGitProtectionPaths(resolvedRoot, canonicalAdditionalRoots);
 
             const extraReadPaths = [
                 ...(isPlanValid
@@ -810,6 +821,7 @@ export class BashTool implements BoundTool<BashInput> {
 
             const policy = buildSeatbeltPolicy({
                 canonicalWorkspaceRoot: resolvedRoot,
+                additionalWorkspaceRoots: canonicalAdditionalRoots,
                 privateTmpDir,
                 protectedPaths,
                 ...(extraReadPaths.length === 0 ? {} : { extraReadPaths }),

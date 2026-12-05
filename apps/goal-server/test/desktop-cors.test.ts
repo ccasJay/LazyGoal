@@ -128,6 +128,7 @@ test("an allowed preflight returns the negotiated CORS headers", async () => {
         assert.equal(preflight.headers.get("access-control-allow-origin"), ALLOWED_ORIGIN);
         assert.match(preflight.headers.get("access-control-allow-headers") ?? "", /authorization/);
         assert.match(preflight.headers.get("access-control-allow-methods") ?? "", /GET/);
+        assert.match(preflight.headers.get("access-control-allow-methods") ?? "", /PUT/);
         assert.equal(preflight.headers.get("vary"), "Origin");
     } finally {
         await http.close();

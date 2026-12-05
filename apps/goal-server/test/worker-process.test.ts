@@ -77,7 +77,7 @@ test("Supervisor 启动独立 Worker 并在同一进程中重复确认身份", a
     const triggers = new TriggerStore(join(root, "triggers.db"));
     const goals = new JsonFileGoalStore(join(root, "goals"));
     const dataDirectory = join(root, "worker-data");
-    const registration = await createWorkerProcessRegistration(dataDirectory, "worker-1", "generation-1", { projectRoot: root, executionRoot: root });
+    const registration = await createWorkerProcessRegistration(dataDirectory, "worker-1", "generation-1", { projectRoot: root, executionRoot: root }, []);
     const worker = await SupervisorWorkerProcess.start({
         workerId: "worker-1",
         generation: "generation-1",

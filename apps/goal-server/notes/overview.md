@@ -49,7 +49,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 ## 本地项目宿主
 
-`LocalHost.openProject(directory)` 按工作区身份装配项目。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝。同一身份的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。上一实例仍在结算时打开立即返回仍在关闭，不等待结算完成。`findProject(workspaceId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目身份与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
+`LocalHost.openProject({ projectId, mainFolderRoot })` 按登记项装配项目：`projectId` 来自项目登记表，主目录规范化后是执行根，数据目录固定为 `<home>/projects/<projectId>`。打开前校验规范化路径确实是目录，普通文件按无效目录拒绝，项目没有主目录时抛出 `project_main_folder_required`。同一 `projectId` 的并发调用共享启动，项目锁在调度和恢复前取得。启动失败时结算已经取得的资源。结算完成后允许重试，结算不完整时由宿主保留错误，关闭宿主时汇总报告。上一实例仍在结算时打开立即返回仍在关闭，不等待结算完成。`findProject(projectId)` 返回已打开且未进入关闭的实例，`listProjects()` 返回当前可受理的项目标识与执行根；两者供项目作用域路由解析实例，不改变关闭入口。
 
 本地宿主与 HTTP 入口使用同一项目装配。项目关闭（`LocalHost.closeProject`）先停止受理调用，在有界期限内等待已受理调用结算后分离 Worker；Worker 进程与持久绑定保留，下一次打开该项目时重新接管。关闭请求的等待期限与资源结算分开：请求超时后原实例继续结算，期间打开同一项目立即返回仍在关闭，结算完成并释放锁后才允许重开；结算失败时保留关闭状态。宿主退出（`LocalHost.close`）走另一条入口：同时终止仍持有 Goal 的 Worker，并等待退出观察写入的恢复记录落盘，再关闭 Runtime 与项目存储。宿主退出也等待仍在进行的结算再汇总结果。
 
@@ -57,7 +57,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 [本地宿主](../src/local-host.ts)与 [HTTP 宿主](../src/composition-root.ts)经同一写入逻辑按版本更新 `LAZYGOAL_HOME` 的设置文件。项目开关独立于设置写入。宿主关闭时停止受理新写入并等待在途写入结算。
 
-`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定，提交后立即确认受理，后续 Run 进度独立报告。没有活跃 Worker 时不自动启动进程。失败模型阶段的手动重试只在目标 Goal 已结算、没有活跃 Worker 绑定且没有待处理恢复检查点时受理：Supervisor 的 Runtime 在 Goal 提交边界内把原 Run 从 `failed` 恢复为 `running` 并写入 `applied` 重试收据与 `run_retry_requested` 事实，随后由同一 Goal 的排他区间将队列重新入队并派发新的 Worker 继续原 Run；提交失败时队列保持终态。
+`ProjectInstance` 是 HTTP 与本地宿主共用的项目应用接口。创建走 Trigger 准入与 Worker 调度。宿主提供项目登记表时，新建 Goal 的项目根按 `projectId` 从登记表当前主目录解析，而不是实例装配时缓存的执行根：切换主目录后新建的 Goal 从新目录启动，已有 Goal 快照里的授权工作区保持不变。同一份登记表同时给出该项目的附加目录（已挂载目录中排除主根），装配时作为工具与沙箱的附加根，只扩大合法路径集合，读写仍按现有权限与审批裁决。Goal 授权的项目目录被移出登记表后，会推进执行的输入与 supervisor 提升在受理前返回 `400 goal_workspace_unmounted` 与原目录，读取详情、轨迹与归档不受影响；重新挂载同一路径即恢复。查询从正式 Goal Store 读取目录、状态、消息与当前交互，输入收据同时查 Worker Trigger 和 Runtime 输入账本。预检只读，回复由 Worker 应用且持久化为已路由后才确认成功。显式恢复要求已记录的 Worker 退出检查点。运行中的 Goal 还需用户确认动作可能产生了未知副作用，恢复继续原 Run。blocked 等待的显式文本恢复由 Scheduler 派发给当前持有该 Goal 的 Worker，输入收据与等待解除在同一次提交中落定，提交后立即确认受理，后续 Run 进度独立报告。没有活跃 Worker 时不自动启动进程。失败模型阶段的手动重试只在目标 Goal 已结算、没有活跃 Worker 绑定且没有待处理恢复检查点时受理：Supervisor 的 Runtime 在 Goal 提交边界内把原 Run 从 `failed` 恢复为 `running` 并写入 `applied` 重试收据与 `run_retry_requested` 事实，随后由同一 Goal 的排他区间将队列重新入队并派发新的 Worker 继续原 Run；提交失败时队列保持终态。
 
 `subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
 
@@ -67,20 +67,25 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 `createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。跨源页面请求先按 `LAZYGOAL_ALLOWED_ORIGINS` 的逗号分隔 allowlist 精确校验：允许的来源预检返回 `204`，其他带 `Origin` 的请求返回 `403 origin_not_allowed`；不带 `Origin` 的 CLI 请求保持原有 Bearer 行为。项目作用域路由直接返回子应用构造的 Response；CORS 中间件在结算后把 `Access-Control-Allow-Origin` 与 `Vary` 重新写入最终响应，SSE 同样适用。宿主设置与 Provider 动作在打开项目之前即可使用，并共用同一个 Bearer 与 Origin 校验。静态资源由 Tauri 交付。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。
 
-`POST /api/projects` 按目录打开项目并返回 `workspaceId` 与 `workspaceRoot`，`GET /api/projects` 列出当前可受理的项目，`DELETE /api/projects/:workspaceId` 关闭项目后可重新打开。普通文件等非目录路径在身份解析阶段被拒绝，HTTP 返回 `400 project_not_found`。上一实例仍在结算时打开或关闭返回 `409 project_closing`，结算完成并释放锁后才允许重开。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一目录。`/api/projects/:workspaceId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按工作区身份隔离，订阅互不影响。
+项目只能通过项目登记表创建与打开，不再提供按目录打开。`GET /api/projects` 列出当前已打开项目的 `projectId`、登记名称与主目录，`DELETE /api/projects/:projectId` 关闭项目后可重新打开。项目没有主目录时打开返回 `409 project_main_folder_required`；主目录不存在或不是目录时返回 `400 project_not_found`。上一实例仍在结算时打开或关闭返回 `409 project_closing`，结算完成并释放锁后才允许重开。启动期缺少可用的模型配置时返回 `409 project_model_configuration_required`，`settings.json` 语法或结构无效时返回 `409 project_settings_invalid`；结算完成的启动失败不会留在项目列表中，补齐或修正 Home 的 `settings.json` 后可以重新打开同一项目。`/api/projects/:projectId/*` 按项目复用同一个 Goal 路由组：项目段后的路径以 `/api/` 开头时原样交给子应用，否则视为简写并补上 `/api`，因此完整 API 路径与 `/goals/...` 形式都可命中。Goal 列表、创建、状态、消息、交互详情、输入收据与 SSE 都与 Web 入口共用解析、状态码与投影。多个项目可以同时使用相同的 `goalId`，路由按项目标识隔离，订阅互不影响。
 
-`<home>/projects.json` 是项目登记表：用户显式添加过的项目按添加顺序保存 `workspaceId` 与规范化根目录，重复添加
-同一目录返回同一条目。登记表只表示用户希望项目留在列表里，与实例是否装配无关；`GET /api/project-registry`
-把登记项与本次进程状态合并报告：已装配为 `opened`，最近一次打开失败保留稳定错误码（不可读 Goal 另带诊断），
-登记目录当前缺失报告 `unavailable` 与 `directory_missing`，其余为 `closed`。失败原因只存在内存中，宿主重启后
-项目回到 `closed`，重新打开即可得到新结论。`POST /api/project-registry` 规范化并登记目录，`POST
-/api/project-registry/:workspaceId/open` 从登记表取目录并复用 `LocalHost.openProject`；打开前后比对当前身份，
-不一致时关闭刚装配的实例并返回 `409 project_identity_changed`，避免按登记标识读写另一个项目的数据。登记表损坏时
-读取、添加与按标识打开都返回 `500 project_registry_invalid`。`GET /api/projects` 仍只报告当前可受理的项目。
+`<home>/projects.json` 是项目登记表：用户创建的项目按创建顺序保存与目录无关的 `projectId`、`name`、`mainFolderId`
+与本项目内的 `folders[]`。登记表只表示用户希望项目留在列表里，与实例是否装配无关。`GET /api/project-registry`
+把登记项与本次进程状态合并报告，并为每个目录给出当前 Git 分支与是否缺失：已装配为 `opened`，最近一次打开失败
+保留稳定错误码（不可读 Goal 另带诊断），没有主目录报告 `unavailable` 与 `project_main_folder_required`，
+主目录当前缺失报告 `unavailable` 与 `directory_missing`，其余为 `closed`。失败原因只存在内存中，宿主重启后
+项目回到 `closed`，重新打开即可得到新结论。`POST /api/project-registry` 创建没有目录的项目，`POST
+/api/project-registry/:projectId/folders` 规范化并添加目录（同一项目内重复添加同一路径返回已有条目），
+`DELETE /api/project-registry/:projectId/folders/:folderId` 移除目录（移除主目录会让项目回到没有主目录的状态），
+`PUT /api/project-registry/:projectId/main-folder` 设置或清除主目录，`POST /api/project-registry/:projectId/open`
+从登记表取主目录并复用 `LocalHost.openProject`。主目录切换、添加目录与移除目录只更新登记表，不关闭已打开的项目：
+新建 Goal 与项目级架构按登记表当前主目录解析，数据目录与已有 Goal 的快照和执行目录不变，运行中的 Worker 按既有分离语义保留。登记表损坏时读取与写操作都返回 `500 project_registry_invalid`；
+未登记项目返回 `404 project_not_registered`，项目内无该目录返回 `404 project_folder_not_found`，
+磁盘上没有该目录返回 `400 project_not_found`。
 
 桌面消息队列的收据与 FIFO 保存在 Goal 快照。当前拥有执行权的进程提交在途操作，释放后的 Goal 由项目调度器管理。队首应用与创建后继 Run 同次提交，重开项目时调度器凭已提交的后继 Run 重新派发。问答回复和换模由同一个执行进程按 Goal 串行提交，回复提交后才绑定模型并推进。
 
-每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用 ArchViewer 采集器，每个打开的项目同时运行一项采集。所有范围都由仓库锁定的 c8 采集 Node 测试，`coverage.tool` 记为 `c8`；Goal Board 还要求报告关联自身源码。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
+每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。Goal 级架构路由挂在 `/api/goals/{goalId}/architecture`：扫描根取该 Goal 快照的 `authorization.workspace.executionRoot`，执行目录已删除时返回 `503 architecture_source_missing` 与原目录，不退化为项目根；项目级架构路由仍按项目执行根提供。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用 ArchViewer 采集器，每个打开的项目同时运行一项采集。所有范围都由仓库锁定的 c8 采集 Node 测试，`coverage.tool` 记为 `c8`；Goal Board 还要求报告关联自身源码。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
 
 `ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；当前 `blocked` Run 的选择带 `commitRevision` 并交给持有该 Goal 的 Worker Runtime，在与恢复共用的短提交边界内排序。成功只更新该 Goal 的模型，保持同一 Run 与历史；后续恢复按新选择发起请求。终态 Run 仍须 Worker 释放后才能为下一轮预选。创建 Goal 时，项目端口通过保存的连接名和模型 ID 解析本次选择，并将它绑定到创建的 Goal。无选型可先保存空 Goal；首次执行要求先选模。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 

@@ -39,6 +39,7 @@ export function ContinuationComposer({
   composerMode = "default",
   onComposerModeChange,
   textareaRef,
+  submitBlocked = false,
 }: {
   readonly session: BrowserGoalSessionState;
   readonly action: WorkbenchAction;
@@ -60,12 +61,14 @@ export function ContinuationComposer({
   readonly composerMode?: ComposerMode;
   readonly onComposerModeChange?: (mode: ComposerMode) => void;
   readonly textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /** 会话范围之外的阻断，例如原执行目录已不再挂载到项目。 */
+  readonly submitBlocked?: boolean;
 }) {
   return (
     <MessageComposer
       key={`continuation-${session.currentRunId}`}
       busy={busy}
-      submitBlocked={!action.available}
+      submitBlocked={!action.available || submitBlocked}
       submitBlockedReason={action.available ? undefined : workbenchReasonText(action.reason)}
       placeholder="Continue this Goal with another message…"
       textareaLabel="Continue this Goal"

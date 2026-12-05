@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+import { resolveProjectHomePaths, resolveLazyGoalHomePaths } from "../../../packages/config/src/index";
 import { LocalHost } from "../src/local-host";
-import { resolveLocalProjectIdentity } from "../src/project-instance";
 import { resolveWorkspaceIdentityRoot } from "../src/runtime/workspace-identity";
 
 const execFile = promisify(execFileCallback);
@@ -54,16 +54,6 @@ test("仓库根与子目录解析到同一身份根", async () => {
         await mkdir(subdirectory, { recursive: true });
         assert.equal(await resolveWorkspaceIdentityRoot(repository), repository);
         assert.equal(await resolveWorkspaceIdentityRoot(subdirectory), repository);
-
-        // 子目录执行根与仓库根共用存储与所有权锁所需的稳定标识。
-        const env = { LAZYGOAL_HOME: join(root, "home") } as NodeJS.ProcessEnv;
-        const [repositoryIdentity, subdirectoryIdentity] = await Promise.all([
-            resolveLocalProjectIdentity(repository, env),
-            resolveLocalProjectIdentity(subdirectory, env),
-        ]);
-        assert.equal(subdirectoryIdentity.workspaceId, repositoryIdentity.workspaceId);
-        assert.equal(subdirectoryIdentity.workspaceIdentityRoot, repositoryIdentity.workspaceIdentityRoot);
-        assert.equal(subdirectoryIdentity.workspaceRoot, await realpath(subdirectory));
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -76,21 +66,13 @@ test("linked worktree 解析到主仓库根", async () => {
         const worktree = join(root, "linked");
         await git(repository, ["worktree", "add", "-q", "-b", "side", worktree]);
         assert.equal(await resolveWorkspaceIdentityRoot(worktree), repository);
-
-        const env = { LAZYGOAL_HOME: join(root, "home") } as NodeJS.ProcessEnv;
-        const [repositoryIdentity, worktreeIdentity] = await Promise.all([
-            resolveLocalProjectIdentity(repository, env),
-            resolveLocalProjectIdentity(worktree, env),
-        ]);
-        assert.equal(worktreeIdentity.workspaceId, repositoryIdentity.workspaceId);
-        assert.equal(worktreeIdentity.workspaceRoot, await realpath(worktree));
     } finally {
         await rm(root, { recursive: true, force: true });
     }
 });
 
-test("从 worktree 启动复用主仓库的 workspace manifest", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lazygoal-identity-manifest-"));
+test("同一个项目换主目录后复用项目数据目录与 project.json", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-project-manifest-"));
     const home = join(root, "home");
     const profileDirectory = join(home, "agent-profiles");
     try {
@@ -110,28 +92,29 @@ test("从 worktree 启动复用主仓库的 workspace manifest", async () => {
         await writeFile(join(home, "settings.json"), settingsText, { encoding: "utf8", mode: 0o600 });
 
         const env = { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv;
-        const identity = await resolveLocalProjectIdentity(repository, env);
+        const projectPaths = resolveProjectHomePaths(resolveLazyGoalHomePaths(env), "project-identity");
         const primaryHost = new LocalHost({ env });
-        const primary = await primaryHost.openProject(repository);
+        const primary = await primaryHost.openProject({ projectId: "project-identity", mainFolderRoot: repository });
         try {
-            assert.equal(primary.workspaceId, identity.workspaceId);
+            assert.equal(primary.projectId, "project-identity");
             assert.equal(primary.workspaceRoot, repository);
-            assert.deepEqual(await readdir(join(home, "workspaces")), [identity.workspaceId]);
+            assert.equal(primary.dataDirectory, projectPaths.projectDirectory);
+            assert.deepEqual(await readdir(join(home, "projects")), ["project-identity"]);
             const manifest = JSON.parse(
-                await readFile(join(home, "workspaces", identity.workspaceId, "workspace.json"), "utf8"),
-            ) as { readonly workspaceRoot?: unknown };
-            assert.equal(manifest.workspaceRoot, repository);
+                await readFile(join(projectPaths.projectDirectory, "project.json"), "utf8"),
+            ) as { readonly projectId?: unknown };
+            assert.equal(manifest.projectId, "project-identity");
         } finally {
             await primaryHost.close();
         }
 
-        // 下一次启动从 linked worktree 打开：身份与 manifest 仍属于主仓库，不新建工作区目录。
+        // 下一次启动换成 linked worktree 作为主目录：数据目录与清单仍属于同一个项目。
         const linkedHost = new LocalHost({ env });
         try {
-            const linked = await linkedHost.openProject(worktree);
-            assert.equal(linked.workspaceId, identity.workspaceId);
+            const linked = await linkedHost.openProject({ projectId: "project-identity", mainFolderRoot: worktree });
+            assert.equal(linked.projectId, "project-identity");
             assert.equal(linked.workspaceRoot, await realpath(worktree));
-            assert.deepEqual(await readdir(join(home, "workspaces")), [identity.workspaceId]);
+            assert.deepEqual(await readdir(join(home, "projects")), ["project-identity"]);
         } finally {
             await linkedHost.close();
         }

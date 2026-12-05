@@ -1,32 +1,18 @@
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
-import { addAndSelectProject, chooseProjectDirectory } from "../desktop-selection";
-import { describeProjectFailure } from "../desktop-project-presentation";
+import { useProjectRegistry } from "../hooks/useProjectRegistry";
 import { ProjectList } from "./ProjectList";
+import { NewProjectDialog } from "./NewProjectDialog";
 import { SettingsPage } from "./SettingsPage";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
-/** 在尚未选中项目时显示工作台，允许打开项目和访问设置。 */
+/** 在尚未选中项目时显示工作台，允许创建或打开登记的项目和访问设置。 */
 export function ProjectPicker() {
+  const registry = useProjectRegistry();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const openProject = async () => {
-    if (opening) return;
-    setOpening(true);
-    setError(null);
-    try {
-      const directory = await chooseProjectDirectory();
-      if (directory !== null) await addAndSelectProject(directory);
-    } catch (cause) {
-      setError(describeProjectFailure(cause));
-    } finally {
-      setOpening(false);
-    }
-  };
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className="app-frame">
@@ -37,7 +23,15 @@ export function ProjectPicker() {
       </div>
       <div className="workspace-shell project-home">
         <aside className="workspace-sidebar project-home-sidebar" aria-label="Workspace navigation">
-          <div className="workspace-sidebar-content"><ProjectList selectedWorkspaceId={null} /></div>
+          <div className="workspace-sidebar-content">
+            <ProjectList
+              selectedProjectId={null}
+              projects={registry.projects}
+              registryError={registry.error}
+              onRefreshRegistry={registry.refresh}
+              currentView="project"
+            />
+          </div>
           <footer className="workspace-sidebar-footer">
             <Button variant="ghost" size="sm" className="workspace-settings" onClick={() => setSettingsOpen(true)}>
               <Settings size={16} aria-hidden="true" /><span>Settings</span>
@@ -46,10 +40,9 @@ export function ProjectPicker() {
         </aside>
         <main className="workspace-main project-home-main">
           <h1>Open a project</h1>
-          <Button type="button" onClick={() => void openProject()} disabled={opening}>
-            {opening ? "Opening…" : "Open project…"}
-          </Button>
-          {error !== null && <p className="project-picker-error" role="alert">{error}</p>}
+          <p>Choose a project in the sidebar, or create one to add folders and start a Goal.</p>
+          <Button type="button" onClick={() => setCreating(true)}>New project…</Button>
+          <NewProjectDialog open={creating} onOpenChange={setCreating} />
         </main>
       </div>
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>

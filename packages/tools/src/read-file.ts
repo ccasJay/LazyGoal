@@ -25,6 +25,7 @@ import {
 import {
     createWorkspaceSandbox,
     normalizeToWorkspaceRelative,
+    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -101,7 +102,7 @@ export { readFileInputBinding };
 
 /** ReadFile 成功输出结构。 */
 export interface ReadFileOutput {
-    /** 文件的相对路径。 */
+    /** 本次读取请求的路径，沿用请求的相对或绝对写法。 */
     readonly path: string;
     /** 读取到的 UTF-8 文本内容。 */
     readonly text: string;
@@ -131,6 +132,8 @@ interface ReadFileCursorPayload {
  * 支持按 1 起始的闭区间 `[startLine, endLine]` 进行行范围读取，未指定 endLine 时继续至 EOF。
  * 当单行超出字符预算或多行达到 maxChars 时支持基于游标的分页续读，包含超长行内续读。
  * 包含 NUL 字节或非合法 UTF-8 序列的文件将作为二进制文件返回领域 failure。
+ * `path` 可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径；
+ * 解析后的真实路径落在根目录集合之外时返回 `PATH_OUTSIDE_WORKSPACE`。
  * 声明为 `safe` 重放策略。
  *
  * @example
@@ -155,11 +158,16 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
     private readonly sandbox: WorkspaceSandbox;
     private readonly missingPaths = new Map<string, number>();
 
-    constructor(workspaceRoot: string) {
+    /**
+     * @param workspaceRoot - 允许读取的主工作区根目录，可为相对或绝对路径。
+     * @param options - 可选的附加工作区根目录；落在其中的目标同样可读。
+     * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
+     */
+    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }
-        this.sandbox = createWorkspaceSandbox(resolve(workspaceRoot));
+        this.sandbox = createWorkspaceSandbox(resolve(workspaceRoot), options);
     }
 
     validate(input: ReadFileInput): ToolValidationResult {

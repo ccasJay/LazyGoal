@@ -5,7 +5,7 @@ import type {
   BrowserArchitectureDependency,
   BrowserArchitectureReferencePreview,
 } from "../../../../packages/web-contracts/src/index";
-import { BrowserApiError, browserApi } from "../api";
+import { BrowserApiError } from "../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 type ReferenceState =
@@ -18,6 +18,13 @@ type ReferenceState =
 export interface ArchitectureFilePairProps {
   /** 原始文件依赖对。 */
   readonly file: BrowserArchitectureDependency;
+  /** 读取当前 Goal 执行目录中该依赖的源码预览。 */
+  readonly readReference: (
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+    kind?: BrowserArchitectureDependency["kind"],
+  ) => Promise<BrowserArchitectureReferencePreview>;
 }
 
 /**
@@ -31,10 +38,10 @@ export interface ArchitectureFilePairProps {
  *
  * @example
  * ```tsx
- * <ArchitectureFilePair file={dependency} />
+ * <ArchitectureFilePair file={dependency} readReference={api.readReference} />
  * ```
  */
-export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
+export function ArchitectureFilePair({ file, readReference }: ArchitectureFilePairProps) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<ReferenceState>({ kind: "idle" });
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -43,7 +50,7 @@ export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
     if (!open) return;
     const controller = new AbortController();
     setState({ kind: "loading" });
-    browserApi.readArchitectureReference(
+    readReference(
       file.from,
       file.to,
       controller.signal,
@@ -62,7 +69,7 @@ export function ArchitectureFilePair({ file }: ArchitectureFilePairProps) {
       },
     );
     return () => controller.abort();
-  }, [file.from, file.to, open]);
+  }, [file.from, file.to, file.kind, open, readReference]);
 
   return (
     <>

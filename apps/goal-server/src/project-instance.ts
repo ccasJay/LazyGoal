@@ -3,12 +3,12 @@ import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+    ensureProjectManifest,
     ensureSecureConfigFile,
     ensureSecureHomeDirectories,
-    ensureSecureWorkspaceDirectories,
-    ensureWorkspaceManifest,
+    ensureSecureProjectDirectories,
     resolveLazyGoalHomePaths,
-    resolveWorkspaceHomePaths,
+    resolveProjectHomePaths,
 } from "../../../packages/config/src/index";
 import type {
     ActionApprovalReviewResult,
@@ -31,7 +31,12 @@ import type {
 } from "../../../packages/runtime/src/index";
 import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS, SessionInputAdmission } from "../../../packages/runtime/src/index";
 import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
-import { refreshArchitectureCrap, type BrowserGoalApiPort, type CrapRefreshResult } from "../../../packages/browser/src/index";
+import {
+    refreshArchitectureCrap,
+    type BrowserGoalApiPort,
+    type BrowserGoalWorkspaceMount,
+    type CrapRefreshResult,
+} from "../../../packages/browser/src/index";
 import type { GoalTriggerContext } from "../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -46,13 +51,19 @@ import type {
 import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { createProjectGoalApiPort } from "./project-goal-api";
 import {
+    additionalFolderRoots,
+    isFolderMounted,
+    mainFolderPath,
+    readRegisteredProject,
+} from "./project-folders";
+import type { ProjectRegistry } from "./project-registry";
+import {
     WorkerScheduler,
     DESKTOP_PROJECT_RUNTIME_ENV,
     allocateGoalWorkspace,
     admitTrigger,
     createRuntimeComposition,
     deriveTriggerName,
-    resolveWorkspaceIdentityRoot,
     resolveWorkspaceRoot,
     resumeUnroutedWorkTriggers,
     summarizeTriggerName,
@@ -62,22 +73,68 @@ import {
     type WorkerQueueInputOutcome,
 } from "./runtime/index";
 
-/** `LocalHost.openProject` 使用的项目身份与存储位置。
+/**
+ * 宿主打开一个项目实例所需的身份。
+ *
+ * @remarks
+ * `projectId` 来自项目登记表，是实例映射与项目数据目录的唯一依据；`mainFolderRoot`
+ * 是该项目的当前主目录。项目数据目录由项目标识在 LazyGoal Home 中解析，不随主目录
+ * 移动而变化。
  *
  * @example
  * ```ts
- * const identity = await resolveLocalProjectIdentity("/workspace/project", process.env);
+ * const request: LocalProjectOpenRequest = { projectId, mainFolderRoot: "/workspace/project" };
+ * ```
+ */
+export interface LocalProjectOpenRequest {
+    /** 登记表中的项目稳定标识。 */
+    readonly projectId: string;
+    /** 项目主目录的当前路径；项目还没有主目录时为 `null`。 */
+    readonly mainFolderRoot: string | null;
+}
+
+/**
+ * 已解析的项目身份与存储位置。
+ *
+ * @example
+ * ```ts
+ * const identity = await resolveLocalProjectIdentity(request, process.env);
  * ```
  */
 export interface LocalProjectIdentity {
-    /** 规范化后的执行根目录。 */
+    /** 登记表中的项目稳定标识。 */
+    readonly projectId: string;
+    /** 主目录规范化后的执行根；Goal 的工具与沙箱从这里开始。 */
     readonly workspaceRoot: string;
-    /** 用于工作区数据隔离的稳定身份根。 */
-    readonly workspaceIdentityRoot: string;
-    /** 与现有工作区计算一致的稳定标识。 */
-    readonly workspaceId: string;
     /** 该项目的 Trigger、锁与 Goal 数据目录。 */
     readonly dataDirectory: string;
+}
+
+/**
+ * 项目没有主目录时拒绝打开。
+ *
+ * @remarks
+ * 只有登记项存在但 `mainFolderId` 为 `null`（或目录已被移除）时触发；调用方应提示用户
+ * 先为该目录指定主目录，而不是把它当作路径错误。
+ *
+ * @example
+ * ```ts
+ * try {
+ *     await host.openProject({ projectId, mainFolderRoot: null });
+ * } catch (error) {
+ *     if (error instanceof ProjectMainFolderRequiredError) console.warn(error.code);
+ * }
+ * ```
+ */
+export class ProjectMainFolderRequiredError extends Error {
+    /** 稳定错误码，供宿主映射 HTTP 状态。 */
+    readonly code = "project_main_folder_required";
+
+    /** @param projectId - 缺少主目录的项目标识，用于诊断。 */
+    constructor(projectId: string) {
+        super(`Project ${projectId} has no main folder`);
+        this.name = "ProjectMainFolderRequiredError";
+    }
 }
 
 /** 创建 Goal 的输入；`goalId` 省略时由 Runtime 生成。
@@ -391,36 +448,45 @@ export interface ProjectGoalSubscription {
 }
 
 /**
- * 解析项目目录对应的稳定身份与数据目录。
+ * 解析登记项对应的项目身份与数据目录。
  *
- * @param directory - 项目执行目录。
- * @param env - 解析 `LAZYGOAL_HOME` 与工作区身份的进程环境。
- * @returns 规范化执行根、身份根、workspaceId 与数据目录。
- * @throws 目录不存在、规范化路径不是目录、配置无效或工作区清单与目录不一致时抛出。
+ * @remarks
+ * 执行根取主目录的 `realpath`，因此符号链接指向同一次读取；项目数据目录固定为
+ * `<LAZYGOAL_HOME>/projects/<projectId>`，与主目录位置和 Git 仓库无关。本函数不创建
+ * 目录或清单，也不读取登记表。
+ *
+ * @param request - 项目标识与主目录。
+ * @param env - 解析 `LAZYGOAL_HOME` 的进程环境。
+ * @returns 项目标识、规范化执行根与项目数据目录。
+ * @throws `ProjectMainFolderRequiredError` 当项目还没有主目录时抛出。
+ * @throws 主目录不存在、规范化路径不是目录或 `LAZYGOAL_HOME` 无效时抛出。
  * @example
  * ```ts
- * const identity = await resolveLocalProjectIdentity("/workspace/project", process.env);
+ * const identity = await resolveLocalProjectIdentity(
+ *     { projectId, mainFolderRoot: "/workspace/project" },
+ *     process.env,
+ * );
  * ```
  */
 export async function resolveLocalProjectIdentity(
-    directory: string,
+    request: LocalProjectOpenRequest,
     env: NodeJS.ProcessEnv,
 ): Promise<LocalProjectIdentity> {
-    const workspaceRoot = await resolveWorkspaceRoot(directory);
+    if (request.mainFolderRoot === null) {
+        throw new ProjectMainFolderRequiredError(request.projectId);
+    }
+    const workspaceRoot = await resolveWorkspaceRoot(request.mainFolderRoot);
     const workspaceStats = await stat(workspaceRoot);
     if (!workspaceStats.isDirectory()) {
         const error: NodeJS.ErrnoException = new Error(`Project root is not a directory: ${workspaceRoot}`);
         error.code = "ENOTDIR";
         throw error;
     }
-    const workspaceIdentityRoot = await resolveWorkspaceIdentityRoot(workspaceRoot);
     const homePaths = resolveLazyGoalHomePaths(env);
-    const workspacePaths = await resolveWorkspaceHomePaths(homePaths, workspaceIdentityRoot);
     return {
+        projectId: request.projectId,
         workspaceRoot,
-        workspaceIdentityRoot,
-        workspaceId: workspacePaths.workspaceId,
-        dataDirectory: workspacePaths.workspaceDirectory,
+        dataDirectory: resolveProjectHomePaths(homePaths, request.projectId).projectDirectory,
     };
 }
 
@@ -439,6 +505,14 @@ export async function resolveLocalProjectIdentity(
 export interface ProjectReadApiDependencies {
     /** 规范化后的项目执行根目录。 */
     readonly workspaceRoot: string;
+    /**
+     * 读取登记表当前的主目录；没有登记表或主目录缺失时回落到打开时的执行根。
+     *
+     * @remarks
+     * 项目级架构路由用它表达“项目现在的主目录”，因此切换主目录后不必重开项目实例。
+     * 读取失败同样回落到执行根，避免一次登记表读取失败让页面整体不可用。
+     */
+    readonly mainFolderRoot: () => Promise<string>;
     /** 该项目独立的数据目录；架构路由从此读取指标快照。 */
     readonly workspaceDataDirectory: string;
     /** 正式工作区 Goal Store；只读路由用它验证 Goal 与已提交引用。 */
@@ -470,6 +544,7 @@ export interface ProjectReadApiDependencies {
  * ```
  */
 export class ProjectInstance {
+    private readonly projectIdentity: string;
     private readonly runtime: RuntimeComposition;
     private readonly owner: SupervisorOwnership;
     private readonly triggers: TriggerStore;
@@ -481,6 +556,7 @@ export class ProjectInstance {
     private readonly subscriptions = new Set<ProjectGoalSubscription>();
     private readonly gracePeriodMs: number;
     private readonly unreadableGoalDiagnostics: readonly BrowserUnreadableGoal[];
+    private readonly registry: ProjectRegistry | undefined;
     private closePromise: Promise<void> | undefined;
     private settlementPromise: Promise<unknown | undefined> | undefined;
     private settled = false;
@@ -488,28 +564,32 @@ export class ProjectInstance {
 
     /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
     constructor(dependencies: {
+        readonly projectId: string;
         readonly runtime: RuntimeComposition;
         readonly owner: SupervisorOwnership;
         readonly triggers: TriggerStore;
         readonly goals: JsonFileGoalStore;
         readonly scheduler: WorkerScheduler;
         readonly externalId: string;
+        readonly registry?: ProjectRegistry | undefined;
         readonly gracePeriodMs?: number | undefined;
         readonly unreadableGoals?: readonly BrowserUnreadableGoal[] | undefined;
     }) {
+        this.projectIdentity = dependencies.projectId;
         this.runtime = dependencies.runtime;
         this.owner = dependencies.owner;
         this.triggers = dependencies.triggers;
         this.goals = dependencies.goals;
         this.scheduler = dependencies.scheduler;
         this.externalId = dependencies.externalId;
+        this.registry = dependencies.registry;
         this.gracePeriodMs = dependencies.gracePeriodMs ?? DEFAULT_LIFECYCLE_GRACE_PERIOD_MS;
         this.unreadableGoalDiagnostics = dependencies.unreadableGoals ?? [];
     }
 
-    /** 当前项目与现有工作区计算一致的稳定标识。 */
-    get workspaceId(): string {
-        return this.runtime.workspaceId;
+    /** 项目登记表中的稳定标识；项目作用域路由与宿主实例映射使用它。 */
+    get projectId(): string {
+        return this.projectIdentity;
     }
 
     /** 当前项目的规范化执行根目录。 */
@@ -572,7 +652,11 @@ export class ProjectInstance {
      * @param request - Goal ID、输入 ID、意图与可选模型选择。
      * @returns 已保存的 Goal 快照；Worker 可能仍在推进首个 Run。
      * @throws 输入 ID 已存在、Goal ID 冲突、准入失败或存储/Worker 启动失败时抛出。
-     * @remarks 调用返回时 Goal 与创建 Trigger 已持久化；等待问卷等后续状态应读取快照。
+     * @throws 登记项目已没有主目录，或登记表不可用时抛出。
+     * @remarks
+     * 调用返回时 Goal 与创建 Trigger 已持久化；等待问卷等后续状态应读取快照。新 Goal 的
+     * 项目根按登记表当前主目录解析，而不是实例打开时缓存的执行根，因此切换主目录后新建的
+     * Goal 从新目录启动，已有 Goal 的授权工作区不变。
      * @example
      * ```ts
      * const goal = await project.createGoal({ inputId: "create-1", intent: "Fix the failing test" });
@@ -616,7 +700,19 @@ export class ProjectInstance {
                 this.userPrincipal(true),
                 async (intent, reservedGoalId, workspaceMode) => {
                     const id = reservedGoalId ?? goalId;
-                    return createGoalThroughWorker(this.runtime, this.scheduler, id, intent, modelSelection, workspaceMode);
+                    return createGoalThroughWorker({
+                        runtime: this.runtime,
+                        scheduler: this.scheduler,
+                        goalId: id,
+                        intent,
+                        modelSelection,
+                        workspaceMode,
+                        projectRoot: await resolveGoalProjectRoot({
+                            registry: this.registry,
+                            projectId: this.projectIdentity,
+                            workspaceRoot: this.runtime.workspaceRoot,
+                        }),
+                    });
                 },
             );
             if (admission.kind === "rejected") throw new Error("Goal ID conflicts with an existing Goal");
@@ -704,7 +800,8 @@ export class ProjectInstance {
     createReadApiDependencies(): ProjectReadApiDependencies {
         return {
             workspaceRoot: this.runtime.workspaceRoot,
-            workspaceDataDirectory: this.runtime.workspaceHomeDirectory,
+            mainFolderRoot: async () => await this.currentMainFolderRoot(),
+            workspaceDataDirectory: this.runtime.dataDirectory,
             workspaceGoalStore: this.runtime.workspaceGoalStore,
             workspaceTrajectoryStore: this.runtime.workspaceTrajectoryStore,
             readWorkspaceModelInputs: this.runtime.readWorkspaceModelInputs,
@@ -731,11 +828,91 @@ export class ProjectInstance {
     refreshArchitectureMetrics(scope: string): Promise<CrapRefreshResult> {
         return this.runAccepted(() => refreshArchitectureCrap({
             workspaceRoot: this.workspaceRoot,
-            workspaceDataDirectory: this.runtime.workspaceHomeDirectory,
+            workspaceDataDirectory: this.runtime.dataDirectory,
             scope,
             useWorkspaceToolchain: true,
             signal: this.metricsRefreshAbort.signal,
         }));
+    }
+
+    /**
+     * 在一个 Goal 的实际执行目录中运行测试并刷新单个组件的 CRAP 快照。
+     *
+     * @remarks
+     * 采集根由调用方按 Goal 快照的授权工作区解析，不由本方法推断，因此本地执行读取原目录、
+     * worktree 执行读取该 worktree。快照仍写入本项目的数据目录，与项目级采集共享同一份
+     * 指标；关闭项目或退出宿主会取消尚未发布的采集。
+     *
+     * @param executionRoot - Goal 实际执行目录的绝对路径。
+     * @param scope - 通过架构路由校验的组件范围。
+     * @returns 已发布快照的摘要，或便于用户恢复的失败原因。
+     * @throws 项目已停止受理操作或采集被取消时抛出。
+     * @example
+     * ```ts
+     * const result = await project.refreshGoalArchitectureMetrics(executionRoot, "packages/runtime");
+     * ```
+     */
+    refreshGoalArchitectureMetrics(executionRoot: string, scope: string): Promise<CrapRefreshResult> {
+        return this.runAccepted(() => refreshArchitectureCrap({
+            workspaceRoot: executionRoot,
+            workspaceDataDirectory: this.runtime.dataDirectory,
+            scope,
+            useWorkspaceToolchain: true,
+            signal: this.metricsRefreshAbort.signal,
+        }));
+    }
+
+    /**
+     * 判定 Goal 创建时授权的项目目录是否仍属于本项目当前挂载的目录。
+     *
+     * @remarks
+     * 续跑入口在受理前询问它：目录已从登记表移除时返回 `unmounted` 与原路径，读取历史
+     * 不受影响。判定只看登记表的挂载列表，与目录当前是否存在于磁盘无关；宿主没有登记表
+     * （单工作区宿主）时不做限制。快照没有授权工作区的 Goal 返回 `unauthorized`，由既有
+     * 受理判定决定结果。
+     *
+     * @param goalId - 目标 Goal 的稳定标识。
+     * @returns 挂载状态；`unmounted` 时带上快照记录的项目目录绝对路径。
+     * @throws Goal 快照或登记表读取失败时抛出。
+     * @example
+     * ```ts
+     * const mount = await project.goalWorkspaceMount("goal-1");
+     * if (mount.state === "unmounted") console.warn(mount.directory);
+     * ```
+     */
+    async goalWorkspaceMount(goalId: string): Promise<BrowserGoalWorkspaceMount> {
+        const goal = await this.goals.restore(goalId);
+        const projectRoot = goal?.definition.triggerContext?.authorization.workspace.projectRoot;
+        if (projectRoot === undefined) return { state: "unauthorized" };
+        if (this.registry === undefined) return { state: "mounted" };
+        const registered = await readRegisteredProject(this.registry, this.projectIdentity);
+        return isFolderMounted(registered, projectRoot)
+            ? { state: "mounted" }
+            : { state: "unmounted", directory: projectRoot };
+    }
+
+    /**
+     * 读取登记表当前的主目录绝对路径。
+     *
+     * @remarks
+     * 项目级只读路由用它表达“项目现在的主目录”，因此切换主目录后不需要重开项目实例。
+     * 没有登记表（单工作区宿主）、没有主目录或登记表读取失败时回落到打开时的执行根，
+     * 保持只读路由始终可服务。
+     *
+     * @returns 当前主目录；不可用时为打开时的执行根。
+     * @example
+     * ```ts
+     * const root = await project.currentMainFolderRoot();
+     * ```
+     */
+    async currentMainFolderRoot(): Promise<string> {
+        if (this.registry === undefined) return this.runtime.workspaceRoot;
+        try {
+            const registered = await readRegisteredProject(this.registry, this.projectIdentity);
+            return mainFolderPath(registered) ?? this.runtime.workspaceRoot;
+        } catch {
+            return this.runtime.workspaceRoot;
+        }
     }
 
     /**
@@ -1508,12 +1685,18 @@ async function readUnreadableCategory(
 /**
  * 装配一个完整的本地项目实例。
  *
- * @param options - 已解析身份、宿主环境与外部身份。
+ * @remarks
+ * 宿主提供登记表时，装配按它读取该项目当前已挂载的其他目录，把它们作为附加根交给工具
+ * 注册与沙箱：附加目录内的读写与主根一样受现有权限与审批裁决。新建 Goal 的项目根与续跑
+ * 门禁在每次执行前重新读取登记表，不使用本次装配缓存的值。宿主没有登记表时实例只覆盖
+ * 自己的执行根，也不做挂载门禁。
+ *
+ * @param options - 已解析身份、宿主环境、外部身份与可选的登记表。
  * @returns 已取得锁、完成 Runtime/Trigger/Scheduler 装配并接管 Worker 的实例。
  * @throws 任一装配或恢复步骤失败时抛出；已取得资源会先结算。
  * @example
  * ```ts
- * const identity = await resolveLocalProjectIdentity("/workspace/project", env);
+ * const identity = await resolveLocalProjectIdentity({ projectId, mainFolderRoot }, env);
  * const project = await openProjectInstance({ identity, env, externalId: "local" });
  * ```
  */
@@ -1521,23 +1704,31 @@ export async function openProjectInstance(options: {
     readonly identity: LocalProjectIdentity;
     readonly env: NodeJS.ProcessEnv;
     readonly externalId: string;
+    readonly registry?: ProjectRegistry | undefined;
 }): Promise<ProjectInstance> {
-    const { identity, env, externalId } = options;
+    const { identity, env, externalId, registry } = options;
     const homePaths = resolveLazyGoalHomePaths(env);
-    const workspacePaths = await resolveWorkspaceHomePaths(homePaths, identity.workspaceIdentityRoot);
+    const projectPaths = resolveProjectHomePaths(homePaths, identity.projectId);
     await ensureSecureHomeDirectories(homePaths);
     if (existsSync(homePaths.settingsFile)) await ensureSecureConfigFile(homePaths.settingsFile);
-    await ensureWorkspaceManifest(workspacePaths, identity.workspaceIdentityRoot);
-    await ensureSecureWorkspaceDirectories(workspacePaths);
+    await ensureProjectManifest(projectPaths);
+    await ensureSecureProjectDirectories(projectPaths);
+    const additionalRoots = additionalFolderRoots(
+        await readRegisteredProject(registry, identity.projectId),
+        identity.workspaceRoot,
+    );
     const { project } = await startProject({
+        projectId: identity.projectId,
         dataDirectory: identity.dataDirectory,
         env,
         externalId,
+        registry,
+        additionalRoots,
         createRuntime: () => createRuntimeComposition({
             cwd: identity.workspaceRoot,
-            workspaceIdentityRoot: identity.workspaceIdentityRoot,
             dataDirectory: identity.dataDirectory,
             env,
+            additionalRoots,
             // 宿主界面按 Goal 逐个选模：Home 没有全局默认模型时项目仍可打开。
             allowUnconfiguredModels: true,
         }),
@@ -1545,12 +1736,22 @@ export async function openProjectInstance(options: {
     return project;
 }
 
-/** @internal 为已由宿主装配的 Runtime 启动同一套项目服务。 */
+/**
+ * @internal 为已由宿主装配的 Runtime 启动同一套项目服务。
+ *
+ * @remarks
+ * `registry` 是可选的项目登记表：桌面宿主用它把新建 Goal 的项目根解析为登记表当前主目录，
+ * 并判定旧 Goal 的授权目录是否仍挂载；没有登记表的单工作区宿主以 Runtime 执行根作为项目根，
+ * 也不做挂载门禁。`additionalRoots` 是本次装配可用的附加目录，构造后不再变化。
+ */
 export async function startProject(options: {
+    readonly projectId: string;
     readonly dataDirectory: string;
     readonly env: NodeJS.ProcessEnv;
     readonly externalId: string;
     readonly createRuntime: () => Promise<RuntimeComposition>;
+    readonly registry?: ProjectRegistry | undefined;
+    readonly additionalRoots?: readonly string[] | undefined;
     readonly gracePeriodMs?: number | undefined;
 }): Promise<{
     readonly project: ProjectInstance;
@@ -1559,7 +1760,7 @@ export async function startProject(options: {
     readonly scheduler: WorkerScheduler;
 }> {
 
-    const { dataDirectory, env, externalId, createRuntime, gracePeriodMs } = options;
+    const { projectId, dataDirectory, env, externalId, createRuntime, registry, additionalRoots, gracePeriodMs } = options;
     await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
     const owner = new SupervisorOwnership(join(dataDirectory, "supervisor-owner.db"));
     let runtime: RuntimeComposition | undefined;
@@ -1578,6 +1779,7 @@ export async function startProject(options: {
             cwd: projectRuntime.workspaceRoot,
             dataDirectory,
             env,
+            ...(additionalRoots === undefined ? {} : { additionalRoots }),
             ...(desktop ? {
                 desktopQueueAdmission: new SessionInputAdmission({
                     store: projectRuntime.checkpointStore,
@@ -1625,13 +1827,22 @@ export async function startProject(options: {
             await goals.releaseCreationIntent(queued.triggerId);
         }
         await resumeUnroutedWorkTriggers(owner, triggers, goals, projectRuntime.adapter,
-            (intent, reservedGoalId, workspaceMode) => createGoalThroughWorker(
-                projectRuntime, workerScheduler, reservedGoalId ?? projectRuntime.goalIdGenerator(),
-                intent, projectRuntime.defaultModelSelection, workspaceMode,
-            ));
+            async (intent, reservedGoalId, workspaceMode) => createGoalThroughWorker({
+                runtime: projectRuntime,
+                scheduler: workerScheduler,
+                goalId: reservedGoalId ?? projectRuntime.goalIdGenerator(),
+                intent,
+                modelSelection: projectRuntime.defaultModelSelection,
+                workspaceMode,
+                projectRoot: await resolveGoalProjectRoot({
+                    registry,
+                    projectId,
+                    workspaceRoot: projectRuntime.workspaceRoot,
+                }),
+            }));
         await workerScheduler.pump();
-        const project = new ProjectInstance({ runtime: projectRuntime, owner, triggers, goals,
-            scheduler: workerScheduler, externalId, gracePeriodMs, unreadableGoals: startupScan.diagnostics });
+        const project = new ProjectInstance({ projectId, runtime: projectRuntime, owner, triggers, goals,
+            scheduler: workerScheduler, externalId, registry, gracePeriodMs, unreadableGoals: startupScan.diagnostics });
         return { project, triggers, goals, scheduler: workerScheduler };
     } catch (error) {
         const cleanupFailures = await settleProjectResources({ scheduler, triggers, runtime, owner });
@@ -1645,25 +1856,67 @@ export async function startProject(options: {
     }
 }
 
-async function createGoalThroughWorker(
-    runtime: RuntimeComposition,
-    scheduler: WorkerScheduler,
-    goalId: string,
-    intent: string,
-    modelSelection: GoalModelSelection | undefined,
-    workspaceMode: "shared" | "worktree",
-): Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }> {
-    const workspace = await allocateGoalWorkspace(runtime.workspaceRoot, runtime.dataDirectory, goalId, workspaceMode);
-    const goal = await scheduler.createGoal({
-        goalId,
-        intent,
-        ...(modelSelection === undefined ? {} : { modelSelection }),
+/**
+ * 解析新建 Goal 的项目根目录。
+ *
+ * @remarks
+ * 有登记表的宿主按 projectId 读取登记表的当前主目录：它不是实例打开时缓存的执行根，因此
+ * 切换主目录后新建的 Goal 从新目录启动，已有 Goal 的授权工作区保持不变。没有登记表的
+ * 单工作区宿主以 Runtime 执行根作为项目根。
+ *
+ * @param input - 项目登记表、项目标识与实例执行根。
+ * @returns 项目根目录绝对路径；worktree 模式从该目录创建独立工作区。
+ * @throws `ProjectMainFolderRequiredError` 登记项目没有主目录时抛出。
+ * @throws 登记表损坏，或项目已不在登记表中时抛出。
+ */
+async function resolveGoalProjectRoot(input: {
+    readonly registry: ProjectRegistry | undefined;
+    readonly projectId: string;
+    readonly workspaceRoot: string;
+}): Promise<string> {
+    const { registry, projectId, workspaceRoot } = input;
+    if (registry === undefined) return workspaceRoot;
+    const registered = await registry.findById(projectId);
+    if (registered === undefined) throw new Error(`Project ${projectId} is no longer registered`);
+    const mainRoot = mainFolderPath(registered);
+    if (mainRoot === undefined) throw new ProjectMainFolderRequiredError(projectId);
+    return mainRoot;
+}
+
+/**
+ * 在给定项目根下分配工作区并创建 Goal。
+ *
+ * @remarks
+ * 项目根由调用方在创建前解析，不读取实例装配时缓存的执行根；worktree 模式的执行目录由此
+ * 创建，shared 模式的执行目录就是该目录。返回的授权对象原样写入 Goal 快照的创建上下文。
+ */
+async function createGoalThroughWorker(input: {
+    readonly runtime: RuntimeComposition;
+    readonly scheduler: WorkerScheduler;
+    readonly projectRoot: string;
+    readonly goalId: string;
+    readonly intent: string;
+    readonly modelSelection: GoalModelSelection | undefined;
+    readonly workspaceMode: "shared" | "worktree";
+}): Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }> {
+    const workspace = await allocateGoalWorkspace(
+        input.projectRoot,
+        input.runtime.dataDirectory,
+        input.goalId,
+        input.workspaceMode,
+    );
+    const goal = await input.scheduler.createGoal({
+        goalId: input.goalId,
+        intent: input.intent,
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
     }, workspace);
     return {
         goal,
         authorization: {
             workspace,
-            toolIds: goal.definition.profile.toolIds.filter((toolId) => runtime.toolRegistry.get(toolId) !== undefined),
+            toolIds: goal.definition.profile.toolIds.filter(
+                (toolId) => input.runtime.toolRegistry.get(toolId) !== undefined,
+            ),
         },
     };
 }

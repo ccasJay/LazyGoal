@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { cp, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { required } from "../support/env.mjs";
@@ -13,10 +13,11 @@ const [goalA, goalB, goalC, goalD, goalSteer, goalModelA, goalQuestion] = scenar
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
-const projectFile = required("UI_HARNESS_PROJECT_FILE");
 const projectA = required("UI_HARNESS_PROJECT_A");
 const projectB = required("UI_HARNESS_PROJECT_B");
-const projectBData = required("UI_HARNESS_PROJECT_B_DATA");
+const home = required("UI_HARNESS_HOME");
+const projectBData = join(home, "workspaces",
+  createHash("sha256").update(await realpath(projectB), "utf8").digest("hex"));
 const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 
 async function fileExists(path) {
@@ -65,21 +66,44 @@ async function withUnavailableGoalModelCatalog(check) {
   }
 }
 
-async function openProject(directory, name) {
-  await writeFile(projectFile, directory);
-  await ui.click(ui.OPEN_DIRECTORY_BUTTON);
-  await ui.waitForDisplayed(ui.NEW_GOAL_BUTTON);
-  await ui.waitForProjectName(name);
+/**
+ * 确保项目已登记目录并设好主目录，再用行尾 `+` 打开它并进入新建 Goal 输入区。
+ *
+ * 首次调用通过项目概览登记目录；之后每次调用都从侧栏打开同一个项目，因此切换项目不需要
+ * 经过单独的选择页。
+ */
+async function openProject(name, directory) {
+  if (!await (await browser.$(ui.projectRowSelector(name))).isExisting()) {
+    await ui.createProject(name);
+    await ui.addProjectFolder(directory);
+    await ui.click(ui.SET_MAIN_FOLDER_BUTTON);
+    await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
+  } else {
+    await ui.toggleProjectRow(name);
+  }
+  await ui.waitForText(ui.PROJECT_OVERVIEW_TITLE, name);
+  // 展开态下点行主体只折叠列表；再展开才会装配项目，因此按需再点一次直到项目打开。
+  const actions = `button[aria-label="Actions for ${name}"]`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (await (await browser.$(actions)).isExisting()) return;
+    await ui.toggleProjectRow(name);
+    await browser.pause(500);
+  }
+  await browser.waitUntil(async () => (await browser.$(actions)).isExisting(),
+    { timeout: 30_000, timeoutMsg: `project "${name}" did not open` });
 }
 
-async function openProjectActions(name) {
-  const trigger = await browser.$(`button[aria-label="Actions for ${name}"]`);
-  await trigger.waitForExist({ timeout: 5_000 });
-  await browser.execute(button => button.focus(), trigger);
-  await trigger.waitForDisplayed({ timeout: 5_000 });
-  await browser.keys("ArrowDown");
-  await ui.waitForDisplayed('[role="menuitem"]*=Close project');
-  return trigger;
+/** 侧栏项目行用 `data-nav-key` 携带项目身份；据此定位该项目的本地数据目录。 */
+async function projectDataDirectory(name) {
+  const projectId = await ui.projectIdOf(name);
+  assert.ok(typeof projectId === "string" && projectId.length > 0, `the sidebar must expose project "${name}"`);
+  return join(home, "projects", projectId);
+}
+
+/** 把按旧工作区目录准备的 CRAP 快照挂到项目数据目录，供 Goal 架构读取。 */
+async function attachCrapSnapshots(directory) {
+  await cp(join(projectBData, "architecture-crap"), join(directory, "architecture-crap"),
+    { recursive: true, force: true });
 }
 
 async function openAddProviderMenu() {
@@ -131,12 +155,11 @@ describe("desktop project flow", () => {
     // The embedded Tauri driver can start the packaged app hidden, which pauses WebView animation frames.
     execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
     await browser.pause(250);
-    await ui.waitForDisplayed(ui.OPEN_DIRECTORY_BUTTON);
+    await ui.waitForDisplayed(ui.PICKER_TITLE);
     await configureFirstModel();
-    await openProject(projectA, "project-a");
+    await openProject("project-a", projectA);
 
-    await ui.waitForText(".project-list", "Running Goals may continue in the background after closing a project.");
-    await openProjectActions("project-a");
+    await ui.openProjectActions("project-a");
     await ui.saveViewportScreenshot(join(artifacts, "01a-desktop-close-project.png"));
     await browser.keys("Enter");
     await ui.waitForText(ui.PICKER_TITLE, "Open a project");
@@ -178,6 +201,7 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await ui.saveViewportScreenshot(join(artifacts, "01c-desktop-draft-model-loading.png"));
     await browser.execute(() => window.__uiHarnessDraftCatalog.release());
+    // 桌面草稿默认不选模型：用户在首次发送前显式选择，创建命令才带上连接与模型。
     await ui.waitForText(".desktop-model-slot", "Choose model");
     const draftSend = await ui.waitForDisplayed(ui.SEND_BUTTON);
     assert.equal(await draftSend.isEnabled(), false);
@@ -190,6 +214,7 @@ describe("desktop project flow", () => {
     assert.equal(await intent.getValue(), goalA.intent);
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await withUnavailableGoalModelCatalog(async () => {
+      await intent.click();
       await browser.keys("Enter");
       await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
       await browser.waitUntil(() => browser.execute(() => document.documentElement.dataset.modelCatalogFailed === "true"));
@@ -215,16 +240,41 @@ describe("desktop project flow", () => {
     });
     assert.deepEqual(await modelCalls(goalModelA.modelCallsFile), [{ model: "harness-model" }]);
 
-    await ui.openProjectPicker();
-    await openProject(projectB, "project-b");
-    await ui.waitForDisplayed(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
-    const projectRow = await ui.waitForDisplayed('.project-list-name[aria-label="project-a"]');
-    await projectRow.moveTo();
+    await openProject("project-b", projectB);
+    await ui.expandProjectRow("project-a");
+    assert.equal(await ui.isProjectRowExpanded("project-a"), true,
+      "the project row body must expand its Goal list");
+    await ui.waitForDisplayed(ui.goalRowSelector(goalA.intent));
+    await ui.hoverProjectRow("project-a");
     await ui.waitForText('.project-card', 'project-a');
     await browser.waitUntil(() => browser.execute(() => Number(getComputedStyle(document.querySelector('.project-card')).opacity) >= 0.99));
     await ui.saveViewportScreenshot(join(artifacts, "02b-project-hover-card.png"));
     assert.equal(await ui.hasText(ui.TIMELINE, goalA.intent), false,
       "project B must not display project A's goal");
+    await ui.toggleProjectRow("project-a");
+    assert.equal(await ui.isProjectRowExpanded("project-a"), false,
+      "the project row body must collapse the Goal list");
+
+    await ui.startGoal(goalB.intent);
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
+    await ui.saveViewportScreenshot(join(artifacts, "04-project-b-complete.png"));
+
+    // Goal 架构读取项目数据目录里的 CRAP 快照；把 harness 预置的快照挂到该项目的数据目录。
+    const projectBDataDirectory = await projectDataDirectory("project-b");
+    await attachCrapSnapshots(projectBDataDirectory);
+
+    // 从顶栏打开 Architecture：来源是该 Goal 的实际执行目录，主窗口只挂载一个架构视图。
+    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+    await ui.waitForText(ui.ARCHITECTURE_SOURCE_TAG, "Local folder");
+    await ui.waitForText(ui.ARCHITECTURE_SOURCE_PATH, await realpath(projectB));
+    assert.equal(await browser.$$(".architecture-page").length, 1,
+      "the window must mount exactly one Architecture view");
+    assert.equal(await browser.execute(() => {
+      const pressed = document.querySelector('[aria-label="Goal view"] button[aria-pressed="true"]');
+      return pressed === null ? null : pressed.textContent.trim();
+    }), "Architecture");
+    await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-source.png"));
+
     await ui.openArchitectureScope("packages/runtime");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const refreshMetrics = 'button[aria-label="Refresh metrics"]';
@@ -233,7 +283,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
-    const runtimeSnapshotPath = join(projectBData, "architecture-crap", "packages%2Fruntime.json");
+    const runtimeSnapshotPath = join(projectBDataDirectory, "architecture-crap", "packages%2Fruntime.json");
     const runtimeSnapshot = JSON.parse(await readFile(runtimeSnapshotPath, "utf8"));
     assert.equal(runtimeSnapshot.scope, "packages/runtime");
     assert.equal(runtimeSnapshot.coverage.tool, "c8");
@@ -262,13 +312,13 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     await ui.saveViewportScreenshot(join(artifacts, "03c-project-b-goal-board-metrics.png"));
 
-    const goalBoardSnapshot = JSON.parse(
-      await readFile(join(projectBData, "architecture-crap", "apps%2Fgoal-board.json"), "utf8"),
+    const goalBoardInitialSnapshot = JSON.parse(
+      await readFile(join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json"), "utf8"),
     );
-    assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
-    assert.equal(goalBoardSnapshot.coverage.tool, "c8");
-    assert.equal(goalBoardSnapshot.files[0].path, "apps/goal-board/src/value.ts");
-    const goalBoardValue = goalBoardSnapshot.files[0].functions.find((fn) => fn.name === "value");
+    assert.equal(goalBoardInitialSnapshot.scope, "apps/goal-board");
+    assert.equal(goalBoardInitialSnapshot.coverage.tool, "c8");
+    assert.equal(goalBoardInitialSnapshot.files[0].path, "apps/goal-board/src/value.ts");
+    const goalBoardValue = goalBoardInitialSnapshot.files[0].functions.find((fn) => fn.name === "value");
     assert.equal(goalBoardValue.coverage, 1);
     assert.equal(goalBoardValue.crap, 2);
 
@@ -280,19 +330,12 @@ describe("desktop project flow", () => {
     await ui.waitForText(refreshMetrics, "Collecting…");
     await ui.waitForText(refreshMetrics, "Refresh metrics");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
-    const goalBoardWorkspaceId = createHash("sha256").update(await realpath(projectB), "utf8").digest("hex");
-    const goalBoardSnapshotPath = join(
-      required("UI_HARNESS_HOME"),
-      "workspaces",
-      goalBoardWorkspaceId,
-      "architecture-crap",
-      "apps%2Fgoal-board.json",
-    );
-    const refreshedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
-    assert.equal(refreshedGoalBoardSnapshot.scope, "apps/goal-board");
-    assert.equal(refreshedGoalBoardSnapshot.coverage.tool, "c8");
-    assert.notEqual(refreshedGoalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
-    assert.equal(refreshedGoalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
+    const goalBoardSnapshotPath = join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json");
+    const goalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
+    assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
+    assert.equal(goalBoardSnapshot.coverage.tool, "c8");
+    assert.notEqual(goalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
+    assert.equal(goalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
       ?.functions[0]?.coverage, 1);
     await assert.rejects(
       readFile(join(projectB, "apps", "goal-board", "ui-harness", "src", "browser-coverage", "coverage.ts")),
@@ -310,6 +353,12 @@ describe("desktop project flow", () => {
     assert.equal(failedGoalBoardSnapshot.collectedAt, refreshedGoalBoardSnapshot.collectedAt);
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
     await writeFile(goalBoardTestFile, passingGoalBoardTest);
+
+    // 回到会话：同一主窗口复用一个架构视图，返回后不再挂载。
+    await ui.click(ui.CONVERSATION_VIEW_BUTTON);
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
+    assert.equal(await browser.$$(".architecture-page").length, 0,
+      "returning to conversation must unmount the Architecture view");
 
     await ui.startGoal(goalB.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
@@ -450,7 +499,7 @@ describe("desktop project flow", () => {
     assert.equal(await ui.hasText(ui.TIMELINE, blockedDraft), false,
       "switching Goals must not submit the first Goal's blocked draft");
 
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalC.intent}"]`);
+    await ui.openGoalInSidebar("project-b", goalC.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const resumedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await resumedComposer.getValue(), "",
@@ -460,7 +509,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalC.partial + goalC.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
 
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalD.intent}"]`);
+    await ui.openGoalInSidebar("project-b", goalD.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const finalBlockedComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await finalBlockedComposer.getValue(), "");
@@ -563,9 +612,8 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
     await ui.saveViewportScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
-    await ui.openProjectPicker();
-    await openProject(projectA, "project-a");
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalModelA.intent}"]`);
+    await openProject("project-a", projectA);
+    await ui.openGoalInSidebar("project-a", goalModelA.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     let modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     await modelComposer.setValue(goalModelA.recoveryDraft);
@@ -636,9 +684,8 @@ describe("desktop project flow", () => {
     ]);
     await ui.saveViewportScreenshot(join(artifacts, "09-project-a-model-selection-resumed.png"));
 
-    await ui.openProjectPicker();
-    await openProject(projectB, "project-b");
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalD.intent}"]`);
+    await openProject("project-b", projectB);
+    await ui.openGoalInSidebar("project-b", goalD.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
     const unchangedProjectBModel = await ui.waitForDisplayed(".composer .current-model-control strong");
     assert.equal((await unchangedProjectBModel.getText()).trim(), "harness-model",
@@ -646,11 +693,12 @@ describe("desktop project flow", () => {
     assert.deepEqual(await modelCalls(goalD.modelCallsFile), [{ model: "harness-model" }],
       "project B must remain blocked without an extra model request");
 
-    const backgroundProjectActions = await openProjectActions("project-a");
+    const backgroundProjectActions = await ui.openProjectActions("project-a");
     await ui.click('[role="menuitem"]*=Close project');
     await backgroundProjectActions.waitForExist({ reverse: true });
     assert.equal(await ui.currentProjectName(), "project-b");
-    assert.equal(await browser.$(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`).isExisting(), false);
+    assert.equal(await browser.$(ui.goalRowSelector(goalA.intent)).isExisting(), false,
+      "a closed project must not keep another project's Goal rows");
 
     await writeFile(goalA.releaseMarker, "release");
     await waitFor(() => fileExists(goalA.doneMarker), {
@@ -659,9 +707,8 @@ describe("desktop project flow", () => {
     });
     assert.equal(await ui.currentProjectName(), "project-b");
 
-    await ui.openProjectPicker();
-    await openProject(projectA, "project-a");
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
+    await openProject("project-a", projectA);
+    await ui.openGoalInSidebar("project-a", goalA.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.waitForText(ui.SESSION_STATUS, "Completed");
     await ui.saveViewportScreenshot(join(artifacts, "05-project-a-complete.png"));
@@ -684,7 +731,7 @@ describe("desktop project flow", () => {
         return previousFetch(input, init);
       };
     });
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalModelA.intent}"]`);
+    await ui.openGoalInSidebar("project-a", goalModelA.intent);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Goal missing");
     const rejectedCalls = await browser.execute(() => window.__uiHarnessRejectedStreamCalls);
     assert.equal(rejectedCalls, 1, "a rejected subscription must not retry");
@@ -711,7 +758,7 @@ describe("desktop project flow", () => {
         return previousFetch(input, init);
       };
     });
-    await ui.click(`[aria-label="Recent goals"] button[title="${goalA.intent}"]`);
+    await ui.openGoalInSidebar("project-a", goalA.intent);
     await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected", 30_000);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));

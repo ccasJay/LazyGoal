@@ -70,6 +70,7 @@ async function createHarness(createGoalFailure: Error): Promise<{
             externalId: "browser-owner",
             root,
             project: new ProjectInstance({
+                projectId: "test-project",
                 runtime: root,
                 owner,
                 triggers,

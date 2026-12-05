@@ -48,6 +48,7 @@ import { ResumeRunButton, RunRecoveryActions, RunRecoveryRow } from "./RunRecove
 import { SessionBoundary } from "./error-boundary";
 import { projectSessionTimeline } from "../session-timeline";
 import { selectWaitingArea } from "../session-waiting";
+import type { GoalScopeBlock } from "../desktop-project-presentation";
 import { SessionTimeline } from "./SessionTimeline";
 import { collectActivityProjections } from "../collect-activity-projections";
 import type { ActivityGroup } from "../activity-projector";
@@ -65,6 +66,8 @@ export function GoalSession({
   onRevokeExemption,
   onDeleteGoal,
   manageBusyId,
+  scopeBlock,
+  onManageFolders,
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
@@ -79,6 +82,15 @@ export function GoalSession({
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => Promise<void>;
   onDeleteGoal?: (goal: BrowserGoalListItem) => Promise<void>;
   manageBusyId: string | null;
+  /**
+   * 当前 Goal 的执行目录不在项目挂载范围、或项目没有可用主目录时的阻挡说明。
+   *
+   * 提供时输入框保持可编辑但拒绝提交，并在输入区上方说明原因与原目录路径；恢复挂载后由
+   * 调用方传入 `undefined` 自动解除。
+   */
+  scopeBlock?: GoalScopeBlock;
+  /** 在阻挡提示中进入项目概览维护目录。 */
+  onManageFolders?: () => void;
 }) {
   const {
     session,
@@ -133,6 +145,18 @@ export function GoalSession({
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
+  const scopeBlocked = scopeBlock !== undefined;
+  const scopeNotice = scopeBlock === undefined ? null : (
+    <div className="composer-blocked" role="status">
+      <p>{scopeBlock.message}</p>
+      {scopeBlock.path !== undefined && <code className="composer-blocked-path">{scopeBlock.path}</code>}
+      {onManageFolders !== undefined && (
+        <Button variant="outline" size="sm" type="button" className="composer-blocked-action" onClick={onManageFolders}>
+          Manage folders
+        </Button>
+      )}
+    </div>
+  );
   const draftSubmitBlockedReason = draftModelError !== null
     ? "Model selection is unavailable. Select Retry or choose another model."
     : draftModelCatalog === null
@@ -505,6 +529,7 @@ export function GoalSession({
             </div>
           )}
           <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
+            {scopeNotice}
             <div className={desktop ? "desktop-composer" : undefined}>
               <MessageComposer
                 key="new-goal-draft"
@@ -536,7 +561,7 @@ export function GoalSession({
                   <div className="desktop-stop-slot" />
                 </>}
                 onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
-                submitBlocked={draftModelId === null}
+                submitBlocked={draftModelId === null || scopeBlocked}
                 submitBlockedReason={draftSubmitBlockedReason}
               />
             </div>
@@ -720,6 +745,7 @@ export function GoalSession({
 
           {sessionTab !== "Trajectory" && (
             <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
+              {scopeNotice}
               {compacting && (
                 <div className="command-notice compact-status" role="status">
                   <span className="loading-mark small" aria-hidden="true" />
@@ -881,7 +907,7 @@ export function GoalSession({
                     key={`steer-${session.goalId}`}
                     busy={commandBusy}
                     hideSendButton={steerText.trim().length === 0}
-                    submitBlocked={!workbench.steer.available}
+                    submitBlocked={!workbench.steer.available || scopeBlocked}
                     submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
                     placeholder="Send a steer message while this Run is active…"
                     textareaLabel="Steer this Run"
@@ -942,6 +968,7 @@ export function GoalSession({
                   draft={continuationText}
                   onDraftChange={setContinuationText}
                   onSubmit={submitSessionMessage}
+                  submitBlocked={scopeBlocked}
                   permissionControls={renderPermissionControl(true)}
                   supervisor={session.supervisor === true}
                   onOpenModelPicker={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
@@ -968,7 +995,7 @@ export function GoalSession({
                   )}
                   <MessageComposer
                     busy={commandBusy || (delivery === "queue" && queue.busy)}
-                    submitBlocked={desktopSubmitBlocked}
+                    submitBlocked={desktopSubmitBlocked || scopeBlocked}
                     submitBlockedReason={delivery === "steer" && !workbench.steer.available
                       ? workbenchReasonText(workbench.steer.reason)
                       : delivery === "continue" && !workbench.send_message.available

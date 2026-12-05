@@ -119,16 +119,19 @@ function gitMetadataRequests(
  * 构造传递给 Git 沙箱执行器的可信 Action 身份。
  *
  * @param request - Runner 准备的 Tool 执行请求。
- * @param workspaceRoot - 创建 Tool 时绑定的工作区根目录。
+ * @param workspaceRoot - 创建 Tool 时绑定的主工作区根目录。
+ * @param additionalRoots - 创建 Tool 时绑定的附加工作区根目录。
  * @returns 不含模型可控字段的授权上下文。
  */
 export function createGitSandboxAuthorization(
     request: Pick<ToolExecutionRequest, "actionId" | "plan">,
     workspaceRoot: string,
+    additionalRoots: readonly string[] = [],
 ): GitSandboxAuthorization {
     return {
         actionId: request.actionId,
         workspaceRoot,
+        ...(additionalRoots.length === 0 ? {} : { additionalRoots }),
         ...(request.plan === undefined ? {} : { plan: request.plan }),
     };
 }
@@ -141,6 +144,7 @@ export function createGitSandboxAuthorization(
 export async function gitSandboxAuthorizationFailure(input: {
     readonly request: Pick<ToolExecutionRequest, "actionId" | "plan">;
     readonly workspaceRoot: string;
+    readonly additionalRoots?: readonly string[] | undefined;
     readonly repoInfo: GitRepositoryInfo;
     readonly access: "read" | "write";
     readonly enableSeatbelt?: boolean | undefined;
@@ -159,7 +163,11 @@ export async function gitSandboxAuthorizationFailure(input: {
     const valid = await isGitSandboxPlanValid({
         repoInfo: input.repoInfo,
         access: input.access,
-        authorization: createGitSandboxAuthorization(input.request, input.workspaceRoot),
+        authorization: createGitSandboxAuthorization(
+            input.request,
+            input.workspaceRoot,
+            input.additionalRoots ?? [],
+        ),
         extraReadPaths: input.extraReadPaths,
         extraWritePaths: input.extraWritePaths,
         requireExactPlan: true,

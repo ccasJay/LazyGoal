@@ -153,6 +153,7 @@ test("Goal 订阅转发 Supervisor 成功保存后的正式答复推送", async 
         sessions,
     } as unknown as RuntimeComposition;
     const project = new ProjectInstance({
+        projectId: "test-project",
         runtime: root,
         owner,
         triggers,

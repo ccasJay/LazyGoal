@@ -517,6 +517,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
                 return { ok: false, error: "model_catalog_unavailable" };
             }
         },
+        goalWorkspaceMount: (goalId) => project.goalWorkspaceMount(goalId),
         setModelPreference: async () => ({ ok: false, error: "model_preference_unavailable" }),
         selectModel: async (goalId, command) => {
             const result = await commandService.selectModel(goalId, command);
