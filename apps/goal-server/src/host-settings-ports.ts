@@ -12,6 +12,7 @@ import {
 import type { BrowserProviderActionPort, BrowserSettingsPort } from "../../../packages/browser/src/index";
 import { ModelCatalogError } from "../../../packages/llm-core/src/index";
 import { DefaultProviderModelFetcher } from "../../../packages/llm-adapters/src/index";
+import { CHATGPT_PLAN_CONNECTION } from "../../../packages/config/src/index";
 import type { LlmModelCatalog } from "../../../packages/model-catalog/src/index";
 import type {
     BrowserProviderConnectionTestError,
@@ -127,7 +128,7 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
             },
             write: async (input) => {
                 if (input.edits.some(edit => edit.path[0] !== "providers"
-                    && !(desktop && edit.path.length === 1 && edit.path[0] === "selection" && edit.value !== undefined))) {
+                    || (desktop && edit.path[2] === CHATGPT_PLAN_CONNECTION))) {
                     return { ok: false as const, error: "settings_path_not_writable" as const };
                 }
                 const edits = input.edits.map(edit => ({ path: edit.path, value: edit.value }));

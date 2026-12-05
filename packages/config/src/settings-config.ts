@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { LLMConfigurationError, type LLMConfig } from "../../llm-core/src/index";
+import { LLMConfigurationError, type LLMConfig, type LLMRequest } from "../../llm-core/src/index";
 import { resolveLazyGoalHomePaths, type LazyGoalHomePaths } from "./home";
 import { isAcceptableBaseUrl, isPositiveSafeInteger } from "./provider-rules";
 import { parseSettingsText, readSettingsSnapshot } from "./settings-file";
@@ -11,11 +11,20 @@ import { parseSettingsText, readSettingsSnapshot } from "./settings-file";
 export const SETTINGS_FILE_NAME = "settings.json";
 
 const TOP_LEVEL_KEYS = new Set(["$schema", "providers", "selection", "gepa", "context", "executionMode", "workspace"]);
-const CONNECTION_KEYS = new Set(["baseUrl", "apiKey", "models"]);
+const CONNECTION_KEYS = new Set(["baseUrl", "apiKey", "models", "protocol", "chatGPTPlan"]);
+/** Desktop 为套餐账户维护的非敏感目录连接名。 */
+export const CHATGPT_PLAN_CONNECTION = "chatgpt-plan";
 const MODEL_KEYS = new Set([
     "id", "displayName", "contextWindow", "maxOutputTokens",
-    "reasoning", "vision", "tools", "supportsRequiredToolChoice", "nativeStructuredOutput",
+    "reasoning", "reasoningEfforts", "vision", "tools", "supportsRequiredToolChoice", "nativeStructuredOutput",
 ]);
+const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** 判断模型目录或设置文件中的档位能否映射到当前 Run 的请求协议。 */
+export function isSettingsReasoningEffort(value: unknown): value is NonNullable<LLMRequest["reasoningEffort"]> {
+    return REASONING_EFFORTS.some(effort => effort === value);
+}
+
 const SELECTION_KEYS = new Set(["family", "name", "model"]);
 const GEPA_KEYS = new Set(["reflection"]);
 const CONTEXT_KEYS = new Set(["epochLimitTokens", "compactThresholdPercent"]);
@@ -65,6 +74,8 @@ export interface SettingsModel {
     readonly maxOutputTokens?: number | undefined;
     /** 模型是否具备原生推理能力。 */
     readonly reasoning?: boolean | undefined;
+    /** 该目录声明的显式推理档位。空列表表示没有可选档位，省略表示目录未提供。 */
+    readonly reasoningEfforts?: readonly NonNullable<LLMRequest["reasoningEffort"]>[];
     /** 模型是否接受图像等视觉输入。 */
     readonly vision?: boolean | undefined;
     /** 模型是否支持工具调用。 */
@@ -97,6 +108,10 @@ export interface SettingsConnection {
     readonly apiKey: string;
     /** 端点覆盖；适配器声明是否接受。 */
     readonly baseURL?: string | undefined;
+    /** OpenAI 连接可显式启用 Responses；省略时采用家族默认协议。 */
+    readonly protocol?: "responses";
+    /** 套餐凭据由 Desktop 宿主提供；设置只保存连接与模型目录。 */
+    readonly chatGPTPlan?: true;
     /** 该连接声明的模型。 */
     readonly models: readonly SettingsModel[];
 }
@@ -180,6 +195,8 @@ export interface RuntimeModelDeclaration {
     readonly contextWindowTokens: number;
     readonly maxOutputTokens?: number | undefined;
     readonly reasoning?: boolean | undefined;
+    /** 该目录声明的显式推理档位。空列表表示没有可选档位，省略表示目录未提供。 */
+    readonly reasoningEfforts?: readonly NonNullable<LLMRequest["reasoningEffort"]>[];
     readonly vision?: boolean | undefined;
     readonly tools?: boolean | undefined;
     readonly supportsRequiredToolChoice?: boolean | undefined;
@@ -194,6 +211,10 @@ export interface RuntimeProviderDeclaration {
     readonly family: string;
     /** 端点覆盖；省略时由适配器使用默认端点。 */
     readonly baseURL?: string | undefined;
+    /** 连接显式选择的 OpenAI 执行协议，传给目录与运行时装配。 */
+    readonly protocol?: "responses";
+    /** 此目录来自已授权 ChatGPT 套餐，执行时由宿主提供令牌。 */
+    readonly chatGPTPlan?: true;
     /** 该供应商声明的模型列表。 */
     readonly models: readonly RuntimeModelDeclaration[];
 }
@@ -324,6 +345,7 @@ export function resolveSelectionConfig(document: SettingsDocument, selection: Se
         provider: connection.name,
         apiKey: connection.apiKey,
         model: model.id,
+        ...(connection.protocol === undefined ? {} : { protocol: connection.protocol }),
         ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
         contextWindowTokens: model.contextWindowTokens,
         ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
@@ -349,12 +371,15 @@ export function toProviderDeclarations(document: SettingsDocument): readonly Run
         provider: connection.name,
         family: connection.family,
         ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
+        ...(connection.protocol === undefined ? {} : { protocol: connection.protocol }),
+        ...(connection.chatGPTPlan === undefined ? {} : { chatGPTPlan: connection.chatGPTPlan }),
         models: connection.models.map(model => ({
             id: model.id,
             displayName: model.displayName,
             contextWindowTokens: model.contextWindowTokens,
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
             ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
             ...(model.vision === undefined ? {} : { vision: model.vision }),
             ...(model.tools === undefined ? {} : { tools: model.tools }),
             ...(model.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
@@ -430,10 +455,20 @@ function parseConnection(
     }
     reportUnknownKeys(value, CONNECTION_KEYS, path, issues);
     const apiKey = value.apiKey;
-    if (typeof apiKey !== "string" || apiKey.trim().length === 0) {
+    const chatGPTPlan = value.chatGPTPlan === true && family === "openai" && name === CHATGPT_PLAN_CONNECTION;
+    if (chatGPTPlan && apiKey !== undefined) {
+        issues.push({ path: `${path}.apiKey`, message: "ChatGPT plan credentials are stored outside settings" });
+    } else if (!chatGPTPlan && (typeof apiKey !== "string" || apiKey.trim().length === 0)) {
         issues.push({ path: `${path}.apiKey`, message: "must be a non-empty string" });
     }
+    if (value.chatGPTPlan !== undefined && (!chatGPTPlan || value.baseUrl !== undefined || value.protocol !== "responses")) {
+        issues.push({ path: `${path}.chatGPTPlan`, message: "must use the managed OpenAI Responses connection" });
+    }
     const baseURL = value.baseUrl;
+    const protocol = value.protocol;
+    if (protocol !== undefined && (family !== "openai" || protocol !== "responses")) {
+        issues.push({ path: `${path}.protocol`, message: 'only OpenAI connections support the "responses" override' });
+    }
     const acceptsOverride = options.acceptsEndpointOverride?.(family) ?? true;
     if (baseURL !== undefined) {
         if (!acceptsOverride) {
@@ -443,13 +478,15 @@ function parseConnection(
         }
     }
     const models = parseModels(value.models, `${path}.models`, issues);
-    if (typeof apiKey !== "string" || apiKey.trim().length === 0) return undefined;
+    if (!chatGPTPlan && (typeof apiKey !== "string" || apiKey.trim().length === 0)) return undefined;
     if (baseURL !== undefined && (typeof baseURL !== "string" || !isAcceptableBaseUrl(baseURL))) return undefined;
     return {
         family,
         name,
-        apiKey: apiKey.trim(),
+        apiKey: typeof apiKey === "string" ? apiKey.trim() : "",
+        ...(chatGPTPlan ? { chatGPTPlan: true } : {}),
         ...(typeof baseURL === "string" ? { baseURL } : {}),
+        ...(family === "openai" && protocol === "responses" ? { protocol } : {}),
         models,
     };
 }
@@ -493,6 +530,11 @@ function parseModels(value: unknown, path: string, issues: SettingsIssue[]): rea
             issues.push({ path: `${entryPath}.maxOutputTokens`, message: "must be less than contextWindow" });
             return;
         }
+        const efforts = entry.reasoningEfforts;
+        if (efforts !== undefined && (!Array.isArray(efforts) || !efforts.every(isSettingsReasoningEffort))) {
+            issues.push({ path: `${entryPath}.reasoningEfforts`, message: "must contain only supported reasoning efforts" });
+            return;
+        }
         const flags = ["reasoning", "vision", "tools", "supportsRequiredToolChoice", "nativeStructuredOutput"] as const;
         const booleans: Partial<Record<typeof flags[number], boolean>> = {};
         for (const flag of flags) {
@@ -514,6 +556,7 @@ function parseModels(value: unknown, path: string, issues: SettingsIssue[]): rea
             displayName: typeof displayName === "string" ? displayName.trim() : id,
             contextWindowTokens: contextWindow,
             ...(typeof maxOutput === "number" ? { maxOutputTokens: maxOutput } : {}),
+            ...(efforts === undefined ? {} : { reasoningEfforts: [...new Set(efforts)] }),
             ...booleans,
         });
     });

@@ -545,14 +545,7 @@ test("provider model discovery filters unusable models and prefills capacity", a
 });
 
 test("read-only sections point to editing settings.json directly", async () => {
-  const { ContextSection, ExecutionSection, ModelsSection } = await import("../src/components/SettingsPage");
-
-  const models = await render(<ModelsSection settings={settings} />);
-  assert.match(models, /Edit <code>settings\.json<\/code> directly/);
-  assert.match(models, /Default selection/);
-  assert.match(models, /mistral-large-latest/);
-  assert.match(models, /GEPA reflection/);
-  assert.match(models, /gemini-2\.5-pro/);
+  const { ContextSection, ExecutionSection } = await import("../src/components/SettingsPage");
 
   const context = await render(<ContextSection settings={settings} />);
   assert.match(context, /Edit <code>settings\.json<\/code> directly/);

@@ -293,7 +293,7 @@ export function WorkspaceShell() {
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
               <SettingsPage activityWidth={activityWidth} onActivityWidthChange={changeActivityWidth}
                 widthSaveError={widthSaveError} onClose={() => setSettingsOpen(false)}
-                editDefaultModel={isDesktopRuntime()} onProvidersCommitted={app.invalidateDirectory} />
+                onProvidersCommitted={app.invalidateDirectory} />
             </DialogContent>
           </Dialog>
         </ResizablePanelGroup>

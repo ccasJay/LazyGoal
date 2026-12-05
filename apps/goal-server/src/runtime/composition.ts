@@ -119,11 +119,14 @@ import {
 import {
     createBuiltinCatalogSources,
     createConfiguredCatalogSource,
+    createOpenAIChatGPTPlanAdapter,
+    isProtocolImplemented,
     createDefaultProviderRegistry,
     createProviderRegistry,
     resolveOpenCodeGoExecutionMetadata,
     usesPresetModelDiscovery,
 } from "../../../../packages/llm-adapters/src/index";
+import { requestChatGPTPlanToken } from "../chatgpt-plan";
 import {
     DEFAULT_TOOL_IDS,
     createDefaultToolRegistrations,
@@ -581,12 +584,11 @@ export interface RuntimeComposition {
     readonly alignModelBinding: (selection: GoalModelSelection | undefined) => void;
     readonly goalModelSelectionCoordinator: GoalModelSelectionCoordinator;
     /**
-     * 当前生效的默认模型选择。
+     * 调用方显式提供的进程启动模型。
      *
      * @remarks
-     * 启动连接来自设置文件时，热加载成功后立即反映新的 `selection`；来自环境变量时
-     * 保持启动时的快照。没有启动连接的实例（只有供应商声明，或完全没有设置文件）
-     * 省略该属性：工作模型由各 Goal 的创建或选模请求决定。
+     * 环境变量或注入绑定可提供启动模型。只加载供应商声明时省略该属性；
+     * 执行使用 Goal 快照保存的选型。
      */
     readonly defaultModelSelection?: GoalModelSelection | undefined;
     /**
@@ -738,6 +740,8 @@ async function assembleRuntimeComposition(
                     ? {}
                     : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
             })),
+            declaration.protocol,
+            declaration.chatGPTPlan !== true,
         ));
         return {
             sources,
@@ -748,11 +752,12 @@ async function assembleRuntimeComposition(
                     return {
                         id: declaration.provider,
                         endpointOverridable: family.endpointOverridable,
-                        protocol: family.protocol,
+                        protocol: declaration.protocol ?? family.protocol,
                         catalog: sources[index]!,
                         // 家族工厂以家族 id 校验连接配置；实例以自定义名称注册，调用前先投影回家族 id。
-                        createAdapter: (config: LLMConfig) =>
-                            family.createAdapter({ ...config, provider: declaration.family }),
+                        createAdapter: (config: LLMConfig) => declaration.chatGPTPlan === true
+                            ? createOpenAIChatGPTPlanAdapter(config.model, () => requestChatGPTPlanToken(env))
+                            : family.createAdapter({ ...config, provider: declaration.family }),
                     };
                 }),
             ]),
@@ -763,9 +768,7 @@ async function assembleRuntimeComposition(
     const buildModelCatalog = (sources: typeof configuredSources): LlmModelCatalog =>
         options.modelCatalog ?? createLlmModelCatalog({
             sources: [...createBuiltinCatalogSources(), ...sources],
-            isProtocolImplemented: protocol => protocol === "chat-completions"
-                || protocol === "anthropic-messages"
-                || protocol === "google-generate-content",
+            isProtocolImplemented,
         });
     let modelCatalog: LlmModelCatalog;
     let declaredProviders: readonly RuntimeProviderDeclaration[] = [];
@@ -778,8 +781,7 @@ async function assembleRuntimeComposition(
      * 只在启动连接来自设置文件时维护；环境变量权威的组合根不读取、也不热替换它。
      */
     let settingsDocument: SettingsDocument | undefined;
-    /** 启动连接所属的适配器家族；环境变量与注入适配器路径省略。 */
-    let bootFamily: string | undefined;
+    let usesHomeSettings = false;
     /**
      * 启动适配器。
      *
@@ -814,7 +816,7 @@ async function assembleRuntimeComposition(
                 });
                 llmConfig = runtimeConfig.llm;
                 settingsDocument = runtimeConfig.document;
-                bootFamily = runtimeConfig.family;
+                usesHomeSettings = true;
                 declaredProviders = runtimeConfig.providers ?? [];
                 ({ sources: configuredSources, registry: runtimeRegistry } = buildRuntimeRegistry(declaredProviders));
             } else {
@@ -854,7 +856,7 @@ async function assembleRuntimeComposition(
                 runtimeRegistry = view.registry;
                 modelCatalog = catalog;
                 // 只有设置文件已经是启动权威时才替换文档：环境变量权威的进程不中途改用文件里的凭据。
-                if (settingsDocument !== undefined) settingsDocument = document;
+                if (usesHomeSettings) settingsDocument = document;
             },
         });
         resources.register({ close: () => settingsReloader?.close() });
@@ -1086,13 +1088,9 @@ async function assembleRuntimeComposition(
         && "encoding" in modelCapabilities.tokenEstimator
         ? { kind: "token-encoding", encoding: (modelCapabilities.tokenEstimator as { encoding: "cl100k_base" | "o200k_base" }).encoding }
         : { kind: "character-v1" };
-    /** 启动连接所属的适配器家族；设置文件权威时由设置文档给出。 */
-    const bootProviderFamily = bootFamily
-        ?? llmConfig?.provider
+    const bootProviderFamily = llmConfig?.provider
         ?? (adapter as { readonly provider?: string } | undefined)?.provider
         ?? "openai";
-    /** 启动连接实例名；只有设置文件声明的连接才有名字。 */
-    const bootConnectionName = bootFamily === undefined ? undefined : llmConfig?.provider;
     const defaultExecutionMetadata = bootProviderFamily === "opencode-go" && llmConfig !== undefined
         ? resolveOpenCodeGoExecutionMetadata(llmConfig.model)
         : undefined;
@@ -1107,7 +1105,6 @@ async function assembleRuntimeComposition(
         }
         return {
             provider: bootProviderFamily,
-            ...(bootConnectionName === undefined ? {} : { name: bootConnectionName }),
             modelId: llmConfig?.model
                 ?? (adapter as { readonly modelId?: string } | undefined)?.modelId
                 ?? "default-model",
@@ -1148,39 +1145,6 @@ async function assembleRuntimeComposition(
                 : configuredStageAdapters?.thinkAdapter ?? adapter!),
         decideAdapter: adapter!,
     });
-    /**
-     * 按设置文件的 `selection` 重建默认模型选择。
-     *
-     * @remarks
-     * 只返回声明内的完整事实；连接或模型已不可解析时返回 `undefined`，由调用方保留启动快照，
-     * 不估算容量，也不改用其它连接。
-     */
-    const settingsDefaultSelection = (document: SettingsDocument): GoalModelSelection | undefined => {
-        const selection = document.selection;
-        if (selection === undefined) return undefined;
-        const connection = document.connections.find(candidate =>
-            candidate.family === selection.family && candidate.name === selection.name);
-        const model = connection?.models.find(candidate => candidate.id === selection.model);
-        if (connection === undefined || model === undefined) return undefined;
-        return {
-            provider: selection.family,
-            name: connection.name,
-            modelId: model.id,
-            contextWindowTokens: model.contextWindowTokens,
-            ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
-            ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-            ...(model.vision === undefined ? {} : { vision: model.vision }),
-            ...(model.supportsRequiredToolChoice === undefined
-                ? {}
-                : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
-            inputEstimator,
-        };
-    };
-    /** 当前生效的默认选择：设置文件权威时跟随热加载，否则保持启动快照；没有启动连接时省略。 */
-    const currentDefaultModelSelection = (): GoalModelSelection | undefined =>
-        settingsDocument === undefined || options.modelBinding !== undefined
-            ? bootModelSelection
-            : settingsDefaultSelection(settingsDocument) ?? bootModelSelection;
     /**
      * 按选择坐标解析连接配置；凭据、端点与声明容量的唯一获取路径。
      *
@@ -1227,12 +1191,14 @@ async function assembleRuntimeComposition(
     const undeclaredPresetConnection = (selection: ProviderConnectionSelection): LLMConfig | undefined => {
         const connection = settingsDocument?.connections.find(candidate =>
             candidate.family === selection.family && candidate.name === selection.name);
-        if (connection === undefined || !usesPresetModelDiscovery(connection.family, connection.baseURL)
+        if (connection === undefined || connection.chatGPTPlan === true
+            || !usesPresetModelDiscovery(connection.family, connection.baseURL, connection.protocol)
             || connection.models.some(model => model.id === selection.modelId)) return undefined;
         return {
             provider: connection.name,
             model: selection.modelId,
             apiKey: connection.apiKey,
+            ...(connection.protocol === undefined ? {} : { protocol: connection.protocol }),
             ...(connection.baseURL === undefined ? {} : { baseURL: connection.baseURL }),
         };
     };
@@ -1289,7 +1255,9 @@ async function assembleRuntimeComposition(
             modelId: selection.modelId,
         };
         if (selection.protocol !== undefined && settingsDocument !== undefined) {
-            const declaredProtocol = providerRegistry.require(selection.provider).protocol;
+            const declaredProtocol = settingsDocument.connections.find(connection =>
+                connection.family === selection.provider && connection.name === selection.name)?.protocol
+                ?? providerRegistry.require(selection.provider).protocol;
             if (selection.protocol !== declaredProtocol) {
                 throw new LLMConfigurationError(
                     [],
@@ -1543,7 +1511,7 @@ async function assembleRuntimeComposition(
         request: Parameters<typeof launch>[0],
     ): Parameters<typeof launch>[0] => {
         if (request.modelSelection !== undefined) return request;
-        const fallback = currentDefaultModelSelection();
+        const fallback = bootModelSelection;
         return fallback === undefined ? request : { ...request, modelSelection: fallback };
     };
     const commands: ExecutionCommands = {
@@ -1729,7 +1697,7 @@ async function assembleRuntimeComposition(
         resolveConnectionSelection,
         resolveModelCatalogConnection,
         get defaultModelSelection() {
-            return currentDefaultModelSelection();
+            return bootModelSelection;
         },
         launcher,
         browserLauncher,

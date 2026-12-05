@@ -424,7 +424,9 @@ function renderFinalRequest<Result = AgentDecision>(
         );
         const requiresToolCall = stage === "decide" && currentToolDeclarations.length > 0;
         const shapeGuide = requiresToolCall
-            ? "Call exactly one declared tool using arguments matching its schema. Do not return a text JSON decision or an enclosing result object."
+            ? (nativeIdentity?.protocol === "openai-responses"
+                ? "Call declared tools using arguments matching each schema. Call a system control tool on its own. Do not return a text JSON decision or an enclosing result object."
+                : "Call exactly one declared tool using arguments matching its schema. Do not return a text JSON decision or an enclosing result object.")
             : stage === "decide" && nativeIdentity === undefined
                 ? bundle.shapeGuide
                 : undefined;

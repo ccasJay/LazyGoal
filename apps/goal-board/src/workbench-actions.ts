@@ -1,4 +1,4 @@
-import type { BrowserGoalSessionState } from "../../../packages/web-contracts/src/index";
+import type { BrowserGoalSessionState, BrowserSessionInputCommand } from "../../../packages/web-contracts/src/index";
 import type { ControlIntentState } from "./control/types";
 
 /** 工作台动作的稳定身份。 */
@@ -331,7 +331,7 @@ export interface UnverifiedWorkbenchAction {
  *
  * @remarks
  * 只投影结果不明且属于工作台动作的会话输入；
- * 应答、队列控制与其他命令由各自所有者展示。仅返回指定 Goal 的结果，顺序沿用
+ * 应答、Run 重试和压缩由各自入口处理。仅返回指定 Goal 的结果，顺序沿用
  * 意图提交顺序。
  *
  * @param intents - 当前控制意图列表。
@@ -366,7 +366,7 @@ export function selectUnverifiedWorkbenchActions(
 }
 
 function unverifiedActionOf(
-  kind: "message" | "spec" | "steer" | "interrupt" | "respond" | "resume" | "queue_control" | "compact",
+  kind: BrowserSessionInputCommand["kind"],
 ): { readonly actionId: WorkbenchActionId; readonly label: string } | undefined {
   switch (kind) {
     case "message": return { actionId: "send_message", label: "Message" };
@@ -375,7 +375,10 @@ function unverifiedActionOf(
     case "interrupt": return { actionId: "stop", label: "Pause Run" };
     case "resume": return { actionId: "resume", label: "Resume Run" };
     case "queue_control": return { actionId: "send_message", label: "Queue action" };
-    default: return undefined;
+    case "respond":
+    case "retry":
+    case "compact":
+      return undefined;
   }
 }
 

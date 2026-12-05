@@ -1,4 +1,6 @@
 mod sidecar;
+#[cfg(target_os = "macos")]
+mod system_proxy;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -9,6 +11,38 @@ fn backend_connection(
     supervisor: tauri::State<'_, SidecarSupervisor>,
 ) -> Result<BackendConnection, String> {
     supervisor.connection()
+}
+
+#[tauri::command]
+fn open_chatgpt_authorization(url: String) -> Result<(), String> {
+    let parsed =
+        tauri::Url::parse(&url).map_err(|_| "Invalid ChatGPT authorization URL.".to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("auth.openai.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.path() != "/api/accounts/authorize"
+        || parsed.fragment().is_some()
+    {
+        return Err("Invalid ChatGPT authorization URL.".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    let mut browser = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
+    let mut browser = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "windows")]
+    let mut browser = std::process::Command::new("rundll32");
+    #[cfg(target_os = "windows")]
+    browser.arg("url.dll,FileProtocolHandler");
+    let status = browser
+        .arg(parsed.as_str())
+        .status()
+        .map_err(|_| "Could not open the system browser.".to_string())?;
+    if !status.success() {
+        return Err("Could not open the system browser.".to_string());
+    }
+    Ok(())
 }
 
 /// UI harness 的目录选择替身：读取测试写入的当前项目路径。
@@ -55,12 +89,16 @@ fn main() {
         .plugin(tauri_plugin_wdio_webdriver::init())
         .invoke_handler(tauri::generate_handler![
             backend_connection,
+            open_chatgpt_authorization,
             ui_harness_project_directory,
             ui_harness_quit,
         ]);
 
     #[cfg(not(feature = "ui-harness"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![backend_connection]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        backend_connection,
+        open_chatgpt_authorization
+    ]);
 
     let app = builder
         .setup(|app| {

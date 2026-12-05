@@ -10,7 +10,7 @@
 - [在线发现](../src/catalog-fetchers.ts)：按供应商拼装端点与认证头，处理 Google `pageToken`、Anthropic cursor 分页、共享超时与取消；成功响应映射为统一的 `ProviderModel`，失败映射为脱敏的 `ModelCatalogError`。
 - [开放注册表](../src/registry.ts)：供应商标识为开放字符串，声明协议、目录来源与执行工厂；未注册标识在解析时以 `LLMConfigurationError` 拒绝并列出已知供应商。
 - [协议实现清单](../src/protocols.ts)：登记已实现 wire 的协议；分发前校验，未实现时明确失败并列出已实现协议，不回退到其它协议。
-- [OpenAI 适配器](../src/openai.ts)：声明官方端点、Bearer 认证、目录来源与 Chat Completions 执行工厂；请求构造与事件映射归线格式包。
+- [OpenAI 适配器](../src/openai.ts)：声明官方端点、Bearer 认证、目录来源与执行工厂。OpenAI 连接默认使用 Chat Completions，连接声明 `protocol: "responses"` 时使用 [Responses](../../wire-openai-responses/notes/overview.md)。套餐推理工厂接收宿主提供的令牌读取函数。
 - [Anthropic 适配器](../src/anthropic.ts)：声明官方端点、`x-api-key` 认证与 Messages 执行工厂；thinking 签名续接与事件映射归 [wire-anthropic-messages](../../wire-anthropic-messages/notes/overview.md)。
 - [Google 适配器](../src/google.ts)：声明官方端点前缀与 GenerateContent 执行工厂，委托 [llm-google](../../llm-google/notes/overview.md) 的原生适配器；Schema 投影与哨兵归 [wire-google-generate-content](../../wire-google-generate-content/notes/overview.md)。
 - [DeepSeek 适配器](../src/deepseek.ts) 与 [OpenRouter 适配器](../src/openrouter.ts)：复用同一 Chat Completions 线格式，差异只在固定端点、认证头与是否发送原生结构约束。
@@ -27,4 +27,4 @@ Mistral 官方 `/v1` 连接声明的推理档位按模型决定。Small 4（`mis
 
 ## 依赖与限制
 
-本包依赖 `llm-core`、三个 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK，也不依赖 `model-catalog`。静态目录数据固化在包内，不再依赖外部目录运行时。
+本包依赖 `llm-core`、各协议的 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK，也不依赖 `model-catalog`。静态目录数据固化在包内，不再依赖外部目录运行时。

@@ -30,7 +30,7 @@
 | Architecture 浏览现场 | 按工作区根目录在独立 Cookie 中保存当前层级、选择、缩放、箭头开关与滚动偏移；打开 Goal 返回、整页重载或同一工作区换端口后恢复，保存的层级或连接消失时沿用刷新回退规则，记录无效或工作区身份未就绪时不套用旧位置；只有产生过新操作的标签页才回写记录，未操作标签页不会覆盖其他标签页的最新位置。 | [Goal Board](../README.md) | [浏览记录](../src/archviewer/architecture-view-state.ts)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
 | Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
-| Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话；桌面模式在项目选择页和工作区均可编辑 Provider 及默认模型，外观设置在工作区中提供。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
+| Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话；桌面模式在项目选择页和工作区均可编辑 Provider，外观设置在工作区中提供。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
 | Activity 宽度 | Standard 按可用空间收窄并限制最大宽度，Wide 填满可用空间；同一偏好作用于活动区和输入区，保存在浏览器 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[模块说明](./overview.md#页面交互) |
 | Wire DTO 消费 | 页面消费 web-contracts 的 DTO 与边界读取器；在线模型列表由生成绑定校验并剥离未知字段，其它响应继续使用 guard。 | [Goal Board](../README.md) | [模块说明](./overview.md)、[Web 传输契约](../../../packages/web-contracts/README.md)、[Provider 模型 API](../src/api.ts) |
 | 桌面连接注入 | Tauri 宿主注入后端地址、令牌与启动实例；当前项目由页面在同一份状态快照中单独保存。Web 保持相对路径与 hash 令牌，桌面按目标项目改写业务请求：默认使用当前选择，侧栏读取其他项目时显式传入 `workspaceId`。 | [Goal Board](../README.md) | [连接 store](../src/api-connection.ts)、[启动门控](../src/main.tsx)、[模块说明](./overview.md#桌面连接) |
@@ -52,7 +52,7 @@
 | 定向失效与读取 | `state_committed.changed` 与 `stream_fault.resync` 只触发声明范围的读取；需要确认等待或终态时只读窄状态。 | [Goal Board](../README.md) | [事件路由](../src/control/event-routing.ts)、[useRunStream](../src/hooks/useRunStream.ts) |
 | 审批会话 | 由 `pendingAction`、同一视图与等待的预检及 `respond` 提交派生的 `unreviewed`／`reviewing`／`reviewed`／`submitting`／`accepted`／`settled`／`invalidated`／`unknown`。 | [Goal Board](../README.md) | [审批会话 selector](../src/control/approval-session.ts) |
 | 工具活动生命周期 | 以 `actionId` + `executionUnitId` 聚合尝试；工具返回停在 `result_pending`，Observation 提交后进入 `observed_committed`。 | [Goal Board](../README.md) | [工具活动 selector](../src/control/tool-activity.ts) |
-| 模型选择原子化 | Web 沿用安全等待选模。Desktop 的 blocked 选型携带会话修订，由当前 Worker 提交；终态选型在 Worker 释放后为下一轮预选。 | [Goal Board](../README.md) | [模型选择结果](../src/control/model-selection.ts)、[useModelSelection](../src/hooks/useModelSelection.ts) |
+| 模型选择原子化 | Web 沿用安全等待选模。Desktop 的 blocked 选型携带会话修订，由当前 Worker 提交；终态选型在 Worker 释放后为下一轮预选。新草稿首次发送须手动选择连接与模型。 | [Goal Board](../README.md) | [模型选择结果](../src/control/model-selection.ts)、[useModelSelection](../src/hooks/useModelSelection.ts) |
 | 交互决定摘要 | 当前页面暂存已受理的非权限决定摘要；工具／沙箱授权及修订授权不保留在输入区，刷新后清空。 | [Goal Board](../README.md) | [GoalSession](../src/components/GoalSession.tsx)、[交互提交](../src/interaction-panel.tsx) |
 | 交互详情读取 | 按当前 Goal／Run／交互引用读取完整问题或 Action 输入；失败保留等待并禁用依赖完整范围的决定。 | [浏览器服务边界](../../../packages/browser/README.md) | [交互详情路由](../../../packages/browser/src/browser-goal-routes.ts) |
 | ActivityGroup | 从固定 Activity 页的已提交事实与安全实时事件派生的纯展示分组。同一 Action 的决策、审批、执行、重试与结果先按 Action 身份归入同一成员，再压缩同阶段内连续同工具调用，不代表 Runtime 阶段；断组由完整交错来源决定，正文、交互、未知事实与阶段边界都会断开相邻成员，隐藏正文不改变该判定。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts) |
@@ -106,3 +106,4 @@
 | Activity 技术详情筛选 | 工具／检索摘要、公开 Think 摘要及重要状态始终可见；独立授权／执行等技术事实受开关控制。活动详情可独立展开。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |
+| ChatGPT 套餐设置 | 从 Desktop 配置页发起浏览器授权，显示脱敏账户状态，支持显式刷新模型和打开 ChatGPT 用量页面。 | [Goal Board](../README.md) | [设置组件](../src/components/ChatGPTPlanSettings.tsx) |

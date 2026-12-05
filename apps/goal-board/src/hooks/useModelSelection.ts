@@ -110,12 +110,14 @@ export function useModelSelection({
   // creation command carries the connection and model that the new Goal records.
   const desktopDraft = draftSessionOpen && isDesktopRuntime();
   const draftModelId = desktopDraft
-    ? draftChoice?.modelId ?? null
+    ? chosenCatalog?.models.find(model => model.id === draftChoice?.modelId && model.selectable)?.id ?? null
     : draftModelCatalog?.models.find(model =>
         model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
-  let draftModelError = draftSessionOpen && draftChoice === undefined ? directoryError(view) : null;
+  let draftModelError = draftSessionOpen && draftChoice === undefined
+    ? desktopDraft && view.sources.kind !== "failed" ? null : directoryError(view)
+    : null;
   if (draftChoice !== undefined && draftModelId === null
-    && view.sources.kind === "ready" && draftGroup?.kind !== "loading") {
+    && view.sources.kind === "ready" && (draftSource === undefined || draftGroup?.kind === "ready" || draftGroup?.kind === "failed")) {
     draftModelError = "The selected model is unavailable. Choose another model.";
   }
   // A Home without any provider connection reports no sources; the draft then asks for a

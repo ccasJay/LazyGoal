@@ -202,6 +202,7 @@ function install() {
     const scriptedFetch = async (input, init) => {
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (typeof body?.model !== "string") return originalFetch(input, init);
+        if (Array.isArray(body.input) && new URL(String(input)).hostname === "127.0.0.1") return originalFetch(input, init);
         const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
         const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
         const steerRelease = process.env.SCRIPTED_MODEL_STEER_RELEASE_MARKER;

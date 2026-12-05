@@ -44,6 +44,42 @@ import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { projectGoalExecutionState } from "./project-execution";
 
+const OPENAI_STANDARD_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/** 目录显示与 Run 受理共用的档位规则。套餐连接优先采用该账户发布的模型能力。 */
+export function projectReasoningEfforts(
+    root: Pick<RuntimeComposition, "providerDeclarations" | "resolveModelCatalogConnection">,
+    target: { family: string; name?: string; modelId: string },
+): readonly NonNullable<GoalModelSelection["reasoningEffort"]>[] | undefined {
+    if (target.family === "openai" && target.name !== undefined) {
+        const connection = root.providerDeclarations().find(entry => entry.provider === target.name);
+        if (connection?.chatGPTPlan !== true) return undefined;
+        const model = connection.models.find(entry => entry.id === target.modelId);
+        if (model === undefined) return undefined;
+        if (model.reasoningEfforts !== undefined) return model.reasoningEfforts;
+        switch (model.id) {
+            case "gpt-6.2-astra":
+            case "gpt-6.2-sol":
+            case "gpt-6.1-sol":
+            case "gpt-6-astra":
+                return OPENAI_STANDARD_EFFORTS;
+            case "gpt-6.1-terra":
+            case "gpt-6-luna":
+            case "gpt-6-sol":
+            case "gpt-5.6-luna":
+                return ["none", ...OPENAI_STANDARD_EFFORTS];
+            default:
+                return undefined;
+        }
+    }
+    if (target.family !== "openai-compatible") return undefined;
+    try {
+        return resolveOpenAICompatibleReasoningEfforts(root.resolveModelCatalogConnection(target));
+    } catch {
+        return undefined;
+    }
+}
+
 const MAX_UNSYNCED_ACTIVITY_EVENTS = 128;
 
 /**
@@ -68,6 +104,19 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     const browserActor = { role: "external" as const, externalId: dependencies.externalId };
     const browserPrincipal = { role: "user" as const, externalId: dependencies.externalId, mayCreateGoal: true, goalIds: [] as readonly string[] };
     const isShuttingDown = (): boolean => project.isClosing || root.abortController.signal.aborted;
+    const workingModelAvailable = async (selection: GoalModelSelection): Promise<boolean> => {
+        try {
+            await root.refreshSettings();
+            root.resolveModelCatalogConnection({
+                family: selection.provider,
+                ...(selection.name === undefined ? {} : { name: selection.name }),
+                modelId: selection.modelId,
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    };
     const executionOwner = (goalId: string): boolean => scheduler.assignments().some((assignment) => assignment.goalId === goalId);
     const executionState = (goalId: string) => projectGoalExecutionState(goalId, triggers, scheduler);
     const continuationState = (goal: Goal): BrowserGoalContinuation => {
@@ -114,17 +163,11 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         selection: GoalModelSelection,
         effort: NonNullable<GoalModelSelection["reasoningEffort"]>,
     ): boolean {
-        if (selection.provider !== "openai-compatible") return false;
-        try {
-            const config = root.resolveModelCatalogConnection({
-                family: selection.provider,
-                modelId: selection.modelId,
-                ...(selection.name === undefined ? {} : { name: selection.name }),
-            });
-            return resolveOpenAICompatibleReasoningEfforts(config)?.some((option) => option === effort) === true;
-        } catch {
-            return false;
-        }
+        return projectReasoningEfforts(root, {
+            family: selection.provider,
+            modelId: selection.modelId,
+            ...(selection.name === undefined ? {} : { name: selection.name }),
+        })?.includes(effort) === true;
     }
 
     function toReceipt(
@@ -409,7 +452,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         if (input.kind === "spec") {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
-            if (goal.state.modelSelection === undefined) return { ok: false, error: "model_selection_required" };
+            if (goal.state.modelSelection === undefined || !await workingModelAvailable(goal.state.modelSelection)) {
+                return { ok: false, error: "model_selection_required" };
+            }
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
             if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
                 return { ok: false, error: "INPUT_CONFLICT" };
@@ -467,8 +512,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         if (input.kind === "message") {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
-            // 首次发送必须已经确定工作模型；未选模的发送不得受理。
-            if (goal.state.modelSelection === undefined) return { ok: false, error: "model_selection_required" };
+            if (goal.state.modelSelection === undefined || !await workingModelAvailable(goal.state.modelSelection)) {
+                return { ok: false, error: "model_selection_required" };
+            }
             if (input.content.trim().length === 0) return { ok: false, error: "INVALID_INPUT" };
             if (dependencies.desktopMessageQueue && findSessionInputRecord(goal, input.inputId) !== undefined) {
                 return { ok: false, error: "INPUT_CONFLICT" };

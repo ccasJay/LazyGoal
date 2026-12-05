@@ -16,8 +16,10 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 ## 设置文件
 
 `<home>/settings.json` 是运行时配置的唯一权威，语法为 JSONC。`providers.<family>.<name>` 声明连接的
-`baseUrl`、`apiKey` 与 `models[]`（`id`、`contextWindow` 必填），顶层 `selection` 与 `gepa.reflection`
+`baseUrl`、`apiKey` 与 `models[]`（`id`、`contextWindow` 必填），GEPA 过渡字段 `selection` 与 `gepa.reflection`
 内联 `{family, name, model}`，另有 `context`、`executionMode` 与 `workspace.root`。不存在任何具名选择层。
+
+OpenAI 的具名连接可在 `settings.json` 的 `providers.openai.<连接名>` 下声明 `"protocol": "responses"`。默认端点使用 OpenAI 模型目录。自定义端点的模型按该连接的 `models` 声明。 Desktop 管理的 `openai/chatgpt-plan` 连接使用 `chatGPTPlan: true`，设置里只保存其非敏感模型目录，例如容量与可选的 `reasoningEfforts`；凭据由 [Goal Server](../../../apps/goal-server/notes/overview.md) 保存。
 
 [`settings-file.ts`](../src/settings-file.ts) 负责字节层：读取返回带 `sha256` 版本令牌的快照，写入以
 0600 权限和临时文件重命名原子替换，按字段路径修改时只重写被改动的片段并保留注释与键顺序；
@@ -28,8 +30,8 @@ Home 路径解析是纯操作，不创建目录或清单。启动入口显式创
 `resolveSelectionConfig` 把选择解析为携带凭据的 `LLMConfig`，`toProviderDeclarations` 投影不含凭据的
 供应商事实，`findLegacyConfiguration` 识别不再读取的旧路径。
 
-[`config-loader.ts`](../src/config-loader.ts) 按固定优先级解析选型：完整的环境变量组合优先，否则使用设置文件
-的 `selection`；部分环境变量属于错误而不是静默回退。已解析的 `LazyGoalRuntimeConfig` 同时携带本次使用的
+[`config-loader.ts`](../src/config-loader.ts) 为普通调用按显式坐标解析选型，命令行必须同时提供连接名与模型 ID。
+允许延迟选模的宿主可只加载连接声明；旧 `selection` 由 GEPA 的 Working 入口读取。已解析的 `LazyGoalRuntimeConfig` 同时携带本次使用的
 已校验设置文档（含凭据），供组合根按 `(family, name, model)` 解析连接；该文档不得写入日志、快照或诊断。
 `loadContextConfig` 只读同一份设置文件的 `context` 小节。
 

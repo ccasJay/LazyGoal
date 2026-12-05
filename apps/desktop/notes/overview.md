@@ -33,7 +33,7 @@ sidecar 产物由 `apps/goal-server` 的构建脚本生成；Goal Board 产物�
 
 - `GET /api/projects` 列出 sidecar 已打开的项目，可选择其中一个回到 Goal Board。
 - `Open directory…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
-- `Settings` 在零项目时即可配置 Provider，默认模型可选。配置保存后可直接打开项目；没有默认模型时项目仍可打开并读取历史。若 `settings.json` 无效，按诊断修正文件后重试。业务端点见 [Desktop API 对齐表](../../goal-server/notes/desktop-api.md)。
+- `Settings` 在零项目时即可配置 Provider。配置保存后可打开项目并读取历史；新 Goal 首次发送前须手动选模。若 `settings.json` 无效，按诊断修正文件后重试。业务端点见 [Desktop API 对齐表](../../goal-server/notes/desktop-api.md)。
 - `Close` 调用 `DELETE /api/projects/:workspaceId` 关闭项目，只影响该项目。
 
 Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。同一 `hostEpoch` 内重复收到 ready 连接会保留选择；sidecar 重启或连接清除会丢弃连接和选择，待重新就绪后读取新连接。迟到的旧 IPC 响应和旧项目打开结果不会覆盖当前状态；项目列表随 sidecar 进程消失，需要重新选择。
@@ -55,6 +55,8 @@ stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`�
 - 开发（debug）：Node 取 PATH 中的 `node`，入口指向仓库内 `apps/goal-server/build/sidecar/desktop-sidecar.mjs`。缺产物时应用启动失败，并提示先运行 `npm --prefix apps/goal-server run build:sidecar`。
 - 打包（release）：Node 取应用可执行文件同级的 `lazygoal-node`，入口指向 `Resources/sidecar/desktop-sidecar.mjs`；两者缺一即启动失败。
 - 前端：`build.frontendDist` 指向 `apps/goal-board/dist`；开发与打包都加载同一份静态产物，不启动前端开发服务器。
+
+macOS 每次启动 sidecar 时读取系统静态 HTTP(S) 代理。随包 Node 和工作进程使用同一代理环境，OAuth 换令牌、模型目录和 Responses 请求都遵从该环境。本机回环端口始终直达。代理转发失败时由调用方收到网络错误。见 [系统代理装配](../src-tauri/src/system_proxy.rs)。
 
 两种形态都把 `LAZYGOAL_ALLOWED_ORIGINS` 设为 `tauri://localhost,http://127.0.0.1:1430`。sidecar 只接受这两个页面源，Bearer 令牌仍是唯一鉴权。
 

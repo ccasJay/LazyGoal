@@ -27,14 +27,21 @@ export interface CliConfigOverrides {
     readonly executionMode?: string;
 }
 
-/** 加载设置时可注入的环境、路径与已注册家族。 */
+/**
+ * 加载设置时可注入的环境、路径与供应商配置。
+ *
+ * @example
+ * ```ts
+ * const options: LoadConfigOptions = { cliArgs: { provider: "personal", model: "gpt-4o" } };
+ * ```
+ */
 export interface LoadConfigOptions {
     readonly env?: NodeJS.ProcessEnv;
     readonly homePaths?: LazyGoalHomePaths;
     /** 显式设置文件路径；优先于 Home 下的默认位置。 */
     readonly settingsFile?: string;
     readonly cliArgs?: CliConfigOverrides;
-    /** 显式选择坐标；优先于文件中的 `selection`，但仍是环境变量之后。 */
+    /** 本次调用的显式模型坐标；提供时优先于 CLI 连接参数。 */
     readonly selection?: SettingsSelection;
     /** 组合根已注册的供应商家族。 */
     readonly knownProviderFamilies?: readonly string[];
@@ -60,7 +67,7 @@ export interface LoadConfigOptions {
  *
  * @example
  * ```ts
- * const config = await loadRuntimeConfig({ cliArgs: { model: "gpt-4o" } });
+ * const config = await loadRuntimeConfig({ cliArgs: { provider: "personal", model: "gpt-4o" } });
  * ```
  */
 export interface LazyGoalRuntimeConfig {
@@ -94,8 +101,8 @@ export interface LazyGoalRuntimeConfig {
  * 加载运行时配置。
  *
  * @remarks
- * 选型来源只有两处，优先级固定：完整的环境变量组合优先，否则使用设置文件中的 `selection`。
- * 部分环境变量被视为错误而不是静默回退。设置文件的声明校验、选择解析与容量判定全部在加载期完成。
+ * 从显式选择或 CLI 的连接名与模型 ID 解析本次调用。Home 提供连接声明与凭据，
+ * 旧 `selection` 仅供 GEPA 读取。需要绑定模型但未给出选择时抛出配置错误。
  *
  * @param options - 环境、路径、已注册家族与进程级覆盖。
  * @returns 已解析的运行配置；`allowMissingSelection` 且没有选型时省略 `llm`。
@@ -104,7 +111,7 @@ export interface LazyGoalRuntimeConfig {
  * @throws LLMConfigurationError 需要选型才能继续时选型缺失或无法解析。
  * @example
  * ```ts
- * const config = await loadRuntimeConfig({ knownProviderFamilies: ["openai"] });
+ * const config = await loadRuntimeConfig({ allowMissingSelection: true });
  * ```
  */
 export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promise<LazyGoalRuntimeConfig> {
@@ -117,15 +124,10 @@ export async function loadRuntimeConfig(options: LoadConfigOptions = {}): Promis
         ...(options.acceptsEndpointOverride === undefined ? {} : { acceptsEndpointOverride: options.acceptsEndpointOverride }),
     });
     const providers = document === undefined ? [] : toProviderDeclarations(document);
-    const resolved = resolveSelection(document, options.cliArgs, options.selection);
-    const selection = resolved === undefined || options.cliArgs?.model === undefined
-        ? resolved
-        : { ...resolved, model: options.cliArgs.model };
+    const selection = options.selection ?? selectionFromCli(document, options.cliArgs);
     const llm = selection === undefined && options.allowMissingSelection === true
         ? undefined
-        : selection === undefined || document === undefined
-            ? resolveRuntimeLlm(document, options.cliArgs, options.selection)
-            : resolveSelectionConfig(document, selection);
+        : requireRuntimeLlm(document, selection, options.cliArgs);
     const executionMode = options.cliArgs?.executionMode ?? document?.executionMode;
     const workspaceRoot = options.cliArgs?.workspaceRoot ?? document?.workspaceRoot;
     return {
@@ -235,7 +237,10 @@ export interface GepaModelConfigs {
  */
 export async function loadGepaModelConfigs(options: LoadConfigOptions = {}): Promise<GepaModelConfigs> {
     const document = await readSettingsDocument(withSelectionOptions(options));
-    const working = resolveRuntimeLlm(document, options.cliArgs, options.selection);
+    const workingSelection = options.selection ?? (options.cliArgs?.provider === undefined
+        ? document?.selection
+        : selectionFromCli(document, options.cliArgs));
+    const working = requireRuntimeLlm(document, workingSelection, options.cliArgs);
     const reflection = await loadReflectionRuntimeConfig(options);
     return {
         working,
@@ -252,24 +257,15 @@ function withSelectionOptions(options: LoadConfigOptions): LoadConfigOptions & {
     };
 }
 
-function resolveSelection(
+function requireRuntimeLlm(
     document: SettingsDocument | undefined,
+    selection: SettingsSelection | undefined,
     cliArgs: CliConfigOverrides | undefined,
-    selectionOverride?: SettingsSelection,
-): SettingsSelection | undefined {
-    return selectionOverride ?? selectionFromCli(document, cliArgs) ?? document?.selection;
-}
-
-function resolveRuntimeLlm(
-    document: SettingsDocument | undefined,
-    cliArgs: CliConfigOverrides | undefined,
-    selectionOverride?: SettingsSelection,
 ): LLMConfig {
-    const selection = resolveSelection(document, cliArgs, selectionOverride);
     if (selection === undefined || document === undefined) {
         throw new LLMConfigurationError(
             ["provider", "model"],
-            "No model selection configured; declare selection in settings.json, or set LLM_PROVIDER, LLM_MODEL and LLM_API_KEY.",
+            "Choose a provider connection and model for this command. Configure the connection in settings.json.",
         );
     }
     const effective = cliArgs?.model === undefined ? selection : { ...selection, model: cliArgs.model };
@@ -280,17 +276,22 @@ function selectionFromCli(
     document: SettingsDocument | undefined,
     cliArgs: CliConfigOverrides | undefined,
 ): SettingsSelection | undefined {
-    if (document === undefined || cliArgs?.provider === undefined) return undefined;
-    const connection = document.connections.find(candidate => candidate.name === cliArgs.provider);
+    if (cliArgs?.provider === undefined) {
+        if (cliArgs?.model !== undefined) {
+            throw new LLMConfigurationError(["provider"], "Choose a provider connection for this model.");
+        }
+        return undefined;
+    }
+    const connection = document?.connections.find(candidate => candidate.name === cliArgs.provider);
     if (connection === undefined) {
         throw new LLMConfigurationError(
             ["provider"],
             `Unknown provider connection "${cliArgs.provider}"; declare it under providers.<family>.${cliArgs.provider}.`,
         );
     }
-    const model = cliArgs.model ?? document.selection?.model ?? connection.models[0]?.id;
+    const model = cliArgs.model;
     if (model === undefined) {
-        throw new LLMConfigurationError(["model"], `Connection "${cliArgs.provider}" declares no models.`);
+        throw new LLMConfigurationError(["model"], `Choose a model for connection "${cliArgs.provider}".`);
     }
     return { family: connection.family, name: connection.name, model };
 }

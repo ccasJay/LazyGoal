@@ -82,5 +82,5 @@ export type { JsonTextFailure } from "./json-text";
 
 export { ModelHttpRequestError, parseRetryAfterMs } from "./http-error";
 
-export type { NativeConversationIdentity, ModelContinuation, AnthropicContinuationBlock } from "../../model-contracts/src/index";
-export { sameNativeIdentity } from "../../model-contracts/src/index";
+export type { NativeConversationIdentity, ModelContinuation, AnthropicContinuationBlock, OpenAIResponsesItem } from "../../model-contracts/src/index";
+export { isOpenAIResponsesItem, sameNativeIdentity } from "../../model-contracts/src/index";

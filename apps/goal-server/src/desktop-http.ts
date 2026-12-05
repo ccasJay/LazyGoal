@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
     createBrowserHostSettingsRoutes,
     createBrowserProjectGoalRoutes,
@@ -24,6 +25,10 @@ import { ProjectRegistry } from "./project-registry";
 import { createDesktopProjectReadRoutes } from "./desktop-project-read-routes";
 import { createHostSettingsPorts } from "./host-settings-ports";
 import { DESKTOP_PROJECT_RUNTIME_ENV } from "./runtime";
+import { CHATGPT_PLAN_CONNECTION, parseSettingsDocument, readSettingsSnapshot, resolveLazyGoalHomePaths } from "../../../packages/config/src/index";
+import {
+    ChatGPTPlan, CHATGPT_PLAN_BROKER_ENV, CHATGPT_PLAN_BROKER_SECRET_ENV, CHATGPT_PLAN_BROKER_PATH, planErrorCode,
+} from "./chatgpt-plan";
 
 /**
  * 桌面 sidecar 的启动配置。
@@ -108,20 +113,72 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     }
     const env = options.env ?? process.env;
     const allowedOrigins = readAllowedOrigins(env);
+    const brokerSecret = randomBytes(32).toString("base64url");
+    const projectEnv: NodeJS.ProcessEnv = { ...env, [DESKTOP_PROJECT_RUNTIME_ENV]: "1",
+        [CHATGPT_PLAN_BROKER_SECRET_ENV]: brokerSecret };
     const host = new LocalHost({
-        env: { ...env, [DESKTOP_PROJECT_RUNTIME_ENV]: "1" },
+        env: projectEnv,
         externalId: options.externalId ?? "desktop-host",
+    });
+    const settingsFile = resolveLazyGoalHomePaths(env).settingsFile;
+    const plan = new ChatGPTPlan(env, async models => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const snapshot = await readSettingsSnapshot(settingsFile, true);
+            if (snapshot === undefined) break;
+            const existing = parseSettingsDocument(snapshot.text).connections.find(connection => connection.name === CHATGPT_PLAN_CONNECTION);
+            if (existing !== undefined && existing.chatGPTPlan !== true) {
+                if (models === undefined) return;
+                throw new Error("The ChatGPT plan connection name is already in use");
+            }
+            if (models === undefined && existing === undefined) return;
+            const result = await host.writeSettings({ expected: snapshot.version, edits: [{
+                path: ["providers", "openai", CHATGPT_PLAN_CONNECTION],
+                value: models === undefined ? undefined : { chatGPTPlan: true, protocol: "responses", models: [...models] },
+            }] });
+            if (result.ok) return;
+            if (result.error !== "settings_conflict") break;
+        }
+        throw new Error("Could not update ChatGPT plan model settings");
     });
     const guard: HttpServiceMiddleware = async (context, next) => {
         context.header("cache-control", "no-store");
         context.header("x-content-type-options", "nosniff");
+        if (context.req.path === CHATGPT_PLAN_BROKER_PATH) {
+            if (context.req.method !== "POST" || context.req.header("origin") !== undefined
+                || !hasValidBearerToken(context.req.header("authorization") ?? null, brokerSecret)) {
+                return context.json({ error: "unauthorized" }, 401);
+            }
+            try { return context.json({ accessToken: await plan.accessToken() }); }
+            catch (error) { return context.json({ error: planErrorCode(error) }, 409); }
+        }
         if (!hasValidBearerToken(context.req.header("authorization") ?? null, options.token)) {
             return context.json({ error: "unauthorized" }, 401);
         }
         await next();
     };
+    const planSettings: HttpServiceMiddleware = async (context, next) => {
+        const refreshingModels = context.req.path === "/api/providers/chatgpt-plan/models";
+        if (!refreshingModels && context.req.path !== "/api/providers/chatgpt-plan") return next();
+        try {
+            if (refreshingModels) {
+                if (context.req.method !== "POST") return context.json({ error: "method_not_allowed" }, 405);
+                return context.json(await plan.refreshModels());
+            }
+            switch (context.req.method) {
+                case "GET": return context.json(await plan.status());
+                case "POST": return context.json({ authorizationURL: (await plan.start()).href });
+                case "PATCH":
+                    plan.cancel();
+                    return context.json(await plan.status());
+                case "DELETE": return context.json(await plan.disconnect());
+                default: return context.json({ error: "method_not_allowed" }, 405);
+            }
+        } catch (error) {
+            return context.json({ error: planErrorCode(error) }, 409);
+        }
+    };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
-    const service = createHttpService({ middleware: [cors, guard] });
+    const service = createHttpService({ middleware: [cors, guard, planSettings] });
     const providerRegistry = createDefaultProviderRegistry();
     const providers = providerRegistry.definitions();
     const modelCatalog = createLlmModelCatalog({
@@ -176,7 +233,10 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                 return Promise.reject(new Error("Desktop HTTP server is closed"));
             }
             if (startPromise !== undefined) return startPromise;
-            startPromise = service.start(port).catch((error: unknown) => {
+            startPromise = service.start(port).then(address => {
+                projectEnv[CHATGPT_PLAN_BROKER_ENV] = address.origin;
+                return address;
+            }).catch((error: unknown) => {
                 startPromise = undefined;
                 throw error;
             });
@@ -191,6 +251,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                 if (startPromise !== undefined) {
                     await startPromise.catch(() => undefined);
                 }
+                await plan.close();
                 try {
                     await service.close();
                 } catch (error) {

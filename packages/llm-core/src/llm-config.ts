@@ -53,7 +53,7 @@ export interface LLMConfig {
     readonly contextWindowTokens?: number | undefined;
     /** 单次补全最大输出 Token。 */
     readonly maxOutputTokens?: number | undefined;
-    /** 服务端目录解析的线格式协议；仅用于动态模型。 */
+    /** 线格式协议，由连接配置显式选择或服务端从动态模型目录解析。 */
     readonly protocol?: LLMRecordedProtocol | undefined;
     /** 模型是否具备原生推理能力。 */
     readonly reasoning?: boolean | undefined;

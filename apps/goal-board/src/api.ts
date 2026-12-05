@@ -111,6 +111,19 @@ export const browserApi = {
     return readAccessToken().length > 0;
   },
 
+  chatGPTPlan(signal?: AbortSignal, method: "GET" | "PATCH" | "DELETE" = "GET") {
+    return requestJson("/api/providers/chatgpt-plan", isChatGPTPlanState, signal, { method });
+  },
+
+  refreshChatGPTPlanModels() {
+    return requestJson("/api/providers/chatgpt-plan/models", isChatGPTPlanState, undefined, { method: "POST" });
+  },
+
+  startChatGPTPlan() {
+    return requestJson("/api/providers/chatgpt-plan", (value): value is { authorizationURL: string } =>
+      isRecord(value) && typeof value.authorizationURL === "string", undefined, { method: "POST" });
+  },
+
   listGoals(signal?: AbortSignal): Promise<BrowserGoalList> {
     return requestContract("/api/goals", browserGoalListBinding, signal);
   },
@@ -595,6 +608,20 @@ export const browserApi = {
     }
   },
 };
+
+/** 脱敏的套餐登录状态、账户显示信息与可操作的失败原因。 */
+export type ChatGPTPlanState = {
+  readonly status: "idle" | "pending" | "connected" | "disconnected" | "failed" | "reconnect_required";
+  readonly email?: string;
+  readonly error?: string;
+};
+
+function isChatGPTPlanState(value: unknown): value is ChatGPTPlanState {
+  return isRecord(value) && typeof value.status === "string"
+    && ["idle", "pending", "connected", "disconnected", "failed", "reconnect_required"].includes(value.status)
+    && (value.email === undefined || typeof value.email === "string")
+    && (value.error === undefined || typeof value.error === "string");
+}
 
 async function requestProviderModels(
   input: BrowserProviderModelQuery,

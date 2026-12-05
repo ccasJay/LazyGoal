@@ -3,6 +3,9 @@ import { LLMConfigurationError, type ProtocolId } from "../../llm-core/src/index
 /** Chat Completions 线格式的协议标识。 */
 export const CHAT_COMPLETIONS_PROTOCOL = "chat-completions";
 
+/** OpenAI Responses 线格式的协议标识。 */
+export const OPENAI_RESPONSES_PROTOCOL = "responses";
+
 /** Anthropic Messages 线格式的协议标识。 */
 export const ANTHROPIC_MESSAGES_PROTOCOL = "anthropic-messages";
 
@@ -18,6 +21,7 @@ export const GOOGLE_GENERATE_CONTENT_PROTOCOL = "google-generate-content";
  */
 export const IMPLEMENTED_PROTOCOLS: readonly ProtocolId[] = Object.freeze([
     CHAT_COMPLETIONS_PROTOCOL,
+    OPENAI_RESPONSES_PROTOCOL,
     ANTHROPIC_MESSAGES_PROTOCOL,
     GOOGLE_GENERATE_CONTENT_PROTOCOL,
 ]);

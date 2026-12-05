@@ -29,6 +29,7 @@ LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal
 - [模型默认装配](packages/llm/README.md)
 - [LLM 核心契约](packages/llm-core/README.md)
 - [Chat Completions 线格式](packages/wire-chat-completions/README.md)
+- [OpenAI Responses 线格式](packages/wire-openai-responses/README.md)
 - [Anthropic Messages 线格式](packages/wire-anthropic-messages/README.md)
 - [Google GenerateContent 线格式](packages/wire-google-generate-content/README.md)
 - [供应商适配层](packages/llm-adapters/README.md)

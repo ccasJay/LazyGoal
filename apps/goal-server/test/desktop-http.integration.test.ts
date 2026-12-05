@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,6 +26,77 @@ const ORIGIN = "tauri://localhost";
 const GOAL_ID = "shared-goal";
 const QUESTION_INTENT = "Ask the user one question, then wait for input.";
 const APPROVAL_INTENT = "Run the approval fixture";
+const PRIMARY_MODEL = { name: "primary", modelId: "gpt-4o-mini" } as const;
+
+test("desktop resumes an OpenAI Responses Goal and replays the committed function result", { timeout: 25_000 }, async () => {
+    const environment = await createHotReloadEnvironment();
+    const requests: Array<{ url: string | undefined; input: Array<Record<string, unknown>> }> = [];
+    const modelId = "gpt-4o-mini";
+    const model = createServer(async (request, response) => {
+        if (request.method === "GET") {
+            response.setHeader("Content-Type", "application/json");
+            response.end(JSON.stringify({ data: [{ id: modelId }] }));
+            return;
+        }
+        let body = "";
+        for await (const part of request) body += part;
+        const { input } = JSON.parse(body);
+        requests.push({ url: request.url, input });
+        const answered = input.some((item: Record<string, unknown>) => item.role === "user"
+            && JSON.stringify(item.content).includes("Proceed with the fixture."));
+        const tool = answered
+            ? { name: "system_complete_task", arguments: { summary: "Responses goal completed", evidenceSequences: [] } }
+            : { name: "ask_user", arguments: { questions: [{
+                header: "Verification", question: "What should I do?", options: [], multiSelect: false,
+            }] } };
+        const event = { type: "response.completed", response: { status: "completed", output: [{
+            type: "function_call", id: answered ? "fc_complete" : "fc_ask",
+            call_id: answered ? "call_complete" : "call_ask", name: tool.name,
+            arguments: JSON.stringify(tool.arguments), status: "completed",
+        }] } };
+        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        response.end(`data: ${JSON.stringify(event)}\n\n`);
+    });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    try {
+        model.listen(0, "127.0.0.1");
+        await once(model, "listening");
+        const address = model.address();
+        assert.ok(address !== null && typeof address !== "string");
+        await environment.writeRawSettings(JSON.stringify({ providers: {
+            openai: { primary: { protocol: "responses", apiKey: "fixture",
+                baseUrl: `http://127.0.0.1:${address.port}/v1`,
+                models: [{ id: modelId, contextWindow: 128_000, maxOutputTokens: 4096 }],
+            } },
+        } }));
+        const request = createClient((await server.start(0)).origin);
+        const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
+        const created = await request(goals, { method: "POST", body: {
+            goalId: "responses-goal", inputId: "responses-start", intent: "Run Responses verification.",
+            name: "primary", modelId,
+        } });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const path = `${goals}/responses-goal`;
+        const waiting = await waitForSession(request, path, session => session.waitingFor === "ask_user", 10_000);
+        const answer = await request(`${path}/inputs`, { method: "POST", body: {
+            kind: "respond", inputId: "responses-answer", runId: waiting.runId,
+            requestId: requireRequestId(readInteraction(waiting)),
+            response: { kind: "reply_to_question", content: "Proceed with the fixture." },
+        } });
+        assert.equal(answer.status, 202, JSON.stringify(answer.body));
+        await waitForSession(request, path, session => session.runStatus === "completed", 10_000);
+        assert.ok(requests.length >= 2);
+        assert.ok(requests.every(request => request.url === "/v1/responses"));
+        assert.ok(requests.at(-1)?.input.some(item => item.type === "function_call_output" && item.call_id === "call_ask"));
+    } finally {
+        try { await server.close(); } finally {
+            model.close();
+            await environment.cleanup();
+        }
+    }
+});
 
 test("desktop binds a question answer to the model saved before the answer commit", {
     timeout: 65_000,
@@ -56,7 +129,7 @@ test("desktop binds a question answer to the model saved before the answer commi
             assert.equal(opened.status, 200, JSON.stringify(opened.body));
             const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
             const created = await request(goals, { method: "POST", body: {
-                goalId: "shared-question", inputId: `question-${label}`, intent: `Question model order ${label}.`,
+                goalId: "shared-question", inputId: `question-${label}`, intent: `Question model order ${label}.`, ...PRIMARY_MODEL,
             } });
             assert.equal(created.status, 202, JSON.stringify(created.body));
             const path = `${goals}/shared-question`;
@@ -117,7 +190,7 @@ test("desktop starts a Spec Run and saves a corrected draft without Python on PA
         const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
         const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
-        const created = await request(goals, { method: "POST", body: { goalId: "desktop-spec", inputId: "spec-create", intent: QUESTION_INTENT } });
+        const created = await request(goals, { method: "POST", body: { goalId: "desktop-spec", inputId: "spec-create", intent: QUESTION_INTENT, ...PRIMARY_MODEL } });
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const goalPath = `${goals}/desktop-spec`;
         const waiting = await waitForSession(request, goalPath, session => session.waitingFor === "ask_user" || session.runStatus === "failed", 15_000);
@@ -154,7 +227,7 @@ test("desktop pauses queue draining after failure or cancellation and replays a 
         const base = `/api/projects/${readString(opened.body, "workspaceId")}`;
         const goals = `${base}/goals`;
         async function pauseQueue(goalId: string, finish: "cancel" | "fail"): Promise<{ path: string; run: SessionState; inputId: string; content: string }> {
-            const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent: BLOCKED_INTENT } });
+            const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent: BLOCKED_INTENT, ...PRIMARY_MODEL } });
             assert.equal(created.status, 202, JSON.stringify(created.body));
             const path = `${goals}/${goalId}`;
             const send = (body: unknown) => request(`${path}/inputs`, { method: "POST", body });
@@ -203,6 +276,7 @@ test("desktop pauses queue draining after failure or cancellation and replays a 
             workspaceIdentityRoot: identity.workspaceIdentityRoot,
             dataDirectory: identity.dataDirectory,
             env: environment.env,
+            allowUnconfiguredModels: true,
         });
         let nextRunId: string;
         try {
@@ -252,7 +326,7 @@ test("desktop queues independent FIFO messages during execution and text waits",
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
         const goals = `/api/projects/${readString(opened.body, "workspaceId")}/goals`;
         async function create(goalId: string, intent: string): Promise<{ path: string; runId: string }> {
-            const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent } });
+            const created = await request(goals, { method: "POST", body: { goalId, inputId: `${goalId}-create`, intent, ...PRIMARY_MODEL } });
             assert.equal(created.status, 202, JSON.stringify(created.body));
             return { path: `${goals}/${goalId}`, runId: readString(created.body, "runId") };
         }
@@ -990,13 +1064,14 @@ test("desktop creation binds the requested model connection to the new Goal", {
     }));
     const before = await readFile(settingsPath, "utf8");
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const restarted = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
         const opened = await request("/api/projects", { method: "POST", body: { directory: environment.project } });
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
         const project = `/api/projects/${readString(opened.body, "workspaceId")}`;
-        const create = (goalId: string, name: string, chosenModel: string) => request(`${project}/api/control`, {
+        const create = (goalId: string, name: string | undefined, chosenModel: string) => request(`${project}/api/control`, {
             method: "POST",
             body: {
                 kind: "create_session", intentId: goalId, inputId: goalId, goalId,
@@ -1004,6 +1079,9 @@ test("desktop creation binds the requested model connection to the new Goal", {
             },
         });
 
+        const missingConnection = await create("missing-connection", undefined, modelId);
+        assert.equal(missingConnection.status, 409);
+        assert.equal(missingConnection.body.error, "model_not_selectable");
         const unknownConnection = await create("unknown-connection", "removed", modelId);
         assert.equal(unknownConnection.status, 409);
         assert.equal(unknownConnection.body.status, "rejected");
@@ -1022,10 +1100,26 @@ test("desktop creation binds the requested model connection to the new Goal", {
         assert.deepEqual(goalSources.body.current, { family: selection.family, name: "secondary", modelId });
         const defaultSources = await request(`${project}/models?view=sources`);
         assert.equal(defaultSources.status, 200, JSON.stringify(defaultSources.body));
-        assert.deepEqual(defaultSources.body.current, { family: selection.family, name: selection.name, modelId });
+        assert.equal(defaultSources.body.current, undefined);
+        const hostSettings = await request("/api/settings");
+        const settingsVersion = (hostSettings.body.settings as Record<string, unknown>).version;
+        const changeLegacySelection = await request("/api/settings", {
+            method: "PATCH",
+            body: { expected: settingsVersion, edits: [{ path: ["selection"], value: { ...selection, name: "secondary" } }] },
+        });
+        assert.equal(changeLegacySelection.body.error, "settings_path_not_writable");
         assert.equal(await readFile(settingsPath, "utf8"), before);
+
+        await server.close();
+        const reopenedRequest = createClient((await restarted.start(0)).origin);
+        const reopened = await reopenedRequest("/api/projects", { method: "POST", body: { directory: environment.project } });
+        assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+        const restoredSources = await reopenedRequest(`${project}/goals/chosen-model-goal/models?runId=${runId}&view=sources`);
+        assert.equal(restoredSources.status, 200, JSON.stringify(restoredSources.body));
+        assert.deepEqual(restoredSources.body.current, goalSources.body.current);
     } finally {
         await server.close().catch(() => undefined);
+        await restarted.close().catch(() => undefined);
         await killWorkerProcesses();
         await environment.cleanup();
     }
@@ -1075,11 +1169,11 @@ test("blocked model selection and resume use the current Worker checkpoint", {
 
         const createdA = await request(goalsA, {
             method: "POST",
-            body: { goalId, inputId: "blocked-model-a-create", intent: BLOCKED_INTENT },
+            body: { goalId, inputId: "blocked-model-a-create", intent: BLOCKED_INTENT, ...PRIMARY_MODEL },
         });
         const createdB = await request(goalsB, {
             method: "POST",
-            body: { goalId, inputId: "blocked-model-b-create", intent: BLOCKED_INTENT },
+            body: { goalId, inputId: "blocked-model-b-create", intent: BLOCKED_INTENT, ...PRIMARY_MODEL },
         });
         assert.equal(createdA.status, 202, JSON.stringify(createdA.body));
         assert.equal(createdB.status, 202, JSON.stringify(createdB.body));
@@ -1110,7 +1204,7 @@ test("blocked model selection and resume use the current Worker checkpoint", {
         const questionGoalId = "blocked-model-selection-question";
         const questionCreated = await request(goalsA, {
             method: "POST",
-            body: { goalId: questionGoalId, inputId: "blocked-model-question-create", intent: QUESTION_INTENT },
+            body: { goalId: questionGoalId, inputId: "blocked-model-question-create", intent: QUESTION_INTENT, ...PRIMARY_MODEL },
         });
         assert.equal(questionCreated.status, 202, JSON.stringify(questionCreated.body));
         const questionRunId = readString(questionCreated.body, "runId");
@@ -1129,7 +1223,7 @@ test("blocked model selection and resume use the current Worker checkpoint", {
         const approvalGoalId = "blocked-model-selection-approval";
         const approvalCreated = await request(goalsB, {
             method: "POST",
-            body: { goalId: approvalGoalId, inputId: "blocked-model-approval-create", intent: APPROVAL_INTENT },
+            body: { goalId: approvalGoalId, inputId: "blocked-model-approval-create", intent: APPROVAL_INTENT, ...PRIMARY_MODEL },
         });
         assert.equal(approvalCreated.status, 202, JSON.stringify(approvalCreated.body));
         const approvalRunId = readString(approvalCreated.body, "runId");
@@ -1912,7 +2006,7 @@ test("the project model catalog follows settings hot reload", { timeout: 120_000
 
         const created = await request(`/api/projects/${workspaceId}/goals`, {
             method: "POST",
-            body: { goalId: "reload-goal", inputId: "reload-create", intent: QUESTION_INTENT },
+            body: { goalId: "reload-goal", inputId: "reload-create", intent: QUESTION_INTENT, name: "secondary", modelId: "gpt-4.1-mini" },
         });
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const runId = readString(created.body, "runId");
@@ -1981,15 +2075,23 @@ test("a Home without a global default selection opens the project, reads a saved
 
         const sources = await request(`${base}/models?view=sources`);
         assert.equal(sources.status, 200, JSON.stringify(sources.body));
-        assert.deepEqual(sources.body.current, {
-            family: "openai-compatible",
-            name: "primary",
-            modelId: "gpt-4o-mini",
-        });
+        assert.equal(sources.body.current, undefined);
         assert.deepEqual(
             (sources.body.sources as readonly { name: string }[]).map(source => source.name),
             ["primary"],
         );
+
+        await environment.writeSettings("secondary", "gpt-4o-mini");
+        const savedGoalPath = `${base}/goals/saved-goal`;
+        const unavailable = await request(`${savedGoalPath}/inputs`, {
+            method: "POST",
+            body: { kind: "message", inputId: "removed-provider", runId: "run-saved-goal", content: "Continue" },
+        });
+        assert.equal(unavailable.status, 409);
+        assert.equal(unavailable.body.error, "model_selection_required");
+        const history = await request(`${savedGoalPath}?view=state`);
+        assert.equal(history.status, 200);
+        assert.equal(readSession(history.body).runId, "run-saved-goal");
     } finally {
         await server.close().catch(() => undefined);
         await environment.cleanup();
@@ -2042,7 +2144,7 @@ test("a project whose Home declares no provider connection reports no model sour
     }
 });
 
-test("a Goal is created without a model, rejects the first send, and starts after a model is chosen", {
+test("a Goal ignores the Home selection, rejects the first send, and starts after a model is chosen", {
     timeout: 120_000,
 }, async () => {
     const environment = await createHotReloadEnvironment({ withSettings: false });
@@ -2052,6 +2154,7 @@ test("a Goal is created without a model, rejects the first send, and starts afte
             baseUrl: "http://127.0.0.1:9/v1",
             models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096 }],
         } } },
+        selection: { family: "openai-compatible", name: "primary", model: "gpt-4o-mini" },
     }, null, 2)}\n`);
     const server = createDesktopHttpServer({
         token: TOKEN,
@@ -2190,24 +2293,13 @@ test("a project reports model configuration errors and completes a goal after se
         assert.equal(saved.status, 200, JSON.stringify(saved.body));
         const stale = await request("/api/settings", { method: "PATCH", body: saveProvider });
         assert.equal(stale.status, 409, JSON.stringify(stale.body));
-        const selection = { family, name: "primary", model: "gpt-4o-mini" };
-        const invalidDefault = await request("/api/settings", {
-            method: "PATCH",
-            body: { expected: saved.body.version, edits: [{ path: ["selection"], value: { ...selection, model: "unknown" } }] },
-        });
-        assert.equal(invalidDefault.status, 400, JSON.stringify(invalidDefault.body));
-        const selected = await request("/api/settings", {
-            method: "PATCH",
-            body: { expected: saved.body.version, edits: [{ path: ["selection"], value: selection }] },
-        });
-        assert.equal(selected.status, 200, JSON.stringify(selected.body));
         const connectionTest = await request("/api/providers/primary/test", { method: "POST" });
         assert.equal(connectionTest.status, 503, JSON.stringify(connectionTest.body));
         assert.deepEqual(connectionTest.body, { error: "model_catalog_unavailable" });
         const settings = await request("/api/settings");
         assert.equal(settings.status, 200, JSON.stringify(settings.body));
         assert.equal(JSON.stringify(settings.body).includes(provider.apiKey), false);
-        assert.deepEqual((settings.body.settings as { selection: unknown }).selection, selection);
+        assert.equal((settings.body.settings as { selection?: unknown }).selection, undefined);
         const missingProvider = await request("/api/providers/missing/test", { method: "POST" });
         assert.equal(missingProvider.status, 404);
         assert.equal(missingProvider.body.error, "provider_connection_not_found");
@@ -2229,7 +2321,7 @@ test("a project reports model configuration errors and completes a goal after se
         const goals = `/api/projects/${workspaceId}/goals`;
         const created = await request(goals, {
             method: "POST",
-            body: { goalId, inputId: "configured-create", intent: QUESTION_INTENT },
+            body: { goalId, inputId: "configured-create", intent: QUESTION_INTENT, ...PRIMARY_MODEL },
         });
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const runId = readString(created.body, "runId");

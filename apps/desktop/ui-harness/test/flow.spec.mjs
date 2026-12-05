@@ -41,21 +41,6 @@ async function composerLayout(relativeToStatusBar = false) {
   }, relativeToStatusBar);
 }
 
-async function chooseModel(modelId) {
-  let option;
-  await browser.waitUntil(async () => {
-    const options = await browser.$$('.model-picker [cmdk-item]');
-    for (const candidate of options) {
-      if ((await candidate.getText()).includes(modelId)) {
-        option = candidate;
-        return true;
-      }
-    }
-    return false;
-  }, { timeout: 30_000, interval: 200, timeoutMsg: `Model option "${modelId}" was not listed` });
-  await option.click();
-}
-
 async function withUnavailableGoalModelCatalog(check) {
   await browser.execute(() => {
     const fetch = window.fetch;
@@ -99,8 +84,14 @@ async function openProjectActions(name) {
 
 async function openAddProviderMenu() {
   const addProvider = await ui.waitForDisplayed('//button[normalize-space(.)="Add Provider"]');
-  await browser.execute((button) => button.focus(), addProvider);
-  await browser.keys("ArrowDown");
+  await addProvider.click();
+  await browser.execute((button) => {
+    if (button.getAttribute("aria-expanded") === "true") return;
+    button.focus();
+    button.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: 1,
+    }));
+  }, addProvider);
 }
 
 async function configureFirstModel() {
@@ -122,17 +113,8 @@ async function configureFirstModel() {
     await (await nextModelRow.$('input[placeholder="Model ID"]')).setValue("harness-model-next");
     await (await nextModelRow.$('input[placeholder="Tokens"]')).setValue("200000");
     await ui.click('[data-testid="settings-save"]');
-    const model = await ui.waitForDisplayed('.settings-dialog select');
-    // Embedded WebDriver clicks the option without dispatching the native select's change event.
-    await browser.execute((select) => {
-      const option = Array.from(select.options).find(candidate => candidate.text === "harness-model");
-      if (option === undefined) throw new Error("The discovered model is missing from the default model selector");
-      select.value = option.value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    }, model);
-    await ui.waitForText('.settings-dialog [role="status"]', "Default model saved.");
-    await ui.saveViewportScreenshot(join(artifacts, "00-first-default-model.png"));
-    await ui.click('//button[normalize-space(.)="AI"]');
+    await ui.waitForDisplayed('button[aria-label="Configure primary"]');
+    assert.equal(await ui.hasText(".settings-dialog", "Default model"), false);
     await openAddProviderMenu();
     await ui.click('[role="menuitem"]*=Mistral AI');
     const editor = '[data-testid="settings-provider-form"]';
@@ -141,19 +123,11 @@ async function configureFirstModel() {
     await ui.waitForText(`${editor} [role="status"]`, "2 models available in the model selector after saving.");
     await ui.click('[data-testid="settings-save"]');
     await ui.waitForDisplayed('[data-testid="settings-preset-mistral"] button[aria-label="Configure mistral"]');
-    await ui.click('//button[normalize-space(.)="Models"]');
-    const modelSelector = await ui.waitForDisplayed(".settings-dialog select");
-    const discoveredOptions = await browser.execute(
-      (select) => Array.from(select.options, (option) => option.text).filter((name) => name.startsWith("mistral-harness-")),
-      modelSelector,
-    );
-    assert.deepEqual(discoveredOptions.sort(), ["mistral-harness-chat", "mistral-harness-reasoning"]);
-    await ui.saveViewportScreenshot(join(artifacts, "00-mistral-models-after-saving.png"));
     await ui.click('//button[normalize-space(.)="Done"]');
 }
 
 describe("desktop project flow", () => {
-  it("configures a model before opening a project, then runs Goals across two projects", async () => {
+  it("chooses a work model for each Goal and runs Goals across two projects", async () => {
     // The embedded Tauri driver can start the packaged app hidden, which pauses WebView animation frames.
     execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
     await browser.pause(250);
@@ -204,7 +178,13 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
     await ui.saveViewportScreenshot(join(artifacts, "01c-desktop-draft-model-loading.png"));
     await browser.execute(() => window.__uiHarnessDraftCatalog.release());
+    await ui.waitForText(".desktop-model-slot", "Choose model");
     const draftSend = await ui.waitForDisplayed(ui.SEND_BUTTON);
+    assert.equal(await draftSend.isEnabled(), false);
+    await ui.click(".desktop-model-slot .current-model-control");
+    await ui.waitForText(".model-picker [cmdk-item]", "mistral-harness-chat");
+    await ui.waitForText(".model-picker [cmdk-item]", "mistral-harness-reasoning");
+    await ui.chooseModel("harness-model");
     await draftSend.waitForClickable();
     assert.equal(await ui.hasText('.desktop-composer form + [role="status"]', "Still loading models."), false);
     assert.equal(await intent.getValue(), goalA.intent);
@@ -399,7 +379,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(".model-picker [cmdk-item]", "harness-model-next");
     await browser.keys("Escape");
     await ui.click(".desktop-model-slot .current-model-control");
-    await chooseModel("harness-model-next");
+    await ui.chooseModel("harness-model-next");
     await ui.waitForText(".desktop-model-slot .current-model-control strong", "harness-model-next");
     assert.deepEqual(await modelCalls(goalQuestion.modelCallsFile), [{ model: "harness-model" }]);
 
@@ -618,7 +598,7 @@ describe("desktop project flow", () => {
     });
 
     await ui.click(".composer .current-model-control");
-    await chooseModel("harness-model-next");
+    await ui.chooseModel("harness-model-next");
     await ui.waitForText('.model-picker [role="alert"]', "The model change was not saved.");
     modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);
@@ -626,7 +606,7 @@ describe("desktop project flow", () => {
       "a selection request that never reached the server must not start another model call");
     await ui.saveViewportScreenshot(join(artifacts, "07-model-selection-not-saved.png"));
 
-    await chooseModel("harness-model-next");
+    await ui.chooseModel("harness-model-next");
     await ui.waitForText(".composer .current-model-control strong", "harness-model-next");
     modelComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Run"]');
     assert.equal(await modelComposer.getValue(), goalModelA.recoveryDraft);

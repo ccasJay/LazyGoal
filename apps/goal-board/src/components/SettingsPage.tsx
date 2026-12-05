@@ -1,4 +1,6 @@
 import { Button } from "./ui/button";
+import { ChatGPTPlanSettings } from "./ChatGPTPlanSettings";
+import { isDesktopRuntime } from "../api-connection";
 import { Command, CommandInput, CommandItem, CommandList } from "./ui/command";
 import {
   DropdownMenu,
@@ -13,7 +15,6 @@ import {
 } from "./ui/dropdown-menu";
 import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
-import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -60,6 +61,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 
 const CONFLICT_NOTICE = "The settings file changed outside this page. Latest values reloaded; your draft is unchanged. Review and save again.";
+const CHATGPT_PLAN_NAME = "chatgpt-plan";
 
 const settingsClient: SettingsClient = {
   read: signal => browserApi.getSettings(signal),
@@ -243,6 +245,7 @@ export function AiSection(props: {
   readonly presets: readonly ProviderPreset[];
   readonly onAdd: (target: ProviderCreateTarget) => void;
   readonly onEdit: (connection: BrowserSettingsConnection) => void;
+  readonly chatGPTPlan?: ReactNode;
 }) {
   const { matched, others } = matchProviderPresets(props.connections, props.presets);
   return <>
@@ -254,6 +257,7 @@ export function AiSection(props: {
       <AddProviderMenu onSelect={props.onAdd} />
     </div>
     <ul className="settings-provider-list">
+      {props.chatGPTPlan}
       {props.presets.map(preset => {
         const connections = matched.get(preset.id) ?? [];
         return <li key={preset.id} className="settings-provider-entry" data-testid={`settings-preset-${preset.id}`}>
@@ -732,60 +736,6 @@ function ReadOnlyNote() {
   </p>;
 }
 
-/** 一次模型选择的三个坐标。 */
-function SelectionRows(props: { readonly selection: BrowserSettingsSelection }) {
-  return <>
-    <SettingsRow title="Family"><span className="settings-value">{props.selection.family}</span></SettingsRow>
-    <SettingsRow title="Connection"><span className="settings-value">{props.selection.name}</span></SettingsRow>
-    <SettingsRow title="Model"><span className="settings-value">{props.selection.model}</span></SettingsRow>
-  </>;
-}
-
-/** 默认模型及 GEPA reflection 设置。 */
-export function ModelsSection(props: {
-  readonly settings: BrowserSettings;
-  readonly onDefaultModelChange?: (selection: BrowserSettingsSelection) => void;
-  readonly disabled?: boolean;
-}) {
-  const reflection = props.settings.gepa?.reflection;
-  const defaultModelLabel = useId();
-  const modelKey = ({ family, name, model }: BrowserSettingsSelection) => JSON.stringify([family, name, model]);
-  const connections = props.settings.providers.filter(connection => connection.models.length > 0);
-  const selected = props.settings.selection;
-  return <>
-    <h3 className="settings-page-title">Models</h3>
-    {props.onDefaultModelChange === undefined && <ReadOnlyNote />}
-    <SettingsGroup label="Default selection" />
-    {props.onDefaultModelChange === undefined
-      ? selected === undefined
-        ? <p className="settings-empty-note">No default selection is declared.</p>
-        : <SelectionRows selection={selected} />
-      : <SettingsRow title="Default model" titleId={defaultModelLabel}>
-        <NativeSelect aria-labelledby={defaultModelLabel} value={selected === undefined ? "" : modelKey(selected)}
-          disabled={props.disabled || connections.length === 0} onChange={event => {
-            const value = event.currentTarget.value;
-            for (const { family, name, models } of connections) {
-              const model = models.find(candidate => modelKey({ family, name, model: candidate.id }) === value);
-              if (model === undefined) continue;
-              props.onDefaultModelChange?.({ family, name, model: model.id });
-              break;
-            }
-          }}>
-          <NativeSelectOption value="" disabled>{connections.length === 0 ? "Add a provider with models first" : "Select a model"}</NativeSelectOption>
-          {connections.map(({ family, name, models }) =>
-            <NativeSelectOptGroup key={modelSourceKey(family, name)} label={name}>
-              {models.map(model => <NativeSelectOption key={model.id}
-                value={modelKey({ family, name, model: model.id })}>{model.displayName}</NativeSelectOption>)}
-            </NativeSelectOptGroup>)}
-        </NativeSelect>
-      </SettingsRow>}
-    <SettingsGroup label="GEPA reflection" />
-    {reflection === undefined
-      ? <p className="settings-empty-note">No reflection selection is declared.</p>
-      : <SelectionRows selection={reflection} />}
-  </>;
-}
-
 /** 上下文预算的只读展示。 */
 export function ContextSection(props: { readonly settings: BrowserSettings }) {
   const context = props.settings.context;
@@ -863,7 +813,6 @@ export function SettingsPage(props: {
   readonly onActivityWidthChange?: (width: ActivityWidth) => void;
   readonly widthSaveError?: string | undefined;
   /** 宿主是否提供默认模型的写入能力。 */
-  readonly editDefaultModel?: boolean;
   /** 关闭承载设置的外层弹窗。 */
   readonly onClose?: () => void;
   /** 写入已确认的连接坐标；在设置回读前触发。 */
@@ -898,6 +847,10 @@ export function SettingsPage(props: {
       setError(describeError(cause));
     }
   }, []);
+  const onChatGPTPlanChange = useCallback((connected: boolean) => {
+    props.onProvidersCommitted?.([{ family: "openai", name: CHATGPT_PLAN_NAME, deleted: !connected }]);
+    void loadSettings();
+  }, [loadSettings, props.onProvidersCommitted]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
   useEffect(() => () => {
@@ -1058,7 +1011,6 @@ export function SettingsPage(props: {
     }
     if (await submit(plan.edits, "Settings saved.")) {
       closeEditor();
-      if (props.editDefaultModel && settings?.selection === undefined) setSection("models");
     }
   };
 
@@ -1142,17 +1094,14 @@ export function SettingsPage(props: {
   const matchingPresets = PROVIDER_PRESETS.filter(preset =>
     matches([preset.name, preset.description, preset.protocol.label, preset.endpoint].join(" ")));
   const visibleConnections = settings === undefined ? [] : settings.providers.filter(connection =>
-    matchingPresets.some(preset => matchesProviderPreset(connection, preset))
-      || matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" ")));
+    (connection.family !== "openai" || connection.name !== CHATGPT_PLAN_NAME || connection.hasApiKey)
+    && (matchingPresets.some(preset => matchesProviderPreset(connection, preset))
+      || matches([connection.family, connection.name, connection.baseURL ?? "", ...connection.models.flatMap(model => [model.id, model.displayName])].join(" "))));
   const visiblePresets = PROVIDER_PRESETS.filter(preset => matchingPresets.includes(preset)
     || visibleConnections.some(connection => matchesProviderPreset(connection, preset)));
   const aiEntries = matchProviderPresets(visibleConnections, visiblePresets);
-  const aiMatchCount = visiblePresets.length + aiEntries.others.length;
-  const modelsText = [
-    "models default selection gepa reflection",
-    settings?.selection?.family, settings?.selection?.name, settings?.selection?.model,
-    settings?.gepa?.reflection?.family, settings?.gepa?.reflection?.name, settings?.gepa?.reflection?.model,
-  ].filter((part): part is string => part !== undefined).join(" ");
+  const showChatGPTPlan = isDesktopRuntime() && matches("openai chatgpt plan subscription");
+  const aiMatchCount = visiblePresets.length + aiEntries.others.length + Number(showChatGPTPlan);
   const contextText = [
     "context epoch limit tokens compact threshold percent",
     settings?.context?.epochLimitTokens === undefined ? "" : String(settings.context.epochLimitTokens),
@@ -1213,7 +1162,9 @@ export function SettingsPage(props: {
         label: "AI",
         matchCount: aiMatchCount,
         searchable: true,
-        content: <AiSection connections={visibleConnections} presets={visiblePresets} onAdd={startCreate} onEdit={startEdit} />,
+        content: <AiSection connections={visibleConnections} presets={visiblePresets} onAdd={startCreate} onEdit={startEdit}
+          chatGPTPlan={showChatGPTPlan
+            ? <ChatGPTPlanSettings onChange={onChatGPTPlanChange} /> : null} />,
         footer: listFooter,
       } : {
         value: "ai",
@@ -1245,17 +1196,6 @@ export function SettingsPage(props: {
           missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
           deleteReferences={original === undefined ? [] : connectionReferences(settings, original)}
           onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,
-      },
-      {
-        value: "models",
-        label: "Models",
-        matchCount: matches(modelsText) ? 1 : 0,
-        searchable: true,
-        content: <ModelsSection settings={settings} disabled={blocked || busy}
-          {...(props.editDefaultModel ? { onDefaultModelChange: (selection: BrowserSettingsSelection) => {
-            void submit([{ path: ["selection"], value: { ...selection } }], "Default model saved.");
-          } } : {})} />,
-        footer: listFooter,
       },
       {
         value: "context",

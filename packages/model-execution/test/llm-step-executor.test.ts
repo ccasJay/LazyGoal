@@ -1522,7 +1522,7 @@ test("OpenAI-compatible Decide executes a multi-call response in order and prese
     assert.deepEqual(firstReplyMessages.map(message => ({ role: message.role, content: readModelMessageText(message).slice(-800) })), []);
     const batchMessage = requests[2]?.messages.find(message => message.role === "assistant"
         && readModelToolCalls(message).some(call => call.callId === "call-a"));
-    assert.ok(batchMessage);
+    assert.ok(batchMessage?.role === "assistant");
     assert.deepEqual(readModelToolCalls(batchMessage).map(call => call.callId), ["call-a", "call-b"]);
     assert.deepEqual(requests[2]?.messages.flatMap(message => message.role === "tool"
         ? [[message.callId, JSON.parse(message.content).observation.output.value.text]]

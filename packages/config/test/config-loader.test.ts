@@ -49,11 +49,11 @@ async function withHome(run: (homePaths: LazyGoalHomePaths) => Promise<void>): P
     }
 }
 
-test("loadRuntimeConfig 用设置文件解析连接、选择与其余小节", async () => {
+test("loadRuntimeConfig 用明确的模型坐标解析连接与其余小节", async () => {
     await withHome(async (homePaths) => {
         await writeFile(homePaths.settingsFile, SETTINGS);
 
-        const config = await loadRuntimeConfig({ homePaths });
+        const config = await loadRuntimeConfig({ homePaths, cliArgs: { provider: "main", model: "gpt-4o-mini" } });
 
         assert.equal(config.llm!.provider, "main");
         assert.equal(config.llm!.model, "gpt-4o-mini");
@@ -68,12 +68,23 @@ test("loadRuntimeConfig 用设置文件解析连接、选择与其余小节", as
     });
 });
 
+test("旧 Home 选型只供 GEPA 使用，普通调用应提供完整模型坐标", async () => {
+    await withHome(async (homePaths) => {
+        await writeFile(homePaths.settingsFile, SETTINGS);
+        const catalog = await loadRuntimeConfig({ homePaths, allowMissingSelection: true });
+        assert.equal(catalog.llm, undefined);
+        assert.equal(catalog.providers?.[0]?.models.length, 2);
+        await assert.rejects(loadRuntimeConfig({ homePaths }), LLMConfigurationError);
+        await assert.rejects(loadRuntimeConfig({ homePaths, cliArgs: { provider: "main" } }), LLMConfigurationError);
+    });
+});
+
 test("loadRuntimeConfig 的模型覆盖只影响本次进程，不改写设置文件", async () => {
     await withHome(async (homePaths) => {
         await writeFile(homePaths.settingsFile, SETTINGS);
         const original = await readFile(homePaths.settingsFile, "utf-8");
 
-        const overridden = await loadRuntimeConfig({ homePaths, cliArgs: { model: "gpt-4o" } });
+        const overridden = await loadRuntimeConfig({ homePaths, cliArgs: { provider: "main", model: "gpt-4o" } });
 
         assert.equal(overridden.llm!.model, "gpt-4o");
         assert.equal(await readFile(homePaths.settingsFile, "utf-8"), original);
@@ -125,7 +136,9 @@ test("自定义连接靠声明完成接入，输出上限可省略", async () =>
 }
 `);
 
-        const config = await loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai-compatible"] });
+        const config = await loadRuntimeConfig({ homePaths, knownProviderFamilies: ["openai-compatible"],
+            cliArgs: { provider: "mistral", model: "mistral-large-latest" },
+        });
 
         assert.equal(config.llm!.provider, "mistral");
         assert.equal(config.llm!.baseURL, "https://gateway.example.test/v1");
@@ -232,6 +245,7 @@ test("库级加载器不读取宿主环境变量，也不受无关 LLM_* 变量�
         const config = await loadRuntimeConfig({
             homePaths,
             env: { LLM_PROVIDER: "deepseek", LLM_MODEL: "deepseek-chat", LLM_API_KEY: "sk-env" },
+            cliArgs: { provider: "main", model: "gpt-4o-mini" },
         });
 
         assert.equal(config.llm!.provider, "main");
@@ -289,7 +303,7 @@ test("settings.json 存在时以它为准，旧文件不被读取也不被删除
         await writeFile(homePaths.settingsFile, SETTINGS);
         await writeFile(join(homePaths.homeDirectory, "config.toml"), "[llm]\nprovider = \"stale\"\n");
 
-        const config = await loadRuntimeConfig({ homePaths });
+        const config = await loadRuntimeConfig({ homePaths, cliArgs: { provider: "main", model: "gpt-4o-mini" } });
 
         assert.equal(config.llm!.provider, "main");
         assert.ok(existsSync(join(homePaths.homeDirectory, "config.toml")));
@@ -323,6 +337,7 @@ test("端点覆盖由注入的家族事实判定，未知家族与不可覆盖�
             homePaths,
             knownProviderFamilies: ["anthropic"],
             acceptsEndpointOverride: () => true,
+            cliArgs: { provider: "office", model: "claude-sonnet-4-6" },
         });
         assert.equal(allowed.llm!.baseURL, "https://gateway.example.test");
     });

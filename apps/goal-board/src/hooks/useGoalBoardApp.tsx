@@ -148,7 +148,8 @@ export function useGoalBoardApp() {
   }, [accessToken, sessionManager.selectedGoalId, sessionManager.refreshSelectedSession, modelSelectionManager.refreshDirectory]);
 
   const session = sessionManager.session;
-  const currentModelName = selectCurrentModelName(
+  const currentModelName = isDesktopRuntime() && session !== null && session.currentModelId === undefined
+    ? "Choose model" : selectCurrentModelName(
     modelSelectionManager.currentModelCatalog,
     modelSelectionManager.currentModelError,
     session?.currentModelId,
@@ -181,6 +182,7 @@ export function useGoalBoardApp() {
   const canSwitchCurrentModel = session !== null
     && (isDesktopRuntime()
       ? ((isBlockedWaitingRun || isQuestionWaitingRun) && sessionState?.executionOwner === true)
+        || (session.runStatus === "created" && session.currentModelId === undefined)
         || (["completed", "failed", "cancelled"].includes(session.runStatus)
           && session.execution?.state === "inactive"
           && (session.interruption === undefined || session.interruption.status === "finished"))

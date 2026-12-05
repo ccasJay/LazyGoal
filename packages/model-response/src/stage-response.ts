@@ -397,6 +397,9 @@ export function readPublicTextBlocks(
  */
 export function nativeResponseMessage(response: LLMResponse): ModelAssistantMessage {
     const continuation = response.continuation;
+    if (continuation?.identity.protocol === "openai-responses") {
+        return { role: "assistant", blocks: response.blocks, continuation };
+    }
     if (continuation?.identity.provider === "openai-compatible") {
         return {
             role: "assistant",

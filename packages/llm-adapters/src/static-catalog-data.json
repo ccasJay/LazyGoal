@@ -316,6 +316,33 @@
       "isTextGeneration": true
     },
     {
+      "id": "gpt-6.1-terra",
+      "displayName": "GPT-6.1 Terra",
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000,
+      "reasoning": true,
+      "vision": true,
+      "isTextGeneration": true
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra",
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000,
+      "reasoning": true,
+      "vision": true,
+      "isTextGeneration": true
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol",
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000,
+      "reasoning": true,
+      "vision": true,
+      "isTextGeneration": true
+    },
+    {
       "id": "gpt-daybreak-blue-latest",
       "displayName": "Daybreak Blue",
       "contextWindowTokens": 1050000,

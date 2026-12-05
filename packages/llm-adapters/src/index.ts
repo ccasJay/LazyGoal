@@ -27,6 +27,7 @@ export {
     DEFAULT_OPENAI_BASE_URL,
     createOpenAICatalogSource,
     createOpenAIAdapter,
+    createOpenAIChatGPTPlanAdapter,
     createOpenAIProviderAdapter,
 } from "./openai";
 
@@ -70,6 +71,7 @@ export {
 export {
     ANTHROPIC_MESSAGES_PROTOCOL,
     CHAT_COMPLETIONS_PROTOCOL,
+    OPENAI_RESPONSES_PROTOCOL,
     GOOGLE_GENERATE_CONTENT_PROTOCOL,
     IMPLEMENTED_PROTOCOLS,
     assertProtocolImplemented,

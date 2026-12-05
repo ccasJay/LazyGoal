@@ -23,7 +23,17 @@ import { isDesktopRuntime } from "./api-connection";
 
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
-export type MetricsState = { readonly kind: "ready"; readonly value: SessionMetricsSnapshot } | { readonly kind: "error" };
+/**
+ * Goal 会话指标的页面状态。
+ *
+ * @remarks
+ * 暂时读取失败时，`stale` 保留上次成功的快照。
+ * 无快照可显示时，`error` 区分指标不可用与 Goal 已不存在。
+ */
+export type MetricsState =
+  | { readonly kind: "ready"; readonly value: SessionMetricsSnapshot }
+  | { readonly kind: "stale"; readonly value: SessionMetricsSnapshot }
+  | { readonly kind: "error"; readonly reason: "unavailable" | "gone" };
 
 /**
  * 页面层交互提交：携带当前 Run 与等待身份，由 useRunCommands 映射为统一 respond 输入。
@@ -327,6 +337,7 @@ export function errorMessage(error: unknown): string {
         : "This connection has expired. Restart the app.";
       case "goal_busy": return "Another Goal is active. Check its progress before trying again.";
       case "model_not_selectable": return "This model is unavailable. Choose another model from the current provider.";
+      case "model_selection_required": return "Choose an available model for this Goal before sending.";
       case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";
       case "model_switch_not_allowed": return "This Run cannot change models at its current step.";
       case "model_catalog_authentication": return "Model catalog authentication failed. Check the provider credentials.";

@@ -91,7 +91,7 @@ const BENCHMARKS = ["alfworld", "swebench", "gaia", "tua-bench", "context"];
 const VENDOR_SDK_MODULES = ["openai", "@google/genai", "@earendil-works/pi-ai"];
 
 /** 跨包消费必须经 `src/index.ts` 的能力包。 */
-const CAPABILITY_PACKAGES = ["llm-core", "wire-chat-completions", "wire-anthropic-messages", "wire-google-generate-content", "llm-google", "model-catalog", "llm-adapters"];
+const CAPABILITY_PACKAGES = ["llm-core", "wire-chat-completions", "wire-openai-responses", "wire-anthropic-messages", "wire-google-generate-content", "llm-google", "model-catalog", "llm-adapters"];
 
 /** 禁止存在的旧 LLM 实现路径；源码不得引用。 */
 const REMOVED_LLM_PATHS = [

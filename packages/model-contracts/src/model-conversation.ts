@@ -14,7 +14,9 @@ export interface NativeConversationIdentity {
     readonly provider: "openai" | "openai-compatible" | "google" | "anthropic";
     readonly endpoint: string;
     readonly model: string;
-    readonly protocol: "openai-chat" | "gemini-content" | "anthropic-messages";
+    readonly protocol: "openai-chat" | "openai-responses" | "gemini-content" | "anthropic-messages";
+    /** ChatGPT 套餐响应的私有续接范围，与 API Key 的上下文隔离。 */
+    readonly credentialScope?: "chatgpt-plan";
 }
 
 /**
@@ -71,7 +73,7 @@ export interface ModelToolCallBlock extends ModelToolCall {
 }
 
 /**
- * 供应商无关的有序模型内容词表；模型响应和 OpenAI-compatible 原生历史共用该表示。
+ * 供应商无关的有序模型内容词表；模型响应与共享块原生历史共用该表示。
  * @example
  * ```ts
  * const block: ModelContentBlock = { index: 0, type: "text", format: "plain", text: "Done" };
@@ -110,6 +112,21 @@ export type AnthropicContinuationBlock =
     | { readonly type: "tool_use"; readonly id: string; readonly name: string; readonly input: Record<string, unknown> };
 
 /**
+ * Responses API 可回放的输出项。加密推理保持不透明，函数调用以 call_id 与结果配对。
+ *
+ * @example
+ * ```ts
+ * const item: OpenAIResponsesItem = {
+ *     type: "function_call", call_id: "call_1", name: "read_file", arguments: "{}",
+ * };
+ * ```
+ */
+export type OpenAIResponsesItem =
+    | { readonly type: "message"; readonly role: "assistant"; readonly content: readonly { readonly type: "output_text"; readonly text: string }[] }
+    | { readonly type: "function_call"; readonly call_id: string; readonly name: string; readonly arguments: string }
+    | { readonly type: "reasoning"; readonly id: string; readonly encrypted_content?: string | null };
+
+/**
  * 可持久化的供应商续接字段，与诊断 metadata 分离。
  * @remarks OpenAI-compatible 的新历史把可回放正文、推理和工具调用保存在 `ModelBlockAssistantMessage.blocks`；其他 Provider 继续使用对应的既有字段。Gemini 原始 Parts 是维持签名续接所需的协议状态。
  * @example
@@ -126,6 +143,8 @@ export interface ModelContinuation {
     readonly reasoningContent?: string;
     /** 既有 OpenAI 原生历史中记录但不回放的扩展字段。 */
     readonly thought?: string;
+    /** Responses 的原始有序输出项，仅在同一原生对话身份下回传。 */
+    readonly responseItems?: readonly OpenAIResponsesItem[];
 }
 
 /**
@@ -145,8 +164,8 @@ export interface ModelLegacyAssistantMessage {
 }
 
 /**
- * OpenAI-compatible 的无损原生回放消息；有序块是内容、reasoning 和工具调用的唯一权威。
- * @remarks 只有被 Runtime 接受并提交的响应可进入历史；reasoning_content 与 thought 保留来源差异。
+ * 使用共享有序块的原生回放消息。
+ * @remarks 只有被 Runtime 接受并提交的响应可进入历史；Responses 的原始输出项只用于协议续接。
  * @example
  * ```ts
  * const message: ModelBlockAssistantMessage = {
@@ -162,11 +181,11 @@ export interface ModelLegacyAssistantMessage {
 export interface ModelBlockAssistantMessage {
     readonly role: "assistant";
     readonly blocks: readonly ModelContentBlock[];
-    readonly continuation?: Pick<ModelContinuation, "identity" | "parts" | "blocks">;
+    readonly continuation?: Pick<ModelContinuation, "identity" | "parts" | "blocks" | "responseItems">;
 }
 
 /**
- * 通用 assistant 消息由现有扁平投影或 OpenAI-compatible 共享块构成。
+ * 通用 assistant 消息采用扁平投影或共享有序块。
  * @example
  * ```ts
  * const message: ModelAssistantMessage = { role: "assistant", blocks: [] };
@@ -266,11 +285,37 @@ export function readModelMessageText(message: ModelConversationMessage): string 
  * ```
  */
 export function sameNativeIdentity(a: NativeConversationIdentity, b: NativeConversationIdentity): boolean {
-    return a.provider === b.provider && a.endpoint === b.endpoint && a.model === b.model && a.protocol === b.protocol;
+    return a.provider === b.provider && a.endpoint === b.endpoint && a.model === b.model && a.protocol === b.protocol
+        && a.credentialScope === b.credentialScope;
 }
 
 const keys = (value: Record<string, unknown>, allowed: readonly string[]) => Object.keys(value).every(key => allowed.includes(key));
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+/**
+ * 校验可执行、可落盘并可回传的 Responses 输出项，拒绝未支持的工具与拒答内容。
+ *
+ * @example
+ * ```ts
+ * if (isOpenAIResponsesItem(value)) items.push(value);
+ * ```
+ */
+export function isOpenAIResponsesItem(value: unknown): value is OpenAIResponsesItem {
+    if (!isRecord(value)) return false;
+    switch (value.type) {
+        case "message":
+            return value.role === "assistant" && Array.isArray(value.content)
+                && value.content.every(part => isRecord(part) && part.type === "output_text" && typeof part.text === "string");
+        case "function_call":
+            return nonempty(value.call_id) && nonempty(value.name) && typeof value.arguments === "string";
+        case "reasoning":
+            return nonempty(value.id) && Array.isArray(value.summary)
+                && value.summary.every(part => isRecord(part) && part.type === "summary_text" && typeof part.text === "string")
+                && (value.encrypted_content == null || typeof value.encrypted_content === "string");
+        default:
+            return false;
+    }
+}
 
 /**
  * 校验文件和供应商边界的 assistant 消息及不透明续接字段。
@@ -318,14 +363,22 @@ export function isModelAssistantMessage(value: unknown): value is ModelAssistant
 /** 校验原生 Provider 续接载荷；blocks 形态禁止复制 OpenAI reasoning 字段。 */
 function isModelContinuation(value: unknown, blockMessage: boolean): value is ModelContinuation | undefined {
     if (value === undefined) return true;
-    if (!isRecord(value) || !keys(value, ["identity", "parts", "blocks", "reasoningContent", "thought"]) || !isRecord(value.identity)) return false;
+    if (!isRecord(value) || !keys(value, ["identity", "parts", "blocks", "reasoningContent", "thought", "responseItems"]) || !isRecord(value.identity)) return false;
     const identity = value.identity;
-    if (!keys(identity, ["provider", "endpoint", "model", "protocol"]) || !nonempty(identity.model) || !nonempty(identity.endpoint)
+    if (!keys(identity, ["provider", "endpoint", "model", "protocol", "credentialScope"])
+        || (identity.credentialScope !== undefined
+            && (identity.credentialScope !== "chatgpt-plan" || identity.protocol !== "openai-responses"))
+        || !nonempty(identity.model) || !nonempty(identity.endpoint)
         || !["openai", "openai-compatible", "google", "anthropic"].includes(String(identity.provider))) return false;
     try {
         const url = new URL(identity.endpoint);
         if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) return false;
     } catch { return false; }
+    if (identity.protocol === "openai-responses") {
+        return identity.provider === "openai" && blockMessage && keys(value, ["identity", "responseItems"])
+            && Array.isArray(value.responseItems) && value.responseItems.every(isOpenAIResponsesItem);
+    }
+    if (value.responseItems !== undefined) return false;
     if (identity.protocol === "openai-chat") {
         return identity.provider !== "google" && identity.provider !== "anthropic" && value.parts === undefined && value.blocks === undefined
             && (value.reasoningContent === undefined || typeof value.reasoningContent === "string")
@@ -380,6 +433,12 @@ function continuationCallsMatch(
     normalized: readonly ModelToolCall[],
 ): boolean {
     if (!isRecord(continuation) || !isRecord(continuation.identity)) return true;
+    if (continuation.identity.protocol === "openai-responses" && Array.isArray(continuation.responseItems)) {
+        const calls = (continuation.responseItems as readonly OpenAIResponsesItem[]).filter(item => item.type === "function_call");
+        return calls.length === normalized.length && new Set(calls.map(call => call.call_id)).size === calls.length
+            && calls.every((call, index) => call.call_id === normalized[index]!.callId
+                && call.name === normalized[index]!.toolId && call.arguments === normalized[index]!.argumentsJson);
+    }
     if (continuation.identity.protocol === "gemini-content" && Array.isArray(continuation.parts)) {
         const calls = continuation.parts.flatMap((part): Record<string, unknown>[] =>
             isRecord(part) && isRecord(part.functionCall) ? [part.functionCall] : []);

@@ -474,7 +474,7 @@ export function GoalSession({
               </Button>
             </div>
           )}
-          {draftModelCatalog?.defaultModelNotice && !draftNoticeDismissed && (
+          {!desktop && draftModelCatalog?.defaultModelNotice && !draftNoticeDismissed && (
             <div className="command-notice" role="status">
               <span>
                 {draftModelCatalog.defaultModelNotice === "provider_changed"
@@ -491,7 +491,7 @@ export function GoalSession({
               <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
             </div>
           )}
-          {draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
+          {!desktop && draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
             <div className="ui-feedback command-error" role="alert">
               The selected model is unavailable. Choose another model.
             </div>

@@ -82,7 +82,7 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 每个已打开项目还挂载六组查询路由：workspace、architecture、trajectory、model-inputs、spec-drafts 与 metrics。前五组复用 Web 路由工厂；metrics 的公开路径不带 `/api`，因此挂到子应用 `/api` 前缀下，并使用同一 Origin allowlist。架构路由从项目数据目录读取 CRAP 快照，刷新任务也由项目实例受理。采集使用 sidecar 当前的 Node，从所选项目解析已安装的开发依赖与测试，复用 ArchViewer 采集器，每个打开的项目同时运行一项采集。所有范围都由仓库锁定的 c8 采集 Node 测试，`coverage.tool` 记为 `c8`；Goal Board 还要求报告关联自身源码。切换界面后任务继续，关闭项目或退出应用会取消采集并等待结算。具体范围与失败语义见 [ArchViewer 采集](../../../packages/browser/notes/overview.md#工作区源码架构)。
 
-`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；当前 `blocked` Run 的选择带 `commitRevision` 并交给持有该 Goal 的 Worker Runtime，在与恢复共用的短提交边界内排序。成功只更新该 Goal 的模型，保持同一 Run 与历史；后续恢复按新选择发起请求。终态 Run 仍须 Worker 释放后才能为下一轮预选。创建 Goal 时，项目端口通过保存的连接名和模型 ID 解析本次选择，并将它绑定到创建的 Goal。没有显式选择时使用 Settings 默认模型。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
+`ProjectInstance.createGoalApiPort()` 按实例缓存一个与 Web 入口共用 Runtime、Trigger、Scheduler 与 Goal Store 的端口；创建、回复、恢复、收据与事件都委派同一实例，不另建 Store 或 Worker 通道。Action 详情、审批预检、权限档位与豁免、Supervisor 提升与卸任、终态 Goal 的归档与删除同样委派该实例的 Runtime 命令。桌面模型目录列出 Home 已保存连接中的候选；当前 `blocked` Run 的选择带 `commitRevision` 并交给持有该 Goal 的 Worker Runtime，在与恢复共用的短提交边界内排序。成功只更新该 Goal 的模型，保持同一 Run 与历史；后续恢复按新选择发起请求。终态 Run 仍须 Worker 释放后才能为下一轮预选。创建 Goal 时，项目端口通过保存的连接名和模型 ID 解析本次选择，并将它绑定到创建的 Goal。无选型可先保存空 Goal；首次执行要求先选模。Goal 列表的执行状态由 [project-execution.ts](../src/project-execution.ts) 从恢复记录、持久队列与 Worker 归属统一派生，Web 与桌面不各自解释。
 
 ## Sidecar 进程契约
 
@@ -182,18 +182,18 @@ Composition Root 构造 `RuntimeLifecycle` 并把实例 Gate、`ManagedResourceR
 
 ## 启动连接解析
 
-Composition Root 的启动解析只有两段：完整的 `LLM_*` 环境变量优先，缺失时读取 `<home>/settings.json` 的
-`selection`。设置文件缺失而存在旧布局文件时启动失败并列出旧路径；两段都不可用时抛出携带配置位置的
-`LLMConfigurationError`。启动连接所属的适配器家族与连接名进入默认模型选择：设置文件权威时记录
-`{provider: family, name, modelId}`，环境变量权威时只有家族与模型。
+Composition Root 可以通过完整的 `LLM_*` 环境变量或注入 Adapter 显式绑定进程模型。Desktop 从
+`<home>/settings.json` 读取供应商连接，并允许在没有启动模型时打开项目。Home 的旧 `selection`
+供 GEPA 使用。设置文件缺失而存在旧布局文件时，启动报告具体配置路径。
 
-`RuntimeComposition.providerDeclarations()` 暴露设置文件投影的供应商声明，设置热加载成功后与模型目录来源一同更新。
-启动连接来自设置文件时，`defaultModelSelection` 同步跟随新的 `selection`；来自环境变量时保持启动快照。
-已经发布的模型绑定保持不变；无法由本进程服务的供应商显式失败，不回退其它供应商。
+`RuntimeComposition.providerDeclarations()` 暴露供应商声明，热加载更新声明、模型目录与连接配置。
+Goal 的工作模型按其快照解析。连接不可用时明确拒绝执行，历史仍可读。
 
 ## Provider 动作端点
 
-配置读写通过 `GET/PATCH /api/settings`。桌面 sidecar 从 Home 读取脱敏投影；文件缺失时 GET 返回空投影和首次写入令牌。PATCH 接受 Provider 字段与完整的默认选择，校验结果后按版本原子保存。若已有进程抢先创建文件或修改基线，返回冲突。桌面动作与 Web 共用[宿主设置端口](../src/host-settings-ports.ts)。
+配置读写通过 `GET/PATCH /api/settings`。桌面 sidecar 从 Home 读取脱敏投影；文件缺失时 GET 返回空投影和首次写入令牌。PATCH 接受 Provider 字段，校验结果后按版本原子保存。若已有进程抢先创建文件或修改基线，返回冲突。桌面动作与 Web 共用[宿主设置端口](../src/host-settings-ports.ts)。
+
+Desktop 的 [ChatGPT 套餐连接](../src/chatgpt-plan.ts) 通过独立回环回调完成授权。宿主校验 OAuth state、PKCE、OpenID Connect 身份与套餐授权，按 Home 保存一份账户注册、凭据以及已授权模型目录。宿主内串行刷新，工作进程通过独立认证的回环接口请求令牌。设置页只收到脱敏状态，`settings.json` 只保存连接与模型。设置页可显式刷新当前账户的目录，失败时保留上一份可用目录。模型容量和推理档位优先采用账户返回的元数据，已知模型可采用公开目录。项目目录与 Run 受理共用档位规则。
 
 Provider 的两个只读动作是 `POST /api/providers/models` 与 `POST /api/providers/:connectionName/test`。在线列模型在请求携带 `name` 且省略 `apiKey` 时，按连接名从设置文件读取凭据，连接不存在或 family 不匹配
 时返回 `provider_connection_not_found`；在线目录可按已注册 `CatalogSource` 的目录策略补充静态模型。连接测试按设置文件的连接名取凭据与端点，直接查询供应商在线模型接口；只有在线返回非空列表才成功，超时、不可用、认证、权限或协议错误都返回失败，不以静态模型回退表示连通。连接测试沿请求取消信号结束。两者不调用生成、不写入设置文件，错误归一为脱敏的稳定分类。
@@ -205,7 +205,7 @@ Provider 的两个只读动作是 `POST /api/providers/models` 与 `POST /api/pr
 
 模型目录从适配器读取已验证的推理档位。新建或续接 Goal 时用实际连接验档，接受后随首个或后继 Run 提交。
 
-模型路由的 `view=sources` 经串行热加载器检查最新设置版本，返回来源与当前模型坐标，无需等待供应商。设置文件为权威时，来源包含官方预设和有模型声明的自定义连接。官方预设显示在线返回的所有不同模型 ID，并显示不可用原因；自定义连接的在线结果按已声明模型筛选。在线目录验证后可选中尚未声明的预设模型，选型记录协议和已知容量。环境变量为权威时只列启动连接。浏览器选模请求只携带模型 ID 和可选连接名。Goal Server 从当前连接的目录描述生成 `GoalModelSelection`（`provider` 为家族，`name` 为连接实例名）；浏览器目录投影不包含 `protocol`、执行端点或凭据。显式 CLI 默认模型 ID 可由本机执行登记补齐 Adapter 配置，但该配置路径不宣称模型已通过在线可用性检查。
+模型路由的 `view=sources` 经串行热加载器检查最新设置版本，返回来源与当前模型坐标，无需等待供应商。设置文件为权威时，来源包含官方预设和有模型声明的自定义连接。官方预设显示在线返回的所有不同模型 ID，并显示不可用原因；自定义连接的在线结果按已声明模型筛选。在线目录验证后可选中尚未声明的预设模型，选型记录协议和已知容量。环境变量为权威时只列启动连接。Desktop 选模提交连接名和模型 ID；进程固定的环境变量连接可使用模型 ID。Goal Server 从当前连接的目录描述生成 `GoalModelSelection`（`provider` 为家族，`name` 为连接实例名）；浏览器目录投影不包含 `protocol`、执行端点或凭据。
 
 OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存家族、连接名、协议、容量、推理、视觉和工具选择能力；每次恢复按连接名从设置文件解析凭据与端点，端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
 

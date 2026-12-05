@@ -333,6 +333,8 @@ fn spawn_child(paths: &SidecarPaths) -> std::io::Result<Child> {
     if let Some(parent) = paths.script.parent() {
         command.current_dir(parent);
     }
+    #[cfg(target_os = "macos")]
+    crate::system_proxy::apply_macos_system_proxy(&mut command);
     command.spawn()
 }
 

@@ -61,6 +61,7 @@ export {
     SettingsConfigurationError,
     SETTINGS_FILE_NAME,
 } from "./settings-config";
+export { CHATGPT_PLAN_CONNECTION, isSettingsReasoningEffort } from "./settings-config";
 export type {
     LoadSettingsOptions,
     ParseSettingsOptions,

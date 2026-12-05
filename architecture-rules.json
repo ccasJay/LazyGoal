@@ -153,6 +153,10 @@
       "llm-core",
       "execution-control"
     ],
+    "wire-openai-responses": [
+      "llm-core",
+      "execution-control"
+    ],
     "wire-anthropic-messages": [
       "llm-core",
       "execution-control"
@@ -173,6 +177,7 @@
     "llm-adapters": [
       "llm-core",
       "wire-chat-completions",
+      "wire-openai-responses",
       "wire-anthropic-messages",
       "wire-google-generate-content",
       "llm-google",

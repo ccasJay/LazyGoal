@@ -55,7 +55,7 @@ export function ProjectPicker() {
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="settings-dialog" aria-describedby={undefined}>
           <DialogTitle className="settings-dialog-title">Settings</DialogTitle>
-          <SettingsPage editDefaultModel onClose={() => setSettingsOpen(false)} />
+          <SettingsPage onClose={() => setSettingsOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>

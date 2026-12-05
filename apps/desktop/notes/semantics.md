@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | 桌面宿主 | Tauri 2 应用边界；创建窗口、注册单实例、托管 sidecar 监管，不解析业务请求。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[模块说明](./overview.md) |
 | sidecar 监管 | 生成一次性令牌，经 stdin 启动 sidecar，按 stdout 的 READY / CLOSED 推进状态；非预期终止按 1/2/4/8/16 秒退避重启，最多 5 次后进入 failed。 | [Desktop 宿主](../README.md) | [监管实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#生命周期) |
+| 系统代理 | sidecar 启动时继承 macOS 静态 HTTP(S) 代理，工作进程沿用同一环境，本机回环通信保持直达。 | [Desktop 宿主](../README.md) | [系统代理装配](../src-tauri/src/system_proxy.rs) |
 | backend_connection | 页面读取当前 sidecar 的地址、令牌和启动实例标识；READY 之前返回 `backend_not_ready` 或最近失败原因，不返回过期端口；项目选择由 Goal Board 页面持有。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[连接结构](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#数据流) |
 | backend://status | 状态事件，携带 `state`、`hostEpoch`、`port` 与最近错误；每次启动、重启、失败都会推送。 | [Desktop 宿主](../README.md) | [监管实现](../src-tauri/src/sidecar.rs) |
 | sidecar 日志 | stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`，达到 10MB 时下次启动轮转为 `sidecar.log.1`；不记录令牌。 | [Desktop 宿主](../README.md) | [日志实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#日志) |
@@ -23,4 +24,4 @@
 | Spec Run 草案校验 | 桌面 sidecar 和执行进程使用内置校验器。 | [Spec Writing](../../../packages/spec-writing/README.md) | [计划规则](../../../packages/spec-writing/notes/overview.md) |
 | 架构指标刷新 | 使用随包 Node 运行所选项目的测试，并从该项目解析采集依赖。 | [Goal Server](../../goal-server/README.md) | [项目请求](../../goal-server/notes/desktop-api.md#项目请求) |
 | 打包验收 | 校验布局、深度签名、Node entitlement 与 JIT 执行、`rg` 签名，并在真实 `.app` 上重跑 sidecar 冒烟。 | [Desktop 宿主](../README.md) | [验收脚本](../scripts/verify-package.mjs)、[sidecar 冒烟](../../goal-server/scripts/smoke-sidecar.ts) |
-| 首次配置 | 项目选择页可通过宿主 HTTP 配置 Provider，默认模型可选。 | [Goal Board](../../goal-board/README.md) | [Desktop API 对齐表](../../goal-server/notes/desktop-api.md) |
+| 首次配置 | 项目选择页可通过宿主 HTTP 配置 Provider；工作模型在 Goal 内选择。 | [Goal Board](../../goal-board/README.md) | [Desktop API 对齐表](../../goal-server/notes/desktop-api.md) |

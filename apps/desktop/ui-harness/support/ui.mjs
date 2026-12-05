@@ -86,11 +86,29 @@ export async function openProjectPicker() {
   await waitForDisplayed(OPEN_DIRECTORY_BUTTON);
 }
 
+/** 按模型标识选择当前打开的目录项。 */
+export async function chooseModel(modelId) {
+  let option;
+  await browser.waitUntil(async () => {
+    const options = await browser.$$('.model-picker [cmdk-item]');
+    for (const candidate of options) {
+      if ((await candidate.getText()).includes(modelId)) {
+        option = candidate;
+        return true;
+      }
+    }
+    return false;
+  }, { timeout: 30_000, interval: 200, timeoutMsg: `Model option "${modelId}" was not listed` });
+  await option.click();
+}
+
 /** 新建一个 Goal 并提交初始消息。 */
 export async function startGoal(intent) {
   await click(NEW_GOAL_BUTTON);
   const textarea = await waitForDisplayed(COMPOSER_TEXTAREA);
   await textarea.setValue(intent);
+  await click(".desktop-model-slot .current-model-control");
+  await chooseModel("harness-model");
   const send = await waitForDisplayed(SEND_BUTTON);
   await send.waitForEnabled({ timeout: 30_000 });
   await send.click();

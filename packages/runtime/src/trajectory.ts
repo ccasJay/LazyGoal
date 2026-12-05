@@ -1439,7 +1439,10 @@ function assertModelResponseReceivedPayload(payload: Record<string, unknown>): v
 function assertModelContextFrameNativeIdentity(nativeIdentity: unknown): void {
     if (nativeIdentity === undefined || nativeIdentity === null) return;
     const isGemini = isRecord(nativeIdentity) && nativeIdentity.protocol === "gemini-content";
-    const continuation = isGemini ? { identity: nativeIdentity, parts: [] } : { identity: nativeIdentity };
+    const isResponses = isRecord(nativeIdentity) && nativeIdentity.protocol === "openai-responses";
+    const continuation = isGemini ? { identity: nativeIdentity, parts: [] }
+        : isResponses ? { identity: nativeIdentity, responseItems: [] }
+        : { identity: nativeIdentity };
     if (!isModelAssistantMessage({ role: "assistant", blocks: [], continuation })) {
         throw new TrajectoryProtocolError("model_context_frame.nativeIdentity is invalid");
     }

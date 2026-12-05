@@ -196,6 +196,7 @@ test("结果不明的动作按原意图身份投影", () => {
     { intent: { kind: "session_input", intentId: "i-3", goalId: "goal-1", input: { kind: "resume", inputId: "i-3", runId: "run-1", commitRevision: 1 } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-4", goalId: "goal-1", input: { kind: "respond", inputId: "i-4", requestId: "req-1", response: { kind: "skip_question" } } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-5", goalId: "goal-1", input: { kind: "steer", inputId: "i-5", runId: "run-1", content: "focus" } }, phase: "pending" },
+    { intent: { kind: "session_input", intentId: "i-6", goalId: "goal-1", input: { kind: "retry", inputId: "i-6", runId: "run-1", commitRevision: 1 } }, phase: "unknown" },
     { intent: { kind: "session_input", intentId: "i-7", goalId: "goal-2", input: { kind: "interrupt", inputId: "i-7", runId: "run-1" } }, phase: "unknown" },
   ];
   const unresolved = selectUnverifiedWorkbenchActions(intents, "goal-1");
