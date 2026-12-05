@@ -417,8 +417,14 @@ test("完成候选摘要按模型分片增量公开，并在结束后发布完�
     const publisher = new InMemoryExecutionStreamPublisher();
     const subscription = publisher.subscribe({ goalId, runId: "run-candidate-stream" });
     const previews: { readonly candidateId: string; readonly text: string; readonly startOffset: number; readonly complete: boolean }[] = [];
+    const previewEvents: { readonly delivery: string; readonly coalescingKey?: string }[] = [];
     subscription.onEvent((event) => {
-        if (event.kind === "candidate_preview") previews.push(event.payload as never);
+        if (event.kind !== "candidate_preview") return;
+        previews.push(event.payload as never);
+        previewEvents.push({
+            delivery: event.delivery,
+            ...(event.coalescingKey === undefined ? {} : { coalescingKey: event.coalescingKey }),
+        });
     });
 
     const executor = createExecutor(adapter);
@@ -456,6 +462,9 @@ test("完成候选摘要按模型分片增量公开，并在结束后发布完�
     assert.deepEqual([...offsets].sort((left, right) => left - right), offsets);
     assert.equal(incremental.map((preview) => preview.text).join(""), summary);
     assert.equal(previews.every((preview) => preview.candidateId === previews[0]!.candidateId), true);
+    // 预览按增量发布：同一候选的相邻片段共用合并键，长成稿不会逐段挤掉观察者队列。
+    assert.equal(previewEvents.every((event) => event.delivery === "delta"), true);
+    assert.equal(new Set(previewEvents.map((event) => event.coalescingKey)).size, 1);
     const settled = previews.at(-1)!;
     assert.equal(settled.complete, true);
     assert.equal(settled.text, summary);

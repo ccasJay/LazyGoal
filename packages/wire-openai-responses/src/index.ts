@@ -140,6 +140,9 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
 
 type LiveBlock = { index: number; delta: string };
 
+/** 已开始的函数调用：按 `output_index` 独立累积，供参数片段按同一索引回放。 */
+type LiveCall = { index: number; callId: string; toolId: string; argumentsJson: string };
+
 function parseEvent(data: string): Record<string, unknown> {
     let event: unknown;
     try { event = JSON.parse(data); } catch { /* 外部 SSE 诊断不回显供应商载荷。 */ }
@@ -193,7 +196,8 @@ async function httpFailure(response: Response, connection: OpenAIResponsesConnec
 /**
  * 通过 Responses SSE 发起单次调用，将已完成的输出映射为通用内容块和原生回放数据。
  *
- * @remarks 文本增量供展示。工具参数与可执行响应只从终态读取，失败或缺失终态抛错。
+ * @remarks 文本增量与函数参数片段供展示。可执行响应——调用身份、最终参数与回放项——只从终态读取，
+ *   已发出的片段与终态不一致时抛错。
  * @param connection - Responses 端点、当前凭据获取方式与身份。
  * @param request - 通用模型请求。
  * @param control - 当前调用的中止信号。
@@ -224,6 +228,7 @@ export async function* streamOpenAIResponses(
 
         const format = request.structuredOutput === undefined ? "plain" : "json";
         const live = new Map<string, LiveBlock>();
+        const calls = new Map<string, LiveCall>();
         const reserved = new Map<string, number>();
         let terminal: ReturnType<typeof readOutput> | undefined;
         for await (const sse of readServerSentEvents(response.body.values())) {
@@ -235,10 +240,30 @@ export async function* streamOpenAIResponses(
             } else if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
                 throw streamFailure(event, connection);
             } else if (event.type === "response.output_item.added" && record(event.item)?.type === "function_call") {
+                const item = record(event.item);
                 const index = count(event.output_index);
                 if (index === undefined || reserved.has(String(index))) throw new ResponsesProtocolError("Invalid Responses function item index");
-                reserved.set(String(index), reserved.size);
-                yield { kind: "content_block_started", index: reserved.size - 1, blockType: "tool_call", delivery: "whole" };
+                // 调用身份与工具名先登记：后续参数片段只按 `output_index` 归属，交错到达也不会串段。
+                const call: LiveCall = {
+                    index: reserved.size,
+                    callId: typeof item?.call_id === "string" ? item.call_id : "",
+                    toolId: typeof item?.name === "string" ? item.name : "",
+                    argumentsJson: "",
+                };
+                reserved.set(String(index), call.index);
+                calls.set(String(index), call);
+                yield { kind: "content_block_started", index: call.index, blockType: "tool_call", delivery: "incremental" };
+            } else if (event.type === "response.function_call_arguments.delta") {
+                const index = count(event.output_index);
+                const call = index === undefined ? undefined : calls.get(String(index));
+                if (call === undefined || typeof event.delta !== "string") {
+                    throw new ResponsesProtocolError("Invalid Responses function arguments delta");
+                }
+                if (event.delta.length > 0) {
+                    call.argumentsJson += event.delta;
+                    yield { kind: "content_block_delta", index: call.index, deltaKind: "tool_arguments", delta: event.delta,
+                        ...(call.toolId === "" ? {} : { toolId: call.toolId }) };
+                }
             } else if (event.type === "response.output_text.delta"
                 || (event.type === "response.content_part.added" && record(event.part)?.type === "output_text")) {
                 const outputIndex = count(event.output_index), contentIndex = count(event.content_index);
@@ -266,15 +291,24 @@ export async function* streamOpenAIResponses(
             throw new ResponsesProtocolError("Responses stream item order disagrees with its completed output");
         }
         for (const { key, block } of terminal.blocks) {
-            const streamed = live.get(key);
-            if (streamed !== undefined && (block.type !== "text" || streamed.delta !== block.text)) {
+            const streamedText = live.get(key);
+            const streamedCall = calls.get(key);
+            if (streamedText !== undefined && (block.type !== "text" || streamedText.delta !== block.text)) {
                 throw new ResponsesProtocolError("Responses stream text disagrees with its completed output");
             }
+            // 已发出的调用身份必须与终态一致；参数只在确有片段时比对，缺失片段仍以终态为准。
+            if (streamedCall !== undefined && (block.type !== "tool_call"
+                || (streamedCall.callId !== "" && streamedCall.callId !== block.callId)
+                || (streamedCall.toolId !== "" && streamedCall.toolId !== block.toolId)
+                || (streamedCall.argumentsJson !== "" && streamedCall.argumentsJson !== block.argumentsJson))) {
+                throw new ResponsesProtocolError("Responses stream function call disagrees with its completed output");
+            }
+            const incremental = streamedText !== undefined || streamedCall !== undefined;
             if (!reserved.has(key)) yield {
                 kind: "content_block_started", index: block.index, blockType: block.type, delivery: "whole",
                 ...(block.type === "text" ? { format: block.format } : {}),
             };
-            yield { kind: "content_block_completed", block, delivery: streamed === undefined ? "whole" : "incremental" };
+            yield { kind: "content_block_completed", block, delivery: incremental ? "incremental" : "whole" };
         }
         yield { kind: "completed", response: {
             blocks: terminal.blocks.map(({ block }) => block),

@@ -98,6 +98,155 @@ test("desktop resumes an OpenAI Responses Goal and replays the committed functio
     }
 });
 
+test("desktop shows Responses completion arguments while the terminal response is still pending", {
+    timeout: 25_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment();
+    const modelId = "gpt-4o-mini";
+    const summary = "Responses goal completed once";
+    const argumentsJson = JSON.stringify({ summary, evidenceSequences: [] });
+    const cut = argumentsJson.indexOf(summary) + 6;
+    let openStream!: () => void;
+    const streamOpened = new Promise<void>(resolve => { openStream = resolve; });
+    let releaseTerminal!: () => void;
+    const terminalReleased = new Promise<void>(resolve => { releaseTerminal = resolve; });
+    const model = createServer(async (request, response) => {
+        if (request.method === "GET") {
+            response.setHeader("Content-Type", "application/json");
+            response.end(JSON.stringify({ data: [{ id: modelId }] }));
+            return;
+        }
+        for await (const part of request) void part;
+        // 订阅建立后再放行，避免部分正文在观察者挂上之前流失。
+        await streamOpened;
+        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        const send = (event: unknown): void => { response.write(`data: ${JSON.stringify(event)}\n\n`); };
+        const item = {
+            type: "function_call", id: "fc_complete", call_id: "call_complete",
+            name: "system_complete_task", arguments: "", status: "in_progress",
+        };
+        send({ type: "response.output_item.added", output_index: 0, item });
+        send({
+            type: "response.function_call_arguments.delta", output_index: 0,
+            item_id: "fc_complete", delta: argumentsJson.slice(0, cut),
+        });
+        await terminalReleased;
+        send({
+            type: "response.function_call_arguments.delta", output_index: 0,
+            item_id: "fc_complete", delta: argumentsJson.slice(cut),
+        });
+        send({ type: "response.completed", response: { id: "resp_preview", status: "completed", output: [{
+            type: "function_call", id: "fc_complete", call_id: "call_complete",
+            name: "system_complete_task", arguments: argumentsJson, status: "completed",
+        }] } });
+        response.end();
+    });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    let events: SseReader | undefined;
+    try {
+        model.listen(0, "127.0.0.1");
+        await once(model, "listening");
+        const address = model.address();
+        assert.ok(address !== null && typeof address !== "string");
+        await environment.writeRawSettings(JSON.stringify({ providers: {
+            openai: { primary: { protocol: "responses", apiKey: "fixture",
+                baseUrl: `http://127.0.0.1:${address.port}/v1`,
+                models: [{ id: modelId, contextWindow: 128_000, maxOutputTokens: 4096 }],
+            } },
+        } }));
+        const origin = (await server.start(0)).origin;
+        const request = createClient(origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
+        const created = await request(goals, { method: "POST", body: {
+            goalId: "responses-preview-goal", inputId: "responses-preview-start",
+            intent: "Complete the Responses preview fixture.", name: "primary", modelId,
+        } });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const path = `${goals}/responses-preview-goal`;
+        events = await openEventStream(origin, `${path}/events`);
+        const sync = await events.next(10_000);
+        assert.equal(sync?.type, "state_sync");
+        openStream();
+
+        // 终态仍被卡住的期间，Desktop 已通过 SSE 收到完成候选的部分正文。
+        const preview = (await readPreviews(events, 1, 15_000)).previews[0];
+        assert.ok(preview !== undefined && preview.text.length > 0,
+            "the Desktop stream must show part of the completion body before the terminal response");
+        assert.ok(summary.startsWith(preview.text), `the preview must be a prefix of the final body: ${preview.text}`);
+
+        releaseTerminal();
+        const answers = await readCommittedAnswers(events, 20_000);
+        await waitForSession(request, path, session => session.runStatus === "completed", 10_000);
+        assert.equal(answers.length, 1, "the formal reply must be committed exactly once");
+        assert.equal(readString(answers[0]!, "content"), summary);
+    } finally {
+        await events?.close();
+        try { await server.close(); } finally {
+            model.close();
+            await environment.cleanup();
+        }
+    }
+});
+
+test("desktop shows repeated Responses body growth across a long paced stream", {
+    timeout: 30_000,
+}, async () => {
+    const summary = "Luna 长流验收：正文在成稿期间逐段到达，正式回复只在终态提交一次。".repeat(40);
+    const fragments = chunkArguments(JSON.stringify({ summary, evidenceSequences: [] }), 12);
+    assert.ok(fragments.length > 100, "the fixture must reuse the long incremental scale");
+    const harness = await openResponsesPreviewHarness("responses-paced-goal", fragments, true);
+    try {
+        harness.open();
+        const { previews, faults } = await readPreviews(harness.events, 8, 20_000);
+        assert.deepEqual(faults, [], "one long paced body must not fault the live stream");
+        assert.equal(previews.length, 8, "the Desktop stream must show repeated body growth");
+        // 每个增量从上一段结束处继续：拼起来必须仍是正式正文的前缀。
+        let offset = 0;
+        for (const preview of previews) {
+            assert.equal(preview.startOffset, offset, "preview offsets must continue the public body");
+            assert.ok(summary.slice(offset).startsWith(preview.text), `preview chunk must match the final body at ${offset}`);
+            offset += preview.text.length;
+        }
+        assert.ok(offset < summary.length, "the preview must still be partial before the terminal");
+
+        harness.release();
+        const answers = await readCommittedAnswers(harness.events, 25_000);
+        assert.equal(answers.length, 1, "the formal reply must be committed exactly once");
+        assert.equal(readString(answers[0]!, "content"), summary);
+        await waitForSession(harness.request, harness.path, session => session.runStatus === "completed", 10_000);
+    } finally {
+        await harness.close();
+    }
+});
+
+test("desktop keeps a burst of Responses arguments on one connection", {
+    timeout: 30_000,
+}, async () => {
+    // 同一批片段一次性到达：超过观察者队列容量，预览必须与相邻片段合并而不是断流。
+    const summary = "Luna 长流验收：正文在成稿期间逐段到达，正式回复只在终态提交一次。".repeat(80);
+    const fragments = chunkArguments(JSON.stringify({ summary, evidenceSequences: [] }), 8);
+    assert.ok(fragments.length > 300, "the burst must exceed the live queue capacity");
+    const harness = await openResponsesPreviewHarness("responses-burst-goal", fragments, false);
+    try {
+        harness.open();
+        const { previews, faults } = await readPreviews(harness.events, 1, 20_000);
+        assert.deepEqual(faults, [], "a burst of adjacent arguments must not fault the live stream");
+        assert.equal(previews.length, 1, "the Desktop stream must still show the growing body");
+        assert.equal(previews[0]!.startOffset, 0);
+        assert.ok(summary.startsWith(previews[0]!.text));
+
+        harness.release();
+        const answers = await readCommittedAnswers(harness.events, 25_000);
+        assert.equal(answers.length, 1, "the formal reply must be committed exactly once");
+        assert.equal(readString(answers[0]!, "content"), summary);
+        await waitForSession(harness.request, harness.path, session => session.runStatus === "completed", 10_000);
+    } finally {
+        await harness.close();
+    }
+});
+
 test("desktop binds a question answer to the model saved before the answer commit", {
     timeout: 65_000,
 }, async () => {
@@ -2039,11 +2188,14 @@ test("a Home without a global default selection opens the project, reads a saved
 }, async () => {
     const environment = await createHotReloadEnvironment({ withSettings: false });
     await environment.writeRawSettings(`${JSON.stringify({
-        providers: { "openai-compatible": { primary: {
-            apiKey: "sk-desktop-no-default",
-            baseUrl: "http://127.0.0.1:9/v1",
-            models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096 }],
-        } } },
+        providers: { "openai-compatible": {
+            primary: {
+                apiKey: "sk-desktop-no-default",
+                baseUrl: "http://127.0.0.1:9/v1",
+                models: [{ id: "gpt-4o-mini", contextWindow: 200_000, maxOutputTokens: 4_096 }],
+            },
+            main: { apiKey: "sk-desktop-mistral", baseUrl: "https://api.mistral.ai/v1", models: [] },
+        } },
     }, null, 2)}\n`);
     const server = createDesktopHttpServer({
         token: TOKEN,
@@ -2086,9 +2238,19 @@ test("a Home without a global default selection opens the project, reads a saved
         assert.equal(sources.status, 200, JSON.stringify(sources.body));
         assert.equal(sources.body.current, undefined);
         assert.deepEqual(
-            (sources.body.sources as readonly { name: string }[]).map(source => source.name),
-            ["primary"],
+            sources.body.sources,
+            [
+                { kind: "openai-compatible", name: "primary", label: "primary", active: false, endpointHost: "127.0.0.1" },
+                { kind: "openai-compatible", name: "main", label: "main", active: false, endpointHost: "api.mistral.ai" },
+            ],
         );
+        const goalSources = await request(`${base}/goals/saved-goal/models?runId=run-saved-goal&view=sources`);
+        assert.equal(goalSources.status, 200, JSON.stringify(goalSources.body));
+        assert.deepEqual(goalSources.body.current, { family: "openai-compatible", name: "primary", modelId: "gpt-4o-mini" });
+        assert.deepEqual(goalSources.body.sources, [
+            { kind: "openai-compatible", name: "primary", label: "primary", active: true, endpointHost: "127.0.0.1" },
+            { kind: "openai-compatible", name: "main", label: "main", active: false, endpointHost: "api.mistral.ai" },
+        ]);
 
         await environment.writeSettings("secondary", "gpt-4o-mini");
         const savedGoalPath = `${base}/goals/saved-goal`;
@@ -2490,6 +2652,162 @@ class SseReader {
     async close(): Promise<void> {
         await this.reader.cancel().catch(() => undefined);
     }
+}
+
+/** 按固定长度切分参数文本片段。 */
+function chunkArguments(text: string, size: number): string[] {
+    const fragments: string[] = [];
+    for (let offset = 0; offset < text.length; offset += size) fragments.push(text.slice(offset, offset + size));
+    return fragments;
+}
+
+/** 一条 Responses 完成候选长流的观察句柄。 */
+interface ResponsesPreviewHarness {
+    readonly request: TestClient;
+    readonly path: string;
+    readonly events: SseReader;
+    /** 订阅建立后放行模型流。 */
+    readonly open: () => void;
+    /** 放行终态响应。 */
+    readonly release: () => void;
+    readonly close: () => Promise<void>;
+}
+
+/**
+ * 装配只回放完成候选参数片段的 Responses Goal，并订阅 Desktop 事件流。
+ *
+ * @param goalId - 本用例的 Goal 身份。
+ * @param fragments - 逐段送到 `response.function_call_arguments.delta` 的参数文本。
+ * @param paced - 是否在每段之后让出事件循环，模拟按生成速率到达。
+ */
+async function openResponsesPreviewHarness(
+    goalId: string,
+    fragments: readonly string[],
+    paced: boolean,
+): Promise<ResponsesPreviewHarness> {
+    const environment = await createHotReloadEnvironment();
+    const modelId = "gpt-4o-mini";
+    let openStream!: () => void;
+    const streamOpened = new Promise<void>(resolve => { openStream = resolve; });
+    let releaseTerminal!: () => void;
+    const terminalReleased = new Promise<void>(resolve => { releaseTerminal = resolve; });
+    const model = createServer(async (request, response) => {
+        if (request.method === "GET") {
+            response.setHeader("Content-Type", "application/json");
+            response.end(JSON.stringify({ data: [{ id: modelId }] }));
+            return;
+        }
+        for await (const part of request) void part;
+        await streamOpened;
+        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        const send = (event: unknown): void => { response.write(`data: ${JSON.stringify(event)}\n\n`); };
+        send({ type: "response.output_item.added", output_index: 0, item: {
+            type: "function_call", id: "fc_long", call_id: "call_long",
+            name: "system_complete_task", arguments: "", status: "in_progress",
+        } });
+        for (const fragment of fragments) {
+            send({
+                type: "response.function_call_arguments.delta", output_index: 0,
+                item_id: "fc_long", delta: fragment,
+            });
+            if (paced) await new Promise<void>(resolve => { setTimeout(resolve, 2); });
+        }
+        await terminalReleased;
+        send({ type: "response.completed", response: { id: "resp_long", status: "completed", output: [{
+            type: "function_call", id: "fc_long", call_id: "call_long",
+            name: "system_complete_task", arguments: fragments.join(""), status: "completed",
+        }] } });
+        response.end();
+    });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    let events: SseReader | undefined;
+    const teardown = async (): Promise<void> => {
+        await events?.close();
+        try { await server.close(); } finally {
+            model.close();
+            await environment.cleanup();
+        }
+    };
+    try {
+        model.listen(0, "127.0.0.1");
+        await once(model, "listening");
+        const address = model.address();
+        assert.ok(address !== null && typeof address !== "string");
+        await environment.writeRawSettings(JSON.stringify({ providers: {
+            openai: { primary: { protocol: "responses", apiKey: "fixture",
+                baseUrl: `http://127.0.0.1:${address.port}/v1`,
+                models: [{ id: modelId, contextWindow: 128_000, maxOutputTokens: 4096 }],
+            } },
+        } }));
+        const origin = (await server.start(0)).origin;
+        const request = createClient(origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const goals = `/api/projects/${readString(opened.body, "projectId")}/goals`;
+        const created = await request(goals, { method: "POST", body: {
+            goalId, inputId: `${goalId}-start`, intent: "Complete the Responses long stream fixture.",
+            name: "primary", modelId,
+        } });
+        assert.equal(created.status, 202, JSON.stringify(created.body));
+        const path = `${goals}/${goalId}`;
+        events = await openEventStream(origin, `${path}/events`);
+        const sync = await events.next(10_000);
+        assert.equal(sync?.type, "state_sync");
+        return { request, path, events, open: openStream, release: releaseTerminal, close: teardown };
+    } catch (error) {
+        events = undefined;
+        await teardown();
+        throw error;
+    }
+}
+
+/**
+ * 读取 Desktop 事件流中的完成候选正文增量。
+ *
+ * @param events - 已订阅的事件流。
+ * @param limit - 收够多少段后返回。
+ * @param timeoutMs - 等待上限。
+ * @returns 已收到的正文增量与同时到达的流故障代码。
+ */
+async function readPreviews(
+    events: SseReader,
+    limit: number,
+    timeoutMs: number,
+): Promise<{ previews: { readonly text: string; readonly startOffset: number }[]; faults: string[] }> {
+    const previews: { readonly text: string; readonly startOffset: number }[] = [];
+    const faults: string[] = [];
+    const deadline = Date.now() + timeoutMs;
+    while (previews.length < limit && Date.now() < deadline) {
+        const event = await events.next(Math.max(1, deadline - Date.now()));
+        if (event === undefined) break;
+        if (event.type === "stream_fault") {
+            faults.push(String(event.code ?? ""));
+            continue;
+        }
+        const activity = event.activity as Record<string, unknown> | undefined;
+        if (event.type !== "activity" || activity?.kind !== "candidate_preview") continue;
+        assert.equal(activity.complete, false, "the terminal preview must follow the terminal response");
+        previews.push({ text: readString(activity, "text"), startOffset: activity.startOffset as number });
+    }
+    return { previews, faults };
+}
+
+/** 读取终态之后的已提交助手答复。 */
+async function readCommittedAnswers(events: SseReader, timeoutMs: number): Promise<Record<string, unknown>[]> {
+    const answers: Record<string, unknown>[] = [];
+    let completed = false;
+    const deadline = Date.now() + timeoutMs;
+    while ((!completed || answers.length === 0) && Date.now() < deadline) {
+        const event = await events.next(Math.max(1, deadline - Date.now()));
+        if (event === undefined) break;
+        if (event.type === "message_committed") {
+            const message = event.message as Record<string, unknown> | undefined;
+            if (message?.role === "assistant" && message.purpose === "answer") answers.push(message);
+        }
+        if (event.type === "state_sync" && readEventState(event).runStatus === "completed") completed = true;
+    }
+    assert.equal(completed, true, "the subscription must stay alive until the run settles");
+    return answers;
 }
 
 interface SessionState extends Record<string, unknown> {

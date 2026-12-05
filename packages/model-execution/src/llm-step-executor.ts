@@ -614,6 +614,8 @@ function traceIdentity(goal: Goal): { readonly goalId: string; readonly runId: s
  * @remarks
  * 同一执行单元出现新候选时，先明确作废旧候选：新的调用或候选不得继续追加
  * 旧预览。发布端故障不得改变候选、审查或执行结果；预览只是旁路观察面。
+ * 预览按增量发布：同一候选内位置连续的片段可由发布端按同一合并键相邻合并，
+ * 因此单次长成稿不会因逐段增长挤掉观察者队列。
  *
  * @param input - 当前 Step 输入；携带可选的执行流发布端口。
  * @param modelCallId - 产生该候选的模型调用身份。
@@ -644,7 +646,8 @@ function publishCandidatePreview(
             kind: "candidate_preview",
             visibility: "public",
             durability: "live",
-            delivery: "control",
+            delivery: "delta",
+            coalescingKey: `candidate-preview:${preview.candidateId}:${preview.blockIndex}`,
             payload: {
                 candidateId: preview.candidateId,
                 modelCallId,
