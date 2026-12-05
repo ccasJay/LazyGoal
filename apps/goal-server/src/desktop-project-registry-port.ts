@@ -3,7 +3,6 @@ import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import type {
-    BrowserProjectOpenErrorCode,
     BrowserProjectOpenResult,
     BrowserProjectRegistryListResult,
     BrowserProjectRegistryMutationResult,
@@ -22,7 +21,7 @@ const execFile = promisify(execFileCallback);
 
 /** 一次打开、重开或关闭失败留下的可定位原因。 */
 interface OpenFailure {
-    readonly error: BrowserProjectOpenErrorCode | "project_goal_unreadable" | "project_close_failed";
+    readonly error: NonNullable<BrowserRegisteredProject["error"]>;
     readonly diagnosis?: BrowserUnreadableGoal;
 }
 

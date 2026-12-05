@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 
 import type {
-    BrowserProjectOpenErrorCode,
     BrowserProjectOpenResult,
     BrowserUnreadableGoal,
 } from "./browser-project-routes";
@@ -55,7 +54,7 @@ export interface BrowserRegisteredProjectFolder {
  * @remarks
  * `projectId`、`name`、`mainFolderId` 与 `folders` 来自登记表，是侧栏展示与项目路由的权威
  * 身份；`state` 是本次读取时的运行状态，不写回登记表。`error` 只说明当前不可用的原因：
- * 打开错误码、`directory_missing`，或关闭项目失败时的 `project_close_failed`。
+ * 打开错误码或 `directory_missing`。
  * 诊断不携带快照正文。
  *
  * @example
@@ -83,10 +82,8 @@ export interface BrowserRegisteredProject {
     /** 本次读取时的运行状态。 */
     readonly state: BrowserRegisteredProjectState;
     /** 当前不可用的稳定原因；`opened` 与 `closed` 省略。 */
-    readonly error?: BrowserProjectOpenErrorCode
-        | "directory_missing"
-        | "project_goal_unreadable"
-        | "project_close_failed";
+    readonly error?: Extract<BrowserProjectOpenResult, { readonly ok: false }>["error"]
+        | "directory_missing";
     /** 阻止打开的 Goal 诊断；仅 `project_goal_unreadable` 时存在。 */
     readonly diagnosis?: BrowserUnreadableGoal;
     /** 已打开项目本次启动被隔离的 Goal 诊断；没有时省略。 */

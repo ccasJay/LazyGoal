@@ -716,7 +716,7 @@ test("createRuntimeComposition notifies model call phases and keeps threshold oc
     let holdNextCall = false;
     let threwOnce = false;
 
-    const adapter: LLMAdapter = {
+    const adapter: LLMAdapter & { readonly provider: string; readonly modelId: string } = {
         provider: "openai",
         modelId: "model-runtime-composition",
         async generate() {
