@@ -921,9 +921,23 @@ test("desktop Steer is accepted during a model call and applied to the next requ
         const completed = await waitForSession(request, goalPath, (session) => session.runStatus === "completed");
         assert.equal(completed.runId, runId);
         const capturedRequests = (await readFile(capture, "utf8"))
-            .trim().split("\n").map((line) => JSON.parse(line) as { readonly messages: readonly unknown[] });
-        assert.ok(capturedRequests.some((entry) => JSON.stringify(entry.messages).includes(STEER_CONTENT)),
-            "a later model request must include the applied Steer message");
+            .trim().split("\n").map((line) => JSON.parse(line) as {
+                readonly messages: readonly { readonly role: string; readonly content: string }[];
+                readonly tools: readonly string[];
+            });
+        assert.equal(capturedRequests[0]?.messages.some(message => message.content.includes(STEER_CONTENT)), false);
+        const next = capturedRequests[1]?.messages;
+        assert.ok(next);
+        assert.ok(next.some(message => message.role === "user" && message.content === STEER_CONTENT));
+        const lastMessage = next.at(-1);
+        assert.equal(lastMessage?.role, "user");
+        const workingContext = JSON.parse(lastMessage.content) as {
+            execution?: unknown; latestSteer?: { content: string };
+        };
+        assert.ok(workingContext.execution);
+        assert.equal(workingContext.latestSteer?.content, STEER_CONTENT);
+        assert.equal(capturedRequests.some(entry => entry.tools.includes("system_review_completion")), false);
+        assert.equal(capturedRequests.length, 2, "the replaced candidate and its successor are the only Decide calls");
         const messages = await request(`${goalPath}/messages?limit=50`);
         assert.equal(messages.status, 200, JSON.stringify(messages.body));
         const committedMessages = messages.body.messages as readonly Record<string, unknown>[];
@@ -932,6 +946,7 @@ test("desktop Steer is accepted during a model call and applied to the next requ
         assert.equal(appliedMessage.length, 1, "the accepted Steer must appear once in the original Run");
         assert.ok(committedMessages.some((message) => message.role === "assistant"
             && message.runId === runId && message.content === "The Run incorporated the pending Steer."));
+        assert.ok(!committedMessages.some((message) => message.content === "This completion yields to the pending Steer."));
     } finally {
         await writeFile(release, "continue\n");
         await events?.close();

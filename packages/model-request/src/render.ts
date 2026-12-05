@@ -27,6 +27,7 @@ import type { DynamicSectionUpdateMessage } from "./dynamic-section-diff";
  * @param contextLookupResult - 上一轮已提交的历史 Lookup 结果；没有结果时省略。
  * @param contextEpoch - 可选的 Context Epoch 视图。
  * @param responseShapeGuide - 可选的 prompt-only 结构指引文本；strict 模式时完全省略。
+ * @param latestSteer - 当前 Run 最近一次已应用的 Steer 原文，仅在 Decide 中投影。
  * @returns 只供本轮请求使用、绝不写入真实消息的 user 消息。
  */
 export function renderWorkingContextMessage(
@@ -35,6 +36,7 @@ export function renderWorkingContextMessage(
     contextLookupResult?: ModelContextLookupResult,
     contextEpoch?: ModelContextEpochView,
     responseShapeGuide?: string,
+    latestSteer?: string,
 ): Extract<LLMMessage, { readonly role: "user" }> {
     return {
         role: "user",
@@ -44,6 +46,7 @@ export function renderWorkingContextMessage(
             contextLookupResult,
             contextEpoch,
             responseShapeGuide,
+            latestSteer,
         ), null, 2),
     };
 }
@@ -54,6 +57,7 @@ function createWorkingContextPayload(
     contextLookupResult?: ModelContextLookupResult,
     contextEpoch?: ModelContextEpochView,
     responseShapeGuide?: string,
+    latestSteer?: string,
 ): Record<string, unknown> {
     const payload: Record<string, unknown> = {
         phase: "executing",
@@ -81,6 +85,13 @@ function createWorkingContextPayload(
         payload.responseShapeGuide = responseShapeGuide;
     }
 
+    if (latestSteer !== undefined) {
+        payload.latestSteer = {
+            content: latestSteer,
+            instruction: "Act on this latest user instruction for the current Run. Keep compatible earlier requirements and include any added request in the final answer. If it changes the current stage target or acceptance criteria, revise the stage before continuing. Follow the existing authorization and approval rules.",
+        };
+    }
+
     return payload;
 }
 
@@ -97,6 +108,7 @@ function stripNativeTrajectoryPayload(
 function renderViewWorkingContextMessage(
     view: ModelInferenceView,
     responseShapeGuide?: string,
+    latestSteer?: string,
 ): Extract<LLMMessage, { readonly role: "user" }> {
     const native = view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [];
     const toolResults = native.flatMap(exchange => exchange.messages.filter(message => message.role === "tool"));
@@ -115,6 +127,7 @@ function renderViewWorkingContextMessage(
         lookupCovered ? undefined : view.contextLookupResult,
         view.contextEpoch,
         responseShapeGuide,
+        latestSteer,
     );
     const hasPriorRunExchanges = (view.trajectoryContext?.priorRunExchanges?.length ?? 0) > 0;
     return {
@@ -143,6 +156,7 @@ function renderViewWorkingContextMessage(
  * @param view - 已投影好的 ModelInferenceView。
  * @param renderer - 由 Composition Root 创建并与 Executor 共享的 Bundle Renderer。
  * @param responseShapeGuide - 可选的 prompt-only 结构指引文本；strict 模式时省略。
+ * @param latestSteer - 当前 Run 最近一次已应用的 Steer 原文。
  * @returns 固定 system、原生历史、阶段输入、动态 section、Working Context 和末尾纠错反馈；反馈不进入真实会话。
  * @throws 渲染失败时抛出。
  */
@@ -152,6 +166,7 @@ export function renderRequest(
     responseShapeGuide?: string,
     dynamicSections?: readonly DynamicSectionUpdateMessage[],
     stageMessages: readonly LLMMessage[] = [],
+    latestSteer?: string,
 ): LLMRequest {
     const priorExchanges = view.trajectoryContext?.priorRunExchanges ?? [];
     const currentExchanges = (view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [])
@@ -190,7 +205,7 @@ export function renderRequest(
                 role: section.role,
                 content: section.content,
             })),
-            renderViewWorkingContextMessage(view, responseShapeGuide),
+            renderViewWorkingContextMessage(view, responseShapeGuide, latestSteer),
             ...filteredStageMessages.filter(message => readModelMessageText(message).startsWith('{"source":"runtime_feedback",')),
         ],
     };

@@ -64,15 +64,17 @@ function completionResponse(body) {
     const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
     const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
     if (typeof steerIntent === "string" && messagesText.includes(steerIntent)
-        && toolNames.includes("system_complete_task")) {
+        && (toolNames.includes("system_complete_task") || toolNames.includes("system_review_completion"))) {
         const capturePath = process.env.SCRIPTED_MODEL_STEER_CAPTURE_PATH;
         if (typeof capturePath === "string" && capturePath.length > 0) {
-            fs.appendFileSync(capturePath, `${JSON.stringify({ messages: body.messages })}\n`);
+            fs.appendFileSync(capturePath, `${JSON.stringify({ messages: body.messages, tools: toolNames })}\n`);
         }
-        if (typeof steerContent === "string" && messagesText.includes(steerContent)) {
-            return completed(body, "The Run incorporated the pending Steer.", "scripted-steer-complete");
+        if (toolNames.includes("system_complete_task")) {
+            if (typeof steerContent === "string" && messagesText.includes(steerContent)) {
+                return completed(body, "The Run incorporated the pending Steer.", "scripted-steer-complete");
+            }
+            return completed(body, "This completion yields to the pending Steer.", "scripted-before-steer-complete");
         }
-        return completed(body, "This completion yields to the pending Steer.", "scripted-before-steer-complete");
     }
     if (toolNames.length === 0) {
         return new Response(textFrames("Scripted goal"), {

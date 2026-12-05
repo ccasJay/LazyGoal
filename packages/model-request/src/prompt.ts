@@ -188,6 +188,16 @@ function project(
 
 const conversationAdapter = new ConversationContextUnitAdapter();
 
+function readLatestAppliedSteer(goal: Goal): string | undefined {
+    let latest: string | undefined;
+    for (const steer of goal.state.run.steerInputs ?? []) {
+        if (steer.status !== "applied") continue;
+        const message = goal.state.messages[steer.messageIndex];
+        if (message?.role === "user") latest = message.content;
+    }
+    return latest;
+}
+
 /** 仅取当前 Epoch 的完整 Conversation 单元；旧 Epoch 仍由 Cold Lookup 提供。 */
 function currentEpochConversationUnits(view: ModelInferenceView) {
     const start = view.contextEpoch?.conversationStartIndex ?? 0;
@@ -212,6 +222,7 @@ async function assembleTrajectoryContext(
     assembler: TrajectoryModelContextAssembler | undefined,
     stageMessages: readonly LLMMessage[],
     nativeConversationIdentity?: NativeConversationIdentity,
+    latestSteer?: string,
 ): Promise<Readonly<{
     view: ModelInferenceView;
     sectionFrames: readonly ModelContextFramePayload[];
@@ -256,6 +267,7 @@ async function assembleTrajectoryContext(
                     view.contextLookupResult,
                     view.contextEpoch,
                     undefined,
+                    latestSteer,
                 ),
                 ...stageMessages.filter(message => readModelMessageText(message).startsWith('{"source":"runtime_feedback",')),
             ],
@@ -314,6 +326,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
 ): Promise<ModelOutputRequestPlan<Result>> {
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const stageMessages = createStageMessages(stage, stageContext);
+    const latestSteer = stage === "decide" ? readLatestAppliedSteer(goal) : undefined;
     const isNativePath = stage === "decide" && nativeConversationIdentity !== undefined;
     const projected = project(
         goal,
@@ -340,6 +353,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         trajectoryContextAssembler,
         stageMessages,
         stage === "decide" ? nativeConversationIdentity : undefined,
+        latestSteer,
     );
 
     // 本次请求实际包含的已结算原生交换覆盖同源过程正文；覆盖在预算裁剪前生效。
@@ -393,6 +407,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         stageMessages,
         stage,
         nativeConversationIdentity,
+        latestSteer,
     );
 }
 
@@ -408,6 +423,7 @@ function renderFinalRequest<Result = AgentDecision>(
     stageMessages: readonly LLMMessage[] = [],
     stage: PromptStage = view.prompt.stage,
     nativeIdentity?: NativeConversationIdentity,
+    latestSteer?: string,
 ): ModelOutputRequestPlan<Result> {
     let currentBundle = initialBundle;
     let currentToolDeclarations = initialToolDeclarations;
@@ -436,6 +452,7 @@ function renderFinalRequest<Result = AgentDecision>(
             shapeGuide,
             sectionPlan.requestMessages,
             stageMessages,
+            latestSteer,
         );
         return {
             ...request,
