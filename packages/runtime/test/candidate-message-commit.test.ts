@@ -101,19 +101,11 @@ test("完成候选在审查接受并保存消息后才成为正式答复", async
     assert.deepEqual(answer.position, { afterSequence: completedFact.sequence, order: 0 });
 });
 
-test("确定性校验拒绝的候选按同一身份作废且不产生正式答复", async () => {
+test("确定性证据校验拒绝完成结果且不产生正式答复", async () => {
     const initial = createGoalFor("candidate-rejected");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
-    const publisher = new InMemoryExecutionStreamPublisher();
     await store.save(initial);
-    const invalidations: { readonly candidateId: string; readonly reason: string }[] = [];
-    const subscription = publisher.subscribe({ goalId: initial.id, runId: initial.state.run.id });
-    subscription.onEvent((event) => {
-        if (event.kind === "candidate_invalidated") {
-            invalidations.push(event.payload as never);
-        }
-    });
 
     let decideCalls = 0;
     let reviewCalls = 0;
@@ -128,10 +120,6 @@ test("确定性校验拒绝的候选按同一身份作废且不产生正式答�
             return {
                 kind: "decision",
                 decision: { kind: "complete", summary: "无效证据的候选", evidenceSequences: [9999] },
-                candidatePreview: {
-                    candidateId: modelCallId, modelCallId, blockIndex: 0,
-                    text: "无效证据的候选", truncated: false, complete: true,
-                },
                 modelContextFrame: {
                     stage: "decide",
                     epochNumber: input.goal.state.run.contextEpoch.number,
@@ -147,36 +135,23 @@ test("确定性校验拒绝的候选按同一身份作废且不产生正式答�
         store,
         trajectoryStore: trajectory,
         executor,
-        executionStream: publisher,
     }).run({ goalId: initial.id, runId: "run-1" });
-    subscription.close();
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    // 候选作废不等同于 Run 失败：Run 仍按既有纠错预算结束。
     assert.equal(result.state.status, "failed");
     assert.equal(decideCalls, 3);
     assert.equal(reviewCalls, 0);
-    // 每次纠错都作废本次模型调用的候选身份，新尝试使用新的调用身份。
-    assert.deepEqual(invalidations.map((entry) => entry.candidateId),
-        ["call-rejected-1", "call-rejected-2", "call-rejected-3"]);
-    assert.equal(invalidations.every((entry) => entry.reason === "failed"), true);
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.messages.some((message) => message.role === "assistant"
         && message.content === "无效证据的候选"), false);
     assert.equal(trajectory.events.some((event) => event.eventType === "run_completed"), false);
 });
 
-test("提交门内的 Steer 冲突先作废旧候选，同一 Run 用新身份完成", async () => {
+test("提交门内的 Steer 冲突弃用旧决策，同一 Run 用新身份完成", async () => {
     const initial = createGoalFor("candidate-steer-race");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
-    const publisher = new InMemoryExecutionStreamPublisher();
     await store.save(initial);
-    const invalidations: { readonly candidateId: string; readonly reason: string }[] = [];
-    const subscription = publisher.subscribe({ goalId: initial.id, runId: initial.state.run.id });
-    subscription.onEvent((event) => {
-        if (event.kind === "candidate_invalidated") invalidations.push(event.payload as never);
-    });
 
     let entered!: () => void;
     const enteredGate = new Promise<void>((resolve) => { entered = resolve; });
@@ -195,10 +170,6 @@ test("提交门内的 Steer 冲突先作废旧候选，同一 Run 用新身份�
             return {
                 kind: "decision",
                 decision: { kind: "complete", summary: "候选答复", evidenceSequences: [] },
-                candidatePreview: {
-                    candidateId: modelCallId, modelCallId, blockIndex: 0,
-                    text: "候选答复", truncated: false, complete: true,
-                },
                 modelContextFrame: {
                     stage: "decide",
                     epochNumber: input.goal.state.run.contextEpoch.number,
@@ -209,7 +180,7 @@ test("提交门内的 Steer 冲突先作废旧候选，同一 Run 用新身份�
         },
         async think() { throw new Error("unexpected Think call"); },
     };
-    const runner = new Runner({ store, trajectoryStore: trajectory, executor, executionStream: publisher });
+    const runner = new Runner({ store, trajectoryStore: trajectory, executor });
     const execution = runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
     await enteredGate;
     const steered = await runner.steer(
@@ -220,13 +191,9 @@ test("提交门内的 Steer 冲突先作废旧候选，同一 Run 用新身份�
     assert.equal(steered.ok, true, JSON.stringify(steered));
     release();
     const result = await execution;
-    subscription.close();
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "completed");
-    // 旧候选在提交门内作废；新尝试使用新的模型调用身份。
-    assert.deepEqual(invalidations.map((entry) => entry.candidateId), ["call-steer-1"]);
-    assert.equal(invalidations[0]!.reason, "replaced");
     assert.equal(decideCalls, 2);
     const saved = (await store.restore(initial.id))!;
     const answers = saved.state.messages.filter((message) => message.role === "assistant");
@@ -248,10 +215,6 @@ test("终态 Snapshot 先保存后，迟到的 Interrupt 不能撤回答复", as
             return {
                 kind: "decision",
                 decision: { kind: "complete", summary: "已提交的答复", evidenceSequences: [] },
-                candidatePreview: {
-                    candidateId: modelCallId, modelCallId, blockIndex: 0,
-                    text: "已提交的答复", truncated: false, complete: true,
-                },
                 modelContextFrame: {
                     stage: "decide",
                     epochNumber: input.goal.state.run.contextEpoch.number,
@@ -287,7 +250,7 @@ test("保存已写入后返回失败时按已保存快照结算", async () => {
             if (value.state.run.status === "completed") throw new Error("save acknowledged then failed");
         },
     };
-    const executor = createPreviewExecutor("call-save-ack", "保存后的答复");
+    const executor = createCompletionExecutor("call-save-ack", "保存后的答复");
     const result = await new Runner({ store, trajectoryStore: trajectory, executor })
         .run({ goalId: initial.id, runId: initial.state.run.id });
     assert.equal(result.ok, true);
@@ -304,7 +267,6 @@ test("回读失败时保持待核验，不重新生成同一完成", async () =>
     const initial = createGoalFor("candidate-readback-failure");
     const backing = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
-    const publisher = new InMemoryExecutionStreamPublisher();
     await backing.save(initial);
     let failNextRestore = false;
     const store: GoalStore = {
@@ -323,25 +285,18 @@ test("回读失败时保持待核验，不重新生成同一完成", async () =>
             await backing.save(value);
         },
     };
-    const invalidations: { readonly candidateId: string; readonly reason: string }[] = [];
-    const subscription = publisher.subscribe({ goalId: initial.id, runId: initial.state.run.id });
-    subscription.onEvent((event) => {
-        if (event.kind === "candidate_invalidated") invalidations.push(event.payload as never);
-    });
     let decideCalls = 0;
-    const executor = createPreviewExecutor("call-readback", "未确定是否保存的答复", () => { decideCalls += 1; });
+    const executor = createCompletionExecutor("call-readback", "未确定是否保存的答复", () => { decideCalls += 1; });
     await assert.rejects(
-        new Runner({ store, trajectoryStore: trajectory, executor, executionStream: publisher })
+        new Runner({ store, trajectoryStore: trajectory, executor })
             .run({ goalId: initial.id, runId: initial.state.run.id }),
         /save outcome unknown/,
     );
-    subscription.close();
-    // 结论不明时进入待核验，不得作废为重试，也不得再次生成同一完成。
+    // 结论不明时不得重新生成或提交同一完成。
     assert.equal(decideCalls, 1);
-    assert.deepEqual(invalidations, [{ candidateId: "call-readback", reason: "ambiguous" }]);
 });
 
-function createPreviewExecutor(
+function createCompletionExecutor(
     modelCallId: string,
     summary: string,
     onDecide?: () => void,
@@ -353,10 +308,6 @@ function createPreviewExecutor(
             return {
                 kind: "decision",
                 decision: { kind: "complete", summary, evidenceSequences: [] },
-                candidatePreview: {
-                    candidateId: modelCallId, modelCallId, blockIndex: 0,
-                    text: summary, truncated: false, complete: true,
-                },
                 modelContextFrame: {
                     stage: "decide",
                     epochNumber: input.goal.state.run.contextEpoch.number,
@@ -395,7 +346,7 @@ test("保存后 marker 失败时按已保存快照结算，不重复回答", asy
         readWithBoundary: (query: Parameters<InMemoryTrajectoryStore["readWithBoundary"]>[0], boundary: number) =>
             backing.readWithBoundary(query, boundary),
     };
-    const executor = createPreviewExecutor("call-marker", "marker 失败后的答复");
+    const executor = createCompletionExecutor("call-marker", "marker 失败后的答复");
     const result = await new Runner({ store, trajectoryStore: trajectory, executor })
         .run({ goalId: initial.id, runId: initial.state.run.id });
     assert.equal(result.ok, true);
@@ -407,7 +358,7 @@ test("保存后 marker 失败时按已保存快照结算，不重复回答", asy
     assert.equal(backing.events.filter((event) => event.eventType === "run_completed").length, 1);
 });
 
-test("正式消息通知关联被其替换的预览来源", async () => {
+test("正式消息通知保留已保存答复的身份与用途", async () => {
     const initial = createGoalFor("candidate-notify");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
@@ -442,7 +393,6 @@ test("正式消息通知关联被其替换的预览来源", async () => {
     const committed = events.filter((event) => event.type === "message_committed");
     assert.equal(committed.length, 1);
     const committedEvent = committed[0]!;
-    assert.equal(committedEvent.type === "message_committed" ? committedEvent.event.previewId : "", "call-notify");
     assert.equal(committedEvent.type === "message_committed" ? committedEvent.event.purpose : "", "answer");
     const saved = (await store.restore(initial.id))!;
     const answer = saved.state.messages.find((message) => message.role === "assistant");

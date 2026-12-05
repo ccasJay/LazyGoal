@@ -645,9 +645,6 @@ function projectActivityMessage(
         role: message.role,
         ...(message.role === "assistant" ? { purpose: message.purpose } : {}),
         ...(stageId === undefined ? {} : { stageId }),
-        ...(message.role === "assistant" && message.purpose === "answer" && message.source.kind === "completion_candidate"
-            ? { previewId: message.source.candidateId }
-            : {}),
         ...(message.source.kind === "model_text" || message.source.kind === "stage_output"
             ? { sourceKey: goalMessageSourceKey(message.source) }
             : {}),

@@ -145,7 +145,6 @@ export interface CommittedAnswerPush {
         readonly position: { readonly afterSequence: number; readonly order: number };
         readonly purpose: "answer";
         readonly commitRevision: number;
-        readonly previewId: string;
         readonly content: string;
         readonly contentLength: number;
         readonly truncated: boolean;
@@ -182,7 +181,6 @@ export function committedAnswerPush(goal: Goal): CommittedAnswerPush | undefined
             position: answer.position,
             purpose: "answer",
             commitRevision: goal.state.commitRevision ?? 0,
-            previewId: answer.source.candidateId,
             content: truncated ? answer.content.slice(0, MAX_COMMITTED_ANSWER_LENGTH) : answer.content,
             contentLength: answer.content.length,
             truncated,

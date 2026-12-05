@@ -5,7 +5,6 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | callModel | 一次 Adapter 调用、记录与流收集的完整生命周期。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
-| 阶段流观察 | 块序列校验后事件与模型调用身份可交给阶段观察者；观察故障不改变调用结算。 | [模型调用](../README.md) | [调用入口](../src/model-call.ts) |
 | ModelCallContext | 收窄后的调用身份、会话与来源上下文。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | 调用输入记录 | Adapter 调用前保存消息正文与来源的诊断投影，助手历史只保留正文和工具调用。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | 调用指标 | call_started/call_finished 事实与 best effort 隔离。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |

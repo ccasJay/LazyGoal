@@ -206,9 +206,10 @@ export async function chooseModel(modelId) {
   await option.click();
 }
 
-/** 新建一个 Goal 并提交初始消息。 */
-export async function startGoal(intent) {
-  await click(NEW_GOAL_BUTTON);
+/** 从当前项目或指定项目新建 Goal，并提交初始消息。 */
+export async function startGoal(intent, projectName) {
+  if (projectName === undefined) await click(NEW_GOAL_BUTTON);
+  else await startGoalInProject(projectName);
   const textarea = await waitForDisplayed(COMPOSER_TEXTAREA);
   await textarea.setValue(intent);
   await click(".desktop-model-slot .current-model-control");

@@ -345,7 +345,7 @@ test("LLMStepExecutor 归一化 Provider 流并按可见性发布模型事件", 
     assert.ok(events.includes("model_completed:public"));
 });
 
-test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退并发布一次性事件", async () => {
+test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退且不公开完成候选草稿", async () => {
     const currentGoal = createTestGoal("run-fallback", profile);
     const responseContent = JSON.stringify({
         result: {
@@ -362,10 +362,8 @@ test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退并发
         { goalId: currentGoal.id, runId: currentGoal.state.run.id },
     );
     const events: string[] = [];
-    const previews: unknown[] = [];
     subscription.onEvent((event) => {
         events.push(event.kind);
-        if (event.kind === "candidate_preview") previews.push(event.payload);
     });
 
     const result = await createExecutor(adapter).execute({
@@ -383,133 +381,7 @@ test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退并发
         "model_block_started",
         "model_block_completed",
         "model_completed",
-        "candidate_preview",
     ]);
-    // 未确认预览只公开顶层 summary 字段值，不公开参数对象其它字段。
-    assert.equal(previews.length, 1);
-    assert.equal((previews[0] as { text: string }).text, "fallback");
-    assert.equal(JSON.stringify(previews[0]).includes("completionEvidence"), false);
-});
-
-test("完成候选摘要按模型分片增量公开，并在结束后发布完整预览", async () => {
-    const summary = "第一段结论。第二段结论附证据。";
-    const call = readToolCalls(toolResponseFixture(JSON.stringify({
-        result: { kind: "complete", summary, evidenceSequences: [], memoryPatch: null, contextNotes: null },
-    })))[0]!;
-    const json = call.argumentsJson;
-    const summaryStart = json.indexOf(summary);
-    const cut = summaryStart + 4;
-
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const adapter: LLMAdapter = {
-        async generate() { throw new Error("stream adapter should not call generate"); },
-        async *stream() {
-            yield { kind: "started" };
-            yield { kind: "content_block_started", index: 0, blockType: "tool_call", delivery: "incremental" };
-            yield { kind: "content_block_delta", index: 0, deltaKind: "tool_arguments", toolId: call.toolId, delta: json.slice(0, cut) };
-            await gate;
-            yield { kind: "content_block_delta", index: 0, deltaKind: "tool_arguments", toolId: call.toolId, delta: json.slice(cut) };
-            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "tool_call", ...call } };
-            yield { kind: "completed", response: blockResponse({ type: "tool_call", ...call }) };
-        },
-    };
-    const publisher = new InMemoryExecutionStreamPublisher();
-    const subscription = publisher.subscribe({ goalId, runId: "run-candidate-stream" });
-    const previews: { readonly candidateId: string; readonly text: string; readonly startOffset: number; readonly complete: boolean }[] = [];
-    const previewEvents: { readonly delivery: string; readonly coalescingKey?: string }[] = [];
-    subscription.onEvent((event) => {
-        if (event.kind !== "candidate_preview") return;
-        previews.push(event.payload as never);
-        previewEvents.push({
-            delivery: event.delivery,
-            ...(event.coalescingKey === undefined ? {} : { coalescingKey: event.coalescingKey }),
-        });
-    });
-
-    const executor = createExecutor(adapter);
-    const running = executor.decide({
-        goal: createTestGoal("run-candidate-stream", profile, []),
-        authorizedTools: [],
-        workingMemory: currentWorkingMemory,
-        executionUnitId: "unit-candidate-stream",
-        executionStream: publisher,
-        thinkHistory: [],
-    });
-
-    // 第一个分片到达后，模型尚未结束，页面已可读到部分正文。
-    for (let attempt = 0; attempt < 200 && previews.length === 0; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2));
-    }
-    assert.ok(previews.length > 0);
-    assert.equal(previews[0]!.text, summary.slice(0, 4));
-    assert.equal(previews[0]!.startOffset, 0);
-    assert.equal(previews[0]!.complete, false);
-    // 其它工具参数仍在私有通道：公开预览只包含 summary 字段值。
-    assert.equal(JSON.stringify(previews).includes("completionEvidence"), false);
-
-    release();
-    const result = await running;
-    subscription.close();
-    assert.equal(result.kind, "decision");
-    const preview = result.kind === "decision" ? result.candidatePreview : undefined;
-    assert.ok(preview !== undefined);
-    assert.equal(preview.text, summary);
-    assert.equal(preview.complete, true);
-    const incremental = previews.filter((preview) => !preview.complete);
-    assert.ok(incremental.length >= 2);
-    const offsets = incremental.map((preview) => preview.startOffset);
-    assert.deepEqual([...offsets].sort((left, right) => left - right), offsets);
-    assert.equal(incremental.map((preview) => preview.text).join(""), summary);
-    assert.equal(previews.every((preview) => preview.candidateId === previews[0]!.candidateId), true);
-    // 预览按增量发布：同一候选的相邻片段共用合并键，长成稿不会逐段挤掉观察者队列。
-    assert.equal(previewEvents.every((event) => event.delivery === "delta"), true);
-    assert.equal(new Set(previewEvents.map((event) => event.coalescingKey)).size, 1);
-    const settled = previews.at(-1)!;
-    assert.equal(settled.complete, true);
-    assert.equal(settled.text, summary);
-});
-
-test("模型流失败时按同一候选身份作废临时预览", async () => {
-    const call = readToolCalls(toolResponseFixture(JSON.stringify({
-        result: { kind: "complete", summary: "会被中断的正文", evidenceSequences: [], memoryPatch: null, contextNotes: null },
-    })))[0]!;
-    const json = call.argumentsJson;
-    const cut = json.indexOf("会被中断的正文") + 2;
-    const adapter: LLMAdapter = {
-        async generate() { throw new Error("stream adapter should not call generate"); },
-        async *stream() {
-            yield { kind: "started" };
-            yield { kind: "content_block_started", index: 0, blockType: "tool_call", delivery: "incremental" };
-            yield { kind: "content_block_delta", index: 0, deltaKind: "tool_arguments", toolId: call.toolId, delta: json.slice(0, cut) };
-            throw new Error("stream interrupted");
-        },
-    };
-    const publisher = new InMemoryExecutionStreamPublisher();
-    const subscription = publisher.subscribe({ goalId, runId: "run-candidate-failed" });
-    const events: { readonly kind: string; readonly payload: unknown }[] = [];
-    subscription.onEvent((event) => {
-        if (event.kind === "candidate_preview" || event.kind === "candidate_invalidated") {
-            events.push({ kind: event.kind, payload: event.payload });
-        }
-    });
-    await assert.rejects(
-        createExecutor(adapter).decide({
-            goal: createTestGoal("run-candidate-failed", profile, []),
-            authorizedTools: [],
-            workingMemory: currentWorkingMemory,
-            executionUnitId: "unit-candidate-failed",
-            executionStream: publisher,
-            thinkHistory: [],
-        }),
-        /stream interrupted/,
-    );
-    subscription.close();
-    assert.deepEqual(events.map((event) => event.kind), ["candidate_preview", "candidate_invalidated"]);
-    const preview = events[0]!.payload as { readonly candidateId: string };
-    const invalidation = events[1]!.payload as { readonly candidateId: string; readonly reason: string };
-    assert.equal(invalidation.candidateId, preview.candidateId);
-    assert.equal(invalidation.reason, "failed");
 });
 
 test("LLMStepExecutor 不修改传入的 Goal", async () => {

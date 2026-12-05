@@ -498,7 +498,12 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
                 await runtime.refreshSettings();
                 const read = await selectionFor(target);
                 if (!read.ok) return { ok: false, error: read.error };
-                const sources = providerSourcesFor(read.selection);
+                const endpoints = new Map(runtime.providerDeclarations().map(connection =>
+                    [connection.provider, connection.baseURL]));
+                const sources = providerSourcesFor(read.selection).map(source => {
+                    const endpoint = source.name === undefined ? undefined : endpoints.get(source.name);
+                    return endpoint === undefined ? source : { ...source, endpointHost: new URL(endpoint).hostname };
+                });
                 const current = read.selection;
                 return {
                     ok: true,

@@ -797,35 +797,6 @@ export function projectGenerationActivity(goalId: string, event: SessionGenerati
                     reason: event.reason,
                 },
             };
-        case "candidate_preview":
-            return {
-                type: "activity",
-                goalId,
-                runId: source.runId,
-                activity: {
-                    kind: "candidate_preview",
-                    sourceEventId: source.eventId,
-                    sourceCursor: source.cursor,
-                    candidateId: event.candidateId,
-                    text: event.text,
-                    startOffset: event.startOffset,
-                    truncated: event.truncated,
-                    complete: event.complete,
-                },
-            };
-        case "candidate_invalidated":
-            return {
-                type: "activity",
-                goalId,
-                runId: source.runId,
-                activity: {
-                    kind: "candidate_invalidated",
-                    sourceEventId: source.eventId,
-                    sourceCursor: source.cursor,
-                    candidateId: event.candidateId,
-                    reason: event.reason,
-                },
-            };
     }
 }
 
@@ -1027,7 +998,6 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
     readonly position: SessionMessageCommittedEvent["position"];
     readonly purpose?: "process" | "answer" | "notice";
     readonly commitRevision: number;
-    readonly previewId?: string;
     readonly content?: string;
     readonly contentLength?: number;
     readonly truncated?: boolean;
@@ -1039,7 +1009,6 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
         position: event.position,
         ...(event.purpose === undefined ? {} : { purpose: event.purpose }),
         commitRevision: event.commitRevision,
-        ...(event.previewId === undefined ? {} : { previewId: event.previewId }),
         ...(event.content === undefined
             ? {}
             : {

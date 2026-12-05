@@ -20,7 +20,7 @@
 
 `BrowserSessionInputCommand.resume.acknowledgeUnknownEffects` 用于用户确认已知 Worker 退出后恢复运行中检查点时，最后一个动作可能已经产生外部效果；恢复运行中的 Goal 必须带 `true` 才会重新排队。Desktop 用 `message.delivery: queue` 受理当前 Run 的后继消息。普通续接沿用省略标记的消息形态。
 
-Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。正式完成候选答复可带稳定 `previewId`，仅用于关联先前公开预览，不包含候选正文；来源为模型正文或阶段正文的助手消息可带 `sourceKey`，guard 要求它只出现在有界助手消息上。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。
+Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。来源为模型正文或阶段正文的助手消息可带 `sourceKey`，guard 要求它只出现在有界助手消息上。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。
 
 模型目录的 `reasoningEfforts` 描述所选连接与模型支持的档位。新建与续接命令可用 `reasoningEffort` 为其创建的 Run 请求一个档位。新建命令通过 `name` 与 `modelId` 定位本次 Goal 的模型连接；省略模型时使用宿主提供的创建默认值。Desktop 等待点模型选择携带 `commitRevision`，将命令限定在用户读取的同一安全文本等待快照。过期修订返回 `stale_revision`，等待已经解除则拒绝该等待点命令。Web 的常规选择和终态 Run 的下一轮预选省略该字段。
 
@@ -50,7 +50,7 @@ Activity 的问卷通知携带公开交互身份，供界面关联当前待答�
 
 Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlIntentCommand`](../src/wire.ts)：`intentId` 是客户端控制身份，`session_input` 与 `create_session` 复用既有 `inputId`，其余命令按 Goal、Run、revision 或资源身份寻址。命令入口返回 [`BrowserControlReceipt`](../src/wire.ts)，明确区分 `accepted`、`existing`、`rejected` 与 `unknown`；同步提交类命令在受理即完成，`create_session`、`session_input` 停在受理态等待应用事实，只读 `action_review` 只报告预检结果。[`BrowserControlIntentResult`](../src/wire.ts) 以与命令一致的 `kind` 标记成功结果，消费方按命令类型读取唯一的 `result`，不从字段形状猜测命令种类。
 
-[`BrowserControlScope`](../src/wire.ts) 是投影失效的唯一分类：`session`、`activity`、`trajectory`、`metrics`、`goals`、`grants`、`permission` 与 `model`。`state_committed.changed` 与 `stream_fault.resync` 只声明实际变化范围；`BrowserControlSnapshot` 由 Browser 在同一提交边界组装，包含 Goal 控制投影与 Runtime 窄状态，仅由 `state_sync` 携带。`BrowserGoalEvent` 是 [`BrowserControlEvent`](../src/wire.ts) 与 [`BrowserContentEvent`](../src/wire.ts) 的并集；控制事实与生成正文互斥，`intent_applied`／`intent_rejected` 不属于 wire 事实。`message_committed` 的 `message` 可携带已保存正文的有界投影（`content`、`contentLength`、`truncated`，上限 64,000 个 UTF-16 code unit）：提供时页面可直接接管临时答复，省略时仍需从 Activity 恢复正文。
+[`BrowserControlScope`](../src/wire.ts) 是投影失效的唯一分类：`session`、`activity`、`trajectory`、`metrics`、`goals`、`grants`、`permission` 与 `model`。`state_committed.changed` 与 `stream_fault.resync` 只声明实际变化范围；`BrowserControlSnapshot` 由 Browser 在同一提交边界组装，包含 Goal 控制投影与 Runtime 窄状态，仅由 `state_sync` 携带。`BrowserGoalEvent` 是 [`BrowserControlEvent`](../src/wire.ts) 与 [`BrowserContentEvent`](../src/wire.ts) 的并集；控制事实与生成正文互斥，`intent_applied`／`intent_rejected` 不属于 wire 事实。`message_committed` 的 `message` 可携带已保存正文的有界投影（`content`、`contentLength`、`truncated`，上限 64,000 个 UTF-16 code unit）：提供时页面可在 Activity 更新前显示已提交答复，省略时仍需从 Activity 恢复正文。
 
 本包不持久化意图、收据或审批会话；它们由命令入口、Runtime 事实与页面 reducer 派生。
 

@@ -4011,7 +4011,6 @@ class RunExecutor {
         operation: (goal: Goal, feedback: RuntimeFeedback | undefined) => Promise<T>,
         validate: (goal: Goal, value: T) => U | Promise<U>,
         control?: ExecutionControl,
-        onDiscard?: () => void,
     ): Promise<{ readonly goal: Goal; readonly result: U }> {
         let currentGoal = goal;
         let pending = currentGoal.state.run.pendingModelRepair;
@@ -4096,8 +4095,6 @@ class RunExecutor {
                     throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Model repair feedback identity does not match the current stage");
                 }
                 const isContinuationFailure = isNonAdvancingFeedback(error.feedback);
-                // 被验证拒绝的结果不会提交：同一次模型调用产生的临时候选必须先作废。
-                onDiscard?.();
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
                     attempt: isContinuationFailure
@@ -4511,31 +4508,6 @@ class RunExecutor {
             goal: completion.payload.goal,
             output: completion.payload.output,
         }));
-    }
-
-    /**
-     * 明确作废一个仍然有效的完成候选预览。
-     *
-     * @remarks
-     * 作废只影响观察：它不改写候选正文、不改变完成审查、重试预算或 Run 状态，
-     * 也不等同于 Run 失败。
-     *
-     * @param goal - 当前 Goal。
-     * @param candidateId - 被作废的候选身份。
-     * @param reason - 作废原因。
-     */
-    private publishCandidateInvalidated(
-        goal: Goal,
-        candidateId: string,
-        reason: "rejected" | "cancelled" | "failed" | "replaced" | "ambiguous",
-    ): void {
-        this.publishExecutionEvent(goal, {
-            kind: "candidate_invalidated",
-            visibility: "public",
-            durability: "live",
-            delivery: "control",
-            payload: { candidateId, reason },
-        });
     }
 
     /**
@@ -5335,14 +5307,6 @@ class RunExecutor {
                 },
             });
 
-            /** 本次执行单元仍然有效的完成候选身份；决策被弃用时必须作废它。 */
-            let pendingCandidateId: string | undefined;
-            /** 按同一候选身份作废尚未提交的临时答复，并释放该身份。 */
-            const discardPendingCandidate = (reason: "cancelled" | "failed" | "replaced"): void => {
-                if (pendingCandidateId === undefined) return;
-                this.publishCandidateInvalidated(goal, pendingCandidateId, reason);
-                pendingCandidateId = undefined;
-            };
             let expectedStageKey: string | undefined;
 
             try {
@@ -5461,11 +5425,6 @@ class RunExecutor {
                                 },
                                 async (activeGoal, operationResult: { readonly result: DecideStageResult; readonly fromBatch?: boolean }) => {
                                     const result = operationResult.result;
-                                    // 预览一经发布就由 Runtime 追踪：后续解码、校验或提交失败都要作废同一身份。
-                                    if ((result.kind === "decision" || result.kind === "batch")
-                                        && result.candidatePreview !== undefined) {
-                                        pendingCandidateId = result.candidatePreview.candidateId;
-                                    }
                                     if (result.kind === "decision" && (result.decision.kind === "run_stage_update" || result.decision.kind === "run_stage_complete")) {
                                         expectedStageKey = stageRequestKey(activeGoal);
                                         const latest = await this.restore({ goalId: activeGoal.id, runId: activeGoal.state.run.id }, control);
@@ -5588,7 +5547,6 @@ class RunExecutor {
                                     };
                                 },
                                 control,
-                                () => discardPendingCandidate("failed"),
                             );
                             goal = decided.goal;
                             const stageResult = decided.result.stageResult;
@@ -5695,9 +5653,6 @@ class RunExecutor {
                                     ? {}
                                     : { acceptedContextNotes: decided.result.acceptedContextNotes }),
                             };
-                            if (normalized.decision.kind === "complete" && pendingCandidateId === undefined) {
-                                pendingCandidateId = normalized.modelCallId ?? executionUnitId;
-                            }
                             // 混合响应被接受后，其公开正文块按块顺序成为过程消息；
                             // 正文与随后的决策事实一起提交，失败或审查拒绝时不落盘。
                             goalBeforeProcessText = goal;
@@ -6736,16 +6691,8 @@ class RunExecutor {
                         ? await this.readCommittedCompletion(nextGoal, decisionIdentity)
                         : { status: "not-committed" as const };
                     if (verdict.status === "committed") {
-                        pendingCandidateId = undefined;
                         goal = verdict.goal;
                     } else {
-                        if (verdict.status === "unknown") {
-                            // 核验结论不明：保留待核验，不在此期间重新生成或提交同一完成。
-                            if (pendingCandidateId !== undefined) {
-                                this.publishCandidateInvalidated(goal, pendingCandidateId, "ambiguous");
-                                pendingCandidateId = undefined;
-                            }
-                        }
                         throw error;
                     }
                 }
@@ -6753,8 +6700,6 @@ class RunExecutor {
                 contextLookupChainCount = 0;
             } catch (error) {
                 if (error instanceof StaleStageRequestError) {
-                    // 归属或阶段已变化：旧候选属于旧阶段，不能继续以临时答复存在。
-                    discardPendingCandidate("replaced");
                     const { pendingModelRepair: _repair, pendingThink: _think, ...run } = error.goal.state.run;
                     goal = await this.commitStageCheckpoint(this.withRun(error.goal, run), [], control);
                     contextLookupResult = undefined;
@@ -6762,18 +6707,12 @@ class RunExecutor {
                     continue;
                 }
                 if (error instanceof RunInterruptAcceptedError) {
-                    // 已被受理的中断使当前候选失效：它不是正式答复，Run 随后结算为取消。
-                    discardPendingCandidate("cancelled");
                     throw error;
                 }
                 if (error instanceof PendingSteerAcceptedError) {
-                    // Steer 到达使旧决策被弃用：对应候选必须先作废。
-                    discardPendingCandidate("replaced");
                     goal = await this.applyPendingSteers(goal, control);
                     continue;
                 }
-                // 其余失败路径同样不会提交该候选：取消保留 cancelled，其它错误统一作废。
-                discardPendingCandidate(isExecutionAbortedError(error) ? "cancelled" : "failed");
                 throw error;
             } finally {
                 session?.close();

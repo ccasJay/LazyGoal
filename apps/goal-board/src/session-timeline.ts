@@ -5,11 +5,7 @@ import type {
   BrowserGoalSessionState,
   BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
-import {
-  candidatePresentationKey,
-  EMPTY_SESSION_OUTPUT_DISPLAY,
-  type SessionOutputDisplay,
-} from "./session-output-consumer";
+import { EMPTY_SESSION_OUTPUT_DISPLAY, type SessionOutputDisplay } from "./session-output-consumer";
 import type { ActivityGroup } from "./activity-projector";
 import type { LiveTextBlock } from "./live-timeline";
 
@@ -35,7 +31,7 @@ import type { LiveTextBlock } from "./live-timeline";
  */
 export type SessionTimelineEntry =
   | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition; readonly queuedStart?: true; readonly artifactPaths?: readonly string[] }
-  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition; readonly previewIssue?: "official-text-differs" | "preview-incomplete" }
+  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
       readonly kind: "lookup";
@@ -54,8 +50,7 @@ export type SessionTimelineEntry =
   | { readonly kind: "interaction"; readonly itemId: string; readonly runId: string; readonly interactionId: string; readonly interactionKind: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "fact"; readonly itemId: string; readonly runId: string; readonly title: string; readonly detail?: string; readonly eventType: string; readonly executionUnitId?: string; readonly stageId?: string; readonly stageRevision?: number; readonly stageTarget?: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "terminal"; readonly itemId: string; readonly runId: string; readonly status: "completed" | "failed" | "cancelled"; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string }
-  | { readonly kind: "candidate-preview"; readonly itemId: string; readonly presentationKey: string; readonly candidateId: string; readonly runId: string; readonly content: string; readonly status: "generating" | "ready" | "pending-verification"; readonly missingPrefix: boolean; readonly truncated: boolean };
+  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string };
 
 /**
  * Activity 时间线的只读投影。
@@ -82,7 +77,7 @@ export interface SessionTimelineProjection {
  * 从固定 Activity 页和窄 Goal 状态构建单一、稳定的会话时间线。
  *
  * @remarks
- * 已保存项只按服务端位置排序并按稳定身份去重；当前候选与推送到达的正式消息排在已保存来源之后。
+ * 已保存项只按服务端位置排序并按稳定身份去重；推送到达的正式消息排在已保存来源之后。
  * 结果不读取临时正文，因此同来源的逐帧正文增长不会重新计算历史投影。Run 完成状态只来自
  * 状态投影，不从模型正文、过程提交或阶段事实推断。同一 Action 的授权、执行、重试与结果
  * 事实先归入一个活动，组出现在其首个成员的位置；实时活动组没有已提交位置，排在当前 Run
@@ -92,7 +87,7 @@ export interface SessionTimelineProjection {
  * @param page - 服务端固定水位 Activity 页。
  * @param state - 不含历史正文的当前 Goal 状态。
  * @param activityGroups - 按 Run 收集的真实活动组。
- * @param outputDisplay - 候选、已推送正式消息与预览结算状态。
+ * @param outputDisplay - 临时正文与已推送正式消息。
  * @returns 按 Run 与来源位置排序的时间线。
  * @example
  * ```ts
@@ -109,11 +104,10 @@ export function projectSessionTimeline(
   const byRun = groupActivityItemsByRun(unique);
   const items: SessionTimelineEntry[] = [];
   for (const run of page.runs) {
-    items.push(...projectRunEntries(run, byRun.get(run.runId) ?? [], activityGroups, state, outputDisplay, page.goalId));
+    items.push(...projectRunEntries(run, byRun.get(run.runId) ?? [], activityGroups, state));
   }
   const interaction = projectInteractionEntry(state, page);
   if (interaction !== undefined) items.push(interaction);
-  items.push(...projectCandidateEntries(outputDisplay, savedPreviewKeys(unique)));
   items.push(...projectPushMessageEntries(outputDisplay, new Set(messageIdsOf(unique)), page));
   items.sort(compareTimelineEntries);
   return { items, stages: page.stages, actionGroups: page.actionGroups };
@@ -126,8 +120,6 @@ type ActivityThinkItem = Extract<ActivityItem, { readonly type: "think" }>;
 type ActivityEntry = Extract<SessionTimelineEntry, { readonly kind: "activity" }>;
 
 interface RunProjectionContext {
-  readonly goalId: string;
-  readonly outputDisplay: SessionOutputDisplay;
   readonly groupsBySourceItem: ReadonlyMap<string, ActivityGroup>;
   readonly emittedGroups: Set<string>;
   readonly lookupFacts: ReadonlyMap<string, readonly ActivityFactItem[]>;
@@ -158,26 +150,15 @@ function messageIdsOf(items: readonly ActivityItem[]): string[] {
   return ids;
 }
 
-function savedPreviewKeys(items: readonly ActivityItem[]): Set<string> {
-  const keys = new Set<string>();
-  for (const item of items) {
-    if (item.type !== "message" || item.previewId === undefined) continue;
-    keys.add(`${item.runId}\u0000${item.previewId}`);
-  }
-  return keys;
-}
-
 function projectRunEntries(
   run: BrowserActivityPage["runs"][number],
   unsorted: readonly ActivityItem[],
   activityGroups: ReadonlyMap<string, readonly ActivityGroup[]>,
   state: BrowserGoalSessionState,
-  outputDisplay: SessionOutputDisplay,
-  goalId: string,
 ): SessionTimelineEntry[] {
   const runItems = [...unsorted].sort((left, right) => comparePositions(left.position, right.position));
   const groups = activityGroups.get(run.runId) ?? [];
-  const context = createRunContext(runItems, groups, outputDisplay, goalId);
+  const context = createRunContext(runItems, groups);
   const entries: SessionTimelineEntry[] = [runEntry(run, runItems)];
   for (const item of runItems) {
     if (item.type === "message" && item.questionnaireId !== undefined && state.interaction?.kind === "question"
@@ -206,8 +187,6 @@ function appendLiveGroups(
 function createRunContext(
   runItems: readonly ActivityItem[],
   groups: readonly ActivityGroup[],
-  outputDisplay: SessionOutputDisplay,
-  goalId: string,
 ): RunProjectionContext {
   const groupsBySourceItem = new Map<string, ActivityGroup>();
   for (const group of groups) {
@@ -224,8 +203,6 @@ function createRunContext(
     lookupFacts.set(item.lookupId, events);
   }
   return {
-    goalId,
-    outputDisplay,
     groupsBySourceItem,
     emittedGroups: new Set<string>(),
     lookupFacts,
@@ -234,24 +211,18 @@ function createRunContext(
 }
 
 function projectRunItem(item: ActivityItem, runId: string, context: RunProjectionContext): SessionTimelineEntry | undefined {
-  if (item.type === "message") return projectMessageEntry(item, context.goalId, context.outputDisplay);
+  if (item.type === "message") return projectMessageEntry(item);
   if (item.type === "think") return projectThinkEntry(item, context);
   if (item.lookupId !== undefined) return projectLookupEntry(item, runId, context);
   if (item.tool !== undefined) return projectToolEntry(item, runId, context);
   return projectFactEntry(item);
 }
 
-function projectMessageEntry(
-  item: ActivityMessageItem,
-  goalId: string,
-  outputDisplay: SessionOutputDisplay,
-): SessionTimelineEntry {
+function projectMessageEntry(item: ActivityMessageItem): SessionTimelineEntry {
   return {
     kind: "message",
     itemId: item.itemId,
-    presentationKey: item.previewId === undefined
-      ? item.itemId
-      : candidatePresentationKey(goalId, item.runId, item.previewId),
+    presentationKey: item.itemId,
     runId: item.runId,
     role: item.role,
     ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
@@ -259,7 +230,6 @@ function projectMessageEntry(
     content: item.content,
     ...(item.truncated ? { truncated: true } : {}),
     position: item.position,
-    ...findPreviewIssue(outputDisplay, goalId, item.runId, item.previewId),
   };
 }
 
@@ -429,25 +399,6 @@ function projectInteractionEntry(state: BrowserGoalSessionState, page: BrowserAc
   };
 }
 
-function projectCandidateEntries(outputDisplay: SessionOutputDisplay, saved: ReadonlySet<string>): SessionTimelineEntry[] {
-  const entries: SessionTimelineEntry[] = [];
-  for (const candidate of outputDisplay.candidates) {
-    if (saved.has(`${candidate.runId}\u0000${candidate.candidateId}`)) continue;
-    entries.push({
-      kind: "candidate-preview",
-      itemId: candidate.presentationKey,
-      presentationKey: candidate.presentationKey,
-      candidateId: candidate.candidateId,
-      runId: candidate.runId,
-      content: candidate.content,
-      status: candidate.status,
-      missingPrefix: candidate.missingPrefix,
-      truncated: candidate.truncated,
-    });
-  }
-  return entries;
-}
-
 function projectPushMessageEntries(
   outputDisplay: SessionOutputDisplay,
   pageMessageIds: ReadonlySet<string>,
@@ -461,9 +412,7 @@ function projectPushMessageEntries(
     entries.push({
       kind: "message",
       itemId: `message:${message.messageId}`,
-      presentationKey: message.previewId === undefined
-        ? `message:${message.messageId}`
-        : candidatePresentationKey(page.goalId, message.runId, message.previewId),
+      presentationKey: `message:${message.messageId}`,
       runId: message.runId,
       role: "assistant",
       purpose: "answer",
@@ -476,7 +425,6 @@ function projectPushMessageEntries(
         itemKind: "fact",
         order: message.position.order,
       },
-      ...findPreviewIssue(outputDisplay, page.goalId, message.runId, message.previewId),
     });
   }
   return entries;
@@ -545,23 +493,6 @@ function kindRank(entry: SessionTimelineEntry): number {
   if (entry.kind === "activity") return entry.position === undefined ? 3 : 1;
   if (entry.kind === "message" || entry.kind === "fact" || entry.kind === "lookup") return 1;
   return 4;
-}
-
-function findPreviewIssue(
-  display: SessionOutputDisplay,
-  goalId: string,
-  runId: string,
-  previewId: string | undefined,
-): { readonly previewIssue?: "official-text-differs" | "preview-incomplete" } {
-  if (previewId === undefined) return {};
-  const key = candidatePresentationKey(goalId, runId, previewId);
-  const settled = display.settledCandidates.find((candidate) => candidate.presentationKey === key);
-  if (settled?.issue !== undefined) return { previewIssue: settled.issue };
-  const candidate = display.candidates.find((item) => item.presentationKey === key);
-  if (candidate === undefined) return {};
-  return candidate.truncated || candidate.missingPrefix || !candidate.complete
-    ? { previewIssue: "preview-incomplete" }
-    : {};
 }
 
 function comparePositions(left: BrowserActivityPosition, right: BrowserActivityPosition): number {

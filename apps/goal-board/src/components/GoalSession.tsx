@@ -123,7 +123,7 @@ export function GoalSession({
     liveActivity,
     progressEntries,
     liveEvents,
-    candidatePresentation,
+    sessionOutput,
     streamConnected,
     streamSynced,
     stateStale,
@@ -402,8 +402,8 @@ export function GoalSession({
   const timelineProjection = useMemo(
     () => session === null || activityPage === null
       ? { items: [], stages: [], actionGroups: [] }
-      : projectSessionTimeline(activityPage, session, activityGroups, candidatePresentation),
-    [activityPage, session, activityGroups, candidatePresentation],
+      : projectSessionTimeline(activityPage, session, activityGroups, sessionOutput),
+    [activityPage, session, activityGroups, sessionOutput],
   );
 
   const timelineLayout = useMemo(

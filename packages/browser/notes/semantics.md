@@ -26,7 +26,6 @@
 | Goal Session state view | `?view=state` 从 Snapshot 投影当前执行、等待、队列、控制与管理状态；消息／步骤／阶段历史明确由 Activity 提供。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Activity history page | 固定每个 Run 的消息数量、末消息身份与提交序号，按稳定位置返回最多 100 项、双向 cursor 及首尾未加载范围。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Activity message purpose | 助手正文公开区分过程、答复和通知；用途取自已保存字段，仅阶段执行期间的过程消息按已提交位置附带阶段身份。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
-| Activity candidate association | 仅正式完成候选答复携带稳定 `previewId`，供浏览器按候选身份结算预览；不投影未确认正文。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Activity stage target | 仅已提交的 `run_stage_declared` 事实公开有界阶段目标；其他事实不携带标题载荷。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Activity tool state | Activity 事实按其所属已提交动作附带最小工具状态白名单：工具身份、执行状态、审批状态、白名单输入与结果摘要、恢复尝试、按来源顺序排列的授权／执行／重试／结果生命周期、修订与恢复引用、PTC 父身份，以及已验证的断组边界；同一 Action 的决策与审批事实也携带该状态，供前端折叠为一个活动；原始参数、Observation 正文与 reasoning 不投影。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Activity think summary | Activity 页从已提交 Think 事实投影既有获准摘要与已提交输出，作为独立原子项参与排序与分页，并附带执行单元定位引用以支持 Trajectory 详情入口；阶段归属取自请求位置的已提交阶段事件。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |

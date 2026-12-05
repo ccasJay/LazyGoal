@@ -30,7 +30,6 @@ test("会话输出 wire 守卫接受新的类型化事件", () => {
             purpose: "answer",
             position: { afterSequence: 3, order: 0 },
             commitRevision: 4,
-            previewId: "candidate-1",
         },
     }), true);
     assert.equal(isLiveEvent({
@@ -45,26 +44,13 @@ test("会话输出 wire 守卫接受新的类型化事件", () => {
         goalId: "goal-1",
         runId: "run-1",
         activity: {
-            kind: "candidate_preview",
+            kind: "assistant_reasoning_delta",
             sourceEventId: "event-1",
             sourceCursor: 1,
-            candidateId: "candidate-1",
-            text: "候选正文",
+            sourceKey: "reasoning:call-1",
             startOffset: 0,
+            text: "Checking the file.",
             truncated: false,
-            complete: true,
-        },
-    }), true);
-    assert.equal(isLiveEvent({
-        type: "activity",
-        goalId: "goal-1",
-        runId: "run-1",
-        activity: {
-            kind: "candidate_invalidated",
-            sourceEventId: "event-2",
-            sourceCursor: 2,
-            candidateId: "candidate-1",
-            reason: "rejected",
         },
     }), true);
 });
@@ -77,32 +63,6 @@ test("会话输出 wire 守卫拒绝缺少身份或位置的事件", () => {
         message: { role: "assistant", runId: "run-1", commitRevision: 1 },
     }), false);
     assert.equal(isLiveEvent({
-        type: "activity",
-        goalId: "goal-1",
-        runId: "run-1",
-        activity: {
-            kind: "candidate_preview",
-            sourceEventId: "event-1",
-            sourceCursor: 1,
-            candidateId: "candidate-1",
-            text: "候选正文",
-            truncated: false,
-            complete: true,
-        },
-    }), false);
-    assert.equal(isLiveEvent({
-        type: "activity",
-        goalId: "goal-1",
-        runId: "run-1",
-        activity: {
-            kind: "candidate_invalidated",
-            sourceEventId: "event-2",
-            sourceCursor: 2,
-            candidateId: "candidate-1",
-            reason: "unknown_reason",
-        },
-    }), false);
-    assert.equal(isLiveEvent({
         type: "interaction_opened",
         goalId: "goal-1",
         runId: "run-1",
@@ -111,11 +71,20 @@ test("会话输出 wire 守卫拒绝缺少身份或位置的事件", () => {
     }), false);
 });
 
-test("旧的未标注事件种类不再被接受为会话输出", () => {
+test("removed temporary completion preview events are rejected", () => {
     assert.equal(isLiveEvent({
         type: "activity",
         goalId: "goal-1",
         runId: "run-1",
-        activity: { kind: "unknown_future_kind", sourceEventId: "event-1", sourceCursor: 1 },
+        activity: {
+            kind: "candidate_preview",
+            sourceEventId: "event-1",
+            sourceCursor: 1,
+            candidateId: "candidate-1",
+            text: "Must not be public before commit",
+            startOffset: 0,
+            truncated: false,
+            complete: false,
+        },
     }), false);
 });

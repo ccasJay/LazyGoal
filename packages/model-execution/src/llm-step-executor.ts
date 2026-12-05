@@ -39,7 +39,6 @@ import {
 } from "../../context-budget/src/index";
 import {
     callModel,
-    type ModelCallInput,
     recordLlmDiagnosticTrace,
     recordLlmError,
 } from "../../model-call/src/index";
@@ -61,13 +60,6 @@ import {
 } from "../../model-response/src/index";
 import type { LLMRequest, LLMResponse, LLMToolDefinition, LLMToolCall } from "../../llm-core/src/index";
 import { toModelStageFeedback } from "./stage-feedback";
-import {
-    COMPLETION_CANDIDATE_TOOL_ID,
-    isCompletionCandidateTool,
-    readCompleteSummaryPreview,
-    SummaryPreviewExtractor,
-} from "./summary-preview";
-import type { CompletionCandidatePreview } from "../../runtime/src/step-executor";
 
 /**
  * 创建 {@link LLMStepExecutor} 所需的供应商无关依赖。
@@ -147,15 +139,6 @@ export class LLMStepExecutor implements StepExecutor {
     private readonly trajectoryContextAssembler: TrajectoryModelContextAssembler | undefined;
     private readonly modelCapabilities: ModelCapabilities | undefined;
     private readonly assertEpochCapacity: ((goal: Goal) => void) | undefined;
-    /**
-     * 每个执行单元当前仍然有效的候选预览身份。
-     *
-     * @remarks
-     * 只保存进程内的临时观察状态：同一执行单元出现新候选时，旧候选必须先被
-     * 明确作废，消费者才不会被旧预览继续追加。
-     */
-    private readonly activeCandidateIds = new Map<string, string>();
-
     /** @param dependencies - 阶段绑定或单 Adapter Decide 入口、共享 Renderer 与共享裁剪策略。 */
     constructor(dependencies: LLMStepExecutorDependencies) {
         this.renderer = dependencies.renderer;
@@ -412,132 +395,76 @@ export class LLMStepExecutor implements StepExecutor {
             adapter.nativeConversationIdentity,
             input.exposedToolIds,
         );
-        let streamed: {
-            readonly callId: string;
-            readonly blockIndex: number;
-            readonly extractor: SummaryPreviewExtractor;
-            published: boolean;
-        } | undefined;
-        let previewAccepted = false;
-        const invalidatePreview = (reason: "ambiguous" | "cancelled" | "failed"): void => {
-            if (streamed?.published !== true) return;
-            publishCandidateInvalidation(input, streamed.callId, reason);
-            streamed.published = false;
-        };
-        const observePreview: ModelCallInput["onStreamEvent"] =
-            input.executionStream === undefined || !plan.request.tools?.some((tool) => tool.id === COMPLETION_CANDIDATE_TOOL_ID)
-                ? undefined
-                : (callId, event) => {
-                    if (event.kind !== "content_block_delta" || event.deltaKind !== "tool_arguments"
-                        || event.toolId === undefined || !isCompletionCandidateTool(event.toolId)) return;
-                    streamed ??= {
-                        callId, blockIndex: event.index, published: false,
-                        extractor: new SummaryPreviewExtractor({ toolId: event.toolId }),
-                    };
-                    if (streamed.blockIndex !== event.index) return;
-                    const increments = streamed.extractor.accept(event.delta);
-                    if (!streamed.extractor.matched) {
-                        invalidatePreview("ambiguous");
-                        return;
-                    }
-                    for (const increment of increments) {
-                        publishCandidatePreview(input, callId, {
-                            candidateId: callId, modelCallId: callId, blockIndex: event.index,
-                            text: increment.text, truncated: streamed.extractor.isTruncated, complete: false,
-                        }, this.activeCandidateIds, increment.startOffset);
-                        streamed.published = true;
-                    }
-                };
+        const { response, startedAt, callId } = await this.callModelForStage(
+            adapter,
+            plan.request,
+            input,
+            binding.modelCapabilities,
+            "decide",
+            plan.modelContextFrame.sections.map(section => section.content),
+            thinkHistory.map(exchange => exchange.output),
+        );
+        let classified: DecideResponseOutcome;
         try {
-            const { response, startedAt, callId } = await this.callModelForStage(
-                adapter,
-                plan.request,
-                input,
-                binding.modelCapabilities,
-                "decide",
-                plan.modelContextFrame.sections.map(section => section.content),
-                thinkHistory.map(exchange => exchange.output),
-                observePreview,
-            );
-            let classified: DecideResponseOutcome;
+            classified = classifyDecideResponse(response);
+        } catch (error) {
+            await recordLlmError(this.traceSink, traceIdentity(goal), error, Date.now() - startedAt, "response_parse", callId);
+            throw error;
+        }
+
+        if (classified.kind === "assistant_message") {
+            return {
+                kind: "assistant_message",
+                text: classified.text,
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+            };
+        }
+        // 混合响应的公开正文：与工具调用同在一次响应内，按块顺序交给 Runtime 保存为过程正文。
+        const publicTextBlocks = readPublicTextBlocks(response);
+        if (classified.kind === "batch") {
+            const decisions: DecideOutput[] = [];
+            for (const call of classified.calls) {
+                decisions.push(await this.decodeToolCallWithRecording(call, plan.toolDeclarations, input, goal, startedAt, callId, adapter));
+            }
+            return {
+                kind: "batch",
+                decisions,
+                ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+            };
+        }
+        const toolCall = classified.call;
+
+        if (adapter.nativeConversationIdentity !== undefined) {
             try {
-                classified = classifyDecideResponse(response);
+                assertNativeResponseIdentity(response, adapter.nativeConversationIdentity);
             } catch (error) {
                 await recordLlmError(this.traceSink, traceIdentity(goal), error, Date.now() - startedAt, "response_parse", callId);
                 throw error;
             }
-
-            if (classified.kind === "assistant_message") {
-                return {
-                    kind: "assistant_message",
-                    text: classified.text,
-                    modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
-                };
-            }
-            // 混合响应的公开正文：与工具调用同在一次响应内，按块顺序交给 Runtime 保存为过程正文。
-            const publicTextBlocks = readPublicTextBlocks(response);
-            // 完成候选的未确认预览：只读取已声明完成候选工具的顶层 summary 字段值。
-            const candidatePreview = readCompletionCandidatePreview(plan.request, response, callId);
-            const publishValidatedPreview = (): void => {
-                if (streamed !== undefined && candidatePreview?.blockIndex !== streamed.blockIndex) {
-                    invalidatePreview("ambiguous");
-                    return;
-                }
-                if (candidatePreview === undefined) return;
-                publishCandidatePreview(input, callId, candidatePreview, this.activeCandidateIds);
-                previewAccepted = true;
-            };
-            if (classified.kind === "batch") {
-                const decisions: DecideOutput[] = [];
-                for (const call of classified.calls) {
-                    decisions.push(await this.decodeToolCallWithRecording(call, plan.toolDeclarations, input, goal, startedAt, callId, adapter));
-                }
-                publishValidatedPreview();
-                return {
-                    kind: "batch",
-                    decisions,
-                    ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
-                    ...(candidatePreview === undefined ? {} : { candidatePreview }),
-                    modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
-                };
-            }
-            const toolCall = classified.call;
-
-            if (adapter.nativeConversationIdentity !== undefined) {
-                try {
-                    assertNativeResponseIdentity(response, adapter.nativeConversationIdentity);
-                } catch (error) {
-                    await recordLlmError(this.traceSink, traceIdentity(goal), error, Date.now() - startedAt, "response_parse", callId);
-                    throw error;
-                }
-            }
-
-            let output = await this.decodeToolCallWithRecording(toolCall!, plan.toolDeclarations, input, goal, startedAt, callId, adapter);
-
-            if (output.kind === "request_think") {
-                let thinkGoal: string;
-                try {
-                    thinkGoal = normalizeRequestThinkGoal(output);
-                } catch (error) {
-                    await recordLlmError(this.traceSink, traceIdentity(input.goal), error, Date.now() - startedAt, "response_parse", callId);
-                    throw error;
-                }
-                output = { ...output, goal: thinkGoal };
-            }
-
-            if (output.kind !== "request_think") publishValidatedPreview();
-            return output.kind === "request_think"
-                ? { kind: "request_think", goal: output.goal, modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) } }
-                : {
-                    kind: "decision",
-                    decision: output,
-                    ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
-                    ...(candidatePreview === undefined ? {} : { candidatePreview }),
-                    modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
-                };
-        } finally {
-            if (!previewAccepted) invalidatePreview(control?.signal?.aborted === true ? "cancelled" : "failed");
         }
+
+        let output = await this.decodeToolCallWithRecording(toolCall!, plan.toolDeclarations, input, goal, startedAt, callId, adapter);
+
+        if (output.kind === "request_think") {
+            let thinkGoal: string;
+            try {
+                thinkGoal = normalizeRequestThinkGoal(output);
+            } catch (error) {
+                await recordLlmError(this.traceSink, traceIdentity(input.goal), error, Date.now() - startedAt, "response_parse", callId);
+                throw error;
+            }
+            output = { ...output, goal: thinkGoal };
+        }
+
+        return output.kind === "request_think"
+            ? { kind: "request_think", goal: output.goal, modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) } }
+            : {
+                kind: "decision",
+                decision: output,
+                ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+            };
     }
 
     /**
@@ -550,7 +477,6 @@ export class LLMStepExecutor implements StepExecutor {
      * @param stage - 调用所属阶段。
      * @param sections - 本次请求实际发送的动态 Section 正文。
      * @param stageOutputs - 本 Step 已提交的阶段输出正文。
-     * @param onStreamEvent - 可选的阶段观察者。
      * @returns 最终响应、起始时间与调用标识。
      * @throws 取消、输入写入失败或流协议错误时按原语义抛出。
      */
@@ -562,7 +488,6 @@ export class LLMStepExecutor implements StepExecutor {
         stage: ModelInputRecord["stage"],
         sections: readonly string[],
         stageOutputs: readonly string[],
-        onStreamEvent?: ModelCallInput["onStreamEvent"],
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
         const selection = goal.state.modelSelection;
@@ -597,7 +522,6 @@ export class LLMStepExecutor implements StepExecutor {
             },
             request: reasoningEffort === undefined ? request : { ...request, reasoningEffort },
             stage,
-            ...(onStreamEvent === undefined ? {} : { onStreamEvent }),
             ...(modelCapabilities === undefined ? {} : { maxOutputTokens: modelCapabilities.maxOutputTokens }),
             ...(control === undefined ? {} : { control }),
         });
@@ -606,133 +530,4 @@ export class LLMStepExecutor implements StepExecutor {
 
 function traceIdentity(goal: Goal): { readonly goalId: string; readonly runId: string } {
     return { goalId: goal.id, runId: goal.state.run.id };
-}
-
-/**
- * 发布一次未确认的完成候选正文增量或整块预览。
- *
- * @remarks
- * 同一执行单元出现新候选时，先明确作废旧候选：新的调用或候选不得继续追加
- * 旧预览。发布端故障不得改变候选、审查或执行结果；预览只是旁路观察面。
- * 预览按增量发布：同一候选内位置连续的片段可由发布端按同一合并键相邻合并，
- * 因此单次长成稿不会因逐段增长挤掉观察者队列。
- *
- * @param input - 当前 Step 输入；携带可选的执行流发布端口。
- * @param modelCallId - 产生该候选的模型调用身份。
- * @param preview - 已提取的未确认预览。
- * @param activeCandidateIds - 每个执行单元当前有效候选的临时观察状态。
- * @param startOffset - 本增量在公开正文内的 UTF-16 起点。
- */
-function publishCandidatePreview(
-    input: StepExecutionInput,
-    modelCallId: string,
-    preview: CompletionCandidatePreview,
-    activeCandidateIds: Map<string, string>,
-    startOffset = 0,
-): void {
-    const publisher = input.executionStream;
-    if (publisher === undefined) return;
-    const unitKey = input.executionUnitId ?? modelCallId;
-    const previous = activeCandidateIds.get(unitKey);
-    if (previous !== undefined && previous !== preview.candidateId) {
-        publishCandidateInvalidation(input, previous, "replaced");
-    }
-    activeCandidateIds.set(unitKey, preview.candidateId);
-    try {
-        publisher.publish({
-            goalId: input.goal.id,
-            runId: input.goal.state.run.id,
-            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-            kind: "candidate_preview",
-            visibility: "public",
-            durability: "live",
-            delivery: "delta",
-            coalescingKey: `candidate-preview:${preview.candidateId}:${preview.blockIndex}`,
-            payload: {
-                candidateId: preview.candidateId,
-                modelCallId,
-                blockIndex: preview.blockIndex,
-                text: preview.text,
-                startOffset,
-                truncated: preview.truncated,
-                complete: preview.complete,
-            },
-        });
-    } catch {
-        // 预览发布是旁路：故障只影响观察，不改变候选与审查结果。
-    }
-}
-
-/**
- * 明确作废一个仍然有效的候选预览。
- *
- * @remarks
- * 作废只影响观察：它不改变候选、审查、重试预算或 Run 状态，也不等同于
- * Run 失败。
- *
- * @param input - 当前 Step 输入；携带可选的执行流发布端口。
- * @param candidateId - 被作废的候选身份。
- * @param reason - 作废原因。
- */
-export function publishCandidateInvalidation(
-    input: StepExecutionInput,
-    candidateId: string,
-    reason: "rejected" | "cancelled" | "failed" | "replaced" | "ambiguous",
-): void {
-    const publisher = input.executionStream;
-    if (publisher === undefined) return;
-    try {
-        publisher.publish({
-            goalId: input.goal.id,
-            runId: input.goal.state.run.id,
-            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-            kind: "candidate_invalidated",
-            visibility: "public",
-            durability: "live",
-            delivery: "control",
-            payload: { candidateId, reason },
-        });
-    } catch {
-        // 作废通知是旁路：发布故障不得改变候选与执行结果。
-    }
-}
-
-/**
- * 从已声明完成候选工具的响应中读取未确认预览。
- *
- * @remarks
- * 只有本次请求实际声明了完成候选工具、且响应中存在身份完全一致的工具调用时
- * 才返回预览；参数对象的其它字段（Evidence、Memory Patch 等）不进入公开正文。
- * 整块参数不伪造逐字增量，只提供完整候选。
- *
- * @param request - 本次实际发出的模型请求。
- * @param response - 本次完整响应。
- * @param modelCallId - 产生该响应的模型调用身份。
- * @returns 未确认预览；没有可公开的顶层 summary 时返回 `undefined`。
- */
-export function readCompletionCandidatePreview(
-    request: LLMRequest,
-    response: LLMResponse,
-    modelCallId: string,
-): CompletionCandidatePreview | undefined {
-    const declared = (request.tools ?? []).some((tool) => tool.id === COMPLETION_CANDIDATE_TOOL_ID);
-    if (!declared) return undefined;
-    for (const block of response.blocks) {
-        if (block.type !== "tool_call") continue;
-        if (!isCompletionCandidateTool(block.toolId)) continue;
-        const preview = readCompleteSummaryPreview({
-            toolId: block.toolId,
-            argumentsJson: block.argumentsJson,
-        });
-        if (!preview.matched || preview.ambiguous) return undefined;
-        return {
-            candidateId: modelCallId,
-            modelCallId,
-            blockIndex: block.index,
-            text: preview.text,
-            truncated: preview.truncated,
-            complete: preview.complete,
-        };
-    }
-    return undefined;
 }

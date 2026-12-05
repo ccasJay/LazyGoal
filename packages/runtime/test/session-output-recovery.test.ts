@@ -62,7 +62,7 @@ async function drain(stream: GoalSessionStream): Promise<SessionOutputEvent[]> {
     return events;
 }
 
-test("重建订阅先给出一致状态与消息范围，不重放旧候选", async () => {
+test("重建订阅先给出一致状态与消息范围，不重放旧实时正文", async () => {
     const store = new MemoryStore();
     const goal = goalFor("goal-reconnect");
     await store.save(goal);
@@ -71,7 +71,7 @@ test("重建订阅先给出一致状态与消息范围，不重放旧候选", as
     await new Promise((resolve) => setImmediate(resolve));
     first.close();
 
-    // 断开期间保存了一条正式消息；重连后由状态范围表达，不重放旧预览。
+    // 断开期间保存了一条正式消息；重连后由状态范围表达。
     const saved: Goal = {
         ...goal,
         state: {
@@ -98,7 +98,7 @@ test("重建订阅先给出一致状态与消息范围，不重放旧候选", as
     assert.equal(state?.messages.count, 2);
     assert.equal(state?.messages.throughMessageId, "msg-offline");
     assert.equal(state?.messages.recent.at(-1)?.sourceKind, "completion_candidate");
-    // 未确认预览不跨连接重放。
+    // 实时生成事件不跨连接重放。
     assert.equal(events.some((event) => event.type === "generation_event"), false);
 });
 
@@ -140,7 +140,6 @@ test("末次通知丢失且没有新事件时，只读核对仍发现已提交�
     const committed = events.filter((event) => event.type === "message_committed");
     assert.equal(committed.length, 1);
     assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.messageId : "", "msg-lost");
-    assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.previewId : "", "candidate-lost");
     // 读取故障不得被伪装成业务终态。
     assert.equal(events.some((event) => event.type === "state_sync" && event.state.runStatus === "cancelled"), false);
     stream.close();
@@ -231,48 +230,6 @@ test("读取故障报告流故障，背压与发布端关闭都结束订阅且�
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stream.closed, true);
     assert.equal(stream.closeReason, "publisher_closed");
-    await consumed;
-});
-
-test("缺失前缀的候选增量带位置，不会被当作完整回答", async () => {
-    const store = new MemoryStore();
-    const goal = goalFor("goal-missing-prefix");
-    await store.save(goal);
-    const publisher = new InMemoryExecutionStreamPublisher();
-    const stream = openStream({ store, publisher, goalId: goal.id });
-    const events: SessionOutputEvent[] = [];
-    const consumed = (async () => {
-        for await (const event of stream) events.push(event);
-    })();
-    await new Promise((resolve) => setImmediate(resolve));
-
-    publisher.publish({
-        goalId: goal.id,
-        runId: goal.state.run.id,
-        kind: "candidate_preview",
-        visibility: "public",
-        durability: "live",
-        delivery: "control",
-        payload: {
-            candidateId: "candidate-gap",
-            modelCallId: "call-gap",
-            blockIndex: 0,
-            text: "后半段",
-            startOffset: 12,
-            truncated: false,
-            complete: false,
-        },
-    });
-    await new Promise((resolve) => setImmediate(resolve));
-    const preview = events.find((event) => event.type === "generation_event");
-    assert.equal(preview?.type === "generation_event" ? preview.event.kind : "", "candidate_preview");
-    assert.equal(preview?.type === "generation_event" && preview.event.kind === "candidate_preview"
-        ? preview.event.startOffset
-        : -1, 12);
-    assert.equal(preview?.type === "generation_event" && preview.event.kind === "candidate_preview"
-        ? preview.event.complete
-        : true, false);
-    stream.close();
     await consumed;
 });
 

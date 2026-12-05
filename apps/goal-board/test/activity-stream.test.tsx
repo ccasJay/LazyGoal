@@ -79,7 +79,6 @@ test("only user messages and confirmed supervisor answers show avatars", () => {
     { kind: "message", role: "assistant", purpose: "process", itemId: "progress", presentationKey: "progress", runId: "run-1", content: "Progress", position: position(2) },
     { kind: "message", role: "assistant", purpose: "answer", itemId: "answer", presentationKey: "answer", runId: "run-1", content: "Answer", position: position(3) },
     { kind: "live-preview", itemId: "live", runId: "run-1", content: "Live progress", liveOrder: 4, active: true },
-    { kind: "candidate-preview", itemId: "candidate", presentationKey: "candidate", candidateId: "candidate", runId: "run-1", content: "Candidate answer", status: "ready", missingPrefix: false, truncated: false },
   ];
   const withAvatar = (html: string) => [...html.matchAll(/<article class="message [^"]*with-avatar[^"]*"[^>]*data-item-id="([^"]+)"/g)]
     .map(match => match[1]);

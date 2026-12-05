@@ -219,14 +219,12 @@ test("正式消息通知携带稳定身份、用途与提交修订", () => {
             runId: "run-1",
             position: { afterSequence: 0, order: 0 },
             commitRevision: 9,
-            previewId: "candidate-1",
         },
     }, { goalId: "goal-1", runId: "run-1", eventId: "event-1", cursor: 1 }));
     assert.equal(committed?.type, "message_committed");
     assert.equal(committed?.type === "message_committed" ? committed.event.messageId : "", "msg-1");
     assert.equal(committed?.type === "message_committed" ? committed.event.purpose : "", "answer");
     assert.equal(committed?.type === "message_committed" ? committed.event.commitRevision : 0, 9);
-    assert.equal(committed?.type === "message_committed" ? committed.event.previewId : "", "candidate-1");
 });
 
 test("会话状态投影携带等待引用与有界消息范围", async () => {
@@ -287,7 +285,6 @@ test("订阅在保存后发出正式消息通知，并按稳定身份去重", as
     const committed = events.filter((event) => event.type === "message_committed");
     assert.equal(committed.length, 1);
     assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.messageId : "", "msg-1");
-    assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.previewId : "", "candidate-1");
     assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.commitRevision : 0, 3);
 
     stream.close();
@@ -418,7 +415,6 @@ test("classifySessionStreamEvent 解析合法 message_committed 事件并忽略�
             runId: "run-override",
             position: { afterSequence: 3, order: 1 },
             commitRevision: 5,
-            previewId: "preview-1",
             content: "完整答复",
             contentLength: 100,
             truncated: true,
@@ -434,7 +430,6 @@ test("classifySessionStreamEvent 解析合法 message_committed 事件并忽略�
             runId: "run-override",
             position: { afterSequence: 3, order: 1 },
             commitRevision: 5,
-            previewId: "preview-1",
             content: "完整答复",
             contentLength: 100,
             truncated: true,

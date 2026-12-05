@@ -67,10 +67,10 @@ async function withUnavailableGoalModelCatalog(check) {
 }
 
 /**
- * 确保项目已登记目录并设好主目录，再用行尾 `+` 打开它并进入新建 Goal 输入区。
+ * 确保项目已登记目录并设好主目录，再从侧栏装配项目。
  *
- * 首次调用通过项目概览登记目录；之后每次调用都从侧栏打开同一个项目，因此切换项目不需要
- * 经过单独的选择页。
+ * 首次调用通过项目概览登记目录。已登记项目可以在后台打开，具体由后续的 Goal 行或
+ * 新建按钮决定是否切换当前项目。
  */
 async function openProject(name, directory) {
   if (!await (await browser.$(ui.projectRowSelector(name))).isExisting()) {
@@ -78,10 +78,7 @@ async function openProject(name, directory) {
     await ui.addProjectFolder(directory);
     await ui.click(ui.SET_MAIN_FOLDER_BUTTON);
     await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
-  } else {
-    await ui.toggleProjectRow(name);
   }
-  await ui.waitForText(ui.PROJECT_OVERVIEW_TITLE, name);
   // 展开态下点行主体只折叠列表；再展开才会装配项目，因此按需再点一次直到项目打开。
   const actions = `button[aria-label="Actions for ${name}"]`;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -255,7 +252,7 @@ describe("desktop project flow", () => {
     assert.equal(await ui.isProjectRowExpanded("project-a"), false,
       "the project row body must collapse the Goal list");
 
-    await ui.startGoal(goalB.intent);
+    await ui.startGoal(goalB.intent, "project-b");
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
     await ui.saveViewportScreenshot(join(artifacts, "04-project-b-complete.png"));
 
@@ -309,25 +306,6 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-node-crap", "CRAP 6.0");
     await ui.click(refreshMetrics);
     await ui.waitForText(refreshMetrics, "Collecting…");
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
-    await ui.saveViewportScreenshot(join(artifacts, "03c-project-b-goal-board-metrics.png"));
-
-    const goalBoardInitialSnapshot = JSON.parse(
-      await readFile(join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json"), "utf8"),
-    );
-    assert.equal(goalBoardInitialSnapshot.scope, "apps/goal-board");
-    assert.equal(goalBoardInitialSnapshot.coverage.tool, "c8");
-    assert.equal(goalBoardInitialSnapshot.files[0].path, "apps/goal-board/src/value.ts");
-    const goalBoardValue = goalBoardInitialSnapshot.files[0].functions.find((fn) => fn.name === "value");
-    assert.equal(goalBoardValue.coverage, 1);
-    assert.equal(goalBoardValue.crap, 2);
-
-    await ui.click('button[aria-label="Back"]');
-    await ui.click('button[aria-label="Back"]');
-    await ui.openArchitectureScope("apps/goal-board");
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
-    await ui.click(refreshMetrics);
-    await ui.waitForText(refreshMetrics, "Collecting…");
     await ui.waitForText(refreshMetrics, "Refresh metrics");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const goalBoardSnapshotPath = join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json");
@@ -335,8 +313,10 @@ describe("desktop project flow", () => {
     assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
     assert.equal(goalBoardSnapshot.coverage.tool, "c8");
     assert.notEqual(goalBoardSnapshot.collectedAt, "2026-01-01T12:00:00.000Z");
-    assert.equal(goalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
-      ?.functions[0]?.coverage, 1);
+    const goalBoardValue = goalBoardSnapshot.files.find(file => file.path === "apps/goal-board/src/value.ts")
+      ?.functions.find(fn => fn.name === "value");
+    assert.equal(goalBoardValue?.coverage, 1);
+    assert.equal(goalBoardValue?.crap, 2);
     await assert.rejects(
       readFile(join(projectB, "apps", "goal-board", "ui-harness", "src", "browser-coverage", "coverage.ts")),
       { code: "ENOENT" },
@@ -350,7 +330,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const failedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
-    assert.equal(failedGoalBoardSnapshot.collectedAt, refreshedGoalBoardSnapshot.collectedAt);
+    assert.equal(failedGoalBoardSnapshot.collectedAt, goalBoardSnapshot.collectedAt);
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
     await writeFile(goalBoardTestFile, passingGoalBoardTest);
 
@@ -359,10 +339,6 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
     assert.equal(await browser.$$(".architecture-page").length, 0,
       "returning to conversation must unmount the Architecture view");
-
-    await ui.startGoal(goalB.intent);
-    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
-    await ui.saveViewportScreenshot(join(artifacts, "04-project-b-complete.png"));
 
     const specComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
     await specComposer.setValue("/spec Design a small desktop interaction.");
@@ -516,6 +492,8 @@ describe("desktop project flow", () => {
 
     await ui.click(ui.NEW_GOAL_BUTTON);
     await (await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA)).setValue(goalSteer.intent);
+    await ui.click(".desktop-model-slot .current-model-control");
+    await ui.chooseModel("harness-model");
     const beforeStart = await composerLayout(true);
     await ui.saveViewportScreenshot(join(artifacts, "06-desktop-before-start.png"));
     await ui.click(ui.SEND_BUTTON);

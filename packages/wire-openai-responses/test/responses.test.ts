@@ -95,6 +95,59 @@ test("ChatGPT plan inference uses the current bearer and the hosted preview requ
     assert.equal(Object.hasOwn(body, "previous_response_id"), false);
 });
 
+test("ChatGPT plan streams only the requested reasoning summary and preserves its terminal item", async t => {
+    let requestBody: Record<string, unknown> | undefined;
+    const summary = "Checking the file and its caller.";
+    const finalReasoning = {
+        type: "reasoning", id: "rs_summary", summary: [{ type: "summary_text", text: summary }],
+        encrypted_content: "opaque-reasoning",
+    };
+    const finalMessage = {
+        type: "message", id: "msg_summary", role: "assistant", status: "completed",
+        content: [{ type: "output_text", text: "Review complete.", annotations: [] }],
+    };
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+        requestBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const events = [
+            { type: "response.output_item.added", output_index: 0,
+                item: { type: "reasoning", id: "rs_summary", summary: [], encrypted_content: null } },
+            { type: "response.reasoning_text.delta", output_index: 0, content_index: 0,
+                item_id: "rs_summary", delta: "private raw reasoning" },
+            { type: "response.reasoning_summary_text.delta", output_index: 0, summary_index: 0,
+                item_id: "rs_summary", delta: summary.slice(0, 12) },
+            { type: "response.reasoning_summary_text.delta", output_index: 0, summary_index: 0,
+                item_id: "rs_summary", delta: summary.slice(12) },
+            { type: "response.completed", response: {
+                id: "resp_summary", status: "completed", output: [finalReasoning, finalMessage],
+            } },
+        ];
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
+    });
+    const adapter = createOpenAIChatGPTPlanAdapter("fixture", async () => "access");
+    const events: LLMStreamEvent[] = [];
+    for await (const event of adapter.stream!({
+        messages: [{ role: "user", content: "Review the file." }],
+        reasoningEffort: "high",
+    })) events.push(event);
+
+    assert.deepEqual(requestBody?.reasoning, { effort: "high", summary: "auto" });
+    assert.deepEqual(requestBody?.include, ["reasoning.encrypted_content"]);
+    const tracker = createContentBlockStreamTracker();
+    for (const event of events) tracker.accept(event);
+    assert.deepEqual(tracker.result().blocks, [
+        { index: 0, type: "reasoning", text: summary },
+        { index: 1, type: "text", format: "plain", text: "Review complete." },
+    ]);
+    const deltas = events.filter(event => event.kind === "content_block_delta");
+    assert.deepEqual(deltas.map(event => event.kind === "content_block_delta" ? [event.deltaKind, event.delta] : []), [
+        ["reasoning", summary.slice(0, 12)], ["reasoning", summary.slice(12)],
+    ]);
+    assert.equal(JSON.stringify(events).includes("private raw reasoning"), false);
+    const completed = events.at(-1);
+    assert.ok(completed?.kind === "completed");
+    assert.deepEqual(completed.response.continuation?.responseItems?.[0], finalReasoning);
+});
+
 test("ChatGPT plan distinguishes quota exhaustion and temporary unavailability in HTTP and SSE", async t => {
     let preStream = false;
     let code = "subscription_sharing_usage_limit_exceeded";

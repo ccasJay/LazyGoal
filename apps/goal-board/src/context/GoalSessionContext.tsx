@@ -74,8 +74,8 @@ export interface GoalSessionContextValue {
   readonly liveActivity: string | null;
   /** 当前连接观察到的有界执行进度；快照刷新不清除，重连后从新事件开始。 */
   readonly progressEntries: readonly ExecutionProgressEntry[];
-  /** 按候选 ID 关联的公开预览与保存核验状态。 */
-  readonly candidatePresentation: SessionOutputDisplay;
+  /** 当前会话公开正文、活动与刚提交答复的临时展示状态。 */
+  readonly sessionOutput: SessionOutputDisplay;
   readonly liveEvents: readonly OrderedGoalEvent[];
   readonly streamConnected: boolean;
   /** 最后确认的正式内容是否可能过期；过期期间限制依赖最新状态的新决定。 */

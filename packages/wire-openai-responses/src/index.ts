@@ -76,7 +76,10 @@ function requestBody(connection: OpenAIResponsesConnection, request: LLMRequest)
             ...(request.parallelToolCalls === undefined ? {} : { parallel_tool_calls: request.parallelToolCalls }),
         }),
         ...(connection.chatGPTPlan === true || maxOutputTokens === undefined ? {} : { max_output_tokens: maxOutputTokens }),
-        ...(request.reasoningEffort === undefined ? {} : { reasoning: { effort: request.reasoningEffort } }),
+        ...(connection.chatGPTPlan === true ? { reasoning: {
+            ...(request.reasoningEffort === undefined ? {} : { effort: request.reasoningEffort }),
+            summary: "auto",
+        } } : request.reasoningEffort === undefined ? {} : { reasoning: { effort: request.reasoningEffort } }),
         ...(request.promptCacheAffinity === undefined ? {} : { prompt_cache_key: request.promptCacheAffinity }),
         ...(request.structuredOutput === undefined ? {} : { text: { format: {
             type: "json_schema", name: request.structuredOutput.name, schema: request.structuredOutput.schema, strict: true,
@@ -108,7 +111,7 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
         throw new ResponsesProtocolError("Responses completion did not contain a completed output");
     }
     const items: OpenAIResponsesItem[] = [];
-    const blocks: { key: string; block: LLMContentBlock }[] = [];
+    const blocks: { key: string; block: LLMContentBlock; itemId?: string }[] = [];
     const callIds = new Set<string>();
     for (const [index, item] of data.output.entries()) {
         if (!isOpenAIResponsesItem(item)) throw new ResponsesProtocolError("Responses output contained an unsupported item or refusal");
@@ -129,6 +132,11 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
             blocks.push({ key: String(index), block: {
                 index: blocks.length, type: "tool_call", callId: item.call_id, toolId: item.name, argumentsJson: item.arguments,
             } });
+        } else if (item.type === "reasoning") {
+            const text = item.summary.map(part => part.text).join("");
+            if (text.length > 0) blocks.push({ key: String(index), itemId: item.id, block: {
+                index: blocks.length, type: "reasoning", text,
+            } });
         }
     }
     const usage = readUsage(data.usage);
@@ -139,6 +147,7 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
 }
 
 type LiveBlock = { index: number; delta: string };
+type LiveReasoningBlock = LiveBlock & { readonly itemId: string };
 
 /** 已开始的函数调用：按 `output_index` 独立累积，供参数片段按同一索引回放。 */
 type LiveCall = { index: number; callId: string; toolId: string; argumentsJson: string };
@@ -229,6 +238,8 @@ export async function* streamOpenAIResponses(
         const format = request.structuredOutput === undefined ? "plain" : "json";
         const live = new Map<string, LiveBlock>();
         const calls = new Map<string, LiveCall>();
+        const reasoningItems = new Map<string, string>();
+        const reasoning = new Map<string, LiveReasoningBlock>();
         const reserved = new Map<string, number>();
         let terminal: ReturnType<typeof readOutput> | undefined;
         for await (const sse of readServerSentEvents(response.body.values())) {
@@ -253,6 +264,40 @@ export async function* streamOpenAIResponses(
                 reserved.set(String(index), call.index);
                 calls.set(String(index), call);
                 yield { kind: "content_block_started", index: call.index, blockType: "tool_call", delivery: "incremental" };
+            } else if (event.type === "response.output_item.added" && record(event.item)?.type === "reasoning") {
+                const item = record(event.item);
+                const index = count(event.output_index);
+                if (index === undefined || typeof item?.id !== "string" || item.id.length === 0
+                    || reasoningItems.has(String(index))) {
+                    throw new ResponsesProtocolError("Invalid Responses reasoning item identity");
+                }
+                reasoningItems.set(String(index), item.id);
+            } else if (event.type === "response.reasoning_summary_text.delta") {
+                const index = count(event.output_index);
+                const summaryIndex = count(event.summary_index);
+                const itemId = typeof event.item_id === "string" ? event.item_id : undefined;
+                const delta = event.delta;
+                if (index === undefined || summaryIndex === undefined || itemId === undefined || typeof delta !== "string") {
+                    throw new ResponsesProtocolError("Invalid Responses reasoning summary delta");
+                }
+                const key = String(index);
+                const knownItemId = reasoningItems.get(key);
+                if (knownItemId === undefined || itemId !== knownItemId) {
+                    throw new ResponsesProtocolError("Invalid Responses reasoning summary delta");
+                }
+                let block = reasoning.get(key);
+                if (block === undefined) {
+                    if (reserved.has(key)) throw new ResponsesProtocolError("Responses reasoning item index was already used");
+                    block = { index: reserved.size, itemId, delta: "" };
+                    reserved.set(key, block.index);
+                    reasoning.set(key, block);
+                    yield { kind: "content_block_started", index: block.index, blockType: "reasoning", delivery: "incremental" };
+                }
+                if (block.itemId !== itemId) throw new ResponsesProtocolError("Responses reasoning item identity changed");
+                if (delta.length > 0) {
+                    block.delta += delta;
+                    yield { kind: "content_block_delta", index: block.index, deltaKind: "reasoning", delta };
+                }
             } else if (event.type === "response.function_call_arguments.delta") {
                 const index = count(event.output_index);
                 const call = index === undefined ? undefined : calls.get(String(index));
@@ -290,11 +335,17 @@ export async function* streamOpenAIResponses(
         if ([...reserved].some(([key, index]) => terminal.blocks[index]?.key !== key)) {
             throw new ResponsesProtocolError("Responses stream item order disagrees with its completed output");
         }
-        for (const { key, block } of terminal.blocks) {
+        for (const { key, block, itemId: terminalItemId } of terminal.blocks) {
             const streamedText = live.get(key);
             const streamedCall = calls.get(key);
+            const streamedReasoning = reasoning.get(key);
             if (streamedText !== undefined && (block.type !== "text" || streamedText.delta !== block.text)) {
                 throw new ResponsesProtocolError("Responses stream text disagrees with its completed output");
+            }
+            if (streamedReasoning !== undefined && (block.type !== "reasoning"
+                || streamedReasoning.itemId !== terminalItemId
+                || streamedReasoning.delta !== block.text)) {
+                throw new ResponsesProtocolError("Responses reasoning summary disagrees with its completed output");
             }
             // 已发出的调用身份必须与终态一致；参数只在确有片段时比对，缺失片段仍以终态为准。
             if (streamedCall !== undefined && (block.type !== "tool_call"
@@ -303,7 +354,7 @@ export async function* streamOpenAIResponses(
                 || (streamedCall.argumentsJson !== "" && streamedCall.argumentsJson !== block.argumentsJson))) {
                 throw new ResponsesProtocolError("Responses stream function call disagrees with its completed output");
             }
-            const incremental = streamedText !== undefined || streamedCall !== undefined;
+            const incremental = streamedText !== undefined || streamedCall !== undefined || streamedReasoning !== undefined;
             if (!reserved.has(key)) yield {
                 kind: "content_block_started", index: block.index, blockType: block.type, delivery: "whole",
                 ...(block.type === "text" ? { format: block.format } : {}),

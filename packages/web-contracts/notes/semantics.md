@@ -17,7 +17,6 @@
 | BrowserSessionInputCommand | 会话输入 wire 命令；恢复可携带未知副作用确认，队列删除与 Steer 来源转换绑定客户端读取的队列修订。具体 Web 入口可限制支持的命令子集。 | [Web 传输契约](../README.md) | [输入命令 DTO](../src/session-input.ts)、[Goal Server Trigger 端口](../../../apps/goal-server/src/browser-session-port.ts) |
 | BrowserActivityPage | 固定水位的白名单 Activity 页；含最多 100 个原子项、双向 cursor 和未加载首尾范围。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityMessageItem.purpose | 必填的助手消息用途：过程、最终答复或公开通知；用户消息省略。仅同阶段的过程正文携带阶段身份。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
-| BrowserActivityMessageItem.previewId | 已保存完成候选答复关联的公开候选身份；不包含临时预览正文。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityFactItem.stageTarget | 仅已提交阶段声明携带的有界目标文本。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityToolState | 事实项携带的最小已提交工具状态：工具身份、执行状态、审批状态、白名单输入与结果摘要、恢复尝试、修订与恢复引用、PTC 父身份和断组边界；不含原始参数、Observation 正文或 reasoning。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityThinkItem | 显式 Think 的既有获准摘要、已提交输出和可选阶段身份；不新增 Step 计数，也不引入私有推理；`executionUnitId` 是定位 Trajectory 完整事件的详情引用。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |

@@ -795,8 +795,6 @@ export interface BrowserActivityMessageItem {
      * @pattern \S
      */
     readonly stageId?: string;
-    /** @pattern \S */
-    readonly previewId?: string;
     /**
      * 模型正文或阶段正文的 Runtime 来源键，用于接管同来源的临时正文。
      * @pattern \S
@@ -2539,36 +2537,6 @@ export type BrowserGoalActivityEvent =
          * @minimum 1 */
         readonly sourceCursor: number;
         readonly reason: "assistant_reply" | "user_wait" | "stage_change" | "terminal" | "failure" | "unknown";
-    }
-    | {
-        readonly kind: "candidate_preview";
-        /** @pattern \S */
-        readonly sourceEventId: string;
-        /** @asType integer
-         * @maximum 9007199254740991
-         * @minimum 1 */
-        readonly sourceCursor: number;
-        /** @pattern \S */
-        readonly candidateId: string;
-        readonly text: string;
-        /** @asType integer
-         * @maximum 9007199254740991
-         * @minimum 0 */
-        readonly startOffset: number;
-        readonly truncated: boolean;
-        readonly complete: boolean;
-    }
-    | {
-        readonly kind: "candidate_invalidated";
-        /** @pattern \S */
-        readonly sourceEventId: string;
-        /** @asType integer
-         * @maximum 9007199254740991
-         * @minimum 1 */
-        readonly sourceCursor: number;
-        /** @pattern \S */
-        readonly candidateId: string;
-        readonly reason: "rejected" | "cancelled" | "failed" | "replaced" | "ambiguous";
     };
 
 /** 已提交消息的实时推送摘要。 */
@@ -2583,8 +2551,6 @@ export interface BrowserCommittedMessageEvent {
     /** @asType integer
      * @maximum 9007199254740991 */
     readonly commitRevision: number;
-    /** @pattern \S */
-    readonly previewId?: string;
     /**
      * 已保存正文的有界投影。
      *

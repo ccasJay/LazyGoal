@@ -112,7 +112,7 @@ export type AnthropicContinuationBlock =
     | { readonly type: "tool_use"; readonly id: string; readonly name: string; readonly input: Record<string, unknown> };
 
 /**
- * Responses API 可回放的输出项。加密推理保持不透明，函数调用以 call_id 与结果配对。
+ * Responses API 可回放的输出项。公开 summary 按原样保留，加密推理保持不透明，函数调用以 call_id 与结果配对。
  *
  * @example
  * ```ts
@@ -124,7 +124,12 @@ export type AnthropicContinuationBlock =
 export type OpenAIResponsesItem =
     | { readonly type: "message"; readonly role: "assistant"; readonly content: readonly { readonly type: "output_text"; readonly text: string }[] }
     | { readonly type: "function_call"; readonly call_id: string; readonly name: string; readonly arguments: string }
-    | { readonly type: "reasoning"; readonly id: string; readonly encrypted_content?: string | null };
+    | {
+        readonly type: "reasoning";
+        readonly id: string;
+        readonly summary: readonly { readonly type: "summary_text"; readonly text: string }[];
+        readonly encrypted_content?: string | null;
+    };
 
 /**
  * 可持久化的供应商续接字段，与诊断 metadata 分离。

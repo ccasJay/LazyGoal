@@ -327,9 +327,6 @@ export class GoalSessionStream implements SessionOutputStream {
                         ...(message.purpose === undefined ? {} : { purpose: message.purpose }),
                         runId: message.runId,
                         commitRevision: state.commitRevision,
-                        ...(message.sourceKind === "completion_candidate"
-                            ? { previewId: message.sourceId }
-                            : {}),
                     },
                 });
             }
@@ -458,8 +455,7 @@ export class GoalSessionStream implements SessionOutputStream {
 function isTransientOutput(event: SessionOutputEvent): event is Extract<SessionOutputEvent, { type: "generation_event" }> {
     if (event.type !== "generation_event") return false;
     return event.event.kind === "text_delta"
-        || event.event.kind === "reasoning_delta"
-        || event.event.kind === "candidate_preview";
+        || event.event.kind === "reasoning_delta";
 }
 
 function isGapNotice(event: SessionOutputEvent): boolean {

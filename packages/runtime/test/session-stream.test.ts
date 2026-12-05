@@ -680,16 +680,17 @@ test("最终消费者缓冲有固定上限：相邻片段合并，临时内容�
     );
     assert.equal(merged.some((event) => event.type === "stream_fault"), false);
 
-    // 无法合并的临时内容：报告一次缺口并保持订阅开放。
+    // 不同正文来源无法合并：报告一次缺口并保持订阅开放。
     for (let index = 0; index < 6; index += 1) {
         publisher.publish({
             goalId: goal.id,
             runId: goal.state.run.id,
-            kind: "candidate_preview",
+            kind: "model_block_delta",
             visibility: "public",
             durability: "live",
-            delivery: "control",
-            payload: { candidateId: `candidate-${index}`, text: `${index}`, startOffset: 0, truncated: false, complete: false },
+            delivery: "delta",
+            coalescingKey: `model-block:call-${index}:${index}`,
+            payload: { modelCallId: `call-${index}`, blockIndex: index, deltaKind: "text", delta: `${index}`, startOffset: 0 },
         });
         await tick();
     }

@@ -168,28 +168,6 @@ export type SessionGenerationEvent =
          */
         readonly sourceKey: string;
         readonly reason: "cancelled" | "failed" | "discarded";
-    }
-    | {
-        readonly kind: "candidate_preview";
-        readonly source: SessionEventSource;
-        readonly candidateId: string;
-        readonly text: string;
-        /**
-         * 本次正文在候选完整正文中的起始位置。
-         *
-         * @remarks
-         * 位置非零表示本次只提供了候选的后半段：消费者据此识别缺失前缀，不得
-         * 把后半段当作从头生成的完整回答。
-         */
-        readonly startOffset: number;
-        readonly truncated: boolean;
-        readonly complete: boolean;
-    }
-    | {
-        readonly kind: "candidate_invalidated";
-        readonly source: SessionEventSource;
-        readonly candidateId: string;
-        readonly reason: "rejected" | "cancelled" | "failed" | "replaced" | "ambiguous";
     };
 
 /**
@@ -335,8 +313,6 @@ export interface SessionMessageCommittedEvent {
     readonly position: import("./domain").GoalMessagePosition;
     /** 保存该消息时的 Goal 提交修订。 */
     readonly commitRevision: number;
-    /** 被该正式消息替换的预览身份；没有预览时省略。 */
-    readonly previewId?: string | undefined;
     /** 已保存正文的有界投影；只在生产方持有正文时提供。 */
     readonly content?: string | undefined;
     /** 已保存正文的完整 UTF-16 长度；与 `content` 同时存在。 */
@@ -470,14 +446,6 @@ export function classifySessionStreamEvent(event: ExecutionStreamEvent): Session
     if (event.kind === "message_committed") {
         const committed = readMessageCommitted(event);
         return committed === undefined ? undefined : { type: "message_committed", event: committed };
-    }
-    if (event.kind === "candidate_preview") {
-        const preview = readCandidatePreview(event);
-        return preview === undefined ? undefined : { type: "generation_event", event: preview };
-    }
-    if (event.kind === "candidate_invalidated") {
-        const invalidated = readCandidateInvalidation(event);
-        return invalidated === undefined ? undefined : { type: "generation_event", event: invalidated };
     }
     if (event.kind === "step_committed") {
         return { type: "commit_boundary", event: readCommitBoundary(event) };
@@ -874,40 +842,6 @@ function readCommitRevision(payload: unknown): number | undefined {
         : undefined;
 }
 
-function readCandidatePreview(event: ExecutionStreamEvent): SessionGenerationEvent | undefined {
-    const payload = event.payload;
-    if (!isRecord(payload)) return undefined;
-    if (typeof payload.candidateId !== "string") return undefined;
-    if (typeof payload.text !== "string") return undefined;
-    return {
-        kind: "candidate_preview",
-        source: toSource(event),
-        candidateId: payload.candidateId,
-        text: payload.text,
-        startOffset: typeof payload.startOffset === "number" && Number.isSafeInteger(payload.startOffset)
-            && payload.startOffset > 0
-            ? payload.startOffset
-            : 0,
-        truncated: payload.truncated === true,
-        complete: payload.complete === true,
-    };
-}
-
-function readCandidateInvalidation(event: ExecutionStreamEvent): SessionGenerationEvent | undefined {
-    const payload = event.payload;
-    if (!isRecord(payload)) return undefined;
-    if (typeof payload.candidateId !== "string") return undefined;
-    const reason = payload.reason;
-    if (reason !== "rejected" && reason !== "cancelled" && reason !== "failed"
-        && reason !== "replaced" && reason !== "ambiguous") return undefined;
-    return {
-        kind: "candidate_invalidated",
-        source: toSource(event),
-        candidateId: payload.candidateId,
-        reason,
-    };
-}
-
 const COMMITTED_MESSAGE_ROLES: ReadonlySet<unknown> = new Set(["assistant", "user"]);
 const COMMITTED_MESSAGE_PURPOSES: ReadonlySet<unknown> = new Set(["process", "answer", "notice"]);
 
@@ -949,7 +883,6 @@ function readMessageCommitted(event: ExecutionStreamEvent): SessionMessageCommit
         runId: typeof payload.runId === "string" ? payload.runId : event.runId,
         position,
         commitRevision: readCommitRevision(payload) ?? 0,
-        ...(typeof payload.previewId === "string" ? { previewId: payload.previewId } : {}),
         ...readCommittedContent(payload),
     };
 }

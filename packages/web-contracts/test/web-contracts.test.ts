@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    browserActivityPageBinding,
     browserGoalSessionBinding,
     browserGoalSessionStateBinding,
     browserControlIntentCommandBinding,
@@ -184,22 +185,12 @@ test("Activity 与窄状态 wire guards 接受有界安全 DTO 并拒绝原始�
         assert.equal(isBrowserActivityPage({ ...page, stages: [{ ...stageContext, target }] }), false);
     }
 
-    assert.equal(isBrowserActivityPage({
+    const removedPreview = browserActivityPageBinding.read({
         ...page,
-        items: [{ ...page.items[0]!, previewId: "candidate-1" }],
-    }), true);
-    assert.equal(isBrowserActivityPage({
-        ...page,
-        items: [{ ...page.items[0]!, purpose: "process", previewId: "candidate-1" }],
-    }), false);
-    assert.equal(isBrowserActivityPage({
-        ...page,
-        items: [{ ...page.items[0]!, role: "user", purpose: undefined, previewId: "candidate-1" }],
-    }), false);
-    assert.equal(isBrowserActivityPage({
-        ...page,
-        items: [{ ...page.items[0]!, previewId: "x".repeat(201) }],
-    }), false);
+        items: [{ ...page.items[0]!, previewId: "removed-field" }],
+    }, "strip");
+    assert.equal(removedPreview.ok, true);
+    if (removedPreview.ok) assert.equal(Object.hasOwn(removedPreview.data.items[0]!, "previewId"), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], payload: { secret: "raw" } }] }), true);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], content: "x".repeat(64_001), contentLength: 64_001 }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [{ ...page.items[0], purpose: undefined }] }), false);
@@ -878,8 +869,6 @@ test("Activity contracts keep strict layers, open layers and UTF-16 limits", () 
         ...page,
         items: [{ ...message, role: "user", purpose: undefined }],
     }), false);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, purpose: "process", previewId: "call-1" }] }), false);
-    assert.equal(isBrowserActivityPage({ ...page, items: [{ ...message, previewId: "p".repeat(201) }] }), false);
     assert.equal(isBrowserActivityPage({ ...page, limit: 0 }), false);
     assert.equal(isBrowserActivityPage({ ...page, items: [message, message], limit: 1 }), false);
 

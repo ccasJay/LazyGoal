@@ -16,31 +16,25 @@ import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
-type RenderableSessionMessage =
-  | Extract<SessionTimelineEntry, { kind: "message" }>
-  | Extract<SessionTimelineEntry, { kind: "candidate-preview" }>;
-
 const SessionMessage = memo(function SessionMessage({
   entry,
   brandMark,
   supervisorAnswer = false,
   laterAnswerId,
 }: {
-  readonly entry: RenderableSessionMessage;
+  readonly entry: Extract<SessionTimelineEntry, { kind: "message" }>;
   readonly brandMark: string;
   readonly supervisorAnswer?: boolean;
   readonly laterAnswerId?: string;
 }) {
-  const isCandidate = entry.kind === "candidate-preview";
-  const role = isCandidate ? "assistant" : entry.role;
+  const role = entry.role;
   const hasAvatar = role === "user" || supervisorAnswer;
-  const assistantLabel = entry.kind === "candidate-preview" ? "LazyGoal"
-    : entry.purpose === "process" ? "Progress"
-      : entry.purpose === "notice" ? "Notice" : "LazyGoal";
+  const assistantLabel = entry.purpose === "process" ? "Progress"
+    : entry.purpose === "notice" ? "Notice" : "LazyGoal";
   return (
     <article
-      className={cn("message", role, hasAvatar && "with-avatar", isCandidate && "transient-message candidate-message")}
-      data-purpose={entry.kind === "message" ? entry.purpose : undefined}
+      className={cn("message", role, hasAvatar && "with-avatar")}
+      data-purpose={entry.purpose}
       id={`timeline-message-${encodeURIComponent(entry.itemId)}`}
       data-item-id={entry.itemId}
       data-run-id={entry.runId}
@@ -52,26 +46,13 @@ const SessionMessage = memo(function SessionMessage({
       <div className="message-content">
         <div className="message-meta">
           <strong>{role === "user" ? "You" : assistantLabel}</strong>
-          {!isCandidate && role === "assistant" && entry.purpose === "process" && <small>Process update</small>}
-          {isCandidate && <small>{candidateStatusLabel(entry.status)}</small>}
+          {role === "assistant" && entry.purpose === "process" && <small>Process update</small>}
         </div>
         <div className={`message-body ${role === "assistant" ? "markdown-body" : ""}`}>
           {role === "assistant" ? <AssistantMarkdown content={entry.content} /> : entry.content}
         </div>
-        {entry.kind === "candidate-preview" && entry.missingPrefix && (
-          <small className="candidate-settlement-note">Preview incomplete.</small>
-        )}
-        {entry.kind === "candidate-preview" && entry.truncated && (
-          <small className="candidate-settlement-note">Preview truncated.</small>
-        )}
-        {!isCandidate && entry.truncated === true && (
+        {entry.truncated === true && (
           <small className="candidate-settlement-note">Message truncated for display.</small>
-        )}
-        {!isCandidate && entry.previewIssue === "official-text-differs" && (
-          <small className="candidate-settlement-note">The saved answer differs from its preview.</small>
-        )}
-        {!isCandidate && entry.previewIssue === "preview-incomplete" && (
-          <small className="candidate-settlement-note">The saved answer is shown; its preview was incomplete.</small>
         )}
         {laterAnswerId !== undefined && <Button variant="ghost" size="sm" type="button" className="message-later-answer"
           onClick={() => document.getElementById(`timeline-message-${encodeURIComponent(laterAnswerId)}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
@@ -337,8 +318,7 @@ export function SessionTimeline({
       }
       const stageId = entryStageOf(entry);
       if (stageId !== undefined) presentStages.add(stageId);
-      if (entry.kind === "candidate-preview"
-        || (entry.kind === "message" && entry.role === "assistant" && entry.purpose === "answer" && entry.stageId === undefined)) {
+      if (entry.kind === "message" && entry.role === "assistant" && entry.purpose === "answer" && entry.stageId === undefined) {
         hasTrailingAnswer = true;
       }
     }
@@ -383,8 +363,7 @@ export function SessionTimeline({
     renderOptions: TimelineRenderOptions = options,
   ) => {
     const streamingActive = streamConnected && (
-      visible.some((entry) => entry.kind === "candidate-preview" && entry.status === "generating")
-      || live.some((entry) => entry.kind === "live-preview" && entry.active)
+      live.some((entry) => entry.kind === "live-preview" && entry.active)
       || (renderOptions.activeStageReasoning?.some((entry) => entry.active) ?? false)
     );
     const visiblePending = [...pending.entries()]
@@ -1179,7 +1158,6 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
   if (item.kind === "message") return <SessionMessage key={item.presentationKey} entry={item} brandMark={options.brandMark}
     supervisorAnswer={options.supervisor && item.runId === options.currentRunId && item.role === "assistant" && item.purpose === "answer"}
     laterAnswerId={options.laterAnswers.get(item.itemId)} />;
-  if (item.kind === "candidate-preview") return <SessionMessage key={item.presentationKey} entry={item} brandMark={options.brandMark} />;
 
   if (item.kind === "activity") {
     const attention = item.group.members.some(member => needsAttentionStatus(member.status));
@@ -1552,12 +1530,6 @@ function interactionLabel(kind: string): string {
   if (kind === "question") return "Question awaiting your response";
   if (kind === "action_recovery") return "Action result awaiting your decision";
   return "Action awaiting your approval";
-}
-
-function candidateStatusLabel(status: "generating" | "ready" | "pending-verification"): string {
-  if (status === "generating") return "Draft answer, generating";
-  if (status === "pending-verification") return "Checking whether this answer was saved";
-  return "Draft answer, not saved";
 }
 
 function formatRunStatus(status: string): string {

@@ -32,15 +32,11 @@ function isOrderedGap(gap: BrowserActivityGap): boolean {
 function isMessageItem(item: Extract<BrowserActivityItem, { type: "message" }>): boolean {
     if (!hasUtf16LengthAtMost(item.content, 64_000)) return false;
     if (item.contentLength < item.content.length) return false;
-    if (item.previewId !== undefined
-        && (!hasUtf16LengthAtMost(item.previewId, 200) || item.purpose !== "answer")) return false;
     if (item.sourceKey !== undefined
         && (item.role !== "assistant" || !hasUtf16LengthAtMost(item.sourceKey, 400))) return false;
     if (item.stageId !== undefined
         && (item.role !== "assistant" || item.purpose !== "process")) return false;
-    return item.role === "user"
-        ? item.purpose === undefined && item.previewId === undefined
-        : item.purpose !== undefined;
+    return item.role === "user" ? item.purpose === undefined : item.purpose !== undefined;
 }
 
 function isFactItem(item: Extract<BrowserActivityItem, { type: "fact" }>): boolean {
@@ -192,13 +188,6 @@ export function isActivityEvent(event: BrowserGoalActivityEvent): boolean {
                 && hasUtf16LengthAtMost(event.reason, 160);
         case "activity_boundary":
             return hasUtf16LengthAtMost(event.sourceEventId, 200);
-        case "candidate_preview":
-            return hasUtf16LengthAtMost(event.sourceEventId, 200)
-                && hasUtf16LengthAtMost(event.candidateId, 200)
-                && hasUtf16LengthAtMost(event.text, 64_000);
-        case "candidate_invalidated":
-            return hasUtf16LengthAtMost(event.sourceEventId, 200)
-                && hasUtf16LengthAtMost(event.candidateId, 200);
         case "model_completed":
         case "step_started":
             return true;
@@ -220,8 +209,6 @@ export function isLiveEventStructure(event: BrowserGoalEvent): boolean {
     if (event.type === "activity") return isActivityEvent(event.activity);
     if (event.type === "message_committed") {
         return hasUtf16LengthAtMost(event.message.messageId, 200)
-            && (event.message.previewId === undefined
-                || hasUtf16LengthAtMost(event.message.previewId, 200))
             // 正文投影与 Activity 消息 projection 共享同一上限。
             && (event.message.content === undefined
                 || hasUtf16LengthAtMost(event.message.content, 64_000));

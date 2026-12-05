@@ -18,22 +18,32 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 如果设置文件无效，按 Settings 中的诊断修正文件，再重新打开项目。模型配置与端点细节见 [配置模块说明](../../packages/config/notes/overview.md#设置文件)。
 
+## 从单目录项目升级
+
+旧版 `projects.json` 使用版本 1 时，退出 LazyGoal 和访问同一 Home 的后台实例。在仓库根目录预览并迁移：
+
+```bash
+node --import tsx scripts/migrate-desktop-projects.ts
+node --import tsx scripts/migrate-desktop-projects.ts --apply
+```
+
+迁移沿用当前 `LAZYGOAL_HOME`，保留旧登记表备份与原工作区文件。每个旧项目的目录会成为新项目的主目录，能用当前协议读取且已结束的 Goal 历史会复制到新项目。旧快照、待执行记录和授权仍留在原工作区。
+
 ## 开发
 
-首次运行前安装依赖并构建 sidecar（在仓库根目录）：
+首次运行前在仓库根目录安装依赖。
 
 ```bash
 npm install
-npm --prefix apps/goal-server run build:sidecar
 ```
 
-在仓库根目录启动桌面端；该命令会先重新构建界面：
+在仓库根目录启动桌面端。该命令会先重新构建界面和 sidecar。
 
 ```bash
 npm run desktop
 ```
 
-界面修改后需要重新运行该命令；sidecar 代码修改后还需要重新构建 sidecar。该命令不会自动更新已安装的应用。
+修改界面或 sidecar 后，重新运行该命令即可加载新构建。已安装的应用通过[打包](#打包)更新。
 
 Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字段：
 

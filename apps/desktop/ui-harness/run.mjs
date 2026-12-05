@@ -144,9 +144,9 @@ async function createWorkspace() {
         startLine: 1,
         endLine: 1,
         cyclomaticComplexity: 2,
-        coverage: 1,
+        coverage: 0,
         coverageKind: "line",
-        crap: 2,
+        crap: 6,
       }],
     }],
   }, null, 2) + "\n");

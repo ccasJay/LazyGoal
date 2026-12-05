@@ -241,7 +241,7 @@ export function useGoalBoardApp() {
     livePreviews: streamManager.livePreviews,
     liveActivity: streamManager.liveActivity,
     progressEntries: streamManager.progressEntries,
-    candidatePresentation: streamManager.candidatePresentation,
+    sessionOutput: streamManager.sessionOutput,
     liveEvents: streamManager.liveEvents,
     streamConnected: streamManager.streamConnected,
     stateStale: streamManager.stateStale,

@@ -7,7 +7,7 @@ import { recordExecutionProgress, type ExecutionProgressEntry } from "../executi
 import {
   EMPTY_SESSION_OUTPUT_DISPLAY,
   applySessionOutputEvent,
-  reconcileCandidatePresentation,
+  reconcileCommittedMessages,
 } from "../session-output-consumer";
 import { readScopesForEvent } from "../control/event-routing";
 import { releaseObservation, streamRejectionReason } from "../session-stream-recovery";
@@ -209,7 +209,7 @@ export function useRunStream({
 
   useLayoutEffect(() => {
     if (activityPage === null || selectedGoalId !== activityPage.goalId) return;
-    setOutputDisplay((current) => reconcileCandidatePresentation(current, activityPage));
+    setOutputDisplay((current) => reconcileCommittedMessages(current, activityPage));
     // 已提交的正式消息接管同来源的临时正文：两者在同一帧内交接，不先清空再补回。
     const committed = new Set<string>();
     for (const item of activityPage.items) {
@@ -274,7 +274,7 @@ export function useRunStream({
           textBatcher.clear();
           sourceRef.current = null;
           resetPreview();
-          setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "", candidates: [], unconfirmed: false }));
+          setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "" }));
           readScopes(["session", "activity"]);
         };
         gapHandlerRef.current = endObservation;
@@ -316,16 +316,8 @@ export function useRunStream({
             if (event.type === "message_committed") {
               // 提交通知只触发 Activity 读取；临时正文保留到正式消息可读为止。
               textBatcher.flush();
-              if (event.message.previewId !== undefined) {
                 setOutputDisplay((current) => applySessionOutputEvent(current, event) ?? current);
-              }
               readScopes(readScopesForEvent(event));
-              continue;
-            }
-            if (event.type === "activity"
-              && (event.activity.kind === "candidate_preview" || event.activity.kind === "candidate_invalidated")) {
-              textBatcher.flush();
-              setOutputDisplay((current) => applySessionOutputEvent(current, event) ?? current);
               continue;
             }
             const order = nextLiveOrder();
@@ -423,7 +415,7 @@ export function useRunStream({
             resetPreview();
             setLiveEvents([]);
             setProgressEntries([]);
-            setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "", candidates: [], unconfirmed: false }));
+            setOutputDisplay((current) => ({ ...current, liveText: "", liveActivity: "" }));
             reject(view, rejection);
             return;
           }
@@ -455,7 +447,7 @@ export function useRunStream({
     livePreviews,
     clearLiveText,
     liveActivity,
-    candidatePresentation: outputDisplay,
+    sessionOutput: outputDisplay,
     liveEvents,
     progressEntries,
     streamConnected: connection.connected,

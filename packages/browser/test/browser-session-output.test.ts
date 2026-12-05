@@ -64,7 +64,7 @@ function openFeed(store: GoalStore, publisher: InMemoryExecutionStreamPublisher,
     } as never, stream, (target) => readBrowserControlSnapshot(target, store, () => false));
 }
 
-test("内部句柄与真实 SSE 对同一受控会话输出一致公开语义", async () => {
+test("内部句柄与真实 SSE 转发公开的 reasoning summary 增量", async () => {
     const store = new MemoryStore();
     const goal = goalFor("goal-session-output");
     await store.save(goal);
@@ -77,50 +77,33 @@ test("内部句柄与真实 SSE 对同一受控会话输出一致公开语义", 
     publisher.publish({
         goalId: goal.id,
         runId: goal.state.run.id,
-        kind: "candidate_preview",
+        kind: "model_block_delta",
         visibility: "public",
         durability: "live",
-        delivery: "control",
+        delivery: "delta",
         payload: {
-            candidateId: "candidate-1",
             modelCallId: "call-1",
             blockIndex: 0,
-            text: "候选正文",
+            deltaKind: "reasoning",
+            delta: "Checking the file.",
             startOffset: 0,
-            truncated: false,
-            complete: true,
         },
     });
-    const preview = await iterator.next();
-    assert.equal(preview.value?.type, "activity");
-    assert.deepEqual(preview.value, {
+    const reasoning = await iterator.next();
+    assert.deepEqual(reasoning.value, {
         type: "activity",
         goalId: goal.id,
         runId: goal.state.run.id,
         activity: {
-            kind: "candidate_preview",
+            kind: "assistant_reasoning_delta",
             sourceEventId: "event-1",
             sourceCursor: 1,
-            candidateId: "candidate-1",
-            text: "候选正文",
+            sourceKey: "model_reasoning:call-1:0",
+            text: "Checking the file.",
             startOffset: 0,
             truncated: false,
-            complete: true,
         },
     });
-
-    publisher.publish({
-        goalId: goal.id,
-        runId: goal.state.run.id,
-        kind: "candidate_invalidated",
-        visibility: "public",
-        durability: "live",
-        delivery: "control",
-        payload: { candidateId: "candidate-1", reason: "rejected" },
-    });
-    const invalidated = await iterator.next();
-    assert.equal(invalidated.value?.type, "activity");
-    assert.equal(invalidated.value?.type === "activity" ? invalidated.value.activity.kind : "", "candidate_invalidated");
     feed.close();
 });
 
@@ -136,18 +119,16 @@ test("跨 Goal 的迟到输出被忽略，不覆盖当前 Goal 的活动", async
     publisher.publish({
         goalId: "goal-other",
         runId: "run-other",
-        kind: "candidate_preview",
+        kind: "model_block_delta",
         visibility: "public",
         durability: "live",
-        delivery: "control",
+        delivery: "delta",
         payload: {
-            candidateId: "candidate-other",
             modelCallId: "call-other",
             blockIndex: 0,
-            text: "其它 Goal 的正文",
+            deltaKind: "reasoning",
+            delta: "Other Goal",
             startOffset: 0,
-            truncated: false,
-            complete: true,
         },
     });
     publisher.publish({

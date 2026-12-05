@@ -10,7 +10,7 @@
 
 `model_started` 公开调用阶段（decide、think、completion_review）与调用身份，供观察者区分下一步选择、显式分析和完成审查；阶段不是工作流 Stage。
 
-`generate` 路径发布一次性 `model_started`、文本/推理增量与 `model_completed` 事件；`stream` 路径在块序列校验后通知可选阶段观察者，观察异常与调用结算隔离；随后逐事件映射到同一可见性分类，必须收到唯一 `completed` 响应，缺失或重复都抛 `LLMResponseProtocolError`。公开正文增量携带块内起始位置，按已发布的未截断正文长度累计；失败或取消时为已开启但未完成的公开正文块逐块发布 `model_block_invalidated`，使源头可确定地释放临时正文。指标失败与诊断失败被隔离，不改变调用结果；取消在 Adapter 调用前、调用期间与流消费中均生效，并抛出 `ExecutionAbortedError`。
+`generate` 路径发布一次性 `model_started`、文本/推理增量与 `model_completed` 事件；`stream` 路径逐事件映射到同一可见性分类，必须收到唯一 `completed` 响应，缺失或重复都抛 `LLMResponseProtocolError`。公开正文增量携带块内起始位置，按已发布的未截断正文长度累计；失败或取消时为已开启但未完成的公开正文块逐块发布 `model_block_invalidated`，使源头可确定地释放临时正文。指标失败与诊断失败被隔离，不改变调用结果；取消在 Adapter 调用前、调用期间与流消费中均生效，并抛出 `ExecutionAbortedError`。
 
 ## 记录与来源
 

@@ -240,7 +240,7 @@ test("step progress lists earlier events before the active status in chronologic
   assert.ok(earlierIndex < activeDetailIndex, "earlier progress entry must render before the active current detail");
 });
 
-test("active streaming answer suppresses duplicate model waiting and generating progress rows while connected", () => {
+test("active ordinary text streaming suppresses duplicate model waiting and generating progress rows while connected", () => {
   let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
   const projection = {
     stages: [],
@@ -248,27 +248,25 @@ test("active streaming answer suppresses duplicate model waiting and generating 
     items: [
       { kind: "run" as const, itemId: "run:run-1", runId: "run-1", status: "running" as const,
         position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact" as const, order: 0 } },
-      { kind: "candidate-preview" as const, itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
-        runId: "run-1", content: "Streaming answer", status: "generating" as const,
-        missingPrefix: false, truncated: false },
     ],
   };
+  const livePreviews = [{ sourceKey: "model_text:call-1:0", runId: "run-1", content: "Streaming answer",
+    truncated: false, active: true, order: 4 }];
   const connectedWaitHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
-    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
-  assert.match(connectedWaitHtml, /Draft answer, generating/);
+    livePreviews={livePreviews} progressEntries={entries} streamConnected brandMark="/logo.svg" />);
   assert.doesNotMatch(connectedWaitHtml, /Waiting for model response/);
 
   const disconnectedHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
-    progressEntries={entries} streamConnected={false} brandMark="/logo.svg" />);
+    livePreviews={livePreviews} progressEntries={entries} streamConnected={false} brandMark="/logo.svg" />);
   assert.match(disconnectedHtml, /Reconnecting/);
 
   entries = progress(entries, event({ kind: "assistant_text_delta", text: "Streaming answer", truncated: false,
     sourceEventId: "e2", sourceCursor: 2 }), 2000);
   const connectedDeltaHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts liveActivity={null}
-    progressEntries={entries} streamConnected brandMark="/logo.svg" />);
+    livePreviews={livePreviews} progressEntries={entries} streamConnected brandMark="/logo.svg" />);
   assert.doesNotMatch(connectedDeltaHtml, /Generating a response/);
 });
 
@@ -385,7 +383,7 @@ test("live reasoning interleaves before matching execution-unit tools in event s
   );
 });
 
-test("streaming draft answer suppresses Processing model response and deduplicates trailing compact transition rows", () => {
+test("ordinary text streaming suppresses Processing model response and deduplicates trailing compact transition rows", () => {
   let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), 1000);
   entries = progress(entries, event({ kind: "model_completed" }), 1500);
   entries = progress(entries, event({ kind: "model_started", stage: "decide", executionUnitId: "unit-2" }), 2000);
@@ -412,9 +410,6 @@ test("streaming draft answer suppresses Processing model response and deduplicat
       items: [
         { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running",
           position: { runId: "run-1", runOrder: 0, sequence: 0, itemKind: "fact", order: 0 } },
-        { kind: "candidate-preview", itemId: "candidate:run-1:c1", presentationKey: "candidate:c1",
-          runId: "run-1", content: "Streaming table", status: "generating",
-          missingPrefix: false, truncated: false },
       ],
     }}
     currentRunId="run-1"
@@ -422,6 +417,8 @@ test("streaming draft answer suppresses Processing model response and deduplicat
     olderAvailable={false}
     showExecutionFacts={false}
     liveActivity={null}
+    livePreviews={[{ sourceKey: "model_text:call-1:0", runId: "run-1", content: "Streaming table",
+      truncated: false, active: true, order: 4 }]}
     progressEntries={entries}
     streamConnected
     brandMark="/logo.svg"
