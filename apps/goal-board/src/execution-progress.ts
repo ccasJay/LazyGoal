@@ -53,31 +53,34 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
   let detail: string;
   switch (activity.kind) {
     case "model_started":
-      label = "Waiting for model response";
+      label = activity.stage === "decide" ? "Choosing next action…"
+        : activity.stage === "think" ? "Thinking…"
+          : activity.stage === "completion_review" ? "Reviewing response…"
+            : "Thinking…";
       detail = activity.stage === "decide" ? "Choosing the next action. No response received yet."
         : activity.stage === "think" ? "Analyzing the question. No response received yet."
           : activity.stage === "completion_review" ? "Checking the proposed answer. No response received yet."
             : "Waiting for model output. No response received yet.";
       break;
     case "model_completed":
-      label = "Processing model response";
+      label = "Processing response…";
       detail = "The model call returned. Waiting for the next execution event.";
       break;
     case "step_started":
-      label = "Starting the next execution step";
+      label = "Starting next step…";
       detail = "Waiting for a model or tool event.";
       break;
     case "assistant_text_delta":
-      label = "Generating a response";
+      label = "Writing response…";
       detail = "Response text is arriving.";
       break;
     case "tool_started":
-      label = `Running ${activity.toolId}`;
+      label = "Running tool…";
       detail = activity.inputSummary ?? "Waiting for the tool result.";
       break;
     case "tool_finished":
-      label = `${activity.toolId} returned`;
-      detail = "Waiting for the result to be saved.";
+      label = "Processing tool result…";
+      detail = "The tool returned. Waiting for the next execution event.";
       break;
     case "tool_attempt_failed":
       label = `Tool attempt ${activity.attempt} failed`;

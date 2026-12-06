@@ -4,7 +4,7 @@ import { validateModelOutputSemantics } from "../../model-contracts/src/index";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
-import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError } from "../../runtime/src/index";
+import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/index";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
 import type { Goal } from "../../runtime/src/domain";
 import type { BoundToolDefinition } from "../../tool-core/src/index";
@@ -12,10 +12,6 @@ import { createTestToolDefinition, objectInputSchema } from "../../tool-core/tes
 import {
     LLMStepExecutor,
 } from "../src/index";
-import {
-    LLM_RESPONSE_PROTOCOL_ERROR_CODE,
-    LLMResponseProtocolError,
-} from "../../model-response/src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
 import { DropOldestContextCompactor } from "../../context-budget/src/index";
 import {
@@ -74,7 +70,7 @@ class ToolCallingAdapter implements LLMAdapter {
     }
 }
 
-test("LLMStepExecutor 的兼容 execute 入口单次 Decide 返回 AgentDecision", async () => {
+test("LLMStepExecutor 允许普通正文自然结束 Run", async () => {
     const goal = createExecutingGoal();
     const mockBashTool: BoundToolDefinition = createTestToolDefinition("bash", objectInputSchema({
         command: { type: "string" },
@@ -85,25 +81,13 @@ test("LLMStepExecutor 的兼容 execute 入口单次 Decide 返回 AgentDecision
         async generate(req: LLMRequest): Promise<LLMResponse> {
             callCount++;
             assert.ok(req.tools);
-            assert.equal(req.toolChoice, "required");
-            // 包含业务工具 bash 与系统工具 complete, wait, fail, lookup
+            assert.equal(req.toolChoice, "auto");
+            // 模型可在工具调用与普通正文之间自行选择。
             assert.ok(req.tools.some(t => t.id === "bash"));
-            assert.ok(req.tools.some(t => t.id === "system_complete_task"));
+            assert.equal(req.tools.some(t => t.id === "system_complete_task"), false);
             assert.ok(req.tools.some(t => t.id === "system_wait_for_input"));
 
-            return blockResponse(
-                { type: "text", text: "思考推演：已确认目标达成，调用完成动作。" },
-                {
-                    type: "tool_call",
-                    callId: "call-1",
-                    toolId: "system_complete_task",
-                    argumentsJson: JSON.stringify({
-                        summary: "执行完毕且通过检验",
-                        evidenceSequences: [],
-                        memoryPatch: null,
-                    }),
-                },
-            );
+            return blockResponse({ type: "text", format: "plain", text: "执行完毕且通过检验" });
         },
     };
 
@@ -168,7 +152,7 @@ test("LLMStepExecutor 单步调用业务工具生成非空合规 actionId 并通
     }
 });
 
-test("LLMStepExecutor 当模型缺失工具调用且非结构化文本时抛出 LLMResponseProtocolError", async () => {
+test("普通无工具正文被视为最终答复", async () => {
     const goal = createExecutingGoal();
     const adapter: LLMAdapter = {
         async generate(): Promise<LLMResponse> {
@@ -183,13 +167,7 @@ test("LLMStepExecutor 当模型缺失工具调用且非结构化文本时抛出 
         trajectoryContextAssembler: createCurrentContextAssembler(),
     });
 
-    await assert.rejects(
-        executor.execute({ goal, authorizedTools: [], workingMemory: currentWorkingMemory }),
-        (err: unknown) => {
-            assert.ok(err instanceof ModelStageFeedbackError);
-            assert.equal(err.feedback.stage, "decide");
-            assert.equal(err.feedback.code, LLM_RESPONSE_PROTOCOL_ERROR_CODE);
-            return true;
-        },
-    );
+    const result = await executor.execute({ goal, authorizedTools: [], workingMemory: currentWorkingMemory });
+    assert.equal(result.kind, "complete");
+    assert.equal(result.kind === "complete" && result.summary, "我正在思考，但我没有返回任何工具调用！");
 });

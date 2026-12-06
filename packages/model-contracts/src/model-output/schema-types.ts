@@ -772,14 +772,14 @@ export interface ToolCallAgentDecision {
 }
 
 /**
- * 普通 Run 的完成决策。
+ * Runtime 内部的普通 Run 完成决策。
  *
  * @example
  * ```ts
  * const decision: NormalCompleteAgentDecision = {
  *     kind: "complete",
  *     summary: "已完成",
- *     evidenceSequences: [12],
+ *     evidenceSequences: [],
  * };
  * ```
  */
@@ -788,7 +788,7 @@ export interface NormalCompleteAgentDecision {
     readonly kind: "complete";
     /** 面向用户的完整交付内容。 */
     readonly summary: string;
-    /** 当前 Run 证据序列。 */
+    /** Runtime 内部的当前 Run 证据序列；普通正文终答由 Runtime 创建空列表。 */
     readonly evidenceSequences: readonly NonNegativeInteger[];
     /** 可选的 Working Memory Patch。 */
     readonly memoryPatch?: WorkingMemoryPatch;
@@ -1162,26 +1162,6 @@ export interface SystemCompletionReviewInput {
     readonly result: CompletionReviewResult;
 }
 
-
-/**
- * 普通 Run 完成系统工具输入。
- *
- * @example
- * ```ts
- * const input: SystemCompleteRunInput = {
- *     summary: "已完成",
- *     evidenceSequences: [4],
- * };
- * ```
- */
-export interface SystemCompleteRunInput {
-    /** 面向用户的完整交付内容。 */
-    readonly summary: string;
-    /** 当前 Run 证据序列。 */
-    readonly evidenceSequences: readonly NonNegativeInteger[];
-    /** 可选的 Working Memory Patch。 */
-    readonly memoryPatch?: WorkingMemoryPatch;
-}
 
 /**
  * Spec Mode 草案提交系统工具输入。

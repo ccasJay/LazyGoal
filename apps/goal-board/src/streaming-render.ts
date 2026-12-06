@@ -1,3 +1,5 @@
+import type { BrowserRunStatus } from "../../../packages/web-contracts/src/index";
+
 /**
  * 流式正文的有界按来源渲染状态。
  *
@@ -81,6 +83,61 @@ export const MAX_LIVE_REASONING_SOURCES = 16;
 export const MAX_LIVE_PREVIEW_LENGTH = 64_000;
 
 /**
+ * 判断异步状态读取完成后，是否可以丢弃实时正文投影。
+ *
+ * @param input - 读取期间正文来源、增量和接收版本是否变化。
+ * @returns 只有读取期间没有新的或待处理正文，且当前没有同 Run 实时来源时才返回 `true`。
+ * @example
+ * ```ts
+ * canResetLivePreviewAfterSync({
+ *   textRevisionAtReadStart: 4, currentTextRevision: 4, hasPendingText: false, hasLiveSource: false,
+ * });
+ * ```
+ */
+export function canResetLivePreviewAfterSync(input: {
+  readonly textRevisionAtReadStart: number;
+  readonly currentTextRevision: number;
+  readonly hasPendingText: boolean;
+  readonly hasLiveSource: boolean;
+}): boolean {
+  return input.textRevisionAtReadStart === input.currentTextRevision
+    && !input.hasPendingText
+    && !input.hasLiveSource;
+}
+
+/**
+ * 判断 Activity 刷新能否清理当前 Run 的临时正文。
+ *
+ * @remarks
+ * 调用方必须传入刚从控制状态读取的 Run 状态，不能使用触发异步 Activity 请求时捕获的旧闭包值。
+ * 同一运行中的正文来源仍由临时预览拥有；成功结算后的短暂追赶期也保留预览，直到正式消息接管。
+ * @param input - 最新 Run 身份与状态、当前预览来源，以及成功结算追赶状态。
+ * @returns 当前预览仍由实时展示拥有时返回 `true`。
+ * @example
+ * ```ts
+ * shouldPreserveLivePreviewOnActivityRefresh({
+ *   currentRun: { runId: "run-1", status: "running" },
+ *   sources: [{ sourceKey: "model_text:call-1:0", runId: "run-1", content: "Hi", acceptedLength: 2, cursor: 1, truncated: false }],
+ *   pendingSources: [],
+ *   terminalRevealActive: false,
+ * });
+ * ```
+ */
+export function shouldPreserveLivePreviewOnActivityRefresh(input: {
+  readonly currentRun: { readonly runId: string; readonly status: BrowserRunStatus } | undefined;
+  readonly sources: readonly LivePreviewSource[];
+  readonly pendingSources: readonly { readonly sourceKey: string; readonly runId: string }[];
+  readonly terminalRevealActive: boolean;
+}): boolean {
+  const currentRun = input.currentRun;
+  if (currentRun === undefined) return false;
+  if (input.terminalRevealActive) return true;
+  return currentRun.status === "running"
+    && (input.sources.some((source) => source.runId === currentRun.runId)
+      || input.pendingSources.some((source) => source.runId === currentRun.runId));
+}
+
+/**
  * 创建空的临时正文状态。
  *
  * @returns 没有任何来源的初始状态。
@@ -160,6 +217,31 @@ export function applyTextDelta(
   if (end <= existing.acceptedLength) return { state, outcome: "duplicate" };
   if (delta.startOffset !== existing.acceptedLength) return { state, outcome: "gap" };
   return { state: appendToExisting(state, existing, delta, end), outcome: "applied" };
+}
+
+/**
+ * 判断未知来源的非零偏移是否需要先读取已保存正文前缀。
+ *
+ * @remarks
+ * 迟到订阅不能凭空补造缺失前缀；但已作废、已接管或被容量淘汰的来源，其迟到分片应忽略，
+ * 不应重复触发恢复读取。
+ * @param state - 当前连接已接纳的实时正文。
+ * @param delta - 新到达的正文分片。
+ * @param retiredSourceKeys - 已明确结束展示生命周期的来源身份。
+ * @returns 只有来源未知、偏移非零且未退役时返回 `true`。
+ * @example
+ * ```ts
+ * needsTextSourceCheckpoint(state, delta, retiredSourceKeys);
+ * ```
+ */
+export function needsTextSourceCheckpoint(
+  state: LivePreviewState,
+  delta: TextDeltaInput,
+  retiredSourceKeys: ReadonlySet<string>,
+): boolean {
+  return delta.startOffset > 0
+    && readSource(state, delta.sourceKey) === undefined
+    && !retiredSourceKeys.has(delta.sourceKey);
 }
 
 function boundSources(sources: readonly LivePreviewSource[]): readonly LivePreviewSource[] {

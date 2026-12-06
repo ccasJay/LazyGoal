@@ -413,9 +413,26 @@ export class LLMStepExecutor implements StepExecutor {
         }
 
         if (classified.kind === "assistant_message") {
+            if (goal.state.run.purpose !== "spec") {
+                return {
+                    kind: "decision",
+                    decision: {
+                        kind: "complete",
+                        summary: classified.text,
+                        evidenceSequences: [],
+                    },
+                    publicTextBlocks: readPublicTextBlocks(response),
+                    modelContextFrame: {
+                        ...plan.modelContextFrame,
+                        modelCallId: callId,
+                        ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }),
+                    },
+                };
+            }
             return {
                 kind: "assistant_message",
                 text: classified.text,
+                publicTextBlocks: readPublicTextBlocks(response),
                 modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
             };
         }
@@ -524,6 +541,7 @@ export class LLMStepExecutor implements StepExecutor {
             stage,
             ...(modelCapabilities === undefined ? {} : { maxOutputTokens: modelCapabilities.maxOutputTokens }),
             ...(control === undefined ? {} : { control }),
+            ...(input.persistStreamedText === undefined ? {} : { persistPublicTextDelta: input.persistStreamedText }),
         });
     }
 }

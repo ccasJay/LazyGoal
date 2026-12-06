@@ -257,6 +257,88 @@ export interface AppendGoalMessageResult {
     readonly reused: boolean;
 }
 
+/** 流式模型正文中已接收的一段持久化增量。 */
+export interface GoalMessageTextDelta {
+    /** 增量所属 Run。 */
+    readonly runId: string;
+    /** 产生增量的模型调用。 */
+    readonly modelCallId: string;
+    /** 该调用内文本块的稳定下标。 */
+    readonly blockIndex: number;
+    /** 此段正文在完整文本中的 UTF-16 起始偏移。 */
+    readonly startOffset: number;
+    /** 新收到的普通正文。 */
+    readonly text: string;
+    /** 创建消息时冻结的执行 Profile。 */
+    readonly profileId: string;
+}
+
+/**
+ * 按模型调用与文本块来源把流式正文增量并入一条过程消息。
+ *
+ * @remarks
+ * 同一增量被重复提交时按偏移与正文核对并幂等复用；间隙或重叠内容不一致时失败。
+ * 流式期间消息用途保持为 `process`，Run 成功结束时由 Runtime 将同源消息提升为答复。
+ *
+ * @param goal - 当前已提交 Goal。
+ * @param delta - 当前模型调用发出的正文增量。
+ * @returns 带更新过程消息的 Goal，以及实际消息身份。
+ * @throws 同源增量与既有正文不一致，或增量起始偏移不连续时抛出异常。
+ * @example
+ * ```ts
+ * const result = appendGoalMessageTextDelta(goal, {
+ *   runId: "run-1", modelCallId: "call-1", blockIndex: 0,
+ *   startOffset: 0, text: "正在检查", profileId: "default",
+ * });
+ * ```
+ */
+export function appendGoalMessageTextDelta(
+    goal: Goal,
+    delta: GoalMessageTextDelta,
+): AppendGoalMessageResult {
+    const source = { kind: "model_text", modelCallId: delta.modelCallId, blockIndex: delta.blockIndex } as const;
+    const existing = findGoalMessageBySource(goal.state.messages, source);
+    if (existing === undefined) {
+        if (delta.startOffset !== 0) {
+            throw new Error("A streamed Goal message must begin at offset zero");
+        }
+        return appendGoalMessage(goal, {
+            role: "assistant",
+            content: delta.text,
+            runId: delta.runId,
+            purpose: "process",
+            profileId: delta.profileId,
+            source,
+        });
+    }
+    if (existing.role !== "assistant" || existing.runId !== delta.runId || existing.purpose !== "process") {
+        throw new Error("A streamed Goal message source is already owned by a different message");
+    }
+    const endOffset = delta.startOffset + delta.text.length;
+    if (delta.startOffset < existing.content.length) {
+        if (endOffset <= existing.content.length
+            && existing.content.slice(delta.startOffset, endOffset) === delta.text) {
+            return { goal, message: existing, reused: true };
+        }
+        throw new GoalMessageSourceConflictError(source, existing.content, delta.text);
+    }
+    if (delta.startOffset !== existing.content.length) {
+        throw new Error("A streamed Goal message delta has a gap in its text offsets");
+    }
+    const message = { ...existing, content: `${existing.content}${delta.text}` };
+    return {
+        goal: {
+            ...goal,
+            state: {
+                ...goal.state,
+                messages: goal.state.messages.map((candidate) => candidate.messageId === existing.messageId ? message : candidate),
+            },
+        },
+        message,
+        reused: false,
+    };
+}
+
 /**
  * 按来源幂等地追加一条正式消息。
  *

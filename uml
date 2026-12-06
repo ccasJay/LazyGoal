@@ -1,0 +1,95 @@
+#!/bin/zsh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+DEPS='{:deps {uml-viewer/uml-viewer {:local/root "/Users/sawyerlau/Project/LazyGoal/.uml-viewer/uml-viewer"} quil/quil {:mvn/version "4.3.1563"}}}'
+POLICY=".uml-viewer/lazygoal.policy.edn"
+GRAPH=".uml-viewer/lazygoal.edn"
+
+edn_path() {
+  local name base f
+  if [[ -f "$GRAPH" ]]; then
+    echo "$GRAPH"
+    return
+  fi
+  name="$(basename "$ROOT")"
+  if [[ -f "examples/${name}.edn" ]]; then
+    echo "examples/${name}.edn"
+    return
+  fi
+  if [[ -d examples ]]; then
+    for f in examples/*.edn(N); do
+      [[ -f "$f" ]] || continue
+      base="${f:t}"
+      [[ "$base" == *.policy.edn ]] && continue
+      echo "$f"
+      return
+    done
+  fi
+}
+
+prepare_lazygoal_graph() {
+  local force="${1:-false}"
+  if [[ -f "$POLICY" && ( "$force" == true || ! -f "$GRAPH" || "$POLICY" -nt "$GRAPH" ) ]]; then
+    clojure -Sdeps "$DEPS" -M -m uml-viewer.main.ir-generator "$POLICY" "$GRAPH"
+  fi
+  if [[ -f "$GRAPH" ]]; then
+    clojure -Sdeps "$DEPS" -M -e '(require (quote uml-viewer.domain.mailbox)) (println (uml-viewer.domain.mailbox/write-command! ".uml-viewer/to-viewer.edn" :display {:path ".uml-viewer/lazygoal.edn"}))'
+  fi
+}
+
+LOG="uml-viewer-log.txt"
+
+launch_viewer() {
+  {
+    printf '----- %s starting uml-viewer' "$(date '+%Y-%m-%d %H:%M:%S')"
+    [[ $# -gt 0 ]] && printf ' %s' "$@"
+    printf '\n'
+  } >> "$LOG"
+  nohup clojure -Sdeps "$DEPS" -M -m uml-viewer.main.uml-viewer "$@" >> "$LOG" 2>&1 </dev/null &
+  disown
+  echo "UML viewer started (pid $!). Log: $LOG"
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "usage: ./uml [--refresh|--refresh-crap CRAPPER_PYTHON|--restart]" >&2
+  echo "  (no args)   open the generated LazyGoal diagram; starts a companion" >&2
+  echo "  --refresh   regenerate from source and send the diagram to the open viewer" >&2
+  echo "  --refresh-crap CRAPPER_PYTHON   rebuild the CRAP snapshot from existing coverage" >&2
+  echo "  --restart   reopen the generated diagram with the existing companion" >&2
+  echo "  The viewer detaches; exceptions go to $LOG." >&2
+  exit 0
+fi
+
+if [[ "${1:-}" == "--refresh" ]]; then
+  if [[ ! -f "$POLICY" ]]; then
+    echo "LazyGoal policy not found: $POLICY" >&2
+    exit 1
+  fi
+  prepare_lazygoal_graph true
+  exit 0
+fi
+
+if [[ "${1:-}" == "--refresh-crap" ]]; then
+  if [[ $# -ne 2 ]]; then
+    echo "Usage: ./uml --refresh-crap /path/to/crapper/.venv/bin/python" >&2
+    exit 1
+  fi
+  prepare_lazygoal_graph
+  clojure -M -e '(require (quote clojure.edn)) (doseq [{:keys [file id]} (:classes (clojure.edn/read-string (slurp ".uml-viewer/lazygoal.edn"))) :when (and file id)] (println (str file "\t" (name id))))' \
+    | "$2" scripts/refresh-uml-crap.py
+  exit 0
+fi
+
+if [[ "${1:-}" == "--restart" ]]; then
+  edn="$(edn_path)"
+  if [[ -n "$edn" ]]; then
+    launch_viewer --restart "$edn"
+  else
+    launch_viewer --restart
+  fi
+  exit 0
+fi
+
+prepare_lazygoal_graph
+launch_viewer "$@"

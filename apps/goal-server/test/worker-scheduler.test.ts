@@ -52,6 +52,20 @@ function permissionTestToolFrames(toolId: string, args: Record<string, unknown>,
         + "data: [DONE]\n\n";
 }
 
+function permissionTestTextFrames(text: string): string {
+    const chunk = (delta: Record<string, unknown>, finishReason: string | null) => ({
+        id: "worker-offline-test",
+        object: "chat.completion.chunk",
+        created: 0,
+        model: "offline-test-model",
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+    });
+    return [
+        chunk({ content: text }, null),
+        chunk({}, "stop"),
+    ].map((value) => `data: ${JSON.stringify(value)}\n\n`).join("") + "data: [DONE]\n\n";
+}
+
 function createWaitingGoal(id: string, intent: string, workspaceRoot: string) {
     const goal = createGoal({ ...currentProtocols, id, intent, runId: `run-${id}`, promptBundleVersion: 1,
         modelSelection: { provider: "openai", modelId: "gpt-4o-mini", inputEstimator: { kind: "character-v1" } },
@@ -220,6 +234,121 @@ test("work Trigger 的原始文本由 Worker Runtime 构造 Goal，Supervisor �
         assert.equal(scheduler.assignments().length, 0);
     } finally {
         await scheduler.closeIdle().catch(() => undefined);
+        triggers.close();
+        await owner.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("Worker 在 Thinking 后分批保存普通正文，finish stop 后结算 Run", { timeout: 30000 }, async () => {
+    const root = await mkdtemp(join(tmpdir(), "lg-worker-streamed-answer-"));
+    const workspace = join(root, "workspace");
+    const home = join(root, "home");
+    const dataDirectory = join(root, "data");
+    await Promise.all([
+        mkdir(workspace, { recursive: true }),
+        mkdir(join(home, "agent-profiles"), { recursive: true }),
+        mkdir(dataDirectory, { recursive: true }),
+    ]);
+    await writeFile(join(home, "agent-profiles", "default.json"), JSON.stringify({
+        schemaVersion: 1,
+        id: "default",
+        name: "Test",
+        description: "Test",
+        systemPrompt: "Test",
+        instructions: ["Reply directly without calling tools."],
+        toolIds: [],
+    }));
+
+    let requestCount = 0;
+    const responseText = "A streamed answer after the first checkpoint.";
+    const server = createServer((request, response) => {
+        requestCount += 1;
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        const send = (delta: Record<string, unknown>, finishReason: string | null = null) => {
+            response.write(`data: ${JSON.stringify({
+                id: "worker-streamed-answer",
+                object: "chat.completion.chunk",
+                created: 0,
+                model: "offline-test-model",
+                choices: [{ index: 0, delta, finish_reason: finishReason }],
+            })}\n\n`);
+        };
+        void (async () => {
+            send({ reasoning_content: "Thinking through the requested answer." });
+            await delay(1_100);
+            send({ content: "**" });
+            await delay(250);
+            send({ content: responseText });
+            send({}, "stop");
+            response.end("data: [DONE]\n\n");
+        })().catch((error: unknown) => {
+            if (!response.headersSent) response.writeHead(500);
+            response.end(String(error));
+        });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address !== null && typeof address !== "string");
+    const env = {
+        LAZYGOAL_HOME: home,
+        LLM_PROVIDER: "openai-compatible",
+        LLM_MODEL: "offline-test-model",
+        LLM_API_KEY: "test",
+        LLM_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_MAX_OUTPUT_TOKENS: "4096",
+        LLM_TOKENIZER_ENCODING: "cl100k_base",
+    } as NodeJS.ProcessEnv;
+    const owner = new SupervisorOwnership(join(dataDirectory, "owner.db"));
+    const triggers = new TriggerStore(join(dataDirectory, "triggers.db"));
+    const goals = new JsonFileGoalStore(join(dataDirectory, "goals"));
+    const scheduler = new WorkerScheduler({
+        owner, triggers, goals, cwd: workspace, dataDirectory, env,
+        readPermissionProfile,
+        retryFailedModelStage: unexpectedModelStageRetry,
+        commitContinuation: unusedContinuation,
+    });
+
+    try {
+        const admission = await admitTrigger(owner, triggers, goals, never,
+            workTrigger("worker-streamed-answer-trigger", "Return a short streamed answer."), principal,
+            async (intent, reservedGoalId, workspaceMode) => {
+                const authorizedWorkspace = { mode: workspaceMode, projectRoot: workspace, executionRoot: workspace } as const;
+                return {
+                    goal: await scheduler.createGoal({
+                        goalId: reservedGoalId ?? "goal-worker-streamed-answer",
+                        intent,
+                        modelSelection: { provider: "openai-compatible", modelId: "offline-test-model",
+                            contextWindowTokens: 16000, maxOutputTokens: 4096, inputEstimator: { kind: "character-v1" } },
+                    }, authorizedWorkspace),
+                    authorization: { workspace: authorizedWorkspace, toolIds: [] },
+                };
+            });
+        const goalId = acceptedGoalId(admission);
+        await scheduler.pump();
+
+        try {
+            await waitFor(() => triggers.queueRecord(goalId)?.status === "terminal", 15_000);
+        } catch (error) {
+            const snapshot = await goals.restore(goalId);
+            throw new Error(`${error instanceof Error ? error.message : String(error)}; requests=${requestCount}; `
+                + `run=${JSON.stringify(snapshot?.state.run)}; messages=${JSON.stringify(snapshot?.state.messages)}`);
+        }
+        const snapshot = await goals.restore(goalId);
+        assert.equal(snapshot?.state.run.status, "completed");
+        const assistant = snapshot?.state.messages.filter((message) => message.role === "assistant"
+            && message.runId === snapshot.state.run.id) ?? [];
+        assert.equal(assistant.length, 1);
+        const answer = assistant[0];
+        assert.ok(answer !== undefined && answer.role === "assistant");
+        assert.equal(answer.purpose, "answer");
+        assert.equal(answer.content, `**${responseText}`);
+        assert.equal(requestCount, 1);
+    } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await scheduler.terminateAll().catch(() => undefined);
         triggers.close();
         await owner.close();
         await rm(root, { recursive: true, force: true });
@@ -771,9 +900,12 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
                         ? ["bash", { command: "printf started > offline-started.txt; sleep 2; printf finished > offline-finished.txt" }]
                         : workStage === 4
                         ? ["system_complete_run_stage", { summary: "命令已完成", evidenceSequences }]
-                        : workStage >= 5
-                            ? ["system_complete_task", { summary: "命令已完成", evidenceSequences }]
                         : undefined;
+            if (workStage >= 5) {
+                response.writeHead(200, { "content-type": "text/event-stream" });
+                response.end(permissionTestTextFrames("命令已完成"));
+                return;
+            }
             if (scripted === undefined) {
                 response.writeHead(500);
                 response.end("No further test model calls are expected");

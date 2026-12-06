@@ -24,7 +24,7 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 - 涉及 Goal/Run、状态转换、Preparation、调度、Tool 授权、持久化、恢复、中止或关闭时，读 `packages/runtime/notes/overview.md` 和语义表。
 - 涉及 Working Context、Prompt、响应协议或 Executor 职责时，读 `packages/agent/notes/overview.md` 和语义表。
 - 涉及供应商无关接口、Adapter、消息映射或供应商错误时，读 `packages/llm/notes/overview.md` 和语义表。
-- 涉及 CLI 或服务装配时，读 `apps/goal-server/notes/overview.md`。涉及桌面交互、窗口或 sidecar 生命周期时，读 `apps/desktop/notes/overview.md`，按需查 Goal Board 前端说明。
+- 涉及 CLI 时，从根 `README.md` 和 `bin/lazygoal.cjs` 确认命令入口。涉及服务装配时，读 `apps/goal-server/notes/overview.md`。涉及桌面交互、窗口或 sidecar 生命周期时，读 `apps/desktop/notes/overview.md`，按需查 Goal Board 前端说明。
 - 需要理解架构决定的历史理由时，先读 `project-memory/index.md`，再只读取与候选直接相关且状态有效的 `project-memory/features/*.md`。
 
 架构文档表达当前设计意图，源码和生产调用关系表达已实现事实。两者冲突时，记录为文档漂移并降低候选置信度；不要自行选择其中一方来证明简化安全。不得把功能 Spec 当作当前架构事实来源，也不要把文档中的“当前限制”误判为已经实现的能力。
@@ -49,7 +49,8 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 
 - Runtime：Goal/Run 转换、Coordinator/Runner、Store/Catalog、Scheduler、Checkpoint Gate、Shutdown 和中止传播。
 - Agent/LLM/Tools：Prompt/响应协议、Adapter、Tool Definition/Registry/Policy、输入校验和执行错误。
-- TUI/CLI：参数路由、Composition Root、Controller 命令、ViewModel、屏幕状态、Ctrl+C 和退出清理。
+- Desktop：Goal Board 的 WebView 状态、Tauri 窗口生命周期、sidecar 的启动、重启与关闭。
+- CLI：命令参数、子进程调用、中断处理和退出码。
 - 测试、脚本、project-memory 和架构文档：判断它们是生产入口、历史依据，还是已经过时的叙述；不要为了补充背景而打开其他设计材料。
 
 使用 `rg` 做精确检索，并阅读上下文而不是只看命中数量。至少检查：
@@ -61,7 +62,7 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 
 将引用分为三类：
 
-- **生产消费者**：`packages/*/src`、`bin/`、运行时脚本、CLI/loader/config 路径以及真实 workspace 入口。
+- **生产消费者**：`packages/*/src`、Desktop 界面与宿主、Goal Server sidecar、`bin/`、运行时脚本、CLI/loader/config 路径以及真实 workspace 入口。
 - **非生产消费者**：单元测试、文档、project-memory、快照期望值和注释。
 - **歧义消费者**：示例、smoke test、辅助脚本；必须读完调用路径后再归类。
 
@@ -137,7 +138,9 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 
 - Skill 或文档变更：运行 `git diff --check`，并检查 Markdown、frontmatter、相对链接和示例路径。
 - TypeScript 代码变更：运行 `npx tsc --noEmit`，再运行受影响包的 `npx tsx --test packages/<pkg>/test/*.test.ts`；必要时执行跨包回归测试。
-- Runtime/Agent/TUI 生命周期变更：覆盖快照保存顺序、恢复、Action 状态、abort、Ctrl+C、资源清理和退出码 130，不只验证成功路径。
+- Runtime 或 Agent 生命周期变更：覆盖快照保存顺序、恢复、Action 状态、中止和资源清理。
+- Desktop 生命周期变更：涉及窗口时按 [Desktop 窗口验收](../lg-ui-develop/SKILL.md#desktop-窗口验收) 检查受影响行为。涉及退出或重启时，检查 sidecar 的停止或重连，以及 Goal 的恢复行为。
+- CLI 生命周期变更：按受影响命令检查 `Ctrl+C`、子进程清理和退出码。命令约定中断返回 `130` 时，验证该退出码。
 - LLM 适配器变更：优先使用 fake adapter 或本地 fake server；不要把 `npm run llm:agent-smoke` 当自动化测试，它会产生真实请求和费用。
 - 依赖替代：记录包版本、许可证、依赖树影响、删除量和行为等价性；没有这些证据就否决候选。
 

@@ -997,6 +997,7 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
     readonly runId: string;
     readonly position: SessionMessageCommittedEvent["position"];
     readonly purpose?: "process" | "answer" | "notice";
+    readonly sourceKey?: string;
     readonly commitRevision: number;
     readonly content?: string;
     readonly contentLength?: number;
@@ -1008,6 +1009,7 @@ function projectCommittedMessage(event: SessionMessageCommittedEvent): {
         runId: event.runId,
         position: event.position,
         ...(event.purpose === undefined ? {} : { purpose: event.purpose }),
+        ...(event.sourceKey === undefined ? {} : { sourceKey: event.sourceKey }),
         commitRevision: event.commitRevision,
         ...(event.content === undefined
             ? {}

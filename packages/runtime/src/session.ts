@@ -19,6 +19,7 @@ import type {
     InteractionViewRef,
 } from "./interaction-view";
 import type { GoalMessageSource } from "./domain";
+import { goalMessageSourceKey } from "./goal-message";
 import { projectInteractionView } from "./interaction-view";
 import type {
     SessionMessageBodyResult,
@@ -89,6 +90,8 @@ export interface SessionMessageSummary {
     readonly sourceKind: GoalMessageSource["kind"];
     /** 来源的稳定标识；用于关联同源重试与被替换的预览。 */
     readonly sourceId: string;
+    /** 模型正文或阶段正文来源键；用于实时推送与已提交消息原子交接。 */
+    readonly sourceKey?: string;
 }
 
 /**
@@ -607,6 +610,9 @@ export function projectSessionMessageRange(goal: Goal): SessionMessageRange {
         ...(message.role === "assistant" ? { purpose: message.purpose } : {}),
         sourceKind: message.source.kind,
         sourceId: projectMessageSourceId(message.source),
+        ...(message.source.kind === "model_text" || message.source.kind === "stage_output"
+            ? { sourceKey: goalMessageSourceKey(message.source) }
+            : {}),
     }));
     const last = messages.at(-1);
     return {

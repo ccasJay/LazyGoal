@@ -84,7 +84,6 @@ function getAllowedSystemToolIds(view: ModelInferenceView): readonly string[] {
     }
 
     return [
-        "system_complete_task",
         "system_wait_for_input",
         "system_fail_goal",
         "system_context_lookup",

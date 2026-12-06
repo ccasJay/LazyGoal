@@ -275,7 +275,7 @@ test("订阅在保存后发出正式消息通知，并按稳定身份去重", as
                 runId: goal.state.run.id,
                 position: { afterSequence: 0, order: 0 },
                 purpose: "answer",
-                source: { kind: "completion_candidate", candidateId: "candidate-1" },
+                source: { kind: "model_text", modelCallId: "call-1", blockIndex: 0 },
             }],
         },
     };
@@ -286,6 +286,7 @@ test("订阅在保存后发出正式消息通知，并按稳定身份去重", as
     assert.equal(committed.length, 1);
     assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.messageId : "", "msg-1");
     assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.commitRevision : 0, 3);
+    assert.equal(committed[0]?.type === "message_committed" ? committed[0].event.sourceKey : undefined, "model_text:call-1:0");
 
     stream.close();
     await consumed;
@@ -415,6 +416,7 @@ test("classifySessionStreamEvent 解析合法 message_committed 事件并忽略�
             runId: "run-override",
             position: { afterSequence: 3, order: 1 },
             commitRevision: 5,
+            sourceKey: "model_text:call-1:0",
             content: "完整答复",
             contentLength: 100,
             truncated: true,
@@ -430,6 +432,7 @@ test("classifySessionStreamEvent 解析合法 message_committed 事件并忽略�
             runId: "run-override",
             position: { afterSequence: 3, order: 1 },
             commitRevision: 5,
+            sourceKey: "model_text:call-1:0",
             content: "完整答复",
             contentLength: 100,
             truncated: true,

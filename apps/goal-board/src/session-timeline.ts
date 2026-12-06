@@ -31,7 +31,7 @@ import type { LiveTextBlock } from "./live-timeline";
  */
 export type SessionTimelineEntry =
   | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition; readonly queuedStart?: true; readonly artifactPaths?: readonly string[] }
-  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
+  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly sourceKey?: string; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
       readonly kind: "lookup";
@@ -50,7 +50,7 @@ export type SessionTimelineEntry =
   | { readonly kind: "interaction"; readonly itemId: string; readonly runId: string; readonly interactionId: string; readonly interactionKind: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "fact"; readonly itemId: string; readonly runId: string; readonly title: string; readonly detail?: string; readonly eventType: string; readonly executionUnitId?: string; readonly stageId?: string; readonly stageRevision?: number; readonly stageTarget?: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "terminal"; readonly itemId: string; readonly runId: string; readonly status: "completed" | "failed" | "cancelled"; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string };
+  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly sourceKey: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string };
 
 /**
  * Activity 时间线的只读投影。
@@ -226,6 +226,7 @@ function projectMessageEntry(item: ActivityMessageItem): SessionTimelineEntry {
     runId: item.runId,
     role: item.role,
     ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
+    ...(item.sourceKey === undefined ? {} : { sourceKey: item.sourceKey }),
     ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
     content: item.content,
     ...(item.truncated ? { truncated: true } : {}),
@@ -415,7 +416,8 @@ function projectPushMessageEntries(
       presentationKey: `message:${message.messageId}`,
       runId: message.runId,
       role: "assistant",
-      purpose: "answer",
+      ...(message.purpose === undefined ? {} : { purpose: message.purpose }),
+      ...(message.sourceKey === undefined ? {} : { sourceKey: message.sourceKey }),
       content: message.content,
       ...(message.truncated ? { truncated: true } : {}),
       position: {
@@ -431,6 +433,37 @@ function projectPushMessageEntries(
 }
 
 /**
+ * 已知同来源正文正在接收或展示时，隐藏同来源的已提交消息。
+ *
+ * @remarks
+ * Runtime 可能先提交比当前可见实时正文更长的正文检查点。来源已接收但首个展示帧尚未出现时，
+ * 调用方可通过 `knownLiveTextSourceKeys` 隐藏检查点，避免提前显示未逐帧呈现的正文。重连后若来源不再
+ * 被当前连接确认，调用方传入的集合不含该键，已提交检查点仍可恢复展示。
+ *
+ * @param entries - Activity 页与已提交推送组成的时间线。
+ * @param liveEntries - 当前 Run 的实时正文与推理条目。
+ * @param knownLiveTextSourceKeys - 可选的当前连接正文来源；提供时以该集合判定，空集合不隐藏检查点。
+ * @returns 去掉被同来源实时正文覆盖的正式消息后的时间线。
+ * @example
+ * ```ts
+ * const visible = hideMessagesCoveredByLiveText(entries, liveEntries, new Set(["model_text:call-1:0"]));
+ * ```
+ */
+export function hideMessagesCoveredByLiveText(
+  entries: readonly SessionTimelineEntry[],
+  liveEntries: readonly SessionTimelineEntry[],
+  knownLiveTextSourceKeys?: ReadonlySet<string>,
+): readonly SessionTimelineEntry[] {
+  const liveSources = knownLiveTextSourceKeys ?? new Set(liveEntries.flatMap((entry) =>
+    entry.kind === "live-preview" && entry.channel !== "reasoning" ? [entry.sourceKey] : []));
+  if (liveSources.size === 0) return entries;
+  return entries.filter((entry) => !(entry.kind === "message"
+    && entry.role === "assistant"
+    && entry.sourceKey !== undefined
+    && liveSources.has(entry.sourceKey)));
+}
+
+/**
  * 把当前连接的临时正文块转换为与活动节点同序的时间线条目。
  *
  * @remarks
@@ -441,6 +474,7 @@ function projectPushMessageEntries(
  * @param currentRunId - 窄状态中的当前 Run 身份。
  * @param runStatus - 当前 Run 生命周期状态。
  * @param currentRunPresent - Activity 页是否包含该 Run 的当前记录。
+ * @param showCompletedText - 成功结算后是否还在逐帧展示已接收的正文尾部。
  * @returns 按来源键去重的临时正文条目。
  * @example
  * ```ts
@@ -452,14 +486,19 @@ export function livePreviewEntries(
   currentRunId: string,
   runStatus: BrowserRunStatus,
   currentRunPresent = true,
+  showCompletedText = false,
 ): readonly SessionTimelineEntry[] {
-  if (!currentRunPresent || (runStatus !== "running" && runStatus !== "waiting")) return [];
+  const isCompletedTextReveal = runStatus === "completed" && showCompletedText;
+  if (!currentRunPresent || (!isCompletedTextReveal && runStatus !== "running" && runStatus !== "waiting")) return [];
   return livePreviews
-    .filter((block) => block.runId === currentRunId && block.content.length > 0)
+    .filter((block) => block.runId === currentRunId
+      && block.content.length > 0
+      && (!isCompletedTextReveal || block.channel !== "reasoning"))
     .map((block) => ({
       kind: "live-preview" as const,
       itemId: `live:${block.sourceKey}`,
       runId: block.runId,
+      sourceKey: block.sourceKey,
       content: block.content,
       liveOrder: block.order,
       active: block.active,

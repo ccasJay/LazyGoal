@@ -263,6 +263,42 @@ test("保存已写入后返回失败时按已保存快照结算", async () => {
     assert.deepEqual(answers[0]!.source, { kind: "completion_candidate", candidateId: "call-save-ack" });
 });
 
+test("流式答复保存后返回失败时按正文来源确认已完成", async () => {
+    const initial = createGoalFor("streamed-answer-save-ack-failure");
+    const backing = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    await backing.save(initial);
+    const store: GoalStore = {
+        restore: id => backing.restore(id),
+        async save(value) {
+            await backing.save(value);
+            if (value.state.run.status === "completed") throw new Error("save acknowledged then failed");
+        },
+    };
+    const base = createCompletionExecutor("call-streamed", "已保存的流式答复");
+    const executor: StepExecutor = {
+        ...base,
+        async decide(input) {
+            const result = await base.decide!(input);
+            assert.equal(result.kind, "decision");
+            if (result.kind !== "decision") throw new Error("expected decision");
+            return { ...result, publicTextBlocks: [{ index: 0, text: "已保存的流式答复" }] };
+        },
+    };
+
+    const result = await new Runner({ store, trajectoryStore: trajectory, executor })
+        .run({ goalId: initial.id, runId: initial.state.run.id });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    const saved = (await backing.restore(initial.id))!;
+    const answers = saved.state.messages.filter(message => message.role === "assistant"
+        && message.content === "已保存的流式答复");
+    assert.equal(answers.length, 1);
+    assert.deepEqual(answers[0]?.source, { kind: "model_text", modelCallId: "call-streamed", blockIndex: 0 });
+});
+
 test("回读失败时保持待核验，不重新生成同一完成", async () => {
     const initial = createGoalFor("candidate-readback-failure");
     const backing = new InMemoryGoalStore();

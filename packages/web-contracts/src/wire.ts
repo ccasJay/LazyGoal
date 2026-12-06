@@ -2548,6 +2548,8 @@ export interface BrowserCommittedMessageEvent {
     readonly runId: string;
     readonly position: BrowserMessagePosition;
     readonly purpose?: "process" | "answer" | "notice";
+    /** 模型正文或阶段正文来源键，用于同来源临时正文的无缝交接。 @pattern \S */
+    readonly sourceKey?: string;
     /** @asType integer
      * @maximum 9007199254740991 */
     readonly commitRevision: number;

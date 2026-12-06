@@ -26,6 +26,7 @@
 | BrowserSessionInteractionResponse | 统一会话输入的交互决定。逐题回答最多包含四条。 | [Web 传输契约](../README.md) | [回答命令](../src/wire.ts) |
 | BrowserGoalActivityEvent | 白名单公开的短期 SSE 活动及其来源身份；不持久化。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts) |
 | BrowserGoalEvent | Goal SSE 的唯一事件联合：控制事实与内容事实原位合并，不保留第二条事件流或旧事件双解析。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts)、[Wire 类型](../src/wire.ts) |
+| BrowserCommittedMessageEvent.sourceKey | 已提交模型／阶段正文的来源键；客户端据此关联同源实时正文，避免检查点与增长中的正文重复显示。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[消息投影](../../browser/src/browser-session-port.ts) |
 | BrowserControlIntentCommand | Goal／Workspace 作用域的统一控制命令；身份、目标身份与预期修订由 wire 校验。 | [Web 传输契约](../README.md) | [控制命令 DTO](../src/control.ts) |
 | BrowserControlReceipt | 命令受理结果：`accepted`／`existing`／`rejected`／`unknown`；不表达 Runtime 事实。 | [Web 传输契约](../README.md) | [控制命令 DTO](../src/control.ts) |
 | BrowserControlIntentResult | 受理结果中的成功载荷：以与命令一致的 `kind` 标记，`result` 复用该命令既有的 wire 结果类型。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

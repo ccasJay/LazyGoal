@@ -41,8 +41,11 @@ import type {
 import { resolveWaitingFor } from "./domain";
 import {
     appendGoalMessage,
+    appendGoalMessageTextDelta,
     createModelTextSource,
     createStageOutputSource,
+    findGoalMessageBySource,
+    goalMessageSourceKey,
 } from "./goal-message";
 import { validateAndReduceContextNotes, type RuntimeContextNote, type ContextNoteSource } from "./context-notes";
 import type { ModelContextCheckpointResult } from "./domain";
@@ -53,7 +56,6 @@ import type {
     StepExecutor,
     ThinkExchange,
     ThinkStageResult,
-    CompletionReviewResult,
 } from "./step-executor";
 import { CompletionReviewInputBudgetError } from "./step-executor";
 import type {
@@ -167,7 +169,6 @@ import {
     createInitialRunStage,
     reviseRunStage,
     acceptCurrentRunStage,
-    rejectCurrentRunStage,
     RunStageTransitionError,
     type RunStageState,
 } from "./run-stage";
@@ -1213,8 +1214,8 @@ export interface RunnerDependencies {
  * 才进入状态转换。正数 `maxSteps` 使用快照中的累计 `stepCount`；`0` 表示不按 Step 数终止。
  *
  * `execute()` 兼容实现返回的 AgentDecision 会先做运行时严格校验；阶段化实现由
- * `decide()` 返回业务决策或 Think 请求，并由 `think()` 生成自由文本。完成候选通过协议和证据校验后，
- * 必须经 `reviewCompletion()` 接受才提交完成、回复和 Memory Patch；拒绝复用 Decide 纠错边界。Think 不增加
+ * `decide()` 返回业务决策、Think 请求或普通正文。普通 Run 的无工具正文结束成为最终答复；
+ * 可选阶段的完成由 Runtime 直接记录，不额外调用模型审查。Think 不增加
  * Step、不执行 Tool。`tool_call` 按冻结 Profile、Registry、输入协议和 Policy 顺序校验，自动允许
  * 的 Action 会先保存 pendingAction，再调用 Tool，最后保存 Observation；需要
  * 批准的 Action 会保存为 `awaiting_approval` 并返回 waiting，不调用 Tool。收到
@@ -2970,27 +2971,6 @@ class RunExecutor {
         }
 
         const isSystemTool = decision.action.toolId.startsWith("system_");
-        if (!isSystemTool && goal.state.run.purpose !== "spec") {
-            if (goal.state.run.currentStage === undefined || goal.state.run.currentStage.status !== "executing") {
-                throw new ModelStageFeedbackError(createRuntimeFeedback({
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    executionUnitId,
-                    stepOrdinal: goal.state.run.stepCount + 1,
-                    stage: "decide",
-                    origin: "decision_semantics",
-                    code: "STAGE_DECLARATION_REQUIRED",
-                    attempt: 1,
-                    issues: [{
-                        code: "STAGE_DECLARATION_REQUIRED",
-                        path: ["result"],
-                        message: "Declare an executing stage using system_start_run_stage before executing business actions.",
-                    }],
-                    constraints: ["Declare a stage with target and acceptanceCriteria using system_start_run_stage before executing business tools."],
-                }), "Stage declaration required before executing business tools");
-            }
-        }
-
         let prepared: PreparedToolAction;
         try {
             prepared = prepareToolAction(
@@ -3078,13 +3058,7 @@ class RunExecutor {
 
         if (decision.kind !== "complete") return;
 
-        if (!("evidenceSequences" in decision) || !Array.isArray(decision.evidenceSequences)) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "complete must include evidenceSequences",
-            );
-        }
-        if (decision.evidenceSequences.length > 0) {
+        if (decision.evidenceSequences !== undefined && decision.evidenceSequences.length > 0) {
             try {
                 session.validateEvidence(decision.evidenceSequences);
             } catch (error) {
@@ -3095,16 +3069,6 @@ class RunExecutor {
             }
         }
 
-        const evidenceIndex = session.evidenceIndex;
-        const hasBusinessObservation = [...evidenceIndex.events.values()].some((event) =>
-            event.payload.type === "tool_finished",
-        );
-        if (hasBusinessObservation && decision.evidenceSequences.length === 0) {
-            throw new RunnerExecutionError(
-                "INVALID_AGENT_DECISION",
-                "complete must cite current Run Tool/Observation evidence",
-            );
-        }
     }
 
     private async commitDecision(
@@ -3934,51 +3898,14 @@ class RunExecutor {
      *
      * @remarks
      * 每条正文保留原块下标与模型调用来源；空白块不产生消息。追加只改变内存中的
-     * Goal，真正落盘由随后的决策提交完成，因此响应失败、参数无效或完成候选被
-     * 审查拒绝时不会留下正式正文。
+     * Goal，调用方在随后的决策或修复反馈提交边界保存。未成功解码的响应不由此方法处理。
      *
      * @param goal - 当前已提交的 Goal。
-     * @param blocks - 本次响应被接受后应保存的公开正文块。
+     * @param blocks - 本次已解码响应中的公开正文块。
      * @param modelCallId - 产生该正文的模型调用身份；缺省时不虚构模型调用。
      * @param executionUnitId - 当前执行单元身份；仅在没有模型调用身份时作为来源。
      * @returns 含过程消息的新 Goal；不修改输入对象。
      */
-    /**
-     * 发布被弃用公开正文的来源作废信号。
-     *
-     * @remarks
-     * 只在 Runtime 已确定这些正文不会提交时调用：作废只释放前端的临时正文，
-     * 不改变工具执行、完成审核或持久化决策。保存结果未知时不作废。
-     *
-     * @param goal - 当前 Goal，用其 Goal 与 Run 身份。
-     * @param blocks - 不会提交的公开正文块；省略时不发布。
-     * @param modelCallId - 产生这些正文的模型调用身份。
-     * @param executionUnitId - 没有模型调用身份时的执行单元身份。
-     */
-    private publishProcessTextInvalidation(
-        goal: Goal,
-        blocks: readonly PublicTextBlock[] | undefined,
-        modelCallId: string | undefined,
-        executionUnitId: string,
-    ): void {
-        if (blocks === undefined || blocks.length === 0) return;
-        for (const block of blocks) {
-            if (block.text.trim().length === 0) continue;
-            this.publishExecutionEvent(goal, {
-                kind: "model_block_invalidated",
-                visibility: "public",
-                durability: "live",
-                delivery: "control",
-                executionUnitId,
-                payload: {
-                    ...(modelCallId === undefined ? {} : { modelCallId }),
-                    blockIndex: block.index,
-                    reason: "discarded",
-                },
-            });
-        }
-    }
-
     private appendProcessTextMessages(
         goal: Goal,
         blocks: readonly PublicTextBlock[],
@@ -4002,15 +3929,92 @@ class RunExecutor {
         return next;
     }
 
+    private finalizeModelTextAnswer(
+        goal: Goal,
+        blocks: readonly PublicTextBlock[],
+        modelCallId: string | undefined,
+        executionUnitId: string,
+        summary: string,
+    ): { readonly goal: Goal; readonly source: GoalMessageSource } {
+        const blockIndex = blocks[0]?.index ?? 0;
+        const source = modelCallId === undefined
+            ? createStageOutputSource(executionUnitId, blockIndex)
+            : createModelTextSource(modelCallId, blockIndex);
+        const existing = findGoalMessageBySource(goal.state.messages, source);
+        if (existing !== undefined && existing.role === "assistant") {
+            const promoted = { ...existing, content: summary, purpose: "answer" as const };
+            const messages = goal.state.messages
+                .filter((message) => !(message.role === "assistant"
+                    && message.runId === goal.state.run.id
+                    && message.purpose === "process"
+                    && message.source.kind === "model_text"
+                    && modelCallId !== undefined
+                    && message.source.modelCallId === modelCallId
+                    && message.messageId !== existing.messageId))
+                .map((message) => message.messageId === existing.messageId ? promoted : message);
+            return {
+                goal: { ...goal, state: { ...goal.state, messages } },
+                source: promoted.source,
+            };
+        }
+
+        let next = goal;
+        if (modelCallId !== undefined) {
+            next = {
+                ...next,
+                state: {
+                    ...next.state,
+                    messages: next.state.messages.filter((message) => !(message.role === "assistant"
+                        && message.runId === goal.state.run.id
+                        && message.purpose === "process"
+                        && message.source.kind === "model_text"
+                        && message.source.modelCallId === modelCallId)),
+                },
+            };
+        }
+        const appended = appendGoalMessage(next, {
+            role: "assistant",
+            content: summary,
+            runId: goal.state.run.id,
+            purpose: "answer",
+            profileId: goal.definition.profile.id,
+            source,
+        });
+        return { goal: appended.goal, source: appended.message.source };
+    }
+
+    private async persistStreamedTextDelta(
+        goal: Goal,
+        delta: { readonly modelCallId: string; readonly blockIndex: number; readonly startOffset: number; readonly text: string },
+        control?: ExecutionControl,
+    ): Promise<Goal> {
+        if (delta.text.length === 0) return goal;
+        const appended = appendGoalMessageTextDelta(goal, {
+            runId: goal.state.run.id,
+            modelCallId: delta.modelCallId,
+            blockIndex: delta.blockIndex,
+            startOffset: delta.startOffset,
+            text: delta.text,
+            profileId: goal.definition.profile.id,
+        });
+        if (appended.goal === goal) return goal;
+        return this.commitDecision(appended.goal, [], undefined, control);
+    }
+
     private async executeRepairableModelStage<T, U>(
         goal: Goal,
         input: StepExecutionInput,
         stage: ModelContextStage,
         inputBoundary: PendingThink["inputBoundary"],
         thinkRequestId: string | undefined,
-        operation: (goal: Goal, feedback: RuntimeFeedback | undefined) => Promise<T>,
+        operation: (
+            goal: Goal,
+            feedback: RuntimeFeedback | undefined,
+            persistStreamedText: NonNullable<StepExecutionInput["persistStreamedText"]>,
+        ) => Promise<T>,
         validate: (goal: Goal, value: T) => U | Promise<U>,
         control?: ExecutionControl,
+        preserveRejectedText?: (goal: Goal, value: T) => Goal,
     ): Promise<{ readonly goal: Goal; readonly result: U }> {
         let currentGoal = goal;
         let pending = currentGoal.state.run.pendingModelRepair;
@@ -4020,6 +4024,9 @@ class RunExecutor {
         let feedback = await this.readRepairFeedback(currentGoal, pending, control);
         // 同一阶段的连续模型调用最多消耗一次超窗整理，避免反复压缩退化为无界重试。
         let contextRecoveryUsed = false;
+        const persistStreamedText: NonNullable<StepExecutionInput["persistStreamedText"]> = async (delta) => {
+            currentGoal = await this.persistStreamedTextDelta(currentGoal, delta, control);
+        };
         while (true) {
             throwIfAborted(control);
             const started = await this.appendRepairAttempt(
@@ -4032,11 +4039,12 @@ class RunExecutor {
             );
             currentGoal = started.goal;
             pending = started.pending;
+            let rejectedValue: { readonly value: T } | undefined;
             try {
                 const value = await this.executeModelStage(
                     async () => {
                         try {
-                            return await operation(currentGoal, feedback);
+                            return await operation(currentGoal, feedback, persistStreamedText);
                         } catch (error) {
                             if (!(error instanceof ContextWindowRejectedError)) throw error;
                             if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
@@ -4052,7 +4060,7 @@ class RunExecutor {
                             }
                             currentGoal = recovered;
                             try {
-                                return await operation(currentGoal, feedback);
+                                return await operation(currentGoal, feedback, persistStreamedText);
                             } catch (retryError) {
                                 if (retryError instanceof ContextWindowRejectedError) {
                                     throw this.contextWindowExceeded(currentGoal);
@@ -4068,13 +4076,19 @@ class RunExecutor {
                 );
                 // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
                 throwIfAborted(control);
-                const result = await this.executeModelStage(
-                    async () => validate(currentGoal, value),
-                    control,
-                    async (attempt, error) => {
-                        currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
-                    },
-                );
+                let result: U;
+                try {
+                    result = await this.executeModelStage(
+                        async () => validate(currentGoal, value),
+                        control,
+                        async (attempt, error) => {
+                            currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
+                        },
+                    );
+                } catch (error) {
+                    if (error instanceof ModelStageFeedbackError) rejectedValue = { value };
+                    throw error;
+                }
                 throwIfAborted(control);
                 return { goal: currentGoal, result };
             } catch (error) {
@@ -4084,7 +4098,9 @@ class RunExecutor {
                 if (!(error instanceof ModelStageFeedbackError)) {
                     throw new StageExecutionFailure(
                         error,
-                        error instanceof RunnerExecutionError && error.committedGoal !== undefined ? error.committedGoal : undefined,
+                        error instanceof RunnerExecutionError && error.committedGoal !== undefined
+                            ? error.committedGoal
+                            : currentGoal,
                     );
                 }
                 if (error.feedback.stage !== stage
@@ -4101,6 +4117,9 @@ class RunExecutor {
                         ? (pending.continuationsStarted ?? 0) + 1
                         : pending.attemptsStarted,
                 });
+                if (rejectedValue !== undefined && preserveRejectedText !== undefined) {
+                    currentGoal = preserveRejectedText(currentGoal, rejectedValue.value);
+                }
                 currentGoal = await this.appendRepairFeedback(currentGoal, pending, feedback, control);
                 if (error.assistantMessageText !== undefined) {
                     currentGoal = await this.commitAssistantMessage(
@@ -4519,12 +4538,12 @@ class RunExecutor {
      * 保留待核验状态，不得据此重新生成或提交同一完成。
      *
      * @param goal - 本次提交的 Goal 身份及其 Run。
-     * @param candidateId - 写入正式答复来源的完成候选身份。
+     * @param answerSource - 写入正式答复的稳定来源。
      * @returns 已提交时返回权威快照；确定未写入时返回 `not-committed`；无法判定时返回 `unknown`。
      */
     private async readCommittedCompletion(
         goal: Goal,
-        candidateId: string,
+        answerSource: GoalMessageSource,
     ): Promise<
         | { readonly status: "committed"; readonly goal: Goal }
         | { readonly status: "not-committed" }
@@ -4537,10 +4556,11 @@ class RunExecutor {
             return { status: "unknown" };
         }
         if (restored === undefined) return { status: "unknown" };
+        const sourceKey = goalMessageSourceKey(answerSource);
         const committed = restored.state.messages.some((message) => message.runId === goal.state.run.id
             && message.role === "assistant"
-            && message.source.kind === "completion_candidate"
-            && message.source.candidateId === candidateId);
+            && message.purpose === "answer"
+            && goalMessageSourceKey(message.source) === sourceKey);
         if (!committed) {
             return { status: "not-committed" };
         }
@@ -5311,10 +5331,7 @@ class RunExecutor {
 
             try {
                 let normalized: NormalizedExecution;
-                /** 追加过程正文之前的 Goal；完成候选被审查拒绝时不提交这些正文。 */
-                let goalBeforeProcessText: Goal | undefined;
-                /** 本次响应待提交的公开正文块；被弃用时据此发布来源作废。 */
-                let processTextBlocks: readonly PublicTextBlock[] | undefined;
+                let answerFromModelText: GoalMessageSource | undefined;
                 let stepInput!: StepExecutionInput;
                 let pendingThinkRequestCommitted = false;
                 /** 本次 Decide 新建的批次剩余项；来自队列时为 undefined。 */
@@ -5407,7 +5424,7 @@ class RunExecutor {
                                 "decide",
                                 decideBoundary,
                                 undefined,
-                                (activeGoal, runtimeFeedback) => {
+                                (activeGoal, runtimeFeedback, persistStreamedText) => {
                                     const queued = activeGoal.state.run.pendingAction === undefined
                                         ? activeGoal.state.run.pendingActionBatch?.remaining[0]
                                         : undefined;
@@ -5420,6 +5437,7 @@ class RunExecutor {
                                         ...stepInput,
                                         goal: activeGoal,
                                         thinkHistory,
+                                        persistStreamedText,
                                         ...(runtimeFeedback === undefined ? {} : { runtimeFeedback }),
                                     }).then(result => ({ result }));
                                 },
@@ -5547,6 +5565,18 @@ class RunExecutor {
                                     };
                                 },
                                 control,
+                                (activeGoal, operationResult) => {
+                                    const rejected = operationResult.result;
+                                    if (!("publicTextBlocks" in rejected) || rejected.publicTextBlocks === undefined) {
+                                        return activeGoal;
+                                    }
+                                    return this.appendProcessTextMessages(
+                                        activeGoal,
+                                        rejected.publicTextBlocks,
+                                        rejected.modelContextFrame?.modelCallId,
+                                        executionUnitId,
+                                    );
+                                },
                             );
                             goal = decided.goal;
                             const stageResult = decided.result.stageResult;
@@ -5633,6 +5663,9 @@ class RunExecutor {
                                     control,
                                     {
                                         ...stageResult.modelContextFrame,
+                                        // 流式过程消息已在模型生成期间提交；本次已接受的 frame
+                                        // 以包含这些消息的 Conversation 为后续 diff 基线。
+                                        conversationPosition: goal.state.messages.length,
                                         executionUnitId,
                                         stepIndex: stepOrdinal,
                                     },
@@ -5653,20 +5686,29 @@ class RunExecutor {
                                     ? {}
                                     : { acceptedContextNotes: decided.result.acceptedContextNotes }),
                             };
-                            // 混合响应被接受后，其公开正文块按块顺序成为过程消息；
-                            // 正文与随后的决策事实一起提交，失败或审查拒绝时不落盘。
-                            goalBeforeProcessText = goal;
+                            // 普通模型正文在生成时已经持久化；无工具响应结束时提升为同源正式答复。
                             const publicTextBlocks = "publicTextBlocks" in stageResult
                                 ? stageResult.publicTextBlocks
                                 : undefined;
                             if (publicTextBlocks !== undefined && publicTextBlocks.length > 0) {
-                                processTextBlocks = publicTextBlocks;
-                                goal = this.appendProcessTextMessages(
-                                    goal,
-                                    publicTextBlocks,
-                                    normalized.modelCallId,
-                                    executionUnitId,
-                                );
+                                if (normalized.decision.kind === "complete") {
+                                    const finalized = this.finalizeModelTextAnswer(
+                                        goal,
+                                        publicTextBlocks,
+                                        normalized.modelCallId,
+                                        executionUnitId,
+                                        normalized.decision.summary,
+                                    );
+                                    goal = finalized.goal;
+                                    answerFromModelText = finalized.source;
+                                } else {
+                                    goal = this.appendProcessTextMessages(
+                                        goal,
+                                        publicTextBlocks,
+                                        normalized.modelCallId,
+                                        executionUnitId,
+                                    );
+                                }
                             }
                             break;
                         }
@@ -6427,84 +6469,6 @@ class RunExecutor {
                             control,
                         );
                     }
-                    const candidate = stageDecision;
-                    const sequences = new Set(candidate.evidenceSequences ?? []);
-                    const events = session === undefined ? [] : [...session.evidenceIndex.events.values()];
-                    const actions = new Set(events.filter(event => sequences.has(event.sequence))
-                        .map(event => event.actionId).filter(id => id !== undefined));
-                    const evidence = events.filter(event => sequences.has(event.sequence)
-                        || (event.actionId !== undefined && actions.has(event.actionId)
-                            && ["action_staged", "tool_started", "tool_finished", "observation_recorded"].includes(event.eventType)));
-
-                    let reviewed: CompletionReviewResult;
-                    try {
-                        reviewed = await this.executor.reviewCompletion({
-                            ...stepInput,
-                            goal,
-                            candidate,
-                            evidence,
-                            currentStage: goal.state.run.currentStage,
-                        });
-                    } catch (error) {
-                        const stableError = toStableExecutionError(error);
-                        if (stableError !== undefined) {
-                            return this.stopWithExecutionError(goal, stableError, control);
-                        }
-                        throw error;
-                    }
-
-                    throwIfAborted(control);
-
-                    if (reviewed.kind === "reject") {
-                        const rejectedStage = rejectCurrentRunStage(goal.state.run.currentStage, reviewed.feedback);
-                        const nextRun = this.applyTransition(goal.state.run, {
-                            kind: "stage_settle",
-                            stage: rejectedStage,
-                            decision: stageDecision,
-                        });
-                        // 被审查拒绝的完成候选不提交其公开正文。
-                        this.publishProcessTextInvalidation(goal, processTextBlocks, normalized.modelCallId, executionUnitId);
-                        processTextBlocks = undefined;
-                        const nextGoal = this.withRun(goalBeforeProcessText ?? goal, nextRun);
-                        goal = await this.commitDecision(
-                            nextGoal,
-                            [
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "decision_received",
-                                    payload: {
-                                        type: "decision_received",
-                                        decision: stageDecision,
-                                        ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                                    },
-                                },
-                                {
-                                    goalId: goal.id,
-                                    runId: goal.state.run.id,
-                                    phase: "executing",
-                                    executionUnitId,
-                                    eventType: "run_stage_rejected",
-                                    payload: {
-                                        type: "run_stage_rejected",
-                                        stageId: rejectedStage.stageId,
-                                        revision: rejectedStage.revision,
-                                        feedback: reviewed.feedback,
-                                    },
-                                },
-                            ],
-                            undefined,
-                            control,
-                            undefined,
-                            expectedStageKey,
-                        );
-                        contextLookupResult = undefined;
-                        contextLookupChainCount = 0;
-                        continue;
-                    }
-
                     const acceptedSequence = goal.state.run.committedThroughSequence + 2;
                     const acceptedStage = acceptCurrentRunStage(goal.state.run.currentStage, acceptedSequence);
                     const nextRun = this.applyTransition(goal.state.run, {
@@ -6598,11 +6562,13 @@ class RunExecutor {
                     ...(acceptedStage !== undefined ? { stage: acceptedStage } : {}),
                 });
                 const decisionIdentity = normalized.modelCallId ?? executionUnitId;
-                const nextGoal = this.appendDecisionMessage(
-                    this.withRun(goal, transitionedRun),
-                    normalized.decision,
-                    decisionIdentity,
-                );
+                const nextGoal = normalized.decision.kind === "complete" && answerFromModelText !== undefined
+                    ? this.withRun(goal, transitionedRun)
+                    : this.appendDecisionMessage(
+                        this.withRun(goal, transitionedRun),
+                        normalized.decision,
+                        decisionIdentity,
+                    );
 
                 let terminalFact: TrajectoryEventDraft;
                 if (normalized.decision.kind === "complete") {
@@ -6688,7 +6654,8 @@ class RunExecutor {
                 } catch (error) {
                     // 最终答复的保存结果不能用异常本身判定：按 Goal、Run 与答复来源回读权威快照。
                     const verdict = normalized.decision.kind === "complete"
-                        ? await this.readCommittedCompletion(nextGoal, decisionIdentity)
+                        ? await this.readCommittedCompletion(nextGoal, answerFromModelText
+                            ?? { kind: "completion_candidate", candidateId: decisionIdentity })
                         : { status: "not-committed" as const };
                     if (verdict.status === "committed") {
                         goal = verdict.goal;

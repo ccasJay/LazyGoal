@@ -6,7 +6,7 @@
 
 [公开入口](../src/index.ts) 导出决策、完成审查、工作记忆及上下文检索类型，以及请求级契约包、原生工具声明与生成决策校验。结构化 Provider Schema 由同源生成绑定投影；调用方仍需校验模型的实际响应，不把 Schema 约束当作完成证据。
 
-Executing 的完成决策只有一种形状：`complete` 携带面向用户的 `summary` 与当前 Run 的 `evidenceSequences`，没有其他完成变体。
+普通 Run 的模型输出不再包含完成工具或结构化完成决策。模型输出的普通正文在无后续工具调用时由 Runtime 转换为内部 `complete`，保存为答复并结束 Run；它不要求模型选择 evidence sequence。内部 `complete` 类型仍被持久化状态转换使用。
 
 `ask_user` 一次提交 1 至 4 个问题。每题可提供 0 至 3 个预设选项，空列表用于自由回答。客户端提供自填入口，自填文本与预设选项分别使用答案中的 `otherText` 与 `optionIds`。
 
@@ -32,7 +32,7 @@ OpenAI Responses 用共享有序块承载执行视图，并在续接字段中保
 
 ## 阶段控制声明
 
-阶段模型入口由 `createBoundRunStageToolDeclarations` 按请求快照生成：无执行中阶段时提供 `system_start_run_stage`，执行中提供 `system_revise_run_stage` 与 `system_complete_run_stage`。开始只接受目标与完成条件，身份和版本由 Runtime 分配；修订工具由闭包绑定请求中的当前阶段身份与修订，完成工具绑定当前阶段身份。三个工具都不接受 Memory Patch；解码闭包将参数转换为 Runtime 内部命令。阶段完成必须提交证据数组，既有证据规则继续决定其有效性。
+阶段模型入口由 `createBoundRunStageToolDeclarations` 按请求快照生成：无执行中阶段时提供 `system_start_run_stage`，执行中提供 `system_revise_run_stage` 与 `system_complete_run_stage`。阶段是可选工作记录，不再是业务工具的前置条件；阶段完成由模型作出决定后直接记录，不额外调用模型审查。阶段工具不接受 Memory Patch，身份与版本由 Runtime 绑定。
 
 
 ## Spec Mode 草案提交

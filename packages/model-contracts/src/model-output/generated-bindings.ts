@@ -10,7 +10,6 @@ import { requestThinkBinding } from "../generated/request-think/binding";
 import { runStageCompleteAgentDecisionBinding } from "../generated/run-stage-complete-agent-decision/binding";
 import { runStageUpdateAgentDecisionBinding } from "../generated/run-stage-update-agent-decision/binding";
 import { systemAskUserInputBinding } from "../generated/system-ask-user-input/binding";
-import { systemCompleteRunInputBinding } from "../generated/system-complete-run-input/binding";
 import { systemCompleteRunStageInputBinding } from "../generated/system-complete-run-stage-input/binding";
 import { systemCompletionReviewInputBinding } from "../generated/system-completion-review-input/binding";
 import { systemContextCheckpointInputBinding } from "../generated/system-context-checkpoint-input/binding";
@@ -64,7 +63,6 @@ export const modelOutputBindings: ModelOutputBindingSet = {
     },
     systemTools: {
         completionReview: systemCompletionReviewInputBinding,
-        completeRun: systemCompleteRunInputBinding,
         submitSpec: systemSubmitSpecInputBinding,
         waitForInput: systemWaitForInputInputBinding,
         failGoal: systemFailGoalInputBinding,

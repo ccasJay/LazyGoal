@@ -6,7 +6,6 @@ import type {
     CompletionReviewResult,
     GoalPlanPatchOperation,
     SystemAskUserInput,
-    SystemCompleteRunInput,
     SystemCompleteRunStageInput,
     SystemCompletionReviewInput,
     SystemContextCheckpointInput,
@@ -65,18 +64,6 @@ export const SystemCompletionReviewSpec: SystemToolSpec<SystemCompletionReviewIn
     id: "system_review_completion",
     description: "Accept only a complete, supported user-facing deliverable. Otherwise reject with the concrete missing deliverable or evidence and what needs correction. Do not rewrite the answer or execute tools.",
     build: (args) => validateCompletionReviewResult(args.result),
-};
-
-/** 普通 Run 完成任务工具规范。 */
-export const SystemCompleteRunSpec: SystemToolSpec<SystemCompleteRunInput, AgentDecision> = {
-    id: "system_complete_task",
-    description: "Submit a completion candidate for the current Run's user request. summary is the full user-facing answer or deliverable, not a recap that analysis was performed. Include requested findings, supporting details and recommendations; keep simple answers brief. Cite current Run committed Tool/Observation evidence when available; do not cite user answers or historical facts.",
-    build: (args) => ({
-        kind: "complete",
-        summary: args.summary,
-        evidenceSequences: args.evidenceSequences,
-        ...(args.memoryPatch === undefined ? {} : { memoryPatch: args.memoryPatch }),
-    }),
 };
 
 /** Spec Mode 草案提交工具规范。 */
@@ -197,10 +184,10 @@ export function SystemReviseRunStageSpec(
 }
 
 /**
- * 构造当前阶段完成候选工具规范。
+ * 构造当前阶段完成通知工具规范。
  *
  * @param stageId - 当前执行阶段 ID。
- * @returns 只接受摘要与证据序列的完成候选规范。
+ * @returns 只接受当前阶段摘要与可选证据序列的完成通知规范。
  * @example
  * ```ts
  * const spec = SystemCompleteRunStageSpec("stage-1");
@@ -211,7 +198,7 @@ export function SystemCompleteRunStageSpec(
 ): SystemToolSpec<SystemCompleteRunStageInput, AgentDecision> {
     return {
         id: "system_complete_run_stage",
-        description: "Submit a completion candidate for the current stage for review. Provide the summary and committed evidenceSequences (an array). This does not finish the Run. Do not supply stageId, baseRevision, or memoryPatch.",
+        description: "Record that the current work stage is complete. Provide a concise summary and any committed evidenceSequences that support the stage. This does not finish the Run. Runtime records this decision without a separate model review. Do not supply stageId, baseRevision, or memoryPatch.",
         build: (args) => ({
             kind: "run_stage_complete",
             stageId,

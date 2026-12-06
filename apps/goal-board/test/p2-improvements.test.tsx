@@ -36,7 +36,6 @@ test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、�
     runStatus: "completed",
     olderAvailable: true,
     showExecutionFacts: true,
-    liveActivity: null,
     streamConnected: false,
     brandMark: "/logo.svg",
   }));
@@ -96,7 +95,6 @@ test("SessionTimeline 把真实工具活动呈现为可展开活动组，并保�
     runStatus: "running",
     olderAvailable: false,
     showExecutionFacts: true,
-    liveActivity: null,
     streamConnected: false,
     brandMark: "/logo.svg",
   }));
@@ -167,7 +165,6 @@ test("当前执行中的工具组默认折叠，并在 Activity Run 状态显示
     runStatus: "running",
     olderAvailable: false,
     showExecutionFacts: true,
-    liveActivity: null,
     streamConnected: true,
     brandMark: "/logo.svg",
   }));
@@ -268,7 +265,6 @@ test("关闭 Execution details 保留工具摘要、正文与 Run 边界", async
     runStatus: "running",
     olderAvailable: false,
     showExecutionFacts: false,
-    liveActivity: null,
     streamConnected: false,
     brandMark: "/logo.svg",
   }));
@@ -377,8 +373,7 @@ test("SessionTimeline 按首次出现顺序排列实时正文、工具与恢复�
       runStatus: "running",
       olderAvailable: false,
       showExecutionFacts: false,
-      liveActivity: null,
-      progressEntries: [],
+        progressEntries: [],
       streamConnected: true,
       brandMark: "/logo.svg",
     }),

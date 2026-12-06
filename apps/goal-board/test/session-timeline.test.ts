@@ -10,7 +10,7 @@ import {
 import { testAssistantMessage, testUserMessage } from "../../../packages/runtime/test/current-fixtures";
 import { readBrowserGoalActivity, readBrowserGoalSessionState } from "../../../packages/browser/src/index";
 import type { BrowserActivityPage, BrowserGoalSessionState } from "../../../packages/web-contracts/src/index";
-import { livePreviewEntries, projectSessionTimeline } from "../src/session-timeline";
+import { hideMessagesCoveredByLiveText, livePreviewEntries, projectSessionTimeline, type SessionTimelineEntry } from "../src/session-timeline";
 import { collectActivityProjections } from "../src/collect-activity-projections";
 
 test("history lookups fold by lookupId while not found and failure remain distinct", async () => {
@@ -196,6 +196,46 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.deepEqual(refreshed.items.map((item) => item.itemId), projection.items.map((item) => item.itemId));
 });
 
+test("same-source process checkpoints do not bypass the paced live text", () => {
+  const committed: SessionTimelineEntry = {
+    kind: "message",
+    itemId: "message:checkpoint",
+    presentationKey: "message:checkpoint",
+    runId: "run-1",
+    role: "assistant",
+    purpose: "process",
+    sourceKey: "model_text:call-1:0",
+    content: "A".repeat(905),
+    position: { runId: "run-1", runOrder: 0, sequence: 2, itemKind: "message", order: 0 },
+  };
+  const live = livePreviewEntries([
+    { sourceKey: "model_text:call-1:0", runId: "run-1", content: "A".repeat(267), truncated: false, order: 1, active: true },
+  ], "run-1", "running");
+
+  assert.deepEqual(hideMessagesCoveredByLiveText([committed], live), []);
+  const visibleDuringStreaming = [...hideMessagesCoveredByLiveText([committed], live), ...live];
+  assert.equal(visibleDuringStreaming.length, 1, "one representation of the source remains visible");
+  assert.equal(visibleDuringStreaming[0]?.kind, "live-preview");
+  assert.equal(visibleDuringStreaming[0]?.content.length, 267, "the 905-character checkpoint must not leak ahead of the reveal queue");
+  assert.deepEqual(hideMessagesCoveredByLiveText([committed], []), [committed]);
+  assert.deepEqual(hideMessagesCoveredByLiveText([committed], livePreviewEntries([
+    { sourceKey: "model_text:call-2:0", runId: "run-1", content: "unrelated", truncated: false, order: 2, active: true },
+  ], "run-1", "running")), [committed]);
+});
+
+test("completed Runs keep only their opted-in text preview visible during terminal catch-up", () => {
+  const previews = [
+    { sourceKey: "model_text:call-1:0", runId: "run-1", content: "paced answer", truncated: false, order: 1, active: false },
+    { sourceKey: "model_reasoning:call-1:0", runId: "run-1", content: "private reasoning", truncated: false, order: 2, active: false, channel: "reasoning" as const },
+    { sourceKey: "model_text:call-2:0", runId: "run-2", content: "another Goal", truncated: false, order: 3, active: false },
+  ];
+
+  assert.deepEqual(livePreviewEntries(previews, "run-1", "completed"), []);
+  assert.deepEqual(livePreviewEntries(previews, "run-1", "completed", true, true).map((entry) => entry.kind === "live-preview" ? entry.content : ""), ["paced answer"]);
+  assert.deepEqual(livePreviewEntries(previews, "run-2", "completed", true, true).map((entry) => entry.kind === "live-preview" ? entry.content : ""), ["another Goal"]);
+  assert.deepEqual(livePreviewEntries(previews, "run-1", "failed", true, true), [], "failed Runs do not defer final-state alignment");
+});
+
 test("显式 Think 在时间线中保留获准摘要与详情定位入口", async () => {
   const initial = createGoal({
     modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
@@ -363,7 +403,7 @@ test("a waiting permission action stays a visible activity with an explicit appr
   const { SessionTimeline } = await import("../src/components/SessionTimeline");
   const html = renderToStaticMarkup(createElement(SessionTimeline, {
     projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
-    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    olderAvailable: false, showExecutionFacts: false, streamConnected: false,
     brandMark: "/mark.svg",
   }));
   assert.match(html, /Awaiting approval/);
@@ -399,7 +439,7 @@ test("current failure details reach Activity without leaking into another Run", 
   const { SessionTimeline } = await import("../src/components/SessionTimeline");
   const html = renderToStaticMarkup(createElement(SessionTimeline, {
     projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
-    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    olderAvailable: false, showExecutionFacts: false, streamConnected: false,
     brandMark: "/mark.svg",
   }));
   assert.match(html, /Run failed/);
@@ -431,7 +471,7 @@ test("被中断的当前 Run 显示 Interrupted，与恢复入口共用同一状
 
   const interrupted = renderToStaticMarkup(createElement(SessionTimeline, {
     projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
-    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    olderAvailable: false, showExecutionFacts: false, streamConnected: false,
     brandMark: "/mark.svg", currentRunInterrupted: true,
   }));
   assert.match(interrupted, /Interrupted/);
@@ -439,7 +479,7 @@ test("被中断的当前 Run 显示 Interrupted，与恢复入口共用同一状
 
   const active = renderToStaticMarkup(createElement(SessionTimeline, {
     projection, currentRunId: state.currentRunId, runStatus: state.runStatus,
-    olderAvailable: false, showExecutionFacts: false, liveActivity: null, streamConnected: false,
+    olderAvailable: false, showExecutionFacts: false, streamConnected: false,
     brandMark: "/mark.svg",
   }));
   assert.match(active, /Running/);

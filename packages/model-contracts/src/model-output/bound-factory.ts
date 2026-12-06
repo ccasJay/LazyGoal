@@ -34,7 +34,6 @@ import type {
 import type { SystemToolDeclaration } from "./tool-declaration";
 import {
     SystemAskUserSpec,
-    SystemCompleteRunSpec,
     SystemCompleteRunStageSpec,
     SystemCompletionReviewSpec,
     SystemContextCheckpointSpec,
@@ -308,7 +307,6 @@ function selectExecutingNonToolBranches(
         return specBranches;
     }
     const branches: ExecutingBranch[] = [
-        branchOf("complete", bindings.normalComplete),
         branchOf("wait", bindings.wait),
         branchOf("fail", bindings.fail),
         branchOf("context_lookup", bindings.contextLookup),
@@ -857,7 +855,6 @@ export function createBoundExecutingToolDeclarations(
     const tools = validateAndSortAuthorizedToolBindings(authorizedTools);
     return [
         ...tools.map((tool) => createBoundBusinessToolDeclaration(tool)),
-        createBoundSystemToolDeclaration(SystemCompleteRunSpec, bindings.systemTools.completeRun),
         createBoundSystemToolDeclaration(SystemWaitForInputSpec, bindings.systemTools.waitForInput),
         createBoundSystemToolDeclaration(SystemFailGoalSpec, bindings.systemTools.failGoal),
         createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),

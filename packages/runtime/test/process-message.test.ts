@@ -9,14 +9,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
+    classifySessionStreamEvent,
+    goalMessageSourceKey,
     GoalCoordinator,
     InlineScheduler,
     Runner,
     TrajectoryCheckpointCommitter,
     type AgentProfile,
+    type AssistantMessage,
     type Goal,
 } from "../src/index";
-import { InMemoryGoalStore } from "../../storage/src/index";
+import { isRecord } from "../../contracts/src/index";
+import { goalSnapshotCodec, InMemoryGoalStore } from "../../storage/src/index";
 import {
     createToolRegistration,
     InMemoryToolRegistry,
@@ -30,7 +34,8 @@ import {
 import { createModelExecutionBinding, LLMStepExecutor } from "../../model-execution/src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
 import { DropOldestContextCompactor } from "../../context-budget/src/index";
-import type { LLMAdapter, LLMRequest, LLMResponse } from "../../llm-core/src/index";
+import type { LLMAdapter, LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
+import { InMemoryExecutionStreamPublisher, type ExecutionStreamEvent } from "../../execution-stream/src/index";
 import type { NativeConversationIdentity } from "../../model-contracts/src/index";
 import { currentProtocols, messageOutline, trajectoryStoreFor, withBoundaryCrossingTools, withDiscoveredProfileTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
@@ -92,6 +97,18 @@ interface Harness {
     readonly store: InMemoryGoalStore;
     readonly trajectoryStore: ReturnType<typeof trajectoryStoreFor>;
     readonly requests: LLMRequest[];
+    readonly events: ExecutionStreamEvent[];
+}
+
+function publicTextForCall(events: readonly ExecutionStreamEvent[], modelCallId: string): string {
+    return events.flatMap(event => event.kind === "model_block_delta" && isRecord(event.payload)
+        && event.payload.modelCallId === modelCallId && event.payload.deltaKind === "text"
+        && typeof event.payload.delta === "string" ? [event.payload.delta] : []).join("");
+}
+
+function textInvalidatedForCall(events: readonly ExecutionStreamEvent[], modelCallId: string): boolean {
+    return events.some(event => event.kind === "model_block_invalidated" && isRecord(event.payload)
+        && event.payload.modelCallId === modelCallId);
 }
 
 function createHarness(options: {
@@ -100,13 +117,15 @@ function createHarness(options: {
     readonly execute?: () => { readonly kind: "success"; readonly output: string; readonly summary: string }
         | { readonly kind: "failure"; readonly code: string; readonly message: string; readonly retryable: boolean };
     readonly requireApproval?: boolean;
+    readonly stream?: boolean;
+    readonly afterFirstTextDelta?: () => Promise<void>;
 }): Harness {
     const store = new InMemoryGoalStore();
     const trajectoryStore = trajectoryStoreFor(store);
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore });
     const requests: LLMRequest[] = [];
     let decideCalls = 0;
-    const adapter: LLMAdapter = {
+    const baseAdapter: LLMAdapter = {
         nativeConversationIdentity: identity,
         async generate(request) {
             requests.push(request);
@@ -123,6 +142,35 @@ function createHarness(options: {
             return options.respond(request, decideCalls);
         },
     };
+    const adapter: LLMAdapter = options.stream !== true ? baseAdapter : {
+        ...baseAdapter,
+        async *stream(request): AsyncIterable<LLMStreamEvent> {
+            const response = await baseAdapter.generate(request);
+            let paused = false;
+            yield { kind: "started" };
+            for (const block of response.blocks) {
+                yield {
+                    kind: "content_block_started", index: block.index, blockType: block.type, delivery: "incremental",
+                    ...(block.type === "text" ? { format: block.format } : {}),
+                };
+                const text = block.type === "tool_call" ? block.argumentsJson : block.text;
+                const deltaKind = block.type === "tool_call" ? "tool_arguments" : block.type;
+                const middle = Math.max(1, Math.floor(text.length / 2));
+                for (const delta of [text.slice(0, middle), text.slice(middle)].filter(Boolean)) {
+                    yield { kind: "content_block_delta", index: block.index, deltaKind, delta };
+                    if (!paused && block.type === "text" && options.afterFirstTextDelta !== undefined) {
+                        paused = true;
+                        await options.afterFirstTextDelta();
+                    }
+                }
+                yield { kind: "content_block_completed", delivery: "incremental", block };
+            }
+            yield { kind: "completed", response };
+        },
+    };
+    const stream = new InMemoryExecutionStreamPublisher();
+    const events: ExecutionStreamEvent[] = [];
+    stream.subscribe({ goalId: "process-message-goal", runId: "process-message-run" }).onEvent(event => events.push(event));
     const binding = createModelExecutionBinding({
         generation: 1,
         selection: {
@@ -151,6 +199,7 @@ function createHarness(options: {
         store,
         trajectoryStore,
         executor,
+        executionStream: stream,
         checkpointCommitter: committer,
         workspaceRoot: boundaryWorkspaceRoot,
         toolRegistry: options.requireApproval === true
@@ -159,7 +208,7 @@ function createHarness(options: {
             })
             : registry,
     });
-    return { runner, store, trajectoryStore, requests };
+    return { runner, store, trajectoryStore, requests, events };
 }
 
 test("混合工具响应的公开正文块按顺序保存为过程消息", async () => {
@@ -307,12 +356,13 @@ test("越界工具审批等待时已提交过程说明保留，等待点不被�
     }));
 });
 
-test("阶段完成候选被审查拒绝时不留下提前的正式正文", async () => {
+test("阶段完成候选被审查拒绝后保留公开正文并继续执行", async () => {
     const harness = createHarness({
+        stream: true,
         respond: (_request, callIndex) => {
             if (callIndex === 1) {
                 return nativeResponse(
-                    { type: "text", text: "这是完成候选" },
+                    { type: "text", text: "我先整理已掌握的结果。" },
                     { type: "tool_call", callId: "call-1", toolId: "system_complete_run_stage", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
                 );
             }
@@ -331,17 +381,131 @@ test("阶段完成候选被审查拒绝时不留下提前的正式正文", async
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
 
     assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "waiting");
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
     const trajectory = await harness.trajectoryStore.read({ goalId: "process-message-goal", runId: "process-message-run" });
     assert.ok(trajectory.some((event) => event.eventType === "run_stage_rejected"));
     const processMessages = persisted.state.messages.filter((message) =>
         message.role === "assistant" && message.purpose === "process");
-    assert.equal(processMessages.length, 0);
-    assert.equal(
-        persisted.state.messages.some((message) => message.content === "这是完成候选"),
-        false,
-    );
+    assert.equal(processMessages.length, 1);
+    assert.equal(processMessages[0]?.content, "我先整理已掌握的结果。");
+    assert.equal(persisted.state.messages.some((message) => message.role === "assistant" && message.purpose === "answer"), false);
+    const source = processMessages[0]?.source;
+    assert.equal(source?.kind, "model_text");
+    if (source?.kind !== "model_text") return;
+    assert.equal(publicTextForCall(harness.events, source.modelCallId), processMessages[0]?.content);
+    assert.equal(textInvalidatedForCall(harness.events, source.modelCallId), false);
+});
+
+test("完成证据校验失败后保留公开正文并继续执行", async () => {
+    const harness = createHarness({
+        stream: true,
+        respond: (_request, callIndex) => callIndex <= 2
+            ? nativeResponse(
+                { type: "text", text: `这是第 ${callIndex} 次观察到的结果。` },
+                { type: "tool_call", callId: `call-complete-${callIndex}`, toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "已完成", evidenceSequences: [999] }) },
+            )
+            : nativeResponse(
+                { type: "tool_call", callId: `call-${callIndex}`, toolId: "system_wait_for_input", argumentsJson: JSON.stringify({ reason: "等待补充证据" }) },
+            ),
+    });
+    await harness.store.save(createGoalFixture());
+    const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "waiting");
+    const persisted = await harness.store.restore("process-message-goal");
+    assert.ok(persisted);
+    const trajectory = await harness.trajectoryStore.read({ goalId: "process-message-goal", runId: "process-message-run" });
+    assert.equal(trajectory.filter(event => event.eventType === "model_repair_feedback_recorded"
+        && event.payload.feedback.origin === "completion_evidence").length, 2);
+    const processMessages = persisted.state.messages.filter(message => message.role === "assistant" && message.purpose === "process");
+    assert.deepEqual(processMessages.map(message => message.content), ["这是第 1 次观察到的结果。", "这是第 2 次观察到的结果。"]);
+    assert.equal(persisted.state.messages.some(message => message.role === "assistant" && message.purpose === "answer"), false);
+    const modelCallIds = new Set<string>();
+    for (const message of processMessages) {
+        const source = message.source;
+        assert.equal(source.kind, "model_text");
+        if (source.kind !== "model_text") continue;
+        modelCallIds.add(source.modelCallId);
+        assert.equal(publicTextForCall(harness.events, source.modelCallId), message.content);
+        assert.equal(textInvalidatedForCall(harness.events, source.modelCallId), false);
+    }
+    assert.equal(modelCallIds.size, 2);
+});
+
+test("已流式输出的完整答复通过完成检查后只保存为一条答复", async () => {
+    const answer = "已根据现有资料整理结果。";
+    let firstDelta!: () => void;
+    const firstDeltaObserved = new Promise<void>(resolve => { firstDelta = resolve; });
+    let continueStreaming!: () => void;
+    const streamBarrier = new Promise<void>(resolve => { continueStreaming = resolve; });
+    const harness = createHarness({
+        stream: true,
+        async afterFirstTextDelta() {
+            firstDelta();
+            await streamBarrier;
+        },
+        respond: () => nativeResponse(
+            { type: "text", text: answer },
+            { type: "tool_call", callId: "call-complete", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: answer, evidenceSequences: [] }) },
+        ),
+    });
+    await harness.store.save(createGoalFixture());
+    const execution = harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
+    await firstDeltaObserved;
+    assert.ok(harness.events.some(event => event.kind === "model_block_delta" && isRecord(event.payload)
+        && event.payload.deltaKind === "text" && event.payload.delta === answer.slice(0, Math.floor(answer.length / 2))));
+    assert.equal(harness.events.some(event => event.kind === "model_completed"), false);
+    assert.equal((await harness.store.restore("process-message-goal"))?.state.messages
+        .some(message => message.role === "assistant" && message.purpose === "answer"), false);
+    continueStreaming();
+    const result = await execution;
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    const persisted = await harness.store.restore("process-message-goal");
+    assert.ok(persisted);
+    const answers = persisted.state.messages.filter((message): message is AssistantMessage =>
+        message.role === "assistant" && message.content === answer);
+    assert.equal(answers.length, 1);
+    assert.equal(answers[0]?.purpose, "answer");
+    assert.equal(answers[0]?.source.kind, "model_text");
+    const source = answers[0]?.source;
+    if (source?.kind !== "model_text") return;
+    assert.equal(publicTextForCall(harness.events, source.modelCallId), answer);
+    const delta = harness.events.find(event => event.kind === "model_block_delta" && isRecord(event.payload)
+        && event.payload.modelCallId === source.modelCallId && event.payload.deltaKind === "text");
+    assert.ok(delta);
+    const classified = classifySessionStreamEvent(delta);
+    assert.equal(classified?.type, "generation_event");
+    if (classified?.type !== "generation_event" || classified.event.kind !== "text_delta") return;
+    assert.equal(classified.event.sourceKey, goalMessageSourceKey(source));
+    const restored = goalSnapshotCodec.decode(goalSnapshotCodec.encode(persisted));
+    assert.equal(restored.state.messages.find(message => message.messageId === answers[0]?.messageId)?.content, answer);
+});
+
+test("过程正文与完成答复不同时分别保存", async () => {
+    const harness = createHarness({
+        stream: true,
+        respond: () => nativeResponse(
+            { type: "text", text: "我已检查资料。" },
+            { type: "tool_call", callId: "call-complete", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "这是最终结论。", evidenceSequences: [] }) },
+        ),
+    });
+    await harness.store.save(createGoalFixture());
+    const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
+    assert.equal(result.ok, true);
+    const persisted = await harness.store.restore("process-message-goal");
+    assert.ok(persisted);
+    assert.deepEqual(messageOutline(persisted.state.messages), [
+        { role: "user", content: "读取并总结" },
+        { role: "assistant", content: "我已检查资料。", purpose: "process" },
+        { role: "assistant", content: "这是最终结论。", purpose: "answer" },
+    ]);
 });
 
 test("零工具正文沿用既有单条消息行为，不按块重复保存", async () => {

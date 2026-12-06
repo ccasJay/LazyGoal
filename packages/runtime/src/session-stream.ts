@@ -325,6 +325,7 @@ export class GoalSessionStream implements SessionOutputStream {
                         role: message.role,
                         position: message.position,
                         ...(message.purpose === undefined ? {} : { purpose: message.purpose }),
+                        ...(message.sourceKey === undefined ? {} : { sourceKey: message.sourceKey }),
                         runId: message.runId,
                         commitRevision: state.commitRevision,
                     },

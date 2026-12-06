@@ -10,7 +10,7 @@ export function toolResponseFixture(content: string, request?: Pick<LLMRequest, 
     try {
         decision = JSON.parse(content).result;
     } catch {
-        return toolCallResponse({ callId: "fixture-call", toolId: "system_complete_task", argumentsJson: content });
+        return textResponse(content);
     }
     if (decision.kind === "tool_call" && decision.action === undefined) {
         return toolCallResponse({ callId: "fixture-call", toolId: "undeclared-fixture-tool", argumentsJson: JSON.stringify(decision) });
@@ -28,7 +28,7 @@ export function toolResponseFixture(content: string, request?: Pick<LLMRequest, 
         else if (decision.stageId == null) delete args.reason;
     }
     const names: Record<string, string> = {
-        complete: "system_complete_task", wait: "system_wait_for_input", fail: "system_fail_goal", ask_user: "ask_user",
+        wait: "system_wait_for_input", fail: "system_fail_goal", ask_user: "ask_user",
         request_think: "system_request_think", tool_discovery: "system_find_tools",
         run_stage_update: decision.stageId == null ? "system_start_run_stage" : "system_revise_run_stage", run_stage_complete: "system_complete_run_stage",
         task_proposal: "system_propose_task_plan", context_checkpoint: "system_context_checkpoint",
@@ -39,6 +39,7 @@ export function toolResponseFixture(content: string, request?: Pick<LLMRequest, 
             && Object.keys(tool.parametersSchema.properties ?? {}).length === 0)) {
         return toolCallResponse({ callId: "fixture-call", toolId: "system_start_run_stage", argumentsJson: "{}" });
     }
+    if (kind === "complete") return textResponse(String(args.summary ?? ""));
     return toolCallResponse({ callId: "fixture-call", toolId: kind === "accept" || kind === "reject" ? "system_review_completion" : names[kind] ?? "undeclared-fixture-tool",
         argumentsJson: JSON.stringify(kind === "accept" || kind === "reject" ? { result: decision } : args) });
 }

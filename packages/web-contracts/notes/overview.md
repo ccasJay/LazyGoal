@@ -4,6 +4,8 @@
 
 正式消息 DTO 保留 Snapshot 中的稳定消息身份、所属 Run 和 Run 内事实位置，供历史窗口和实时提交通知使用。
 
+`message_committed` 可携带消息用途和模型／阶段正文来源键；客户端使用该身份合并检查点与同源实时预览，避免同一正文在 Activity 更新前重复展示。
+
 `HealthzResponse` 定义 Goal Server `GET /healthz` 的固定 JSON 响应。它只表示 HTTP 服务可响应，不承载 Provider、凭据、workspace、Goal、存储或诊断信息；Schema 与 binding 由 Catalog 生成。
 
 `BrowserArchitectureGraph` 描述当前工作区的源码组件、文件归属和文件级依赖；组件标识工作区根 `src/`、`apps/<name>/src` 与 `packages/<name>/src`，并携带 `sourceRoot`、`kind`（`app`、`package` 或 `workspace`）与采集规则派生的 `collectable`。依赖只表示已解析到工作区文件的有向相对导入。wire 不提供组件级连线聚合，展示聚合由 Goal Board 派生。`BrowserArchitectureDependency.violation` 只携带稳定规则标识 `app_dependency_not_allowed` 或 `package_dependency_not_allowed`；合法边与涉及根源码组件的边省略。`BrowserArchitectureGraph.ruleStatus` 在规则文件缺失或无效时说明规则无法检查，组件、文件与依赖仍照常返回；前端不重新判定规则。`GET /api/project/architecture` 的响应由 [`browser-architecture.ts`](../../browser/src/archviewer/browser-architecture.ts) 产生，读取或解析失败时不返回部分图。

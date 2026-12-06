@@ -113,6 +113,7 @@ class FakeAdapter implements LLMAdapter {
     async generate(request: LLMRequest): Promise<LLMResponse> {
         this.requests.push(request);
         const fixture = toolResponseFixture(this.content);
+        if (readToolCalls(fixture).length === 0) return fixture;
         return {
             blocks: [
                 { index: 0, type: "text", format: "plain", text: "Accompanying response text." },
@@ -159,35 +160,18 @@ class StreamingAdapter implements LLMAdapter {
     }
 
     async *stream(): AsyncIterable<LLMStreamEvent> {
-        const call = readToolCalls(toolResponseFixture(JSON.stringify({
-            result: {
-                kind: "complete",
-                summary: "streamed",
-                evidenceSequences: [],
-                memoryPatch: null,
-                contextNotes: null,
-            },
-        })))[0]!;
-        const argumentsFragments = [call.argumentsJson.slice(0, 12), call.argumentsJson.slice(12)];
         yield { kind: "started" };
         yield { kind: "content_block_started", index: 0, blockType: "reasoning", delivery: "incremental" };
         yield { kind: "content_block_delta", index: 0, deltaKind: "reasoning", delta: "Checking context..." };
         yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "reasoning", text: "Checking context..." } };
-        yield { kind: "content_block_started", index: 1, blockType: "text", delivery: "incremental", format: "json" };
-        yield { kind: "content_block_delta", index: 1, deltaKind: "text", delta: "{\"result\":" };
-        yield { kind: "content_block_completed", delivery: "incremental", block: { index: 1, type: "text", format: "json", text: "{\"result\":" } };
-        yield { kind: "content_block_started", index: 2, blockType: "tool_call", delivery: "incremental" };
-        for (const fragment of argumentsFragments) {
-            yield { kind: "content_block_delta", index: 2, deltaKind: "tool_arguments", delta: fragment };
-        }
-        const toolCallBlock = { index: 2, type: "tool_call" as const, ...call };
-        yield { kind: "content_block_completed", delivery: "incremental", block: toolCallBlock };
+        yield { kind: "content_block_started", index: 1, blockType: "text", delivery: "incremental", format: "plain" };
+        yield { kind: "content_block_delta", index: 1, deltaKind: "text", delta: "streamed" };
+        yield { kind: "content_block_completed", delivery: "incremental", block: { index: 1, type: "text", format: "plain", text: "streamed" } };
         yield {
             kind: "completed",
             response: blockResponse(
                 { type: "reasoning", text: "Checking context..." },
-                { type: "text", format: "json", text: "{\"result\":" },
-                { type: "tool_call", ...call },
+                { type: "text", format: "plain", text: "streamed" },
             ),
         };
     }
@@ -243,16 +227,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
         ...goal,
         state: { ...goal.state, modelSelection: { ...goal.state.modelSelection!, reasoningEffort: "high" } },
     };
-    const responseContent = JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "继续执行",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    });
-    const adapter = new FakeAdapter(responseContent);
+    const adapter = new FakeAdapter("继续执行");
     const executor = createExecutor(adapter);
 
     const result = await executor.execute({
@@ -293,7 +268,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     assert.match(systemContent, /Global Overview:/);
     assert.match(systemContent, /Profile System Prompt:\n你是一个执行代理。/);
     assert.match(systemContent, /Profile Instructions:\n1\. 检查当前上下文/);
-    assert.match(systemContent, /call exactly one declared Tool/);
+    assert.match(systemContent, /For an action or control operation, call exactly one declared Tool/);
     const dynamicContent = adapter.requests[0]?.messages.slice(3, -1).map(readModelMessageText).join("\n") ?? "";
     assert.match(
         dynamicContent,
@@ -340,23 +315,13 @@ test("LLMStepExecutor 归一化 Provider 流并按可见性发布模型事件", 
     assert.ok(events.includes("model_block_started:public"));
     assert.ok(events.includes("model_block_delta:public"));
     assert.ok(events.includes("model_block_completed:public"));
-    assert.ok(events.includes("model_block_started:diagnostic"));
-    assert.ok(events.includes("model_block_delta:diagnostic"));
+    assert.equal(events.some(event => event.includes(":diagnostic")), false);
     assert.ok(events.includes("model_completed:public"));
 });
 
-test("LLMStepExecutor 对不支持流式的 Adapter 保留 generate 回退且不公开完成候选草稿", async () => {
+test("LLMStepExecutor 对不支持流式的 Adapter 使用整块普通正文并结束 Run", async () => {
     const currentGoal = createTestGoal("run-fallback", profile);
-    const responseContent = JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "fallback",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    });
-    const adapter = new FakeAdapter(responseContent);
+    const adapter = new FakeAdapter("fallback");
     const publisher = new InMemoryExecutionStreamPublisher();
     const subscription = publisher.subscribe(
         { goalId: currentGoal.id, runId: currentGoal.state.run.id },
@@ -407,15 +372,7 @@ test("LLMStepExecutor 不修改传入的 Goal", async () => {
         },
     };
     const before = JSON.stringify(currentGoal);
-    const executor = createExecutor(new FakeAdapter(JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "已完成",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    })));
+    const executor = createExecutor(new FakeAdapter("已完成"));
 
     await executor.execute({
         goal: currentGoal,
@@ -516,26 +473,14 @@ test("Adapter 原始异常会原样传播且不会重试", async () => {
     assert.equal(adapter.requests.length, 1);
 });
 
-test("协议错误转换为不含原始输出的 Decide RuntimeFeedback", async () => {
+test("普通文本不会再按完成 JSON 协议解析", async () => {
     const currentGoal = createTestGoal("run-5");
     const adapter = new FakeAdapter("不是合法 JSON");
     const executor = createExecutor(adapter);
 
-    await assert.rejects(
-        executor.execute({
-            goal: currentGoal,
-            authorizedTools: [],
-            workingMemory: currentWorkingMemory,
-        }),
-        (error: unknown) => {
-            assert.ok(error instanceof ModelStageFeedbackError);
-            assert.equal(error.feedback.stage, "decide");
-            assert.equal(error.feedback.origin, "tool_input");
-            assert.equal(error.feedback.issues[0]?.code, "invalid_tool_arguments");
-            assert.equal(JSON.stringify(error.feedback).includes("不是合法 JSON"), false);
-            return true;
-        },
-    );
+    const result = await executor.execute({ goal: currentGoal, authorizedTools: [], workingMemory: currentWorkingMemory });
+    assert.equal(result.kind, "complete");
+    assert.equal(result.kind === "complete" && result.summary, "不是合法 JSON");
     assert.equal(adapter.requests.length, 1);
 });
 
@@ -580,16 +525,7 @@ function createStoredGoal(
 
 test("Runner 通过 LLMStepExecutor 兼容持久化终止 AgentDecision", async () => {
     const store = new InMemoryGoalStore();
-    const completeContent = JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "完成",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    });
-    const adapter = new SequenceAdapter([completeContent]);
+    const adapter = new SequenceAdapter(["完成"]);
     const executor = createExecutor(adapter);
     const trajectoryStore = createInMemoryTrajectoryStore();
     const runner = new Runner({
@@ -684,7 +620,7 @@ test("Runner 对未授权 Tool 保存稳定执行错误且不消费 Step", async
     assert.deepEqual((await store.restore(goalId))?.state.run, result.state);
 });
 
-test("Runner 将 AgentDecision 协议错误保存为稳定执行错误", async () => {
+test("Runner 将无工具普通正文直接保存为完成答复", async () => {
     const store = new InMemoryGoalStore();
     const adapter = new SequenceAdapter(["不是合法 JSON", "不是合法 JSON", "不是合法 JSON"]);
     const executor = createExecutor(adapter);
@@ -703,27 +639,14 @@ test("Runner 将 AgentDecision 协议错误保存为稳定执行错误", async (
         return;
     }
 
-    assert.equal(result.state.status, "failed");
-    assert.equal(result.state.stepCount, 0);
-    assert.equal(result.state.lastStep, undefined);
-    assert.equal(result.state.stopReason?.kind, "execution_error");
-    assert.equal(
-        result.state.stopReason?.kind === "execution_error"
-            ? result.state.stopReason.code
-            : undefined,
-        "INVALID_AGENT_DECISION",
-    );
-    assert.match(
-        result.state.stopReason?.kind === "execution_error"
-            ? result.state.stopReason.message
-            : "",
-        /Model output correction exhausted after three decide attempts/,
-    );
-    assert.equal(adapter.requests.length, 3);
+    assert.equal(result.state.status, "completed");
+    assert.equal(result.state.stepCount, 1);
+    assert.equal(result.state.stopReason, undefined);
+    assert.equal(adapter.requests.length, 1);
     assert.deepEqual((await store.restore(goalId))?.state.run, result.state);
 });
 
-test("Runner 将阶段 Adapter 原始错误作为执行错误保存且不伪造 Decision", async () => {
+test("Runner 保留 Adapter 阶段恢复点并传播原始错误，不伪造 Decision", async () => {
     const store = new InMemoryGoalStore();
     const adapterError = new Error("供应商连接失败");
     const adapter = new RejectingAdapter(adapterError);
@@ -736,46 +659,19 @@ test("Runner 将阶段 Adapter 原始错误作为执行错误保存且不伪造 
     });
 
     await createStoredGoal(store, "run-adapter");
-    const result = await runner.run({ goalId: goalId, runId: "run-adapter" });
+    await assert.rejects(runner.run({ goalId: goalId, runId: "run-adapter" }), adapterError);
 
-    assert.equal(result.ok, true);
-    if (!result.ok) {
-        return;
-    }
-
-    assert.equal(result.state.status, "failed");
-    assert.equal(result.state.stepCount, 0);
-    assert.equal(result.state.lastStep, undefined);
-    assert.equal(result.state.stopReason?.kind, "execution_error");
-    assert.equal(
-        result.state.stopReason?.kind === "execution_error" ? result.state.stopReason.code : undefined,
-        "INVALID_AGENT_DECISION",
-    );
     assert.equal(adapter.requests.length, 1);
-    assert.deepEqual((await store.restore(goalId))?.state.run, result.state);
-    assert.notEqual((await store.restore(goalId))?.state.messages.at(-1)?.content, adapterError.message);
+    const snapshot = await store.restore(goalId);
+    assert.equal(snapshot?.state.run.status, "running");
+    assert.ok(snapshot?.state.run.pendingModelRepair);
+    assert.notEqual(snapshot?.state.messages.at(-1)?.content, adapterError.message);
 });
 
 test("LLMStepExecutor: 连续调用能感知 bindingProvider 发布的新 generation 和新 Adapter", async () => {
     const trajectoryStore = createInMemoryTrajectoryStore();
-    const adapter1 = new FakeAdapter(JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "第一代完成",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    }));
-    const adapter2 = new FakeAdapter(JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "第二代完成",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    }));
+    const adapter1 = new FakeAdapter("第一代完成");
+    const adapter2 = new FakeAdapter("第二代完成");
 
     const initialBinding = createModelExecutionBinding({
         generation: 1,
@@ -850,15 +746,7 @@ test("LLMStepExecutor: 进行中的 execute 调用保持旧 generation，外部�
             return adapter1Promise.then(response => toolResponseFixture(readAssistantText(response)));
         },
     };
-    const adapter2 = new FakeAdapter(JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "第二代",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    }));
+    const adapter2 = new FakeAdapter("第二代");
 
     const initialBinding = createModelExecutionBinding({
         generation: 1,
@@ -906,15 +794,7 @@ test("LLMStepExecutor: 进行中的 execute 调用保持旧 generation，外部�
     bindingManager.publish(candidateBinding);
 
     // 释放 adapter1
-    resolveAdapter1(blockResponse({ type: "text", format: "json", text: JSON.stringify({
-            result: {
-                kind: "complete",
-                summary: "第一代挂起完成",
-                evidenceSequences: [],
-                memoryPatch: null,
-                contextNotes: null,
-            },
-        }) }));
+    resolveAdapter1(blockResponse({ type: "text", format: "plain", text: "第一代挂起完成" }));
 
     const decision = await executePromise;
     assert.equal(decision.kind, "complete");
@@ -982,9 +862,7 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
                 throw new Error("final completion must not make another model call");
             }
             assert.equal(requests.length, 4);
-            const events = await trajectoryStore.read({ goalId, runId: "run-repair-read" });
-            const evidence = events.filter(event => event.payload.type === "observation_recorded").at(-1)!;
-            return call("system_complete_task", { summary: "The rules require source inspection and evidence.", evidenceSequences: [evidence.sequence], memoryPatch: null });
+            return blockResponse({ type: "text", format: "plain", text: "The rules require source inspection and evidence." });
         },
     };
     const created = createGoal({
@@ -1023,20 +901,20 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
 });
 
 {
-    test(`Decide accepts text JSON and trace-shaped text as an assistant message`, async () => {
+    test(`Decide treats a normal text response as the completed Run answer`, async () => {
         const adapter: LLMAdapter = { async generate() {
             return blockResponse({ type: "text", format: "json", text: '{"result":{"kind":"complete","summary":"done","completionEvidence":[],"memoryPatch":null}}' });
         } };
         const jsonLike = await createExecutor(adapter).decide({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] });
-        assert.equal(jsonLike.kind, "assistant_message");
-        assert.equal(jsonLike.kind === "assistant_message" && jsonLike.text, '{"result":{"kind":"complete","summary":"done","completionEvidence":[],"memoryPatch":null}}');
+        assert.equal(jsonLike.kind, "decision");
+        assert.equal(jsonLike.kind === "decision" && jsonLike.decision.kind, "complete");
 
         const traceAdapter: LLMAdapter = { async generate() {
             return blockResponse({ type: "text", format: "plain", text: 'I need to read the workspace.\n{"result":{"kind":"tool_call","action":{"toolId":"read_file","input":{"path":"README.md"}}}}' });
         } };
         const traceShaped = await createExecutor(traceAdapter).decide({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] });
-        assert.equal(traceShaped.kind, "assistant_message");
-        assert.equal(traceShaped.kind === "assistant_message" && traceShaped.text.includes("I need to read the workspace."), true);
+        assert.equal(traceShaped.kind, "decision");
+        assert.equal(traceShaped.kind === "decision" && traceShaped.decision.kind, "complete");
     });
 
     test(`Decide accepts multiple calls as an ordered batch preserving callId order`, async () => {
@@ -1059,22 +937,22 @@ test("Runner 在读取请求纠错后继续取证，反馈和无效调用不进�
         );
     });
 
-    test(`Decide ignores accompanying text and decodes only a declared call`, async () => {
+    test(`Decide ignores accompanying text and decodes only a declared control call`, async () => {
         const adapter: LLMAdapter = { async generate() {
             return blockResponse(
                 { type: "text", format: "plain", text: 'not JSON or a decision' },
-                { type: "tool_call", callId: "trace-valid", toolId: "system_complete_task", argumentsJson: '{"summary":"Declared result","evidenceSequences":[],"memoryPatch":null}' },
+                { type: "tool_call", callId: "trace-valid", toolId: "system_wait_for_input", argumentsJson: '{"reason":"Declared result","memoryPatch":null}' },
             );
         } };
         const result = await createExecutor(adapter).execute({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory });
-        assert.equal(result.kind, "complete");
-        assert.equal(result.kind === "complete" && result.summary, "Declared result");
+        assert.equal(result.kind, "wait");
+        assert.equal(result.kind === "wait" && result.reason, "Declared result");
     });
 }
 
-test("invalid completion memory patch retains field feedback in the tool protocol", async () => {
+test("invalid wait memory patch retains field feedback in the tool protocol", async () => {
     const adapter: LLMAdapter = { async generate() {
-        return blockResponse({ type: "tool_call", callId: "bad-patch", toolId: "system_complete_task", argumentsJson: '{"summary":"done","evidenceSequences":[],"memoryPatch":"__lazygoal_null__"}' });
+        return blockResponse({ type: "tool_call", callId: "bad-patch", toolId: "system_wait_for_input", argumentsJson: '{"reason":"done","memoryPatch":"__lazygoal_null__"}' });
     } };
     await assert.rejects(createExecutor(adapter).execute({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory }), (error: unknown) => {
         assert.ok(error instanceof ModelStageFeedbackError);
@@ -1084,13 +962,14 @@ test("invalid completion memory patch retains field feedback in the tool protoco
 });
 
 {
-    test(`Decide accepts zero calls with non-empty text as an assistant message`, async () => {
+    test(`Decide maps zero-tool plain text to a final answer`, async () => {
         const adapter: LLMAdapter = { async generate() {
             return blockResponse({ type: "text", format: "plain", text: "我已看完目录结构，先说明我的判断，再决定下一步。" });
         } };
         const result = await createExecutor(adapter).decide({ goal: createTestGoal(), authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] });
-        assert.equal(result.kind, "assistant_message");
-        assert.equal(result.kind === "assistant_message" && result.text, "我已看完目录结构，先说明我的判断，再决定下一步。");
+        assert.equal(result.kind, "decision");
+        assert.equal(result.kind === "decision" && result.decision.kind, "complete");
+        assert.equal(result.kind === "decision" && result.decision.kind === "complete" && result.decision.summary, "我已看完目录结构，先说明我的判断，再决定下一步。");
     });
 
     test(`Decide classifies empty or reasoning-only output as no usable result`, async () => {
@@ -1106,7 +985,7 @@ test("invalid completion memory patch retains field feedback in the tool protoco
     });
 }
 
-test("Runner 把零调用正文本提交为 Assistant 消息，不推进 Step 并在有界尝试后失败", async () => {
+test("Runner 把零工具普通正文流式提交为最终答复并结束 Run", async () => {
     const store = new InMemoryGoalStore();
     const trajectoryStore = createInMemoryTrajectoryStore();
     const executed: string[] = [];
@@ -1132,20 +1011,18 @@ test("Runner 把零调用正文本提交为 Assistant 消息，不推进 Step �
     const result = await runner.run({ goalId, runId: "run-assistant-text" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.state.status, "failed");
+    assert.equal(result.state.status, "completed");
     assert.deepEqual(executed, [], "零调用正文不得触发工具执行");
-    assert.equal(result.state.stepCount, 0, "零调用正文不得推进 Step");
+    assert.equal(result.state.stepCount, 1, "普通正文终答结算一个 Step");
     const messages = (await store.restore(goalId))!.state.messages;
-    const committed = messages.filter(message => message.role === "assistant" && readModelMessageText(message).startsWith("我先说明判断"));
-    assert.equal(committed.length, 3, "三次尝试的正文都应已提交");
+    const committed = messages.filter(message => message.role === "assistant" && message.purpose === "answer" && readModelMessageText(message).startsWith("我先说明判断"));
+    assert.equal(committed.length, 1, "正常结束的普通正文应保存为单条答复");
     const events = await trajectoryStore.read({ goalId, runId: "run-assistant-text" });
     const feedback = events.filter(event => event.payload.type === "model_repair_feedback_recorded");
-    assert.equal(feedback.length, 3, "每次失败尝试都应记录一次反馈，用尽后终结");
-    assert.ok(feedback.every(event => event.payload.type === "model_repair_feedback_recorded"
-        && event.payload.feedback.code === "NO_USABLE_RESULT"));
+    assert.equal(feedback.length, 0, "普通正文终答不应被当作零调用错误修复");
 });
 
-test("Runner 的不推进预算与协议纠错预算互不占用", async () => {
+test("Runner 执行 Think 后接受普通正文终答", async () => {
     const store = new InMemoryGoalStore();
     const trajectoryStore = createInMemoryTrajectoryStore();
     const registry = new InMemoryToolRegistry([createTestToolRegistration({
@@ -1158,48 +1035,10 @@ test("Runner 的不推进预算与协议纠错预算互不占用", async () => {
     const adapter: LLMAdapter = {
         async generate(request) {
             requests.push(request);
-            // 2 次零调用正文本 + 2 次 Tool 输入纠错 + 1 次零调用正文本：共享预算会在第 4 次前终止，
-            // 独立预算下两类各自 3 次，因此可以走到第 5 次。
-            if (requests.length === 1 || requests.length === 2 || requests.length === 5) {
-                return blockResponse({ type: "text", format: "plain", text: `第 ${requests.length} 次只说话。` });
-            }
-            return blockResponse({ type: "tool_call", callId: `call-${requests.length}`, toolId: "read_file", argumentsJson: JSON.stringify({ command: "ls" }) });
-        },
-    };
-    const created = createGoal({
-        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: goalId, runId: "run-independent-budget", intent: "Explain the workspace", promptBundleVersion: 1,
-        profile: { ...profile, toolIds: ["read_file"] } });
-    await store.save(created);
-    const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter), toolRegistry: registry });
-    const result = await runner.run({ goalId, runId: "run-independent-budget" });
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    assert.equal(requests.length, 5, "两类预算独立时第 5 次调用仍可发生");
-    assert.equal(result.state.status, "failed");
-    const events = await trajectoryStore.read({ goalId, runId: "run-independent-budget" });
-    const codes = events.filter(event => event.payload.type === "model_repair_feedback_recorded")
-        .map(event => event.payload.type === "model_repair_feedback_recorded" ? event.payload.feedback.code : "");
-    assert.deepEqual(codes, ["NO_USABLE_RESULT", "NO_USABLE_RESULT", "INVALID_LLM_RESPONSE", "INVALID_LLM_RESPONSE", "NO_USABLE_RESULT"]);
-});
-
-test("Runner 在有效 request_think 后重新开始不推进计数", async () => {
-    const store = new InMemoryGoalStore();
-    const trajectoryStore = createInMemoryTrajectoryStore();
-    const registry = new InMemoryToolRegistry([createTestToolRegistration({
-        definition: createTestToolDefinition("read_file", objectInputSchema({ path: { type: "string" } }), {
-            description: "Read a file", isReadOnly: true }),
-        replayPolicy: "safe", validate: () => ({ ok: true }),
-        async execute() { return { kind: "success", output: { text: "ok" }, summary: "Observed" }; },
-    })]);
-    const requests: LLMRequest[] = [];
-    const adapter: LLMAdapter = {
-        async generate(request) {
-            requests.push(request);
-            // 2 次零调用正文本 → 1 次 request_think → 再 2 次零调用正文本。
-            if (requests.length === 3) {
+            if (requests.length === 1) {
                 return blockResponse({ type: "tool_call", callId: "think-1", toolId: "system_request_think", argumentsJson: JSON.stringify({ goal: "比较两种修复方案" }) });
             }
-            return blockResponse({ type: "text", format: "plain", text: `第 ${requests.length} 次只说话。` });
+            return blockResponse({ type: "text", format: "plain", text: "检查完成，以下是结果。" });
         },
     };
     const created = createGoal({
@@ -1210,7 +1049,8 @@ test("Runner 在有效 request_think 后重新开始不推进计数", async () =
     const result = await runner.run({ goalId, runId: "run-think-reset" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(requests.length >= 4, true, "request_think 后必须还能继续 Decide");
+    assert.equal(result.state.status, "completed");
+    assert.equal(requests.length, 3);
     const events = await trajectoryStore.read({ goalId, runId: "run-think-reset" });
     assert.equal(events.filter(event => event.payload.type === "think_requested").length, 1);
 });
@@ -1266,10 +1106,10 @@ test("Runner 按模型返回顺序执行多调用批次，各计一次 Step 且 
     const result = await runner.run({ goalId, runId: "run-batch-order" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    // 只验证批次执行；桩在批次后只返回文本，因此按不推进类预算终态失败。
-    assert.equal(result.state.status, "failed");
+    // 工具批次执行后，普通正文响应结束 Run。
+    assert.equal(result.state.status, "completed");
     assert.deepEqual(executed, ["a.md", "b.md", "c.md"], "必须按模型返回顺序执行");
-    assert.equal(result.state.stepCount, 3, "每个 Action 的成功结果各计一次 Step");
+    assert.equal(result.state.stepCount, 4, "三个 Action 和最终答复各计一次 Step");
     const events = await trajectoryStore.read({ goalId, runId: "run-batch-order" });
     const observations = events.filter(event => event.payload.type === "observation_recorded");
     assert.equal(observations.length, 3);
@@ -1319,7 +1159,7 @@ test("Runner 顺序执行两调用批次后回到模型并正常终止", async (
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.deepEqual(executed, ["a.md", "b.md"]);
-    assert.equal(result.state.stepCount, 2);
+    assert.equal(result.state.stepCount, 3);
 });
 
 test("OpenAI-compatible Decide executes a multi-call response in order and preserves tool call history", async () => {
@@ -1348,13 +1188,11 @@ test("OpenAI-compatible Decide executes a multi-call response in order and prese
         async generate(request) {
             requests.push(request);
             const response = requests.length === 1
-                ? blockResponse({ type: "text", format: "plain", text: "I will read a.md and b.md." })
-                : requests.length === 2
-                    ? blockResponse(
+                ? blockResponse(
                     { type: "tool_call", callId: "call-a", toolId: "read_a", argumentsJson: '{"path":"a.md"}' },
                     { type: "tool_call", callId: "call-b", toolId: "read_b", argumentsJson: '{"path":"b.md"}' },
                 )
-                    : requests.length === 3
+                : requests.length === 2
                         ? blockResponse({ type: "tool_call", callId: "call-invalid", toolId: "read_a", argumentsJson: "{}" })
                         : blockResponse({ type: "tool_call", callId: "wait-1", toolId: "system_wait_for_input", argumentsJson: '{"reason":"等待外部信息"}' });
             return { ...response, continuation: { identity } };
@@ -1393,22 +1231,18 @@ test("OpenAI-compatible Decide executes a multi-call response in order and prese
     if (!result.ok) return;
     assert.equal(result.state.status, "waiting");
     assert.deepEqual(executed, ["a.md", "b.md"]);
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 3);
     assert.equal(requests[0]?.toolChoice, "auto");
     assert.equal(requests[1]?.toolChoice, "auto");
     assert.equal(requests[2]?.toolChoice, "auto");
-    assert.equal(requests[3]?.toolChoice, "auto");
-    const firstReplyMessages = requests[1]?.messages.filter(message => message.role === "assistant"
-        && readModelMessageText(message).includes("I will read a.md and b.md.")) ?? [];
-    assert.deepEqual(firstReplyMessages.map(message => ({ role: message.role, content: readModelMessageText(message).slice(-800) })), []);
-    const batchMessage = requests[2]?.messages.find(message => message.role === "assistant"
+    const batchMessage = requests[1]?.messages.find(message => message.role === "assistant"
         && readModelToolCalls(message).some(call => call.callId === "call-a"));
     assert.ok(batchMessage?.role === "assistant");
     assert.deepEqual(readModelToolCalls(batchMessage).map(call => call.callId), ["call-a", "call-b"]);
-    assert.deepEqual(requests[2]?.messages.flatMap(message => message.role === "tool"
+    assert.deepEqual(requests[1]?.messages.flatMap(message => message.role === "tool"
         ? [[message.callId, JSON.parse(message.content).observation.output.value.text]]
         : []), [["call-a", "a.md"], ["call-b", "b.md"]]);
-    assert.equal(requests[3]?.messages.some(message => message.role === "assistant"
+    assert.equal(requests[2]?.messages.some(message => message.role === "assistant"
         && readModelToolCalls(message).some(call => call.callId === "call-invalid")), false);
     const parseFeedback = (request: LLMRequest | undefined, code: string) => request?.messages
         .filter((message): message is Extract<typeof message, { readonly role: "user" }> => message.role === "user")
@@ -1417,8 +1251,7 @@ test("OpenAI-compatible Decide executes a multi-call response in order and prese
             catch { return undefined; }
         })
         .find(message => message?.source === "runtime_feedback" && message.issues?.some(issue => issue.code === code));
-    assert.ok(parseFeedback(requests[1], "no_usable_result"));
-    assert.ok(parseFeedback(requests[3], "missing_field"));
+    assert.ok(parseFeedback(requests[2], "missing_field"));
 });
 
 test("Runner 在批次中途需要审批时停止后续执行并保留已执行结果与剩余队列", async () => {

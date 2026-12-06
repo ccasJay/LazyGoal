@@ -206,15 +206,6 @@ function systemToolBindings(): SystemToolBindingSet {
             required: ["feature", "content"],
             additionalProperties: false,
         }),
-        completeRun: binding("test.system.complete-run", {
-            type: "object",
-            properties: {
-                summary: { type: "string" },
-                evidenceSequences: { type: "array", items: { type: "number" } },
-            },
-            required: ["summary", "evidenceSequences"],
-            additionalProperties: false,
-        }),
         waitForInput: binding("test.system.wait", {
             type: "object",
             properties: { reason: { type: "string" } },
@@ -379,13 +370,13 @@ test("授权工具、阶段与模式动态组合 Provider Schema", () => {
         authorizedTools: [writeTool("write_file"), readTool("read_file")],
     }, bindings);
     const branches = anyOfBranches(bundle);
-    assert.equal(branches.length, 11);
+    assert.equal(branches.length, 10);
     assert.deepEqual(branchToolIds(branches), ["read_file", "write_file"]);
     assert.deepEqual(branchKinds(branches).slice(0, 2), ["tool_call", "tool_call"]);
 
     const noTools = createBoundModelOutputContractBundle({ kind: "executing", authorizedTools: [] }, bindings);
     assert.equal(anyOfBranches(noTools).some((branch) => branchKinds([branch])[0] === "tool_call"), false);
-    assert.equal(anyOfBranches(noTools).length, 9);
+    assert.equal(anyOfBranches(noTools).length, 8);
 
     const think = createBoundModelOutputContractBundle({
         kind: "executing",
@@ -600,7 +591,7 @@ test("统一工具声明按模式组合并复用同源绑定解码", () => {
 
     const normal = createBoundUnifiedToolDeclarations(tools, bindings);
     const normalIds = normal.map((declaration) => declaration.id);
-    assert.ok(normalIds.includes("system_complete_task"));
+    assert.equal(normalIds.includes("system_complete_task"), false);
     assert.ok(normalIds.includes("system_find_tools"));
     assert.ok(normalIds.includes("ask_user"));
     assert.equal(normalIds.includes("system_update_plan_route"), false);

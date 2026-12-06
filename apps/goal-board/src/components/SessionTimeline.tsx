@@ -8,7 +8,7 @@ import type {
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { RunArtifacts } from "./RunArtifacts";
-import { livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
+import { hideMessagesCoveredByLiveText, livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
 import type { LiveTextBlock } from "../live-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
 import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, stageSectionIdentity } from "../stage-section-presentation";
@@ -72,7 +72,7 @@ const SessionMessage = memo(function SessionMessage({
  * @example
  * ```tsx
  * <SessionTimeline projection={projection} currentRunId={state.currentRunId} runStatus={state.runStatus}
- *   olderAvailable={page.range.olderAvailable} showExecutionFacts liveActivity={null} streamConnected
+ *   olderAvailable={page.range.olderAvailable} showExecutionFacts streamConnected
  *   brandMark={brandMark} />
  * ```
  */
@@ -89,10 +89,12 @@ export interface SessionTimelineProps {
   readonly loadingEarlier?: boolean;
   /** 是否显示技术事实；公开 Think 摘要、工具摘要、异常及 Run／阶段边界始终可见。 */
   readonly showExecutionFacts: boolean;
-  /** 当前安全状态摘要；不从未提交工具参数生成文案。 */
-  readonly liveActivity: string | null;
   /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
   readonly livePreviews?: readonly LiveTextBlock[];
+  /** 已接收或仍待展示的正文来源；用于在首帧显示前隐藏同源检查点。 */
+  readonly liveTextSourceKeys?: ReadonlySet<string>;
+  /** Run 已完成但其接收正文仍在短时追赶队列时，继续展示逐帧正文。 */
+  readonly showCompletedTextPreview?: boolean;
   /** Activity 页是否包含当前 Run 的记录；省略时按存在处理。 */
   readonly currentRunPresent?: boolean;
   /** 当前连接观察到的有界执行进度；归入已保存节点详情或临时步骤，等待模型响应时仅保留状态行，不显示连接诊断，也不充当已保存历史。 */
@@ -205,7 +207,7 @@ export function runVisibleEntries(entries: readonly SessionTimelineEntry[], expa
  * ```tsx
  * <SessionTimeline projection={projection} currentRunId={state.currentRunId} runStatus={state.runStatus}
  *   olderAvailable={page.range.olderAvailable} showExecutionFacts={false}
- *   liveActivity={liveActivity} streamConnected={streamConnected} brandMark={brandMark} />
+ *   streamConnected={streamConnected} brandMark={brandMark} />
  * ```
  */
 export function SessionTimeline({
@@ -215,8 +217,9 @@ export function SessionTimeline({
   olderAvailable,
   loadingEarlier = false,
   showExecutionFacts,
-  liveActivity,
   livePreviews = [],
+  liveTextSourceKeys,
+  showCompletedTextPreview = false,
   currentRunPresent = true,
   progressEntries = [],
   streamConnected,
@@ -235,6 +238,14 @@ export function SessionTimeline({
 }: SessionTimelineProps) {
   const [expandedGroups, setExpandedGroups] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [expandedRuns, setExpandedRuns] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [progressNow, setProgressNow] = useState(Date.now);
+  const hasTextProgress = runStatus === "running"
+    && progressEntries.some((entry) => entry.runId === currentRunId && entry.kind === "assistant_text_delta");
+  useEffect(() => {
+    if (!hasTextProgress) return;
+    const timer = window.setInterval(() => setProgressNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [hasTextProgress]);
   const toggleGroup = useCallback((groupId: string, expanded: boolean) => {
     setExpandedGroups((current) => {
       const next = new Map(current);
@@ -270,8 +281,9 @@ export function SessionTimeline({
     target.set(key, [...(target.get(key) ?? []), entry]);
   }
   const options = {
-    currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus, liveActivity,
+    currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus,
     streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem,
+    progressEntries, now: progressNow,
     latestProgressId: progress.at(-1)?.id,
     onToggleGroup: toggleGroup, onOpenTrajectory, laterAnswers, onLoadEarlier, onLoadNewer,
     olderAvailable, newerItemCount,
@@ -283,14 +295,12 @@ export function SessionTimeline({
   const renderStepGroup = (unitId: string, entries: readonly ExecutionProgressEntry[]) => {
     const latest = entries.at(-1)!;
     const compact = compactStepKinds.has(latest.kind);
-    const waitingForModel = latest.kind === "model_started";
-    const label = compact && !streamConnected ? "Reconnecting" : latest.label;
-    const icon = !streamConnected || waitingForModel ? <Clock3 />
-      : latest.kind === "tool_finished" ? <Save />
-        : latest.kind === "tool_attempt_failed" ? <CircleAlert />
-          : <LoaderCircle className="activity-spinner" />;
+    const label = compact && !streamConnected ? "Reconnecting…" : latest.label;
+    if (compact) return <ExecutionStatusLine key={unitId} label={label} connected={streamConnected} runId={currentRunId} />;
+    const icon = !streamConnected ? <Clock3 />
+      : latest.kind === "tool_attempt_failed" ? <CircleAlert />
+        : <LoaderCircle className="activity-spinner" />;
     const line = <TraceLine status="running"><TraceIcon>{icon}</TraceIcon><TraceTitle>{label}</TraceTitle></TraceLine>;
-    if (compact) return <div key={unitId} className="timeline-fact timeline-step-summary" data-run-id={currentRunId} role="status">{line}</div>;
     return <TraceCollapsible key={unitId} defaultOpen className="timeline-fact" data-run-id={currentRunId} data-execution-unit-id={unitId}>
       <TraceCollapsibleTrigger className="timeline-step-trigger">{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent><StepProgressDetails entries={entries} active={latest.id === progress.at(-1)?.id} currentInHeading streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} /></TraceCollapsibleContent>
@@ -301,7 +311,17 @@ export function SessionTimeline({
     ? entry.liveOrder
     : entry.kind === "activity" ? entry.liveOrder : undefined;
 
-  const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
+  const liveEntriesFromPreview = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent, showCompletedTextPreview);
+  const liveEntries = liveTextSourceKeys === undefined
+    ? liveEntriesFromPreview
+    : liveEntriesFromPreview.filter((entry) => {
+      if (entry.kind !== "live-preview" || entry.channel === "reasoning") return true;
+      if (liveTextSourceKeys.has(entry.sourceKey)) return true;
+      return !projection.items.some((item) => item.kind === "message"
+        && item.role === "assistant"
+        && item.sourceKey === entry.sourceKey);
+    });
+  const visibleProjectionItems = hideMessagesCoveredByLiveText(projection.items, liveEntries, liveTextSourceKeys);
 
   /** 按真实 executionUnitId 把已归属的实时思考块从尾部拆分出来；若存在活跃执行中的 Stage，未归属的进行中思考一并归位到该 Stage 末尾，避免落盘前后左右跳位。 */
   const partitionReasoningForEntries = (
@@ -362,12 +382,38 @@ export function SessionTimeline({
     live: readonly SessionTimelineEntry[] = [],
     renderOptions: TimelineRenderOptions = options,
   ) => {
+    const latestTextProgress = [...renderOptions.progressEntries].reverse().find((entry) =>
+      entry.runId === renderOptions.currentRunId && entry.kind === "assistant_text_delta");
+    const hasVisibleRunText = [...visible, ...live].some((entry) => entry.kind === "message"
+      ? entry.role === "assistant" && entry.runId === renderOptions.currentRunId && entry.content.length > 0
+      : entry.kind === "live-preview" && entry.channel !== "reasoning"
+        && entry.runId === renderOptions.currentRunId && entry.content.length > 0);
+    const responseIsArriving = hasVisibleRunText
+      && renderOptions.runStatus === "running"
+      && renderOptions.streamConnected
+      && latestTextProgress !== undefined
+      && renderOptions.now - latestTextProgress.lastObservedAt < 60_000;
+    const activeTextPreview = live.some((entry) => entry.kind === "live-preview"
+      && entry.channel !== "reasoning" && entry.active && entry.content.length > 0)
+      && hasVisibleRunText
+      && (latestTextProgress === undefined || renderOptions.now - latestTextProgress.lastObservedAt < 60_000);
+    const activeLivePreview = live.some((entry) => entry.kind === "live-preview" && entry.active);
     const streamingActive = streamConnected && (
-      live.some((entry) => entry.kind === "live-preview" && entry.active)
+      activeLivePreview
       || (renderOptions.activeStageReasoning?.some((entry) => entry.active) ?? false)
+      || responseIsArriving
     );
+    const actionProgress = selectActionProgress(visible, renderOptions.currentRunId, renderOptions.progressByItem);
     const visiblePending = [...pending.entries()]
-      .filter(([, entries]) => !streamingActive || !streamingRedundantStepKinds.has(entries.at(-1)?.kind ?? ""));
+      .filter(([, entries]) => {
+        const latest = entries.at(-1);
+        if (latest === undefined) return false;
+        const compact = compactStepKinds.has(latest.kind);
+        if (compact && actionProgress.inProgress) return false;
+        const stale = compact && actionProgress.latestToolStartOrder !== undefined
+          && latest.order < actionProgress.latestToolStartOrder;
+        return !stale && (!streamingActive || !streamingRedundantStepKinds.has(latest.kind));
+      });
     let latestCompactUnitId: string | undefined;
     let latestCompactOrder = -1;
     for (const [unitId, entries] of visiblePending) {
@@ -386,7 +432,7 @@ export function SessionTimeline({
       ...visiblePending
         .filter(([unitId, entries]) => !compactStepKinds.has(entries.at(-1)?.kind ?? "") || unitId === latestCompactUnitId)
         .map(([unitId, entries]) => ({
-          order: entries[0]?.order ?? 0,
+          order: entries.at(-1)?.order ?? 0,
           key: `steps:${unitId}`,
           node: renderStepGroup(unitId, entries),
         })),
@@ -417,7 +463,7 @@ export function SessionTimeline({
       )}
       {runs.map(run => {
         const expanded = isRunExpanded(expandedRuns, run.runId);
-        const entries = projection.items.filter(item => item.runId === run.runId && item.kind !== "run");
+        const entries = visibleProjectionItems.filter(item => item.runId === run.runId && item.kind !== "run");
         const firstMessage = entries.find((entry): entry is Extract<SessionTimelineEntry, { kind: "message" }> => entry.kind === "message");
         const hasLeadingUserMessage = run.position.runOrder > 0 && firstMessage?.role === "user";
         const visible = runVisibleEntries(entries, expanded);
@@ -490,8 +536,8 @@ export function SessionTimeline({
           ...(activeStageReasoning.length === 0 ? {} : { activeStageReasoning }),
         };
         return <>
-          {renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), flatOptions)}
-          {renderLiveTail(projection.items, pendingSteps, tailLive, flatOptions)}
+          {renderTimelineEntries(visibleProjectionItems.filter(item => liveOrderOf(item) === undefined), flatOptions)}
+          {renderLiveTail(visibleProjectionItems, pendingSteps, tailLive, flatOptions)}
         </>;
       })()}
       {savedContentCount === 0 && (
@@ -505,6 +551,47 @@ export function SessionTimeline({
       )}
     </div>
   );
+}
+
+function selectActionProgress(
+  entries: readonly SessionTimelineEntry[],
+  runId: string,
+  progressByItem: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
+): { readonly inProgress: boolean; readonly latestToolStartOrder?: number } {
+  let inProgress = false;
+  let latestToolStartOrder: number | undefined;
+  for (const entry of entries) {
+    if (entry.kind !== "activity" || entry.runId !== runId) continue;
+    const progress = progressByItem.get(entry.itemId) ?? [];
+    for (const member of entry.group.members) {
+      if (member.status === "running" || member.status === "retrying" || member.status === "pending-result") {
+        inProgress = true;
+      }
+      for (const event of progress) {
+        const matches = event.actionId !== undefined
+          ? event.actionId === member.actionId
+          : event.executionUnitId !== undefined && event.executionUnitId === member.executionUnitId;
+        if (matches && event.kind === "tool_started"
+          && (latestToolStartOrder === undefined || event.order > latestToolStartOrder)) {
+          latestToolStartOrder = event.order;
+        }
+      }
+    }
+  }
+  return { inProgress, ...(latestToolStartOrder === undefined ? {} : { latestToolStartOrder }) };
+}
+
+function ExecutionStatusLine({ label, connected, runId }: {
+  readonly label: string;
+  readonly connected: boolean;
+  readonly runId: string;
+}) {
+  return <div className="timeline-fact timeline-step-summary" data-run-id={runId} role="status">
+    <TraceLine status={connected ? "running" : undefined}>
+      <TraceIcon>{connected ? <LoaderCircle className="activity-spinner" /> : <Clock3 />}</TraceIcon>
+      <TraceTitle>{label}</TraceTitle>
+    </TraceLine>
+  </div>;
 }
 
 function StepProgressDetails({ entries, active, currentInHeading = false, streamConnected, onOpenTrajectory }: {
@@ -559,13 +646,14 @@ type TimelineRenderOptions = {
     readonly stages: SessionTimelineProjection["stages"];
     readonly actionGroups: SessionTimelineProjection["actionGroups"];
     readonly runStatus: SessionTimelineProps["runStatus"];
-    readonly liveActivity: string | null;
     readonly streamConnected: boolean;
     readonly showExecutionFacts: boolean;
     readonly brandMark: string;
     readonly supervisor: boolean;
     readonly expandedGroups: ReadonlyMap<string, boolean>;
     readonly progressByItem: ReadonlyMap<string, readonly ExecutionProgressEntry[]>;
+    readonly progressEntries: readonly ExecutionProgressEntry[];
+    readonly now: number;
     readonly latestProgressId: number | undefined;
     readonly onToggleGroup: (groupId: string, expanded: boolean) => void;
     readonly onOpenTrajectory: SessionTimelineProps["onOpenTrajectory"];

@@ -17,7 +17,7 @@
 | Run 内消息位置 | `afterSequence` 指消息所锚定的已提交事实；模型公开正文以同一次调用先行提交的响应或上下文帧锚定，其余消息以提交边界内最后一条已提交事实锚定，首事实前为 0。同锚点 `order` 按 Snapshot 顺序从 0 连续编号，同一 Run 内位置单调。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 终态事实认领 | 终态提交按提交身份复用未提交 tail 中的同一事实并纳入边界；本次追加新终态事实时边界照常推进，读取视图只保留该 Run 最后一种终态类型，水位内被取代的旧终态事实不出现在已提交视图或 tail 中。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts)、[轨迹契约](../src/trajectory.ts) |
 | 消息来源 | 描述消息为什么存在的判别式来源：基础输入、交互回复、模型正文块、被接受的完成候选、宿主执行或 Runtime 通知；参与提交重试核对与原生历史去重。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
-| 助手消息用途 | `process` 是模型公开过程正文，`answer` 是被审查接受的最终答复，`notice` 是等待、失败等 Runtime 通知。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
+| 助手消息用途 | `process` 是模型公开过程正文，`answer` 是通过完成门禁并随 Run 终态提交的最终答复，`notice` 是等待、失败等 Runtime 通知。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 同源幂等提交 | 同一来源重试返回已提交的原消息身份，不追加第二条；同一来源正文不一致时明确失败，不覆盖已提交正文。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 会话输入受理 | 在短提交边界内保存一条带稳定身份的输入并返回收据；受理不等于应用。 | [Goal Runtime](../README.md) | [输入受理边界](../src/session-admission.ts) |
 | 长期 Session | 稳定 Goal 句柄与只读状态投影；创建、连接与输入受理复用同一 Runtime 执行规则。创建身份是 Goal ID、首个 inputId 与规范化正文摘要；同身份重试返回原收据且不隐式推进。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
@@ -43,13 +43,13 @@
 | 正文来源键 | 公开正文增量与已提交消息共用的来源判定：`model_text:<modelCallId>:<blockIndex>` 或 `stage_output:<executionUnitId>:<blockIndex>`；同文异源保持不同键。 | [Goal Runtime](../README.md) | [消息来源键](../src/goal-message.ts) |
 | 正文增量位置 | 本次增量在未截断块正文中的 UTF-16 起始位置；公开投影截断不改变后续位置，消费者据此判断同一块内是否连续。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 正文来源作废 | Runtime 确认某个正文来源不会提交时发布的 `text_invalidated`：只释放临时正文，不改变工具执行、审核或持久化。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
-| 正式消息通知 | 保存成功后按稳定 `messageId`、用途、来源与提交修订通知；重复同步只更新同一条消息。Supervisor 保存边界可直接携带有界正文，供页面在 Activity 更新前显示已提交答复。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
+| 正式消息通知 | 保存成功后按稳定 `messageId`、用途、来源与提交修订通知；模型／阶段正文附带 `sourceKey`，重复同步只更新同一条消息。页面可关联同源实时块，避免短检查点与增长中的正文重复显示。Supervisor 保存边界可直接携带有界正文。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts)、[会话状态投影](../src/session.ts) |
 | 有界消息范围 | 状态同步只携带消息总数、末尾身份与最近摘要；完整正文按 `messageId` 另行只读读取。 | [Goal Runtime](../README.md) | [会话状态投影](../src/session.ts) |
 | 输出恢复来源 | 重建订阅先给出一致状态与消息范围；实时正文与思考摘要不跨连接重放，末次通知丢失由只读核对发现。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |
 | 有界消息查询 | 按稳定身份分页读取正式消息与正文：页大小 50／100，正文上限 64,000，翻页区间由首批固定。 | [Goal Runtime](../README.md) | [消息查询](../src/session-message-query.ts) |
-| 完成候选生命周期 | 完成工具参数只在模型响应终态后解码为内部决策，不作为会话预览发布；只有通过确定性门禁并与 Run 终态一起保存后，答复才进入正式消息历史。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
-| 最终完成提交 | 最终 `complete` 只经确定性门禁与提交门保存；保存结果未知时按 Goal、Run 与答复来源回读 Snapshot 核验，已保存按成功结算。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
-| 中间阶段审查 | `run_stage_complete` 仍须模型审查；拒绝按现有规则继续同一 Run。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts)、[Stage 规则](../src/run-stage.ts) |
+| 普通正文终答 | 模型普通正文增量实时发布并批次持久化；无工具调用的正常响应结束将同源过程消息提升为答复并结束 Run。 | [Goal Runtime](../README.md) | [模型流提交](../src/runner.ts)、[答复消息](../src/goal-message.ts) |
+| 最终完成提交 | Runtime 将模型无工具响应转换为内部 `complete`，与答复消息和 Run 终态一并提交；正常结束不要求模型提交证据序号或额外模型审查。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 可选 Run 阶段 | 阶段不限制业务工具执行；`run_stage_complete` 在身份与状态校验后直接记录接受，不额外发起模型审查。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts)、[Stage 规则](../src/run-stage.ts) |
 | 提交核对 | 有观察者时按不超过一秒的间隔只读核对最新提交修订，弥补末次通知丢失。 | [Goal Runtime](../README.md) | [会话流](../src/session-stream.ts) |
 | 流背压 | 从 Core 到最终消费者共享固定待交付上限；不足时先合并相邻同 Run 增量，临时内容仍不完整时报告缺口并重新核对，控制事件无法保留时以 `backpressure` 结束该订阅，不静默丢弃也不阻塞执行。 | [Goal Runtime](../README.md) | [事件 Core](../../execution-stream/src/publisher.ts)、[会话流](../src/session-stream.ts) |
 | 模型 Binding 对齐 | 新 Run 启动前按最新 Goal 的 `modelSelection` 重新对齐实例绑定；选择未变化时不发布新 generation，也不重建适配器。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts)、[装配对齐](../../../apps/goal-server/src/runtime/composition.ts) |

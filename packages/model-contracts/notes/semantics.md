@@ -12,7 +12,7 @@
 | Responses 续接 | 同一身份的原始输出项按顺序回放；reasoning summary 与加密推理项按供应商契约保留，函数调用与共享块逐条配对。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
 | Context Lookup 声明 | 历史检索能力不等于工作区文件读取或证据授权。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
 | Run 阶段控制声明 | 阶段新建、修订与候选提交的系统工具声明。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
-| 完成决策 | Executing 的完成决策为单一 `complete` 形状，携带面向用户的 `summary` 与当前 Run 的 `evidenceSequences`。 | [模型协议契约](../README.md) | [TS 契约类型](../src/model-output/schema-types.ts) |
+| Run 终答 | 普通 Run 的模型以普通正文结束，不提交完成工具或证据序号；Runtime 将该终答映射为内部完成状态。 | [模型协议契约](../README.md) | [模型请求组合器](../src/model-output/bound-factory.ts)、[Run 执行器](../../runtime/src/runner.ts) |
 | GoalPlan 更新声明 | Executing 决策契约始终包含 `goal_plan_update` 分支，统一执行流始终提供 `system_update_goal_plan` 声明。 | [模型协议契约](../README.md) | [绑定组合器](../src/model-output/bound-factory.ts)、[系统工具规范](../src/model-output/system-tool-specs.ts) |
 | 请求绑定阶段工具 | 模型仅描述工作，声明闭包绑定阶段身份与版本并按状态提供工具。 | [模型协议契约](../README.md) | [阶段工具工厂](../src/model-output/bound-factory.ts) |
 | TS 契约单源 | 模型 canonical 输出与 system tool 输入的字段、可选性和约束的迁移目标来源。 | [模型协议契约](../README.md) | [TS 契约类型](../src/model-output/schema-types.ts) |

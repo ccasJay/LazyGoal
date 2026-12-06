@@ -356,7 +356,7 @@ export type GoalMessageSource =
      * 或 Provider 内容块身份。
      */
     | { readonly kind: "stage_output"; readonly executionUnitId: string; readonly blockIndex: number }
-    /** 被现有完成审查接受的最终答复候选。 */
+    /** 通过完成门禁的最终答复候选。 */
     | { readonly kind: "completion_candidate"; readonly candidateId: string }
     /** 宿主执行结果；没有模型来源时使用真实执行来源。 */
     | { readonly kind: "host_execution"; readonly actionId: string }
@@ -367,8 +367,8 @@ export type GoalMessageSource =
  * 助手消息的用途分类。
  *
  * @remarks
- * `process` 是模型在同一次响应中公开的过程正文；`answer` 是被审查接受的最终
- * 答复；`notice` 是等待、失败等 Runtime 通知。三者用途不同，模型上下文与
+ * `process` 是模型在同一次响应中公开的过程正文；`answer` 是通过完成门禁并与 Run
+ * 终态一起提交的最终答复；`notice` 是等待、失败等 Runtime 通知。三者用途不同，模型上下文与
  * Web 消费都必须据此区分“已生成”与“已结算”。
  *
  * @example

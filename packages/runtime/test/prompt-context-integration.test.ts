@@ -79,7 +79,7 @@ class ScriptedAdapter implements LLMAdapter {
         const reply = this.replies[index];
         if (reply === undefined) throw new Error("scripted adapter responses exhausted");
         const content = typeof reply === "function" ? reply(request, index) : reply;
-        return request.toolChoice === "required" ? toolResponseFixture(content) : textResponse(content);
+        return toolResponseFixture(content, request);
     }
 }
 

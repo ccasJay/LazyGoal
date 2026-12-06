@@ -307,6 +307,8 @@ export interface SessionMessageCommittedEvent {
     readonly role: "user" | "assistant";
     /** 助手消息用途；用户消息省略。 */
     readonly purpose?: "process" | "answer" | "notice" | undefined;
+    /** 模型正文或阶段正文来源键，用于与同来源的实时预览交接。 */
+    readonly sourceKey?: string | undefined;
     /** 消息所属 Run。 */
     readonly runId: string;
     /** 消息在所属 Run 已提交事实流中的稳定位置。 */
@@ -880,6 +882,7 @@ function readMessageCommitted(event: ExecutionStreamEvent): SessionMessageCommit
         ...(COMMITTED_MESSAGE_PURPOSES.has(payload.purpose)
             ? { purpose: payload.purpose as SessionMessageCommittedEvent["purpose"] }
             : {}),
+        ...(typeof payload.sourceKey === "string" ? { sourceKey: payload.sourceKey } : {}),
         runId: typeof payload.runId === "string" ? payload.runId : event.runId,
         position,
         commitRevision: readCommitRevision(payload) ?? 0,

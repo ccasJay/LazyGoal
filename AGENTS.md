@@ -6,24 +6,12 @@ LazyGoal is a goal-driven, resumable agent runtime. It turns user intent into a 
 
 ## Repository Layout
 
-Module inventory is owned by the root `README.md`, and `npm run check:docs` discovers modules from the filesystem. This section records only the role of each top-level directory, so it stays stable as modules are added or removed.
+Module inventory is owned by the root `README.md`, and `npm run check:docs` discovers modules from the filesystem. Record here only what the tree cannot show:
 
-```text
-bin/               CLI entrypoint and executable wiring for `lazygoal`
-scripts/           Validation, generation, and maintenance utilities
-packages/          Private `@lazygoal/*` source units; inventory in the root README
-apps/              Standalone user-facing client applications; inventory in the root README
-benchmarks/        Explicit headless benchmark evaluation; inventory in the root README
-prompt-evaluation/ External prompt optimization integrations; inventory in the root README
-contracts/         Build-time data contract Catalog and generation index
-specs/             Feature requirements, designs, and implementation task checklists
-project-memory/    Durable summaries of completed and verified feature specifications
-.agents/skills/    Repository-specific agent workflows
-.github/workflows/ GitHub Actions CI checks
-`~/.lazygoal/`     Runtime data outside the repository: `settings.json` (sole configuration authority, holds credentials), `agent-profiles/`, and workspace-scoped Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs
-build/ dist/ lib/  Build outputs; excluded from module resolution and dependency checks
-.worktrees/        Disposable Git worktrees; never a source of truth
-```
+- `~/.lazygoal/` holds runtime data outside the repository: `settings.json` is the sole authority for provider, model, and selection configuration and holds API-key credentials, while `config.toml` and `profiles/*.toml` are legacy files that are no longer read; a ChatGPT-plan provider keeps its credentials in `chatgpt-plan/credential.json` instead. `projects.json` is the project registry. Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs are scoped to the project under `projects/<projectId>/`; `workspaces/<workspace-hash>/` holds CLI workspace data such as `metrics refresh` output.
+- `build/`, `dist/`, `lib/` are build outputs; they never participate in module resolution or dependency checks.
+- `.worktrees/` holds disposable Git worktrees; never treat one as a source of truth.
+- `contracts/` owns the build-time contract Catalog only; execution contracts, runtime state, and persisted data stay with the owning module's source and docs.
 
 ## Core Rules
 
@@ -35,7 +23,8 @@ build/ dist/ lib/  Build outputs; excluded from module resolution and dependency
 * **UI Components:** Use shadcn/ui as the default component library. Before implementing custom components, check whether suitable shadcn/ui or existing reusable UI components are available; reuse or customize them whenever possible. Follow the existing project styling conventions. Create custom components only when those options cannot meet the requirement.
 * Do not introduce abstractions, compatibility layers, fallback paths, or configuration options without a demonstrated current requirement.
 * Do not leave agent workflow artifacts in code. Code comments, test titles, and diagnostics must describe the current contract, observable behavior, or durable rationale; do not reference a Spec, plan, task or requirement number (for example `TODO 3.1`, `需求 5.2`, `Item 1`), migration phase, review round, worktree, or other process state. Track unfinished work in the owning Spec or issue tracker instead of in code.
-* All user-facing output must be in English, except for GitHub pull request titles and descriptions, commit messages, and Chinese TSDoc explicitly required by this document.
+* Product language: text the running product produces is written in English — Desktop UI copy, CLI output, diagnostics, logs, and model prompt text. This governs the product under development, not how the assistant talks to the user.
+* Repository Markdown documentation — root and module `README.md`, `notes/`, `specs/`, and `project-memory/` — is written in Chinese. Benchmark task fixtures and design-reference material under a module's `prototypes/` directory keep their existing language.
 * Write GitHub pull request titles and descriptions in Chinese by default unless the user explicitly requests another language. Keep code identifiers, commands, and paths unchanged.
 * Commit messages must be concise and written in Chinese. Use the format:
   `feat(scope): 精确的功能描述`  , DO NOT use this `功能 ：精确的功能描述`
@@ -81,8 +70,8 @@ Do not provide an unlinked list of changes when concrete source locations are av
 
 When performing a task, load and follow the matching skill under `.agents/skills/` for that task type:
 
-* Documentation work, including writing, moving, reviewing, and auditing → `lg-doc-standards`
-* Prose work, including Markdown, TSDoc, code comments, test comments, prompts, diagnostics, and Desktop/CLI copy → `lg-prose-standard`
+* Documentation work, including writing, moving, reviewing, and auditing → [lg-doc-standards](.agents/skills/lg-doc-standards/SKILL.md)
+* Prose work, including Markdown, TSDoc, code comments, test comments, prompts, diagnostics, and Desktop/CLI copy → [lg-prose-standard](.agents/skills/lg-prose-standard/SKILL.md)
 * Desktop UI design, implementation, and review → [lg-ui](.agents/skills/lg-ui/SKILL.md)
 * Desktop UI development, WebdriverIO acceptance, and window observation → [lg-ui-develop](.agents/skills/lg-ui-develop/SKILL.md)
 * HTML, CSS, or client-side JavaScript in the Desktop WebView → the globally installed `modern-web-guidance` skill (`~/.agents/skills/modern-web-guidance`); consult its guidance before choosing platform APIs, then follow `lg-ui` and `lg-ui-develop` for design and window acceptance
@@ -136,7 +125,7 @@ export interface GoalStore {
 
 ## Architecture Documentation
 
-* The root `README.md` is the project navigation. Every package, app, benchmark unit, and GEPA module keeps its own short `README.md`, `notes/overview.md`, and `notes/semantics.md`. Longer module-specific tutorials live in that module's `notes/` and are linked from its overview.
+* The root `README.md` is the project navigation. Every package, app, benchmark unit, and prompt-evaluation module (GEPA and Harness2) keeps its own short `README.md`, `notes/overview.md`, and `notes/semantics.md`. Longer module-specific tutorials live in that module's `notes/` and are linked from its overview.
 * The owning module's overview describes current responsibilities, state and persistence ownership, data flow, lifecycle, recovery, supported protocols, and limitations. Its semantic table uses the columns `概念 | 简明含义 | 归属模块 | 权威说明`, linking the owning module README and its authoritative overview or source contract. Cross-module readers link the owner rather than copy its detailed contract.
 * Update the relevant owning module's overview and semantic table in the same change whenever these responsibilities or meanings change; update affected readers' links and descriptions. Run `npm run check:docs` to check coverage and links, and verify claims against current source and tests.
-* Keep public API contracts in source TSDoc. `specs/` records proposed designs and historical changes; `project-memory/` records durable summaries. Do not present their older claims as current behavior when they disagree with the implementation. This documentation migration leaves existing Specs and Memory untouched.
+* Keep public API contracts in source TSDoc. `specs/` records proposed designs and historical changes; `project-memory/` records durable summaries. Do not present their older claims as current behavior when they disagree with the implementation.

@@ -74,10 +74,12 @@ export type DecideStageResult =
         readonly kind: "decision";
         readonly decision: AgentDecision;
         /**
-         * 本次响应中被接受后应保存为过程正文的公开正文块。
+         * 本次响应中可保存为过程正文或最终答复的公开正文块。
          *
          * @remarks
-         * 仅在响应同时包含公开正文与工具调用时存在；顺序与块下标保持响应原序。
+         * 响应中的普通正文块；可与工具调用并存，也可作为无工具终答。顺序与块下标
+         * 保持响应原序。
+         * Runtime 在完成门禁接受匹配的正文前，不得将其作为已完成答复。
          */
         readonly publicTextBlocks?: readonly PublicTextBlock[] | undefined;
         readonly modelContextFrame?: ModelContextFrameForStage;
@@ -90,6 +92,8 @@ export type DecideStageResult =
     | {
         readonly kind: "assistant_message";
         readonly text: string;
+        /** 无工具响应中的普通正文块；普通 Run 将这些块作为最终答复保存。 */
+        readonly publicTextBlocks?: readonly PublicTextBlock[] | undefined;
         /**
          * 产生该正文的模型调用身份。
          *
@@ -105,7 +109,7 @@ export type DecideStageResult =
         /** 一次 Decide 返回的多个决策，按模型返回顺序排列；首个即队首。 */
         readonly decisions: readonly DecideOutput[];
         /**
-         * 本次响应中被接受后应保存为过程正文的公开正文块。
+         * 本次响应中可保存为过程正文的公开正文块。
          *
          * @remarks
          * 仅在响应同时包含公开正文与工具调用时存在；顺序与块下标保持响应原序。
@@ -161,8 +165,8 @@ export interface ThinkStageResult {
  * @remarks
  * `goal` 是已恢复的完整快照；`authorizedTools` 是 Runtime 解析出的授权工具
  * 描述；`workingMemory` 是当前 structured@1 协议的临时投影；`toolDiscoveryResult` 是
- * Runtime 上一轮发现的瞬时反馈；`control` 是当前调用的瞬时中止控制。Executor 不得通过该对象
- * 修改 Goal、执行 Tool 或持久化。
+ * Runtime 上一轮发现的瞬时反馈；`control` 是当前调用的瞬时中止控制。
+ * `persistStreamedText` 是 Runtime 提供的窄回调，只能将普通正文增量交给当前 Goal 的消息提交边界。
  *
  * @example
  * ```ts
@@ -196,6 +200,18 @@ export interface StepExecutionInput {
     readonly executionUnitId?: string;
     /** 当前 Goal/Run 的实时执行流发布端口。 */
     readonly executionStream?: ExecutionStreamPublisher;
+    /**
+     * 持久化普通正文流增量；仅 Runtime 的 Decide 调用提供。
+     *
+     * @remarks
+     * Executor 只调用该端口转交模型实际输出，不得自行改写 Goal 或跳过其提交边界。
+     */
+    readonly persistStreamedText?: (input: {
+        readonly modelCallId: string;
+        readonly blockIndex: number;
+        readonly startOffset: number;
+        readonly text: string;
+    }) => Promise<void>;
     /** 上一次被 Runtime 拒绝的模型输出之修复反馈；不属于真实 Goal Conversation。 */
     readonly runtimeFeedback?: RuntimeFeedback;
 }
@@ -259,7 +275,7 @@ export class CompletionReviewInputBudgetError extends RangeError {
  *
  * @remarks
  * 实现必须接收当前 Profile 已授权的 ToolDefinition，并提供 Decide、Think 和完成审查。
- * Runner 管理循环、Think 检查点及审查后的提交；complete 返回值是待审查候选。
+ * Runner 管理循环、Think 检查点与提交；中间阶段完成须经审查，Run 的最终完成须通过确定性门禁。
  * 实现只应读取传入 Goal，不应自行持久化、执行 Tool 或修改它；Runner 负责状态转换、
  * 授权、Tool 编排和保存。
  *

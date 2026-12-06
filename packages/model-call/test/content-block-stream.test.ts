@@ -13,6 +13,70 @@ import { callModel, type ModelCallContext } from "../src/index";
 
 const REQUEST: LLMRequest = { messages: [{ role: "user", content: "hello" }] };
 
+test("结构化 JSON 的增量仅进入诊断订阅", async () => {
+    const json = '{"answer":"PRIVATE_STRUCTURED_RESULT"}';
+    const adapter = streamingAdapter([
+        { kind: "started" },
+        { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "json" },
+        { kind: "content_block_delta", index: 0, deltaKind: "text", delta: json },
+        { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "json", text: json } },
+        { kind: "completed", response: textResponse(json, "json") },
+    ]);
+    const publisher = new InMemoryExecutionStreamPublisher();
+    const publicEvents: unknown[] = [];
+    const diagnosticEvents: unknown[] = [];
+    publisher.subscribe({ goalId: "goal-stream", runId: "run-stream" })
+        .onEvent(event => publicEvents.push(event));
+    publisher.subscribe({ goalId: "goal-stream", runId: "run-stream" }, { minimumVisibility: "diagnostic" })
+        .onEvent(event => diagnosticEvents.push(event));
+
+    await callModel({ adapter, executionStream: publisher }, { context: context(), request: REQUEST, stage: "decide" });
+
+    assert.doesNotMatch(JSON.stringify(publicEvents), /PRIVATE_STRUCTURED_RESULT/);
+    assert.match(JSON.stringify(diagnosticEvents), /PRIVATE_STRUCTURED_RESULT/);
+});
+
+test("普通正文按批次持久化，结构化 JSON 不进入正文持久化回调", async () => {
+    const text = "a".repeat(1024);
+    const persisted: Array<{ readonly startOffset: number; readonly text: string }> = [];
+    let persistenceWasCalledBeforeNextProviderEvent = false;
+    const adapter: LLMAdapter = {
+        async generate(): Promise<LLMResponse> { throw new Error("stream adapter must not call generate"); },
+        async *stream(): AsyncIterable<LLMStreamEvent> {
+            yield { kind: "started" };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: text };
+            persistenceWasCalledBeforeNextProviderEvent = persisted.length === 1;
+            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "plain", text } };
+            yield { kind: "completed", response: textResponse(text) };
+        },
+    };
+
+    await callModel({ adapter }, {
+        context: context(),
+        request: REQUEST,
+        stage: "decide",
+        persistPublicTextDelta: async (delta) => { persisted.push({ startOffset: delta.startOffset, text: delta.text }); },
+    });
+    assert.equal(persistenceWasCalledBeforeNextProviderEvent, true);
+    assert.deepEqual(persisted, [{ startOffset: 0, text }]);
+
+    const structuredPersisted: unknown[] = [];
+    await callModel({ adapter: streamingAdapter([
+        { kind: "started" },
+        { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "json" },
+        { kind: "content_block_delta", index: 0, deltaKind: "text", delta: '{"answer":"private"}' },
+        { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "json", text: '{"answer":"private"}' } },
+        { kind: "completed", response: textResponse('{"answer":"private"}', "json") },
+    ]) }, {
+        context: context(),
+        request: { ...REQUEST, structuredOutput: { name: "private_json", schema: { type: "object", properties: {}, required: [] } } },
+        stage: "decide",
+        persistPublicTextDelta: async (delta) => { structuredPersisted.push(delta); },
+    });
+    assert.deepEqual(structuredPersisted, []);
+});
+
 function context(overrides: Partial<ModelCallContext> = {}): ModelCallContext {
     return {
         goalId: "goal-stream",

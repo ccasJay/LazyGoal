@@ -18,6 +18,7 @@ import type {
     LLMRequest,
     LLMResponse,
     LLMStreamEvent,
+    LLMTextBlockFormat,
 } from "../../llm-core/src/index";
 import {
     createContentBlockStreamTracker,
@@ -124,6 +125,19 @@ export interface ModelCallInput {
     readonly maxOutputTokens?: number;
     /** 可选的调用级取消控制。 */
     readonly control?: ExecutionControl;
+    /**
+     * 将普通正文增量按批次持久化到当前 Goal。
+     *
+     * @remarks
+     * 仅对流式 Decide 的 `plain` 正文调用；JSON 协议载荷、Thinking 与工具参数不进入此回调。
+     * 回调失败会中止模型流，避免继续展示无法持久化的正文。
+     */
+    readonly persistPublicTextDelta?: (input: {
+        readonly modelCallId: string;
+        readonly blockIndex: number;
+        readonly startOffset: number;
+        readonly text: string;
+    }) => Promise<void>;
 }
 
 /**
@@ -228,7 +242,16 @@ export async function callModel(
             publishWholeResponseEvents(dependencies, context, callId, response, stage);
         } else {
             requestStartedAt = performance.now();
-            const streamed = await consumeModelStream(dependencies, providerRequest, context, control, callId, observation, stage);
+            const streamed = await consumeModelStream(
+                dependencies,
+                providerRequest,
+                context,
+                control,
+                callId,
+                observation,
+                stage,
+                input.persistPublicTextDelta,
+            );
             response = streamed.response;
             decodeDurationMs = streamed.decodeDurationMs;
             const elapsedMs = performance.now() - requestStartedAt;
@@ -248,6 +271,7 @@ export async function callModel(
             cancelled,
             observation.tracker?.unfinishedIndexes() ?? [],
             observation.startedTextBlocks,
+            observation.persistedTextBlocks,
         );
         await appendModelMetric(dependencies.metricsRecorder, {
             recordType: "call_finished",
@@ -288,6 +312,8 @@ interface ModelStreamObservation {
     tracker?: ContentBlockStreamTracker;
     /** 已发布公开正文增量的块索引；失败或取消时用于作废对应来源。 */
     startedTextBlocks?: Set<number>;
+    /** 失败或取消时仍应保留的、已持久化正文块来源。 */
+    persistedTextBlocks?: Set<number>;
 }
 
 async function consumeModelStream(
@@ -298,6 +324,7 @@ async function consumeModelStream(
     callId: string,
     observation: ModelStreamObservation,
     stage: ModelCallInput["stage"],
+    persistPublicTextDelta: ModelCallInput["persistPublicTextDelta"],
 ): Promise<{ readonly response: LLMResponse; readonly decodeDurationMs?: number }> {
     if (dependencies.adapter.stream === undefined) {
         publishModelStarted(dependencies, context, callId, stage);
@@ -311,9 +338,36 @@ async function consumeModelStream(
     let firstTextDeltaAt: number | undefined;
     /** 每个公开文本／推理块已发布的未截断长度；用于给出块内起始位置。 */
     const publicBlockLengths = new Map<number, number>();
+    const textFormats = new Map<number, LLMTextBlockFormat | undefined>();
     /** 已开启的公开正文块；与未完成索引相交时发布来源作废。 */
     const startedTextBlocks = new Set<number>();
     observation.startedTextBlocks = startedTextBlocks;
+    const persistedTextBlocks = new Set<number>();
+    observation.persistedTextBlocks = persistedTextBlocks;
+    const pendingText = new Map<number, { readonly startOffset: number; text: string }>();
+    let pendingTextLength = 0;
+    let lastTextCheckpointAt = performance.now();
+    let textPersistenceFailed = false;
+    const flushPendingText = async (): Promise<void> => {
+        if (persistPublicTextDelta === undefined || pendingText.size === 0) return;
+        try {
+            for (const [blockIndex, pending] of [...pendingText]) {
+                await persistPublicTextDelta({
+                    modelCallId: callId,
+                    blockIndex,
+                    startOffset: pending.startOffset,
+                    text: pending.text,
+                });
+                persistedTextBlocks.add(blockIndex);
+                pendingText.delete(blockIndex);
+                pendingTextLength -= pending.text.length;
+            }
+        } catch (error) {
+            textPersistenceFailed = true;
+            throw error;
+        }
+        lastTextCheckpointAt = performance.now();
+    };
     let decodeDurationMs: number | undefined;
     // 借用 Adapter 的迭代器：正常消费到底；异常、取消或提前退出时尝试释放本次拥有的迭代器并保留主失败原因。
     const iterator = dependencies.adapter.stream.call(dependencies.adapter, request, control)[Symbol.asyncIterator]();
@@ -324,6 +378,9 @@ async function consumeModelStream(
             const event = next.value;
             throwIfAborted(control);
             tracker.accept(event);
+            if (event.kind === "content_block_started" && event.blockType === "text") {
+                textFormats.set(event.index, request.structuredOutput === undefined ? event.format : "json");
+            }
             if (event.kind === "content_block_delta" && event.deltaKind === "text"
                 && event.delta.length > 0 && firstTextDeltaAt === undefined) {
                 firstTextDeltaAt = performance.now();
@@ -333,19 +390,45 @@ async function consumeModelStream(
             const blockStartOffset = isPublicDelta
                 ? publicBlockLengths.get(event.index) ?? 0
                 : undefined;
-            publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset);
+            const textFormat = event.kind === "content_block_delta" && event.deltaKind === "text"
+                ? textFormats.get(event.index)
+                : undefined;
+            if (persistPublicTextDelta !== undefined
+                && stage !== "completion_review"
+                && event.kind === "content_block_delta"
+                && event.deltaKind === "text"
+                && textFormat !== "json"
+                && event.delta.length > 0) {
+                const pending = pendingText.get(event.index);
+                if (pending === undefined) {
+                    pendingText.set(event.index, { startOffset: blockStartOffset ?? 0, text: event.delta });
+                } else {
+                    pending.text += event.delta;
+                }
+                pendingTextLength += event.delta.length;
+            }
+            publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset, textFormat);
             if (blockStartOffset !== undefined && event.kind === "content_block_delta") {
                 publicBlockLengths.set(event.index, blockStartOffset + event.delta.length);
-                if (event.deltaKind === "text") startedTextBlocks.add(event.index);
+                if (event.deltaKind === "text" && textFormat !== "json" && stage !== "completion_review") {
+                    startedTextBlocks.add(event.index);
+                }
+            }
+            if (pendingTextLength >= 1024 || performance.now() - lastTextCheckpointAt >= 1000) {
+                await flushPendingText();
             }
             if (event.kind !== "completed" || firstTextDeltaAt === undefined) continue;
             const measuredDurationMs = performance.now() - firstTextDeltaAt;
             if (measuredDurationMs > 0) decodeDurationMs = measuredDurationMs;
         }
+    } catch (error) {
+        if (!textPersistenceFailed) await flushPendingText();
+        throw error;
     } finally {
         await releaseIterator(iterator);
     }
 
+    await flushPendingText();
     throwIfAborted(control);
     const response = tracker.result();
     return {
@@ -372,6 +455,7 @@ function publishModelTerminated(
     cancelled: boolean,
     unfinishedBlockIndexes: readonly number[],
     startedTextBlocks: ReadonlySet<number> | undefined,
+    persistedTextBlocks: ReadonlySet<number> | undefined,
 ): void {
     publishExecutionEvent(dependencies, context, {
         kind: cancelled ? "model_cancelled" : "model_failed",
@@ -383,6 +467,7 @@ function publishModelTerminated(
     // 已开启但未完成的公开正文块确定不会提交：逐块发布来源作废，前端据此释放临时正文。
     for (const blockIndex of unfinishedBlockIndexes) {
         if (startedTextBlocks?.has(blockIndex) !== true) continue;
+        if (persistedTextBlocks?.has(blockIndex) === true) continue;
         publishExecutionEvent(dependencies, context, {
             kind: "model_block_invalidated",
             visibility: "public",
@@ -448,6 +533,7 @@ function publishModelStreamEvent(
     event: LLMStreamEvent,
     stage: ModelCallInput["stage"],
     textStartOffset: number | undefined,
+    textFormat: LLMTextBlockFormat | undefined,
 ): void {
     if (stage === "completion_review" && event.kind !== "started" && event.kind !== "completed") return;
     switch (event.kind) {
@@ -472,7 +558,7 @@ function publishModelStreamEvent(
         case "content_block_delta":
             publishExecutionEvent(dependencies, context, {
                 kind: "model_block_delta",
-                visibility: blockVisibility(event.deltaKind === "tool_arguments" ? "tool_call" : event.deltaKind),
+                visibility: blockVisibility(event.deltaKind === "tool_arguments" ? "tool_call" : event.deltaKind, textFormat),
                 durability: "live",
                 delivery: "delta",
                 coalescingKey: `model-block:${callId}:${event.index}`,

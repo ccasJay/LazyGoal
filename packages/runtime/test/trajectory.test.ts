@@ -510,6 +510,10 @@ test("assertPayload: 复杂嵌套事件校验结构与跨字段不变量", () =>
         },
     };
     assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draftOf("model_response_received", validDecideResponse)));
+    assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draftOf("model_response_received", {
+        ...validDecideResponse,
+        message: { ...validDecideResponse.message, content: "**Answer", toolCalls: [] },
+    })));
 
     for (const badResponse of [
         { ...validDecideResponse, stage: "think" },

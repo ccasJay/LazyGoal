@@ -71,7 +71,10 @@ export interface GoalSessionContextValue {
   readonly liveText: string;
   /** 当前连接按首次出现顺序排列的未提交正文块。 */
   readonly livePreviews: readonly LiveTextBlock[];
-  readonly liveActivity: string | null;
+  /** 当前 Run 已接收、但正文可能仍在展示队列中的 source key。 */
+  readonly liveTextSourceKeys: ReadonlySet<string>;
+  /** 成功结算后仍处于有界逐帧追赶中的 Run。 */
+  readonly terminalRevealRunIds: ReadonlySet<string>;
   /** 当前连接观察到的有界执行进度；快照刷新不清除，重连后从新事件开始。 */
   readonly progressEntries: readonly ExecutionProgressEntry[];
   /** 当前会话公开正文、活动与刚提交答复的临时展示状态。 */

@@ -4,7 +4,7 @@ import type { ProjectPermissionProfile } from "../../../../packages/permission/s
 import type { Goal, GoalModelSelection, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
 import { isRunEnded, resolveWaitingFor } from "../../../../packages/runtime/src/domain";
 import type { ContinuationQueueBinding } from "../../../../packages/runtime/src/goal-coordinator";
-import { computeSessionInputDigest, findSessionInputRecord, type SessionInputAdmission } from "../../../../packages/runtime/src/index";
+import { computeSessionInputDigest, findSessionInputRecord, goalMessageSourceKey, type SessionInputAdmission } from "../../../../packages/runtime/src/index";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { projectInteractionView } from "../../../../packages/runtime/src/interaction-view";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
@@ -144,6 +144,8 @@ export interface CommittedAnswerPush {
         readonly runId: string;
         readonly position: { readonly afterSequence: number; readonly order: number };
         readonly purpose: "answer";
+        /** 同源正文事件的 Runtime 身份；只有流式正文消息才存在。 */
+        readonly sourceKey?: string;
         readonly commitRevision: number;
         readonly content: string;
         readonly contentLength: number;
@@ -155,7 +157,7 @@ export interface CommittedAnswerPush {
  * 把一个已保存快照的最终答复投影为推送载荷。
  *
  * @remarks
- * 只读取当前 Run 最后一条由完成候选产生的助手消息；正文超出推送上限时截断，
+ * 只读取当前 Run 最后一条已提交的完成答复；正文超出推送上限时截断，
  * 完整长度仍在 `contentLength` 中报告。没有此类消息时返回 `undefined`。
  *
  * @param goal - Supervisor 已保存的快照。
@@ -168,8 +170,10 @@ export interface CommittedAnswerPush {
 export function committedAnswerPush(goal: Goal): CommittedAnswerPush | undefined {
     const answer = [...goal.state.messages].reverse().find((message) => message.role === "assistant"
         && message.runId === goal.state.run.id
-        && message.source.kind === "completion_candidate");
-    if (answer === undefined || answer.source.kind !== "completion_candidate") return undefined;
+        && message.purpose === "answer"
+        && (message.source.kind === "completion_candidate" || message.source.kind === "model_text"
+            || message.source.kind === "stage_output"));
+    if (answer === undefined || answer.role !== "assistant") return undefined;
     const truncated = answer.content.length > MAX_COMMITTED_ANSWER_LENGTH;
     return {
         kind: "committed_answer",
@@ -180,6 +184,9 @@ export function committedAnswerPush(goal: Goal): CommittedAnswerPush | undefined
             runId: answer.runId,
             position: answer.position,
             purpose: "answer",
+            ...(answer.source.kind === "model_text" || answer.source.kind === "stage_output"
+                ? { sourceKey: goalMessageSourceKey(answer.source) }
+                : {}),
             commitRevision: goal.state.commitRevision ?? 0,
             content: truncated ? answer.content.slice(0, MAX_COMMITTED_ANSWER_LENGTH) : answer.content,
             contentLength: answer.content.length,

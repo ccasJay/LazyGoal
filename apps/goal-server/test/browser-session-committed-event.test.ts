@@ -89,6 +89,42 @@ test("已保存快照的最终答复投影携带身份、位置、修订与有�
     assert.equal(truncated?.message.contentLength, 64_001);
     assert.equal(truncated?.message.truncated, true);
 
+    const streamed = committedAnswerPush({
+        ...goal,
+        state: {
+            ...goal.state,
+            messages: [...base.state.messages, {
+                ...answer("流式答复"),
+                source: { kind: "model_text", modelCallId: "call-stream", blockIndex: 0 },
+            }],
+        },
+    });
+    assert.equal(streamed?.message.content, "流式答复");
+    assert.equal(streamed?.message.sourceKey, "model_text:call-stream:0");
+    const stageOutput = committedAnswerPush({
+        ...goal,
+        state: {
+            ...goal.state,
+            messages: [...base.state.messages, {
+                ...answer("阶段正文答复"),
+                source: { kind: "stage_output", executionUnitId: "unit-1", blockIndex: 0 },
+            }],
+        },
+    });
+    assert.equal(stageOutput?.message.content, "阶段正文答复");
+    assert.equal(stageOutput?.message.sourceKey, "stage_output:unit-1:0");
+    assert.equal(committedAnswerPush({
+        ...goal,
+        state: {
+            ...goal.state,
+            messages: [...base.state.messages, {
+                ...answer("仍在执行"),
+                purpose: "process",
+                source: { kind: "model_text", modelCallId: "call-process", blockIndex: 0 },
+            }],
+        },
+    }), undefined);
+
     // 没有完成候选消息或该消息属于其它 Run 时不推送。
     assert.equal(committedAnswerPush(base), undefined);
     assert.equal(committedAnswerPush({

@@ -13,7 +13,6 @@ import type {
     RunStageUpdateAgentDecision,
     SubmitSpecAgentDecision,
     SystemAskUserInput,
-    SystemCompleteRunInput,
     SystemCompleteRunStageInput,
     SystemCompletionReviewInput,
     SystemContextCheckpointInput,
@@ -104,8 +103,7 @@ export interface ExecutingDecisionBindings {
  * 全部 system tools 的生成绑定集合。
  *
  * @remarks
- * 键是模型线稳定语义名，不是模型可见工具 ID；两个完成工具共享
- * `system_complete_task` 身份但绑定不同输入。阶段工具的绑定不携带阶段身份或版本，
+ * 键是模型线稳定语义名，不是模型可见工具 ID。阶段工具的绑定不携带阶段身份或版本，
  * 组合器从请求快照注入。
  *
  * @example
@@ -116,8 +114,6 @@ export interface ExecutingDecisionBindings {
 export interface SystemToolBindingSet {
     /** 完成审查输入。 */
     readonly completionReview: ContractBinding<SystemCompletionReviewInput>;
-    /** 普通 Run 完成任务输入。 */
-    readonly completeRun: ContractBinding<SystemCompleteRunInput>;
     /** Spec Mode 草案提交输入。 */
     readonly submitSpec: ContractBinding<SystemSubmitSpecInput>;
     /** 等待输入。 */
@@ -138,7 +134,7 @@ export interface SystemToolBindingSet {
     readonly startRunStage: ContractBinding<SystemStartRunStageInput>;
     /** 修订当前阶段输入。 */
     readonly reviseRunStage: ContractBinding<SystemReviseRunStageInput>;
-    /** 当前阶段完成候选输入。 */
+    /** 当前阶段完成通知输入。 */
     readonly completeRunStage: ContractBinding<SystemCompleteRunStageInput>;
     /** Think 控制输入。 */
     readonly requestThink: ContractBinding<SystemRequestThinkInput>;

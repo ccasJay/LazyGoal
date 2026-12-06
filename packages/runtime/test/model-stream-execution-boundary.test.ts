@@ -10,7 +10,7 @@ import { DropOldestContextCompactor } from "../../context-budget/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner } from "../src/index";
-import type { AgentProfile, Goal, TrajectoryEvent } from "../src/index";
+import type { AgentProfile, Goal } from "../src/index";
 import { LLMStepExecutor } from "../../model-execution/src/index";
 import {
     createCurrentContextAssembler,
@@ -89,10 +89,6 @@ function executorFor(adapter: LLMAdapter): LLMStepExecutor {
     });
 }
 
-function isReviewRequest(request: LLMRequest): boolean {
-    return request.tools?.some(tool => tool.id === "system_review_completion") === true;
-}
-
 /** 一次工具块的完整流事件序列；参数按原始 JSON 文本分片交付。 */
 function toolCallEvents(block: LLMToolCall, fragments?: readonly string[]): LLMStreamEvent[] {
     const parts = fragments ?? [block.argumentsJson];
@@ -104,8 +100,14 @@ function toolCallEvents(block: LLMToolCall, fragments?: readonly string[]): LLMS
     ];
 }
 
-function latestObservationSequence(events: readonly TrajectoryEvent[]): number | undefined {
-    return events.filter(event => event.payload.type === "observation_recorded").at(-1)?.sequence;
+function plainTextEvents(text: string): LLMStreamEvent[] {
+    return [
+        { kind: "started" },
+        { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" },
+        { kind: "content_block_delta", index: 0, deltaKind: "text", delta: text },
+        { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "plain", text } },
+        { kind: "completed", response: blockResponse({ type: "text", format: "plain", text }) },
+    ];
 }
 
 test("完整工具块在响应正常结束前不创建待审批操作或工具效果", async () => {
@@ -123,6 +125,10 @@ test("完整工具块在响应正常结束前不创建待审批操作或工具�
     let releaseBarrier!: () => void;
     const barrier = new Promise<void>(resolve => { releaseBarrier = resolve; });
     let barrierReached = false;
+    let releaseAnswerBarrier!: () => void;
+    const answerBarrier = new Promise<void>(resolve => { releaseAnswerBarrier = resolve; });
+    let answerCheckpointReached = false;
+    const answer = "The stream boundary was verified with one committed observation.".padEnd(1024, ".");
     let calls = 0;
     const adapter: LLMAdapter = {
         async generate(): Promise<LLMResponse> {
@@ -130,15 +136,6 @@ test("完整工具块在响应正常结束前不创建待审批操作或工具�
         },
         async *stream(request: LLMRequest): AsyncIterable<LLMStreamEvent> {
             calls += 1;
-            if (isReviewRequest(request)) {
-                const review: LLMToolCall = {
-                    callId: `call-review-${calls}`, toolId: "system_review_completion",
-                    argumentsJson: JSON.stringify({ result: { kind: "accept" } }),
-                };
-                yield* toolCallEvents(review);
-                yield { kind: "completed", response: blockResponse({ type: "tool_call", ...review }) };
-                return;
-            }
             if (calls === 1) {
                 const call: LLMToolCall = { callId: "call-bash-1", toolId: "bash", argumentsJson: JSON.stringify({ command: "ls -la" }) };
                 yield* toolCallEvents(call, ['{"command"', ':"ls -la"}']);
@@ -148,19 +145,13 @@ test("完整工具块在响应正常结束前不创建待审批操作或工具�
                 yield { kind: "completed", response: blockResponse({ type: "tool_call", ...call }) };
                 return;
             }
-            const events = await trajectoryStore.read({ goalId, runId });
-            const sequence = latestObservationSequence(events);
-            assert.ok(typeof sequence === "number");
-            const complete: LLMToolCall = {
-                callId: `call-complete-${calls}`, toolId: "system_complete_task",
-                argumentsJson: JSON.stringify({
-                    summary: "The stream boundary was verified with one committed observation.",
-                    evidenceSequences: [sequence],
-                    memoryPatch: null,
-                }),
-            };
-            yield* toolCallEvents(complete);
-            yield { kind: "completed", response: blockResponse({ type: "tool_call", ...complete }) };
+            yield { kind: "started" };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: answer };
+            answerCheckpointReached = true;
+            await answerBarrier;
+            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "plain", text: answer } };
+            yield { kind: "completed", response: blockResponse({ type: "text", format: "plain", text: answer }) };
         },
     };
 
@@ -178,11 +169,29 @@ test("完整工具块在响应正常结束前不创建待审批操作或工具�
     assert.equal(beforeRelease.some(event => event.payload.type === "observation_recorded"), false);
 
     releaseBarrier();
+    while (!answerCheckpointReached) await new Promise(resolve => setTimeout(resolve, 5));
+    const streamingSnapshot = await store.restore(goalId);
+    const partial = streamingSnapshot?.state.messages.find((message): message is Extract<Goal["state"]["messages"][number], { readonly role: "assistant" }> => message.role === "assistant"
+        && message.runId === runId && message.purpose === "process" && message.content === answer);
+    assert.ok(partial?.role === "assistant" && partial.source.kind === "model_text", "普通正文应在模型响应结束前写入 Goal Snapshot");
+    if (partial.source.kind !== "model_text") {
+        releaseAnswerBarrier();
+        await running;
+        assert.fail("Expected a model text source");
+    }
+    const modelCallId = partial.source.modelCallId;
+    releaseAnswerBarrier();
     const result = await running;
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "completed", JSON.stringify({ status: result.state.status }));
     assert.deepEqual(executed, ["ls -la"]);
+    const finalSnapshot = await store.restore(goalId);
+    const finalMessages = finalSnapshot?.state.messages.filter((message): message is Extract<Goal["state"]["messages"][number], { readonly role: "assistant" }> => message.role === "assistant" && message.runId === runId) ?? [];
+    assert.equal(finalMessages.filter(message => message.purpose === "answer" && message.content === answer).length, 1);
+    assert.equal(finalMessages.filter(message => message.source.kind === "model_text"
+        && "modelCallId" in message.source && message.source.modelCallId === modelCallId).length, 1);
+    assert.equal(finalMessages.find(message => message.messageId === partial.messageId)?.purpose, "answer");
     const events = await trajectoryStore.read({ goalId, runId });
     assert.equal(events.filter(event => event.payload.type === "tool_started").length, 1);
     assert.equal(events.filter(event => event.payload.type === "observation_recorded").length, 1);
@@ -220,15 +229,6 @@ test("完整工具块后失败或取消不产生本次响应的工具效果，�
         },
         async *stream(request: LLMRequest): AsyncIterable<LLMStreamEvent> {
             calls += 1;
-            if (isReviewRequest(request)) {
-                const review: LLMToolCall = {
-                    callId: `call-review-${calls}`, toolId: "system_review_completion",
-                    argumentsJson: JSON.stringify({ result: { kind: "accept" } }),
-                };
-                yield* toolCallEvents(review);
-                yield { kind: "completed", response: blockResponse({ type: "tool_call", ...review }) };
-                return;
-            }
             const events = await trajectoryStore.read({ goalId, runId });
             const observed = events.some(event => event.payload.type === "observation_recorded");
             if (calls === 1 || !observed) {
@@ -244,18 +244,7 @@ test("完整工具块后失败或取消不产生本次响应的工具效果，�
                 yield { kind: "completed", response: blockResponse({ type: "tool_call", ...call }) };
                 return;
             }
-            const sequence = latestObservationSequence(events);
-            assert.ok(typeof sequence === "number");
-            const complete: LLMToolCall = {
-                callId: `call-complete-${calls}`, toolId: "system_complete_task",
-                argumentsJson: JSON.stringify({
-                    summary: "The retried call produced the only tool effect.",
-                    evidenceSequences: [sequence],
-                    memoryPatch: null,
-                }),
-            };
-            yield* toolCallEvents(complete);
-            yield { kind: "completed", response: blockResponse({ type: "tool_call", ...complete }) };
+            yield* plainTextEvents("The retried call produced the only tool effect.");
         },
     };
 
@@ -284,6 +273,74 @@ test("完整工具块后失败或取消不产生本次响应的工具效果，�
     // 失败调用的终止摘要在同一调用身份上发布，且不携带任何块内容。
     assert.ok(publishedCallIds.includes(`model_failed:${modelCallIds[0]}`));
     assert.equal(JSON.stringify(publishedCallIds).includes("attempt-1"), false);
+});
+
+test("模型正文在响应中断后保留已提交的过程消息", async () => {
+    const goalId = "goal-stream-partial-text";
+    const runId = "run-stream-partial-text";
+    const store = new InMemoryGoalStore();
+    await store.save(createExecutingGoal(goalId, runId));
+    const trajectoryStore = trajectoryStoreFor(store);
+    const partial = "partial answer ".repeat(80);
+    const adapter: LLMAdapter = {
+        async generate(): Promise<LLMResponse> { throw new Error("stream adapter must not call generate"); },
+        async *stream(): AsyncIterable<LLMStreamEvent> {
+            yield { kind: "started" };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: partial };
+            throw new Error("upstream stream ended unexpectedly");
+        },
+    };
+    const runner = new Runner({ store, trajectoryStore, executor: executorFor(adapter), toolRegistry: new InMemoryToolRegistry([]) });
+
+    await assert.rejects(runner.run({ goalId, runId }), /upstream stream ended unexpectedly/);
+    assert.equal((await store.restore(goalId))?.state.run.status, "running");
+    const savedMessages = (await store.restore(goalId))!.state.messages;
+    assert.equal(savedMessages.some(message => message.role === "assistant"
+        && message.runId === runId && message.purpose === "process" && message.content === partial), true, JSON.stringify(savedMessages));
+});
+
+test("多批次持久化同一模型正文块后仍然结算终答", { timeout: 10_000 }, async () => {
+    const goalId = "goal-stream-multiple-checkpoints";
+    const runId = "run-stream-multiple-checkpoints";
+    const store = new InMemoryGoalStore();
+    await store.save(createExecutingGoal(goalId, runId));
+    const first = "**";
+    const rest = "A streamed answer after an earlier checkpoint.";
+    const full = first + rest;
+    const response: LLMResponse = {
+        blocks: [
+            { index: 0, type: "reasoning", source: "reasoning_content", text: "Thinking." },
+            { index: 1, type: "text", format: "plain", text: full },
+        ],
+    };
+    const adapter: LLMAdapter = {
+        async generate(): Promise<LLMResponse> { throw new Error("stream adapter must not call generate"); },
+        async *stream(): AsyncIterable<LLMStreamEvent> {
+            yield { kind: "started" };
+            yield { kind: "content_block_started", index: 0, blockType: "reasoning", delivery: "incremental" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "reasoning", delta: "Thinking." };
+            yield { kind: "content_block_started", index: 1, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 1, deltaKind: "text", delta: first };
+            await new Promise(resolve => setTimeout(resolve, 1_100));
+            yield { kind: "content_block_delta", index: 1, deltaKind: "text", delta: rest };
+            yield { kind: "content_block_completed", delivery: "incremental", block: response.blocks[0]! };
+            yield { kind: "content_block_completed", delivery: "incremental", block: response.blocks[1]! };
+            yield { kind: "completed", response };
+        },
+    };
+    const runner = new Runner({ store, trajectoryStore: trajectoryStoreFor(store), executor: executorFor(adapter), toolRegistry: new InMemoryToolRegistry([]) });
+
+    const result = await runner.run({ goalId, runId });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
+    const assistant = (await store.restore(goalId))!.state.messages.filter((message): message is Extract<Goal["state"]["messages"][number], { readonly role: "assistant" }> =>
+        message.role === "assistant" && message.runId === runId);
+    assert.equal(assistant.length, 1);
+    assert.equal(assistant[0]?.purpose, "answer");
+    assert.equal(assistant[0]?.content, full);
 });
 
 test("派发前取消、chunk 间取消与迭代清理失败都保留主错误", async () => {

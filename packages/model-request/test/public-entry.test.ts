@@ -126,13 +126,13 @@ test("无 Adapter 与 Binding 即可获得 Decide 请求、绑定契约与 frame
     assert.equal(plan.bundle.name, "executing_agent_decision");
     assert.deepEqual(
         plan.toolDeclarations.map((declaration) => declaration.id).sort(),
-        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
+        ["ask_user", "read_file", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
     );
     assert.deepEqual(
         plan.request.tools?.map((tool) => tool.id).sort(),
-        ["ask_user", "read_file", "system_complete_task", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
+        ["ask_user", "read_file", "system_context_lookup", "system_fail_goal", "system_find_tools", "system_start_run_stage", "system_update_goal_plan", "system_wait_for_input"],
     );
-    assert.equal(plan.request.toolChoice, "required");
+    assert.equal(plan.request.toolChoice, "auto");
     assert.equal(plan.request.structuredOutput, undefined);
     assert.equal(plan.modelContextFrame.stage, "decide");
     assert.deepEqual(plan.modelContextFrame.sections.map((section) => section.sectionId), ["run_mode"]);

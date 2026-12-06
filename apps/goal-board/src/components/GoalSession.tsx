@@ -120,7 +120,8 @@ export function GoalSession({
     exemptionsError,
     revokingExemptionId,
     livePreviews,
-    liveActivity,
+    liveTextSourceKeys,
+    terminalRevealRunIds,
     progressEntries,
     liveEvents,
     sessionOutput,
@@ -676,8 +677,9 @@ export function GoalSession({
                         olderAvailable={activityPage.range.olderAvailable}
                         loadingEarlier={loadingEarlier}
                         showExecutionFacts={false}
-                        liveActivity={liveActivity}
                         livePreviews={livePreviews}
+                        liveTextSourceKeys={liveTextSourceKeys}
+                        showCompletedTextPreview={terminalRevealRunIds.has(session.currentRunId)}
                         currentRunPresent={currentRun !== undefined}
                         progressEntries={progressEntries}
                         streamConnected={connection.allowsNewDecisions}

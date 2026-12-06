@@ -125,22 +125,19 @@ test("直接 Decide 只调用 Decide Adapter，并使用工具参数 schema", as
     assert.equal(decideAdapter.requests[0]?.structuredOutput, undefined);
 });
 
-test("Decide 非法响应仍经本地输出契约拒绝", async () => {
+test("Decide 普通文本按最终回答接受，不要求模型返回 JSON", async () => {
     const thinkAdapter = new ReplyAdapter("不得调用");
     const decideAdapter = new ReplyAdapter("not-json");
     const executor = createExecutor(thinkAdapter, decideAdapter, "anthropic");
 
-    await assert.rejects(
-        executor.execute({
-            goal: createRunningGoal("stage-binding-prompt-only"),
-            authorizedTools: [],
-            workingMemory: createEmptyWorkingMemory(),
-        }),
-        (error: unknown) => error instanceof ModelStageFeedbackError
-            && error.feedback.stage === "decide"
-            && error.feedback.code === "INVALID_LLM_RESPONSE",
-    );
+    const result = await executor.execute({
+        goal: createRunningGoal("stage-binding-prompt-only"),
+        authorizedTools: [],
+        workingMemory: createEmptyWorkingMemory(),
+    });
 
+    assert.equal(result.kind, "complete");
+    if (result.kind === "complete") assert.equal(result.summary, "not-json");
     assert.equal(thinkAdapter.requests.length, 0);
     assert.equal(decideAdapter.requests.length, 1);
     assert.equal(decideAdapter.requests[0]?.structuredOutput, undefined);
@@ -148,12 +145,7 @@ test("Decide 非法响应仍经本地输出契约拒绝", async () => {
 
 test("Decide 可请求 Think，Think 使用 prompt_only 且不挂载工具或结构化 Schema", async () => {
     const thinkAdapter = new ReplyAdapter("目标相关的可验证差异是检查点必须先持久化。");
-    const decideAdapter = new ReplyAdapter(JSON.stringify({
-        result: {
-            kind: "request_think",
-            goal: "比较两种恢复方案的持久化边界",
-        },
-    }));
+    const decideAdapter = new RequestThinkFunctionAdapter();
     const executor = createExecutor(thinkAdapter, decideAdapter, "openai");
     const input = {
         goal: createRunningGoal("stage-binding-think"),
@@ -165,12 +157,12 @@ test("Decide 可请求 Think，Think 使用 prompt_only 且不挂载工具或结
     const request = await executor.decide(input);
     assert.equal(request.kind, "request_think");
     if (request.kind !== "request_think") return;
-    assert.equal(request.goal, "比较两种恢复方案的持久化边界");
+    assert.equal(request.goal, "检查工具调用协议");
     assert.equal(request.modelContextFrame?.stage, "decide");
-    assert.equal(decideAdapter.requests.length, 1);
+    assert.ok(decideAdapter.request !== undefined);
     assert.equal(thinkAdapter.requests.length, 0);
-    assert.equal(decideAdapter.requests[0]?.structuredOutput, undefined);
-    assert.ok(decideAdapter.requests[0]?.tools?.some((tool) => tool.id === "system_request_think"));
+    assert.equal(decideAdapter.request.structuredOutput, undefined);
+    assert.ok(decideAdapter.request.tools?.some((tool) => tool.id === "system_request_think"));
 
     const thought = await executor.think({
         ...input,

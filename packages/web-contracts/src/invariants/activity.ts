@@ -209,6 +209,7 @@ export function isLiveEventStructure(event: BrowserGoalEvent): boolean {
     if (event.type === "activity") return isActivityEvent(event.activity);
     if (event.type === "message_committed") {
         return hasUtf16LengthAtMost(event.message.messageId, 200)
+            && (event.message.sourceKey === undefined || hasUtf16LengthAtMost(event.message.sourceKey, 400))
             // 正文投影与 Activity 消息 projection 共享同一上限。
             && (event.message.content === undefined
                 || hasUtf16LengthAtMost(event.message.content, 64_000));

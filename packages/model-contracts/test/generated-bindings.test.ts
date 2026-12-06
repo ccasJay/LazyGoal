@@ -31,7 +31,7 @@ function evidenceTool(): AuthorizedToolBinding {
     return {
         id: "evidence_tool",
         description: "Record evidence sequences",
-        inputBinding: modelOutputBindings.systemTools.completeRun,
+        inputBinding: modelOutputBindings.systemTools.completeRunStage,
     };
 }
 
@@ -72,13 +72,7 @@ test("生成 Provider Schema 保留数组长度、整数元素与过滤器上限
     assert.equal(options.minItems, undefined);
     assert.equal(options.maxItems, 3);
 
-    const complete = declarations.find((declaration) => declaration.id === "system_complete_task");
-    assert.ok(complete !== undefined);
-    const completeProperties = complete.parametersSchema.properties as Record<string, unknown>;
-    const evidence = completeProperties.evidenceSequences as Record<string, unknown>;
-    const evidenceItems = evidence.items as Record<string, unknown>;
-    assert.equal(evidenceItems.type, "integer");
-    assert.equal(evidenceItems.minimum, 0);
+    assert.equal(declarations.some((declaration) => declaration.id === "system_complete_task"), false);
 
     const contextLookup = declarations.find((declaration) => declaration.id === "system_context_lookup");
     assert.ok(contextLookup !== undefined);
@@ -102,20 +96,6 @@ test("生成 Provider Schema 保留数组长度、整数元素与过滤器上限
 });
 
 test("真实绑定拒绝越界数组与非法整数元素", () => {
-    const completeRun = modelOutputBindings.systemTools.completeRun.read({
-        summary: "done",
-        evidenceSequences: [1.5],
-    }, "strip");
-    assert.equal(completeRun.ok, false);
-    if (!completeRun.ok) assert.ok(completeRun.issues.some((issue) => issue.code === "invalid_type" && issue.path === "/evidenceSequences/0"));
-
-    const negative = modelOutputBindings.systemTools.completeRun.read({
-        summary: "done",
-        evidenceSequences: [-1],
-    }, "strip");
-    assert.equal(negative.ok, false);
-    if (!negative.ok) assert.ok(negative.issues.some((issue) => issue.code === "number_minimum" && issue.path === "/evidenceSequences/0"));
-
     const noQuestions = modelOutputBindings.systemTools.askUser.read({ questions: [] }, "strip");
     assert.equal(noQuestions.ok, false);
     if (!noQuestions.ok) assert.ok(noQuestions.issues.some((issue) => issue.code === "array_min_items" && issue.path === "/questions"));
@@ -153,27 +133,6 @@ test("真实绑定拒绝越界数组与非法整数元素", () => {
     assert.equal(badStepIndex.ok, false);
     if (!badStepIndex.ok) assert.ok(badStepIndex.issues.some((issue) => issue.code === "number_minimum" && issue.path === "/request/filters/stepIndexes/0"));
 
-    const emptyEvidence = modelOutputBindings.systemTools.completeRun.read({
-        summary: "done",
-        evidenceSequences: [],
-        memoryPatch: {
-            protocolVersion: 1,
-            operations: [{
-                type: "upsert_fact",
-                fact: {
-                    subject: "s",
-                    predicate: "p",
-                    value: true,
-                    stability: "stable",
-                    evidenceSequences: [],
-                },
-            }],
-        },
-    }, "strip");
-    assert.equal(emptyEvidence.ok, false);
-    if (!emptyEvidence.ok) {
-        assert.ok(emptyEvidence.issues.some((issue) => issue.code === "array_min_items" && issue.path === "/memoryPatch/operations/0/fact/evidenceSequences"));
-    }
 });
 
 test("真实绑定驱动动态组合、诊断与授权拒绝", () => {
@@ -189,7 +148,7 @@ test("真实绑定驱动动态组合、诊断与授权拒绝", () => {
     const decoded = bundle.decode({
         result: {
             kind: "tool_call",
-            action: { actionId: "a1", toolId: "evidence_tool", input: { summary: "done", evidenceSequences: [1], memoryPatch: null, debug: true } },
+            action: { actionId: "a1", toolId: "evidence_tool", input: { summary: "done", evidenceSequences: [1], debug: true } },
             memoryPatch: null,
             contextNotes: null,
         },
@@ -249,7 +208,7 @@ test("真实绑定支持 strict 与 prompt-only 共用可移植 Schema", () => {
     assert.equal(validate({
         result: {
             kind: "tool_call",
-            action: { actionId: "a1", toolId: "evidence_tool", input: { summary: "done", evidenceSequences: [1], memoryPatch: null } },
+            action: { actionId: "a1", toolId: "evidence_tool", input: { summary: "done", evidenceSequences: [1] } },
             memoryPatch: null,
             contextNotes: null,
         },

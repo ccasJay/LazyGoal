@@ -30,12 +30,12 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; liveTextSourceKeys?: ReadonlySet<string>; currentRunPresent?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false}
-    showExecutionFacts={options.showExecutionFacts ?? true} liveActivity={null} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
-    livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent}
+    showExecutionFacts={options.showExecutionFacts ?? true} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
+    livePreviews={options.livePreviews} liveTextSourceKeys={options.liveTextSourceKeys} currentRunPresent={options.currentRunPresent}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
 }
 
@@ -71,6 +71,37 @@ test("临时正文按来源进入时间线，增长只替换自身正文", () =>
   assert.doesNotMatch(unrelated, /data-item-id="live:/);
   const settled = render(items, { livePreviews: [block("After completion")] });
   assert.doesNotMatch(settled, /data-item-id="live:/);
+});
+
+test("a received source hides its longer checkpoint until the first reveal frame", () => {
+  const sourceKey = "model_text:call-1:0";
+  const checkpoint: SessionTimelineEntry = {
+    kind: "message", itemId: "message:checkpoint", presentationKey: "message:checkpoint", runId: "run-1",
+    role: "assistant", purpose: "process", sourceKey, content: "Saved checkpoint text that is ahead of reveal",
+    position: position(2),
+  };
+  const live = (content: string): LiveTextBlock => ({ sourceKey, runId: "run-1", content, truncated: false, order: 3, active: true });
+
+  const beforeFirstFrame = render([checkpoint], { running: true, liveTextSourceKeys: new Set([sourceKey]) });
+  assert.doesNotMatch(beforeFirstFrame, /Saved checkpoint text/);
+  assert.doesNotMatch(beforeFirstFrame, /transient-message/);
+
+  const revealed = render([checkpoint], {
+    running: true,
+    livePreviews: [live("paced")],
+    liveTextSourceKeys: new Set([sourceKey]),
+  });
+  assert.match(revealed, /paced/);
+  assert.match(revealed, /transient-message/);
+  assert.doesNotMatch(revealed, /Saved checkpoint text/);
+
+  const afterReconnectLoss = render([checkpoint], {
+    running: true,
+    livePreviews: [live("stale preview")],
+    liveTextSourceKeys: new Set(),
+  });
+  assert.match(afterReconnectLoss, /Saved checkpoint text/);
+  assert.doesNotMatch(afterReconnectLoss, /transient-message/);
 });
 
 test("only user messages and confirmed supervisor answers show avatars", () => {
@@ -161,7 +192,7 @@ test("failed current run shows its recorded error without offering ordinary cont
     { kind: "terminal", itemId: "terminal", runId: "run-1", status: "failed", detail: { code: "INVALID_AGENT_DECISION", message: "Invalid response" }, position: position(1) },
   ];
   const html = renderToStaticMarkup(<SessionTimeline projection={{ items, stages: [], actionGroups: [] }}
-    currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false} liveActivity={null}
+    currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false}
     streamConnected brandMark="/logo.svg" />);
   assert.doesNotMatch(html, /Continue Goal/);
   assert.match(html, /INVALID_AGENT_DECISION/);
@@ -654,7 +685,7 @@ test("uncommitted live previews use calm LazyGoal speaker and Streaming/Draft la
       runStatus="running"
       olderAvailable={false}
       showExecutionFacts={false}
-      liveActivity={null}
+
       livePreviews={[
         { sourceKey: "m1", runId: "run-1", content: "First draft note", truncated: false, active: false, order: 1, channel: "text" },
         { sourceKey: "m2", runId: "run-1", content: "Streaming final note", truncated: false, active: true, order: 2, channel: "text" },
@@ -737,7 +768,7 @@ test("an exhausted model request offers manual retry only for the retryable fail
   ];
   const timeline = (items: readonly SessionTimelineEntry[], retryingRunId?: string) => renderToStaticMarkup(
     <SessionTimeline projection={{ items, stages: [], actionGroups: [] }}
-      currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false} liveActivity={null}
+      currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false}
       streamConnected brandMark="/logo.svg" onRetryRun={() => {}} retryingRunId={retryingRunId ?? null} />);
 
   const retryable = timeline(failedModelRun);
