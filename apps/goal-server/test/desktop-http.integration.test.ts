@@ -44,16 +44,15 @@ test("desktop resumes an OpenAI Responses Goal and replays the committed functio
         requests.push({ url: request.url, input });
         const answered = input.some((item: Record<string, unknown>) => item.role === "user"
             && JSON.stringify(item.content).includes("Proceed with the fixture."));
-        const tool = answered
-            ? { name: "system_complete_task", arguments: { summary: "Responses goal completed", evidenceSequences: [] } }
-            : { name: "ask_user", arguments: { questions: [{
-                header: "Verification", question: "What should I do?", options: [], multiSelect: false,
-            }] } };
-        const event = { type: "response.completed", response: { status: "completed", output: [{
-            type: "function_call", id: answered ? "fc_complete" : "fc_ask",
-            call_id: answered ? "call_complete" : "call_ask", name: tool.name,
-            arguments: JSON.stringify(tool.arguments), status: "completed",
-        }] } };
+        // 新协议：无工具调用的普通正文就是终答；只有公开提问仍需要工具调用。
+        const output = answered
+            ? [{ type: "message", id: "msg_complete", role: "assistant", status: "completed",
+                content: [{ type: "output_text", text: "Responses goal completed" }] }]
+            : [{ type: "function_call", id: "fc_ask", call_id: "call_ask", name: "ask_user",
+                arguments: JSON.stringify({ questions: [{
+                    header: "Verification", question: "What should I do?", options: [], multiSelect: false,
+                }] }), status: "completed" }];
+        const event = { type: "response.completed", response: { status: "completed", output } };
         response.writeHead(200, { "Content-Type": "text/event-stream" });
         response.end(`data: ${JSON.stringify(event)}\n\n`);
     });
@@ -98,18 +97,18 @@ test("desktop resumes an OpenAI Responses Goal and replays the committed functio
     }
 });
 
-test("desktop withholds completion arguments until the answer is committed", {
+test("desktop publishes streamed answer text and commits the reply only once the response settles", {
     timeout: 25_000,
 }, async () => {
     const environment = await createHotReloadEnvironment();
     const modelId = "gpt-4o-mini";
-    const summary = "Responses goal completed once";
-    const argumentsJson = JSON.stringify({ summary, evidenceSequences: [] });
-    const cut = argumentsJson.indexOf(summary) + 6;
+    const opening = "Responses answer";
+    const closing = " committed once";
+    const text = opening + closing;
     let openStream!: () => void;
     const streamOpened = new Promise<void>(resolve => { openStream = resolve; });
-    let sendInitialArguments!: () => void;
-    const initialArgumentsSent = new Promise<void>(resolve => { sendInitialArguments = resolve; });
+    let sendOpeningDelta!: () => void;
+    const openingDeltaSent = new Promise<void>(resolve => { sendOpeningDelta = resolve; });
     let releaseTerminal!: () => void;
     const terminalReleased = new Promise<void>(resolve => { releaseTerminal = resolve; });
     const model = createServer(async (request, response) => {
@@ -123,24 +122,25 @@ test("desktop withholds completion arguments until the answer is committed", {
         await streamOpened;
         response.writeHead(200, { "Content-Type": "text/event-stream" });
         const send = (event: unknown): void => { response.write(`data: ${JSON.stringify(event)}\n\n`); };
-        const item = {
-            type: "function_call", id: "fc_complete", call_id: "call_complete",
-            name: "system_complete_task", arguments: "", status: "in_progress",
-        };
-        send({ type: "response.output_item.added", output_index: 0, item });
+        // 新协议没有可扣留的完成工具参数：终答就是普通正文。开场增量在响应结束前公开，
+        // 收尾增量与终态一起到达，答复只在 Run 提交终态时落盘。
+        send({ type: "response.output_item.added", output_index: 0, item: {
+            type: "message", id: "msg_complete", role: "assistant", status: "in_progress",
+            content: [{ type: "output_text", text: "" }],
+        } });
         send({
-            type: "response.function_call_arguments.delta", output_index: 0,
-            item_id: "fc_complete", delta: argumentsJson.slice(0, cut),
+            type: "response.output_text.delta", output_index: 0, content_index: 0,
+            item_id: "msg_complete", delta: opening,
         });
-        sendInitialArguments();
+        sendOpeningDelta();
         await terminalReleased;
         send({
-            type: "response.function_call_arguments.delta", output_index: 0,
-            item_id: "fc_complete", delta: argumentsJson.slice(cut),
+            type: "response.output_text.delta", output_index: 0, content_index: 0,
+            item_id: "msg_complete", delta: closing,
         });
-        send({ type: "response.completed", response: { id: "resp_preview", status: "completed", output: [{
-            type: "function_call", id: "fc_complete", call_id: "call_complete",
-            name: "system_complete_task", arguments: argumentsJson, status: "completed",
+        send({ type: "response.completed", response: { id: "resp_answer", status: "completed", output: [{
+            type: "message", id: "msg_complete", role: "assistant", status: "completed",
+            content: [{ type: "output_text", text }],
         }] } });
         response.end();
     });
@@ -173,14 +173,15 @@ test("desktop withholds completion arguments until the answer is committed", {
         assert.equal(sync?.type, "state_sync");
         openStream();
 
-        await initialArgumentsSent;
-        await assertNoPublicCompletionText(events, summary, 400);
+        await openingDeltaSent;
+        await readStreamedAnswerText(events, opening, 10_000);
+        await assertNoCommittedAnswer(events, 400);
 
         releaseTerminal();
         const answers = await readCommittedAnswers(events, 20_000);
         await waitForSession(request, path, session => session.runStatus === "completed", 10_000);
         assert.equal(answers.length, 1, "the formal reply must appear once after it is committed");
-        assert.equal(readString(answers[0]!, "content"), summary);
+        assert.equal(readString(answers[0]!, "content"), text);
     } finally {
         await events?.close();
         try { await server.close(); } finally {
@@ -2597,15 +2598,41 @@ class SseReader {
     }
 }
 
-/** 在给定观察窗口内验证已提交答案正文没有通过公开事件提前泄漏。 */
-async function assertNoPublicCompletionText(events: SseReader, text: string, timeoutMs: number): Promise<void> {
+/**
+ * 读取到给定正文增量到达订阅者为止，并确认这期间没有已提交的正式答复。
+ *
+ * @remarks 新协议下普通正文增量实时公开为生成活动；正式答复只在响应正常结束、Run
+ * 提交终态时落盘，因此增量先到而答复后落盘是本用例要验证的等价事实。
+ */
+async function readStreamedAnswerText(events: SseReader, text: string, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const event = await events.next(Math.max(1, deadline - Date.now()));
+        if (event === undefined) break;
+        assertNoAnswerCommit(event);
+        if (event.type === "activity") {
+            const activity = event.activity as Record<string, unknown> | undefined;
+            if (activity?.kind === "assistant_text_delta" && String(activity.text).includes(text)) return;
+        }
+    }
+    assert.fail("the streamed answer text never reached the subscription before the terminal response");
+}
+
+/** 在给定观察窗口内验证正式答复仍未落盘。 */
+async function assertNoCommittedAnswer(events: SseReader, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         const event = await events.next(Math.max(1, deadline - Date.now()));
         if (event === undefined) return;
-        assert.equal(JSON.stringify(event).includes(text), false,
-            "completion text must not be public before the terminal response is committed");
+        assertNoAnswerCommit(event);
     }
+}
+
+function assertNoAnswerCommit(event: Record<string, unknown>): void {
+    if (event.type !== "message_committed") return;
+    const message = event.message as Record<string, unknown> | undefined;
+    assert.notEqual(message?.purpose, "answer",
+        "the formal reply must not be public before the terminal response is committed");
 }
 
 /** 读取终态之后的已提交助手答复。 */

@@ -1,6 +1,5 @@
 import { toolResponseFixture } from "../../agent/test/tool-response-fixture";
 import { blockResponse } from "../../llm-core/test/response-fixtures";
-import { readToolCalls } from "../../llm-core/src/index";
 import { ExecutionAbortedError } from "../../execution-control/src/index";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -106,20 +105,11 @@ function input(): Parameters<LLMStepExecutor["execute"]>[0] {
 
 test("LLMStepExecutor records provider usage, request duration, and first-text-to-completion duration", async () => {
     const metricsStore = new CaptureMetricsStore();
-    const decisionText = JSON.stringify({
-        result: {
-            kind: "complete",
-            summary: "检查完成",
-            evidenceSequences: [],
-            memoryPatch: null,
-            contextNotes: null,
-        },
-    });
+    // 新协议：无工具调用的普通正文由 Runtime 结束 Run，完成不再经由工具调用。
+    const answerText = "检查完成";
     const streamedResponse: LLMResponse = {
         ...blockResponse(
-            { type: "text", format: "json", text: decisionText },
-            { type: "tool_call", callId: "fixture-call", toolId: "system_complete_task",
-                argumentsJson: JSON.stringify({ summary: "检查完成", evidenceSequences: [], memoryPatch: null }) },
+            { type: "text", text: answerText },
         ),
         providerMetadata: { usage: { inputTokens: 120, outputTokens: 18, cachedInputTokens: 45 } },
     };
@@ -130,16 +120,11 @@ test("LLMStepExecutor records provider usage, request duration, and first-text-t
         async *stream(): AsyncIterable<LLMStreamEvent> {
             yield { kind: "started" };
             await new Promise((resolve) => setTimeout(resolve, 15));
-            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "json" };
-            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: decisionText.slice(0, 5) };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: answerText.slice(0, 2) };
             await new Promise((resolve) => setTimeout(resolve, 2));
-            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: decisionText.slice(5) };
-            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "json", text: decisionText } };
-            yield { kind: "content_block_started", index: 1, blockType: "tool_call", delivery: "incremental" };
-            const argumentsJson = JSON.stringify({ summary: "检查完成", evidenceSequences: [], memoryPatch: null });
-            yield { kind: "content_block_delta", index: 1, deltaKind: "tool_arguments", delta: argumentsJson };
-            yield { kind: "content_block_completed", delivery: "incremental",
-                block: { index: 1, type: "tool_call", callId: "fixture-call", toolId: "system_complete_task", argumentsJson } };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: answerText.slice(2) };
+            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "plain", text: answerText } };
             yield { kind: "completed", response: streamedResponse };
         },
     };
@@ -247,17 +232,13 @@ test("多块流式调用仍只记录一次调用开始与结束，且取消使�
     const adapter: LLMAdapter = {
         async generate(): Promise<LLMResponse> { throw new Error("stream should be used"); },
         async *stream(): AsyncIterable<LLMStreamEvent> {
-            const call = readToolCalls(completedResponse())[0]!;
             yield { kind: "started" };
-            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "json" };
-            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: "{" };
-            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "json", text: "{" } };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "incremental", format: "plain" };
+            yield { kind: "content_block_delta", index: 0, deltaKind: "text", delta: "检查" };
+            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 0, type: "text", format: "plain", text: "检查" } };
             yield { kind: "content_block_started", index: 1, blockType: "reasoning", delivery: "whole" };
             yield { kind: "content_block_completed", delivery: "whole", block: { index: 1, type: "reasoning", text: "推演" } };
-            yield { kind: "content_block_started", index: 2, blockType: "tool_call", delivery: "incremental" };
-            yield { kind: "content_block_delta", index: 2, deltaKind: "tool_arguments", delta: call.argumentsJson };
-            yield { kind: "content_block_completed", delivery: "incremental", block: { index: 2, type: "tool_call", ...call } };
-            yield { kind: "completed", response: blockResponse({ type: "text", format: "json", text: "{" }, { type: "reasoning", text: "推演" }, { type: "tool_call", ...call }) };
+            yield { kind: "completed", response: blockResponse({ type: "text", text: "检查" }, { type: "reasoning", text: "推演" }) };
         },
     };
 
@@ -295,14 +276,13 @@ test("多块流式调用仍只记录一次调用开始与结束，且取消使�
 
 test("整块交付的流不伪造首个正文到完成的解码耗时", async () => {
     const metricsStore = new CaptureMetricsStore();
-    const call = readToolCalls(completedResponse())[0]!;
     const adapter: LLMAdapter = {
         async generate(): Promise<LLMResponse> { throw new Error("stream should be used"); },
         async *stream(): AsyncIterable<LLMStreamEvent> {
             yield { kind: "started" };
-            yield { kind: "content_block_started", index: 0, blockType: "tool_call", delivery: "whole" };
-            yield { kind: "content_block_completed", delivery: "whole", block: { index: 0, type: "tool_call", ...call } };
-            yield { kind: "completed", response: blockResponse({ type: "tool_call", ...call }) };
+            yield { kind: "content_block_started", index: 0, blockType: "text", delivery: "whole" };
+            yield { kind: "content_block_completed", delivery: "whole", block: { index: 0, type: "text", format: "plain", text: "检查完成" } };
+            yield { kind: "completed", response: blockResponse({ type: "text", text: "检查完成" }) };
         },
     };
 

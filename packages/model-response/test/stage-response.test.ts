@@ -222,12 +222,12 @@ test("decodeToolCallOutcome 对非法 JSON 与契约违规保持稳定 issue 与
 
     assert.throws(
         () => decodeToolCallOutcome(
-            { callId: "call-1", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: 1, evidenceSequences: [], memoryPatch: null, contextNotes: null }) },
+            { callId: "call-1", toolId: "system_start_run_stage", argumentsJson: JSON.stringify({ target: "Inspect", acceptanceCriteria: "PRIVATE_VALUE" }) },
             declarations,
             AUTHORIZED_TOOL_IDS,
         ),
         (error: unknown) => error instanceof LLMResponseProtocolError
-            && error.issues?.[0]?.path.join(".") === "summary",
+            && error.issues?.[0]?.path.join(".") === "acceptanceCriteria",
     );
 });
 

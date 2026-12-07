@@ -27,12 +27,12 @@ const profile: AgentProfile = {
     toolIds: ["sample_tool"],
 };
 
-for (const duringReview of [false, true]) {
-test(`A stage changed during ${duringReview ? "review" : "Decide"} is never overwritten by the old request`, async () => {
+for (const staleKind of ["run_stage_update", "run_stage_complete"] as const) {
+test(`A stage changed while the model is deciding is never overwritten by a stale ${staleKind} request`, async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const created = createGoal({
-        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: `stage-conflict-${duringReview}`, runId: "run-1", intent: "Inspect", promptBundleVersion: 1, profile });
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: `stage-conflict-${staleKind}`, runId: "run-1", intent: "Inspect", promptBundleVersion: 1, profile });
     const initial: Goal = { ...created, state: { ...created.state, run: { ...created.state.run,
         currentStage: { stageId: "stage-1", revision: 1, status: "executing", target: "Original", acceptanceCriteria: ["Evidence"] },
     } } };
@@ -47,16 +47,19 @@ test(`A stage changed during ${duringReview ? "review" : "Decide"} is never over
     const executor: StepExecutor = {
         async decide({ goal }) {
             if (++calls === 1) {
-                if (duringReview) return { kind: "decision", decision: { kind: "run_stage_complete", stageId: "stage-1", summary: "Old result", evidenceSequences: [] } };
+                // 模型调用期间阶段被改写：本次请求携带的阶段身份与修订已经过期。
                 await changeStage();
-                return { kind: "decision", decision: { kind: "run_stage_update", stageId: "stage-1", baseRevision: 1,
-                    reason: "Old request", target: "Must not apply", acceptanceCriteria: ["Old"] } };
+                return { kind: "decision", decision: staleKind === "run_stage_complete"
+                    ? { kind: "run_stage_complete", stageId: "stage-1", summary: "Old result", evidenceSequences: [] }
+                    : { kind: "run_stage_update", stageId: "stage-1", baseRevision: 1,
+                        reason: "Old request", target: "Must not apply", acceptanceCriteria: ["Old"] } };
             }
             assert.equal(goal.state.run.currentStage?.revision, 2);
             return { kind: "decision", decision: { kind: "wait", reason: "Await new input" } };
         },
         async think() { throw new Error("Unexpected Think"); },
-        async reviewCompletion() { await changeStage(); return { kind: "accept" }; },
+        // 阶段结算不再发起模型审查；这里任何调用都说明多了一次模型审查。
+        async reviewCompletion() { throw new Error("Stage settlement must not call completion review"); },
     };
     const runner = new Runner({ store, trajectoryStore: trajectory, executor, toolRegistry: createTestToolRegistry(), toolPolicy: { evaluate: () => "allow" } });
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: "run-1" });
@@ -100,7 +103,7 @@ function createTestToolRegistry(onExecute?: () => void): ToolRegistry {
 }
 
 for (const hasPreviousStage of [true]) {
-test(`accepted stage: Business tool call without an active run stage is rejected with feedback requiring stage declaration`, async () => {
+test(`accepted stage: Business tool call proceeds without an active run stage and the next stage references the accepted one`, async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
@@ -146,15 +149,16 @@ test(`accepted stage: Business tool call without an active run stage is rejected
     const feedbacksReceived: unknown[] = [];
 
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
-        async decide({ goal, runtimeFeedback }) {
+        // 阶段结算不再发起模型审查；这里任何调用都说明多了一次模型审查。
+        async reviewCompletion() { throw new Error("Stage settlement must not call completion review"); },
+        async decide({ runtimeFeedback }) {
             decideCount += 1;
             if (runtimeFeedback !== undefined) {
                 feedbacksReceived.push(runtimeFeedback);
             }
 
+            // 阶段是可选工作记录：上一阶段已接受、尚未声明新阶段时业务工具照常执行。
             if (decideCount === 1) {
-                // 上一阶段已结束，未声明新阶段直接尝试调用业务工具
                 return {
                     kind: "decision",
                     decision: {
@@ -168,7 +172,7 @@ test(`accepted stage: Business tool call without an active run stage is rejected
                 };
             }
 
-            // 收到反馈后，先声明下一阶段
+            // 前序阶段已接受：新阶段只能在其之后开启，并沿用它的结果引用。
             if (decideCount === 2) {
                 return {
                     kind: "decision",
@@ -180,24 +184,9 @@ test(`accepted stage: Business tool call without an active run stage is rejected
                 };
             }
 
-            // 之后再调用业务工具
-            if (decideCount === 3) {
-                return {
-                    kind: "decision",
-                    decision: {
-                        kind: "tool_call",
-                        action: {
-                            actionId: "act-2",
-                            toolId: "sample_tool",
-                            input: { value: "hello again" },
-                        },
-                    },
-                };
-            }
-
             return {
                 kind: "decision",
-                decision: { kind: "fail", error: "done" },
+                decision: { kind: "wait", reason: "等待新输入" },
             };
         },
         async think() { throw new Error("unexpected think"); },
@@ -208,10 +197,11 @@ test(`accepted stage: Business tool call without an active run stage is rejected
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
 
     assert.equal(result.ok, true);
-    // 应该收到了要求先声明阶段的反馈
-    assert.ok(feedbacksReceived.length >= 1, "Should receive runtimeFeedback for missing stage");
-    const feedback = feedbacksReceived[0] as { code?: string; constraints?: string[] };
-    assert.equal(feedback.code, "STAGE_DECLARATION_REQUIRED");
+    // 业务执行不再要求先声明阶段：整个过程没有任何阶段声明反馈。
+    assert.deepEqual(feedbacksReceived, []);
+    const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
+    assert.equal(events.filter(event => event.eventType === "observation_recorded").length, 1);
+    assert.equal(events.some(event => event.eventType === "model_repair_feedback_recorded"), false);
 
     // 检查快照中已成功声明下一阶段 stage-2，并保留了前序 stage-1 引用
     const saved = await store.restore(initial.id);
@@ -219,6 +209,7 @@ test(`accepted stage: Business tool call without an active run stage is rejected
     assert.ok(saved.state.run.currentStage);
     assert.equal(saved.state.run.currentStage.stageId, hasPreviousStage ? "stage-2" : "stage-1");
     assert.equal(saved.state.run.currentStage.target, "完成第二阶段测试");
+    assert.equal(saved.state.run.currentStage.status, "executing");
     assert.deepEqual(saved.state.run.currentStage.previousStageResultRef, hasPreviousStage ? {
         stageId: "stage-1",
         sequence: 10,
@@ -464,7 +455,7 @@ test("Steer inputs are durably accepted and applied during stage updates without
     assert.equal(saved.state.run.steerInputs[0]?.status, "applied");
 });
 
-test("Business tool call without declared stage (currentStage === undefined) is rejected with STAGE_DECLARATION_REQUIRED and executes zero side effects", async () => {
+test("Business tool call without any declared stage (currentStage === undefined) executes and keeps the stage optional", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const initial = createGoal({
@@ -501,7 +492,7 @@ test("Business tool call without declared stage (currentStage === undefined) is 
             }
 
             if (decideCount === 1) {
-                // 未声明阶段，直接尝试调用业务工具
+                // 未声明任何阶段，业务工具照常执行：阶段不限制业务执行。
                 return {
                     kind: "decision",
                     decision: {
@@ -516,7 +507,7 @@ test("Business tool call without declared stage (currentStage === undefined) is 
             }
 
             if (decideCount === 2) {
-                // 收到反馈后先声明阶段
+                // 之后仍可按需声明阶段。
                 return {
                     kind: "decision",
                     decision: {
@@ -528,7 +519,7 @@ test("Business tool call without declared stage (currentStage === undefined) is 
             }
 
             if (decideCount === 3) {
-                // 声明阶段后再次调用业务工具
+                // 声明阶段后再调用一次业务工具
                 return {
                     kind: "decision",
                     decision: {
@@ -544,7 +535,7 @@ test("Business tool call without declared stage (currentStage === undefined) is 
 
             return {
                 kind: "decision",
-                decision: { kind: "fail", error: "done" },
+                decision: { kind: "wait", reason: "等待新输入" },
             };
         },
         async think() { throw new Error("unexpected think"); },
@@ -557,11 +548,13 @@ test("Business tool call without declared stage (currentStage === undefined) is 
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
 
     assert.equal(result.ok, true);
-    assert.ok(feedbacksReceived.length >= 1, "Should receive runtimeFeedback for missing stage");
-    const feedback = feedbacksReceived[0] as { code?: string; constraints?: string[] };
-    assert.equal(feedback.code, "STAGE_DECLARATION_REQUIRED");
-    // 第 1 步被拦截（零副作用），仅第 3 步在声明阶段后执行了一次业务工具
-    assert.equal(toolExecutionCount, 1);
+    // 没有阶段也可执行业务工具：整个过程没有任何阶段声明反馈。
+    assert.deepEqual(feedbacksReceived, []);
+    // 两次工具调用各执行一次，没有为阶段拦截而重复或跳过。
+    assert.equal(toolExecutionCount, 2);
+    const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
+    assert.equal(events.filter(event => event.eventType === "observation_recorded").length, 2);
+    assert.equal(events.some(event => event.eventType === "model_repair_feedback_recorded"), false);
 
     const saved = await store.restore(initial.id);
     assert.ok(saved);

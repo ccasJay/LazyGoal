@@ -142,7 +142,7 @@ test("Run mode section keeps its exact tool list aligned with the active output 
     assert.match(text, /Act directly on the current user request/);
     assert.doesNotMatch(text, /system_propose_task_plan/);
     assert.equal(text.includes("system_update_plan_route"), false);
-    assert.match(text, /evidenceSequences/);
+    assert.match(text, /answer in ordinary text/);
     assert.match(text, /Current Goal intent: 完成目标/);
 });
 

@@ -31,8 +31,8 @@ export interface LLMResponseProtocolIssue {
  * @remarks 仅供生成有界纠错提示；不改变调用是否被接受，也不作为恢复权威。
  * @example
  * ```ts
- * const shape: FailedToolCallShape = { toolId: "system_complete_task", providedFields: ["summary"],
- *   allowedFields: ["summary", "evidenceSequences", "memoryPatch"], requiredFields: ["summary", "evidenceSequences", "memoryPatch"] };
+ * const shape: FailedToolCallShape = { toolId: "system_start_run_stage", providedFields: ["target"],
+ *   allowedFields: ["target", "acceptanceCriteria"], requiredFields: ["target", "acceptanceCriteria"] };
  * ```
  */
 export interface FailedToolCallShape {

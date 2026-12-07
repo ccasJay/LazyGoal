@@ -134,7 +134,7 @@ async function readEvents(harness: Harness, goalId: string, runId: string) {
     return harness.trajectoryStore.read({ goalId, runId });
 }
 
-test("完成调用的多块过程正文锚定在该调用先于决定提交的上下文帧", async () => {
+test("多块过程正文锚定在该调用先于决定提交的上下文帧，终答锚定在自己的调用帧", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lazygoal-process-anchoring-"));
     try {
         const goalId = "process-anchoring-goal";
@@ -142,11 +142,15 @@ test("完成调用的多块过程正文锚定在该调用先于决定提交的�
         const harness = createHarness({
             directory,
             native: false,
-            respond: () => blockResponse(
-                { type: "text", text: "正在核对结果" },
-                { type: "text", text: "准备收尾" },
-                { type: "tool_call", callId: "call-1", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            // 第一次调用是非终态系统调用：同一响应内的两段正文按块顺序保存为过程正文。
+            // 第二次调用只有普通正文：Runtime 把它转换为内部 complete 并保存为终答。
+            respond: (_request, callIndex) => callIndex === 1
+                ? blockResponse(
+                    { type: "text", text: "正在核对结果" },
+                    { type: "text", text: "准备收尾" },
+                    { type: "tool_call", callId: "call-1", toolId: "system_start_run_stage", argumentsJson: JSON.stringify({ target: "核对结果", acceptanceCriteria: ["结论可引用已提交事实"] }) },
+                )
+                : blockResponse({ type: "text", text: "完成" }),
         });
         await harness.store.save(createGoalFixture(goalId, runId));
         const result = await harness.runner.run({ goalId, runId });
@@ -174,10 +178,19 @@ test("完成调用的多块过程正文锚定在该调用先于决定提交的�
             { afterSequence: frameFact.sequence, order: 0 },
             { afterSequence: frameFact.sequence, order: 1 },
         ]);
+        // 终答来自另一次调用，按它自己的上下文帧锚定，且严格晚于过程正文。
+        const answerSource = answers[0]?.source;
+        assert.ok(answerSource?.kind === "model_text");
+        if (answerSource?.kind !== "model_text") return;
+        assert.notEqual(answerSource.modelCallId, modelCallId);
+        const answerFrameFact = events.find((event) =>
+            event.payload.type === "model_context_frame" && event.payload.modelCallId === answerSource.modelCallId);
+        assert.ok(answerFrameFact);
+        assert.equal(answers[0]?.position.afterSequence, answerFrameFact.sequence);
+        assert.ok(frameFact.sequence < answerFrameFact.sequence);
         const completionFact = events.find((event) => event.payload.type === "run_completed");
         assert.ok(completionFact);
-        assert.equal(answers[0]?.position.afterSequence, completionFact.sequence);
-        assert.ok(frameFact.sequence < completionFact.sequence);
+        assert.ok(answerFrameFact.sequence < completionFact.sequence);
         const positions = messages.map((message) => message.position.afterSequence);
         for (let index = 1; index < positions.length; index++) {
             assert.ok(positions[index]! >= positions[index - 1]!, JSON.stringify(positions));
@@ -194,7 +207,7 @@ test("完成调用的多块过程正文锚定在该调用先于决定提交的�
     }
 });
 
-test("原生响应事实存在时过程正文与答复仍按同一调用的顺序保存", async () => {
+test("原生响应事实存在时过程正文与终答按各自调用的响应事实保存", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lazygoal-process-anchoring-native-"));
     try {
         const goalId = "process-anchoring-native-goal";
@@ -202,10 +215,12 @@ test("原生响应事实存在时过程正文与答复仍按同一调用的顺�
         const harness = createHarness({
             directory,
             native: true,
-            respond: () => nativeResponse(
-                { type: "text", text: "正在核对结果" },
-                { type: "tool_call", callId: "call-1", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            respond: (_request, callIndex) => callIndex === 1
+                ? nativeResponse(
+                    { type: "text", text: "正在核对结果" },
+                    { type: "tool_call", callId: "call-1", toolId: "system_start_run_stage", argumentsJson: JSON.stringify({ target: "核对结果", acceptanceCriteria: ["结论可引用已提交事实"] }) },
+                )
+                : nativeResponse({ type: "text", text: "完成" }),
         });
         await harness.store.save(createGoalFixture(goalId, runId));
         const result = await harness.runner.run({ goalId, runId });
@@ -228,10 +243,19 @@ test("原生响应事实存在时过程正文与答复仍按同一调用的顺�
             event.payload.type === "model_response_received" && event.payload.modelCallId === modelCallId);
         assert.ok(responseFact);
         assert.equal(processMessages[0]?.position.afterSequence, responseFact.sequence);
+        const answerSource = answers[0]?.source;
+        assert.ok(answerSource?.kind === "model_text");
+        if (answerSource?.kind !== "model_text") return;
+        assert.notEqual(answerSource.modelCallId, modelCallId);
+        const answerResponseFact = events.find((event) =>
+            event.payload.type === "model_response_received" && event.payload.modelCallId === answerSource.modelCallId);
+        assert.ok(answerResponseFact);
+        // 公开正文按同一次调用先行提交的响应事实锚定，答复是随后提交的另一条同源正文。
+        assert.equal(answers[0]?.position.afterSequence, answerResponseFact.sequence);
+        assert.ok(responseFact.sequence < answerResponseFact.sequence);
         const completionFact = events.find((event) => event.payload.type === "run_completed");
         assert.ok(completionFact);
-        assert.equal(answers[0]?.position.afterSequence, completionFact.sequence);
-        assert.ok(responseFact.sequence < completionFact.sequence);
+        assert.ok(answerResponseFact.sequence < completionFact.sequence);
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
@@ -328,10 +352,8 @@ test("终态事实已追加而快照写入失败时，恢复只结算一次终�
                 { type: "text", text: "先检查配置" },
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
-            : blockResponse(
-                { type: "text", text: "正在核对结果" },
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [13, 14] }) },
-            ));
+            // 无工具调用的普通正文即终答，不需要额外的完成工具。
+            : blockResponse({ type: "text", text: "完成" }));
         const executor = new LLMStepExecutor({
             bindingProvider: { current: () => binding },
             renderer,
@@ -364,10 +386,8 @@ test("终态事实已追加而快照写入失败时，恢复只结算一次终�
         const resumedRequests: LLMRequest[] = [];
         const resumedTrajectory = new JsonFileTrajectoryStore(join(directory, "trajectory"));
         const resumedStore = new JsonFileGoalStore(join(directory, "goals"));
-        const resumedBinding = createBindingFor(resumedTrajectory, resumedRequests, () => blockResponse(
-            { type: "text", text: "正在核对结果" },
-            { type: "tool_call", callId: "call-3", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [13, 14] }) },
-        ));
+        const resumedBinding = createBindingFor(resumedTrajectory, resumedRequests, () =>
+            blockResponse({ type: "text", text: "完成" }));
         const resumedExecutor = new LLMStepExecutor({
             bindingProvider: { current: () => resumedBinding },
             renderer,
@@ -429,10 +449,13 @@ test("快照写入成功而确认标记丢失时按已保存快照完成，不�
         const trajectoryStore = new MarkerFaultTrajectoryStore(join(directory, "trajectory"));
         const store = new MarkerArmingGoalStore(join(directory, "goals"), trajectoryStore);
         const requests: LLMRequest[] = [];
-        const binding = createBindingFor(trajectoryStore, requests, () => blockResponse(
-            { type: "text", text: "正在核对结果" },
-            { type: "tool_call", callId: "call-1", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-        ));
+        // 第一次调用留下过程正文（非终态系统调用），第二次调用用普通正文结束 Run。
+        const binding = createBindingFor(trajectoryStore, requests, (_request, callIndex) => callIndex === 1
+            ? blockResponse(
+                { type: "text", text: "正在核对结果" },
+                { type: "tool_call", callId: "call-1", toolId: "system_start_run_stage", argumentsJson: JSON.stringify({ target: "核对结果", acceptanceCriteria: ["结论可引用已提交事实"] }) },
+            )
+            : blockResponse({ type: "text", text: "完成" }));
         const executor = new LLMStepExecutor({
             bindingProvider: { current: () => binding },
             renderer,
@@ -446,7 +469,7 @@ test("快照写入成功而确认标记丢失时按已保存快照完成，不�
             checkpointCommitter: new TrajectoryCheckpointCommitter({ store, trajectoryStore }),
         }).run({ goalId, runId });
         assert.equal(result.ok, true);
-        assert.equal(requests.length, 1);
+        assert.equal(requests.length, 2);
 
         const saved = await new JsonFileGoalStore(join(directory, "goals")).restore(goalId);
         assert.ok(saved);

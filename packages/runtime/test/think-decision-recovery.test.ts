@@ -218,7 +218,7 @@ test("已提交阶段反馈后中止，恢复时重用反馈并继续同一 Deci
     const trajectory = new InMemoryTrajectoryStore();
     const initial = createExecutingGoal("decide-repair-recovery");
     await store.save(initial);
-    const shapeConstraints = ["Failed declared tool: system_complete_task.", "Provided fields: protocolVersion.", "Allowed fields: summary, evidenceSequences, memoryPatch.", "Required fields: summary, evidenceSequences, memoryPatch."];
+    const shapeConstraints = ["Failed declared tool: system_complete_run_stage.", "Provided fields: protocolVersion.", "Allowed fields: summary, evidenceSequences.", "Required fields: summary, evidenceSequences."];
     const controller = new AbortController();
     const first = new ScriptedExecutor(
         async (input, call) => {

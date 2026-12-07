@@ -39,7 +39,7 @@ function goal(id: string): Goal {
     };
 }
 
-test("three semantic review rejections advance across three normal steps and succeed on 4th attempt", async () => {
+test("stage completion is recorded without a review and a repeated candidate is corrected", async () => {
     const initial = goal("three-rejections-steps");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
@@ -47,13 +47,13 @@ test("three semantic review rejections advance across three normal steps and suc
 
     let decideCount = 0;
     let reviewCount = 0;
-    const feedbackReceived: string[] = [];
+    const feedbackCodes: string[] = [];
 
     const executor = createStepExecutor(
         async (input) => {
             decideCount++;
             if (input.runtimeFeedback !== undefined) {
-                feedbackReceived.push(input.runtimeFeedback.issues[0]?.message ?? "");
+                feedbackCodes.push(input.runtimeFeedback.code);
             }
 
             // Step 1: 声明阶段 1
@@ -65,37 +65,61 @@ test("three semantic review rejections advance across three normal steps and suc
                 };
             }
 
-            // Step 2, 3, 4: 提交完成候选（会被拒绝）
-            if (decideCount === 2 || decideCount === 3 || decideCount === 4) {
+            // Step 2: 阶段完成候选直接记录接受，Memory Patch 同一次提交生效
+            if (decideCount === 2) {
                 return {
                     kind: "run_stage_complete",
                     stageId: "stage-1",
-                    summary: `Attempt ${decideCount - 1} summary`,
+                    summary: "Attempt 1 summary",
                     memoryPatch: {
                         protocolVersion: 1,
                         operations: [{
                             type: "create_hypothesis",
                             hypothesis: {
-                                statement: `claim_${decideCount}`,
+                                statement: "claim_1",
                             },
                         }],
                     },
                 };
             }
 
-            // Step 5: 最终满足要求的候选
+            // Step 3: 同一阶段再次提交完成候选，因为没有执行中阶段而被拒绝纠错
+            if (decideCount === 3) {
+                return {
+                    kind: "run_stage_complete",
+                    stageId: "stage-1",
+                    summary: "Attempt 2 summary",
+                    memoryPatch: {
+                        protocolVersion: 1,
+                        operations: [{
+                            type: "create_hypothesis",
+                            hypothesis: {
+                                statement: "claim_2",
+                            },
+                        }],
+                    },
+                };
+            }
+
+            // Step 4: 前序阶段已接受，声明下一阶段
+            if (decideCount === 4) {
+                return {
+                    kind: "run_stage_update",
+                    target: "Finalize analysis",
+                    acceptanceCriteria: ["Deliver recommendations"],
+                };
+            }
+
+            // Step 5: 普通终态决策收尾
             return {
                 kind: "complete",
                 summary: "Full analysis verified with evidence and recommendations.",
                 evidenceSequences: [],
             };
         },
-        async (input) => {
+        async () => {
             reviewCount++;
-            if (reviewCount <= 3) {
-                return { kind: "reject", feedback: `Gap found in review attempt ${reviewCount}: need more details.` };
-            }
-            return { kind: "accept" };
+            return { kind: "reject", feedback: "review must not run for stage settlement" };
         },
     );
 
@@ -104,23 +128,22 @@ test("three semantic review rejections advance across three normal steps and suc
     if (!result.ok) return;
 
     assert.equal(result.state.status, "completed");
-    // 4 次完成候选：前 3 次由阶段审核拒绝，最后一次最终 complete 不再审核
-    assert.ok(result.state.stepCount >= 4);
-    assert.equal(reviewCount, 3);
-    assert.equal(feedbackReceived.length, 3);
-    assert.match(feedbackReceived[0]!, /Gap found in review attempt 1/);
-    assert.match(feedbackReceived[1]!, /Gap found in review attempt 2/);
-    assert.match(feedbackReceived[2]!, /Gap found in review attempt 3/);
+    // 阶段结算不再发起模型审查：唯一被拒的是重复的完成候选，且它不消耗 Step。
+    assert.equal(decideCount, 5);
+    assert.equal(reviewCount, 0);
+    assert.equal(result.state.stepCount, 4);
+    assert.deepEqual(feedbackCodes, ["INVALID_STAGE_COMPLETION"]);
 
-    // 拒绝期间提出的 memoryPatch 不能被提交到轨迹
+    // 首次候选的阶段接受事实与其 Memory Patch 在同一次提交生效
+    const acceptedStages = trajectory.events.filter(e => e.eventType === "run_stage_accepted");
+    assert.deepEqual(acceptedStages.map(e => e.eventType === "run_stage_accepted" ? e.payload.stageId : ""), ["stage-1", "stage-2"]);
     const acceptedPatches = trajectory.events.filter(e => e.eventType === "memory_patch_accepted");
+    assert.equal(acceptedPatches.some(e => JSON.stringify(e.payload).includes("claim_1")), true);
     assert.equal(acceptedPatches.some(e => JSON.stringify(e.payload).includes("claim_2")), false);
-    assert.equal(acceptedPatches.some(e => JSON.stringify(e.payload).includes("claim_3")), false);
-    assert.equal(acceptedPatches.some(e => JSON.stringify(e.payload).includes("claim_4")), false);
 
-    // 拒绝事实应当被记录在轨迹中
-    const rejections = trajectory.events.filter(e => e.eventType === "run_stage_rejected");
-    assert.equal(rejections.length, 3);
+    // 拒绝只发生在决策语义边界，不产生阶段审查拒绝事实
+    assert.equal(trajectory.events.filter(e => e.eventType === "run_stage_rejected").length, 0);
+    assert.equal(trajectory.events.filter(e => e.eventType === "run_completed").length, 1);
 });
 
 test("intermediate stage acceptance settles stage results without completing the run", async () => {
@@ -184,7 +207,8 @@ test("intermediate stage acceptance settles stage results without completing the
     if (!result.ok) return;
 
     assert.equal(result.state.status, "completed");
-    assert.equal(reviewCount, 1);
+    // 中间阶段的接受直接记录事实，不额外调用模型审查。
+    assert.equal(reviewCount, 0);
 
     // 阶段 1 接受事实与 patch 均被持久化
     const stageAcceptedEvents = trajectory.events.filter(e => e.eventType === "run_stage_accepted");
@@ -261,7 +285,8 @@ test("accepted last stage is finalized by the final complete without another rev
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "completed", JSON.stringify(result.state));
-    assert.equal(reviews, 1);
+    // 已接受的阶段与终态一并收尾，全程没有额外的完成审查调用。
+    assert.equal(reviews, 0);
     assert.equal(result.state.currentStage?.stageId, "stage-1");
     assert.equal(result.state.currentStage?.status, "accepted");
     assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_rejected").length, 0);

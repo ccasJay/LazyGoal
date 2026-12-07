@@ -36,6 +36,18 @@ function contentFrame(text) {
     return `data: ${JSON.stringify(chatChunk({ content: text }))}\n\n`;
 }
 
+/**
+ * 普通正文终答：正文分片之后补一个正常结束帧，整段响应不声明任何 tool_calls。
+ *
+ * Runtime 把无工具调用的正文响应转换为内部 `complete`，正文本身成为答复，
+ * 不再向模型索取完成工具参数或证据序号；`stop` 终态仍是流式协议的必需项。
+ */
+function answerFrames(text) {
+    return contentFrame(text)
+        + `data: ${JSON.stringify(chatChunk({}, "stop"))}\n\n`
+        + "data: [DONE]\n\n";
+}
+
 function toolFrames(toolId, args, callId) {
     return [
         {
@@ -60,14 +72,6 @@ function evidenceSequences(body) {
         .filter(Number.isSafeInteger) ?? [];
 }
 
-function completionFrames(goal, body, callId) {
-    return contentFrame(goal.rest)
-        + toolFrames("system_complete_task", {
-            summary: goal.summary,
-            evidenceSequences: evidenceSequences(body),
-        }, callId);
-}
-
 function reviewFrames() {
     return toolFrames("system_review_completion", { result: { kind: "accept" } }, "harness-review");
 }
@@ -86,9 +90,9 @@ function recordModelCall(goal, body) {
 
 /**
  * 等待测试确认页面已订阅事件流后送出部分正文并保持流打开；
- * 释放标记出现后再送出剩余正文与完成工具调用。
+ * 释放标记出现后再送出剩余正文并正常结束响应。
  */
-function heldResponse(goal, body) {
+function heldResponse(goal) {
     const encoder = new TextEncoder();
     return new Response(new ReadableStream({
         start(controller) {
@@ -114,7 +118,7 @@ function heldResponse(goal, body) {
                 if (!fs.existsSync(goal.releaseMarker)) return;
                 clearInterval(poll);
                 clearInterval(keepAlive);
-                controller.enqueue(encoder.encode(completionFrames(goal, body, "harness-complete")));
+                controller.enqueue(encoder.encode(answerFrames(goal.rest)));
                 finished(goal);
                 controller.close();
             }, RELEASE_POLL_MS);
@@ -130,15 +134,12 @@ function immediateResponse(goal, body) {
             fs.writeFileSync(goal.appliedModelMarker, "seen");
         }
         return new Response(
-            contentFrame(goal.steerResponse) + toolFrames("system_complete_task", {
-                summary: goal.summary,
-                evidenceSequences: evidenceSequences(body),
-            }, "harness-steer-complete"),
+            answerFrames(goal.steerResponse),
             { status: 200, headers: { "content-type": "text/event-stream" } },
         );
     }
     return new Response(
-        contentFrame(goal.partial) + completionFrames(goal, body, "harness-complete"),
+        contentFrame(goal.partial) + answerFrames(goal.rest),
         { status: 200, headers: { "content-type": "text/event-stream" } },
     );
 }
@@ -240,7 +241,7 @@ function handle(body) {
         return immediateResponse(goal, body);
     }
     if (typeof goal.releaseMarker === "string" && goal.releaseMarker.length > 0) {
-        return heldResponse(goal, body);
+        return heldResponse(goal);
     }
     return immediateResponse(goal, body);
 }

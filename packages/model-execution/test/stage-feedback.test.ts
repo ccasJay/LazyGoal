@@ -14,15 +14,16 @@ const goal = createGoal({
     modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, id: "feedback", runId: "run-1", intent: "Inspect repository", promptBundleVersion: 1,
     profile: { id: "test", systemPrompt: "Inspect sources", instructions: [], toolIds: [] } });
 const systemDeclarations = createBoundUnifiedToolDeclarations([], modelOutputBindings);
-const completeRunDeclaration = systemDeclarations.find(declaration => declaration.id === "system_complete_task")!;
+// 只暴露等待工具：用于验证调用未声明系统工具时的反馈，不引入完成工具。
+const waitingOnlyDeclarations = systemDeclarations.filter(declaration => declaration.id === "system_wait_for_input");
 const startStageDeclaration = createBoundRunStageToolDeclarations({}, modelOutputBindings.systemTools)[0]!;
 
-test("Schema literal feedback preserves the expected number and excludes the rejected private value", () => {
+test("契约类型反馈保留期望类型且不回传被拒绝的私有值", () => {
     let failure: unknown;
     try {
-        decodeToolCallOutcome({ callId: "literal", toolId: "system_complete_task", argumentsJson: JSON.stringify({
-            summary: "PRIVATE_SUMMARY", evidenceSequences: [], memoryPatch: { protocolVersion: "PRIVATE_VALUE", operations: [] },
-        }) }, [completeRunDeclaration], []);
+        decodeToolCallOutcome({ callId: "literal", toolId: "system_start_run_stage", argumentsJson: JSON.stringify({
+            target: "PRIVATE_SUMMARY", acceptanceCriteria: "PRIVATE_VALUE",
+        }) }, systemDeclarations, []);
     } catch (error) { failure = error; }
     const mapped = toModelStageFeedback(failure, { goal }, "decide");
     assert.ok(mapped instanceof ModelStageFeedbackError);
@@ -117,7 +118,7 @@ test("未授权或未知系统工具调用生成清晰提示切换合法工具",
             callId: "call_unauth",
             toolId: "system_start_run_stage",
             argumentsJson: JSON.stringify({ target: "test", acceptanceCriteria: ["done"] }),
-        }, [completeRunDeclaration], []);
+        }, waitingOnlyDeclarations, []);
     } catch (error) {
         failure = error;
     }

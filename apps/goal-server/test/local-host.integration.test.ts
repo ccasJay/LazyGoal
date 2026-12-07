@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import type { Goal, GoalUserAction } from "../../../packages/runtime/src/index";
+import type { Goal, GoalSessionState, GoalUserAction } from "../../../packages/runtime/src/index";
 import {
     readSettingsSnapshot,
     resolveLazyGoalHomePaths,
@@ -93,12 +93,14 @@ test("a local host runs two projects and resumes a detached run after reopening"
         const aCompleted = await waitForGoal(reopened, GOAL_ID, (goal) => goal.state.run.status === "completed");
         assert.equal(aCompleted.state.run.id, aWaiting.state.run.id);
         assert.equal(aCompleted.state.run.pendingInteraction, undefined);
-        assert.ok(
-            aCompleted.state.messages.some((message) => message.role === "assistant"
-                && message.runId === aWaiting.state.run.id
-                && message.source.kind === "completion_candidate"),
-            "the reopened run writes a committed completion answer",
-        );
+        // 新协议：终答来自模型的普通正文，来源是产生该正文的模型调用块；
+        // `completion_candidate` 只属于已移除的完成工具参数，不再产生。
+        const answers = aCompleted.state.messages.filter((message) => message.role === "assistant"
+            && message.runId === aWaiting.state.run.id
+            && message.purpose === "answer");
+        assert.equal(answers.length, 1, "the reopened run writes exactly one committed answer");
+        assert.equal(answers[0]?.source.kind, "model_text");
+        assert.match(answers[0]?.content ?? "", /Option A/);
 
         await reopened.close();
         const reopenedAgain = await host.openProject(environment.open(environment.projectA));
@@ -748,9 +750,13 @@ test("a blocked Run is cancelled after its execution owner exits", { timeout: 12
         assert.equal(cancelled.state.run.id, runId);
         assert.deepEqual(cancelled.state.messages.map((message) => message.messageId), messageIds,
             "committed history is preserved");
-        const settled = await project.readState(goalId);
-        assert.equal(settled?.queuePaused, true, "the next queue round stays paused");
-        assert.equal(settled?.needsRecovery, false);
+        // 取消与清理恢复记录是两次独立提交：Supervisor 先把 Run 结算为 cancelled 并暂停队列，
+        // 再删除 pending 恢复记录并释放队列绑定。`needsRecovery` 由两份存储共同投影
+        // （执行归属 + 持久化恢复记录），因此在两次提交之间可能短暂为 true；本用例断言的是
+        // "退出后最终收敛为无需恢复"，而不是取消瞬间的采样值。
+        const settled = await waitForSessionState(project, goalId, (state) => state.needsRecovery === false);
+        assert.equal(settled.runStatus, "cancelled");
+        assert.equal(settled.queuePaused, true, "the next queue round stays paused");
 
         const port = project.createGoalApiPort();
         assert.ok(port.readActivity !== undefined);
@@ -1123,6 +1129,31 @@ async function waitForGoal(
         await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error(`Timed out waiting for Goal ${goalId}; last state ${lastStatus}`);
+}
+
+/**
+ * 等待会话投影满足条件；用于跨两份存储投影出来的最终状态。
+ *
+ * @remarks `needsRecovery` 同时依赖 Goal Snapshot 与持久化恢复记录，两者不是同一次提交，
+ * 因此只保证最终收敛，不保证任一瞬间都成立。
+ */
+async function waitForSessionState(
+    project: ProjectInstance,
+    goalId: string,
+    predicate: (state: GoalSessionState) => boolean,
+    timeoutMs = 15_000,
+): Promise<GoalSessionState> {
+    const deadline = Date.now() + timeoutMs;
+    let lastState = "missing";
+    while (Date.now() < deadline) {
+        const state = await project.readState(goalId);
+        if (state !== undefined) {
+            lastState = `${state.runStatus}:needsRecovery=${String(state.needsRecovery)}:owner=${String(state.executionOwner)}`;
+            if (predicate(state)) return state;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`Timed out waiting for session state of ${goalId}; last state ${lastState}`);
 }
 
 /** 等待项目结算完成并成功打开；仍在关闭时按固定间隔重试。 */

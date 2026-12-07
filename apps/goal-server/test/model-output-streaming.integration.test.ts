@@ -142,19 +142,10 @@ test("经正式无界面装配的真实 Chat Completions 流：屏障前无工�
                     }
                 }).at(-1);
             assert.ok(typeof evidence === "number", "提交历史必须包含可核验的观察序列");
+            // 新协议：终答是普通正文，不再有完成工具参数；已提交观察仍须出现在请求里。
             response.end(frames([
-                chatChunk({ tool_calls: [{
-                    index: 0, id: "call-complete-1", type: "function",
-                    function: {
-                        name: "system_complete_task",
-                        arguments: JSON.stringify({
-                            summary: "The streaming composition reached a verified completion.",
-                            evidenceSequences: [evidence],
-                            memoryPatch: null,
-                        }),
-                    },
-                }] }),
-                chatChunk({}, "tool_calls"),
+                chatChunk({ role: "assistant", content: "The streaming composition reached a verified completion." }),
+                chatChunk({}, "stop"),
             ]) + DONE);
         })().catch(() => { response.destroy(); });
     });
@@ -327,12 +318,10 @@ test("OpenAI-compatible Goal 重启后按共享块续接已结算工具交换", 
                     } catch { return []; }
                 }).at(-1);
             assert.ok(typeof evidence === "number", "重启后的模型请求应包含已提交观察序号");
+            // 新协议：终答是普通正文，`system_complete_task` 已不存在。
             response.end(frames([
-                chatChunk({ tool_calls: [{
-                    index: 0, id: `call-complete-${index}`, type: "function",
-                    function: { name: "system_complete_task", arguments: JSON.stringify({ summary: "Recovered from the committed tool result.", evidenceSequences: [evidence], memoryPatch: null }) },
-                }] }),
-                chatChunk({}, "tool_calls"),
+                chatChunk({ role: "assistant", content: "Recovered from the committed tool result." }),
+                chatChunk({}, "stop"),
             ]) + DONE);
         })().catch(() => { response.destroy(); });
     });

@@ -127,8 +127,8 @@ globalThis.fetch = async (input, init) => {
         throw new Error("Unexpected ChatGPT plan inference request");
     }
     const event = { type: "response.completed", response: { status: "completed", output: [{
-        type: "function_call", call_id: "fixture-completion", namespace: "lazygoal", name: "system_complete_task",
-        arguments: JSON.stringify({ summary: "ChatGPT plan inference succeeded", evidenceSequences: [] }),
+        type: "message", id: "fixture-message", role: "assistant", status: "completed",
+        content: [{ type: "output_text", text: "ChatGPT plan inference succeeded" }],
     }] } };
     return new Response("data: " + JSON.stringify(event) + "\\n\\n", {
         headers: { "Content-Type": "text/event-stream" },

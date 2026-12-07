@@ -61,8 +61,16 @@ const readTool: BoundToolDefinition = {
 };
 const renderer = await createDefaultPromptBundleRenderer();
 
-function createGoalFixture(): Goal {
-    return withDiscoveredProfileTools(createGoal({
+/** 需要阶段语义的用例直接落一个执行中阶段，避免为准备阶段额外消耗模型调用。 */
+const executingStage = {
+    stageId: "stage-1",
+    revision: 1,
+    target: "整理结果",
+    acceptanceCriteria: ["结论可引用已提交事实"],
+} as const;
+
+function createGoalFixture(options: { readonly withExecutingStage?: boolean } = {}): Goal {
+    const created = withDiscoveredProfileTools(createGoal({
         modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
         ...currentProtocols,
         id: "process-message-goal",
@@ -71,6 +79,17 @@ function createGoalFixture(): Goal {
         promptBundleVersion: 1,
         profile,
     }));
+    if (options.withExecutingStage !== true) return created;
+    return {
+        ...created,
+        state: {
+            ...created.state,
+            run: {
+                ...created.state.run,
+                currentStage: { ...executingStage, status: "executing" },
+            },
+        },
+    };
 }
 
 /** 构造带原生续接的响应，正文与工具调用保持块顺序。 */
@@ -219,14 +238,15 @@ test("混合工具响应的公开正文块按顺序保存为过程消息", async
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
                 { type: "text", text: "正在读取" },
             )
-            : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            : nativeResponse({ type: "text", text: "完成" }),
     });
     await harness.store.save(createGoalFixture());
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
 
     assert.equal(result.ok, true);
+    if (!result.ok) return;
+    // 无工具调用的普通正文即终答，Run 正常结束。
+    assert.equal(result.state.status, "completed");
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
     const processMessages = persisted.state.messages.filter((message) =>
@@ -266,24 +286,31 @@ test("混合工具响应的公开正文块按顺序保存为过程消息", async
 });
 
 test("过程消息不推进 Step，也不新增模型调用或工具执行", async () => {
+    let mixedExecutions = 0;
+    let plainExecutions = 0;
     const mixed = createHarness({
         respond: (_request, callIndex) => callIndex === 1
             ? nativeResponse(
                 { type: "text", text: "先检查配置" },
+                { type: "text", text: "正在读取" },
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
-            : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            : nativeResponse({ type: "text", text: "完成" }),
+        execute: () => {
+            mixedExecutions += 1;
+            return { kind: "success", output: "文件内容", summary: "读取完成" };
+        },
     });
     const plain = createHarness({
         respond: (_request, callIndex) => callIndex === 1
             ? nativeResponse(
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
-            : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            : nativeResponse({ type: "text", text: "完成" }),
+        execute: () => {
+            plainExecutions += 1;
+            return { kind: "success", output: "文件内容", summary: "读取完成" };
+        },
     });
     await mixed.store.save(createGoalFixture());
     await plain.store.save(createGoalFixture());
@@ -293,10 +320,15 @@ test("过程消息不推进 Step，也不新增模型调用或工具执行", asy
     assert.equal(mixedResult.ok, true);
     assert.equal(plainResult.ok, true);
     if (!mixedResult.ok || !plainResult.ok) return;
-    // 过程正文不推进 Step，也不增加模型调用。
+    assert.equal(mixedResult.state.status, "completed");
+    assert.equal(plainResult.state.status, "completed");
+    // 过程正文不推进 Step，也不增加模型调用或工具执行。
     assert.equal(mixedResult.state.stepCount, plainResult.state.stepCount);
     assert.equal(mixed.requests.length, plain.requests.length);
-    assert.equal(mixedResult.state.stepCount, 1);
+    assert.equal(mixedExecutions, plainExecutions);
+    // 一次工具调用 Step 加一次普通正文终答 Step，正文块数不影响 Step 数。
+    assert.equal(mixedResult.state.stepCount, 2);
+    assert.equal(mixedExecutions, 1);
 });
 
 test("工具失败时已提交过程说明保留且不变成成功证据", async () => {
@@ -356,7 +388,7 @@ test("越界工具审批等待时已提交过程说明保留，等待点不被�
     }));
 });
 
-test("阶段完成候选被审查拒绝后保留公开正文并继续执行", async () => {
+test("阶段完成由 Runtime 直接记录接受后保留公开正文并继续执行", async () => {
     const harness = createHarness({
         stream: true,
         respond: (_request, callIndex) => {
@@ -370,6 +402,7 @@ test("阶段完成候选被审查拒绝后保留公开正文并继续执行", as
                 { type: "tool_call", callId: `call-${callIndex}`, toolId: "system_wait_for_input", argumentsJson: JSON.stringify({ reason: "等待补充证据" }) },
             );
         },
+        // 阶段完成不再发起模型审查；任何审查调用都会让下面的调用数断言失败。
         review: () => blockResponse({
             type: "tool_call",
             callId: "review-1",
@@ -377,7 +410,7 @@ test("阶段完成候选被审查拒绝后保留公开正文并继续执行", as
             argumentsJson: JSON.stringify({ result: { kind: "reject", feedback: "证据不足" } }),
         }),
     });
-    await harness.store.save(createGoalFixture());
+    await harness.store.save(createGoalFixture({ withExecutingStage: true }));
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
 
     assert.equal(result.ok, true);
@@ -386,7 +419,12 @@ test("阶段完成候选被审查拒绝后保留公开正文并继续执行", as
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
     const trajectory = await harness.trajectoryStore.read({ goalId: "process-message-goal", runId: "process-message-run" });
-    assert.ok(trajectory.some((event) => event.eventType === "run_stage_rejected"));
+    // 身份与状态校验通过后直接记录接受事实，不产生审查拒绝，也没有额外一次审查模型调用。
+    assert.equal(trajectory.filter((event) => event.eventType === "run_stage_accepted").length, 1);
+    assert.equal(trajectory.some((event) => event.eventType === "run_stage_rejected"), false);
+    assert.equal(harness.requests.length, 2);
+    assert.equal(harness.requests.some((request) => (request.tools ?? []).some((tool) => tool.id === "system_review_completion")), false);
+    assert.equal(persisted.state.run.currentStage?.status, "accepted");
     const processMessages = persisted.state.messages.filter((message) =>
         message.role === "assistant" && message.purpose === "process");
     assert.equal(processMessages.length, 1);
@@ -399,19 +437,19 @@ test("阶段完成候选被审查拒绝后保留公开正文并继续执行", as
     assert.equal(textInvalidatedForCall(harness.events, source.modelCallId), false);
 });
 
-test("完成证据校验失败后保留公开正文并继续执行", async () => {
+test("阶段完成引用未提交证据时保留公开正文并继续执行", async () => {
     const harness = createHarness({
         stream: true,
         respond: (_request, callIndex) => callIndex <= 2
             ? nativeResponse(
                 { type: "text", text: `这是第 ${callIndex} 次观察到的结果。` },
-                { type: "tool_call", callId: `call-complete-${callIndex}`, toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "已完成", evidenceSequences: [999] }) },
+                { type: "tool_call", callId: `call-complete-${callIndex}`, toolId: "system_complete_run_stage", argumentsJson: JSON.stringify({ summary: "已完成", evidenceSequences: [999] }) },
             )
             : nativeResponse(
                 { type: "tool_call", callId: `call-${callIndex}`, toolId: "system_wait_for_input", argumentsJson: JSON.stringify({ reason: "等待补充证据" }) },
             ),
     });
-    await harness.store.save(createGoalFixture());
+    await harness.store.save(createGoalFixture({ withExecutingStage: true }));
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
 
     assert.equal(result.ok, true);
@@ -420,8 +458,10 @@ test("完成证据校验失败后保留公开正文并继续执行", async () =>
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
     const trajectory = await harness.trajectoryStore.read({ goalId: "process-message-goal", runId: "process-message-run" });
+    // 完成不需要模型选择证据；一旦引用就必须是本次 Run 内已提交的事实。
     assert.equal(trajectory.filter(event => event.eventType === "model_repair_feedback_recorded"
         && event.payload.feedback.origin === "completion_evidence").length, 2);
+    assert.equal(trajectory.some(event => event.eventType === "run_stage_accepted"), false);
     const processMessages = persisted.state.messages.filter(message => message.role === "assistant" && message.purpose === "process");
     assert.deepEqual(processMessages.map(message => message.content), ["这是第 1 次观察到的结果。", "这是第 2 次观察到的结果。"]);
     assert.equal(persisted.state.messages.some(message => message.role === "assistant" && message.purpose === "answer"), false);
@@ -437,7 +477,7 @@ test("完成证据校验失败后保留公开正文并继续执行", async () =>
     assert.equal(modelCallIds.size, 2);
 });
 
-test("已流式输出的完整答复通过完成检查后只保存为一条答复", async () => {
+test("已流式输出的完整答复在无工具响应结束时只保存为一条答复", async () => {
     const answer = "已根据现有资料整理结果。";
     let firstDelta!: () => void;
     const firstDeltaObserved = new Promise<void>(resolve => { firstDelta = resolve; });
@@ -449,10 +489,8 @@ test("已流式输出的完整答复通过完成检查后只保存为一条答�
             firstDelta();
             await streamBarrier;
         },
-        respond: () => nativeResponse(
-            { type: "text", text: answer },
-            { type: "tool_call", callId: "call-complete", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: answer, evidenceSequences: [] }) },
-        ),
+        // 无工具调用的普通正文由 Runtime 转换为内部 complete，不需要额外完成工具。
+        respond: () => nativeResponse({ type: "text", text: answer }),
     });
     await harness.store.save(createGoalFixture());
     const execution = harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
@@ -488,17 +526,22 @@ test("已流式输出的完整答复通过完成检查后只保存为一条答�
     assert.equal(restored.state.messages.find(message => message.messageId === answers[0]?.messageId)?.content, answer);
 });
 
-test("过程正文与完成答复不同时分别保存", async () => {
+test("过程正文与终答隶属不同调用时分别保存", async () => {
     const harness = createHarness({
         stream: true,
-        respond: () => nativeResponse(
-            { type: "text", text: "我已检查资料。" },
-            { type: "tool_call", callId: "call-complete", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "这是最终结论。", evidenceSequences: [] }) },
-        ),
+        respond: (_request, callIndex) => callIndex === 1
+            ? nativeResponse(
+                { type: "text", text: "我已检查资料。" },
+                { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
+            )
+            // 普通正文终答不携带工具调用，也不带独立摘要：正文本身即答复。
+            : nativeResponse({ type: "text", text: "这是最终结论。" }),
     });
     await harness.store.save(createGoalFixture());
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
     assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
     assert.deepEqual(messageOutline(persisted.state.messages), [
@@ -508,40 +551,40 @@ test("过程正文与完成答复不同时分别保存", async () => {
     ]);
 });
 
-test("零工具正文沿用既有单条消息行为，不按块重复保存", async () => {
+test("零工具正文直接提升为唯一答复，不按块重复保存", async () => {
     const harness = createHarness({
         respond: () => nativeResponse(
-            { type: "text", text: "我先说明判断" },
+            { type: "text", text: "我先说明判断，" },
+            { type: "text", text: "再给出结论。" },
         ),
     });
     await harness.store.save(createGoalFixture());
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
 
     assert.equal(result.ok, true);
+    if (!result.ok) return;
+    // 无工具调用的普通正文在同一 Step 内转为终答，不进入零调用纠错预算。
+    assert.equal(result.state.status, "completed");
+    assert.equal(harness.requests.length, 1);
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
-    const processMessages = persisted.state.messages.filter((message) =>
-        message.role === "assistant" && message.purpose === "process");
-    // 不推进类预算内每次尝试提交一条正文；每次响应只产生一条消息。
-    assert.equal(processMessages.length, 3);
-    assert.ok(processMessages.every((message) => message.content === "我先说明判断"));
-    assert.ok(processMessages.every((message) => message.source.kind === "model_text"));
-    const modelCallIds = new Set(processMessages.map((message) =>
-        message.source.kind === "model_text" ? message.source.modelCallId : ""));
-    assert.equal(modelCallIds.size, 3);
-    for (const message of processMessages) {
-        assert.equal(message.runId, persisted.state.run.id);
-        assert.ok(message.source.kind === "model_text");
-        const modelCallId = message.source.modelCallId;
-        assert.equal(harness.trajectoryStore.events.some((event) =>
-            event.payload.type === "model_response_received" && event.payload.modelCallId === modelCallId), false);
-        const latestFact = harness.trajectoryStore.events
-            .filter((event) => event.runId === message.runId
-                && event.sequence <= message.position.afterSequence
-                && event.payload.type !== "state_committed")
-            .at(-1);
-        assert.equal(message.position.afterSequence, latestFact?.sequence ?? 0);
-    }
+    assert.deepEqual(messageOutline(persisted.state.messages), [
+        { role: "user", content: "读取并总结" },
+        { role: "assistant", content: "我先说明判断，再给出结论。", purpose: "answer" },
+    ]);
+    const answers = persisted.state.messages.filter((message) =>
+        message.role === "assistant" && message.purpose === "answer");
+    assert.equal(answers.length, 1);
+    assert.ok(answers[0]?.source.kind === "model_text");
+    const modelCallId = answers[0]?.source.kind === "model_text" ? answers[0].source.modelCallId : "";
+    // 原生续接响应留下自己的响应事实；公开正文按同一调用先行提交的响应事实锚定。
+    const responseFact = harness.trajectoryStore.events.find((event) =>
+        event.payload.type === "model_response_received" && event.payload.modelCallId === modelCallId);
+    assert.ok(responseFact);
+    const completionFact = harness.trajectoryStore.events.find((event) => event.payload.type === "run_completed");
+    assert.ok(completionFact);
+    assert.ok(responseFact.sequence < completionFact.sequence);
+    assert.deepEqual(answers[0]?.position, { afterSequence: responseFact.sequence, order: 0 });
 });
 
 test("过程消息不进入模型可见的协议 JSON，也不包含工具参数", async () => {
@@ -551,12 +594,13 @@ test("过程消息不进入模型可见的协议 JSON，也不包含工具参数
                 { type: "text", text: "先检查配置" },
                 { type: "tool_call", callId: "call-1", toolId: "read_file", argumentsJson: JSON.stringify({ path: "README.md" }) },
             )
-            : nativeResponse(
-                { type: "tool_call", callId: "call-2", toolId: "system_complete_task", argumentsJson: JSON.stringify({ summary: "完成", evidenceSequences: [] }) },
-            ),
+            : nativeResponse({ type: "text", text: "完成" }),
     });
     await harness.store.save(createGoalFixture());
-    await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
+    const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "completed");
 
     const persisted = await harness.store.restore("process-message-goal");
     assert.ok(persisted);
@@ -564,4 +608,7 @@ test("过程消息不进入模型可见的协议 JSON，也不包含工具参数
         message.role === "assistant" && message.purpose === "process");
     assert.equal(processMessages.length, 1);
     assert.equal(processMessages[0]?.content.includes("README.md"), false);
+    // 过程正文归属它自己的模型调用，终答是另一条同源正文。
+    assert.equal(persisted.state.messages.filter((message) =>
+        message.role === "assistant" && message.purpose === "answer").length, 1);
 });

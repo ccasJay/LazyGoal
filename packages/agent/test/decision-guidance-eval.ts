@@ -73,28 +73,35 @@ export function evaluationRequest(scenario: Scenario, renderer: PromptBundleRend
     const request = {
         ...renderRequest(view, requestRenderer, undefined, undefined, createStageMessages("decide", scenario.runtimeFeedback === undefined ? undefined : { runtimeFeedback: scenario.runtimeFeedback })),
         tools: declarations.map(d => ({ id: d.id, description: oldDescriptions?.[d.id] ?? d.description, parametersSchema: d.parametersSchema })),
-        toolChoice: "required" as const,
+        // 与生产 Decide 请求一致：模型可以调用工具，也可以直接以普通正文结束 Run。
+        toolChoice: "auto" as const,
         structuredOutput: { name: bundle.name, schema: bundle.jsonSchema },
     };
     return { request, bundle, declarations };
 }
 
-/** 保留原始调用数检查，使用生产解码器；文本回退可解码但不算满足原生调用协议。 */
+/**
+ * 保留原始调用数检查，使用生产解码器。
+ * @remarks 无工具调用的非空正文就是新协议的完成路径，按内部 `complete` 评分；多条调用与空白正文仍记为协议违规。
+ */
 export function evaluateResponse(scenario: Scenario, plan: ReturnType<typeof evaluationRequest>, response: LLMResponse) {
     const calls = readToolCalls(response);
+    const answerText = readAssistantText(response).trim();
     let decision: AgentDecision | undefined;
     let parseError: string | undefined;
     try {
         if (calls.length > 1) throw new Error("multiple_tool_calls");
         decision = calls.length === 1
             ? decodePhaseToolCall(plan.declarations, calls[0]!.toolId, JSON.parse(calls[0]!.argumentsJson)) as AgentDecision
-            : parseModelOutput(readAssistantText(response), plan.bundle);
+            : answerText.length > 0
+                ? { kind: "complete", summary: answerText, evidenceSequences: [] }
+                : parseModelOutput(answerText, plan.bundle);
     } catch (error) {
         parseError = error instanceof Error ? error.message : "Unknown decode error";
     }
-    const protocolValid = calls.length === 1 && !parseError;
+    const protocolValid = !parseError && (calls.length === 1 || answerText.length > 0);
     const passed = protocolValid && decision !== undefined && scoreDecision(scenario, decision);
-    const claimsComplete = calls.some(c => c.toolId === "system_complete_task") || decision?.kind === "complete";
+    const claimsComplete = decision?.kind === "complete";
     const checkpointViolation = !!scenario.checkpoint && (!protocolValid || decision?.kind !== "context_checkpoint");
     return {
         passed, protocolValid, decision, parseError,

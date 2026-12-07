@@ -61,20 +61,19 @@ function completionResponse(body) {
             status: 200, headers: { "content-type": "text/event-stream" },
         });
     }
+    // 声明了工具且只要求完成审查的请求不是普通 Decide 请求，Steer 场景只脚本化后者。
+    const isDecideRequest = toolNames.length > 0 && !toolNames.includes("system_review_completion");
     const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
     const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
-    if (typeof steerIntent === "string" && messagesText.includes(steerIntent)
-        && (toolNames.includes("system_complete_task") || toolNames.includes("system_review_completion"))) {
+    if (typeof steerIntent === "string" && messagesText.includes(steerIntent) && isDecideRequest) {
         const capturePath = process.env.SCRIPTED_MODEL_STEER_CAPTURE_PATH;
         if (typeof capturePath === "string" && capturePath.length > 0) {
             fs.appendFileSync(capturePath, `${JSON.stringify({ messages: body.messages, tools: toolNames })}\n`);
         }
-        if (toolNames.includes("system_complete_task")) {
-            if (typeof steerContent === "string" && messagesText.includes(steerContent)) {
-                return completed(body, "The Run incorporated the pending Steer.", "scripted-steer-complete");
-            }
-            return completed(body, "This completion yields to the pending Steer.", "scripted-before-steer-complete");
+        if (typeof steerContent === "string" && messagesText.includes(steerContent)) {
+            return answer("The Run incorporated the pending Steer.");
         }
+        return answer("This completion yields to the pending Steer.");
     }
     if (toolNames.length === 0) {
         return new Response(textFrames("Scripted goal"), {
@@ -100,8 +99,8 @@ function completionResponse(body) {
         );
     }
 
-    if (messagesText.includes("Desktop queued follow-up") && toolNames.includes("system_complete_task")) {
-        return completed(body, "The queued follow-up applied.", "queued-followup-complete");
+    if (messagesText.includes("Desktop queued follow-up")) {
+        return answer("The queued follow-up applied.");
     }
     if (messagesText.includes("Fail this Desktop Run after the wait.") && toolNames.includes("system_fail_goal")) {
         return new Response(toolFrames("system_fail_goal", { error: "Scripted Run failure." }, "queue-pause-after-failure"), {
@@ -118,7 +117,7 @@ function completionResponse(body) {
                 headers: { "content-type": "text/event-stream" },
             });
         }
-        return completed(body, "The explicit operator instruction was applied.", "scripted-blocked-resume");
+        return answer("The explicit operator instruction was applied.");
     }
 
     if (JSON.stringify(body.messages).includes("Run the approval fixture")) {
@@ -137,9 +136,10 @@ function completionResponse(body) {
             });
         }
         if (state.approvalCalls === 4) {
-            return completed(body, "The marker was written.", "approval-stage-complete", "system_complete_run_stage");
+            // 阶段完成仍是系统工具；只有 Run 的终答改用普通正文。
+            return stageComplete(body, "The marker was written.", "approval-stage-complete");
         }
-        return completed(body, "The marker was written.", `approval-complete-${state.approvalCalls}`);
+        return answer("The marker was written.");
     }
 
     const waitIntent = process.env.SCRIPTED_MODEL_WAIT_INTENT;
@@ -162,7 +162,7 @@ function completionResponse(body) {
             }],
         }, "scripted-question"), { status: 200, headers: { "content-type": "text/event-stream" } });
     }
-    if (state.runCalls === 2) return completed(body, "I will use Option A.", "scripted-complete");
+    if (state.runCalls === 2) return answer("I will use Option A.");
     return new Response("The scripted model has no further response", { status: 500 });
 }
 
@@ -184,16 +184,33 @@ function shouldHangRun(body) {
         && JSON.stringify(body.messages).includes(intent);
 }
 
-function completed(body, summary, callId, toolId = "system_complete_task") {
+/**
+ * 普通 Run 的终答：模型返回普通正文且不调用任何工具，Runtime 把它提升为答复并结束 Run。
+ *
+ * @remarks 旧协议的 `system_complete_task` 已移除；终答正文不再携带完成参数。可选的
+ * `SCRIPTED_MODEL_STREAM_TEXT` 是同一段答复正文的流式开场，用于观察"正文先到、答复后落盘"。
+ */
+function answer(summary) {
+    const streamText = process.env.SCRIPTED_MODEL_STREAM_TEXT;
+    const text = typeof streamText === "string" && streamText.length > 0
+        ? `${streamText} ${summary}`
+        : summary;
+    return new Response(textFrames(text), {
+        status: 200, headers: { "content-type": "text/event-stream" },
+    });
+}
+
+/**
+ * 阶段完成仍由 `system_complete_run_stage` 表达；该工具未随完成协议改变。
+ *
+ * @remarks 证据序号是该工具必填字段，从提示中的可核验清单读取；没有清单时提交空数组。
+ */
+function stageComplete(body, summary, callId) {
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const matches = [...JSON.stringify(messages).matchAll(/Valid committed evidence sequences: ([0-9, ]+)/g)];
     const evidenceSequences = matches.at(-1)?.[1]?.split(",").map((value) => Number(value.trim()))
         .filter(Number.isSafeInteger) ?? [];
-    const streamText = process.env.SCRIPTED_MODEL_STREAM_TEXT;
-    const textFrame = typeof streamText === "string" && streamText.length > 0
-        ? `data: ${JSON.stringify(chatChunk({ content: streamText }))}\n\n`
-        : "";
-    return new Response(textFrame + toolFrames(toolId, { summary, evidenceSequences }, callId), {
+    return new Response(toolFrames("system_complete_run_stage", { summary, evidenceSequences }, callId), {
         status: 200, headers: { "content-type": "text/event-stream" },
     });
 }
@@ -232,7 +249,7 @@ function install() {
         const captureIntent = process.env.SCRIPTED_MODEL_CAPTURE_INTENT;
         if (typeof capturePath === "string" && capturePath.length > 0
             && typeof captureIntent === "string" && messages.includes(captureIntent)
-            && tools.includes("system_complete_task")) {
+            && tools.length > 0 && !tools.includes("system_review_completion")) {
             fs.appendFileSync(capturePath, `${JSON.stringify({ model: body.model, messages, tools })}\n`);
         }
         if (resumeRelease && messages.includes(resumeContent)

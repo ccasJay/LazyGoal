@@ -40,6 +40,15 @@ function toolFrames(toolId: string, args: Record<string, unknown>, callId: strin
         + "data: [DONE]\n\n";
 }
 
+/** 新协议的终答：普通正文且没有工具调用，由 Runtime 提升为答复并结束 Run。 */
+function textFrames(text: string): string {
+    return [
+        `data: ${JSON.stringify(chatChunk({ role: "assistant", content: text }))}\n\n`,
+        `data: ${JSON.stringify(chatChunk({}, "stop"))}\n\n`,
+        "data: [DONE]\n\n",
+    ].join("");
+}
+
 async function waitFor(predicate: () => boolean, timeoutMs = 15000): Promise<void> {
     const end = Date.now() + timeoutMs;
     while (!predicate()) {
@@ -96,16 +105,16 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
                 resumedRequestOpen = true;
                 return;
             }
-            const messages = Array.isArray(body.messages) ? body.messages : [];
-            const evidenceMatches = [...JSON.stringify(messages).matchAll(/Valid committed evidence sequences: ([0-9, ]+)/g)];
-            const evidenceSequences = evidenceMatches.at(-1)?.[1]?.split(",").map((value) => Number(value.trim()))
-                .filter(Number.isSafeInteger) ?? [];
+            if (runCalls === 2) {
+                response.writeHead(200, { "content-type": "text/event-stream" });
+                // 新协议：答复就是普通正文，不再携带完成工具参数。
+                response.end(textFrames("I will use Option A."));
+                return;
+            }
             const scripted = runCalls === 1 || (route === "replayed" && runCalls === 3)
                 ? ["ask_user", { questions: [{ header: "Choice", question: "Which option should I use?",
                     options: [{ label: "Option A" }, { label: "Option B" }], multiSelect: false }] }]
-                : runCalls === 2
-                    ? ["system_complete_task", { summary: "I will use Option A.", evidenceSequences }]
-                    : undefined;
+                : undefined;
             if (scripted === undefined) {
                 response.writeHead(500);
                 response.end("The scripted interaction test has no further model response");

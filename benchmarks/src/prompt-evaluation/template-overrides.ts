@@ -279,8 +279,9 @@ function verifyGoldenFixtures(
             "run-mode@1",
         );
         const normalText = normalSections.find((section) => section.sectionId === "run_mode")?.content ?? "";
+        // 普通 Run 没有完成工具：完成由「无后续工具调用的普通正文」表达，锚点校验同一契约。
         requireAnchor(normalText, "run-mode@1", [
-            "system_complete_task",
+            "without a tool call",
             "system_find_tools",
             "GOLDEN_FIXTURE_INTENT",
         ]);

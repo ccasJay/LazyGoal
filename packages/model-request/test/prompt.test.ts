@@ -773,7 +773,7 @@ test("buildStepRequest uses tool parameter schemas without top-level structuredO
         undefined,
     );
     assert.equal(strictStepPlan.request.structuredOutput, undefined);
-    assert.equal(strictStepPlan.request.toolChoice, "required");
+    assert.equal(strictStepPlan.request.toolChoice, "auto");
     assert.ok(strictStepPlan.request.tools!.length > 0);
 
     const promptOnlyStepPlan = await buildStepRequest(
@@ -802,7 +802,7 @@ test("buildStepRequest uses tool parameter schemas without top-level structuredO
         undefined,
     );
     assert.equal(strictUnapprovedPlan.request.structuredOutput, undefined);
-    assert.equal(strictUnapprovedPlan.request.toolChoice, "required");
+    assert.equal(strictUnapprovedPlan.request.toolChoice, "auto");
     assert.ok(strictUnapprovedPlan.request.tools!.length > 0);
 
     const promptOnlyUnapprovedPlan = await buildStepRequest(

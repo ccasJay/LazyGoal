@@ -56,25 +56,42 @@ function withExecutingStage(initial: Goal, target = "Explain implementation beha
     };
 }
 
-test("stage review input overflow fails the run without accepting the stage", async () => {
+test("stage completion is recorded without preparing any completion review input", async () => {
     const initial = withExecutingStage(goal("review-input-budget"));
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
+    let calls = 0;
+    let reviewAttempted = false;
     const executor = createStepExecutor(
-        () => ({ kind: "run_stage_complete", stageId: "stage-1", summary: "Draft stage" }),
+        (input) => {
+            calls += 1;
+            return calls === 1
+                ? { kind: "run_stage_complete", stageId: "stage-1", summary: "Draft stage" }
+                : complete(input.goal, "Verified final answer");
+        },
+        // 被删除的审查机制：阶段完成不再准备审查输入，这段审查实现必须永远不被进入。
         async () => {
+            reviewAttempted = true;
             throw new CompletionReviewInputBudgetError();
         },
     );
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.state.status, "failed");
-    assert.deepEqual(result.state.stopReason, { kind: "execution_error", code: "COMPLETION_REVIEW_INPUT_TOO_LARGE",
-        message: "Required completion review input exceeds the model budget" });
-    assert.equal(trajectory.events.some(event => event.eventType === "run_stage_accepted"), false);
-    assert.equal((await store.restore(initial.id))!.state.run.currentStage?.status, "executing");
+    assert.equal(result.state.status, "completed");
+    // 审查输入预算失败不再是一个可能的终态。
+    assert.equal(result.state.stopReason, undefined);
+    assert.equal(reviewAttempted, false);
+    assert.equal(calls, 2);
+    const accepted = trajectory.events.filter(event => event.eventType === "run_stage_accepted");
+    assert.equal(accepted.length, 1);
+    assert.equal(accepted[0]!.eventType === "run_stage_accepted" ? accepted[0]!.payload.stageId : "", "stage-1");
+    assert.equal(trajectory.events.some(event => event.eventType === "run_stage_rejected"), false);
+    const completed = trajectory.events.filter(event => event.eventType === "run_completed");
+    assert.equal(completed.length, 1);
+    assert.ok(accepted[0]!.sequence < completed[0]!.sequence);
+    assert.equal((await store.restore(initial.id))!.state.run.currentStage?.status, "accepted");
 });
 
 test("final completion commits without review in normal and staged shapes", async () => {
@@ -149,8 +166,8 @@ test("final complete with an accepted last stage settles without review", async 
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "completed", JSON.stringify(result.state.stopReason));
-    // 只有中间阶段审核计入；最终 complete 不再审核。
-    assert.equal(reviews, 1);
+    // 阶段完成与最终 complete 都不再发起模型审查。
+    assert.equal(reviews, 0);
     assert.equal(result.state.currentStage?.status, "accepted");
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.messages.at(-1)?.content, "Plan deliverable");

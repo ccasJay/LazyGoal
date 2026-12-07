@@ -171,7 +171,7 @@ test("普通 Run 直接调用已授权写工具并用当前 Run Observation 完�
     assert.equal(persisted.state.run.pendingInteraction, undefined);
 });
 
-test("普通 Run 允许无 Tool 的空证据回答，但有业务 Observation 时要求引用证据", async () => {
+test("普通 Run 允许空证据回答，有业务 Observation 时引用证据仍必须指向已提交事实", async () => {
     const pureStore = new InMemoryGoalStore();
     const pureTrajectory = trajectoryStoreFor(pureStore);
     const pureExecutor = new QueueStepExecutor();
@@ -210,9 +210,9 @@ test("普通 Run 允许无 Tool 的空证据回答，但有业务 Observation �
                 input: { path: "observed.txt", content: "written" },
             },
         },
-        { kind: "complete", summary: "未引用工具结果", evidenceSequences: [] },
-        { kind: "complete", summary: "未引用工具结果", evidenceSequences: [] },
-        { kind: "complete", summary: "未引用工具结果", evidenceSequences: [] },
+        // 完成不要求模型先选证据，但一旦引用就必须是本次 Run 已提交事实。
+        { kind: "complete", summary: "引用越界证据的候选", evidenceSequences: [999] },
+        // 有业务 Observation 时空证据回答仍然合法。
         { kind: "complete", summary: "未引用工具结果", evidenceSequences: [] },
     );
     const observedRunner = new Runner({
@@ -245,13 +245,23 @@ test("普通 Run 允许无 Tool 的空证据回答，但有业务 Observation �
     assert.equal(observedResult.ok, true);
     assert.equal(observedResult.kind, "terminal");
     if (observedResult.kind === "terminal") {
-        assert.equal(observedResult.goal.state.run.status, "failed");
-        assert.equal(observedResult.goal.state.run.stopReason?.kind, "execution_error");
-        if (observedResult.goal.state.run.stopReason?.kind === "execution_error") {
-            assert.equal(observedResult.goal.state.run.stopReason.code, "INVALID_AGENT_DECISION");
-            assert.match(observedResult.goal.state.run.stopReason.message, /correction exhausted after three decide attempts/);
-        }
+        assert.equal(observedResult.goal.state.run.status, "completed");
+        assert.equal(observedResult.goal.state.run.stopReason, undefined);
     }
+    // 越界引用被纠正一次，随后空证据回答通过并成为唯一答复。
+    assert.equal(observedTrajectory.events.filter(event => event.eventType === "model_repair_feedback_recorded"
+        && event.payload.feedback.origin === "completion_evidence").length, 1);
+    assert.equal(observedTrajectory.events.filter(event => event.eventType === "run_completed").length, 1);
+    assert.equal(observedTrajectory.events.some(event => event.eventType === "observation_recorded"), true);
+    const observedSaved = await observedStore.restore(observedGoal.id);
+    assert.ok(observedSaved !== undefined);
+    assert.deepEqual(
+        observedSaved.state.messages
+            .filter(message => message.role === "assistant" && message.purpose === "answer")
+            .map(message => message.content),
+        ["未引用工具结果"],
+    );
+    assert.equal(observedSaved.state.messages.some(message => message.content === "引用越界证据的候选"), false);
 });
 
 test("普通 Run 继续允许 ask_user 形成可恢复等待点", async () => {

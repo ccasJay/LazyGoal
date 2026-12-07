@@ -11,7 +11,7 @@ import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index
 import { LLMStepExecutor } from "../src/index";
 import { DropOldestContextCompactor } from "../../context-budget/src/index";
 
-test("model work-only tools create, revise, review and advance real Runtime stages", async () => {
+test("model work-only tools create, revise and advance real Runtime stages", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);
     const goal = createGoal({
@@ -27,13 +27,8 @@ test("model work-only tools create, revise, review and advance real Runtime stag
         ["system_wait_for_input", { reason: "Await user input", memoryPatch: null }],
     ];
     let decisions = 0;
-    let reviews = 0;
     const adapter: LLMAdapter = {
         async generate(request: LLMRequest) {
-            if (request.tools?.[0]?.id === "system_review_completion") {
-                reviews += 1;
-                return toolCallResponse({ callId: "review", toolId: "system_review_completion", argumentsJson: JSON.stringify({ result: { kind: "accept" } }) });
-            }
             const [toolId, args] = script[decisions++]!;
             assert.ok(request.tools?.some(tool => tool.id === toolId));
             const stageTools = request.tools!.filter(tool => /system_(start|revise|complete)_run_stage/.test(tool.id));
@@ -53,7 +48,6 @@ test("model work-only tools create, revise, review and advance real Runtime stag
     assert.ok(result.ok);
     assert.notEqual(result.state.status, "failed", JSON.stringify(result.state.stopReason));
     assert.equal(decisions, 5);
-    assert.equal(reviews, 1);
     const saved = (await store.restore(goal.id))!;
     assert.equal(saved.state.run.status, "waiting");
     assert.equal(saved.state.run.currentStage?.stageId, "stage-2");

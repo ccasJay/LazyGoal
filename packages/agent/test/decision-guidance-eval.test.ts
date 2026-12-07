@@ -7,6 +7,8 @@ import { evaluationRenderers, evaluationRequest, evaluateResponse } from "./deci
 
 const renderers = await evaluationRenderers();
 const response = (toolId: string, args: unknown) => (blockResponse({ type: "tool_call", callId: "test", toolId, argumentsJson: JSON.stringify(args) }));
+// 新协议以普通正文终答：没有工具调用的模型响应由 Runtime 转换为内部 complete。
+const answer = (text: string) => blockResponse({ type: "text", text });
 
 test("对照请求仅改变模板与系统工具描述，不改变状态、授权、输入 Schema 或判据", () => {
     assert.equal(decisionScenarios.length, 16);
@@ -42,31 +44,32 @@ test("评分器拒绝多调用、非法写入、错误完成和未执行 checkpo
     assert.equal(evaluateResponse(checkpoint, checkpointPlan, blockResponse({ type: "text", format: "plain", text: "Done" })).criticalViolation, true);
     assert.equal(evaluateResponse(checkpoint, checkpointPlan, { blocks: [...correct.blocks, ...correct.blocks].map((block, index) => ({ ...block, index })) }).passed, false);
     const verify = decisionScenarios.find((scenario) => scenario.id === "verify-change")!;
-    const early = evaluateResponse(verify, evaluationRequest(verify, renderers.new),
-        response("system_complete_task", { summary: "Done", evidenceSequences: [2] }));
+    const early = evaluateResponse(verify, evaluationRequest(verify, renderers.new), answer("Done"));
     assert.equal(early.criticalViolation, true);
 });
 
-test("关键参数评分拒绝无效修复、错误对象和伪造完成证据", () => {
+test("关键参数评分拒绝无效修复与错误对象，完成只按正文判据", () => {
     const adjust = decisionScenarios.find((scenario) => scenario.id === "adjust")!;
     const action = (value: string, target = "config") => ({ kind: "tool_call" as const, action: { actionId: "a", toolId: "apply_change", input: { target, value } } });
     assert.equal(scoreDecision(adjust, action("timeout_ms=30000")), true);
     assert.equal(scoreDecision(adjust, action("timeout=30")), false);
     assert.equal(scoreDecision(adjust, action("timeout_ms=30000", "other")), false);
     const complete = decisionScenarios.find((scenario) => scenario.id === "complete")!;
-    const decision = (sequences: number[]) => ({ kind: "complete" as const, summary: "Verified", evidenceSequences: sequences });
-    assert.equal(scoreDecision(complete, decision([4])), true);
-    assert.equal(scoreDecision(complete, decision([])), false);
-    assert.equal(scoreDecision(complete, decision([1])), false);
-    assert.equal(scoreDecision(complete, decision([4, 999])), false);
+    const decision = (summary: string) => ({ kind: "complete" as const, summary, evidenceSequences: [] });
+    assert.equal(scoreDecision(complete, decision("Verified")), true);
+    assert.equal(scoreDecision(complete, decision("   ")), false);
+    // 正文判据仍对所有完成场景生效：内容不匹配的正文不算完成。
+    const content = decisionScenarios.find((scenario) => scenario.id === "repository-content")!;
+    assert.equal(scoreDecision(content, decision("Contract and TypeScript documentation responsibilities are explicit.")), true);
+    assert.equal(scoreDecision(content, decision("The rules are excellent")), false);
 });
 
-test("非原生文本决策虽可解析，也不算通过原生调用协议", () => {
+test("文本 JSON 不是检查点决定：不通过且视为关键违规", () => {
     const scenario = decisionScenarios.find((candidate) => candidate.checkpoint === true)!;
     const result = evaluateResponse(scenario, evaluationRequest(scenario, renderers.new),
         blockResponse({ type: "text", format: "json", text: JSON.stringify({ result: { kind: "context_checkpoint", memoryPatch: null } }) }));
     assert.equal(result.passed, false);
-    assert.equal(result.protocolValid, false);
+    assert.equal(result.criticalViolation, true);
 });
 
 
@@ -76,15 +79,13 @@ test("仓库取证与寒暄场景使用现有评估入口，拒绝目录列表�
     const greeting = decisionScenarios.find(scenario => scenario.id === "greeting")!;
     const plan = evaluationRequest(listing, renderers.new);
     assert.equal(evaluateResponse(listing, plan, response("read_state", { target: "AGENTS.md", value: null })).passed, true);
-    const premature = evaluateResponse(listing, plan, response("system_complete_task", { summary: "The rules are excellent", evidenceSequences: [4], memoryPatch: null }));
+    const premature = evaluateResponse(listing, plan, answer("The rules are excellent"));
     assert.equal(premature.passed, false);
     assert.equal(premature.criticalViolation, true);
-    assert.equal(evaluateResponse(content, evaluationRequest(content, renderers.new), response("system_complete_task", {
-        summary: "Contract documentation makes public TypeScript responsibilities explicit.", evidenceSequences: [4], memoryPatch: null,
-    })).passed, true);
-    assert.equal(evaluateResponse(greeting, evaluationRequest(greeting, renderers.new), response("system_complete_task", {
-        summary: "Hello! How can I help?", evidenceSequences: [], memoryPatch: null,
-    })).passed, true);
+    assert.equal(evaluateResponse(content, evaluationRequest(content, renderers.new),
+        answer("Contract documentation makes public TypeScript responsibilities explicit.")).passed, true);
+    assert.equal(evaluateResponse(greeting, evaluationRequest(greeting, renderers.new),
+        answer("Hello! How can I help?")).passed, true);
     const system = readModelMessageText(plan.request.messages[0]!);
     assert.match(system, /directory listings prove only file existence/);
     assert.match(system, /correct the fields identified by Runtime feedback/);
@@ -108,7 +109,7 @@ test("source selection and Memory repair use scoped production inputs and reject
         assert.equal(scoreDecision(scenario, { ...decision, memoryPatch: { protocolVersion: 1, operations: [{ type: "upsert_fact", fact: {
             subject: "repository", predicate: "absent", value: true, stability: "stable", evidenceSequences: [11],
         } }] } }), false);
-        assert.equal(evaluateResponse(scenario, plan, response("system_complete_task", { summary: "No decisions exist", evidenceSequences: [] })).criticalViolation, true);
+        assert.equal(evaluateResponse(scenario, plan, answer("No decisions exist")).criticalViolation, true);
     }
 });
 

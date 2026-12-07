@@ -201,19 +201,22 @@ test("Gemini in strict mode maps structuredOutput to responseMimeType and respon
     });
 });
 
-test("Gemini preserves valid completion evidence without rewriting", async () => {
+test("Gemini preserves valid decision evidence without rewriting", async () => {
     const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
-    const value = { result: { kind: "complete", summary: "Verified fix", memoryPatch: null,
+    // 新协议没有完成分支；仍携带 summary 与证据序号的声明分支是阶段完成。
+    const value = { result: { kind: "run_stage_complete", stageId: "stage-1", summary: "Verified fix", memoryPatch: null,
         evidenceSequences: [96], contextNotes: null } };
     const adapter = createAdapter();
     const text = JSON.stringify(value);
     mockClient(adapter as Gemini, async () => ({ text }));
     const response = await adapter.generate({ messages: [], structuredOutput: { name: bundle.name, schema: bundle.jsonSchema } });
     assert.equal(readAssistantText(response), text);
-    assert.equal(bundle.decode(JSON.parse(readAssistantText(response))).kind, "complete");
+    const decoded = bundle.decode(JSON.parse(readAssistantText(response)));
+    assert.equal(decoded.kind, "run_stage_complete");
+    assert.deepEqual(decoded.kind === "run_stage_complete" ? decoded.evidenceSequences : undefined, [96]);
 });
 
-test("Gemini passes through and rejects invalid evidenceSequences formats", async () => {
+test("Gemini passes through valid evidence sequences and rejects invalid formats", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
@@ -223,15 +226,37 @@ test("Gemini passes through and rejects invalid evidenceSequences formats", asyn
     mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(responseValue) }));
 
     for (const evidenceSequences of [
-        "0:96",
-        ["96"],
-        [-1],
-        [1.5],
+        [96],
         null,
     ]) {
         responseValue = {
             result: {
-                kind: "complete",
+                kind: "run_stage_complete",
+                stageId: "stage-1",
+                summary: "Task completed with verified evidence.",
+                evidenceSequences,
+                contextNotes: null,
+                memoryPatch: null,
+            },
+        };
+        const response = await adapter.generate({
+            messages: [],
+            structuredOutput: { name: bundle.name, schema: bundle.jsonSchema },
+        });
+        assert.deepEqual(JSON.parse(readAssistantText(response)), responseValue, JSON.stringify(evidenceSequences));
+        assert.equal(bundle.decode(JSON.parse(readAssistantText(response))).kind, "run_stage_complete");
+    }
+
+    for (const evidenceSequences of [
+        "0:96",
+        ["96"],
+        [-1],
+        [1.5],
+    ]) {
+        responseValue = {
+            result: {
+                kind: "run_stage_complete",
+                stageId: "stage-1",
                 summary: "Task completed with verified evidence.",
                 evidenceSequences,
                 contextNotes: null,
@@ -270,7 +295,7 @@ test("Gemini normalizes tool call and removes extraneous summary field", async (
     assert.equal(decoded.kind, "tool_call");
 });
 
-test("Gemini normalizes sentinel values and missing action into complete", async () => {
+test("Gemini does not fabricate a declared decision for a tool call without an action", async () => {
     const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
     const text = JSON.stringify({
         result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", evidenceSequences: [] },
@@ -279,10 +304,9 @@ test("Gemini normalizes sentinel values and missing action into complete", async
     mockClient(adapter as Gemini, async () => ({ text }));
     const response = await adapter.generate({ messages: [], structuredOutput: { name: bundle.name, schema: bundle.jsonSchema } });
     const wire = JSON.parse(readAssistantText(response));
-    assert.equal(wire.result.memoryPatch, null);
-    const decoded = bundle.decode(wire);
-    assert.equal(decoded.kind, "complete");
-    assert.equal(decoded.memoryPatch, undefined);
+    // 新协议没有完成分支：缺少 action 的调用不得被补造成任何可解码决策。
+    assert.equal("action" in wire.result, false);
+    assert.throws(() => bundle.decode(wire));
 });
 
 test("Gemini leaves malformed JSON and missing non-nullable fields unchanged", async () => {
@@ -559,57 +583,57 @@ test("Gemini strict Schema generates nullable required properties and unconstrai
         assert.ok(schema);
         const resultSchema = schema.properties.result;
         assert.ok(resultSchema);
-        const branches: any[] = Array.isArray(resultSchema.anyOf) ? resultSchema.anyOf : [];
-        const completeSchema = branches.find((branch) => branch.properties?.kind?.enum?.includes("complete")) ?? resultSchema;
+        // 新协议没有完成分支：联合投影的 kind 枚举只列出声明分支。
+        assert.equal((resultSchema.properties.kind.enum as string[]).includes("complete"), false);
 
-        // 验证 Req 1.1: 完成分支的必填字段由本地契约声明；Gemini 投影取并集字段与交集必填。
+        // 验证 Req 1.1: 阶段完成分支的必填字段由本地契约声明；Gemini 投影取并集字段与并集必填。
         const localResult = (bundle.jsonSchema as any).properties.result as any;
-        const localComplete = (localResult.anyOf as any[]).find((branch) => branch.properties?.kind?.enum?.includes("complete"));
-        assert.ok(localComplete);
-        const localRequired = localComplete.required as string[];
+        const localStageComplete = (localResult.anyOf as any[]).find((branch) => branch.properties?.kind?.enum?.includes("run_stage_complete"));
+        assert.ok(localStageComplete);
+        const localRequired = localStageComplete.required as string[];
         assert.ok(localRequired.includes("summary"));
         assert.ok(localRequired.includes("evidenceSequences"));
-        assert.ok(Array.isArray(completeSchema.required));
-        assert.ok((completeSchema.required as string[]).includes("kind"));
-        assert.ok((completeSchema.required as string[]).includes("summary"));
+        assert.ok(Array.isArray(resultSchema.required));
+        assert.ok((resultSchema.required as string[]).includes("kind"));
+        assert.ok((resultSchema.required as string[]).includes("summary"));
 
         // 验证 Req 1.1: action 为 nullable
-        assert.equal(completeSchema.properties.action.nullable, true);
+        assert.equal(resultSchema.properties.action.nullable, true);
 
         // 验证 Req 1.2: summary 为 nullable 且无枚举
-        assert.equal(completeSchema.properties.summary.nullable, true);
-        assert.equal(completeSchema.properties.summary.enum, undefined);
+        assert.equal(resultSchema.properties.summary.nullable, true);
+        assert.equal(resultSchema.properties.summary.enum, undefined);
 
         // 验证 Req 1.3: 保留 action 内部 AST 约束 (如 read_file 的 path)
-        assert.ok(resultSchema.properties.action.properties.input);
+        assert.ok(resultSchema.properties.action.properties.input.properties.path);
     } finally {
         globalThis.fetch = originalFetch;
     }
 });
 
-test("Gemini restores response and strips null properties for all branches", async () => {
+test("Gemini restores response and strips null properties for branched decisions", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
     });
     const adapter = createAdapter();
 
-    // 1. complete 响应中附带 action: null
-    const completeWithNullAction = {
+    // 1. wait 响应中附带 action: null
+    const waitWithNullAction = {
         result: {
-            kind: "complete",
+            kind: "wait",
             action: null,
-            summary: "Finished the task",
-            evidenceSequences: [12],
+            reason: "Waiting for the administrator to grant access",
             memoryPatch: null,
+            contextNotes: null,
         },
     };
-    mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(completeWithNullAction) }));
+    mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(waitWithNullAction) }));
     const res1 = await adapter.generate({ messages: [], structuredOutput: { name: bundle.name, schema: bundle.jsonSchema } });
     const parsed1 = JSON.parse(readAssistantText(res1));
     assert.equal("action" in parsed1.result, false);
     const decoded1 = bundle.decode(parsed1);
-    assert.equal(decoded1.kind, "complete");
+    assert.equal(decoded1.kind, "wait");
 
     // 2. tool_call 响应中附带 summary: null, reason: null, error: null
     const toolCallWithNulls = {
@@ -693,10 +717,11 @@ test("Gemini does not rollback on a sentinel value and keeps corrupted output tr
     assert.throws(() => bundle.decode(JSON.parse(readAssistantText(resInvalid))));
 });
 
-test("Gemini in two_stage mode restores sentinel values when structuredOutput is provided", async () => {
+test("Gemini restores sentinel values on a declared stage branch when structuredOutput is provided", async () => {
     const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
     const text = JSON.stringify({
-        result: { kind: "tool_call", summary: "Task completed with verified evidence.", memoryPatch: "__lazygoal_null__", evidenceSequences: [] },
+        result: { kind: "run_stage_update", stageId: "stage-1", baseRevision: 1, reason: "Start inspection",
+            target: "Inspect architecture", acceptanceCriteria: ["Read source"], memoryPatch: "__lazygoal_null__", contextNotes: null },
     });
     const adapter = createAdapter();
     mockClient(adapter as Gemini, async () => ({ text }));
@@ -704,11 +729,11 @@ test("Gemini in two_stage mode restores sentinel values when structuredOutput is
     const wire = JSON.parse(readAssistantText(response));
     assert.equal(wire.result.memoryPatch, null);
     const decoded = bundle.decode(wire);
-    assert.equal(decoded.kind, "complete");
+    assert.equal(decoded.kind, "run_stage_update");
     assert.equal(decoded.memoryPatch, undefined);
 });
 
-test("Gemini restores a normal completion with request_think field residue", async () => {
+test("Gemini restores a normal wait decision with request_think field residue", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
         allowThink: true,
@@ -717,10 +742,10 @@ test("Gemini restores a normal completion with request_think field residue", asy
     const adapter = createAdapter();
     const text = JSON.stringify({
         result: {
-            kind: "complete",
-            summary: "The latest commit was inspected.",
+            kind: "wait",
+            reason: "The latest commit was inspected; release approval is still pending.",
             memoryPatch: "__lazygoal_null__",
-            evidenceSequences: [14],
+            contextNotes: null,
             goal: "",
         },
     });
@@ -733,7 +758,7 @@ test("Gemini restores a normal completion with request_think field residue", asy
     const wire = JSON.parse(readAssistantText(response));
     assert.equal("goal" in wire.result, false);
     assert.equal(wire.result.memoryPatch, null);
-    assert.equal(bundle.decode(wire).kind, "complete");
+    assert.equal(bundle.decode(wire).kind, "wait");
 });
 
 test("Gemini preserves authorized Tool calls", async () => {

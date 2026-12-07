@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { readAssistantText, readToolCalls } from "../../llm-core/src/index";
-import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
+import { blockResponse } from "../../llm-core/test/response-fixtures";
 import type {
     DiagnosticTraceSink,
     Goal,
@@ -279,7 +279,10 @@ test("LLMStepExecutor records response parse failures without changing the proto
     const traceSink = new CaptureTraceSink();
     await assert.rejects(
         new LLMStepExecutor({
-            adapter: new ResponseAdapter(textResponse("not-json", "json")),
+            // 新协议下普通正文不再解析失败；解析失败来自工具参数不是合法 JSON。
+            adapter: new ResponseAdapter(blockResponse({
+                type: "tool_call", callId: "bad-json", toolId: "system_wait_for_input", argumentsJson: "not-json",
+            })),
             renderer,
             contextCompactor,
             traceSink,
@@ -300,13 +303,13 @@ test("invalid native arguments retain correlated response, sent schema and valid
     const traceSink = new CaptureTraceSink();
     let sentRequest: LLMRequest | undefined;
     const identity = { provider: "google" as const, endpoint: "https://example.test", model: "fixture", protocol: "gemini-content" as const };
-    const args = { summary: "Done", evidenceSequences: "invalid", memoryPatch: null, protocolVersion: 1 };
+    const args = { target: "Inspect sources", acceptanceCriteria: "invalid", protocolVersion: 1 };
     const adapter: LLMAdapter = {
         nativeConversationIdentity: identity,
         async generate(request) {
             sentRequest = request;
-            return { blocks: [{ index: 0, type: "tool_call", callId: "invalid-call", toolId: "system_complete_task", argumentsJson: JSON.stringify(args) }],
-                continuation: { identity, parts: [{ functionCall: { name: "system_complete_task", args, id: "invalid-call" } }] } };
+            return { blocks: [{ index: 0, type: "tool_call", callId: "invalid-call", toolId: "system_start_run_stage", argumentsJson: JSON.stringify(args) }],
+                continuation: { identity, parts: [{ functionCall: { name: "system_start_run_stage", args, id: "invalid-call" } }] } };
         },
     };
     await assert.rejects(new LLMStepExecutor({ adapter, renderer, contextCompactor, traceSink,
@@ -314,9 +317,9 @@ test("invalid native arguments retain correlated response, sent schema and valid
         trajectoryContextAssembler: createCurrentContextAssembler() }).execute({ goal: createGoalForPhase(), authorizedTools: [], workingMemory: currentWorkingMemory }), error => {
         assert.ok(error instanceof ModelStageFeedbackError);
         const feedback = JSON.stringify(error.feedback);
-        assert.ok(feedback.includes("Provided fields: summary, evidenceSequences, memoryPatch, protocolVersion"));
-        assert.ok(feedback.includes("Required fields: summary, evidenceSequences, memoryPatch"));
-        assert.ok(!feedback.includes("Done"));
+        assert.ok(feedback.includes("Provided fields: target, acceptanceCriteria, protocolVersion"));
+        assert.ok(feedback.includes("Required fields: target, acceptanceCriteria"));
+        assert.ok(!feedback.includes("Inspect sources"));
         return true;
     });
     const records = traceSink.records as { kind: string; payload: any }[];
@@ -326,33 +329,34 @@ test("invalid native arguments retain correlated response, sent schema and valid
     assert.equal(typeof request.callId, "string");
     assert.equal(response.callId, request.callId);
     assert.equal(error.callId, request.callId);
-    const schema = records.find(r => r.kind === "model_tool_schema" && r.payload.toolId === "system_complete_task")!.payload;
+    const schema = records.find(r => r.kind === "model_tool_schema" && r.payload.toolId === "system_start_run_stage")!.payload;
     assert.equal(schema.callId, request.callId);
-    assert.deepEqual(schema.parametersSchema, sentRequest!.tools!.find(t => t.id === "system_complete_task")!.parametersSchema);
+    assert.deepEqual(schema.parametersSchema, sentRequest!.tools!.find(t => t.id === "system_start_run_stage")!.parametersSchema);
     assert.equal(response.blocks[0].argumentsJson, JSON.stringify(args));
-    assert.ok(error.error.issues.some((issue: any) => issue.code === "invalid_type" && issue.path.join(".") === "evidenceSequences"));
+    assert.ok(error.error.issues.some((issue: any) => issue.code === "invalid_type" && issue.path.join(".") === "acceptanceCriteria"));
 });
 
 
 test("unknown tool fields are stripped with a bounded diagnostic trace record", async () => {
     const traceSink = new CaptureTraceSink();
     const identity = { provider: "google" as const, endpoint: "https://example.test", model: "fixture", protocol: "gemini-content" as const };
-    const args = { summary: "Done", evidenceSequences: [], memoryPatch: null, debugField: "PRIVATE_VALUE" };
+    const args = { target: "Inspect sources", acceptanceCriteria: ["Read source"], debugField: "PRIVATE_VALUE" };
     const adapter: LLMAdapter = {
         nativeConversationIdentity: identity,
         async generate() {
-            return { blocks: [{ index: 0, type: "tool_call", callId: "extra-call", toolId: "system_complete_task", argumentsJson: JSON.stringify(args) }],
-                continuation: { identity, parts: [{ functionCall: { name: "system_complete_task", args, id: "extra-call" } }] } };
+            return { blocks: [{ index: 0, type: "tool_call", callId: "extra-call", toolId: "system_start_run_stage", argumentsJson: JSON.stringify(args) }],
+                continuation: { identity, parts: [{ functionCall: { name: "system_start_run_stage", args, id: "extra-call" } }] } };
         },
     };
     const result = await new LLMStepExecutor({ adapter, renderer, contextCompactor, traceSink,
         trajectoryContextAssembler: createCurrentContextAssembler() }).execute({
         goal: createGoalForPhase(), authorizedTools: [], workingMemory: currentWorkingMemory,
     });
-    assert.equal(result.kind, "complete");
+    assert.equal(result.kind, "run_stage_update");
+    assert.equal("debugField" in result, false);
     const diagnostic = (traceSink.records as { kind: string; payload: any }[])
         .find(record => record.kind === "model_output_diagnostic")!;
-    assert.equal(diagnostic.payload.toolId, "system_complete_task");
+    assert.equal(diagnostic.payload.toolId, "system_start_run_stage");
     assert.deepEqual(diagnostic.payload.diagnostics[0].paths, ["/*"]);
     assert.equal(JSON.stringify(diagnostic.payload).includes("PRIVATE_VALUE"), false);
 });

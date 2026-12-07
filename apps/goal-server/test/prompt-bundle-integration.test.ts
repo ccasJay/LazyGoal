@@ -70,7 +70,9 @@ function nativeFixtureMessage(content: string, id: string, request: CapturedRequ
         : kind === "task_proposal" ? "system_propose_task_plan"
         : kind === "tool_discovery" ? "system_find_tools"
         : kind === "run_stage_update" ? "system_start_run_stage"
-        : kind === "accept" ? "system_review_completion" : "system_complete_task";
+        : kind === "accept" ? "system_review_completion"
+        // 新协议没有完成工具；未列出的决策种类一律编码成未声明工具，由 Runtime 拒绝。
+        : "undeclared-fixture-tool";
     return { role: "assistant", content: "", tool_calls: [{ id, type: "function", function: {
         name,
         arguments: JSON.stringify(kind === "tool_call" ? args.action.input
@@ -136,15 +138,9 @@ test("端到端非法 wire 响应拒绝调用 Tool 且不产生执行副作用",
     let root: Awaited<ReturnType<typeof createCompositionRoot>> | undefined;
     await writeDefaultProfile(workspace);
     const responses: string[] = [
-        // 旧格式裸 tool_call（缺失 result envelope）
-        JSON.stringify({
-            kind: "tool_call",
-            action: {
-                actionId: "action-1",
-                toolId: "read_file",
-                input: { path: "default.json" },
-            },
-        }),
+        // 新协议不再有 wire 决策 envelope，普通正文是合法终答；非法输出只能表现为
+        // 一个 Runtime 从未声明的工具调用，因此这里脚本化一个未列出的决策种类。
+        JSON.stringify({ result: { kind: "undeclared_fixture_decision", target: "read default.json" } }),
     ];
     const requests: CapturedRequest[] = [];
     const server = createServer((request, response) => {
@@ -201,9 +197,9 @@ test("端到端非法 wire 响应拒绝调用 Tool 且不产生执行副作用",
         assert.equal(failedGoal.state.run.stopReason?.kind, "execution_error");
         if (failedGoal.state.run.stopReason?.kind === "execution_error") {
             assert.equal(failedGoal.state.run.stopReason.code, "INVALID_AGENT_DECISION");
-            // 旧格式裸 tool_call 以文本返回：按零调用正文接受为 Assistant 消息，不推进任务，
-            // 三次不推进预算用尽后明确失败，仍不产生任何 Tool 副作用。
-            assert.match(failedGoal.state.run.stopReason.message, /NO_USABLE_RESULT/);
+            // 未声明工具在响应解码处即被拒绝，纠错预算用尽后明确失败，仍不产生任何 Tool 副作用。
+            assert.match(failedGoal.state.run.stopReason.message,
+                /correction exhausted after three decide attempts \(INVALID_LLM_RESPONSE\)/);
         }
 
         const trajectory = await root.readTrajectory({

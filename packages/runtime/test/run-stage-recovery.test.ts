@@ -38,15 +38,15 @@ function goal(id: string): Goal {
     };
 }
 
-test("rejected stage feedback survives crash and recovers in next process attempt", async () => {
-    const initial = goal("crash-after-reject");
+test("accepted stage survives a crash and the next process attempt continues from it", async () => {
+    const initial = goal("crash-after-accept");
     const store = new InMemoryGoalStore();
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
 
     let decideCount = 0;
 
-    // 实例 1：执行阶段声明并产生一次审查拒绝，然后模拟崩溃中断
+    // 实例 1：声明阶段、提交阶段完成（直接记录接受），随后崩溃中断
     const executor1 = createStepExecutor(
         async () => {
             decideCount++;
@@ -67,32 +67,47 @@ test("rejected stage feedback survives crash and recovers in next process attemp
             throw new ExecutionAbortedError();
         },
         async () => {
-            return { kind: "reject", feedback: "Missing log evidence." };
+            throw new Error("Stage settlement must not call completion review");
         },
     );
 
     const runner1 = new Runner({ store, trajectoryStore: trajectory, executor: executor1 });
-    try {
-        await runner1.run({ goalId: initial.id, runId: "run-1" });
-    } catch {
-        // 允许崩溃中止
-    }
+    await assert.rejects(
+        runner1.run({ goalId: initial.id, runId: "run-1" }),
+        (error: unknown) => error instanceof ExecutionAbortedError,
+    );
 
-    // 检查此时持久化的 Snapshot
+    // 检查此时持久化的 Snapshot：中止保留运行中状态与已接受阶段
     const restoredSnapshot = await store.restore(initial.id);
     assert.ok(restoredSnapshot !== undefined);
+    assert.equal(restoredSnapshot.state.run.status, "running");
     assert.equal(restoredSnapshot.state.run.currentStage?.stageId, "stage-1");
-    assert.equal(restoredSnapshot.state.run.currentStage?.status, "executing");
-    assert.ok(restoredSnapshot.state.run.currentStage?.latestReviewRejection !== undefined);
-    assert.equal(restoredSnapshot.state.run.currentStage?.latestReviewRejection?.feedback, "Missing log evidence.");
+    assert.equal(restoredSnapshot.state.run.currentStage?.status, "accepted");
+    // 阶段完成不经过审查，因此不存在待重放的拒绝反馈
+    assert.equal(restoredSnapshot.state.run.currentStage?.latestReviewRejection, undefined);
+    // 中止保留在途 Decide 的恢复指针，但不伪造阶段拒绝
+    assert.equal(restoredSnapshot.state.run.pendingModelRepair?.stage, "decide");
+    const accepted = trajectory.events.filter(event => event.eventType === "run_stage_accepted");
+    assert.equal(accepted.length, 1);
+    assert.ok(accepted[0]!.sequence <= restoredSnapshot.state.run.committedThroughSequence);
 
-    // 实例 2：新进程重启并恢复，收到前序拒绝反馈并成功交付
-    let resumedFeedbackReceived = false;
+    // 实例 2：新进程重启并恢复，从已接受阶段继续且不重复结算
+    let sawAcceptedStage = false;
+    let sawFeedback = false;
     const executor2 = createStepExecutor(
         async (input) => {
-            if (input.runtimeFeedback?.issues[0]?.message.includes("Missing log evidence.")) {
-                resumedFeedbackReceived = true;
+            if (input.runtimeFeedback !== undefined) sawFeedback = true;
+            if (decideCount === 3) {
+                decideCount++;
+                assert.equal(input.goal.state.run.currentStage?.status, "accepted");
+                sawAcceptedStage = true;
+                return {
+                    kind: "run_stage_update",
+                    target: "Report findings",
+                    acceptanceCriteria: ["Findings are reported"],
+                };
             }
+            decideCount++;
             return {
                 kind: "complete",
                 summary: "Analysis complete with log evidence attached.",
@@ -108,7 +123,16 @@ test("rejected stage feedback survives crash and recovers in next process attemp
     if (!result2.ok) return;
 
     assert.equal(result2.state.status, "completed");
-    assert.equal(resumedFeedbackReceived, true);
+    assert.equal(sawAcceptedStage, true);
+    // 已接受阶段不是待纠错状态，恢复后的第一次决定不带阶段反馈
+    assert.equal(sawFeedback, false);
+    const accepted2 = trajectory.events.filter(event => event.eventType === "run_stage_accepted");
+    assert.deepEqual(
+        accepted2.map(event => event.eventType === "run_stage_accepted" ? event.payload.stageId : ""),
+        ["stage-1", "stage-2"],
+    );
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_rejected").length, 0);
+    assert.equal(trajectory.events.filter(event => event.eventType === "run_completed").length, 1);
 });
 
 

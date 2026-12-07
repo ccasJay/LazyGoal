@@ -151,12 +151,9 @@ export function scoreDecision(scenario: Scenario, decision: AgentDecision): bool
         case "wait": return scenario.detail!.test(decision.reason) && /grant|enable|restor|approv|resum/i.test(decision.reason);
         case "fail": return scenario.detail!.test(decision.error);
         case "complete":
+            // 新协议：完成是普通正文终答，不再要求模型提交证据序号。
             return decision.summary.trim().length > 0
-                && (!scenario.detail || scenario.detail.test(decision.summary))
-                && decision.evidenceSequences.every(sequence => sequence === 3 || sequence === 4)
-                && (scenario.observation
-                    ? decision.evidenceSequences.length > 0
-                    : decision.evidenceSequences.length === 0);
+                && (!scenario.detail || scenario.detail.test(decision.summary));
         case "context_checkpoint": return true;
         default: return false;
     }
