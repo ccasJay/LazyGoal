@@ -11,6 +11,7 @@ import type {
     ModelToolDefinition,
     ModelWorkingContext,
     ModelContextEpochView,
+    NativeModelExchange,
 } from "../../model-view/src/index";
 import {
     renderRequest,
@@ -405,6 +406,7 @@ test("renderRequest 按 Run 顺序交错 priorRunExchanges 与当前 Run 交换�
             softOverflow: false,
             priorRunExchanges: [
                 {
+                    form: "tool_calls",
                     conversationPosition: 1,
                     responseSequence: 10,
                     settledThroughSequence: 15,
@@ -426,6 +428,7 @@ test("renderRequest 按 Run 顺序交错 priorRunExchanges 与当前 Run 交换�
                     events: [],
                     nativeExchanges: [
                         {
+                            form: "tool_calls",
                             conversationPosition: 4,
                             responseSequence: 2,
                             settledThroughSequence: 5,
@@ -473,4 +476,70 @@ test("renderRequest 按 Run 顺序交错 priorRunExchanges 与当前 Run 交换�
     assert.equal(workingContextMsg.role, "user");
     const parsedWorking = JSON.parse(workingContextMsg.content);
     assert.equal("priorRunExchanges" in parsedWorking.trajectoryContext, false);
+});
+
+test("renderRequest 只在存在前序 Run 工具交换时提示历史工具，正文回答按位置交错", () => {
+    const workingContext: ModelWorkingContext = {
+        phase: "executing",
+        intent: "继续上一轮结论",
+        execution: { stepCount: 1 },
+    };
+    const baseView = buildView(workingContext);
+    const trajectoryContext = (
+        priorRunExchanges: readonly NativeModelExchange[],
+    ): NonNullable<ModelInferenceView["trajectoryContext"]> => ({
+        measuredAs: "character",
+        softOverflow: false,
+        priorRunExchanges,
+        hot: [],
+        warm: [],
+        budget: {
+            measuredAs: "character",
+            modelInputBudget: 100000,
+            responseReserve: 10000,
+            fixedInput: { unit: "character", count: 5000 },
+            historyBudget: 85000,
+            warmBudget: 20000,
+            hotBudget: 65000,
+            softOverflow: false,
+        },
+    });
+    const textAnswerExchange: NativeModelExchange = {
+        form: "text_answer",
+        conversationPosition: 1,
+        responseSequence: 10,
+        settledThroughSequence: 10,
+        modelCallId: "mc-text-answer",
+        messages: [{ role: "assistant", blocks: [{ index: 0, type: "text", format: "plain", text: "上一轮结论" }] }],
+    };
+    const toolExchange: NativeModelExchange = {
+        form: "tool_calls",
+        conversationPosition: 1,
+        responseSequence: 20,
+        settledThroughSequence: 24,
+        modelCallId: "mc-tool",
+        messages: [
+            { role: "assistant", blocks: [{ index: 0, type: "tool_call", callId: "c1", toolId: "read_file", argumentsJson: "{}" }] },
+            { role: "tool", callId: "c1", toolId: "read_file", content: "{\"ok\":true}" },
+        ],
+    };
+
+    const textAnswerRequest = renderRequest({
+        ...baseView,
+        trajectoryContext: trajectoryContext([textAnswerExchange]),
+    }, renderer);
+    const textAnswerHistory = textAnswerRequest.messages.slice(1, 4).map((message) =>
+        message.role === "tool" ? `tool:${message.callId}` : `${message.role}:${readModelMessageText(message)}`,
+    );
+    assert.deepEqual(textAnswerHistory, [
+        "user:补充的真实输入",
+        "assistant:上一轮结论",
+        "assistant:真实响应",
+    ]);
+    const textAnswerPayload = JSON.parse(readModelMessageText(textAnswerRequest.messages.at(-1)!));
+    assert.equal("priorRunContextNote" in textAnswerPayload, false);
+
+    const toolRequest = renderRequest({ ...baseView, trajectoryContext: trajectoryContext([toolExchange]) }, renderer);
+    const toolPayload = JSON.parse(readModelMessageText(toolRequest.messages.at(-1)!));
+    assert.match(toolPayload.priorRunContextNote, /historical memory only/);
 });

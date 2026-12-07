@@ -29,6 +29,7 @@ import type { TrajectoryModelContextAssembler } from "../../model-context/src/in
 import type {
     DiagnosticTraceSink,
     ModelCallMetricsRecorder,
+    ModelResponseForm,
 } from "../../runtime/src/index";
 import {
     createDefaultModelContextBudgetPolicy,
@@ -363,7 +364,9 @@ export class LLMStepExecutor implements StepExecutor {
         return {
             goal: input.thinkGoal.trim(),
             output,
-            modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+            modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined
+                ? {}
+                : { modelResponse: { message: nativeResponseMessage(response), form: "text_answer" } }) },
         };
     }
 
@@ -412,6 +415,12 @@ export class LLMStepExecutor implements StepExecutor {
             throw error;
         }
 
+        // 形态取本次分级结果；回放直接读取它，不再从消息块推断响应形状。
+        const responseForm: ModelResponseForm = classified.kind === "assistant_message" ? "text_answer" : "tool_calls";
+        const nativeModelResponse = response.continuation === undefined
+            ? {}
+            : { modelResponse: { message: nativeResponseMessage(response), form: responseForm } };
+
         if (classified.kind === "assistant_message") {
             if (goal.state.run.purpose !== "spec") {
                 return {
@@ -422,18 +431,14 @@ export class LLMStepExecutor implements StepExecutor {
                         evidenceSequences: [],
                     },
                     publicTextBlocks: readPublicTextBlocks(response),
-                    modelContextFrame: {
-                        ...plan.modelContextFrame,
-                        modelCallId: callId,
-                        ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }),
-                    },
+                    modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...nativeModelResponse },
                 };
             }
             return {
                 kind: "assistant_message",
                 text: classified.text,
                 publicTextBlocks: readPublicTextBlocks(response),
-                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...nativeModelResponse },
             };
         }
         // 混合响应的公开正文：与工具调用同在一次响应内，按块顺序交给 Runtime 保存为过程正文。
@@ -447,7 +452,7 @@ export class LLMStepExecutor implements StepExecutor {
                 kind: "batch",
                 decisions,
                 ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
-                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...nativeModelResponse },
             };
         }
         const toolCall = classified.call;
@@ -475,12 +480,12 @@ export class LLMStepExecutor implements StepExecutor {
         }
 
         return output.kind === "request_think"
-            ? { kind: "request_think", goal: output.goal, modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) } }
+            ? { kind: "request_think", goal: output.goal, modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...nativeModelResponse } }
             : {
                 kind: "decision",
                 decision: output,
                 ...(publicTextBlocks.length === 0 ? {} : { publicTextBlocks }),
-                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...(response.continuation === undefined ? {} : { modelResponse: nativeResponseMessage(response) }) },
+                modelContextFrame: { ...plan.modelContextFrame, modelCallId: callId, ...nativeModelResponse },
             };
     }
 

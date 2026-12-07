@@ -27,7 +27,7 @@ test("PTC internal results remain auditable but stay out of native and Hot/Warm 
     const parentMeta = { ...base, executionUnitId: "parent-unit", actionId: "parent" };
     const childMeta = { ...base, executionUnitId: "child-unit", actionId: "program:0", programId: "program", callIndex: 0 };
     add({ ...base, executionUnitId: "parent-unit", eventType: "model_response_received", payload: {
-        type: "model_response_received", modelCallId: "call-1", stage: "decide", conversationPosition: 0, epochNumber: 0,
+        type: "model_response_received", modelCallId: "call-1", stage: "decide", form: "tool_calls", conversationPosition: 0, epochNumber: 0,
         message: {
             role: "assistant", content: "Running program", toolCalls: [{ callId: "provider-call", toolId: "execute_program", argumentsJson: "{}" }],
             continuation: { identity, parts: [{ functionCall: { name: "execute_program", args: {} } }] },

@@ -682,7 +682,8 @@ export class TrajectoryCheckpointCommitter implements TrajectoryCheckpointCommit
                     payload: {
                         type: "model_response_received", modelCallId: frame.modelCallId, stage: frame.stage,
                         conversationPosition: frame.conversationPosition, epochNumber: frame.epochNumber,
-                        message: structuredClone(frame.modelResponse),
+                        message: structuredClone(frame.modelResponse.message),
+                        form: frame.modelResponse.form,
                     },
                 }, request.control);
                 if (responseEvent !== undefined) events.push(responseEvent);

@@ -2,11 +2,16 @@ import { ModelContextSourceError } from "./trajectory-execution-unit-adapter";
 import {
     readModelToolCalls,
     sameNativeIdentity,
+    type ModelAssistantMessage,
     type NativeConversationIdentity,
     type ModelToolCall,
 } from "../../model-contracts/src/index";
 import type { TrajectoryEvent } from "../../runtime/src/trajectory";
-import type { NativeModelExchange } from "../../model-view/src/index";
+import type {
+    NativeModelExchange,
+    NativeTextAnswerExchange,
+    NativeToolCallExchange,
+} from "../../model-view/src/index";
 import { TrajectoryEventProjector } from "./trajectory-event-projector";
 
 /**
@@ -15,7 +20,7 @@ import { TrajectoryEventProjector } from "./trajectory-event-projector";
  * @param events - 同一 Goal/Run 且已按 Snapshot 提交边界筛选的轨迹。
  * @param identity - 本轮 Adapter 的原生对话身份。
  * @param projector - 现有大型输出预览投影器。
- * @returns 以执行单元分组、按响应顺序排列的完整交换。
+ * @returns 以执行单元分组、按响应顺序排列的完整交换；正文回答只含该 assistant 消息，工具调用回答连同已结算结果。
  * @example
  * ```ts
  * const exchanges = collectNativeModelExchanges(committed, adapter.nativeConversationIdentity, projector);
@@ -78,30 +83,62 @@ export function collectNativeModelExchanges(
         const unitId = response.executionUnitId;
         if (unitId === undefined) throw new ModelContextSourceError("Native response has no execution unit identity");
         const message = response.payload.message;
-        const calls = readModelToolCalls(message);
-        if (calls.length === 0) throw new ModelContextSourceError("Committed Decide response has no native tool call");
-        const unitEvents = events.filter(event => event.executionUnitId === unitId);
-        const settlements = calls.length === 1
-            ? [settle(calls[0]!, response.sequence, unitEvents, projector, events)]
-            : settleBatch(calls, response.sequence, unitEvents, projector, events);
-        if (settlements === undefined || settlements.some(settlement => settlement === undefined)) continue;
-        const exchange: NativeModelExchange = {
-            conversationPosition: response.payload.conversationPosition,
-            responseSequence: response.sequence,
-            settledThroughSequence: Math.max(...settlements.map(settlement => settlement!.sequence)),
-            modelCallId: response.payload.modelCallId,
-            messages: [message, ...calls.map((call, index) => ({
-                role: "tool" as const,
-                callId: call.callId,
-                toolId: call.toolId,
-                content: JSON.stringify(settlements[index]!.result),
-            }))],
-        };
+        const exchange = response.payload.form === "text_answer"
+            ? textAnswerExchange(response, message)
+            : toolCallExchange(response, message, events, projector);
+        if (exchange === undefined) continue;
         const existing = groups.get(unitId) ?? [];
         existing.push(exchange);
         groups.set(unitId, existing);
     }
     return groups;
+}
+
+/** 正文回答只回放该 assistant 消息；它没有工具结果，提交时即已结算。 */
+function textAnswerExchange(
+    response: Extract<TrajectoryEvent, { readonly eventType: "model_response_received" }>,
+    message: ModelAssistantMessage,
+): NativeTextAnswerExchange {
+    if (readModelToolCalls(message).length !== 0) {
+        throw new ModelContextSourceError("Committed text answer carries native tool calls");
+    }
+    return {
+        form: "text_answer",
+        conversationPosition: response.payload.conversationPosition,
+        responseSequence: response.sequence,
+        settledThroughSequence: response.sequence,
+        modelCallId: response.payload.modelCallId,
+        messages: [message],
+    };
+}
+
+/** 工具调用回答在全部调用结算后连同结果一起回放；任一调用未结算时不进入请求。 */
+function toolCallExchange(
+    response: Extract<TrajectoryEvent, { readonly eventType: "model_response_received" }>,
+    message: ModelAssistantMessage,
+    events: readonly TrajectoryEvent[],
+    projector: TrajectoryEventProjector,
+): NativeToolCallExchange | undefined {
+    const calls = readModelToolCalls(message);
+    if (calls.length === 0) throw new ModelContextSourceError("Committed tool-call response has no native tool call");
+    const unitEvents = events.filter(event => event.executionUnitId === response.executionUnitId);
+    const settlements = calls.length === 1
+        ? [settle(calls[0]!, response.sequence, unitEvents, projector, events)]
+        : settleBatch(calls, response.sequence, unitEvents, projector, events);
+    if (settlements === undefined || settlements.some(settlement => settlement === undefined)) return undefined;
+    return {
+        form: "tool_calls",
+        conversationPosition: response.payload.conversationPosition,
+        responseSequence: response.sequence,
+        settledThroughSequence: Math.max(...settlements.map(settlement => settlement!.sequence)),
+        modelCallId: response.payload.modelCallId,
+        messages: [message, ...calls.map((call, index) => ({
+            role: "tool" as const,
+            callId: call.callId,
+            toolId: call.toolId,
+            content: JSON.stringify(settlements[index]!.result),
+        }))],
+    };
 }
 
 /** 模型可见的修订说明上限；超出部分明确截断。 */

@@ -59,6 +59,8 @@ export type {
     ModelTrajectoryEvent,
     ModelTrajectoryEventType,
     NativeModelExchange,
+    NativeTextAnswerExchange,
+    NativeToolCallExchange,
     PreviewedModelOutputProjection,
     WarmCompactEntry,
     WarmEntryKind,

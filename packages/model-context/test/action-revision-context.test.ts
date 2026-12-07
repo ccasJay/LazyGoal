@@ -67,6 +67,7 @@ function revisedActionFixture(): { events: TrajectoryEvent[] } {
     add({
         type: "model_response_received",
         stage: "decide",
+        form: "tool_calls",
         modelCallId: "call-1",
         epochNumber: 0,
         conversationPosition: 0,
@@ -175,6 +176,7 @@ test("PTC 子调用修订在下一个模型边界提供有界修订说明", () =
     add({
         type: "model_response_received",
         stage: "decide",
+        form: "tool_calls",
         modelCallId: "call-1",
         epochNumber: 0,
         conversationPosition: 0,

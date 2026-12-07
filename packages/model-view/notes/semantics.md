@@ -12,6 +12,6 @@
 | ModelTrajectoryContext | 一轮 Hot/Warm 与预算报告的模型视图。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelExecutionUnitProjection | 可进入历史预算的完整执行单元表示。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | ModelTrajectoryEvent | 模型可见的单个 Trajectory 事件 DTO。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
-| NativeModelExchange | 不可拆分的原生调用与结果交换，携带产生该响应的模型调用身份。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
+| NativeModelExchange | 不可拆分的原生响应交换，携带产出形态与产生该响应的模型调用身份；正文回答只含该响应，工具调用回答连同已提交结果。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | WarmCompactEntry | 可进入 Warm 层的有损语义条目。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | ModelContextLookupResult | 历史 Lookup 的只读模型投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

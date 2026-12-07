@@ -148,21 +148,43 @@ export type ModelOutputProjection =
  * 同一模型响应及其已提交结果的不可拆分消息交换。
  *
  * @remarks
- * Conversation 位置决定与真实用户消息的顺序；签名和调用参数随完整交换裁剪。
+ * 两种形态对应模型响应的实际产出：正文回答只回放该 assistant 消息，工具调用回答按
+ * 调用顺序紧跟各自的已提交结果。Conversation 位置决定与真实用户消息的顺序；签名和
+ * 调用参数随完整交换裁剪。消息元组非空，因此每个交换都有有限的结算边界。
  *
  * @example
  * ```ts
  * const exchange: NativeModelExchange = {
+ *     form: "tool_calls",
  *     conversationPosition: 1,
  *     responseSequence: 2,
  *     settledThroughSequence: 8,
- *     messages: [{ role: "user", content: "hello", sourceMessageIndex: 0 }],
+ *     modelCallId: "call-1",
+ *     messages: [assistantMessage, toolMessage],
  * };
  * ```
  */
-export interface NativeModelExchange {
+export type NativeModelExchange = NativeTextAnswerExchange | NativeToolCallExchange;
+
+/**
+ * 一个原生交换的消息序列。
+ *
+ * @remarks
+ * 首条是模型响应，其后紧跟已提交结果。元组非空，因此不存在既无响应也无结果的交换。
+ *
+ * @example
+ * ```ts
+ * const messages: NativeExchangeMessages = [assistantMessage];
+ * ```
+ */
+export type NativeExchangeMessages = readonly [ModelConversationMessage, ...ModelConversationMessage[]];
+
+/** 只含正文回答的原生交换；没有工具结果，结算边界即响应自身。 */
+export interface NativeTextAnswerExchange {
+    readonly form: "text_answer";
     readonly conversationPosition: number;
     readonly responseSequence: number;
+    /** 正文回答在提交时即已结算，等于 `responseSequence`。 */
     readonly settledThroughSequence: number;
     /**
      * 产生该交换的模型调用身份。
@@ -172,7 +194,20 @@ export interface NativeModelExchange {
      * 调用产生的过程正文不再重复进入对话。
      */
     readonly modelCallId: string;
-    readonly messages: readonly ModelConversationMessage[];
+    /** 只包含产生该回答的 assistant 消息；工具结果不出现在本形态。 */
+    readonly messages: NativeExchangeMessages;
+}
+
+/** 带工具结果的原生交换；`messages[0]` 是响应，其后按调用顺序紧跟每个已提交结果。 */
+export interface NativeToolCallExchange {
+    readonly form: "tool_calls";
+    readonly conversationPosition: number;
+    readonly responseSequence: number;
+    /** 最后一个已提交结果的序号；每个工具调用都已结算。 */
+    readonly settledThroughSequence: number;
+    /** 产生该交换的模型调用身份；语义同 {@link NativeTextAnswerExchange.modelCallId}。 */
+    readonly modelCallId: string;
+    readonly messages: NativeExchangeMessages;
 }
 
 /**

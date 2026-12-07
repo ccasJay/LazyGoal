@@ -77,6 +77,7 @@ function settledExchange(options: { readonly observationOutput?: string; readonl
     add({
         type: "model_response_received",
         stage: "decide",
+        form: "tool_calls",
         modelCallId: "call-0",
         epochNumber: 0,
         conversationPosition: 0,
@@ -95,6 +96,41 @@ function settledExchange(options: { readonly observationOutput?: string; readonl
         type: "observation_recorded",
         actionId: "runtime-action",
         observation: { kind: "success", output: options.observationOutput ?? "ok", summary: "Observed" },
+    });
+    return events;
+}
+
+/** 构造一次只含正文回答的已提交原生响应；模型调用身份固定为 `call-0`。 */
+function settledTextAnswerExchange(): readonly TrajectoryEvent[] {
+    const events: TrajectoryEvent[] = [];
+    const add = (payload: TrajectoryEventPayload): TrajectoryEvent => {
+        const event = allocateImmutableEvent({
+            goalId: "dedup-goal",
+            runId: "dedup-run",
+            phase: "executing",
+            executionUnitId: "unit-1",
+            eventType: payload.type,
+            payload,
+        } as never, events.length + 1);
+        events.push(event);
+        return event;
+    };
+    add({
+        type: "model_response_received",
+        stage: "decide",
+        form: "text_answer",
+        modelCallId: "call-0",
+        epochNumber: 0,
+        conversationPosition: 0,
+        message: {
+            role: "assistant",
+            content: PROCESS_BODY,
+            continuation: { identity, parts: [{ text: PROCESS_BODY }] },
+        },
+    });
+    add({
+        type: "decision_received",
+        decision: { kind: "complete", summary: PROCESS_BODY, evidenceSequences: [] },
     });
     return events;
 }
@@ -199,6 +235,15 @@ test("已结算且实际选入请求的原生交换覆盖同源过程正文，�
     assert.ok(toolIndex > 0);
     // 调用与结果保持相邻。
     assert.equal(toolIndex, assistantIndex + 1);
+});
+
+test("正文回答的原生交换同样覆盖同源过程正文，正文只出现一次", async () => {
+    const events = settledTextAnswerExchange();
+    const request = await buildRequest({ events, boundary: events.length });
+
+    assert.equal(countByText(request, PROCESS_BODY), 1);
+    assert.equal(request.messages.filter((message) => message.role === "tool").length, 0);
+    assert.equal(countByText(request, SAME_TEXT), 2);
 });
 
 test("用户消息与独立答案即使同文也不被覆盖删除", async () => {

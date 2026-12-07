@@ -732,6 +732,7 @@ function nativeToolEventsForRun(
         mk(startSequence, {
             type: "model_response_received",
             stage: "decide",
+            form: "tool_calls",
             epochNumber: 0,
             conversationPosition,
             modelCallId,

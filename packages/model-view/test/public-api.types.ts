@@ -99,11 +99,12 @@ const trajectoryEvent: ModelTrajectoryEvent = {
 };
 
 const nativeExchange: NativeModelExchange = {
+    form: "text_answer",
     conversationPosition: 1,
     responseSequence: 2,
-    settledThroughSequence: 5,
+    settledThroughSequence: 2,
     modelCallId: "call-1",
-    messages: [conversationMessage],
+    messages: [{ role: "assistant", content: "hello" }],
 };
 
 const executionUnit: ModelExecutionUnitProjection = {

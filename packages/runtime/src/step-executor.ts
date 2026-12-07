@@ -13,7 +13,7 @@ import type { ContextLookupResult } from "./context-retrieval";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
 import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
-import type { ModelContextFramePayload, TrajectoryEvent } from "./trajectory";
+import type { ModelContextFramePayload, ModelResponseForm, TrajectoryEvent } from "./trajectory";
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { ToolDiscoveryResult } from "./tool-discovery";
 
@@ -132,8 +132,15 @@ export type DecideStageResult =
  * ```
  */
 export type ModelContextFrameForStage = Omit<ModelContextFramePayload, "type"> & {
-    /** 已接受的原生响应；提交器单独记录为 model_response_received，不写入 Section frame。 */
-    readonly modelResponse?: ModelAssistantMessage;
+    /**
+     * 已接受的原生响应及其产出形态；提交器单独记录为 model_response_received，不写入 Section frame。
+     *
+     * @remarks 形态来自当次响应的分级结果，与 `message` 携带的块内容一致。
+     */
+    readonly modelResponse?: {
+        readonly message: ModelAssistantMessage;
+        readonly form: ModelResponseForm;
+    };
 };
 
 /**

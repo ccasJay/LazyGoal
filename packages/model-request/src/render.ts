@@ -129,11 +129,12 @@ function renderViewWorkingContextMessage(
         responseShapeGuide,
         latestSteer,
     );
-    const hasPriorRunExchanges = (view.trajectoryContext?.priorRunExchanges?.length ?? 0) > 0;
+    const hasPriorRunToolExchanges = (view.trajectoryContext?.priorRunExchanges ?? [])
+        .some(exchange => exchange.form === "tool_calls");
     return {
         role: "user",
         content: JSON.stringify(
-            hasPriorRunExchanges
+            hasPriorRunToolExchanges
                 ? {
                     ...payload,
                     priorRunContextNote: "Earlier Run tool outputs in conversation history are historical memory only; completion claims require current-Run tool evidence.",

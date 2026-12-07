@@ -493,6 +493,7 @@ test("assertPayload: 复杂嵌套事件校验结构与跨字段不变量", () =>
         type: "model_response_received",
         modelCallId: "call-1",
         stage: "decide",
+        form: "tool_calls",
         conversationPosition: 0,
         epochNumber: 0,
         message: {
@@ -510,13 +511,18 @@ test("assertPayload: 复杂嵌套事件校验结构与跨字段不变量", () =>
         },
     };
     assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draftOf("model_response_received", validDecideResponse)));
-    assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draftOf("model_response_received", {
+    const validTextAnswer = {
         ...validDecideResponse,
+        form: "text_answer",
         message: { ...validDecideResponse.message, content: "**Answer", toolCalls: [] },
-    })));
+    };
+    assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draftOf("model_response_received", validTextAnswer)));
 
     for (const badResponse of [
         { ...validDecideResponse, stage: "think" },
+        { ...validTextAnswer, form: "final_answer" },
+        { ...validTextAnswer, form: "tool_calls" },
+        { ...validDecideResponse, form: "text_answer" },
         {
             ...validDecideResponse,
             message: {

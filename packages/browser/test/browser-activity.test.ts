@@ -410,7 +410,7 @@ test("Activity 显式 Think 保留获准摘要与详情定位入口，不公开�
         allocateImmutableEvent({
             goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "model_response_received",
             payload: {
-                type: "model_response_received", modelCallId: "call-native-think", stage: "think", conversationPosition: 1, epochNumber: 1,
+                type: "model_response_received", modelCallId: "call-native-think", stage: "think", form: "text_answer", conversationPosition: 1, epochNumber: 1,
                 message: {
                     role: "assistant",
                     blocks: [{ index: 0, type: "reasoning", source: "thought", text: "PRIVATE_PROVIDER_THINKING" }],

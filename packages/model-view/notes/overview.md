@@ -8,7 +8,7 @@
 
 `ModelInferenceView` 由四部分组成：冻结版本与 Profile 的 [`PromptContext`](../src/model-inference-view.ts)、只由动态 section 消费的 `ModelDynamicContext`、保留 `sourceMessageIndex` 的真实 `conversation`，以及 `workingContext`、`workingMemory`、可选 `trajectoryContext`、可选 `contextLookupResult` 与 `contextEpoch`。`trajectoryContext.hot` 只包含连续完整的执行单元投影，`warm` 是可丢弃的有损条目；预算报告 `budget` 引用 [上下文预算](../../context-budget/README.md) 的契约。
 
-历史结果表示在 [model-history-view.ts](../src/model-history-view.ts)：`ModelExecutionUnitProjection`、`ModelTrajectoryEvent`、`ModelOutputProjection`、`NativeModelExchange` 与 `WarmCompactEntry`/`WarmEntryKind`/`WarmEntryStatus`。事件类型名称是本表示自身的值域，不复制 Runtime 事件载荷协议；投影器赋值时 Runtime 新增事件类型会在编译期失败，强制显式更新。
+历史结果表示在 [model-history-view.ts](../src/model-history-view.ts)：`ModelExecutionUnitProjection`、`ModelTrajectoryEvent`、`ModelOutputProjection`、`NativeModelExchange`（正文回答与工具调用两种形态的判别联合，消息元组非空）与 `WarmCompactEntry`/`WarmEntryKind`/`WarmEntryStatus`。事件类型名称是本表示自身的值域，不复制 Runtime 事件载荷协议；投影器赋值时 Runtime 新增事件类型会在编译期失败，强制显式更新。
 
 Context Lookup 投影中的检索过滤引用 [模型协议契约](../../model-contracts/README.md) 的现有定义，匹配字段引用 [上下文检索](../../context-retrieval/README.md) 的表示契约；本包不复制这些协议。
 

@@ -609,6 +609,7 @@ export type {
     ModelContextSectionIdentity,
     ModelContextSectionUpdate,
     ModelContextStage,
+    ModelResponseForm,
 } from "./trajectory";
 export {
     projectTrajectoryEventCorrelation,

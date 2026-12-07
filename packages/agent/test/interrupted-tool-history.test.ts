@@ -28,6 +28,7 @@ test("native history pairs an interrupted unknown Tool result without asserting 
     add({
         type: "model_response_received",
         stage: "decide",
+        form: "tool_calls",
         modelCallId: "model-call-1",
         epochNumber: 0,
         conversationPosition: 0,

@@ -13,13 +13,13 @@ import {
     type ModelLegacyAssistantMessage,
     type NativeConversationIdentity,
 } from "../../model-contracts/src/index";
-import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, GoalCoordinator, InlineScheduler, type TrajectoryEvent, type TrajectoryEventPayload } from "../../runtime/src/index";
+import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, GoalCoordinator, InlineScheduler, type TrajectoryEvent, type TrajectoryEventDraft, type TrajectoryEventPayload } from "../../runtime/src/index";
 import { createToolRegistration, InMemoryToolRegistry } from "../../tool-core/src/index";
 import { JsonFileGoalStore, JsonFileTrajectoryStore, InMemoryGoalStore } from "../../storage/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import { collectNativeModelExchanges } from "../src/native-model-history";
 import { TrajectoryEventProjector } from "../src/trajectory-event-projector";
-import { ModelInferenceProjector, TrajectoryModelContextAssembler } from "../src/index";
+import { ModelInferenceProjector, ModelContextSourceError, TrajectoryModelContextAssembler } from "../src/index";
 import { createModelExecutionBinding, LLMStepExecutor } from "../../model-execution/src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
 import { createDefaultModelContextBudgetPolicy, createModelContextBudgetPolicy, DropOldestContextCompactor } from "../../context-budget/src/index";
@@ -31,6 +31,7 @@ import { createTestBinding, createTestToolDefinition, objectInputSchema } from "
 
 const identity: NativeConversationIdentity = { provider: "google", endpoint: "https://generativelanguage.googleapis.com/v1beta", model: "test", protocol: "gemini-content" };
 const projector = new TrajectoryEventProjector({ previewLimit: 100 });
+const DIRECT_ANSWER = "No files need changes";
 const profile = { id: "native", systemPrompt: "Follow task", instructions: [], toolIds: ["read_file"] };
 const renderer = await createDefaultPromptBundleRenderer();
 const compactor = new DropOldestContextCompactor();
@@ -65,8 +66,13 @@ function fixtures() {
         const event = allocateImmutableEvent({ goalId: "native-goal", runId: "native-run", phase: "executing", executionUnitId: unit, eventType: payload.type, payload } as any, events.length + 1);
         events.push(event); return event;
     };
-    const response = (toolId = "read_file", unit = "unit-1", signature = "signature", args: Record<string, unknown> = {}) => add({ type: "model_response_received", stage: "decide", modelCallId: `call-${events.length}`, epochNumber: 0, conversationPosition: 0, message: message(toolId, args, signature) }, unit);
-    return { events, add, response };
+    const response = (toolId = "read_file", unit = "unit-1", signature = "signature", args: Record<string, unknown> = {}) => add({ type: "model_response_received", stage: "decide", form: "tool_calls", modelCallId: `call-${events.length}`, epochNumber: 0, conversationPosition: 0, message: message(toolId, args, signature) }, unit);
+    const textAnswer = (content: string, unit = "unit-1") => add({
+        type: "model_response_received", stage: "decide", form: "text_answer",
+        modelCallId: `call-${events.length}`, epochNumber: 0, conversationPosition: 0,
+        message: { role: "assistant", content, continuation: { identity, parts: [{ text: content }] } },
+    }, unit);
+    return { events, add, response, textAnswer };
 }
 function actionFixture(kind: "success" | "failure" | "rejected" = "success", signature = "signature", args: Record<string, unknown> = {}) {
     const fixture = fixtures();
@@ -171,7 +177,7 @@ test("OpenAI-compatible history replays only a committed same-identity shared bl
             } as never, events.length + 1));
         };
         const action = { actionId: "runtime-action", toolId: "read_file", input: { path: "README.md" } };
-        add({ type: "model_response_received", stage: "decide", modelCallId: "model-call", epochNumber: 0,
+        add({ type: "model_response_received", stage: "decide", form: "tool_calls", modelCallId: "model-call", epochNumber: 0,
             conversationPosition: 0, message });
         add({ type: "decision_received", decision: { kind: "tool_call", action } });
         if (settled) add({ type: "observation_recorded", actionId: action.actionId,
@@ -218,6 +224,90 @@ test("assembler uses only committed exchanges, strips duplicate Hot payload, and
     const warm = JSON.parse(readModelMessageText(large.request.messages.at(-1)!)).trajectoryContext.warm;
     assert.ok(warm.some((entry: { evidenceSequences: number[] }) => entry.evidenceSequences.includes(fixture.events.at(-1)!.sequence)));
     assert.equal(JSON.stringify(warm).includes("thoughtSignature"), false);
+});
+
+/** 构造一次只含正文回答的已提交 Decide 事实：响应与 complete 决策同批提交。 */
+function textAnswerFixture() {
+    const fixture = fixtures();
+    fixture.textAnswer(DIRECT_ANSWER);
+    fixture.add({ type: "decision_received", decision: { kind: "complete", summary: DIRECT_ANSWER, evidenceSequences: [] } });
+    return fixture;
+}
+
+for (const form of ["text_answer", "tool_calls"] as const) test(`committed ${form} Decide response replays as one settled exchange`, async () => {
+    const fixture = form === "text_answer" ? textAnswerFixture() : actionFixture();
+    const exchange = collectNativeModelExchanges(fixture.events, identity, projector).get("unit-1")![0]!;
+    assert.equal(exchange.form, form);
+    assert.deepEqual(exchange.messages.map(message => message.role),
+        form === "text_answer" ? ["assistant"] : ["assistant", "tool"]);
+    assert.equal(exchange.settledThroughSequence,
+        form === "text_answer" ? exchange.responseSequence : fixture.events.at(-1)!.sequence);
+
+    const plan = await assembledRequest(fixture);
+    const toolMessages = plan.request.messages.filter(message => message.role === "tool");
+    if (form === "text_answer") {
+        assert.equal(toolMessages.length, 0);
+        // 正文回答只回放自身：既不被丢弃，也不与同源过程正文重复。
+        assert.equal(plan.request.messages.filter(message => readModelMessageText(message) === DIRECT_ANSWER).length, 1);
+        return;
+    }
+    assert.equal(toolMessages.length, 1);
+    const toolIndex = plan.request.messages.findIndex(message => message.role === "tool");
+    const assistant = plan.request.messages[toolIndex - 1]!;
+    assert.equal(assistant.role, "assistant");
+    // 调用与结果保持相邻。
+    if (assistant.role === "assistant") assert.equal(readModelMessageText(assistant), "Checking");
+});
+
+test("continuation assembles a prior Run text-only Decide answer exactly once", async () => {
+    const store = createInMemoryTrajectoryStore();
+    const archived = (sequence: number, payload: TrajectoryEventPayload) => allocateImmutableEvent({
+        goalId: "native-goal", runId: "prior-run", phase: "executing", executionUnitId: "prior-unit",
+        eventType: payload.type, payload,
+    } as TrajectoryEventDraft, sequence);
+    for (const event of [
+        archived(1, {
+            type: "model_response_received", stage: "decide", form: "text_answer",
+            modelCallId: "prior-call", epochNumber: 0, conversationPosition: 0,
+            message: { role: "assistant", content: DIRECT_ANSWER, continuation: { identity, parts: [{ text: DIRECT_ANSWER }] } },
+        }),
+        archived(2, { type: "decision_received", decision: { kind: "complete", summary: DIRECT_ANSWER, evidenceSequences: [] } }),
+    ]) {
+        const { eventId: _eventId, occurredAt: _occurredAt, sequence: _sequence, ...draft } = event;
+        await store.append(draft as never);
+    }
+    const goal = initial();
+    const continuation = {
+        ...goal,
+        state: {
+            ...goal.state,
+            completedRuns: [{
+                runId: "prior-run", status: "completed" as const, stepCount: 1,
+                committedThroughSequence: 2, messageRange: { start: 0, end: 1 },
+            }],
+            run: { ...goal.state.run, status: "running" as const },
+        },
+    };
+    const plan = await buildStepRequest(continuation, [], renderer, compactor, undefined, currentWorkingMemory,
+        new TrajectoryModelContextAssembler({ trajectoryStore: store, policy: createModelContextBudgetPolicy({ modelInputBudget: 100000 }) }),
+        undefined, undefined, "decide", undefined, identity);
+
+    assert.equal(plan.request.messages.filter(message => readModelMessageText(message) === DIRECT_ANSWER).length, 1);
+});
+
+for (const corrupted of [
+    { form: "tool_calls" as const, message: { role: "assistant" as const, content: DIRECT_ANSWER, continuation: { identity, parts: [{ text: DIRECT_ANSWER }] } } },
+    { form: "text_answer" as const, message: message() },
+]) test(`persisted ${corrupted.form} response contradicting its blocks fails fast`, () => {
+    const event = {
+        goalId: "native-goal", runId: "native-run", phase: "executing", executionUnitId: "unit-1",
+        eventType: "model_response_received", payload: {
+            type: "model_response_received", stage: "decide", form: corrupted.form,
+            modelCallId: "call-1", epochNumber: 0, conversationPosition: 0, message: corrupted.message,
+        },
+    } as unknown as TrajectoryEvent;
+
+    assert.throws(() => collectNativeModelExchanges([event], identity, projector), ModelContextSourceError);
 });
 
 test("native Decide accepts multiple calls as an ordered batch", async () => {

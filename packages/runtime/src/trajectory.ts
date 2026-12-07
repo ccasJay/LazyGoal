@@ -37,6 +37,21 @@ export type TrajectoryPhase = "executing";
 export type ModelContextStage = "decide" | "think";
 
 /**
+ * 一次原生模型响应实际产出的形态。
+ *
+ * @remarks
+ * `text_answer` 表示零工具调用的正文回答，`tool_calls` 表示至少包含一个工具调用的
+ * 响应。Runtime 在提交响应时按当次分级结果记录该形态，回放直接读取它，不从消息块
+ * 重新推断。
+ *
+ * @example
+ * ```ts
+ * const form: ModelResponseForm = "tool_calls";
+ * ```
+ */
+export type ModelResponseForm = "text_answer" | "tool_calls";
+
+/**
  * 已注册动态 Section 的稳定身份元数据。
  *
  * @remarks
@@ -243,6 +258,8 @@ export type TrajectoryEventPayload =
         readonly conversationPosition: number;
         readonly epochNumber: number;
         readonly message: ModelAssistantMessage;
+        /** 本次响应实际产出的形态；回放据此决定是否附带工具结果。 */
+        readonly form: ModelResponseForm;
     }
     | ModelContextFramePayload
     | {
@@ -1380,6 +1397,7 @@ function assertSimplePayload(
 }
 
 const MODEL_STAGES = ["decide", "think"] as const;
+const MODEL_RESPONSE_FORMS = ["text_answer", "tool_calls"] as const;
 const EPOCH_ADVANCE_REASONS = [
     "conversation_pruned",
     "input_threshold",
@@ -1408,10 +1426,11 @@ function assertModelToolCallArguments(call: { readonly argumentsJson: string }):
 function assertModelResponseReceivedPayload(payload: Record<string, unknown>): void {
     assertAllowedKeys(
         payload,
-        ["type", "modelCallId", "stage", "conversationPosition", "epochNumber", "message"],
+        ["type", "modelCallId", "stage", "conversationPosition", "epochNumber", "message", "form"],
         "model_response_received",
     );
     assertOneOf(payload.stage, MODEL_STAGES, "model_response_received contains invalid native response data");
+    assertOneOf(payload.form, MODEL_RESPONSE_FORMS, "model_response_received contains invalid native response data");
     assertNonNegativeInteger(
         payload.conversationPosition,
         "model_response_received.conversationPosition",
@@ -1428,6 +1447,9 @@ function assertModelResponseReceivedPayload(payload: Record<string, unknown>): v
     const toolCalls = readModelToolCalls(payload.message);
     if (payload.stage === "think" && toolCalls.length !== 0) {
         throw new TrajectoryProtocolError("model_response_received tool calls disagree with stage");
+    }
+    if ((payload.form === "tool_calls") !== (toolCalls.length > 0)) {
+        throw new TrajectoryProtocolError("model_response_received form disagrees with its tool calls");
     }
     for (const call of toolCalls) {
         assertModelToolCallArguments(call);
