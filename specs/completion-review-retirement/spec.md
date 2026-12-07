@@ -77,7 +77,7 @@ flowchart LR
 - [ ] //TODO 3. 清理 44 个测试文件（多为空实现桩，含 2 处真实断言）、退役评测脚本与基线夹具、benchmark 脚本替身与错误来源分类表 → R2.1、R4.1、R6.1；检查：`npx tsx --test packages/model-execution/test/*.test.ts`
 - [x] //TODO 4. 删除运行时阶段分支（模型调用、会话指标、浏览器投影、模型输入阶段）→ R4.1；检查：`rg -n '"completion_review"'`
 - [x] //TODO 5. 存储 DTO 删除两个词值、两条契约标识升 v2 并重生成 → R3.1、R3.2、R3.3；检查：`--check` 与 `npx tsx --test packages/storage/test/*.test.ts`
-- [ ] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
+- [x] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
 - [ ] //TODO 7. 同步受影响包文档与契约清单说明 → R2.2、R3.1；检查：`npm run check:docs`
 - [ ] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
 
