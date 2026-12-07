@@ -1,9 +1,9 @@
 ---
 feature: completion-review-retirement
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-12-07
-delivered_at: null
+delivered_at: 2026-12-07
 supersedes: []
 superseded_by: null
 ---
@@ -69,18 +69,6 @@ flowchart LR
 | medium | 含已删失败码的旧快照与旧指标行升级后按严格校验拒绝 | 实现前确认本地工作区是否存在此类数据；不新增自动删除或迁移脚本 |
 | medium | 44 个测试桩与真实断言用例同删可能掩盖行为回退 | 逐条确认断言对象是审查本身而非公共校验；以 `npm test` 全段为准 |
 | low | 契约标识首次升到 v2，生成器与检查脚本无先例 | 生成后人工核对 `$id`、manifest 与 `--check` 零差异 |
-
-## 任务
-
-- [x] //TODO 1. 删除 `StepExecutor` 审查成员与 LLM 执行器实现 → R1.1、R1.2；检查：`rg -n "reviewCompletion"` 零命中且 `npx tsc --noEmit`
-- [x] //TODO 2. 删除审查请求构建器、响应解码器、工具声明、绑定工厂分支与三条生成契约 → R2.1、R2.2；检查：`npm run contracts:generate -- --check`
-- [x] //TODO 3. 清理 44 个测试文件（多为空实现桩，含 2 处真实断言）、退役评测脚本与基线夹具、benchmark 脚本替身与错误来源分类表 → R2.1、R4.1、R6.1；检查：`npx tsx --test packages/model-execution/test/*.test.ts`
-- [x] //TODO 4. 删除运行时阶段分支（模型调用、会话指标、浏览器投影、模型输入阶段）→ R4.1；检查：`rg -n '"completion_review"'`
-- [x] //TODO 5. 存储 DTO 删除两个词值、两条契约标识升 v2 并重生成 → R3.1、R3.2、R3.3；检查：`--check` 与 `npx tsx --test packages/storage/test/*.test.ts`
-- [x] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
-- [x] //TODO 7. 同步受影响包文档与契约清单说明 → R2.2、R3.1；检查：`npm run check:docs`
-- [x] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
-
 ## 执行记录
 
 - 状态：passed
