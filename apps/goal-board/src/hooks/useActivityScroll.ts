@@ -151,7 +151,7 @@ export function useActivityScroll({
   }, [following, loadEarlier, olderAvailable, restore, setFollowing]);
 
   const onClickCapture = useCallback((event: MouseEvent<HTMLDivElement>) => {
-    handleExpandClick(event, anchor, setFollowing);
+    handleReadingPositionClick(event, anchor, setFollowing);
   }, [setFollowing]);
 
   const scrollToBottom = useCallback(() => {
@@ -237,13 +237,13 @@ function handleScroll(
   if (outcome.loadEarlier) loadEarlier();
 }
 
-/** 展开或折叠前先记住阅读位置，并把滚动状态切到浏览历史。 */
-function handleExpandClick(
+/** 展开、折叠或载入更早记录前先记住阅读位置，并把滚动状态切到浏览历史。 */
+function handleReadingPositionClick(
   event: MouseEvent<HTMLDivElement>,
   anchor: AnchorRef,
   setFollowing: (following: boolean) => void,
 ): void {
-  if (!isExpandToggleClick(event.target)) return;
+  if (!isReadingPositionClick(event.target)) return;
   const target = event.currentTarget;
   anchor.current = rememberAnchor(target);
   if (target.scrollHeight > target.clientHeight) setFollowing(false);
@@ -321,9 +321,9 @@ function restoreScrollPosition(
   return element.scrollTop;
 }
 
-/** 判断点击是否发生在可展开控件上。 */
-function isExpandToggleClick(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("button[aria-expanded]") !== null;
+/** 判断点击是否会改变当前记录的布局。 */
+function isReadingPositionClick(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button[aria-expanded], button[data-load-earlier]:not([aria-disabled=true])") !== null;
 }
 
 function rememberAnchor(element: HTMLElement): ActivityAnchor | undefined {

@@ -49,7 +49,7 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
     goals: [goal("goal-1", "Improve recovery", "/workspace/alpha"), goal("goal-2", "Retired folder work", "/workspace/gamma")],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
   assert.match(html, /Desktop Suite/);
@@ -68,7 +68,7 @@ test("没有目录的项目概览给出添加目录的空态", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
@@ -83,7 +83,7 @@ test("有目录但没有主目录时提示设置主目录", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
@@ -135,7 +135,7 @@ test("项目行尾的新建入口与行主体是相邻的两个原生按钮", ()
 test("缺失的主目录不可开始草稿，已关闭且目录可用的项目可以重新打开", () => {
   const render = (entry: DesktopRegisteredProject) =>
     renderToStaticMarkup(React.createElement(ProjectOverview, {
-      project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {},
+      project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
     }));
   const closed = { ...project, state: "closed" as const };
   assert.match(render(closed), /This project is not open/);
@@ -150,4 +150,14 @@ test("缺失的主目录不可开始草稿，已关闭且目录可用的项目�
   assert.match(sidebar, /aria-label="Add folder… in Desktop Suite"/);
   assert.match(sidebar, /aria-label="Choose main folder in Desktop Suite"/);
   assert.doesNotMatch(sidebar, /aria-label="New goal in/);
+});
+
+test("只有归档 Goal 时说明归档状态，而不是提示从未创建 Goal", () => {
+  const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project, goals: [{ ...goal("archived-1", "Archived item", "/workspace/alpha"), archived: true }],
+    goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+  }));
+  assert.match(html, /No active goals/);
+  assert.match(html, />View 1 archived goal</);
+  assert.doesNotMatch(html, /No Goals yet|Archived item/);
 });

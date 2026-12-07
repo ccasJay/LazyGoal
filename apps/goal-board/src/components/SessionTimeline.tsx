@@ -87,6 +87,8 @@ export interface SessionTimelineProps {
   readonly olderAvailable: boolean;
   /** 是否正在自动读取更早的 Activity 页。 */
   readonly loadingEarlier?: boolean;
+  /** 更早一页读取失败时在现有记录上方报告原因，并让用户手动重试。 */
+  readonly earlierActivityFailed?: boolean;
   /** 是否显示技术事实；公开 Think 摘要、工具摘要、异常及 Run／阶段边界始终可见。 */
   readonly showExecutionFacts: boolean;
   /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
@@ -216,6 +218,7 @@ export function SessionTimeline({
   runStatus,
   olderAvailable,
   loadingEarlier = false,
+  earlierActivityFailed = false,
   showExecutionFacts,
   livePreviews = [],
   liveTextSourceKeys,
@@ -442,12 +445,18 @@ export function SessionTimeline({
 
   return (
     <div className="session-timeline-feed" data-testid="session-timeline">
-      {loadingEarlier && <div className="history-note" role="status">Loading earlier activity…</div>}
-      {olderAvailable && !loadingEarlier && (
+      {olderAvailable && (
         <div className="history-note">
-          <span>{olderItemCount > 0 ? `${olderItemCount} earlier items` : "Earlier activity"}</span>
+          <span role="status">
+            {loadingEarlier ? "Loading earlier activity…"
+              : earlierActivityFailed ? "Could not load earlier activity. Already loaded records are still available."
+                : olderItemCount > 0 ? `${olderItemCount} earlier items` : "Earlier activity"}
+          </span>
           {onLoadEarlier !== undefined && (
-            <Button variant="outline" size="sm" type="button" onClick={onLoadEarlier}>Load earlier activity</Button>
+            <Button variant="outline" size="sm" type="button" data-load-earlier aria-disabled={loadingEarlier}
+              onClick={() => { if (!loadingEarlier) onLoadEarlier(); }}>
+              {earlierActivityFailed ? "Retry earlier activity" : "Load earlier activity"}
+            </Button>
           )}
         </div>
       )}

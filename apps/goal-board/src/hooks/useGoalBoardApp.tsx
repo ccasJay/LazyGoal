@@ -224,6 +224,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     sessionLoading: sessionManager.sessionLoading,
     sessionError: sessionManager.sessionError,
     activityError: sessionManager.activityError,
+    earlierActivityFailed: sessionManager.earlierActivityFailed,
     loadingEarlier: sessionManager.loadingEarlier,
     workspaceContext,
     workspaceContextError,

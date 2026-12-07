@@ -44,6 +44,8 @@ export interface ProjectOverviewProps {
   readonly folderSetupButton?: RefObject<HTMLButtonElement | null>;
   /** 从项目主目录开始一个新 Goal。 */
   readonly onNewGoal: () => void;
+  /** 打开仅显示已归档 Goal 的列表，允许查看其历史。 */
+  readonly onViewArchivedGoals: () => void;
 }
 
 /**
@@ -59,10 +61,10 @@ export interface ProjectOverviewProps {
  * @example
  * ```tsx
  * <ProjectOverview project={project} goals={goals} goalsError={null}
- *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} />
+ *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} onViewArchivedGoals={viewArchivedGoals} />
  * ```
  */
-export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNewGoal, folderSetupButton }: ProjectOverviewProps) {
+export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNewGoal, onViewArchivedGoals, folderSetupButton }: ProjectOverviewProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DesktopProjectFolder | null>(null);
@@ -109,6 +111,8 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
   };
 
   const notice = describeProjectState(project);
+  const activeGoals = goals.filter(goal => !goal.archived);
+  const archivedCount = goals.length - activeGoals.length;
   const main = mainFolderOf(project);
   const setup = folderSetupAction(project);
   const firstAvailable = project.folders.find(folder => !folder.missing);
@@ -177,7 +181,15 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
         )}
         {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}</p>}
         {goalsError === null && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
-        {goals.filter(goal => !goal.archived).map((goal) => {
+        {goalsError === null && activeGoals.length === 0 && archivedCount > 0 && (
+          <p className="project-section-hint">No active goals. This project has archived goals.</p>
+        )}
+        {archivedCount > 0 && (
+          <Button variant="outline" size="sm" type="button" onClick={onViewArchivedGoals}>
+            {archivedCount === 1 ? "View 1 archived goal" : `View ${archivedCount} archived goals`}
+          </Button>
+        )}
+        {activeGoals.map((goal) => {
           const row = selectGoalRowState(goal, project);
           return (
             <button className="project-goal-row" type="button" key={goal.goalId}

@@ -58,6 +58,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .session { --conversation-width: min(840px, max(480px, 85%)); position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; background: var(--panel); }
 .workspace-shell[data-activity-width="wide"] .session { --conversation-width: 100%; }
 .goal-info-backdrop { position: absolute; inset: 0; z-index: 18; background: var(--overlay); backdrop-filter: blur(1.5px); animation: fadeIn .18s ease; }
+.session-tab-panel:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .session .goal-info-panel { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: min(520px, 88vw); border-left: var(--border-width) solid var(--line); background: var(--surface); box-shadow: -4px 0 16px var(--shadow-strong); z-index: 20; display: flex; flex-direction: column; animation: drawerSlideIn .22s cubic-bezier(0.16, 1, 0.3, 1); }
 .goal-info-toggle { color: var(--muted); }
 .goal-info-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 22px; border-bottom: var(--border-width) solid var(--line); }
