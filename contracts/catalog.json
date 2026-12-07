@@ -314,8 +314,8 @@
           ]
         },
         {
-          "condition": "`kind: \"checkpoint\"` / `\"completion_review\"`",
-          "effect": "分别组合检查点分支与完成审查 accept/reject 分支，不进入执行决策组合。",
+          "condition": "`kind: \"checkpoint\"`",
+          "effect": "只组合 `context_checkpoint_result` 检查点分支，不进入执行决策组合。",
           "sources": [
             "packages/model-contracts/src/model-output/bound-factory.ts"
           ]

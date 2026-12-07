@@ -4,9 +4,9 @@
 
 ## 阶段协调
 
-[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think`、`reviewCompletion` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。
+[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。
 
-阶段流程为：构造请求（`buildStepRequest`）→ 单次调用与记录（`callModel`，成功响应必须来自唯一完成且已通过块序列核验）→ 使用同一请求契约解码（`classifyDecideResponse`/`decodeThinkResponse`/`decodeCompletionReviewResponse`，读视图由完整块派生）→ 组装阶段结果与 frame。解码失败复用同一 `callId` 记录最小诊断；请求与响应契约始终来自同一次调用，不在解码端重建 Schema。完成审查与 Decide 工具调用剥离未知字段的诊断统一写入 `model_output_diagnostic` Trace，只记录契约身份、脱敏路径与截断标记。
+阶段流程为：构造请求（`buildStepRequest`）→ 单次调用与记录（`callModel`，成功响应必须来自唯一完成且已通过块序列核验）→ 使用同一请求契约解码（`classifyDecideResponse`/`decodeThinkResponse`，读视图由完整块派生）→ 组装阶段结果与 frame。解码失败复用同一 `callId` 记录最小诊断；请求与响应契约始终来自同一次调用，不在解码端重建 Schema。Decide 工具调用剥离未知字段的诊断写入 `model_output_diagnostic` Trace，只记录契约身份、脱敏路径与截断标记。
 
 Tool 调用解码后按原规则分配业务动作身份：原生会话使用新生成的 `action-` 前缀身份，否则优先使用供应商 `callId`，再回退契约分配的 `actionId`。阶段结果包含 `modelContextFrame`（关联 `modelCallId` 与原生响应消息），Runtime Runner 负责提交。
 
@@ -16,8 +16,8 @@ Tool 调用解码后按原规则分配业务动作身份：原生会话使用新
 
 [`toModelStageFeedback`](../src/stage-feedback.ts) 把协议错误转换为带稳定来源、路径、有界字段形状与安全提示的 `ModelStageFeedbackError`；Contract 固定类型诊断保留期望的 JSON 类型；字面量提示使用请求 Schema 提供的有界期望值，未知诊断仍使用通用提示。阶段工具中的非法 Memory Patch 字段按实际工具参数路径报告删除，不伪装成合法记忆更新。它不携带参数值或任意错误正文，不改变 strict 或 prompt_only 接受条件，由 Runtime 提交为 `runtime_feedback`。
 
-`LLMStepExecutor` 将当前 Run 的显式推理档位用于 Decide、Think 和阶段完成审查的模型请求。最终 `complete` 不再产生审查调用：执行器只返回完整决策与公开正文块，由 Runtime 按确定性门禁提交。完成工具参数只参与决策解码，不另行转换为面向用户的临时正文。
+`LLMStepExecutor` 将当前 Run 的显式推理档位用于 Decide 与 Think 的模型请求。最终 `complete` 不产生额外模型调用：执行器只返回完整决策与公开正文块，由 Runtime 按确定性门禁提交。完成工具参数只参与决策解码，不另行转换为面向用户的临时正文。
 
 ## 限制
 
-执行器不实现阶段循环、重试预算、检查点提交或恢复决策；不关闭 Adapter、Store 或执行流。阶段完成审查通过模型调用层只发布无正文的调用生命周期，不公开模型文本、推理或函数参数；指标与诊断失败被隔离。
+执行器不实现阶段循环、重试预算、检查点提交或恢复决策；不关闭 Adapter、Store 或执行流。阶段调用的生命周期与可见性完全借用模型调用层；指标与诊断失败被隔离。
