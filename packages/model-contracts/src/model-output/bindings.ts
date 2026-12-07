@@ -1,8 +1,6 @@
 import type { ContractBinding } from "../../../contract-binding/src/index";
 import type {
     AskUserAgentDecision,
-    CompletionReviewAccept,
-    CompletionReviewReject,
     ContextLookupRequest,
     FailAgentDecision,
     GoalPlanUpdateAgentDecision,
@@ -14,7 +12,6 @@ import type {
     SubmitSpecAgentDecision,
     SystemAskUserInput,
     SystemCompleteRunStageInput,
-    SystemCompletionReviewInput,
     SystemContextCheckpointInput,
     SystemContextLookupInput,
     SystemFailGoalInput,
@@ -112,8 +109,6 @@ export interface ExecutingDecisionBindings {
  * ```
  */
 export interface SystemToolBindingSet {
-    /** 完成审查输入。 */
-    readonly completionReview: ContractBinding<SystemCompletionReviewInput>;
     /** Spec Mode 草案提交输入。 */
     readonly submitSpec: ContractBinding<SystemSubmitSpecInput>;
     /** 等待输入。 */
@@ -157,13 +152,6 @@ export interface ModelOutputBindingSet {
     readonly executing: ExecutingDecisionBindings;
     /** Context Checkpoint 结果绑定。 */
     readonly checkpoint: ContractBinding<ModelContextCheckpointResult>;
-    /** 完成审查按判别值分支的绑定。 */
-    readonly completionReview: {
-        /** 接受结果。 */
-        readonly accept: ContractBinding<CompletionReviewAccept>;
-        /** 拒绝结果。 */
-        readonly reject: ContractBinding<CompletionReviewReject>;
-    };
     /** 全部 system tools 输入绑定。 */
     readonly systemTools: SystemToolBindingSet;
 }

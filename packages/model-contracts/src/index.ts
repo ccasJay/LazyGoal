@@ -31,7 +31,6 @@ export {
     isAskUserAnswerProvided,
     validateAskUserAnswer,
     validateAskUserAnswers,
-    validateCompletionReviewResult,
     validateModelOutputSemantics,
 } from "./model-output/semantics";
 
@@ -59,7 +58,6 @@ export {
     normalizeProjectionSchema,
     createBoundBusinessToolDeclaration,
     createBoundCheckpointToolDeclarations,
-    createBoundCompletionReviewDeclaration,
     createBoundExecutingToolDeclarations,
     createBoundModelOutputContractBundle,
     createBoundRunStageToolDeclarations,

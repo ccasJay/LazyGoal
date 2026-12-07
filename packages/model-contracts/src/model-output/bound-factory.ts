@@ -11,7 +11,6 @@ import type {
     ContractSchemaNode,
     ModelProjection,
 } from "../../../contract-binding/src/index";
-import { validateCompletionReviewResult } from "./semantics";
 import { readFailureToValidationError } from "./binding-issues";
 import type { ModelContractDecodeOptions } from "./decode-options";
 import { ModelOutputContractDefinitionError } from "./errors";
@@ -20,7 +19,6 @@ import { generateBusinessActionId } from "./action-id";
 import type { ModelOutputBundle } from "./bundle";
 import type {
     AgentDecision,
-    CompletionReviewResult,
     DecideOutput,
     RequestThink,
     ToolCallDecisionEnvelope,
@@ -35,7 +33,6 @@ import type { SystemToolDeclaration } from "./tool-declaration";
 import {
     SystemAskUserSpec,
     SystemCompleteRunStageSpec,
-    SystemCompletionReviewSpec,
     SystemContextCheckpointSpec,
     SystemContextLookupSpec,
     SystemFailGoalSpec,
@@ -76,8 +73,7 @@ export type BoundModelOutputRequest =
         /** 当前 Run 的写作目的；Spec Run 使用受限决策与工具集合。 */
         readonly runPurpose?: "spec";
       }
-    | { readonly kind: "checkpoint" }
-    | { readonly kind: "completion_review" };
+    | { readonly kind: "checkpoint" };
 
 interface ExecutingBranch {
     readonly kind: string;
@@ -142,7 +138,7 @@ export function validateAndSortAuthorizedToolBindings(
  * ```
  */
 export function createBoundModelOutputContractBundle<
-    Result extends DecideOutput | CompletionReviewResult = AgentDecision,
+    Result extends DecideOutput = AgentDecision,
 >(
     request: BoundModelOutputRequest,
     bindings: ModelOutputBindingSet,
@@ -167,21 +163,6 @@ export function createBoundModelOutputContractBundle<
                 binding: bindings.checkpoint as ContractBinding<unknown>,
                 wireSchema: normalizeProjectionSchema(bindings.checkpoint, ["context_checkpoint"]),
             }];
-            break;
-        case "completion_review":
-            name = "completion_review_result";
-            branches = [
-                {
-                    kind: "accept",
-                    binding: bindings.completionReview.accept as ContractBinding<unknown>,
-                    wireSchema: normalizeProjectionSchema(bindings.completionReview.accept, ["accept"]),
-                },
-                {
-                    kind: "reject",
-                    binding: bindings.completionReview.reject as ContractBinding<unknown>,
-                    wireSchema: normalizeProjectionSchema(bindings.completionReview.reject, ["reject"]),
-                },
-            ];
             break;
     }
 
@@ -278,9 +259,6 @@ export function createBoundModelOutputContractBundle<
                 );
             }
             const decoded = decodeBranch<Result>(branch, result, ["result"], options);
-            if (request.kind === "completion_review") {
-                return validateCompletionReviewResult(decoded as CompletionReviewResult) as Result;
-            }
             if (isRequestThink(decoded) && decoded.goal.trim().length === 0) {
                 throw validationError("string_min_length", ["result", "goal"], "request_think.goal must contain non-whitespace text");
             }
@@ -949,20 +927,4 @@ export function createBoundCheckpointToolDeclarations(
     bindings: ModelOutputBindingSet,
 ): readonly SystemToolDeclaration<AgentDecision>[] {
     return [createBoundSystemToolDeclaration(SystemContextCheckpointSpec, bindings.systemTools.contextCheckpoint)];
-}
-
-/**
- * 构造完成审查工具声明。
- *
- * @param bindings - system tool 生成绑定集合。
- * @returns 唯一完成审查声明，不授予业务工具或 Runtime 状态转换能力。
- * @example
- * ```ts
- * const declaration = createBoundCompletionReviewDeclaration(bindings);
- * ```
- */
-export function createBoundCompletionReviewDeclaration(
-    bindings: ModelOutputBindingSet,
-): SystemToolDeclaration<CompletionReviewResult> {
-    return createBoundSystemToolDeclaration(SystemCompletionReviewSpec, bindings.systemTools.completionReview);
 }

@@ -1103,67 +1103,6 @@ export type NonToolExecutingDecision =
     | RunStageCompleteAgentDecision;
 
 /**
- * 完成审查接受结果。
- *
- * @remarks
- * 接受不代表完成候选已提交；Runtime 仍负责证据与状态校验。
- *
- * @example
- * ```ts
- * const result: CompletionReviewAccept = { kind: "accept" };
- * ```
- */
-export interface CompletionReviewAccept {
-    /** 结果判别值。 */
-    readonly kind: "accept";
-}
-
-/**
- * 完成审查拒绝结果。
- *
- * @remarks
- * 反馈必须指出具体缺口，不能作为完成证据，也不能改写候选。
- *
- * @example
- * ```ts
- * const result: CompletionReviewReject = { kind: "reject", feedback: "先阅读实现再判断行为。" };
- * ```
- */
-export interface CompletionReviewReject {
-    /** 结果判别值。 */
-    readonly kind: "reject";
-    /** 具体缺口与需要修正的内容。 */
-    readonly feedback: string;
-}
-
-/**
- * 完成审查结果。
- *
- * @remarks
- * 接受不代表提交成功；拒绝反馈必须指出具体缺口，不能作为完成证据。
- *
- * @example
- * ```ts
- * const result: CompletionReviewResult = { kind: "reject", feedback: "先阅读实现再判断行为。" };
- * ```
- */
-export type CompletionReviewResult = CompletionReviewAccept | CompletionReviewReject;
-
-/**
- * 完成审查系统工具输入。
- *
- * @example
- * ```ts
- * const input: SystemCompletionReviewInput = { result: { kind: "accept" } };
- * ```
- */
-export interface SystemCompletionReviewInput {
-    /** 完成审查结果。 */
-    readonly result: CompletionReviewResult;
-}
-
-
-/**
  * Spec Mode 草案提交系统工具输入。
  *
  * @remarks

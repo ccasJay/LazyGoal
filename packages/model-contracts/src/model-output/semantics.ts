@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { ContractValidationError, isRecord } from "../../../contracts/src/index";
+import { isRecord } from "../../../contracts/src/index";
 import type {
     AskUserQuestionInput,
-    CompletionReviewResult,
 } from "./schema-types";
 
 /**
@@ -246,23 +245,6 @@ export function validateAskUserAnswers(
 
         validateAskUserAnswer(question, answer);
     }
-}
-
-/**
- * 在已解码的模型 JSON 边界拒绝空白审查反馈。
- * @param result - 通过结构契约的模型审查结果。
- * @returns 可用于 Runtime 反馈的审查结果。
- * @throws ContractValidationError 拒绝结果未指出任何缺口时抛出。
- * @example
- * ```ts
- * const result = validateCompletionReviewResult({ kind: "accept" });
- * ```
- */
-export function validateCompletionReviewResult(result: CompletionReviewResult): CompletionReviewResult {
-    if (result.kind === "reject" && result.feedback.trim().length === 0) {
-        throw new ContractValidationError([{ code: "string_pattern", path: ["result", "feedback"], message: "Reject feedback must describe a concrete gap." }], false);
-    }
-    return result;
 }
 
 /** 基础语义校验问题的稳定分类码。 */
