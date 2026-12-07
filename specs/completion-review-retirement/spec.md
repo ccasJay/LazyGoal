@@ -83,7 +83,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：605f4610 · 2026-12-07T18:22:22+08:00
+- 结果：R1.1-R5.1：reviewCompletion 与三条契约标识 rg 零命中、npx tsc --noEmit 0 错误、contracts:generate --check 与 check:docs 通过、storage 281/281、trajectory 36/36、model-contracts 46/46、model-request 62/62、model-response 18/18、browser 249/249、session-metrics 18/18；R6.1：worktree 全量 npm test 的 35 条失败与 dev 基线 35 条同名（15 个既有红），零新增失败；桌面窗口验收 picker.spec 与 flow.spec 均 PASSED（构建入口与 --no-build 复用入口各一次）
+- 未决：既有红灯与本 spec 无关（桌面设置页已删、goal-server settings 结构变更、swebench 指标基线、llm-google 流缓冲、model-execution adapter 恢复点），用户已确认按「零新增失败」口径验收
