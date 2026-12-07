@@ -4,7 +4,7 @@ import { isRecord } from "../../../packages/web-contracts/src/index";
  * 桌面宿主注入的后端连接信息。
  *
  * @remarks
- * 连接只描述后端地址、Bearer 凭证与启动实例；当前项目由 `ConnectionStateSnapshot`
+ * 连接描述后端地址、Bearer 凭证、启动实例与启动预览状态；当前项目由 `ConnectionStateSnapshot`
  * 单独持有。Web 模式不注入连接，令牌读取回退到浏览器地址 hash。
  *
  * @example
@@ -23,6 +23,8 @@ export interface ApiConnection {
   readonly token: string;
   /** 后端启动实例标识；sidecar 每次启动都会产生新值。 */
   readonly hostEpoch: string;
+  /** 启动预览不挂载项目与执行界面；其他桌面模式不发送此字段。 */
+  readonly linuxPreview?: true;
 }
 
 /**
@@ -58,7 +60,8 @@ function notify(listeners: ReadonlySet<() => void>): void {
 function isSameConnection(left: ApiConnection, right: ApiConnection): boolean {
   return left.baseUrl === right.baseUrl
     && left.token === right.token
-    && left.hostEpoch === right.hostEpoch;
+    && left.hostEpoch === right.hostEpoch
+    && left.linuxPreview === right.linuxPreview;
 }
 
 /**
@@ -397,6 +400,7 @@ export function parseBackendConnection(value: unknown): ApiConnection {
     baseUrl,
     token: readNonEmptyString(value.accessToken),
     hostEpoch: readNonEmptyString(value.hostEpoch),
+    ...(value.linuxPreview === true ? { linuxPreview: true } : {}),
   };
 }
 

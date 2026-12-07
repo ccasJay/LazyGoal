@@ -124,7 +124,7 @@ function DesktopShell() {
   }, []);
 
   useEffect(() => {
-    if (connection === undefined) return;
+    if (connection === undefined || connection.linuxPreview === true) return;
     const lastProject = readLastProjectId();
     if (lastProject === null) return;
     // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
@@ -167,6 +167,15 @@ function DesktopShell() {
     );
   }
 
+  if (connection.linuxPreview === true) {
+    return (
+      <BootstrapScreen>
+        <h1>LazyGoal Desktop for Linux</h1>
+        <p>Startup preview. The local backend is ready.</p>
+        <p>Projects, providers, and Goal execution are disabled in this build.</p>
+      </BootstrapScreen>
+    );
+  }
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
   return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} />;
 }

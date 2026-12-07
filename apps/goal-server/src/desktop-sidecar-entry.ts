@@ -34,6 +34,8 @@ const code = await runDesktopSidecar({
     stdout: process.stdout,
     stderr: process.stderr,
     env,
+    // Linux 桌面没有命令沙箱；发布的入口不能通过环境变量启用执行宿主。
+    ...(process.platform === "linux" ? { linuxPreview: true } : {}),
     shutdown: shutdown.promise,
 }).catch((error: unknown) => {
     process.stderr.write(`lazygoal sidecar: ${error instanceof Error ? error.message : String(error)}\n`);

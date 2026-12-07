@@ -81,6 +81,9 @@ pub struct BackendConnection {
     pub access_token: String,
     /// 本次启动实例标识；重启后变化。
     pub host_epoch: String,
+    /// Linux 启动预览不提供项目与执行接口。
+    #[cfg(target_os = "linux")]
+    pub linux_preview: bool,
 }
 
 struct RuntimeState {
@@ -113,7 +116,7 @@ impl SidecarSupervisor {
     /// @throws 路径或日志无法准备时返回错误，交给启动流程中断应用。
     pub fn start(app: &AppHandle) -> Result<Self, String> {
         let paths = resolve_paths(app)?;
-        let log = Arc::new(Mutex::new(SidecarLog::open()?));
+        let log = Arc::new(Mutex::new(SidecarLog::open(app)?));
         let runtime = Arc::new(Mutex::new(RuntimeState {
             state: BackendState::Starting,
             connection: None,
@@ -307,6 +310,8 @@ fn run_once(
             base_url: format!("http://127.0.0.1:{port}"),
             access_token: token.to_string(),
             host_epoch: epoch.to_string(),
+            #[cfg(target_os = "linux")]
+            linux_preview: true,
         }),
         Some(port),
         None,
@@ -672,15 +677,20 @@ fn packaged_paths(resources: &Path, executable: &Path) -> Result<SidecarPaths, S
     Ok(SidecarPaths { node, script })
 }
 
-fn log_directory() -> Result<PathBuf, String> {
+fn log_directory(_app: &AppHandle) -> Result<PathBuf, String> {
     // UI harness 构建把日志放进本轮产物目录，默认构建仍写用户日志目录。
     #[cfg(feature = "ui-harness")]
     if let Some(directory) = std::env::var_os("LAZYGOAL_DESKTOP_LOG_DIR") {
         return Ok(PathBuf::from(directory));
     }
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| "HOME is not set; cannot resolve the sidecar log".to_string())?;
-    Ok(PathBuf::from(home).join("Library").join("Logs").join("LazyGoal"))
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "HOME is not set; cannot resolve the sidecar log".to_string())?;
+        Ok(PathBuf::from(home).join("Library").join("Logs").join("LazyGoal"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    _app.path().app_log_dir().map_err(|error| format!("failed to resolve the sidecar log directory: {error}"))
 }
 
 struct SidecarLog {
@@ -688,8 +698,8 @@ struct SidecarLog {
 }
 
 impl SidecarLog {
-    fn open() -> Result<Self, String> {
-        let directory = log_directory()?;
+    fn open(app: &AppHandle) -> Result<Self, String> {
+        let directory = log_directory(app)?;
         fs::create_dir_all(&directory)
             .map_err(|error| format!("failed to create {}: {error}", directory.display()))?;
         let path = directory.join("sidecar.log");
@@ -811,12 +821,16 @@ mod tests {
             base_url: "http://127.0.0.1:54321".to_string(),
             access_token: "token-value".to_string(),
             host_epoch: "epoch-1".to_string(),
+            #[cfg(target_os = "linux")]
+            linux_preview: true,
         };
         let value = serde_json::to_value(connection).expect("connection serializes");
         assert_eq!(value["baseUrl"], "http://127.0.0.1:54321");
         assert_eq!(value["accessToken"], "token-value");
         assert!(value.get("workspaceId").is_none());
         assert_eq!(value["hostEpoch"], "epoch-1");
+        #[cfg(target_os = "linux")]
+        assert_eq!(value["linuxPreview"], true);
     }
 
     #[test]

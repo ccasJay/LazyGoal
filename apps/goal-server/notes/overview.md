@@ -63,6 +63,8 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 
 ## 桌面 sidecar 与项目作用域路由
 
+Linux 桌面启动预览沿用回环监听、READY/CLOSED 和 Bearer 鉴权，但只响应 `GET /api/preview`。其他已认证业务请求返回 `403 linux_preview_execution_disabled`；入口不创建本地项目执行宿主或读取设置。完整桌面路由说明见下文。
+
 桌面端的调用路径和验证状态见 [Desktop API 对齐表](./desktop-api.md)。
 
 `createDesktopHttpServer({ token })` 在 `127.0.0.1:0` 启动一个 `LocalHost` 和一个 HTTP 服务，返回实际监听地址，供 Tauri 主进程报告端口。所有路由都要求 Tauri 主进程通过私有通道交付的随机 Bearer 令牌；没有令牌返回 `401 unauthorized`。跨源页面请求先按 `LAZYGOAL_ALLOWED_ORIGINS` 的逗号分隔 allowlist 精确校验：允许的来源预检返回 `204`，其他带 `Origin` 的请求返回 `403 origin_not_allowed`；不带 `Origin` 的 CLI 请求保持原有 Bearer 行为。项目作用域路由直接返回子应用构造的 Response；CORS 中间件在结算后把 `Access-Control-Allow-Origin` 与 `Vary` 重新写入最终响应，SSE 同样适用。宿主设置与 Provider 动作在打开项目之前即可使用，并共用同一个 Bearer 与 Origin 校验。静态资源由 Tauri 交付。启动尚未完成时调用关闭会先等待本次启动结算，再停止监听并结算项目；关闭开始后不再接受新的启动请求。

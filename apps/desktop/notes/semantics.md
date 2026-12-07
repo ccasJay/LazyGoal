@@ -7,10 +7,11 @@
 | 桌面宿主 | Tauri 2 应用边界；创建窗口、注册单实例、托管 sidecar 监管，不解析业务请求。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[模块说明](./overview.md) |
 | sidecar 监管 | 生成一次性令牌，经 stdin 启动 sidecar，按 stdout 的 READY / CLOSED 推进状态；非预期终止按 1/2/4/8/16 秒退避重启，最多 5 次后进入 failed。 | [Desktop 宿主](../README.md) | [监管实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#生命周期) |
 | 系统代理 | sidecar 启动时继承 macOS 静态 HTTP(S) 代理，工作进程沿用同一环境，本机回环通信保持直达。 | [Desktop 宿主](../README.md) | [系统代理装配](../src-tauri/src/system_proxy.rs) |
-| backend_connection | 页面读取当前 sidecar 的地址、令牌和启动实例标识；READY 之前返回 `backend_not_ready` 或最近失败原因，不返回过期端口；项目选择由 Goal Board 页面持有。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[连接结构](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#数据流) |
+| backend_connection | 页面读取当前 sidecar 的地址、令牌和启动实例标识；READY 之前返回 `backend_not_ready` 或最近失败原因，不返回过期端口；项目选择由 Goal Board 页面持有；Linux 预览通过 `linuxPreview` 不进入项目界面。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[连接结构](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#数据流) |
 | backend://status | 状态事件，携带 `state`、`hostEpoch`、`port` 与最近错误；每次启动、重启、失败都会推送。 | [Desktop 宿主](../README.md) | [监管实现](../src-tauri/src/sidecar.rs) |
-| sidecar 日志 | stderr 与生命周期事件追加写入 `~/Library/Logs/LazyGoal/sidecar.log`，达到 10MB 时下次启动轮转为 `sidecar.log.1`；不记录令牌。 | [Desktop 宿主](../README.md) | [日志实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#日志) |
-| 关窗与退出 | 关闭窗口只隐藏并保留应用与 sidecar；Cmd+Q 与系统退出走同一优雅关闭，等待 CLOSED 后超时 kill。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[模块说明](./overview.md#生命周期) |
+| sidecar 日志 | stderr 与生命周期事件写入平台日志目录的 `sidecar.log`，达到 10MB 时下次启动轮转为 `sidecar.log.1`；不记录令牌。 | [Desktop 宿主](../README.md) | [日志实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#日志) |
+| 关窗与退出 | macOS 关闭窗口只隐藏，Linux 关最后一个窗口即退出；退出等待 CLOSED，超时 kill。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[模块说明](./overview.md#生命周期) |
+| Linux 启动预览 | 原生窗口验证 sidecar 就绪；不启用项目、Provider 或 Worker。 | [Desktop 宿主](../README.md) | [Linux 打包说明](../README.md#linux-amd64-启动预览)、[预览服务](../../goal-server/src/desktop-preview-http.ts) |
 | 单实例 | 第二次启动聚焦已有窗口，不产生第二个 sidecar。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs) |
 | 项目目录选择 | 主窗口通过 dialog 插件的 `dialog:allow-open` 权限打开系统目录选择器；其他原生对话框不授权。 | [Desktop 宿主](../README.md) | [权限](../src-tauri/capabilities/default.json)、[应用入口](../src-tauri/src/main.rs) |
 | 项目选择页 | sidecar 就绪但未打开项目时，页面列出已打开项目、选择目录打开新项目或关闭项目；打开失败按稳定错误码提示配置缺失或设置文件无效。页面持有当前项目，宿主不参与。 | [Goal Board](../../goal-board/README.md) | [选择页](../../goal-board/src/components/ProjectPicker.tsx)、[项目请求](../../goal-board/src/desktop-projects.ts) |
@@ -19,7 +20,7 @@
 | UI harness 截图 | 按 WebView 可视区保存，去除嵌入式驱动快照的底部背景。 | [Desktop 宿主](../README.md) | [截图入口](../ui-harness/support/ui.mjs) |
 | Desktop 架构指标验收 | WebdriverIO 在测试 `.app` 中刷新 `packages/<name>` 与 `apps/goal-board` 范围的 CRAP 指标，核对界面显示、后端写出的快照内容，以及采集失败后仍显示并保留旧快照。 | [Desktop 宿主](../README.md) | [双项目流程](../ui-harness/test/flow.spec.mjs)、[测试入口](../ui-harness/run.mjs)、[模块说明](./overview.md#ui-harness) |
 | 测试目录与退出命令 | `ui_harness_project_directory` 从环境变量指定的文件读取目录，替代系统目录选择器；`ui_harness_quit` 走 `AppHandle::exit` 与正式退出相同的关闭路径。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[UI harness 说明](./overview.md#ui-harness) |
-| 打包输入 | Node 22.22.2 按官方 SHA-256 校验后交付 `externalBin`；随 sidecar 分发的 `rg` 在打包前完成 ad-hoc 签名。 | [Desktop 宿主](../README.md) | [Node 获取](../scripts/fetch-node.mjs)、[打包准备](../scripts/prepare-package.mjs) |
+| 打包输入 | Node 22.22.2 按官方 SHA-256 校验后交付 `externalBin`；macOS 随包 `rg` 在打包前完成 ad-hoc 签名。 | [Desktop 宿主](../README.md) | [Node 获取](../scripts/fetch-node.mjs)、[打包准备](../scripts/prepare-package.mjs) |
 | 应用签名与 entitlement | Tauri 重签 `Contents/MacOS` 下的应用与 Node，并对两者应用 `allow-jit`；资源目录中的 `rg` 不被重签。 | [Desktop 宿主](../README.md) | [打包配置](../src-tauri/tauri.conf.json)、[entitlement](../src-tauri/entitlements/desktop.plist)、[模块说明](./overview.md#打包与签名) |
 | Spec Run 草案校验 | 桌面 sidecar 和执行进程使用内置校验器。 | [Spec Writing](../../../packages/spec-writing/README.md) | [计划规则](../../../packages/spec-writing/notes/overview.md) |
 | 架构指标刷新 | 使用随包 Node 运行所选项目的测试，并从该项目解析采集依赖。 | [Goal Server](../../goal-server/README.md) | [项目请求](../../goal-server/notes/desktop-api.md#项目请求) |

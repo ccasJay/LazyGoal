@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { chmod, copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -13,26 +13,27 @@ const appRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 /** 打包固定使用的 Node 版本。 */
 export const NODE_VERSION = "22.22.2";
 
-const TARGET_TRIPLE = "aarch64-apple-darwin";
-const DIST_NAME = `node-v${NODE_VERSION}-darwin-arm64`;
-const ARCHIVE_NAME = `${DIST_NAME}.tar.gz`;
-// node-v22.22.2-darwin-arm64.tar.gz from https://nodejs.org/dist/v22.22.2/SHASUMS256.txt.
-const ARCHIVE_SHA256 = "db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000";
-const DOWNLOAD_URL = `https://nodejs.org/dist/v${NODE_VERSION}/${ARCHIVE_NAME}`;
-
 const binariesDir = join(appRoot, "src-tauri", "binaries");
 const cacheDir = join(binariesDir, ".cache");
-const archivePath = join(cacheDir, ARCHIVE_NAME);
-const extractedBinary = join(cacheDir, DIST_NAME, "bin", "node");
-const destination = join(binariesDir, `lazygoal-node-${TARGET_TRIPLE}`);
+
+// 官方 SHASUMS256.txt：https://nodejs.org/dist/v22.22.2/SHASUMS256.txt
+const targets = {
+    "darwin-arm64": {
+        triple: "aarch64-apple-darwin",
+        sha256: "db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000",
+    },
+    "linux-x64": {
+        triple: "x86_64-unknown-linux-gnu",
+        sha256: "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
+    },
+};
 
 /**
  * 下载并校验 Tauri `externalBin` 使用的 Node 运行时。
  *
  * @remarks
- * 只支持 macOS arm64。归档按官方 SHA-256 校验后才解压；缓存命中时重新校验归档，
- * 失败就丢弃并重新下载。复制出的二进制保持可执行权限；签名与 JIT entitlement 由
- * Tauri 打包时统一处理，这里不预签。重复执行结果一致。
+ * 从本机构建平台选择归档。归档按固定的官方 SHA-256 校验，缓存命中时也重新校验。
+ * 每次从已验证归档提取 Node，交付可执行文件。不在此处签名。
  *
  * @returns 交付给 `bundle.externalBin` 的可执行文件绝对路径。
  * @throws 平台不受支持、下载或校验失败、或 Node 无法启动时抛出。
@@ -42,31 +43,40 @@ const destination = join(binariesDir, `lazygoal-node-${TARGET_TRIPLE}`);
  * ```
  */
 export async function ensureNodeBinary() {
-    if (process.platform !== "darwin" || process.arch !== "arm64") {
-        throw new Error(`packaging is only implemented for macOS arm64, found ${process.platform} ${process.arch}`);
-    }
+    const platform = `${process.platform}-${process.arch}`;
+    const target = targets[platform];
+    if (target === undefined) throw new Error(`No bundled Node target for ${platform}`);
+    const distName = `node-v${NODE_VERSION}-${platform}`;
+    const archiveName = `${distName}.tar.gz`;
+    const archivePath = join(cacheDir, archiveName);
+    const downloadUrl = `https://nodejs.org/dist/v${NODE_VERSION}/${archiveName}`;
+    const destination = join(binariesDir, `lazygoal-node-${target.triple}`);
     await mkdir(cacheDir, { recursive: true });
 
-    if (existsSync(archivePath) && await sha256(archivePath) !== ARCHIVE_SHA256) {
+    if (existsSync(archivePath) && await sha256(archivePath) !== target.sha256) {
         await rm(archivePath, { force: true });
     }
     if (!existsSync(archivePath)) {
-        process.stdout.write(`Downloading ${DOWNLOAD_URL}\n`);
-        await download(DOWNLOAD_URL, archivePath);
+        process.stdout.write(`Downloading ${downloadUrl}\n`);
+        await download(downloadUrl, archivePath);
     }
     const actual = await sha256(archivePath);
-    if (actual !== ARCHIVE_SHA256) {
+    if (actual !== target.sha256) {
         await rm(archivePath, { force: true });
-        throw new Error(`Node archive checksum mismatch: expected ${ARCHIVE_SHA256}, got ${actual}`);
+        throw new Error(`Node archive checksum mismatch: expected ${target.sha256}, got ${actual}`);
     }
 
-    if (!existsSync(extractedBinary)) {
-        await execFileAsync("tar", ["-xzf", archivePath, "-C", cacheDir]);
+    // 替换而不是写入目标文件；Linux 预览可能仍在使用上一次准备的 Node。
+    const staging = await mkdtemp(join(cacheDir, "node-"));
+    try {
+        const nodeEntry = `${distName}/bin/node`;
+        await execFileAsync("tar", ["-xzf", archivePath, "-C", staging, nodeEntry]);
+        const node = join(staging, nodeEntry);
+        await chmod(node, 0o755);
+        await rename(node, destination);
+    } finally {
+        await rm(staging, { recursive: true, force: true });
     }
-
-    await mkdir(binariesDir, { recursive: true });
-    await copyFile(extractedBinary, destination);
-    await chmod(destination, 0o755);
 
     const { stdout } = await execFileAsync(destination, ["--version"], { encoding: "utf8" });
     if (stdout.trim() !== `v${NODE_VERSION}`) {

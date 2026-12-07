@@ -17,7 +17,7 @@ const ripgrep = join(repositoryRoot, "apps", "goal-server", "build", "sidecar", 
  *
  * @remarks
  * Node 由 {@link ensureNodeBinary} 下载、校验并复制为 `externalBin` 产物；随 sidecar
- * 分发的 `rg` 在此完成 ad-hoc 签名，因为 Tauri 只签 `Contents/MacOS` 下的二进制，
+ * 分发的 `rg` 在 macOS 上在此完成 ad-hoc 签名，因为 Tauri 只签 `Contents/MacOS` 下的二进制，
  * 资源的签名必须提前完成。Node 与应用的签名、entitlements 由 Tauri 打包时统一
  * 处理。sidecar 产物必须先构建，否则直接失败并提示构建命令。重复执行结果一致。
  *
@@ -36,13 +36,15 @@ async function preparePackage() {
             `sidecar build is missing ${ripgrep}; run \`npm --prefix apps/goal-server run build:sidecar\` first`,
         );
     }
-    await execFileAsync("codesign", ["--force", "--sign", "-", ripgrep]);
-    await execFileAsync("codesign", ["--verify", "--strict", ripgrep]);
+    if (process.platform === "darwin") {
+        await execFileAsync("codesign", ["--force", "--sign", "-", ripgrep]);
+        await execFileAsync("codesign", ["--verify", "--strict", ripgrep]);
+    }
+    await execFileAsync(ripgrep, ["--version"]);
+    const bundle = process.platform === "linux" ? "deb" : "app";
     process.stdout.write(
-        "Packaging inputs are ready. Tauri signs Node and the app during bundling.\n"
-        + `  Node: ${node}\n`
-        + `  rg (signed): ${ripgrep}\n`
-        + "Next: npm --prefix apps/desktop run tauri -- build --bundles app\n",
+        `Packaging inputs are ready.\n  Node: ${node}\n  rg: ${ripgrep}\n`
+        + `Next: npm --prefix apps/desktop run tauri -- build --bundles ${bundle}\n`,
     );
 }
 
