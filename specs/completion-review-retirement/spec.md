@@ -79,7 +79,7 @@ flowchart LR
 - [x] //TODO 5. 存储 DTO 删除两个词值、两条契约标识升 v2 并重生成 → R3.1、R3.2、R3.3；检查：`--check` 与 `npx tsx --test packages/storage/test/*.test.ts`
 - [x] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
 - [x] //TODO 7. 同步受影响包文档与契约清单说明 → R2.2、R3.1；检查：`npm run check:docs`
-- [ ] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
+- [x] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
 
 ## 执行记录
 
