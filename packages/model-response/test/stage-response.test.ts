@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-    createBoundCompletionReviewDeclaration,
     createBoundUnifiedToolDeclarations,
     isModelAssistantMessage,
     modelOutputBindings,
@@ -15,7 +14,6 @@ import {
     LLMResponseProtocolError,
     assertNativeResponseIdentity,
     classifyDecideResponse,
-    decodeCompletionReviewResponse,
     decodeThinkResponse,
     decodeToolCallOutcome,
     nativeResponseMessage,
@@ -31,7 +29,6 @@ const declarations = createBoundUnifiedToolDeclarations(
     })],
     modelOutputBindings,
 );
-const completionReviewDeclaration = createBoundCompletionReviewDeclaration(modelOutputBindings);
 
 test("classifyDecideResponse 区分单调用、批次、Assistant 消息与无可用结果", () => {
     const call = { callId: "call-1", toolId: "read_file", argumentsJson: "{\"path\":\"a.ts\"}" };
@@ -330,51 +327,5 @@ test("normalizeRequestThinkGoal 去除空白并拒绝空白目标", () => {
         (error: unknown) => error instanceof LLMResponseProtocolError
             && error.issues?.[0]?.code === "blank_think_goal"
             && error.issues[0]!.path.join(".") === "goal",
-    );
-});
-
-test("decodeCompletionReviewResponse 解码接受与拒绝，并拒绝调用数量错误", () => {
-    assert.deepEqual(
-        decodeCompletionReviewResponse(toolCallResponse({
-            callId: "review-1",
-            toolId: completionReviewDeclaration.id,
-            argumentsJson: JSON.stringify({ result: { kind: "accept" } }),
-        })),
-        { kind: "accept" },
-    );
-    assert.deepEqual(
-        decodeCompletionReviewResponse(toolCallResponse({
-            callId: "review-2",
-            toolId: completionReviewDeclaration.id,
-            argumentsJson: JSON.stringify({ result: { kind: "reject", feedback: "缺少验证" } }),
-        })),
-        { kind: "reject", feedback: "缺少验证" },
-    );
-
-    const diagnostics: string[] = [];
-    assert.deepEqual(
-        decodeCompletionReviewResponse(toolCallResponse({
-            callId: "review-extra",
-            toolId: completionReviewDeclaration.id,
-            argumentsJson: JSON.stringify({
-                result: { kind: "accept", "secret-example-token": "secret-value" },
-            }),
-        }), { onDiagnostic: diagnostic => diagnostics.push(...diagnostic.paths) }),
-        { kind: "accept" },
-    );
-    assert.deepEqual(diagnostics, ["/result/*"]);
-
-    assert.throws(
-        () => decodeCompletionReviewResponse(textResponse("no call")),
-        (error: unknown) => error instanceof LLMResponseProtocolError
-            && error.issues?.[0]?.code === "missing_tool_call",
-    );
-    assert.throws(
-        () => decodeCompletionReviewResponse(toolCallResponse({
-            callId: "review-3",
-            toolId: "system_find_tools",
-            argumentsJson: "{}",
-        })),
-        /Completion review returned an undeclared result call/,
     );
 });

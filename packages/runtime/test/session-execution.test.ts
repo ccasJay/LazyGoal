@@ -68,7 +68,6 @@ function createHarness(options: {
     let started = 0;
     let runCounter = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             started += 1;

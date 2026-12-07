@@ -58,8 +58,6 @@ test(`A stage changed while the model is deciding is never overwritten by a stal
             return { kind: "decision", decision: { kind: "wait", reason: "Await new input" } };
         },
         async think() { throw new Error("Unexpected Think"); },
-        // 阶段结算不再发起模型审查；这里任何调用都说明多了一次模型审查。
-        async reviewCompletion() { throw new Error("Stage settlement must not call completion review"); },
     };
     const runner = new Runner({ store, trajectoryStore: trajectory, executor, toolRegistry: createTestToolRegistry(), toolPolicy: { evaluate: () => "allow" } });
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: "run-1" });
@@ -149,8 +147,6 @@ test(`accepted stage: Business tool call proceeds without an active run stage an
     const feedbacksReceived: unknown[] = [];
 
     const executor: StepExecutor = {
-        // 阶段结算不再发起模型审查；这里任何调用都说明多了一次模型审查。
-        async reviewCompletion() { throw new Error("Stage settlement must not call completion review"); },
         async decide({ runtimeFeedback }) {
             decideCount += 1;
             if (runtimeFeedback !== undefined) {
@@ -237,7 +233,6 @@ test("Stage update with invalid target or stale revision is rejected with feedba
     const feedbacksReceived: unknown[] = [];
 
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ runtimeFeedback }) {
             decideCount += 1;
             if (runtimeFeedback !== undefined) {
@@ -321,7 +316,6 @@ test("Stage declarations advance Step, keep Goal/Run identity and do not call co
 
     let decideCount = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide() {
             decideCount += 1;
             if (decideCount === 1) {
@@ -410,7 +404,6 @@ test("Steer inputs are durably accepted and applied during stage updates without
     const sampledMessages: string[][] = [];
 
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal }) {
             calls += 1;
             sampledMessages.push(goal.state.messages.map(m => m.content));
@@ -484,7 +477,6 @@ test("Business tool call without any declared stage (currentStage === undefined)
     const feedbacksReceived: unknown[] = [];
 
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ runtimeFeedback }) {
             decideCount += 1;
             if (runtimeFeedback !== undefined) {
@@ -583,9 +575,6 @@ test("阶段完成与 notes 提交后，历史阶段与 notes 真实接入后续
     const observedNotesInDecide: unknown[] = [];
 
     const executor: StepExecutor = {
-        async reviewCompletion() {
-            return { kind: "accept" };
-        },
         async decide(input) {
             step += 1;
             observedHistoricalStagesInDecide.push(input.goal.state.historicalStages);
@@ -714,7 +703,6 @@ test("跨 Run 场景下，新 Run 自动恢复前序 Run 的历史阶段与 note
 
     let stepRun1 = 0;
     const executorRun1: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide() {
             stepRun1 += 1;
             if (stepRun1 === 1) {
@@ -790,7 +778,6 @@ test("跨 Run 场景下，新 Run 自动恢复前序 Run 的历史阶段与 note
     let stepRun2 = 0;
 
     const executorRun2: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input) {
             stepRun2 += 1;
             if (stepRun2 === 1) {

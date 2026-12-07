@@ -24,7 +24,6 @@ import { createStageMessages } from "../../model-request/src/index";
 import { renderRequest } from "../../model-request/src/index";
 import { parseModelOutput } from "../../model-response/src/index";
 import { decisionScenarios, decisionScenarioView, decisionScenarioTools, scoreDecision } from "./decision-guidance-fixtures";
-import { runCompletionReviewEvaluation } from "./completion-review-eval";
 
 const baseline = new URL("./fixtures/decision-guidance-baseline/", import.meta.url);
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -194,8 +193,7 @@ if (!process.env.NODE_TEST_CONTEXT && process.argv[1] && import.meta.url === pat
     try { process.loadEnvFile(); } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    const evaluate = process.argv.includes("--completion-review") ? runCompletionReviewEvaluation : runDecisionEvaluation;
-    evaluate(process.env).then(report => {
+    runDecisionEvaluation(process.env).then(report => {
         console.log(JSON.stringify(report, null, 2));
         process.exitCode = report.status === "passed" ? 0 : report.status === "incomplete" ? 2 : 1;
     }).catch(error => {

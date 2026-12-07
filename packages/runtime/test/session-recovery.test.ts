@@ -67,7 +67,6 @@ function createHarness(options: {
         return `run-recovery-${harnessId}-${runCounter}`;
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             const decision = await options.decide(input, calls);

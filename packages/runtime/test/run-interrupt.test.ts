@@ -53,7 +53,6 @@ test("Interrupt persists intent, stops only the active Run, and settles it as ca
             });
         },
         async think() { throw new Error("unexpected Think call"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
     const runner = new Runner({ store, trajectoryStore: trajectory, executor });
     const execution = runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
@@ -116,7 +115,6 @@ test("Interrupt rejects a model decision that arrives after cancellation", async
             });
         },
         async think() { throw new Error("unexpected Think call"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
     const runner = new Runner({ store, trajectoryStore: trajectory, executor });
     const execution = runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
@@ -182,7 +180,6 @@ test("Interrupt committed before authorized scheduling prevents the approved Act
         executor: {
             async decide() { throw new Error("The interrupted Action must not request another model decision"); },
             async think() { throw new Error("Unexpected Think call"); },
-            async reviewCompletion() { return { kind: "accept" }; },
         },
     });
 
@@ -221,7 +218,6 @@ test("Interrupt accepted while approved resume is between checkpoint and schedul
         executor: {
             async decide() { throw new Error("The approved Action must not request a model decision"); },
             async think() { throw new Error("Unexpected Think call"); },
-            async reviewCompletion() { return { kind: "accept" }; },
         },
     });
     const scheduleEntered = deferred();
@@ -303,7 +299,6 @@ test("Interrupted Tool cancels without another model call and preserves its unkn
             return { kind: "decision", decision: { kind: "tool_call", action: { actionId: `action-write-${calls}`, toolId: "write_probe", input: { value: "x" } } } };
         },
         async think() { throw new Error("unexpected Think call"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
     const tool: Tool = {
         definition: { id: "write_probe", description: "May write externally", inputBinding: createTestBinding("test.fixture", openObjectSchema()), isReadOnly: false },
@@ -367,7 +362,6 @@ test("recovered accepted Interrupt cancels without another model call", async ()
     const runner = new Runner({ store, executor: {
         async decide() { calls += 1; return { kind: "decision", decision: { kind: "fail", error: "should not run" } }; },
         async think() { throw new Error("unexpected Think call"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     } });
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
     assert.equal(result.ok, true);
@@ -388,7 +382,6 @@ function createInterruptSessions(input: {
     const committer = new TrajectoryCheckpointCommitter({ store: input.store, trajectoryStore: trajectory });
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal, control }) {
             calls += 1;
             return input.onDecide(goal, calls, control) as never;
@@ -459,7 +452,7 @@ test("已受理但尚未处理的停止使旧等待失效，迟到回答不再�
     const runner = new Runner({
         store,
         trajectoryStore: trajectory,
-        executor: { async reviewCompletion() { return { kind: "accept" }; }, async decide() { throw new Error("late response must not call the model"); }, async think() { throw new Error("unexpected Think call"); } },
+        executor: { async decide() { throw new Error("late response must not call the model"); }, async think() { throw new Error("unexpected Think call"); } },
     });
     const coordinator = new GoalCoordinator({
         store,

@@ -86,7 +86,7 @@ async function main(): Promise<void> {
                     ],
                     summary: "跨进程重放后完成",
                 };
-            }, async () => ({ kind: "accept" })),
+            }),
             toolRegistry: {
                 get(toolId) {
                     return toolId === READ_FILE_TOOL_ID ? registration : undefined;
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
                 ],
                 summary: "生命周期完成",
             };
-        }, async () => ({ kind: "accept" }));
+        });
         const result = await new Runner({
             trajectoryStore: lifecycleTrajectory,
             store,
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
             executor: createStepExecutor(async () => {
                 executorCalls += 1;
                 return { kind: "complete", evidenceSequences: [], summary: "不应执行" };
-            }, async () => ({ kind: "accept" })),
+            }),
             toolRegistry: {
                 get(id) {
                     return id === "manual_tool"
@@ -265,7 +265,7 @@ async function main(): Promise<void> {
                     ],
                     summary: "授权后完成",
                 };
-            }, async () => ({ kind: "accept" })),
+            }),
             toolRegistry: {
                 get(id) {
                     if (id !== READ_FILE_TOOL_ID) {

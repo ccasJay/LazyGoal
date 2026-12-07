@@ -84,7 +84,6 @@ function createHarness(options: {
     let runCounter = 0;
     const nextRunId = (): string => `run-handler-recovery-${harnessId}-${++runCounter}`;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {

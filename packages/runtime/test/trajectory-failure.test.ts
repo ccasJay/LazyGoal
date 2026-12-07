@@ -195,7 +195,7 @@ test("a pre-effect event append failure stops before Tool execution and new Snap
         trajectoryStore: sink,
         store,
         toolRegistry: { get: () => createTestToolRegistration(tool) },
-        executor: createStepExecutor(async () => toolDecision(), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => toolDecision()),
     });
     await assert.rejects(
         runner.run({ goalId: goal.id, runId: goal.state.run.id }),
@@ -219,7 +219,7 @@ test("a failed Tool keeps tool_started but never fabricates tool_finished or suc
         trajectoryStore: sink,
         store,
         toolRegistry: { get: () => createTestToolRegistration(tool) },
-        executor: createStepExecutor(async () => toolDecision(), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => toolDecision()),
     });
 
     const result = await runner.run({ goalId: goal.id, runId: goal.state.run.id });
@@ -255,7 +255,7 @@ test("an Observation append failure keeps the durable pending Action and prior f
         trajectoryStore: sink,
         store,
         toolRegistry: { get: () => createTestToolRegistration(tool) },
-        executor: createStepExecutor(async () => toolDecision(), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => toolDecision()),
     });
 
     await assert.rejects(
@@ -289,7 +289,7 @@ test("a Tool without a result records an execution error without a fabricated fi
         trajectoryStore: sink,
         store,
         toolRegistry: { get: () => createTestToolRegistration(toolWithoutResult()) },
-        executor: createStepExecutor(async () => toolDecision(), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => toolDecision()),
     });
 
     const result = await runner.run({ goalId: goal.id, runId: goal.state.run.id });
@@ -309,7 +309,7 @@ test("a marker append failure preserves the saved Snapshot and reports a diagnos
         trajectoryStore: sink,
         store,
         traceSink,
-        executor: createStepExecutor(async () => ({ kind: "complete", evidenceSequences: [], summary: "done" }), async () => ({ kind: "accept" })),
+        executor: createStepExecutor(async () => ({ kind: "complete", evidenceSequences: [], summary: "done" })),
     });
 
     await assert.rejects(

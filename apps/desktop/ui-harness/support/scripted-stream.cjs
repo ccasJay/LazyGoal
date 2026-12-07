@@ -72,10 +72,6 @@ function evidenceSequences(body) {
         .filter(Number.isSafeInteger) ?? [];
 }
 
-function reviewFrames() {
-    return toolFrames("system_review_completion", { result: { kind: "accept" } }, "harness-review");
-}
-
 function finished(goal) {
     if (typeof goal.doneMarker === "string" && goal.doneMarker.length > 0) {
         fs.writeFileSync(goal.doneMarker, "done");
@@ -175,9 +171,6 @@ function handle(body) {
         if (goal !== undefined) {
             return summaryResponse(goal.summary);
         }
-    }
-    if (toolNames.includes("system_review_completion")) {
-        return new Response(reviewFrames(), { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     if (goal !== undefined) recordModelCall(goal, body);
 

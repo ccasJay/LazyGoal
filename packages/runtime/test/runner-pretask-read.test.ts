@@ -125,7 +125,7 @@ test("普通 Run 直接调用已授权写工具并用当前 Run Observation 完�
             summary: "当前请求已完成",
             evidenceSequences: [evidenceSequence],
         };
-    }, async () => ({ kind: "accept" }));
+    });
     const runner = new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
         store,

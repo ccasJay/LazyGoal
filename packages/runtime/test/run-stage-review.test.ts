@@ -46,7 +46,6 @@ test("stage completion is recorded without a review and a repeated candidate is 
     await store.save(initial);
 
     let decideCount = 0;
-    let reviewCount = 0;
     const feedbackCodes: string[] = [];
 
     const executor = createStepExecutor(
@@ -117,10 +116,6 @@ test("stage completion is recorded without a review and a repeated candidate is 
                 evidenceSequences: [],
             };
         },
-        async () => {
-            reviewCount++;
-            return { kind: "reject", feedback: "review must not run for stage settlement" };
-        },
     );
 
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
@@ -130,7 +125,6 @@ test("stage completion is recorded without a review and a repeated candidate is 
     assert.equal(result.state.status, "completed");
     // 阶段结算不再发起模型审查：唯一被拒的是重复的完成候选，且它不消耗 Step。
     assert.equal(decideCount, 5);
-    assert.equal(reviewCount, 0);
     assert.equal(result.state.stepCount, 4);
     assert.deepEqual(feedbackCodes, ["INVALID_STAGE_COMPLETION"]);
 
@@ -153,7 +147,6 @@ test("intermediate stage acceptance settles stage results without completing the
     await store.save(initial);
 
     let decideCount = 0;
-    let reviewCount = 0;
 
     const executor = createStepExecutor(
         async (input) => {
@@ -196,10 +189,6 @@ test("intermediate stage acceptance settles stage results without completing the
                 evidenceSequences: [],
             };
         },
-        async (input) => {
-            reviewCount++;
-            return { kind: "accept" };
-        },
     );
 
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
@@ -207,8 +196,6 @@ test("intermediate stage acceptance settles stage results without completing the
     if (!result.ok) return;
 
     assert.equal(result.state.status, "completed");
-    // 中间阶段的接受直接记录事实，不额外调用模型审查。
-    assert.equal(reviewCount, 0);
 
     // 阶段 1 接受事实与 patch 均被持久化
     const stageAcceptedEvents = trajectory.events.filter(e => e.eventType === "run_stage_accepted");
@@ -242,9 +229,7 @@ test("final complete acceptance atomically settles active stage and run completi
                 summary: "Final deliverable.",
                 evidenceSequences: [],
             };
-        },
-        async () => ({ kind: "accept" }),
-    );
+        });
 
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
@@ -269,7 +254,6 @@ test("accepted last stage is finalized by the final complete without another rev
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
     let decisions = 0;
-    let reviews = 0;
     const executor = createStepExecutor(async (input) => {
         decisions++;
         if (decisions === 1) return { kind: "run_stage_update", target: "Analyze", acceptanceCriteria: ["Deliver analysis"] };
@@ -277,16 +261,11 @@ test("accepted last stage is finalized by the final complete without another rev
         // 已接受的末阶段仍可被最终 complete 一并收尾，不再经过审核。
         assert.equal(input.goal.state.run.currentStage?.status, "accepted");
         return { kind: "complete", summary: "Analysis and recommendation", evidenceSequences: [] };
-    }, async () => {
-        reviews++;
-        return { kind: "accept" };
     });
     const result = await new Runner({ store, trajectoryStore: trajectory, executor }).run({ goalId: initial.id, runId: "run-1" });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.state.status, "completed", JSON.stringify(result.state));
-    // 已接受的阶段与终态一并收尾，全程没有额外的完成审查调用。
-    assert.equal(reviews, 0);
     assert.equal(result.state.currentStage?.stageId, "stage-1");
     assert.equal(result.state.currentStage?.status, "accepted");
     assert.equal(trajectory.events.filter(event => event.eventType === "run_stage_rejected").length, 0);

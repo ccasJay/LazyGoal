@@ -605,7 +605,6 @@ test("an execution commit based on an older snapshot cannot overwrite a concurre
     const releasePromise = new Promise<void>((resolve) => { release = resolve; });
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal }) {
             calls += 1;
             entered();

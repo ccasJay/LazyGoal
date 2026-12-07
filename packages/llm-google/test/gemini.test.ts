@@ -6,13 +6,12 @@ import {
     modelOutputBindings,
     type AgentDecision,
     type BoundModelOutputRequest,
-    type CompletionReviewResult,
     type DecideOutput,
     type ModelOutputBundle,
 } from "../../model-contracts/src/index";
 import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
 
-function createModelOutputContractBundle<Result extends DecideOutput | CompletionReviewResult = AgentDecision>(
+function createModelOutputContractBundle<Result extends DecideOutput = AgentDecision>(
     request: BoundModelOutputRequest,
 ): ModelOutputBundle<Result> {
     return createBoundModelOutputContractBundle<Result>(request, modelOutputBindings);

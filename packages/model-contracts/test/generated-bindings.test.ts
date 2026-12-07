@@ -5,7 +5,6 @@ import Ajv2020 from "ajv/dist/2020.js";
 
 import { ContractValidationError } from "../../contracts/src/index";
 import {
-    createBoundCompletionReviewDeclaration,
     createBoundModelOutputContractBundle,
     createBoundUnifiedToolDeclarations,
     decodePhaseToolCall,
@@ -36,11 +35,9 @@ function evidenceTool(): AuthorizedToolBinding {
 }
 
 test("真实生成绑定装配全部模型组合入口", () => {
-    const { executing, checkpoint, completionReview, systemTools } = modelOutputBindings;
+    const { executing, checkpoint, systemTools } = modelOutputBindings;
     assert.equal(executing.toolCall.contractId, "model.output.tool-call-envelope");
     assert.equal(checkpoint.contractId, "model.output.context-checkpoint");
-    assert.equal(completionReview.accept.contractId, "model.output.review.accept");
-    assert.equal(completionReview.reject.contractId, "model.output.review.reject");
     for (const binding of [
         executing.normalComplete,
         executing.wait,
@@ -236,18 +233,4 @@ test("真实绑定支持 strict 与 prompt-only 共用可移植 Schema", () => {
             assert.equal(decodePhaseToolCall([declaration], declaration.id, probe) instanceof Object, true);
         }
     }
-});
-
-test("完成审查绑定保留拒绝反馈约束", () => {
-    const declaration = createBoundCompletionReviewDeclaration(modelOutputBindings);
-    assert.deepEqual(declaration.decode({ result: { kind: "accept" } }), { kind: "accept" });
-    assert.deepEqual(declaration.decode({ result: { kind: "reject", feedback: "缺少验证" } }), { kind: "reject", feedback: "缺少验证" });
-    assert.throws(
-        () => declaration.decode({ result: { kind: "reject", feedback: "   " } }),
-        (error: unknown) => error instanceof ContractValidationError,
-    );
-    assert.throws(
-        () => declaration.decode({ result: { kind: "reject" } }),
-        (error: unknown) => error instanceof ContractValidationError,
-    );
 });

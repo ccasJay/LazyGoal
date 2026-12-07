@@ -61,8 +61,7 @@ function completionResponse(body) {
             status: 200, headers: { "content-type": "text/event-stream" },
         });
     }
-    // 声明了工具且只要求完成审查的请求不是普通 Decide 请求，Steer 场景只脚本化后者。
-    const isDecideRequest = toolNames.length > 0 && !toolNames.includes("system_review_completion");
+    const isDecideRequest = toolNames.length > 0;
     const steerIntent = process.env.SCRIPTED_MODEL_STEER_INTENT;
     const steerContent = process.env.SCRIPTED_MODEL_STEER_CONTENT;
     if (typeof steerIntent === "string" && messagesText.includes(steerIntent) && isDecideRequest) {
@@ -92,13 +91,6 @@ function completionResponse(body) {
             headers: { "content-type": "text/event-stream" },
         });
     }
-    if (toolNames.includes("system_review_completion")) {
-        return new Response(
-            toolFrames("system_review_completion", { result: { kind: "accept" } }, "scripted-review"),
-            { status: 200, headers: { "content-type": "text/event-stream" } },
-        );
-    }
-
     if (messagesText.includes("Desktop queued follow-up")) {
         return answer("The queued follow-up applied.");
     }
@@ -238,7 +230,7 @@ function install() {
         if (typeof steerIntent === "string" && messages.includes(steerIntent)
             && typeof steerContent === "string" && !messages.includes(steerContent)
             && typeof steerRelease === "string" && typeof steerStart === "string"
-            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            && tools.length > 0) {
             fs.writeFileSync(steerStart, "started");
             while (!fs.existsSync(steerRelease)) await delay(25, undefined, { signal: init?.signal });
         }
@@ -249,11 +241,11 @@ function install() {
         const captureIntent = process.env.SCRIPTED_MODEL_CAPTURE_INTENT;
         if (typeof capturePath === "string" && capturePath.length > 0
             && typeof captureIntent === "string" && messages.includes(captureIntent)
-            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            && tools.length > 0) {
             fs.appendFileSync(capturePath, `${JSON.stringify({ model: body.model, messages, tools })}\n`);
         }
         if (resumeRelease && messages.includes(resumeContent)
-            && tools.length > 0 && !tools.includes("system_review_completion")) {
+            && tools.length > 0) {
             if (typeof resumeStart === "string" && resumeStart.length > 0) {
                 fs.writeFileSync(resumeStart, "started");
             }

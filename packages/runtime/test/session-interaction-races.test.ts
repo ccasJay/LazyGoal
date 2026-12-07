@@ -87,7 +87,6 @@ function createHarness(options: {
     let runCounter = 0;
     const nextRunId = (): string => `run-races-${harnessId}-${++runCounter}`;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {
@@ -267,7 +266,6 @@ test("工具审批等待：Interrupt 先受理后迟到批准不执行工具", a
 
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {
@@ -413,7 +411,6 @@ test("未知效果中断直接取消，不调用模型或提出新的审批请�
     let toolCalls = 0;
     let inspectCalls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             if (calls === 1) {

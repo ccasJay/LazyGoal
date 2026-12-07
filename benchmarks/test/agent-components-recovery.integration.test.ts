@@ -161,9 +161,6 @@ test("终态后显式后继 Run 复用同一 Goal 并保留前一 Run", async ()
     });
     const dependencies = createDependencies(benchmarkAdapter(), persistence);
     dependencies.llmAdapter.generate = async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") {
-            return { ...toolResponseFixture(JSON.stringify({ result: { kind: "reject", feedback: "缺少验证证据" } })) };
-        }
         return {
             ...toolResponseFixture(JSON.stringify({ result: { kind: "fail", error: "First terminal state", memoryPatch: null, contextNotes: null } })),
         };
@@ -195,9 +192,7 @@ test("最终完成不经审查直接结算并保留 Decide 输入记录", async 
     });
     const dependencies = createDependencies(benchmarkAdapter(), persistence);
     let decideCalls = 0;
-    let reviewCalls = 0;
-    dependencies.llmAdapter.generate = async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") reviewCalls += 1;
+    dependencies.llmAdapter.generate = async () => {
         decideCalls += 1;
         return toolResponseFixture(JSON.stringify({
             result: { kind: "complete", summary: "完成", evidenceSequences: [], memoryPatch: null, contextNotes: null },
@@ -210,7 +205,6 @@ test("最终完成不经审查直接结算并保留 Decide 输入记录", async 
             const result = await session.launch();
             assert.equal(result.goal.state.run.status, "completed");
             assert.equal(decideCalls, 1, "最终 completion 只产生一次模型调用");
-            assert.equal(reviewCalls, 0, "最终 completion 不再经过完成审查");
             const bindings = await persistence.open({
                 benchmarkId: dependencies.benchmarkId,
                 namespace: "review",

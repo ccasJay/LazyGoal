@@ -88,9 +88,6 @@ function executorFor(decisions: readonly AgentDecision[]): StepExecutor & { read
     let calls = 0;
     return {
         calls: () => calls,
-        async reviewCompletion() {
-            throw new Error("unexpected completion review");
-        },
         async decide(): Promise<DecideStageResult> {
             const decision = decisions[Math.min(calls, decisions.length - 1)]!;
             calls += 1;

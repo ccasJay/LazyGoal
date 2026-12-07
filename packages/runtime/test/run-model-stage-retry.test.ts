@@ -98,7 +98,6 @@ test("a retry resumes the same failed Run after its committed Tool result withou
     let evidenceSequence: number | undefined;
     let decideCalls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide() {
             decideCalls += 1;
             // 首次调用提交一次可观测工具操作，随后的模型阶段耗尽五次自动重试。
@@ -242,7 +241,6 @@ test("a decide-stage context assembly failure ends the Run as failed and is not 
     await store.save(initial);
 
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         // 已提交 Decide 事实无法投影成原生上下文时，model-context 在请求模型之前同步抛出。
         async decide() { throw new ModelContextSourceError("Committed Decide response has no native tool call"); },
         async think() { throw new Error("unexpected Think call"); },

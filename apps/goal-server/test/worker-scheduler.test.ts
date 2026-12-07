@@ -886,11 +886,6 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
             const evidenceSequences = evidenceMatches.at(-1)?.[1]?.split(",").map((value) => Number(value.trim()))
                 .filter(Number.isSafeInteger) ?? [];
             modelRequests.push({ tools: toolNames, evidenceSequences });
-            if (toolNames.includes("system_review_completion")) {
-                response.writeHead(200, { "content-type": "text/event-stream" });
-                response.end(permissionTestToolFrames("system_review_completion", { result: { kind: "accept" } }, "offline-review"));
-                return;
-            }
             workStage += 1;
             const scripted = workStage === 1
                 ? ["system_start_run_stage", { target: "完成离线工具执行", acceptanceCriteria: ["命令完成且只执行一次"] }]

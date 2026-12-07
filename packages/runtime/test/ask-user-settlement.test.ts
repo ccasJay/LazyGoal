@@ -343,9 +343,6 @@ test("cancellation after a failed settlement hides the abandoned answer", async 
         async decide(_input: StepExecutionInput) {
             throw new Error("unexpected decide");
         },
-        async reviewCompletion() {
-            return { kind: "accept" };
-        },
         async execute() {
             throw new Error("unexpected execute");
         },
@@ -588,7 +585,6 @@ test("Stop after only the resume fact was appended hides the partial attempt", a
     const executor: StepExecutor = {
         async think() { throw new Error("unexpected think"); },
         async decide() { throw new Error("unexpected decide"); },
-        async reviewCompletion() { return { kind: "accept" }; },
         async execute() { throw new Error("unexpected execute"); },
     };
     await new Runner({ store, trajectoryStore: failing, executor }).interrupt(ref, "stop-partial");
@@ -631,7 +627,6 @@ test("Stop after a committed answer keeps the accepted pair visible", async (t) 
     const executor: StepExecutor = {
         async think() { throw new Error("unexpected think"); },
         async decide() { throw new Error("unexpected decide"); },
-        async reviewCompletion() { return { kind: "accept" }; },
         async execute() { throw new Error("unexpected execute"); },
     };
     await new Runner({

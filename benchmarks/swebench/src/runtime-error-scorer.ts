@@ -8,7 +8,7 @@ import {
     JsonFileTrajectoryStore,
 } from "../../../packages/storage/src/index.js";
 
-/** Runtime 模型阶段修复反馈的 8 个标准来源。 */
+/** Runtime 模型阶段修复反馈的 7 个标准来源。 */
 export const RUNTIME_FEEDBACK_ORIGINS = Object.freeze([
     "response_parse",
     "output_contract",
@@ -16,7 +16,6 @@ export const RUNTIME_FEEDBACK_ORIGINS = Object.freeze([
     "tool_selection",
     "tool_input",
     "completion_evidence",
-    "completion_review",
     "memory_patch",
 ] as const satisfies readonly RuntimeFeedbackOrigin[]);
 
@@ -257,7 +256,6 @@ export function scoreRuntimeTrajectoryEvents(
         tool_selection: 0,
         tool_input: 0,
         completion_evidence: 0,
-        completion_review: 0,
         memory_patch: 0,
     };
 

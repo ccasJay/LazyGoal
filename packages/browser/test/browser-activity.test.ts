@@ -615,47 +615,6 @@ test("Activity 的历史失败摘要按 Run 和提交边界关联且不公开异
     assert.equal(isBrowserActivityPage({ ...result.page, runs: [{ ...result.page.runs[0], terminalDetail: { message: "Safe", raw: "PRIVATE" } }] }), true);
 });
 
-test("Activity 终态摘要区分完成审查拒绝与格式失败，不泄漏反馈正文", async () => {
-    const initial = createTestGoal();
-    const goal: Goal = { ...initial, state: { ...initial.state,
-        run: { ...initial.state.run, status: "failed", committedThroughSequence: 2 },
-    } };
-    const committed: TrajectoryEvent[] = [
-        allocateImmutableEvent({
-            goalId: goal.id, runId: goal.state.run.id, phase: "executing",
-            executionUnitId: "unit-2", stepIndex: 2, eventType: "model_repair_feedback_recorded",
-            payload: {
-                type: "model_repair_feedback_recorded", stage: "decide", attempt: 3,
-                feedback: {
-                    goalId: goal.id, runId: goal.state.run.id, executionUnitId: "unit-2", stepOrdinal: 2,
-                    stage: "decide", origin: "completion_review", code: "INCOMPLETE_COMPLETION", attempt: 3,
-                    issues: [{ code: "incomplete_completion", path: ["summary"], message: "PRIVATE_MODEL_FEEDBACK" }],
-                    constraints: ["PRIVATE_CONSTRAINT"],
-                },
-            },
-        }, 1),
-        allocateImmutableEvent({
-            goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "run_failed",
-            payload: { type: "run_failed", code: "INVALID_AGENT_DECISION", message: "PRIVATE_EXCEPTION_PARAMETERS" },
-        }, 2),
-    ];
-    const result = await readBrowserGoalActivity(goal.id, {}, { restore: async () => goal }, async () => ({
-        committed,
-        uncommittedTail: [],
-    }));
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    assert.deepEqual(result.page.runs[0]?.terminalDetail, {
-        code: "INVALID_AGENT_DECISION",
-        message: "The model's answer was rejected by completion review after 3 correction attempts.",
-    });
-    const repair = result.page.items.find((item) => item.type === "fact" && item.eventType === "model_repair_feedback_recorded");
-    assert.ok(repair?.type === "fact");
-    assert.equal(repair.title, "Completion review rejected the answer (step 2)");
-    assert.equal(repair.detail, "Completion review rejected the answer. Correction 3 of 3 (step 2).");
-    assert.doesNotMatch(JSON.stringify(result.page), /PRIVATE_/);
-});
-
 test("Activity 将控制调用批量拒绝归为格式失败而不是完成审查", async () => {
     const initial = createTestGoal();
     const goal: Goal = { ...initial, state: { ...initial.state,

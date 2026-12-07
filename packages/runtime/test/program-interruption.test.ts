@@ -78,7 +78,6 @@ function setup(code: string, tool?: ReturnType<typeof createToolRegistration>, c
         return { kind: "tool_call" as const, action: { actionId: "parent", toolId: "execute_program", input: { code } } };
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" as const }; },
         async execute(input) { return decision(input.goal); },
         async decide(input) { return { kind: "decision", decision: decision(input.goal) }; },
         async think() { throw new Error("Unexpected Think"); },
@@ -582,7 +581,6 @@ test("重开 JSON Snapshot 后 pendingStop 的获批 Action 准备、沙箱计�
 
         let modelCalls = 0;
         const executor: StepExecutor = {
-            async reviewCompletion() { return { kind: "accept" as const }; },
             async decide(): Promise<DecideStageResult> {
                 modelCalls += 1;
                 return modelCalls === 1
@@ -1004,7 +1002,6 @@ test("User Interrupt records unknown PTC parent and child outcomes, then cancels
     const fixture = setup("await tools.interrupt_write({value:'x'}); return 'done';", write);
     await fixture.store.save(fixture.goal);
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" as const }; },
         async execute() { throw new Error("Unexpected legacy Execute"); },
         async decide() {
             modelCalls += 1;

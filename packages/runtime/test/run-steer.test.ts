@@ -51,7 +51,6 @@ test("Steer is durably accepted during a model call and applied once in order on
     const sampledMessages: string[][] = [];
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal }) {
             calls += 1;
             sampledMessages.push(goal.state.messages.map((message) => message.content));
@@ -171,7 +170,6 @@ test("Steer received during a Tool waits for its committed Observation before en
     const sampledMessages: string[][] = [];
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal }) {
             calls += 1;
             sampledMessages.push(goal.state.messages.map((message) => message.content));
@@ -223,7 +221,6 @@ test("accepted Steer survives an execution restart and is injected once", async 
         store,
         trajectoryStore: trajectory,
         executor: {
-            async reviewCompletion() { return { kind: "accept" }; },
             async decide() {
                 entered.resolve();
                 await release.promise;
@@ -249,7 +246,6 @@ test("accepted Steer survives an execution restart and is injected once", async 
         store,
         trajectoryStore: trajectory,
         executor: {
-            async reviewCompletion() { return { kind: "accept" }; },
             async decide({ goal }) {
                 recoveredMessages = goal.state.messages.map((message) => message.content);
                 return { kind: "decision", decision: { kind: "fail", error: "recovered response" } };
@@ -278,7 +274,6 @@ function createSteerSessions(input: {
     const committer = new TrajectoryCheckpointCommitter({ store: input.store, trajectoryStore: trajectory });
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide({ goal }) {
             calls += 1;
             return input.onDecide(goal, calls) as never;

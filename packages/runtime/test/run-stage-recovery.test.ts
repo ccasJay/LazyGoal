@@ -65,11 +65,7 @@ test("accepted stage survives a crash and the next process attempt continues fro
                 };
             }
             throw new ExecutionAbortedError();
-        },
-        async () => {
-            throw new Error("Stage settlement must not call completion review");
-        },
-    );
+        });
 
     const runner1 = new Runner({ store, trajectoryStore: trajectory, executor: executor1 });
     await assert.rejects(
@@ -113,9 +109,7 @@ test("accepted stage survives a crash and the next process attempt continues fro
                 summary: "Analysis complete with log evidence attached.",
                 evidenceSequences: [],
             };
-        },
-        async () => ({ kind: "accept" }),
-    );
+        });
 
     const runner2 = new Runner({ store, trajectoryStore: trajectory, executor: executor2 });
     const result2 = await runner2.run({ goalId: initial.id, runId: "run-1" });

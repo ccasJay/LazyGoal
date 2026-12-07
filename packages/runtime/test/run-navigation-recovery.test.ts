@@ -181,7 +181,6 @@ function capturingExecutor(
             return { kind: "decision", decision };
         },
         async think(): Promise<never> { throw new Error("Unexpected Think"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
 }
 
@@ -292,7 +291,6 @@ test("导航读取失败或非零水位缺少提交边界时返回保留身份�
             return { kind: "decision", decision: { kind: "wait", reason: "Should not run" } };
         },
         async think(): Promise<never> { throw new Error("Unexpected Think"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
 
     class FailingStore implements TrajectoryStore {
@@ -449,10 +447,6 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
         }
 
         async think(): Promise<never> { throw new Error("Unexpected Think"); }
-
-        async reviewCompletion() {
-            return { kind: "accept" as const };
-        }
     }
 
     await assert.rejects(
@@ -486,7 +480,6 @@ test("实时推进与冷恢复提供相同的历史接受结果、有效 note �
                     throw new ExecutionAbortedError();
                 },
                 async think(): Promise<never> { throw new Error("Unexpected Think"); },
-                async reviewCompletion() { return { kind: "accept" }; },
             },
         }).run(ref),
         ExecutionAbortedError,
@@ -545,7 +538,6 @@ test("Snapshot 已保存但 marker 缺失时导航仍读取到提交水位内的
                 return { kind: "decision", decision: { kind: "run_stage_complete", stageId: "stage-1", summary: "阶段一完成" } };
             },
             async think(): Promise<never> { throw new Error("Unexpected Think"); },
-            async reviewCompletion() { return { kind: "accept" }; },
         },
     }).run(ref), /marker unavailable/);
 
@@ -570,7 +562,6 @@ test("Snapshot 已保存但 marker 缺失时导航仍读取到提交水位内的
                     throw new ExecutionAbortedError();
                 },
                 async think(): Promise<never> { throw new Error("Unexpected Think"); },
-                async reviewCompletion() { return { kind: "accept" }; },
             },
         }).run(ref),
         ExecutionAbortedError,
@@ -614,7 +605,6 @@ test("旧 Run 的历史阶段可用于导航，但不能作为当前 Run 的完�
                 return { kind: "decision", decision: { kind: "wait", reason: "Captured" } };
             },
             async think(): Promise<never> { throw new Error("Unexpected Think"); },
-            async reviewCompletion() { return { kind: "accept" }; },
         },
     }).run({ goalId: goal.id, runId: goal.state.run.id });
     assert.equal(result.ok, true);

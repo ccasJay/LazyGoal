@@ -102,7 +102,6 @@ export function createSessionHarness(options: SessionHarnessOptions = {}) {
     let runCounter = 0;
     const nextRunId = (): string => `${options.prefix ?? "run"}-${runCounter += 1}`;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             decideCalls += 1;
             if (options.onDecide !== undefined) await options.onDecide();

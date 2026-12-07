@@ -97,7 +97,6 @@ test("非法 contextNotes 提议在业务副作用发生前被拦截拒绝", asy
     let decideCount = 0;
     const feedbacksReceived: unknown[] = [];
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async think() { throw new Error("unexpected think"); },
         async decide({ runtimeFeedback }) {
             decideCount++;
@@ -190,7 +189,6 @@ test("合法 contextNotes 随 tool_call 提交到 Trajectory，不增加额外 S
 
     let stepOrdinal = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async think() { throw new Error("unexpected think"); },
         async decide({ runtimeFeedback }) {
             stepOrdinal++;
@@ -284,7 +282,6 @@ test("覆盖阶段操作与 complete 路径中的 contextNotes 提交", async ()
 
     let stepOrdinal = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async think() { throw new Error("unexpected think"); },
         async decide() {
             stepOrdinal++;

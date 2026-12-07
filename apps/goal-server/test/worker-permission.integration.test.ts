@@ -76,11 +76,6 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
                     && typeof tool.function === "object" && tool.function !== null && "name" in tool.function
                     && typeof tool.function.name === "string" ? [tool.function.name] : [])
                 : [];
-            if (toolNames.includes("system_review_completion")) {
-                response.writeHead(200, { "content-type": "text/event-stream" });
-                response.end(toolFrames("system_review_completion", { result: { kind: "accept" } }, `review-${requests.length}`));
-                return;
-            }
             const position = (requestsByScenario.get(scenario) ?? 0) + 1;
             requestsByScenario.set(scenario, position);
             const scripted = position === 1

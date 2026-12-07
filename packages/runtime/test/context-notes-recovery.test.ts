@@ -95,7 +95,6 @@ test("恢复后不重复创建已提交的 notes，且支持基于原 revision �
     // 实例 1：提交一个 tool_call 并在 contextNotes 中声明决策，然后模拟在下一步崩溃
     let decideCount = 0;
     const executor1: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async think() { throw new Error("unexpected think"); },
         async decide() {
             decideCount++;
@@ -150,7 +149,6 @@ test("恢复后不重复创建已提交的 notes，且支持基于原 revision �
     // 实例 2：恢复后继续执行，并对 note-1 进行修订（baseRevision: 1）
     let recoveryDecideCount = 0;
     const executor2: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async think() { throw new Error("unexpected think"); },
         async decide() {
             recoveryDecideCount++;
