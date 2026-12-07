@@ -27,7 +27,7 @@ export interface ModelInputManifest {
     readonly callId: string;
     readonly executionUnitId?: string;
     readonly stepIndex: number;
-    readonly stage: "think" | "decide" | "completion_review";
+    readonly stage: "think" | "decide";
     readonly occurredAt: string;
     readonly messages: readonly ModelInputManifestMessage[];
 }

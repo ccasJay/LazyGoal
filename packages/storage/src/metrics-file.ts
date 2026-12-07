@@ -23,7 +23,7 @@ export type ModelCallMetricFileRecord =
         readonly callId: string;
         readonly occurredAt: string;
         readonly modelId?: string;
-        readonly stage?: "think" | "decide" | "completion_review";
+        readonly stage?: "think" | "decide";
     }
     | {
         readonly recordType: "call_finished";
