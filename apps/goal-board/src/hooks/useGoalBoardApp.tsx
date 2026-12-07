@@ -24,7 +24,7 @@ import { useWorkspaceContext } from "./useWorkspaceContext";
 import type { GoalView } from "../control/types";
 import type { SessionTab } from "../types";
 
-export function useGoalBoardApp() {
+export function useGoalBoardApp(projectAvailable: boolean) {
   const accessToken = useSyncExternalStore(subscribeAccessToken, readAccessToken, () => "");
   const previousTokenRef = useRef(accessToken);
   const [goalsError, setGoalsError] = useState<string | null>(null);
@@ -46,11 +46,13 @@ export function useGoalBoardApp() {
   const goalsManager = useGoals({
     selectedGoalId: sessionManager.selectedGoalId,
     onError: setGoalsError,
+    goalsAvailable: projectAvailable,
     control,
     accessToken,
   });
 
   const permissionsManager = usePermissions({
+    projectAvailable,
     session: sessionManager.session,
     control,
     onRefreshSession: sessionManager.refreshSelectedSession,
@@ -68,7 +70,7 @@ export function useGoalBoardApp() {
 
   const workspaceRefreshKey = `${accessToken}:${sessionManager.selectedGoalId ?? ""}:${sessionManager.session?.runStatus ?? ""}`;
   const { workspaceContext, workspaceContextError } = useWorkspaceContext({
-    enabled: accessToken.length > 0,
+    enabled: projectAvailable && accessToken.length > 0,
     sessionKey: workspaceRefreshKey,
   });
 

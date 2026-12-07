@@ -27,11 +27,13 @@ function metricsFailure(previous: MetricsState | undefined, error: unknown): Met
 export function useGoals({
   selectedGoalId,
   onError,
+  goalsAvailable,
   control,
   accessToken,
 }: {
   selectedGoalId: string | null;
   onError?: (message: string | null) => void;
+  goalsAvailable: boolean;
   control: ControlIntents;
   accessToken?: string;
 }) {
@@ -45,6 +47,7 @@ export function useGoals({
     ?? null;
 
   const refreshGoals = useCallback(async () => {
+    if (!goalsAvailable) return;
     try {
       const result = await browserApi.listGoals();
       control.mergeResources({ goals: result });
@@ -52,10 +55,14 @@ export function useGoals({
     } catch (error) {
       onError?.(errorMessage(error));
     }
-  }, [onError, control.mergeResources]);
+  }, [goalsAvailable, onError, control.mergeResources]);
 
   const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
+    if (!goalsAvailable) {
+      onError?.(null);
+      return;
+    }
     if (!hasToken) {
       onError?.("Open this workspace from LazyGoal Desktop to connect it.");
       return;
@@ -71,7 +78,7 @@ export function useGoals({
         if (!controller.signal.aborted) onError?.(errorMessage(error));
       });
     return () => controller.abort();
-  }, [hasToken, accessToken, onError, control.mergeResources]);
+  }, [goalsAvailable, hasToken, accessToken, onError, control.mergeResources]);
 
   useEffect(() => {
     if (selectedGoalId === null) return;

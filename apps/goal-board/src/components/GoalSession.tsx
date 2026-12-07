@@ -68,6 +68,7 @@ export function GoalSession({
   manageBusyId,
   scopeBlock,
   onManageFolders,
+  onOpenProviderSettings,
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
@@ -91,7 +92,10 @@ export function GoalSession({
   scopeBlock?: GoalScopeBlock;
   /** 在阻挡提示中进入项目概览维护目录。 */
   onManageFolders?: () => void;
+  /** 打开 AI 设置，关闭后将焦点还给原草稿输入框。 */
+  onOpenProviderSettings: (draftInput: HTMLTextAreaElement | null) => void;
 }) {
+  const draftInput = useRef<HTMLTextAreaElement>(null);
   const {
     session,
     activityPage,
@@ -158,11 +162,13 @@ export function GoalSession({
       )}
     </div>
   );
-  const draftSubmitBlockedReason = draftModelError !== null
-    ? "Model selection is unavailable. Select Retry or choose another model."
-    : draftModelCatalog === null
-      ? "Still loading models. Send your message when a model is ready."
-      : "Choose an available model before sending.";
+  const draftSubmitBlockedReason = draftProvidersEmpty
+    ? "Add a provider in Settings, then choose a model."
+    : draftModelError !== null
+      ? "Model selection is unavailable. Select Retry or choose another model."
+      : draftModelCatalog === null
+        ? "Still loading models. Send your message when a model is ready."
+        : "Choose an available model before sending.";
 
   const {
     control,
@@ -514,6 +520,9 @@ export function GoalSession({
           {draftProvidersEmpty && (
             <div className="command-notice" role="status">
               <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
+              <Button variant="outline" size="sm" type="button" onClick={() => onOpenProviderSettings(draftInput.current)}>
+                Open Settings
+              </Button>
             </div>
           )}
           {!desktop && draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
@@ -534,6 +543,7 @@ export function GoalSession({
             <div className={desktop ? "desktop-composer" : undefined}>
               <MessageComposer
                 key="new-goal-draft"
+                textareaRef={draftInput}
                 draftValue={draftText}
                 onDraftChange={onDraftTextChange}
                 autoFocus

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Folder } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../desktop-projects";
 import {
   describeProjectFailure,
+  folderSetupAction,
   describeProjectState,
   mainFolderOf,
   selectFolderRowState,
@@ -39,6 +40,8 @@ export interface ProjectOverviewProps {
   readonly goalsError: string | null;
   /** 打开一个 Goal 会话。 */
   readonly onSelectGoal: (goalId: string) => void;
+  /** 指向当前可用的目录设置按钮，供侧栏导航后聚焦。 */
+  readonly folderSetupButton?: RefObject<HTMLButtonElement | null>;
   /** 从项目主目录开始一个新 Goal。 */
   readonly onNewGoal: () => void;
 }
@@ -59,7 +62,7 @@ export interface ProjectOverviewProps {
  *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} />
  * ```
  */
-export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNewGoal }: ProjectOverviewProps) {
+export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNewGoal, folderSetupButton }: ProjectOverviewProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DesktopProjectFolder | null>(null);
@@ -107,6 +110,8 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
 
   const notice = describeProjectState(project);
   const main = mainFolderOf(project);
+  const setup = folderSetupAction(project);
+  const firstAvailable = project.folders.find(folder => !folder.missing);
 
   return (
     <div className="project-page">
@@ -120,7 +125,7 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
             <h2 id="project-folders-heading">Folders</h2>
             <p className="project-section-hint">New Goals start in the main folder.</p>
           </div>
-          <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => void addFolder()}>
+          <Button variant="outline" size="sm" type="button" ref={setup === "Add folder…" ? folderSetupButton : undefined} disabled={busy} onClick={() => void addFolder()}>
             Add folder…
           </Button>
         </div>
@@ -139,8 +144,9 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
                 <small className="folder-row-branch">{folder.branch ?? "No Git branch"}</small>
               </div>
               <div className="folder-row-actions">
-                {row.showSetAsMain && (
+                {row.showSetAsMain && !row.missing && (
                   <Button variant="outline" size="sm" type="button" disabled={busy}
+                    ref={setup === "Choose main folder" && folder === firstAvailable ? folderSetupButton : undefined}
                     onClick={() => void runAction(() => setMainFolder(project.projectId, folder.folderId))}>
                     Set as main
                   </Button>
@@ -156,7 +162,7 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
         {project.folders.length === 0 && (
           <p className="project-section-hint">Add a folder to start the first Goal.</p>
         )}
-        {project.folders.length > 0 && main === null && (
+        {setup === "Choose main folder" && main === null && (
           <p className="project-section-hint">Set a main folder to start a new Goal.</p>
         )}
       </section>
@@ -164,8 +170,11 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
       <section className="project-section" aria-labelledby="project-goals-heading">
         <div className="project-section-head">
           <h2 id="project-goals-heading">Goals</h2>
-          <Button variant="outline" size="sm" type="button" onClick={onNewGoal}>New goal</Button>
+          {setup === null && <Button variant="outline" size="sm" type="button" onClick={onNewGoal}>New goal</Button>}
         </div>
+        {project.state === "closed" && setup === null && (
+          <p className="project-section-hint">This project is not open. Choose New goal to open it.</p>
+        )}
         {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}</p>}
         {goalsError === null && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
         {goals.filter(goal => !goal.archived).map((goal) => {

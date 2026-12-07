@@ -32,11 +32,13 @@ type PermissionProfileRead = Extract<BrowserPermissionProfileResult, { readonly 
  * ```
  */
 export function usePermissions({
+  projectAvailable,
   session,
   control,
   onRefreshSession,
   accessToken,
 }: {
+  projectAvailable: boolean;
   session: BrowserGoalSessionState | null;
   control: ControlIntents;
   onRefreshSession: () => Promise<void>;
@@ -79,9 +81,9 @@ export function usePermissions({
 
   const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
-    if (!hasToken) return;
+    if (!projectAvailable || !hasToken) return;
     void reloadPermissionProfile();
-  }, [hasToken, accessToken, reloadPermissionProfile]);
+  }, [projectAvailable, hasToken, accessToken, reloadPermissionProfile]);
 
   const reloadExemptions = useCallback(async (): Promise<void> => {
     if (goalId === null || runId === null) return;

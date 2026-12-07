@@ -15,6 +15,7 @@ import {
   type BackendStatus,
 } from "./api-connection";
 import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
+import { listProjectRegistry } from "./desktop-projects";
 import "./ui.css";
 import "./patterns.css";
 import "./style.css";
@@ -128,7 +129,12 @@ function DesktopShell() {
     const lastProject = readLastProjectId();
     if (lastProject === null) return;
     // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
-    void openAndSelectProject(lastProject).catch(() => undefined);
+    const controller = new AbortController();
+    void listProjectRegistry(controller.signal).then(projects => {
+      const project = projects.find(entry => entry.projectId === lastProject);
+      if (project && !controller.signal.aborted) return openAndSelectProject(project);
+    }).catch(() => undefined);
+    return () => controller.abort();
   }, [connection]);
 
   if (connection === undefined) {

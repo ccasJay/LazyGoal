@@ -125,6 +125,19 @@ export function mainFolderOf(project: DesktopRegisteredProject): DesktopProjectF
   return project.folders.find(folder => folder.folderId === project.mainFolderId) ?? null;
 }
 
+/**
+ * 新建 Goal 前需要聚焦的目录设置操作；已有可用主目录时返回 null。
+ *
+ * @example
+ * ```ts
+ * const action = folderSetupAction(project);
+ * ```
+ */
+export function folderSetupAction(project: DesktopRegisteredProject): "Add folder…" | "Choose main folder" | null {
+  if (mainFolderOf(project)?.missing === false) return null;
+  return project.folders.some(folder => !folder.missing) ? "Choose main folder" : "Add folder…";
+}
+
 /** 侧栏项目行的展示判定。 */
 export interface ProjectRowState {
   /** 用户登记的显示名称。 */
