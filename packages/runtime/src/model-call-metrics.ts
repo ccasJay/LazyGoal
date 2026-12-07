@@ -50,8 +50,8 @@ interface ModelCallMetricIdentity {
  * };
  * ```
  */
-/** 模型调用指标记录所属的执行阶段；`completion_review` 为独立审查调用，不代表主工作窗口占用。 */
-export type ModelCallMetricStage = "think" | "decide" | "completion_review";
+/** 模型调用指标记录所属的执行阶段。 */
+export type ModelCallMetricStage = "think" | "decide";
 
 export interface ModelCallStartedMetricRecord extends ModelCallMetricIdentity {
     readonly recordType: "call_started";

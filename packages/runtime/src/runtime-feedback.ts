@@ -12,7 +12,6 @@ export type RuntimeFeedbackOrigin =
     | "tool_selection"
     | "tool_input"
     | "completion_evidence"
-    | "completion_review"
     | "memory_patch";
 
 /**
@@ -38,9 +37,8 @@ export interface RuntimeFeedbackIssue {
  *
  * @remarks
  * 只携带 Goal/Run/Step 阶段身份、稳定错误码、有效约束和有界问题定位，不携带原始模型输出、
- * 用户消息、凭据或内部异常对象。该记录是阶段输入，不能并入真实 Goal Conversation。完成审查的缺口使用 completion_review 来源，
- * 仍归属 Decide，不新增恢复阶段。模型记忆提议的拒绝使用 memory_patch 来源，
- * 与恢复、存储或 Runtime 生命周期错误分流。
+ * 用户消息、凭据或内部异常对象。该记录是阶段输入，不能并入真实 Goal Conversation。
+ * 模型记忆提议的拒绝使用 memory_patch 来源，与恢复、存储或 Runtime 生命周期错误分流。
  *
  * @example
  * ```ts

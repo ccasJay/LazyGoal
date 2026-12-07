@@ -292,7 +292,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             this.readRunGaps(goal.id, runId),
         ]);
         const calls = collectRunCalls(goal.id, runId, records, runGaps);
-        const strictUsage = extractSettledUsage([...calls.values()].filter(isWorkingWindowCall).at(-1));
+        const strictUsage = extractSettledUsage([...calls.values()].at(-1));
         if (strictUsage === null || strictUsage.modelId !== goal.state.modelSelection?.modelId) {
             return null;
         }
@@ -684,7 +684,7 @@ function projectRunMetrics(
     const tokensPerSecond = !throughputAggregateValid || throughputMeasuredCalls === 0
         ? null
         : safeRatio(summedThroughputOutputs, summedRequestDurations / 1000);
-    const windowCalls = [...calls.values()].filter(isWorkingWindowCall);
+    const windowCalls = [...calls.values()];
     const strictContextUsage = extractSettledUsage(windowCalls.at(-1));
     const settledContextUsage = resolveRunSettledContextUsage(windowCalls);
 
@@ -712,11 +712,6 @@ function projectRunMetrics(
         throughputOutputTokens: throughputAggregateValid ? summedThroughputOutputs : 0,
         requestDurationMs: throughputAggregateValid ? summedRequestDurations : 0,
     });
-}
-
-function isWorkingWindowCall(call: IndexedRunCall | undefined): boolean {
-    if (call === undefined || call.started === undefined) return true;
-    return call.started.record.stage !== "completion_review";
 }
 
 function resolveRunSettledContextUsage(calls: readonly IndexedRunCall[]): RunContextUsageOutcome {
