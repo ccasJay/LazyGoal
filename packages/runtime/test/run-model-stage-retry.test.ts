@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    computeSessionInputDigest,
     createGoal,
     GoalCoordinator,
     MAX_MODEL_REQUEST_ATTEMPTS,
@@ -14,6 +15,7 @@ import {
     type RunnerResult,
     type StepExecutor,
 } from "../src/index";
+import { ModelContextSourceError } from "../../model-context/src/index";
 import { TransientModelRequestFailure } from "../../execution-control/src/index";
 import type { Tool } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
@@ -231,4 +233,75 @@ test("a Run that failed without a model request failure is not retryable", async
     const saved = await store.restore(initial.id);
     assert.equal(saved?.state.run.status, "failed");
     assert.equal(saved?.state.inputLedger?.length ?? 0, 0);
+});
+
+test("a decide-stage context assembly failure ends the Run as failed and is not retryable", async () => {
+    const store = new InMemoryGoalStore();
+    const trajectory = trajectoryStoreFor(store);
+    const initial = retryableGoal("context-assembly-goal");
+    await store.save(initial);
+
+    const executor: StepExecutor = {
+        async reviewCompletion() { return { kind: "accept" }; },
+        // 已提交 Decide 事实无法投影成原生上下文时，model-context 在请求模型之前同步抛出。
+        async decide() { throw new ModelContextSourceError("Committed Decide response has no native tool call"); },
+        async think() { throw new Error("unexpected Think call"); },
+    };
+    const runner = new Runner({ store, trajectoryStore: trajectory, executor });
+    const result = await runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });
+    assert.equal(result.ok, true);
+
+    const failed = await store.restore(initial.id);
+    assert.equal(failed?.state.run.status, "failed");
+    assert.equal(
+        failed?.state.run.stopReason?.kind === "execution_error" ? failed.state.run.stopReason.code : undefined,
+        "CONTEXT_ASSEMBLY_FAILED",
+    );
+    const events = await trajectory.read({ goalId: initial.id, runId: initial.state.run.id });
+    assert.deepEqual(
+        events.filter((event) => event.eventType === "execution_error").map((event) => event.payload.code),
+        ["CONTEXT_ASSEMBLY_FAILED"],
+    );
+
+    const scheduler = new PassiveScheduler(store);
+    const coordinator = new GoalCoordinator({ store, scheduler, trajectoryStore: trajectory, runIdGenerator: () => "unused-run" });
+    const rejectedInput = {
+        kind: "retry",
+        inputId: "retry-context-assembly",
+        runId: initial.state.run.id,
+        commitRevision: failed?.state.commitRevision ?? 0,
+    } as const;
+    const rejected = await coordinator.retryModelStage(
+        { goalId: initial.id, runId: initial.state.run.id },
+        { inputId: rejectedInput.inputId, digest: computeSessionInputDigest(rejectedInput) },
+    );
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.ok ? undefined : rejected.code, "RUN_NOT_RETRYABLE");
+    assert.equal((await store.restore(initial.id))?.state.run.status, "failed");
+
+    // 模型请求失败是唯一可由 retryModelStage 恢复的终态。
+    const requestFailedGoal = retryableGoal("model-request-goal");
+    await store.save({
+        ...requestFailedGoal,
+        state: {
+            ...requestFailedGoal.state,
+            run: {
+                ...requestFailedGoal.state.run,
+                status: "failed",
+                stopReason: { kind: "execution_error", code: "MODEL_REQUEST_FAILED", message: "timeout" },
+            },
+        },
+    });
+    const retryInput = {
+        kind: "retry",
+        inputId: "retry-model-request",
+        runId: requestFailedGoal.state.run.id,
+        commitRevision: requestFailedGoal.state.commitRevision ?? 0,
+    } as const;
+    const retried = await coordinator.retryModelStage(
+        { goalId: requestFailedGoal.id, runId: requestFailedGoal.state.run.id },
+        { inputId: retryInput.inputId, digest: computeSessionInputDigest(retryInput) },
+    );
+    assert.equal(retried.ok, true);
+    assert.equal((await store.restore(requestFailedGoal.id))?.state.run.status, "running");
 });

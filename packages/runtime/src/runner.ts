@@ -650,6 +650,18 @@ function isProtocolError(error: unknown): boolean {
     return isRecord(error) && error.code === "INVALID_LLM_RESPONSE";
 }
 
+/**
+ * 判断错误是否来自分层模型上下文的来源投影。
+ *
+ * @remarks
+ * `ModelContextSourceError` 属于 `model-context`，该包单向依赖 Runtime，因此 Runtime 按它导出的
+ * 稳定 `code` 判别而不是引用错误类。它表示已提交事实无法形成合法上下文来源，
+ * 重新请求同一阶段不会改变结果。
+ */
+function isModelContextSourceError(error: unknown): boolean {
+    return isRecord(error) && error.code === "MODEL_CONTEXT_SOURCE_ERROR";
+}
+
 function toStableExecutionError(error: unknown): RunnerExecutionError | undefined {
     if (error instanceof RunnerExecutionError) {
         return error;
@@ -657,6 +669,13 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
 
     if (error instanceof CompletionReviewInputBudgetError) {
         return new RunnerExecutionError(error.code, error.message);
+    }
+
+    if (isModelContextSourceError(error)) {
+        return new RunnerExecutionError(
+            "CONTEXT_ASSEMBLY_FAILED",
+            error instanceof Error ? error.message : "Model context assembly failed",
+        );
     }
 
     if (error instanceof ModelStageFeedbackError) {
@@ -1225,9 +1244,11 @@ export interface RunnerDependencies {
  * 继续下一轮；Tool 异常会保存 `outcome_unknown` execution_error。
  *
  * 旧式 Executor 抛出的非协议异常会规范化为当前 `fail` Decision 并持久化；阶段化
- * Executor 在 Think 请求或输出检查点之后失败/取消时，Runner 保留运行中的 Step 和
- * 已提交 `pendingThink`，传播原错误供调用方恢复，且不伪造 AgentDecision。Store 的
- * 读取或写入异常原样传播，写入失败后不会继续执行下一阶段或 Step。
+ * Executor 的模型阶段错误按类别结算：阶段反馈回到原阶段纠错，模型请求失败写入
+ * `MODEL_REQUEST_FAILED`，上下文来源投影失败写入 `CONTEXT_ASSEMBLY_FAILED`，其余未归类
+ * 错误以 `INVALID_AGENT_DECISION` 结算，都不把 Run 留在 `running`。取消在结算前传播，
+ * 保留运行中的 Step 与已提交的 Think／纠错检查点供调用方继续，且不伪造 AgentDecision。
+ * Store 的读取或写入异常原样传播，写入失败后不会继续执行下一阶段或 Step。
  */
 class RunExecutor {
     private readonly store: GoalStore;
@@ -5333,7 +5354,6 @@ class RunExecutor {
                 let normalized: NormalizedExecution;
                 let answerFromModelText: GoalMessageSource | undefined;
                 let stepInput!: StepExecutionInput;
-                let pendingThinkRequestCommitted = false;
                 /** 本次 Decide 新建的批次剩余项；来自队列时为 undefined。 */
                 let decidedBatch: PendingActionBatch | undefined;
                 /** 队首是否取自既有队列。 */
@@ -5408,7 +5428,6 @@ class RunExecutor {
                             );
                             goal = recoveredThink.goal;
                             thinkHistory.push(recoveredThink.exchange);
-                            pendingThinkRequestCommitted = false;
                         }
 
                         while (true) {
@@ -5635,7 +5654,6 @@ class RunExecutor {
                                     control,
                                 );
                                 goal = requested.goal;
-                                pendingThinkRequestCommitted = true;
                                 const request = await this.restoreThinkRequest(
                                     goal,
                                     goal.state.run.pendingModelRepair!,
@@ -5651,7 +5669,6 @@ class RunExecutor {
                                     control,
                                 );
                                 goal = completedThink.goal;
-                                pendingThinkRequestCommitted = false;
                                 thinkHistory.push(completedThink.exchange);
                                 continue;
                             }
@@ -5749,11 +5766,8 @@ class RunExecutor {
                         if (stageError !== undefined) {
                             return this.stopWithExecutionError(goal, stageError, control);
                         }
-                        if (goal.state.run.pendingThink !== undefined
-                            || goal.state.run.pendingModelRepair !== undefined
-                            || pendingThinkRequestCommitted) {
-                            throw error.original;
-                        }
+                        // 未归类的阶段错误无法通过重试同一阶段修复；必须收敛为终态，
+                        // 否则 Run 会无限停留在 running 且除取消外没有出口。
                         return this.stopWithExecutionError(
                             goal,
                             new RunnerExecutionError(

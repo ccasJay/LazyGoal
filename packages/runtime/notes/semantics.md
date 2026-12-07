@@ -80,6 +80,8 @@
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
+| 上下文组装失败 | 已提交 Trajectory 无法形成分层上下文来源时以 `CONTEXT_ASSEMBLY_FAILED` 结算，不重试同一阶段。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
+| 阶段失败结算 | 除阶段反馈与模型请求失败外，模型阶段错误都结算为 Run 终态；只有中止保留运行中的 Step 与恢复指针。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts)、[转换](../src/transition.ts) |
 | 阶段请求状态核对 | 在接受与提交前核对请求的阶段身份、修订与状态，拒绝过期结果并重新决策。 | [Goal Runtime](../README.md) | [执行循环](../src/runner.ts) |
 
 | GoalTriggerContext | 记录创建 Goal 的 Trigger ID 与冻结的工作区身份、工具 ID 集合；Runner 在工具准备时强制工具 ID 不越界，沙箱边界由决策期读取的 workspace 权限档位决定。 | [Runtime](../README.md) | [领域契约](../src/domain.ts)、[Runner](../src/runner.ts) |

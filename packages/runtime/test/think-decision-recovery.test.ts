@@ -143,7 +143,8 @@ async function createRecoverableThinkChain(id: string) {
     const executor = new ScriptedExecutor(
         async (input, call) => {
             if (call === 1) return requestThink(input);
-            throw new Error("Decide unavailable");
+            // 只有中止会保留运行中的 Step 与已提交 Think 链；硬错误会让 Run 进入终态。
+            throw new ExecutionAbortedError("Decide interrupted");
         },
         async (input) => ({
             goal: input.thinkGoal,
@@ -155,7 +156,7 @@ async function createRecoverableThinkChain(id: string) {
 
     await assert.rejects(
         runner.run({ goalId: initial.id, runId: "run-1" }),
-        /Decide unavailable/,
+        (error: unknown) => error instanceof ExecutionAbortedError,
     );
     const saved = await store.restore(initial.id);
     assert.ok(saved?.state.run.pendingThink);
@@ -315,36 +316,41 @@ test("无效输出达到三次上限后明确失败并保留反馈尝试事实",
     assert.equal(events.committed.filter((event) => event.eventType === "model_repair_feedback_recorded").length, 3);
 });
 
-test("已提交 Think 后 Decide 失败，恢复复用输出并只重试 Decide", async () => {
-    const { store, trajectory, initial, saved, executor: firstExecutor } =
-        await createRecoverableThinkChain("think-recovery-decide-failure");
-    const pending = saved.state.run.pendingThink;
-    assert.ok(pending);
-    assert.equal(saved.state.run.status, "running");
-    assert.equal(saved.state.run.stepCount, 0);
-    assert.equal(firstExecutor.thinkInputs.length, 1);
-
-    const resumed = new ScriptedExecutor(
-        async (input) => {
-            assert.deepEqual(input.thinkHistory, [{
-                requestId: input.thinkHistory[0]?.requestId,
-                goal: "核对阶段恢复边界",
-                output: "已完成阶段目标并保存恢复检查点。",
-            }]);
-            return waitDecision(input);
+test("已提交 Think 后 Decide 硬失败终结 Run，已提交检查点不阻止结算", async () => {
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    const initial = createExecutingGoal("think-recovery-decide-hard-failure");
+    await store.save(initial);
+    const executor = new ScriptedExecutor(
+        async (input, call) => {
+            if (call === 1) return requestThink(input);
+            throw new Error("Decide unavailable");
         },
-        async () => { throw new Error("Recovery must not repeat Think"); },
+        async (input) => ({
+            goal: input.thinkGoal,
+            output: "已完成阶段目标并保存恢复检查点。",
+            modelContextFrame: frame(input, "think"),
+        }),
     );
-    const runner = new Runner({ store, executor: resumed, trajectoryStore: trajectory });
-    const result = await runner.run({ goalId: initial.id, runId: "run-1" });
+
+    const result = await new Runner({ store, executor, trajectoryStore: trajectory })
+        .run({ goalId: initial.id, runId: "run-1" });
 
     assert.equal(result.ok, true);
-    if (result.ok) assert.equal(result.state.status, "waiting", JSON.stringify(result.state.stopReason));
-    assert.equal(resumed.decideInputs.length, 1);
-    assert.equal(resumed.thinkInputs.length, 0);
-    assert.equal(resumed.decideInputs[0]?.executionUnitId, pending.executionUnitId);
-    assert.deepEqual(result.ok ? result.state.pendingThink : undefined, undefined);
-    assert.equal(result.ok ? result.state.stepCount : -1, 1);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "failed");
+    assert.equal(
+        result.state.stopReason?.kind === "execution_error" ? result.state.stopReason.code : undefined,
+        "INVALID_AGENT_DECISION",
+    );
+    assert.equal(result.state.stepCount, 0);
+    assert.equal(executor.thinkInputs.length, 1);
+    // 终态结算清空恢复指针；它们只服务仍在 running 的 Step。
+    assert.equal(result.state.pendingThink, undefined);
+    assert.equal(result.state.pendingModelRepair, undefined);
+    const committed = await trajectory.read({ goalId: initial.id, runId: "run-1" });
+    assert.equal(committed.filter((event) => event.eventType === "think_completed").length, 1);
+    assert.equal(committed.filter((event) => event.eventType === "execution_error").length, 1);
 });
 
 test("已提交 Think 后 Decide 被取消，Run 保留指针并在恢复时只调用 Decide", async () => {
@@ -399,13 +405,13 @@ test("Think 调用中断后从已提交请求恢复同一目标，不复用未�
     await store.save(initial);
     const failing = new ScriptedExecutor(
         async (input) => requestThink(input),
-        async () => { throw new Error("Think unavailable"); },
+        async () => { throw new ExecutionAbortedError("Think interrupted"); },
     );
     const firstRunner = new Runner({ store, executor: failing, trajectoryStore: trajectory });
 
     await assert.rejects(
         firstRunner.run({ goalId: initial.id, runId: "run-1" }),
-        /Think unavailable/,
+        (error: unknown) => error instanceof ExecutionAbortedError,
     );
 
     const afterFailure = await store.restore(initial.id);

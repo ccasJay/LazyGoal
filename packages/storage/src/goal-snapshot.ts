@@ -483,6 +483,7 @@ export type GoalSnapshotStopReasonV1 =
             | "MODEL_REQUEST_FAILED"
             | "CONTEXT_WINDOW_EXCEEDED"
             | "CONTEXT_WINDOW_RECOVERY_FAILED"
+            | "CONTEXT_ASSEMBLY_FAILED"
             | "TOOL_EXECUTION_ERROR"
             | "SPEC_WRITING_UNAVAILABLE"
             | "SPEC_ARTIFACT_CONFLICT";

@@ -293,8 +293,15 @@ test("模型正文在响应中断后保留已提交的过程消息", async () =>
     };
     const runner = new Runner({ store, trajectoryStore, executor: executorFor(adapter), toolRegistry: new InMemoryToolRegistry([]) });
 
-    await assert.rejects(runner.run({ goalId, runId }), /upstream stream ended unexpectedly/);
-    assert.equal((await store.restore(goalId))?.state.run.status, "running");
+    // 未归类的阶段错误结算为终态，已提交的过程正文不参与回滚。
+    const result = await runner.run({ goalId, runId });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.state.status, "failed");
+    assert.equal(
+        result.state.stopReason?.kind === "execution_error" ? result.state.stopReason.code : undefined,
+        "INVALID_AGENT_DECISION",
+    );
     const savedMessages = (await store.restore(goalId))!.state.messages;
     assert.equal(savedMessages.some(message => message.role === "assistant"
         && message.runId === runId && message.purpose === "process" && message.content === partial), true, JSON.stringify(savedMessages));
