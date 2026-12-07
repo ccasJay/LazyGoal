@@ -88,16 +88,6 @@ test("经正式无界面装配的真实 Chat Completions 流：屏障前无工�
             requests.push({ path: request.url ?? "", body });
             response.writeHead(200, { "Content-Type": "text/event-stream" });
 
-            const tools = body.tools as readonly { readonly function?: { readonly name?: string } }[] | undefined;
-            const isReview = tools?.some(tool => tool.function?.name === "system_review_completion") === true;
-            if (isReview) {
-                response.end(frames([
-                    chatChunk({ tool_calls: [{ index: 0, id: "review-1", type: "function", function: { name: "system_review_completion", arguments: JSON.stringify({ result: { kind: "accept" } }) } }] }),
-                    chatChunk({}, "tool_calls"),
-                ]) + DONE);
-                return;
-            }
-
             // 1. 先发现业务工具；2. 完整工具块（分片参数）后进入屏障；3+. 用已提交的观察序列完成。
             if (requests.length === 1) {
                 response.end(frames([
@@ -263,17 +253,8 @@ test("OpenAI-compatible Goal 重启后按共享块续接已结算工具交换", 
             for await (const piece of request) data += piece;
             const body = JSON.parse(data) as Record<string, any>;
             const index = requests.push({ body });
-            const tools = body.tools as readonly { readonly function?: { readonly name?: string } }[] | undefined;
-            const offered = new Set(tools?.map(tool => tool.function?.name) ?? []);
             response.writeHead(200, { "Content-Type": "text/event-stream" });
 
-            if (offered.has("system_review_completion")) {
-                response.end(frames([
-                    chatChunk({ tool_calls: [{ index: 0, id: `review-${index}`, type: "function", function: { name: "system_review_completion", arguments: JSON.stringify({ result: { kind: "accept" } }) } }] }),
-                    chatChunk({}, "tool_calls"),
-                ]) + DONE);
-                return;
-            }
             if (index === 1) {
                 response.end(frames([
                     chatChunk({ tool_calls: [{ index: 0, id: "call-discover-restart", type: "function", function: { name: "system_find_tools", arguments: JSON.stringify({ query: "bash" }) } }] }),

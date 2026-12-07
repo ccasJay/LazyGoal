@@ -139,7 +139,6 @@ function createHarness(options: {
         return `${options.prefix}-${runCounter}`;
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return options.decide(input, calls) as never;

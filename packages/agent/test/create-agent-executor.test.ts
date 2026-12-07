@@ -84,7 +84,6 @@ test("默认装配在构造期不调用模型、不注册进程信号", async ()
     assert.equal(process.listenerCount("SIGTERM"), sigtermBefore);
     assert.equal(typeof executor.decide, "function");
     assert.equal(typeof executor.think, "function");
-    assert.equal(typeof executor.reviewCompletion, "function");
 });
 
 test("显式注入的 Renderer 与裁剪策略被原样使用", async () => {

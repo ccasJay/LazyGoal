@@ -53,14 +53,10 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
   let detail: string;
   switch (activity.kind) {
     case "model_started":
-      label = activity.stage === "decide" ? "Choosing next action…"
-        : activity.stage === "think" ? "Thinking…"
-          : activity.stage === "completion_review" ? "Reviewing response…"
-            : "Thinking…";
+      label = activity.stage === "decide" ? "Choosing next action…" : "Thinking…";
       detail = activity.stage === "decide" ? "Choosing the next action. No response received yet."
         : activity.stage === "think" ? "Analyzing the question. No response received yet."
-          : activity.stage === "completion_review" ? "Checking the proposed answer. No response received yet."
-            : "Waiting for model output. No response received yet.";
+          : "Waiting for model output. No response received yet.";
       break;
     case "model_completed":
       label = "Processing response…";

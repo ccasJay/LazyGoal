@@ -119,7 +119,7 @@ export interface ModelCallInput {
     readonly context: ModelCallContext;
     /** 已准备完成的最终请求。 */
     readonly request: LLMRequest;
-    /** 调用所属阶段，用于输入记录、指标和公开生命周期；completion_review 不发布任何内容块。 */
+    /** 调用所属阶段，用于输入记录、指标和公开生命周期。 */
     readonly stage: ModelInputRecord["stage"];
     /** 可选的供应商输出上限；省略时不透传。 */
     readonly maxOutputTokens?: number;
@@ -239,7 +239,7 @@ export async function callModel(
             response = await dependencies.adapter.generate(providerRequest, control);
             const elapsedMs = performance.now() - requestStartedAt;
             if (Number.isFinite(elapsedMs) && elapsedMs > 0) requestDurationMs = elapsedMs;
-            publishWholeResponseEvents(dependencies, context, callId, response, stage);
+            publishWholeResponseEvents(dependencies, context, callId, response);
         } else {
             requestStartedAt = performance.now();
             const streamed = await consumeModelStream(
@@ -329,7 +329,7 @@ async function consumeModelStream(
     if (dependencies.adapter.stream === undefined) {
         publishModelStarted(dependencies, context, callId, stage);
         const response = await dependencies.adapter.generate(request, control);
-        publishWholeResponseEvents(dependencies, context, callId, response, stage);
+        publishWholeResponseEvents(dependencies, context, callId, response);
         return { response };
     }
 
@@ -394,7 +394,6 @@ async function consumeModelStream(
                 ? textFormats.get(event.index)
                 : undefined;
             if (persistPublicTextDelta !== undefined
-                && stage !== "completion_review"
                 && event.kind === "content_block_delta"
                 && event.deltaKind === "text"
                 && textFormat !== "json"
@@ -410,7 +409,7 @@ async function consumeModelStream(
             publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset, textFormat);
             if (blockStartOffset !== undefined && event.kind === "content_block_delta") {
                 publicBlockLengths.set(event.index, blockStartOffset + event.delta.length);
-                if (event.deltaKind === "text" && textFormat !== "json" && stage !== "completion_review") {
+                if (event.deltaKind === "text" && textFormat !== "json") {
                     startedTextBlocks.add(event.index);
                 }
             }
@@ -511,9 +510,8 @@ function publishWholeResponseEvents(
     context: ModelCallContext,
     callId: string,
     response: LLMResponse,
-    stage: ModelCallInput["stage"],
 ): void {
-    for (const block of stage === "completion_review" ? [] : response.blocks) {
+    for (const block of response.blocks) {
         publishExecutionEvent(dependencies, context, blockEventDraft(callId, "started", block, "whole"));
         publishExecutionEvent(dependencies, context, blockEventDraft(callId, "completed", block, "whole"));
     }
@@ -535,7 +533,6 @@ function publishModelStreamEvent(
     textStartOffset: number | undefined,
     textFormat: LLMTextBlockFormat | undefined,
 ): void {
-    if (stage === "completion_review" && event.kind !== "started" && event.kind !== "completed") return;
     switch (event.kind) {
         case "started":
             publishModelStarted(dependencies, context, callId, stage);

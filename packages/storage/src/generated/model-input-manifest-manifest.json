@@ -1,10 +1,10 @@
 {
   "contractId": "storage.model-input-manifest",
-  "version": 1,
+  "version": 2,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/storage/src/model-input-file.ts#ModelInputJsonValue,ModelInputManifestMessage,ModelInputManifest",
-    "sha256": "f11e271084bc7f7378ca3d448d5d12d52d14d094f694c0001ad774499c8ff6ff"
+    "sha256": "3fa01f2a7c08756830649a160cf0231785006601fbf632b4ad7234fb0219fa19"
   },
   "generator": {
     "name": "ts-json-schema-generator",

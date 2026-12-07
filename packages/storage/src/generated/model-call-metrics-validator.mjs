@@ -12,7 +12,7 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
   "ModelCallMetricFileRecord-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "anyOf": [{ "type": "object", "properties": { "recordType": { "type": "string", "const": "call_started" }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "executionUnitId": { "type": "string" }, "callId": { "type": "string" }, "occurredAt": { "type": "string" }, "modelId": { "type": "string" }, "stage": { "type": "string", "enum": ["think", "decide", "completion_review"] } }, "required": ["recordType", "goalId", "runId", "callId", "occurredAt"], "additionalProperties": false }, { "type": "object", "properties": { "recordType": { "type": "string", "const": "call_finished" }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "executionUnitId": { "type": "string" }, "callId": { "type": "string" }, "occurredAt": { "type": "string" }, "outcome": { "type": "string", "enum": ["completed", "failed", "cancelled"] }, "usage": { "$ref": "#/definitions/ModelCallMetricUsageFile" }, "requestDurationMs": { "type": "number" }, "decodeDurationMs": { "type": "number" } }, "required": ["recordType", "goalId", "runId", "callId", "occurredAt", "outcome", "usage"], "additionalProperties": false }], "description": "\u6A21\u578B\u8C03\u7528\u6307\u6807 JSONL \u7684\u6587\u4EF6\u8BB0\u5F55\u3002" };
+    var schema12 = { "anyOf": [{ "type": "object", "properties": { "recordType": { "type": "string", "const": "call_started" }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "executionUnitId": { "type": "string" }, "callId": { "type": "string" }, "occurredAt": { "type": "string" }, "modelId": { "type": "string" }, "stage": { "type": "string", "enum": ["think", "decide"] } }, "required": ["recordType", "goalId", "runId", "callId", "occurredAt"], "additionalProperties": false }, { "type": "object", "properties": { "recordType": { "type": "string", "const": "call_finished" }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "executionUnitId": { "type": "string" }, "callId": { "type": "string" }, "occurredAt": { "type": "string" }, "outcome": { "type": "string", "enum": ["completed", "failed", "cancelled"] }, "usage": { "$ref": "#/definitions/ModelCallMetricUsageFile" }, "requestDurationMs": { "type": "number" }, "decodeDurationMs": { "type": "number" } }, "required": ["recordType", "goalId", "runId", "callId", "occurredAt", "outcome", "usage"], "additionalProperties": false }], "description": "\u6A21\u578B\u8C03\u7528\u6307\u6807 JSONL \u7684\u6587\u4EF6\u8BB0\u5F55\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
     function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
@@ -175,7 +175,7 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
             }
             errors++;
           }
-          if (!(data7 === "think" || data7 === "decide" || data7 === "completion_review")) {
+          if (!(data7 === "think" || data7 === "decide")) {
             const err15 = { instancePath: instancePath + "/stage", schemaPath: "#/anyOf/0/properties/stage/enum", keyword: "enum", params: { allowedValues: schema12.anyOf[0].properties.stage.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err15];

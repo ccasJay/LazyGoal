@@ -13,7 +13,6 @@ import {
 } from "../../contract-binding/src/index";
 import {
     createBoundCheckpointToolDeclarations,
-    createBoundCompletionReviewDeclaration,
     createBoundModelOutputContractBundle,
     createBoundUnifiedToolDeclarations,
     decodePhaseToolCall,
@@ -29,8 +28,6 @@ import type {
 } from "../src/index";
 import type {
     AgentDecision,
-    CompletionReviewAccept,
-    CompletionReviewReject,
     ToolCallDecisionEnvelope,
 } from "../src/model-output/schema-types";
 
@@ -181,22 +178,6 @@ function executingBindings(): ExecutingDecisionBindings {
 
 function systemToolBindings(): SystemToolBindingSet {
     return {
-        completionReview: binding("test.system.review-completion", {
-            type: "object",
-            properties: {
-                result: {
-                    type: "object",
-                    properties: {
-                        kind: { enum: ["accept", "reject"] },
-                        feedback: { type: "string" },
-                    },
-                    required: ["kind"],
-                    additionalProperties: false,
-                },
-            },
-            required: ["result"],
-            additionalProperties: false,
-        }),
         submitSpec: binding("test.system.submit-spec", {
             type: "object",
             properties: {
@@ -300,12 +281,6 @@ function modelBindings(): ModelOutputBindingSet {
     return {
         executing: executingBindings(),
         checkpoint: binding("test.model.checkpoint", objectSchema("context_checkpoint")),
-        completionReview: {
-            accept: binding<CompletionReviewAccept>("test.model.review.accept", objectSchema("accept")),
-            reject: binding<CompletionReviewReject>("test.model.review.reject", objectSchema("reject", {
-                feedback: { type: "string" },
-            }, ["feedback"])),
-        },
         systemTools: systemToolBindings(),
     };
 }
@@ -565,24 +540,12 @@ test("Provider 无法表达的本地约束在解码时强制", () => {
     assert.equal(decoded.kind, "tool_call");
 });
 
-test("Checkpoint 与 Completion Review 使用独立分支集合", () => {
+test("Checkpoint 使用独立分支集合", () => {
     const bindings = modelBindings();
     const checkpoint = createBoundModelOutputContractBundle({ kind: "checkpoint" }, bindings);
     assert.deepEqual(branchKinds(anyOfBranches(checkpoint)), ["context_checkpoint"]);
     const checkpointValue = checkpoint.decode({ result: { kind: "context_checkpoint" } });
     assert.equal(checkpointValue.kind, "context_checkpoint");
-
-    const review = createBoundModelOutputContractBundle({ kind: "completion_review" }, bindings);
-    assert.deepEqual(branchKinds(anyOfBranches(review)), ["accept", "reject"]);
-    assert.deepEqual(review.decode({ result: { kind: "accept" } }), { kind: "accept" });
-    assert.deepEqual(
-        review.decode({ result: { kind: "reject", feedback: "缺少验证" } }),
-        { kind: "reject", feedback: "缺少验证" },
-    );
-    assert.throws(
-        () => review.decode({ result: { kind: "reject", feedback: "   " } }),
-        (error: unknown) => error instanceof ContractValidationError,
-    );
 });
 
 test("统一工具声明按模式组合并复用同源绑定解码", () => {
@@ -637,21 +600,13 @@ test("阶段工具绑定从请求快照注入身份", () => {
     });
 });
 
-test("Checkpoint 与 Completion Review 声明来自绑定集合", () => {
+test("Checkpoint 声明来自绑定集合", () => {
     const bindings = modelBindings();
     const checkpoint = createBoundCheckpointToolDeclarations(bindings);
     assert.deepEqual(checkpoint.map((declaration) => declaration.id), ["system_context_checkpoint"]);
     assert.deepEqual(
         decodePhaseToolCall(checkpoint, "system_context_checkpoint", { checkpointSummary: "归档" }),
         { kind: "context_checkpoint" },
-    );
-
-    const review = createBoundCompletionReviewDeclaration(bindings);
-    assert.equal(review.id, "system_review_completion");
-    assert.deepEqual(review.decode({ result: { kind: "accept", feedback: null } }), { kind: "accept" });
-    assert.throws(
-        () => review.decode({ result: { kind: "reject", feedback: "   " } }),
-        (error: unknown) => error instanceof ContractValidationError,
     );
 });
 
@@ -702,9 +657,4 @@ test("组合 Schema 与工具参数落在 Provider 严格可移植子集内", ()
     const readDeclaration = declarations.find((declaration) => declaration.id === "read_file");
     assert.ok(readDeclaration !== undefined);
     assert.equal(new Ajv2020({ strict: true }).compile(readDeclaration!.parametersSchema)({ path: "a.ts" }), true);
-
-    const review = createBoundCompletionReviewDeclaration(bindings);
-    const resultSchema = (review.parametersSchema.properties as Record<string, unknown>).result as Record<string, unknown>;
-    const kindSchema = (resultSchema.properties as Record<string, unknown>).kind as Record<string, unknown>;
-    assert.deepEqual(kindSchema.enum, ["accept", "reject"]);
 });

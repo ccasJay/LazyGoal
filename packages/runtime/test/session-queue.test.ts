@@ -67,7 +67,6 @@ function createHarness(options: {
         return `${options.runIdPrefix}-${runCounter}`;
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             startedRunIds.push(input.goal.state.run.id);

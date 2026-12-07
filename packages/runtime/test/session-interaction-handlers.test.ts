@@ -67,7 +67,6 @@ function createHarness(options: {
     let runCounter = 0;
     const nextRunId = (): string => `run-handler-${harnessId}-${++runCounter}`;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {
@@ -313,7 +312,6 @@ test("自动放行的工具不触发审批处理器，恢复请求不落入普�
 
     let calls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {
@@ -549,7 +547,6 @@ test("未知结果恢复请求只由 onActionRecovery 处理，不落入普通�
         store,
         trajectoryStore: trajectory,
         executor: {
-            async reviewCompletion() { return { kind: "accept" as const }; },
             async decide() { return { kind: "decision" as const, decision: { kind: "wait" as const, reason: "等待恢复决定" }, modelContextFrame: { stage: "decide" as const, epochNumber: 1, conversationPosition: waiting.state.messages.length, sections: [] } }; },
             async think() { throw new Error("unexpected Think call"); },
         },

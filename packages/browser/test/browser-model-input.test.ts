@@ -27,7 +27,7 @@ function queryPort(callIds: readonly string[]): TrajectoryQueryPort {
 
 test("model inputs preserve global version comparisons across paging and search, with complete details", async () => {
     const goal = goalWithBoundary(200);
-    const calls: ModelInputRecord[] = Array.from({ length: 102 }, (_, index) => ({ goalId: goal.id, runId: "run-1", callId: `call-${index}`, stepIndex: index + 1, stage: index === 101 ? "completion_review" : "decide", occurredAt: new Date().toISOString(), messages: [{ role: "system", source: "system", content: index < 100 ? "original system" : "changed system" }, { role: "user", source: "working_context", content: index === 101 ? "x".repeat(900) + "hidden needle" : `context-${index}` }] }));
+    const calls: ModelInputRecord[] = Array.from({ length: 102 }, (_, index) => ({ goalId: goal.id, runId: "run-1", callId: `call-${index}`, stepIndex: index + 1, stage: index === 101 ? "think" : "decide", occurredAt: new Date().toISOString(), messages: [{ role: "system", source: "system", content: index < 100 ? "original system" : "changed system" }, { role: "user", source: "working_context", content: index === 101 ? "x".repeat(900) + "hidden needle" : `context-${index}` }] }));
     const app = createBrowserModelInputRoutes({ restore: async () => goal }, async () => calls, queryPort(calls.map((call) => call.callId)));
     for (let index = 0; index < calls.length; index++) calls[index] = { ...calls[index]!, messages: [...calls[index]!.messages, { source: "conversation", content: "unchanged user input", role: "user" }] };
     const first = await (await app.request("/api/goals/goal-1/model-inputs?runId=run-1")).json() as { calls: BrowserModelInputSummary[]; nextOffset: number; committedThroughSequence: number };
@@ -40,10 +40,10 @@ test("model inputs preserve global version comparisons across paging and search,
     const second = await (await app.request("/api/goals/goal-1/model-inputs?runId=run-1&offset=100")).json() as { calls: BrowserModelInputSummary[] };
     assert.equal(second.calls[0]!.systemChanged, true); assert.equal(second.calls[0]!.previousCallId, "call-99");
     const found = await (await app.request("/api/goals/goal-1/model-inputs?runId=run-1&q=hidden%20needle")).json() as { calls: BrowserModelInputSummary[] };
-    assert.equal(found.calls[0]!.stage, "completion_review");
+    assert.equal(found.calls[0]!.stage, "think");
     assert.equal(found.calls.length, 1); assert.equal(found.calls[0]!.systemChanged, false); assert.equal(found.calls[0]!.messages[0]!.truncated, true);
     const detail = await (await app.request("/api/goals/goal-1/model-inputs?runId=run-1&callId=call-101")).json() as BrowserModelInputDetail;
-    assert.equal(detail.call.stage, "completion_review");
+    assert.equal(detail.call.stage, "think");
     assert.equal(detail.committedThroughSequence, 200);
     assert.equal(detail.previousSystem, "changed system"); assert.ok(detail.call.messages[1]!.content.endsWith("hidden needle"));
     assert.equal((await app.request("/api/goals/goal-1/model-inputs?runId=run-1&callId=absent")).status, 404);

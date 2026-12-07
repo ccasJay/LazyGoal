@@ -1,6 +1,4 @@
 import { askUserAgentDecisionBinding } from "../generated/ask-user-agent-decision/binding";
-import { completionReviewAcceptBinding } from "../generated/completion-review-accept/binding";
-import { completionReviewRejectBinding } from "../generated/completion-review-reject/binding";
 import { contextLookupRequestBinding } from "../generated/context-lookup-request/binding";
 import { failAgentDecisionBinding } from "../generated/fail-agent-decision/binding";
 import { goalPlanUpdateAgentDecisionBinding } from "../generated/goal-plan-update-agent-decision/binding";
@@ -11,7 +9,6 @@ import { runStageCompleteAgentDecisionBinding } from "../generated/run-stage-com
 import { runStageUpdateAgentDecisionBinding } from "../generated/run-stage-update-agent-decision/binding";
 import { systemAskUserInputBinding } from "../generated/system-ask-user-input/binding";
 import { systemCompleteRunStageInputBinding } from "../generated/system-complete-run-stage-input/binding";
-import { systemCompletionReviewInputBinding } from "../generated/system-completion-review-input/binding";
 import { systemContextCheckpointInputBinding } from "../generated/system-context-checkpoint-input/binding";
 import { systemContextLookupInputBinding } from "../generated/system-context-lookup-input/binding";
 import { systemFailGoalInputBinding } from "../generated/system-fail-goal-input/binding";
@@ -57,12 +54,7 @@ export const modelOutputBindings: ModelOutputBindingSet = {
         requestThink: requestThinkBinding,
     },
     checkpoint: modelContextCheckpointResultBinding,
-    completionReview: {
-        accept: completionReviewAcceptBinding,
-        reject: completionReviewRejectBinding,
-    },
     systemTools: {
-        completionReview: systemCompletionReviewInputBinding,
         submitSpec: systemSubmitSpecInputBinding,
         waitForInput: systemWaitForInputInputBinding,
         failGoal: systemFailGoalInputBinding,

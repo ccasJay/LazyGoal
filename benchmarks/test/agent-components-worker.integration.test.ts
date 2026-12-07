@@ -115,9 +115,6 @@ test("共享 Worker 产物脱离源码模板目录完成一次确定性会话", 
     const adapter: LLMAdapter = {
         generate: async (request) => {
             requests.push(JSON.stringify(request.messages));
-            if (request.tools?.[0]?.id === "system_review_completion") {
-                return toolResponseFixture(JSON.stringify({ result: { kind: "accept" } }));
-            }
             const messages = JSON.stringify(request.messages);
             if (messages.includes("Say hello")) {
                 return toolResponseFixture(JSON.stringify({

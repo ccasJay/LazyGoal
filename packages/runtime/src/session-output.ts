@@ -106,7 +106,7 @@ export type SessionGenerationEvent =
         readonly kind: "model_call_started";
         readonly source: SessionEventSource;
         /** 调用公开的协议阶段，不是工作流 Stage 或隐藏推理；发布方未提供时省略。 */
-        readonly stage?: "think" | "decide" | "completion_review";
+        readonly stage?: "think" | "decide";
         /** 发布方提供的模型调用身份；只用于观察与详情关联。 */
         readonly modelCallId?: string;
         /** 该调用所属的真实执行单元，缺失时不推断。 */
@@ -640,7 +640,7 @@ function readModelProgress(event: ExecutionStreamEvent): Pick<Extract<SessionGen
     if (!isRecord(payload)) return {};
     const stage = payload.stage;
     return {
-        ...(stage === "think" || stage === "decide" || stage === "completion_review" ? { stage } : {}),
+        ...(stage === "think" || stage === "decide" ? { stage } : {}),
         ...(typeof payload.modelCallId === "string" ? { modelCallId: payload.modelCallId.slice(0, 200) } : {}),
         ...(event.executionUnitId === undefined ? {} : { executionUnitId: event.executionUnitId }),
     };

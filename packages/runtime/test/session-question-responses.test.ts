@@ -69,7 +69,6 @@ function createHarness(options: {
     const inputs: StepExecutionInput[] = [];
     const projections: (readonly { readonly role: string; readonly content: string }[])[] = [];
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             inputs.push(input);

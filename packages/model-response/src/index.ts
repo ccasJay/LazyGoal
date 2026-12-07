@@ -26,7 +26,6 @@ export {
 export {
     assertNativeResponseIdentity,
     classifyDecideResponse,
-    decodeCompletionReviewResponse,
     decodeThinkResponse,
     decodeToolCallOutcome,
     nativeResponseMessage,

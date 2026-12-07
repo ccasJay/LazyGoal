@@ -84,7 +84,6 @@ function withCommittedEvidence(
 }
 
 class FakeStepExecutor implements StepExecutor {
-    async reviewCompletion() { return { kind: "accept" as const }; }
     readonly receivedGoals: Goal[] = [];
     readonly receivedInputs: StepExecutionInput[] = [];
 
@@ -119,7 +118,6 @@ class FakeStepExecutor implements StepExecutor {
 }
 
 class FakeDecisionExecutor implements StepExecutor {
-    async reviewCompletion() { return { kind: "accept" as const }; }
     readonly receivedTools: ToolDefinition[][] = [];
     readonly receivedFeedback: (RuntimeFeedback | undefined)[] = [];
 
@@ -142,7 +140,6 @@ class FakeDecisionExecutor implements StepExecutor {
 }
 
 class SequenceDecisionExecutor implements StepExecutor {
-    async reviewCompletion() { return { kind: "accept" as const }; }
     readonly receivedGoals: Goal[] = [];
     private index = 0;
 
@@ -669,7 +666,7 @@ test("retries only typed transient model failures and caps the model call sequen
         calls += 1;
         if (calls < 3) throw new TransientModelRequestFailure("service_unavailable", { status: 503 });
         return { kind: "complete", summary: "完成", evidenceSequences: [] };
-    }, async () => ({ kind: "accept" }));
+    });
     const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({ store, executor, trajectoryStore: trajectory });
 
@@ -819,7 +816,6 @@ test("retries the same staged Decide call without advancing the Step", async () 
     await store.save(initial);
     let decideCalls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" as const }; },
         async execute() {
             assert.fail("staged executor must not use execute()");
         },
@@ -854,7 +850,7 @@ test("records stable causes and stops after six transient model request failures
         throw new TransientModelRequestFailure(calls === 2 ? "rate_limited" : "service_unavailable", {
             status: calls === 2 ? 429 : 503,
         });
-    }, async () => ({ kind: "accept" }));
+    });
     const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({ store, executor, trajectoryStore: trajectory });
 
@@ -887,7 +883,7 @@ test("transient retry exhaustion preserves redacted failure detail in stop reaso
         throw new TransientModelRequestFailure("connection", {
             detail: "ECONNREFUSED: connect failed with Bearer sk-top-secret-key",
         });
-    }, async () => ({ kind: "accept" }));
+    });
     const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({ store, executor, trajectoryStore: trajectory });
 
@@ -919,7 +915,6 @@ test("provider request failures stop without protocol correction or transient re
         async execute() { assert.fail("Use the staged executor"); },
         async decide() { calls += 1; throw new ModelRequestFailure("Provider rejected the request (HTTP 403)"); },
         async think() { assert.fail("No Think was requested"); },
-        async reviewCompletion() { assert.fail("No completion was proposed"); },
     };
     const trajectory = trajectoryStoreFor(store);
     const runner = new Runner({ store, executor, trajectoryStore: trajectory });
@@ -941,7 +936,7 @@ test("cancelling model backoff prevents the next model request", async () => {
     const executor: StepExecutor = createStepExecutor(async () => {
         calls += 1;
         throw new TransientModelRequestFailure("rate_limited", { status: 429 });
-    }, async () => ({ kind: "accept" }));
+    });
     const runner = new Runner({ store, executor, trajectoryStore: trajectoryStoreFor(store) });
     const controller = new AbortController();
     const cancelTimer = setTimeout(() => controller.abort(), 20);
@@ -1908,7 +1903,7 @@ test("Runner 将非法 sandboxAccess 的字段诊断送回模型并接受修正�
                     : { command: "git log -5 --oneline" },
             },
         };
-    }, async () => ({ kind: "accept" }));
+    });
 
     const result = await new Runner({
         store,
@@ -1956,7 +1951,7 @@ test("Runner 在一次准备中隔离原始输入，并让 Policy、Action 事�
                 ],
                 summary: "完成",
             };
-    }, async () => ({ kind: "accept" }));
+    });
     let validateCalls = 0;
     let policyCalls = 0;
     let executeCalls = 0;
@@ -2135,7 +2130,7 @@ test("Runner 按 Registry、输入校验与 Policy 顺序处理 Action", async (
                 input: { path: "README.md" },
             },
         };
-    }, async () => ({ kind: "accept" }));
+    });
     const registry: ToolRegistry = {
         get: (toolId) => {
             events.push(`registry:${toolId}`);

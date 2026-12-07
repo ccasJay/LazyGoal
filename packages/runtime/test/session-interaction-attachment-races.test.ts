@@ -130,7 +130,6 @@ function createHarness(options: {
         return `run-attachment-race-${runCounter}`;
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input: StepExecutionInput) {
             calls += 1;
             return {

@@ -116,7 +116,6 @@ function createDependencies<TTask, TOutcome>(
         llmAdapter: {
             generate: async (request) => {
                 modelCalls += 1;
-                if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })) };
                 if (modelCalls === 1) {
                     return {
                         ...toolResponseFixture(JSON.stringify({
@@ -333,7 +332,6 @@ test("aggregates normalized usage across model calls and counts missing usage ca
     let modelCalls = 0;
     dependencies.llmAdapter.generate = async (request) => {
         modelCalls += 1;
-        if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })), providerMetadata: { usage: { inputTokens: 30, outputTokens: 2 } } };
         if (modelCalls === 1) {
             return {
                 ...toolResponseFixture(JSON.stringify({
@@ -852,7 +850,6 @@ test("passes structured benchmark criteria as context without making them Runtim
     let modelCalls = 0;
     dependencies.llmAdapter.generate = async (request) => {
         modelCalls += 1;
-        if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })), providerMetadata: { usage: { inputTokens: 30, outputTokens: 2 } } };
         if (modelCalls === 1) {
             return {
                 ...toolResponseFixture(JSON.stringify({

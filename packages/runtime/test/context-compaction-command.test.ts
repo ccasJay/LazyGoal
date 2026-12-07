@@ -64,7 +64,6 @@ test("命令整理忽略阈值，并在同一 Epoch 上重复触发时给出反�
             trajectoryStore,
             executor: createStepExecutor(
                 async () => ({ kind: "wait", reason: "等待外部输入" }),
-                async () => ({ kind: "accept" as const }),
             ),
             contextCompaction: {
                 readOccupancy: async () => {
@@ -133,7 +132,6 @@ test("命令整理的 Run 身份必须与当前 Run 一致", async () => {
             trajectoryStore,
             executor: createStepExecutor(
                 async () => ({ kind: "wait", reason: "等待外部输入" }),
-                async () => ({ kind: "accept" as const }),
             ),
             contextCompaction: {
                 readOccupancy: async () => null,
@@ -191,7 +189,6 @@ test("常规多轮对话下跨 Run 存在大工具观测时，命令压缩按总
             trajectoryStore,
             executor: createStepExecutor(
                 async () => ({ kind: "wait", reason: "等待外部输入" }),
-                async () => ({ kind: "accept" as const }),
             ),
             contextCompaction: {
                 readOccupancy: async () => null,

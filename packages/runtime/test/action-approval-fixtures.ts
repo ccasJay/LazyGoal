@@ -310,7 +310,6 @@ export function createApprovalCoordinator(
     }];
     let index = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" as const }; },
         async decide(): Promise<DecideStageResult> {
             const decision = decisions[Math.min(index, decisions.length - 1)];
             index += 1;

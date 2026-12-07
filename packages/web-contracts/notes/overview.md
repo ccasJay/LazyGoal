@@ -40,7 +40,7 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 `BrowserSessionStep.sourceEventId` 指向已提交 Trajectory 事件，并可携带 Action 身份和已验证的相邻边界；`BrowserGoalActivityEvent.sourceEventId/sourceCursor` 属于独立的 ExecutionStream 来源。不同来源即使字符串相同也不得互相去重；`actionId` 是前端将同一调用的实时状态和历史步骤协调起来的稳定身份。实时 DTO 只含有界、白名单的输入/结果摘要和公开边界类型，不含隐藏推理、任意工具载荷或输出正文。定义上，`assistant_text_delta` 只携带已公开普通正文及其 Runtime 来源键与块内起始位置，`assistant_text_invalidated` 只携带来源键与作废原因；两者共用 `sourceEventId/sourceCursor` 的订阅顺序语义。该身份形状服务于可重建 UI，不作为持久化 ActivityGroup Schema。
 
-`model_started` 可带真实来源时间、模型调用身份、执行单元与已知协议阶段；阶段仅允许 decide、think、completion_review，不代表工作流 Stage。wire guard 校验元数据长度与时间有效性；未提供的字段不由浏览器推断。
+`model_started` 可带真实来源时间、模型调用身份、执行单元与已知协议阶段；阶段仅允许 decide、think，不代表工作流 Stage。wire guard 校验元数据长度与时间有效性；未提供的字段不由浏览器推断。
 
 会话 wire DTO 与 guard 只接受 `requested`／`finished` 中断状态，不再传输模型收尾预算。执行语义见 [Runtime](../../runtime/notes/overview.md)。
 

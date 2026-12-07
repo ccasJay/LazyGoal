@@ -57,7 +57,6 @@ import type {
     ThinkExchange,
     ThinkStageResult,
 } from "./step-executor";
-import { CompletionReviewInputBudgetError } from "./step-executor";
 import type {
     ExecutionStreamEventDraft,
     ExecutionStreamPublisher,
@@ -665,10 +664,6 @@ function isModelContextSourceError(error: unknown): boolean {
 function toStableExecutionError(error: unknown): RunnerExecutionError | undefined {
     if (error instanceof RunnerExecutionError) {
         return error;
-    }
-
-    if (error instanceof CompletionReviewInputBudgetError) {
-        return new RunnerExecutionError(error.code, error.message);
     }
 
     if (isModelContextSourceError(error)) {
@@ -5368,7 +5363,7 @@ class RunExecutor {
                             executionUnitId,
                             stepOrdinal: goal.state.run.stepCount + 1,
                             stage: "decide",
-                            origin: "completion_review",
+                            origin: "decision_semantics",
                             code: "INCOMPLETE_COMPLETION",
                             attempt: 1,
                             issues: [{

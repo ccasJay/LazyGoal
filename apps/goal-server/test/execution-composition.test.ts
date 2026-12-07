@@ -137,7 +137,7 @@ class ScriptedExecutor {
         }
 
         return decision;
-    }, async () => ({ kind: "accept" as const }));
+    });
 }
 
 function createDependencies(options: {

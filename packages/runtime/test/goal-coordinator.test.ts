@@ -670,7 +670,7 @@ test("Coordinator 与 Runner 协作恢复 manual Action 后等待重新批准", 
             evidenceSequences: [committedToolEvidenceSequence(trajectory, goal.state.run.committedThroughSequence)],
             summary: "任务完成",
         };
-    }, async () => ({ kind: "accept" }));
+    });
     const trajectory = trajectoryStoreFor(store);
     const coordinator = new GoalCoordinator({
         trajectoryStore: trajectory,

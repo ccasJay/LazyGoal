@@ -74,7 +74,6 @@ class ScriptedAdapter implements LLMAdapter {
 
     async generate(request: LLMRequest): Promise<LLMResponse> {
         this.requests.push(request);
-        if (request.tools?.[0]?.id === "system_review_completion") return toolResponseFixture(JSON.stringify({ result: { kind: "accept" } }));
         const index = this.requests.length - 1;
         const reply = this.replies[index];
         if (reply === undefined) throw new Error("scripted adapter responses exhausted");

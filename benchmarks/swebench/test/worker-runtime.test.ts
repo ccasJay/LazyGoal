@@ -52,7 +52,6 @@ test("Worker runtime uses deterministic Headless Root state and isolated instanc
         stateRoot: join(root, "state"),
         llmAdapter: {
             generate: async (request) => {
-        if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })) };
                 modelCalls += 1;
                 if (modelCalls === 1) {
                     return {

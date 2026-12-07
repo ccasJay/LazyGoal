@@ -371,7 +371,7 @@ test("isBrowserInteractionDetailResult validates full review content results", (
 
 test("model progress only accepts known public stages and real timestamps", () => {
     const event = { type: "activity", goalId: "goal-1", runId: "run-1", activity: {
-        kind: "model_started", stage: "completion_review", modelCallId: "call-1", executionUnitId: "unit-1", occurredAt: "2026-10-22T00:00:00.000Z",
+        kind: "model_started", stage: "think", modelCallId: "call-1", executionUnitId: "unit-1", occurredAt: "2026-10-22T00:00:00.000Z",
     } };
     assert.equal(isLiveEvent(event), true);
     assert.equal(isLiveEvent({ ...event, activity: { ...event.activity, stage: "hidden_reasoning" } }), false);

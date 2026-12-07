@@ -167,7 +167,6 @@ function scriptedExecutor(
             return decisions(input, calls);
         },
         async think() { throw new Error("Unexpected Think"); },
-        async reviewCompletion() { return { kind: "accept" }; },
     };
 }
 

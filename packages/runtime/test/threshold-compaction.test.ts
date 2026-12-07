@@ -55,9 +55,7 @@ function completingExecutor() {
         async () => ({
             kind: "wait" as const,
             reason: "等待外部输入",
-        }),
-        async () => ({ kind: "accept" as const }),
-    );
+        }));
 }
 
 async function runWithScheduler(

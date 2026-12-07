@@ -1,13 +1,10 @@
 import { ContractValidationError } from "../../../contracts/src/index";
-import { validateCompletionReviewResult } from "./semantics";
 import type {
     AgentDecision,
     AskUserAgentDecision,
-    CompletionReviewResult,
     GoalPlanPatchOperation,
     SystemAskUserInput,
     SystemCompleteRunStageInput,
-    SystemCompletionReviewInput,
     SystemContextCheckpointInput,
     SystemContextLookupInput,
     SystemFailGoalInput,
@@ -58,13 +55,6 @@ export interface SystemToolSpec<Args, Result, Id extends string = string> {
  * ```
  */
 export type AnySystemToolSpec<Result = unknown> = SystemToolSpec<any, Result>;
-
-/** 完成审查工具规范；不接受业务工具或 Runtime 状态转换。 */
-export const SystemCompletionReviewSpec: SystemToolSpec<SystemCompletionReviewInput, CompletionReviewResult> = {
-    id: "system_review_completion",
-    description: "Accept only a complete, supported user-facing deliverable. Otherwise reject with the concrete missing deliverable or evidence and what needs correction. Do not rewrite the answer or execute tools.",
-    build: (args) => validateCompletionReviewResult(args.result),
-};
 
 /** Spec Mode 草案提交工具规范。 */
 export const SystemSubmitSpecSpec: SystemToolSpec<SystemSubmitSpecInput, AgentDecision> = {

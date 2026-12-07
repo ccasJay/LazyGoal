@@ -1,10 +1,10 @@
 {
   "contractId": "storage.goal.snapshot",
-  "version": 1,
+  "version": 2,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/storage/src/goal-snapshot.ts#SnapshotJsonValue,GoalSnapshotMetadataV1,GoalSnapshotProfileV1,GoalSnapshotSupervisorV1,GoalSnapshotDefinitionV1,GoalSnapshotMessageSourceV1,GoalSnapshotMessagePositionV1,GoalSnapshotMessageV1,GoalSnapshotToolCallActionV1,GoalSnapshotObservationV1,GoalSnapshotMemoryPatchOperationV1,GoalSnapshotMemoryPatchV1,GoalSnapshotGoalPlanPatchOperationV1,GoalSnapshotContextLookupFiltersV1,GoalSnapshotStructuredDecisionResultV1,GoalSnapshotDecisionResultV1,GoalSnapshotStepRecordV1,GoalSnapshotMemoryRevisionV1,GoalSnapshotPendingThinkV1,GoalSnapshotPendingModelRepairV1,GoalSnapshotPendingActionBatchV1,GoalSnapshotExecutionVersionV1,GoalSnapshotPendingActionV1,GoalSnapshotPendingProgramV1,GoalSnapshotStopReasonV1,GoalSnapshotContextEpochV1,GoalSnapshotPreviousStageResultRefV1,GoalSnapshotStageRejectionV1,GoalSnapshotRunStageV1,GoalSnapshotRunStateV1,GoalSnapshotSteerInputV1,GoalSnapshotRunInterruptionV1,GoalSnapshotGoalPlanItemV1,GoalSnapshotGoalPlanV1,GoalSnapshotCompletedRunV1,GoalSnapshotAskUserOptionV1,GoalSnapshotAskUserQuestionV1,GoalSnapshotPendingInteractionAskUserV1,GoalSnapshotPendingInteractionV1,GoalSnapshotWorkflowV1,GoalSnapshotModelSelectionV1,GoalSnapshotStateV1,GoalSnapshotSessionInputV1,GoalSnapshotSessionQueueItemV1,GoalSnapshotPendingSpecSubmissionV1,GoalSnapshotSpecArtifactV1,GoalSnapshotMessageQueueV1,GoalSnapshotV1",
-    "sha256": "12f9b2b11e7354204c5591fa4192e5613eb110768ac34bce910b90e1b9b7b1cf"
+    "sha256": "ed4c5cbab3607ebdc438c9458662aceb67eb18027b336552a101cf4845c8bf28"
   },
   "generator": {
     "name": "ts-json-schema-generator",

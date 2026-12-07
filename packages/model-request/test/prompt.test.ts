@@ -981,7 +981,7 @@ test("当前 runtime_feedback 始终位于请求末尾，不进入真实 Convers
         executionUnitId: "unit-1",
         stepOrdinal: 1,
         stage: "decide" as const,
-        origin: "completion_review" as const,
+        origin: "completion_evidence" as const,
         code: "semantic_gap",
         attempt: 1,
         issues: [{ code: "gap", path: [], message: "未满足用户要求" }],

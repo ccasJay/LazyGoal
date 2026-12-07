@@ -124,7 +124,6 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
             : { kind: "decision", decision: { kind: "complete", summary: "Done", evidenceSequences: [] } };
     };
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" as const }; },
         async decide(_input: StepExecutionInput) { return decide(); },
         async think(): Promise<never> { throw new Error("Unexpected Think"); },
     };
@@ -281,7 +280,6 @@ test("未保存的旧 action_revised 不覆盖后来提交的原样批准", {
         await store.save(goal);
         let modelCalls = 0;
         const executor: StepExecutor = {
-            async reviewCompletion() { return { kind: "accept" as const }; },
             async decide(): Promise<DecideStageResult> {
                 modelCalls += 1;
                 return modelCalls === 1
@@ -456,7 +454,6 @@ test("PTC 拒绝未知重试后重开 worker，按同一修订信封恢复结算
 
         let modelCalls = 0;
         const executor: StepExecutor = {
-            async reviewCompletion() { return { kind: "accept" as const }; },
             async decide(input: StepExecutionInput): Promise<DecideStageResult> {
                 modelCalls += 1;
                 return modelCalls === 1

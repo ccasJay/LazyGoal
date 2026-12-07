@@ -14,10 +14,10 @@ let progressOrder = 0;
 const progress = (entries: Parameters<typeof recordExecutionProgress>[0], value: BrowserGoalEvent, observedAt: number) =>
   recordExecutionProgress(entries, value, observedAt, ++progressOrder);
 
-test("model progress distinguishes deciding, explicit analysis and completion review", () => {
-  const entries = (["decide", "think", "completion_review"] as const).reduce((current, stage) => progress(current,
+test("model progress distinguishes deciding from explicit analysis", () => {
+  const entries = (["decide", "think"] as const).reduce((current, stage) => progress(current,
     event({ kind: "model_started", stage, modelCallId: `call-${stage}`, occurredAt: "2026-10-22T00:00:00.000Z", executionUnitId: "unit-1" }), 99), [] as ReturnType<typeof recordExecutionProgress>);
-  assert.deepEqual(entries.map(entry => entry.label), ["Choosing next action…", "Thinking…", "Reviewing response…"]);
+  assert.deepEqual(entries.map(entry => entry.label), ["Choosing next action…", "Thinking…"]);
   assert.equal(entries[0]?.startedAt, Date.parse("2026-10-22T00:00:00.000Z"));
   assert.equal(entries[0]?.hasSourceTime, true);
   assert.equal(entries[0]?.executionUnitId, "unit-1");
@@ -80,15 +80,15 @@ test("committed message cards surface an explicit note only when display content
 });
 
 test("the running view keeps a model wait status without inline diagnostics", () => {
-  const entries = progress([], event({ kind: "model_started", stage: "completion_review",
+  const entries = progress([], event({ kind: "model_started", stage: "think",
     occurredAt: new Date(Date.now() - 42000).toISOString(), executionUnitId: "unit-1" }), Date.now());
   const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts
     progressEntries={entries} streamConnected brandMark="/logo.svg" onOpenTrajectory={() => {}} />);
-  assert.match(html, /Reviewing response…/);
+  assert.match(html, /Thinking…/);
   assert.match(html, /activity-spinner/);
-  assert.doesNotMatch(html, /Checking the proposed answer|No response received yet|Time since the model request started/);
-  assert.doesNotMatch(html, /data-execution-unit-id="unit-1"|timeline-step-progress|Inspect Reviewing response/);
+  assert.doesNotMatch(html, /No response received yet|Time since the model request started/);
+  assert.doesNotMatch(html, /data-execution-unit-id="unit-1"|timeline-step-progress/);
   assert.doesNotMatch(html, /timeline-progress|Recent live events from this connection/);
 });
 
@@ -108,7 +108,7 @@ test("non-running runs hide live progress even when connection events remain cac
       const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
         currentRunId="run-1" runStatus={runStatus} olderAvailable={false} showExecutionFacts
         progressEntries={entries} streamConnected={streamConnected} brandMark="/logo.svg" />);
-      assert.doesNotMatch(html, /timeline-step-progress|timeline-progress|timeline-working|Recent execution events|Thinking…|Choosing next action…|Reviewing response…/,
+      assert.doesNotMatch(html, /timeline-step-progress|timeline-progress|timeline-working|Recent execution events|Thinking…|Choosing next action…/,
         `${runStatus}, connected=${streamConnected}`);
     }
   }
@@ -206,11 +206,10 @@ test("similar tool attempts from different actions never coalesce into one step"
 });
 
 test("model start detail names the exact stage and falls back when absent", () => {
-  const detailFor = (stage?: "think" | "decide" | "completion_review") =>
+  const detailFor = (stage?: "think" | "decide") =>
     progress([], event({ kind: "model_started", stage }), 99)[0]?.detail;
   assert.equal(detailFor("decide"), "Choosing the next action. No response received yet.");
   assert.equal(detailFor("think"), "Analyzing the question. No response received yet.");
-  assert.equal(detailFor("completion_review"), "Checking the proposed answer. No response received yet.");
   assert.equal(detailFor(), "Waiting for model output. No response received yet.");
 });
 

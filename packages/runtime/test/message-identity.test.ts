@@ -65,7 +65,6 @@ function createRuntimeHarness(
     const trajectory = trajectoryStoreFor(store);
     const committer = new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory });
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide() {
             return { kind: "decision", decision: decide() };
         },
@@ -190,7 +189,6 @@ test("保存成功后抛错时，文件重建不重复消息也不改写正文",
             trajectoryStore: trajectoryStoreFor(store),
         });
         const executor: StepExecutor = {
-            async reviewCompletion() { return { kind: "accept" }; },
             async decide() {
                 return { kind: "decision", decision: { kind: "complete", summary: "完成", evidenceSequences: [] } };
             },
@@ -358,7 +356,6 @@ test("保存前失败不会留下半条消息", async () => {
         trajectoryStore: trajectoryStoreFor(store),
     });
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide() {
             return { kind: "decision", decision: { kind: "complete", summary: "完成", evidenceSequences: [] } };
         },

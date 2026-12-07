@@ -24,8 +24,7 @@ export async function runWorkerSmoke(output?: string): Promise<string> {
         });
         const adapter: LLMAdapter = { generate: async request => {
             const messages = JSON.stringify(request.messages);
-            const result = request.tools?.[0]?.id === "system_review_completion" ? { kind: "accept" }
-                : messages.includes("Say hello") ? { kind: "complete", summary: "Hello.", evidenceSequences: [], memoryPatch: null, contextNotes: null }
+            const result = messages.includes("Say hello") ? { kind: "complete", summary: "Hello.", evidenceSequences: [], memoryPatch: null, contextNotes: null }
                 : kind === "retry" ? { kind: "fail", error: "Expected probe failure", memoryPatch: null, contextNotes: null }
                 : { kind: "wait", reason: "Await user input", memoryPatch: null, contextNotes: null };
             return { blocks: [{ index: 0, type: "text", format: "json", text: JSON.stringify({ result }) }] };

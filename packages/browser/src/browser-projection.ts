@@ -1018,9 +1018,6 @@ function activityEventDetail(event: TrajectoryEvent): string | undefined {
         case "model_repair_feedback_recorded": {
             const feedback = payload.feedback;
             const attempt = `Correction ${payload.attempt} of 3 (step ${feedback.stepOrdinal}).`;
-            if (feedback.origin === "completion_review") {
-                return `Completion review rejected the answer. ${attempt}`;
-            }
             if (feedback.origin === "output_contract" && feedback.issues.some((issue) => issue.code === "multiple_tool_calls")) {
                 return `System control calls cannot be batched. ${attempt}`;
             }
@@ -1045,11 +1042,10 @@ function activityEventDetail(event: TrajectoryEvent): string | undefined {
 }
 
 function activityRepairTitle(origin: string, stepOrdinal: number): string {
-    const subject = origin === "completion_review" ? "Completion review rejected the answer"
-        : origin === "tool_input" ? "Tool input rejected"
-            : origin === "memory_patch" ? "Memory update rejected"
-                : origin === "output_contract" || origin === "response_parse" ? "Model output rejected"
-                    : "Correcting model output";
+    const subject = origin === "tool_input" ? "Tool input rejected"
+        : origin === "memory_patch" ? "Memory update rejected"
+            : origin === "output_contract" || origin === "response_parse" ? "Model output rejected"
+                : "Correcting model output";
     return `${subject} (step ${stepOrdinal})`;
 }
 
@@ -1716,12 +1712,6 @@ function projectActivityTerminalDetail(
             const feedback = lastRepair.payload.feedback;
             const attempts = feedback.attempt;
             const attemptLabel = attempts === 1 ? "correction attempt" : "correction attempts";
-            if (feedback.origin === "completion_review") {
-                return {
-                    ...(code === undefined ? {} : { code }),
-                    message: `The model's answer was rejected by completion review after ${attempts} ${attemptLabel}.`,
-                };
-            }
             if (feedback.origin === "output_contract" || feedback.origin === "response_parse") {
                 return {
                     ...(code === undefined ? {} : { code }),

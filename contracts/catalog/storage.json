@@ -25,7 +25,7 @@
         },
         "version": {
           "state": "declared",
-          "value": 1,
+          "value": 2,
           "detail": "schemaVersion: 1"
         }
       },
@@ -395,8 +395,8 @@
         },
         "version": {
           "state": "declared",
-          "value": 1,
-          "detail": "version: 1"
+          "value": 2,
+          "detail": "version: 2"
         }
       },
       "generation": {
@@ -649,8 +649,8 @@
         },
         "version": {
           "state": "declared",
-          "value": 1,
-          "detail": "version: 1"
+          "value": 2,
+          "detail": "version: 2"
         }
       },
       "generation": {

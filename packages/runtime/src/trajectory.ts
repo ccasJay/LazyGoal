@@ -1222,6 +1222,7 @@ function assertRuntimeFeedback(value: unknown, stage: unknown, attempt: unknown)
     if (value.stage !== stage || value.attempt !== attempt) {
         throw new TrajectoryProtocolError(`${field} stage and attempt must match the event`);
     }
+    // completion_review 来源已随完成审查链路退役；轨迹是只追加日志且没有版本字段，保留该字面量只为读取历史轨迹。
     if (![
         "response_parse", "output_contract", "decision_semantics", "tool_selection", "tool_input",
         "completion_evidence", "completion_review", "memory_patch",

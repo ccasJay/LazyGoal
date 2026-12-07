@@ -21,7 +21,7 @@ import {
 
 function started(
     callId = "call-1",
-    stage?: "think" | "decide" | "completion_review",
+    stage?: "think" | "decide",
 ): ModelCallMetricRecord {
     return {
         recordType: "call_started",
@@ -39,7 +39,7 @@ test("JsonFileMetricsStore persists numeric call facts and restores them in orde
 
     try {
         const store = new JsonFileMetricsStore(directory);
-        const start = started("call-1", "completion_review");
+        const start = started("call-1", "think");
         const finish: ModelCallMetricRecord = {
             recordType: "call_finished",
             goalId: "goal/1",

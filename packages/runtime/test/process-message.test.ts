@@ -27,7 +27,6 @@ import {
     type BoundToolDefinition,
 } from "../../tool-core/src/index";
 import {
-    blockResponse,
     contentBlocks,
     type ContentBlockDraft,
 } from "../../llm-core/test/response-fixtures";
@@ -132,7 +131,6 @@ function textInvalidatedForCall(events: readonly ExecutionStreamEvent[], modelCa
 
 function createHarness(options: {
     readonly respond: (request: LLMRequest, decideCallIndex: number) => LLMResponse;
-    readonly review?: () => LLMResponse;
     readonly execute?: () => { readonly kind: "success"; readonly output: string; readonly summary: string }
         | { readonly kind: "failure"; readonly code: string; readonly message: string; readonly retryable: boolean };
     readonly requireApproval?: boolean;
@@ -148,15 +146,6 @@ function createHarness(options: {
         nativeConversationIdentity: identity,
         async generate(request) {
             requests.push(request);
-            const toolIds = (request.tools ?? []).map((tool) => tool.id);
-            if (toolIds.includes("system_review_completion")) {
-                return options.review?.() ?? blockResponse({
-                    type: "tool_call",
-                    callId: "review-1",
-                    toolId: "system_review_completion",
-                    argumentsJson: JSON.stringify({ result: { kind: "accept" } }),
-                });
-            }
             decideCalls += 1;
             return options.respond(request, decideCalls);
         },
@@ -402,13 +391,6 @@ test("阶段完成由 Runtime 直接记录接受后保留公开正文并继续�
                 { type: "tool_call", callId: `call-${callIndex}`, toolId: "system_wait_for_input", argumentsJson: JSON.stringify({ reason: "等待补充证据" }) },
             );
         },
-        // 阶段完成不再发起模型审查；任何审查调用都会让下面的调用数断言失败。
-        review: () => blockResponse({
-            type: "tool_call",
-            callId: "review-1",
-            toolId: "system_review_completion",
-            argumentsJson: JSON.stringify({ result: { kind: "reject", feedback: "证据不足" } }),
-        }),
     });
     await harness.store.save(createGoalFixture({ withExecutingStage: true }));
     const result = await harness.runner.run({ goalId: "process-message-goal", runId: "process-message-run" });
@@ -423,7 +405,6 @@ test("阶段完成由 Runtime 直接记录接受后保留公开正文并继续�
     assert.equal(trajectory.filter((event) => event.eventType === "run_stage_accepted").length, 1);
     assert.equal(trajectory.some((event) => event.eventType === "run_stage_rejected"), false);
     assert.equal(harness.requests.length, 2);
-    assert.equal(harness.requests.some((request) => (request.tools ?? []).some((tool) => tool.id === "system_review_completion")), false);
     assert.equal(persisted.state.run.currentStage?.status, "accepted");
     const processMessages = persisted.state.messages.filter((message) =>
         message.role === "assistant" && message.purpose === "process");

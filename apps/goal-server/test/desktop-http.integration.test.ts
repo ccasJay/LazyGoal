@@ -1028,7 +1028,6 @@ test("desktop Steer is accepted during a model call and applied to the next requ
         };
         assert.ok(workingContext.execution);
         assert.equal(workingContext.latestSteer?.content, STEER_CONTENT);
-        assert.equal(capturedRequests.some(entry => entry.tools.includes("system_review_completion")), false);
         assert.equal(capturedRequests.length, 2, "the replaced candidate and its successor are the only Decide calls");
         const messages = await request(`${goalPath}/messages?limit=50`);
         assert.equal(messages.status, 200, JSON.stringify(messages.body));

@@ -1170,7 +1170,7 @@ test("JsonFileGoalStore preserves filesystem errors and cleans failed temp files
                     evidenceSequences: [],
                     summary: "不应执行",
                 };
-            }, async () => ({ kind: "accept" })),
+            }),
         });
 
         await assert.rejects(
@@ -1268,7 +1268,7 @@ test("a cross-process waiting Goal resumes with its run and latest snapshot", as
                     evidenceSequences: [],
                     summary: "跨进程恢复后完成",
                 };
-            }, async () => ({ kind: "accept" })),
+            }),
         });
         const ref = { goalId: goal.id, runId: goal.state.run.id };
 

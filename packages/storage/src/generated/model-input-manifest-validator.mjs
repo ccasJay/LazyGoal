@@ -12,7 +12,7 @@ var require_ModelInputManifest_validator = __commonJS({
   "ModelInputManifest-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "type": "object", "properties": { "schemaVersion": { "type": "number", "const": 1 }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "callId": { "type": "string" }, "executionUnitId": { "type": "string" }, "stepIndex": { "type": "number" }, "stage": { "type": "string", "enum": ["think", "decide", "completion_review"] }, "occurredAt": { "type": "string" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/ModelInputManifestMessage" } } }, "required": ["schemaVersion", "goalId", "runId", "callId", "stepIndex", "stage", "occurredAt", "messages"], "additionalProperties": false, "description": "\u6A21\u578B\u8F93\u5165 JSONL \u6E05\u5355\u7684\u6301\u4E45\u5316 DTO\u3002" };
+    var schema12 = { "type": "object", "properties": { "schemaVersion": { "type": "number", "const": 1 }, "goalId": { "type": "string" }, "runId": { "type": "string" }, "callId": { "type": "string" }, "executionUnitId": { "type": "string" }, "stepIndex": { "type": "number" }, "stage": { "type": "string", "enum": ["think", "decide"] }, "occurredAt": { "type": "string" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/ModelInputManifestMessage" } } }, "required": ["schemaVersion", "goalId", "runId", "callId", "stepIndex", "stage", "occurredAt", "messages"], "additionalProperties": false, "description": "\u6A21\u578B\u8F93\u5165 JSONL \u6E05\u5355\u7684\u6301\u4E45\u5316 DTO\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
     var schema13 = { "type": "object", "properties": { "role": { "type": "string", "enum": ["system", "user", "assistant", "tool"] }, "source": { "type": "string", "enum": ["system", "conversation", "section", "working_context", "stage", "request", "native_history"] }, "ref": { "type": "string" }, "callId": { "type": "string" }, "toolId": { "type": "string" }, "reasoning": { "type": "string" }, "toolCalls": { "type": "array", "items": { "$ref": "#/definitions/ModelInputJsonValue" } }, "continuation": { "$ref": "#/definitions/ModelInputJsonValue" } }, "required": ["role", "source", "ref"], "additionalProperties": false, "description": "\u6A21\u578B\u8F93\u5165\u6E05\u5355\u4E2D\u7684\u4E00\u6761\u6D88\u606F\u5F15\u7528\uFF1B\u6B63\u6587\u7531 `ref` \u6307\u5411 SHA-256 \u6587\u4EF6\u3002" };
     var wrapper0 = { validate: validate13 };
@@ -480,7 +480,7 @@ var require_ModelInputManifest_validator = __commonJS({
             }
             errors++;
           }
-          if (!(data6 === "think" || data6 === "decide" || data6 === "completion_review")) {
+          if (!(data6 === "think" || data6 === "decide")) {
             const err17 = { instancePath: instancePath + "/stage", schemaPath: "#/properties/stage/enum", keyword: "enum", params: { allowedValues: schema12.properties.stage.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err17];

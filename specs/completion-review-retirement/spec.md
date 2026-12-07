@@ -72,18 +72,18 @@ flowchart LR
 
 ## 任务
 
-- [ ] //TODO 1. 删除 `StepExecutor` 审查成员与 LLM 执行器实现 → R1.1、R1.2；检查：`rg -n "reviewCompletion"` 零命中且 `npx tsc --noEmit`
-- [ ] //TODO 2. 删除审查请求构建器、响应解码器、工具声明、绑定工厂分支与三条生成契约 → R2.1、R2.2；检查：`npm run contracts:generate -- --check`
-- [ ] //TODO 3. 清理 44 个测试文件（多为空实现桩，含 2 处真实断言）、退役评测脚本与基线夹具、benchmark 脚本替身与错误来源分类表 → R2.1、R4.1、R6.1；检查：`npx tsx --test packages/model-execution/test/*.test.ts`
-- [ ] //TODO 4. 删除运行时阶段分支（模型调用、会话指标、浏览器投影、模型输入阶段）→ R4.1；检查：`rg -n '"completion_review"'`
-- [ ] //TODO 5. 存储 DTO 删除两个词值、两条契约标识升 v2 并重生成 → R3.1、R3.2、R3.3；检查：`--check` 与 `npx tsx --test packages/storage/test/*.test.ts`
-- [ ] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
-- [ ] //TODO 7. 同步受影响包文档与契约清单说明 → R2.2、R3.1；检查：`npm run check:docs`
-- [ ] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
+- [x] //TODO 1. 删除 `StepExecutor` 审查成员与 LLM 执行器实现 → R1.1、R1.2；检查：`rg -n "reviewCompletion"` 零命中且 `npx tsc --noEmit`
+- [x] //TODO 2. 删除审查请求构建器、响应解码器、工具声明、绑定工厂分支与三条生成契约 → R2.1、R2.2；检查：`npm run contracts:generate -- --check`
+- [x] //TODO 3. 清理 44 个测试文件（多为空实现桩，含 2 处真实断言）、退役评测脚本与基线夹具、benchmark 脚本替身与错误来源分类表 → R2.1、R4.1、R6.1；检查：`npx tsx --test packages/model-execution/test/*.test.ts`
+- [x] //TODO 4. 删除运行时阶段分支（模型调用、会话指标、浏览器投影、模型输入阶段）→ R4.1；检查：`rg -n '"completion_review"'`
+- [x] //TODO 5. 存储 DTO 删除两个词值、两条契约标识升 v2 并重生成 → R3.1、R3.2、R3.3；检查：`--check` 与 `npx tsx --test packages/storage/test/*.test.ts`
+- [x] //TODO 6. 轨迹校验器保留只读字面量并标注退役，删除写入端构造 → R5.1；检查：`npx tsx --test packages/runtime/test/trajectory*.test.ts`
+- [x] //TODO 7. 同步受影响包文档与契约清单说明 → R2.2、R3.1；检查：`npm run check:docs`
+- [x] //TODO 8. 执行全量回归与桌面窗口验收 → R6.1；检查：`npm test`、`npm --prefix apps/desktop run test:ui-harness:reuse`
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：passed
+- 验证：605f4610 · 2026-12-07T18:22:22+08:00
+- 结果：R1.1-R5.1：reviewCompletion 与三条契约标识 rg 零命中、npx tsc --noEmit 0 错误、contracts:generate --check 与 check:docs 通过、storage 281/281、trajectory 36/36、model-contracts 46/46、model-request 62/62、model-response 18/18、browser 249/249、session-metrics 18/18；R6.1：worktree 全量 npm test 的 35 条失败与 dev 基线 35 条同名（15 个既有红），零新增失败；桌面窗口验收 picker.spec 与 flow.spec 均 PASSED（构建入口与 --no-build 复用入口各一次）
+- 未决：既有红灯与本 spec 无关（桌面设置页已删、goal-server settings 结构变更、swebench 指标基线、llm-google 流缓冲、model-execution adapter 恢复点），用户已确认按「零新增失败」口径验收

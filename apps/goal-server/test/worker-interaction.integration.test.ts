@@ -92,11 +92,6 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
             const toolNames = tools.flatMap((tool) => typeof tool === "object" && tool !== null && "function" in tool
                 && typeof tool.function === "object" && tool.function !== null && "name" in tool.function
                 && typeof tool.function.name === "string" ? [tool.function.name] : []);
-            if (toolNames.includes("system_review_completion")) {
-                response.writeHead(200, { "content-type": "text/event-stream" });
-                response.end(toolFrames("system_review_completion", { result: { kind: "accept" } }, "interaction-review"));
-                return;
-            }
             runCalls += 1;
             if (runCalls === 2 && route !== "reattached-completion") {
                 response.writeHead(200, { "content-type": "text/event-stream" });

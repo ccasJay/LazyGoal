@@ -293,13 +293,13 @@ test("Goal 范围事件流先同步状态，再按白名单投影活动并覆盖
         visibility: "public",
         durability: "live",
         delivery: "control",
-        payload: { stage: "completion_review", modelCallId: "model-call-2", privatePrompt: "PRIVATE_MODEL_PROMPT" },
+        payload: { stage: "think", modelCallId: "model-call-2", privatePrompt: "PRIVATE_MODEL_PROMPT" },
     });
     assert.deepEqual((await nextEvent(iterator)).value, {
         type: "activity",
         goalId: goal.id,
         runId: "run-2",
-        activity: { kind: "model_started", occurredAt: modelStartedAt, stage: "completion_review", modelCallId: "model-call-2", executionUnitId: "model-unit-2" },
+        activity: { kind: "model_started", occurredAt: modelStartedAt, stage: "think", modelCallId: "model-call-2", executionUnitId: "model-unit-2" },
     });
     rawModel.close();
 

@@ -118,21 +118,19 @@ export async function runGoalIndexSmoke(configPath?: string, output?: string, si
     const adapter: LLMAdapter = {
         generate: async request => {
             const messages = JSON.stringify(request.messages);
-            const result = request.tools?.[0]?.id === "system_review_completion"
-                ? { kind: "accept" }
-                : messages.includes("Update database")
-                    ? {
-                        kind: "complete",
-                        summary: "Database updated to postgresql",
-                        evidenceSequences: [],
-                        memoryPatch: null,
-                        contextNotes: null,
-                    }
-                    : {
-                        kind: "wait",
-                        reason: "Wait for confirmation",
-                        memoryPatch: null,
-                        contextNotes: null,
+            const result = messages.includes("Update database")
+                ? {
+                    kind: "complete",
+                    summary: "Database updated to postgresql",
+                    evidenceSequences: [],
+                    memoryPatch: null,
+                    contextNotes: null,
+                }
+                : {
+                    kind: "wait",
+                    reason: "Wait for confirmation",
+                    memoryPatch: null,
+                    contextNotes: null,
                     };
             return { blocks: [{ index: 0, type: "text", format: "json", text: JSON.stringify({ result }) }] };
         },

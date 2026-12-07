@@ -2457,7 +2457,7 @@ export type BrowserGoalActivityEvent =
     }
     | {
         readonly kind: "model_started";
-        readonly stage?: "think" | "decide" | "completion_review";
+        readonly stage?: "think" | "decide";
         /** @pattern \S */
         readonly modelCallId?: string;
         /** @pattern \S */
@@ -2971,7 +2971,7 @@ export interface BrowserModelInputRecordWire {
      * @maximum 9007199254740991
      * @minimum 1 */
     readonly stepIndex: number;
-    readonly stage: "think" | "decide" | "completion_review";
+    readonly stage: "think" | "decide";
     readonly occurredAt: string;
     readonly messages: readonly BrowserModelInputMessageWire[];
 }
@@ -3009,7 +3009,7 @@ export interface BrowserModelInputSummary {
      * @maximum 9007199254740991
      * @minimum 1 */
     readonly stepIndex: number;
-    readonly stage: "think" | "decide" | "completion_review";
+    readonly stage: "think" | "decide";
     readonly occurredAt: string;
     readonly systemVersion: string;
     readonly systemChanged: boolean;

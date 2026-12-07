@@ -18,7 +18,6 @@ import type { LLMAdapter } from "../packages/llm-core/src/index.js";
  */
 export function scriptedEngineeringRole(): ModelRole {
     const adapter: LLMAdapter = { async generate(request) {
-        if (request.tools?.[0]?.id === "system_review_completion") return { blocks: [{ index: 0, type: "text", format: "plain", text: JSON.stringify({ result: { kind: "accept" } }) }] };
         const messages = JSON.stringify(request.messages);
         const suffix = messages.includes("Continue resolving the original issue using the investigation and verify the change.") || messages.includes("Confirmed. Continue resolving the original issue and verify the change.");
         const payload = request.messages.map(m => { try { return typeof m.content === "string" ? JSON.parse(m.content) : null; } catch { return null; } }).reverse().find(p => p?.phase === "executing");

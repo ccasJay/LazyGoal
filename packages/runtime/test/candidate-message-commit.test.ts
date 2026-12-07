@@ -23,15 +23,9 @@ import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
 function createCandidateExecutor(options: {
     readonly modelCallId: string;
     readonly summaries: readonly string[];
-    readonly review: (attempt: number) => { readonly kind: "accept" | "reject"; readonly feedback?: string };
 }): StepExecutor {
     let decideCalls = 0;
-    let reviewCalls = 0;
     return {
-        async reviewCompletion() {
-            reviewCalls += 1;
-            return options.review(reviewCalls) as never;
-        },
         async decide(input): Promise<DecideStageResult> {
             decideCalls += 1;
             const summary = options.summaries[Math.min(decideCalls - 1, options.summaries.length - 1)]!;
@@ -76,7 +70,6 @@ test("完成候选在审查接受并保存消息后才成为正式答复", async
     const executor = createCandidateExecutor({
         modelCallId: "call-accepted",
         summaries: ["最终答复正文"],
-        review: () => ({ kind: "accept" }),
     });
     const result = await new Runner({
         store,
@@ -108,12 +101,7 @@ test("确定性证据校验拒绝完成结果且不产生正式答复", async ()
     await store.save(initial);
 
     let decideCalls = 0;
-    let reviewCalls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() {
-            reviewCalls += 1;
-            return { kind: "accept" };
-        },
         async decide(input): Promise<DecideStageResult> {
             decideCalls += 1;
             const modelCallId = `call-rejected-${decideCalls}`;
@@ -140,7 +128,6 @@ test("确定性证据校验拒绝完成结果且不产生正式答复", async ()
     if (!result.ok) return;
     assert.equal(result.state.status, "failed");
     assert.equal(decideCalls, 3);
-    assert.equal(reviewCalls, 0);
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.messages.some((message) => message.role === "assistant"
         && message.content === "无效证据的候选"), false);
@@ -159,7 +146,6 @@ test("提交门内的 Steer 冲突弃用旧决策，同一 Run 用新身份完�
     const releaseGate = new Promise<void>((resolve) => { release = resolve; });
     let decideCalls = 0;
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input): Promise<DecideStageResult> {
             decideCalls += 1;
             const modelCallId = `call-steer-${decideCalls}`;
@@ -209,7 +195,6 @@ test("终态 Snapshot 先保存后，迟到的 Interrupt 不能撤回答复", as
     const trajectory = new InMemoryTrajectoryStore();
     await store.save(initial);
     const executor: StepExecutor = {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input): Promise<DecideStageResult> {
             const modelCallId = "call-late-interrupt";
             return {
@@ -338,7 +323,6 @@ function createCompletionExecutor(
     onDecide?: () => void,
 ): StepExecutor {
     return {
-        async reviewCompletion() { return { kind: "accept" }; },
         async decide(input): Promise<DecideStageResult> {
             onDecide?.();
             return {
@@ -403,7 +387,6 @@ test("正式消息通知保留已保存答复的身份与用途", async () => {
     const executor = createCandidateExecutor({
         modelCallId: "call-notify",
         summaries: ["正式答复"],
-        review: () => ({ kind: "accept" }),
     });
     const stream = new GoalSessionStream({
         publisher,

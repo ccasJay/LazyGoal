@@ -40,8 +40,8 @@ export function toolResponseFixture(content: string, request?: Pick<LLMRequest, 
         return toolCallResponse({ callId: "fixture-call", toolId: "system_start_run_stage", argumentsJson: "{}" });
     }
     if (kind === "complete") return textResponse(String(args.summary ?? ""));
-    return toolCallResponse({ callId: "fixture-call", toolId: kind === "accept" || kind === "reject" ? "system_review_completion" : names[kind] ?? "undeclared-fixture-tool",
-        argumentsJson: JSON.stringify(kind === "accept" || kind === "reject" ? { result: decision } : args) });
+    return toolCallResponse({ callId: "fixture-call", toolId: names[kind] ?? "undeclared-fixture-tool",
+        argumentsJson: JSON.stringify(args) });
 }
 
 /** 导出共享构造器，供 fixture 调用方直接使用。 */

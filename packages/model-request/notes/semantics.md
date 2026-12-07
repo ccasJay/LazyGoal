@@ -10,7 +10,6 @@
 | 过程正文去重 | 本次请求实际包含的同身份已结算原生交换覆盖同源过程正文；覆盖按模型调用身份关联，参与预算与选择。 | [模型请求准备](../README.md) | [过程正文去重](../src/process-message-dedup.ts) |
 | 原生块请求历史 | 已筛选的 compatible assistant blocks 原样进入 LLMRequest；正文与调用不在请求组装层复制。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | Section 更新计划 | 基于已筛选 frame 的完整注入、替换与失效。 | [模型请求准备](../README.md) | [差异算法](../src/dynamic-section-diff.ts) |
-| 完成审查请求 | 只声明审查工具的不可裁剪证据请求。 | [模型请求准备](../README.md) | [审查构造](../src/completion-review.ts) |
 | 请求检查 | 只读判断最终控制消息是否要求检查点。 | [模型请求准备](../README.md) | [请求检查](../src/request-inspection.ts) |
 | Working Context | 本轮控制消息的动态负载。Decide 重申当前 Run 最近一条已应用的 Steer。 | [模型请求准备](../README.md) | [消息渲染](../src/render.ts) |
 | 阶段请求绑定 | 使用该次 Run 快照生成工具与对应解码闭包。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |

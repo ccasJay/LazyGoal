@@ -82,9 +82,7 @@ test("真实组合根生命周期 - launch → 多阶段 → waiting → 新 Wor
                 kind: "wait",
                 reason: "等待用户对架构选型的审查与确认",
             };
-        },
-        async () => ({ kind: "accept" }),
-    );
+        });
 
     const runner1 = new Runner({ store, trajectoryStore: trajectory, executor: executor1 });
     const runResult1 = await runner1.run({ goalId: initial.id, runId: "run-integration-1" });
@@ -162,9 +160,7 @@ test("真实组合根生命周期 - launch → 多阶段 → waiting → 新 Wor
                 summary: "已完成第一阶段与数据库连接层实现",
                 evidenceSequences: [],
             };
-        },
-        async () => ({ kind: "accept" }),
-    );
+        });
 
     const runner2 = new Runner({ store, trajectoryStore: trajectory, executor: executor2 });
     // resume 同 Run
@@ -230,9 +226,7 @@ test("真实组合根生命周期 - launch → 多阶段 → waiting → 新 Wor
                 target: "构建索引逻辑",
                 acceptanceCriteria: ["索引读写正常"],
             };
-        },
-        async () => ({ kind: "accept" }),
-    );
+        });
 
     const runner3 = new Runner({ store, trajectoryStore: trajectory, executor: executor3 });
     const runResult3 = await runner3.run({ goalId: initial.id, runId: newRunId });

@@ -213,7 +213,6 @@ function completionAdapter(): LLMAdapter {
     let calls = 0;
     return {
         generate: async (request) => {
-            if (request.tools?.[0]?.id === "system_review_completion") return { ...toolResponseFixture(JSON.stringify({ result: { kind: "accept" } })) };
             calls += 1;
             if (calls === 1) return { ...toolResponseFixture(JSON.stringify({ result: { kind: "tool_discovery", query: "write file" } })) };
             if (calls === 2) {

@@ -70,8 +70,7 @@ function nativeFixtureMessage(content: string, id: string, request: CapturedRequ
         : kind === "task_proposal" ? "system_propose_task_plan"
         : kind === "tool_discovery" ? "system_find_tools"
         : kind === "run_stage_update" ? "system_start_run_stage"
-        : kind === "accept" ? "system_review_completion"
-        // 新协议没有完成工具；未列出的决策种类一律编码成未声明工具，由 Runtime 拒绝。
+        // 未列出的决策种类一律编码成未声明工具，由 Runtime 拒绝。
         : "undeclared-fixture-tool";
     return { role: "assistant", content: "", tool_calls: [{ id, type: "function", function: {
         name,
@@ -79,7 +78,7 @@ function nativeFixtureMessage(content: string, id: string, request: CapturedRequ
             : kind === "tool_discovery" ? { query: args.query }
             : kind === "run_stage_update" ? (Object.keys(request.tools?.find(tool => tool.function.name === name)?.function.parameters.properties ?? {}).length === 0
                 ? {} : { target: args.target, acceptanceCriteria: args.acceptanceCriteria })
-            : kind === "accept" ? { result: { kind } } : args),
+            : args),
     } }] };
 }
 

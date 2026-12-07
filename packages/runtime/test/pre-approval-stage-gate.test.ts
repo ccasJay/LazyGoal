@@ -45,7 +45,6 @@ test("Normal Run keeps its existing write Tool access behind the current RunStag
                 : { kind: "wait", reason: "Wait for the next request" } };
         },
         async think() { throw new Error("Unexpected think"); },
-        async reviewCompletion() { throw new Error("Run is waiting, not completing"); },
     };
     const runner = new Runner({ workspaceRoot: boundaryWorkspaceRoot, store, trajectoryStore: trajectory, executor, toolRegistry: registry, toolPolicy: { evaluate: () => "allow" } });
     const result = await runner.runUntilBlocked({ goalId: initial.id, runId: initial.state.run.id });

@@ -83,9 +83,7 @@ async function runScenario(options: {
                 const failure = failures.shift();
                 if (failure !== undefined) throw failure;
                 return { kind: "wait", reason: "等待外部输入" };
-            },
-            async () => ({ kind: "accept" as const }),
-        );
+            });
         const runner = new Runner({
             store,
             trajectoryStore,
