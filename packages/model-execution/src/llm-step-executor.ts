@@ -8,21 +8,17 @@ import type {
     AgentDecision,
     Goal,
 } from "../../runtime/src/domain";
-import type { DecideOutput, CompletionReviewResult, SystemToolDeclaration } from "../../model-contracts/src/index";
+import type { DecideOutput, SystemToolDeclaration } from "../../model-contracts/src/index";
 import type {
     DecideStageResult,
     StepExecutionInput,
     StepExecutor,
     ThinkExchange,
     ThinkStageResult,
-    CompletionReviewInput,
 } from "../../runtime/src/step-executor";
 import type { ContextCompactor } from "../../context-budget/src/index";
 import type { ModelConversationMessage } from "../../model-view/src/index";
-import {
-    buildStepRequest,
-    buildCompletionReviewRequest,
-} from "../../model-request/src/index";
+import { buildStepRequest } from "../../model-request/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 import type { PromptBundleRenderer } from "../../prompt-renderer/src/index";
 import type { TrajectoryModelContextAssembler } from "../../model-context/src/index";
@@ -51,7 +47,6 @@ import {
 import {
     assertNativeResponseIdentity,
     classifyDecideResponse,
-    decodeCompletionReviewResponse,
     decodeThinkResponse,
     decodeToolCallOutcome,
     nativeResponseMessage,
@@ -256,44 +251,6 @@ export class LLMStepExecutor implements StepExecutor {
             return await this.executeDecideStage(input, true, input.thinkHistory);
         } catch (error) {
             throw toModelStageFeedback(error, input, "decide");
-        }
-    }
-
-    /**
-     * 使用当前 Decide 模型独立核查完成候选；只公开调用生命周期，不公开模型文本或调用参数。
-     * @param input - Runtime 已校验的候选与完整提交事实。
-     * @returns 从唯一 system_review_completion 调用解码的接受或具体缺口反馈；不改写候选、不提交状态。
-     * @throws 调用或预算失败原样抛出；协议错误交由 Decide 纠错链处理。
-     * @example
-     * ```ts
-     * const review = await executor.reviewCompletion({ ...input, candidate, evidence: [] });
-     * ```
-     */
-    async reviewCompletion(input: CompletionReviewInput): Promise<CompletionReviewResult> {
-        const diagnostics: unknown[] = [];
-        try {
-            const binding = this.bindingProvider.current();
-            const { request } = buildCompletionReviewRequest(input, {
-                modelContextPolicy: binding.modelContextPolicy,
-                ...(binding.modelCapabilities === undefined ? {} : { modelCapabilities: binding.modelCapabilities }),
-            });
-            const { response } = await this.callModelForStage(
-                binding.decideAdapter, request, input, binding.modelCapabilities, "completion_review", [], [],
-            );
-            return decodeCompletionReviewResponse(response, {
-                onDiagnostic: diagnostic => diagnostics.push(diagnostic),
-            });
-        } catch (error) {
-            throw toModelStageFeedback(error, input, "decide");
-        } finally {
-            if (diagnostics.length > 0) {
-                await recordLlmDiagnosticTrace({
-                    sink: this.traceSink,
-                    identity: traceIdentity(input.goal),
-                    kind: "model_output_diagnostic",
-                    payload: { stage: "completion_review", diagnostics },
-                });
-            }
         }
     }
 

@@ -57,7 +57,6 @@ export {
     MAX_MODEL_REQUEST_ATTEMPTS,
     ModelRequestRetriesExhaustedError,
 } from "./model-request-failure";
-export { CompletionReviewInputBudgetError } from "./step-executor";
 export type {
     ModelRequestAttemptFailure,
 } from "./model-request-failure";
@@ -226,8 +225,6 @@ export type {
 export { createStepExecutor } from "./step-executor";
 export type { StepExecutor } from "./step-executor";
 export type {
-    CompletionReviewCandidate,
-    CompletionReviewInput,
     DecideStageResult,
     ModelContextFrameForStage,
     PublicTextBlock,

@@ -1,5 +1,4 @@
 import type {
-    CompletionReviewResult,
     DecideOutput,
     ModelAssistantMessage,
 } from "../../model-contracts/src/index";
@@ -13,7 +12,7 @@ import type { ContextLookupResult } from "./context-retrieval";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
 import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
-import type { ModelContextFramePayload, ModelResponseForm, TrajectoryEvent } from "./trajectory";
+import type { ModelContextFramePayload, ModelResponseForm } from "./trajectory";
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { ToolDiscoveryResult } from "./tool-discovery";
 
@@ -223,66 +222,12 @@ export interface StepExecutionInput {
     readonly runtimeFeedback?: RuntimeFeedback;
 }
 
-import type { RunStageState } from "./run-stage";
-
-/**
- * 待审查的完成候选类型。
- *
- * @remarks
- * 可以是中间阶段完成候选（`run_stage_complete`）或 Run 最终交付候选（`complete`）。
- */
-export type CompletionReviewCandidate = Extract<AgentDecision, { readonly kind: "complete" | "run_stage_complete" }>;
-
-/**
- * 已通过 Runtime 契约及证据引用校验的完成候选输入。
- *
- * @remarks
- * evidence 只包含当前已提交边界内的引用事实及其 Action 来源；正文不得截断后默认为充分。
- * 若为中间阶段审查，核查阶段目标及完成条件；若为最终交付审查，核查当前阶段与用户整体要求。
- * 审查不得执行 Tool、修改 Goal 或应用候选 Patch。Think 输出不作为审查证据。
- *
- * @example
- * ```ts
- * const input: CompletionReviewInput = { ...stepInput, candidate, evidence: [] };
- * ```
- */
-export interface CompletionReviewInput extends StepExecutionInput {
-    /** 待审查的完成候选，可为中间阶段完成或 Run 最终交付。 */
-    readonly candidate: CompletionReviewCandidate;
-    /** 当前候选引用的已提交证据事实及其来源。 */
-    readonly evidence: readonly TrajectoryEvent[];
-    /** 当前 Run 的当前活动阶段说明与修订状态（若有）。 */
-    readonly currentStage?: RunStageState;
-    /** 同一 Run 中已接受阶段的历史原始证据（供最终交付审查整体核验）。 */
-    readonly historicalAcceptedEvidence?: readonly TrajectoryEvent[];
-}
-
-/**
- * 完成审查的必要输入超过当前模型预算，候选回复不得据此提交。
- *
- * @remarks
- * Agent 在审查模型调用前抛出；Runtime 以独立的执行错误码结算 Run。
- *
- * @example
- * ```ts
- * throw new CompletionReviewInputBudgetError();
- * ```
- */
-export class CompletionReviewInputBudgetError extends RangeError {
-    readonly code = "COMPLETION_REVIEW_INPUT_TOO_LARGE" as const;
-
-    constructor() {
-        super("Required completion review input exceeds the model budget");
-        this.name = "CompletionReviewInputBudgetError";
-    }
-}
-
 /**
  * Agent 与 Runtime 之间的分阶段执行边界。
  *
  * @remarks
- * 实现必须接收当前 Profile 已授权的 ToolDefinition，并提供 Decide、Think 和完成审查。
- * Runner 管理循环、Think 检查点与提交；中间阶段完成须经审查，Run 的最终完成须通过确定性门禁。
+ * 实现必须接收当前 Profile 已授权的 ToolDefinition，并提供 Decide 与 Think。
+ * Runner 管理循环、Think 检查点与提交；完成候选由 Runner 经确定性门禁后直接提交。
  * 实现只应读取传入 Goal，不应自行持久化、执行 Tool 或修改它；Runner 负责状态转换、
  * 授权、Tool 编排和保存。
  *
@@ -298,22 +243,10 @@ export class CompletionReviewInputBudgetError extends RangeError {
  *   async think() {
  *     throw new Error("unsupported");
  *   },
- *   async reviewCompletion() { return { kind: "accept" }; },
  * };
  * ```
  */
 export interface StepExecutor {
-    /**
-     * 核查完整交付与事实支持；只返回审查结果，不执行业务工具或提交候选。
-     * @param input - Runtime 已校验的候选、当前请求和提交证据。
-     * @returns 接受或包含具体缺口的拒绝；接受后仍由 Runner 提交。
-     * @throws 模型调用、预算或协议失败时抛出；Runner 保留 Decide 纠错恢复边界。
-     * @example
-     * ```ts
-     * const result = await executor.reviewCompletion({ ...input, candidate, evidence: [] });
-     * ```
-     */
-    reviewCompletion(input: CompletionReviewInput): Promise<CompletionReviewResult>;
     /**
      * 执行一次 Decide 阶段。
      *
@@ -370,7 +303,6 @@ export interface StepExecutor {
  * 遇到未预期的 Think 阶段时抛出未支持异常。
  *
  * @param handler - 决策生成函数、决策列表或单个决策。
- * @param reviewCompletion - 显式提供的审查实现；没有默认放行。
  * @returns 完整的阶段化 StepExecutor。
  *
  * @example
@@ -379,7 +311,7 @@ export interface StepExecutor {
  *     kind: "complete",
  *     summary: "完成",
  *     evidenceSequences: [],
- * }), async () => ({ kind: "accept" }));
+ * }));
  * ```
  */
 export function createStepExecutor(
@@ -387,11 +319,9 @@ export function createStepExecutor(
         | AgentDecision
         | readonly AgentDecision[]
         | ((input: StepExecutionInput & { readonly thinkHistory?: readonly ThinkExchange[] }) => Promise<AgentDecision> | AgentDecision),
-    reviewCompletion: StepExecutor["reviewCompletion"],
 ): StepExecutor {
     if (typeof handler === "function") {
         return {
-            reviewCompletion,
             async decide(input) {
                 const decision = await handler(input);
                 return { kind: "decision", decision };
@@ -407,7 +337,6 @@ export function createStepExecutor(
     const decisions = Array.isArray(handler) ? [...handler] : [handler];
     let index = 0;
     return {
-        reviewCompletion,
         async decide() {
             const decision = decisions[index++];
             if (decision === undefined) throw new Error("no more decisions in StepExecutor");
@@ -418,5 +347,3 @@ export function createStepExecutor(
         },
     };
 }
-
-export type { CompletionReviewResult };
