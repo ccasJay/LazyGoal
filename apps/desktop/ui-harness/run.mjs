@@ -20,10 +20,22 @@ const bundlePath = join(
 const appBinary = join(bundlePath, "Contents", "MacOS", "lazygoal-desktop");
 const sidecarDirectory = join(bundlePath, "Contents", "Resources", "sidecar");
 const wdioBin = join(appRoot, "node_modules", "@wdio", "cli", "bin", "wdio.js");
+const buildStampPath = join(appRoot, "src-tauri", "target", "ui-harness", ".harness-build.json");
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const artifacts = join(harnessRoot, ".artifacts", stamp);
 const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
+
+const args = process.argv.slice(2);
+const unsupported = args.filter(arg => arg !== "--no-build");
+if (unsupported.length > 0) {
+  process.stderr.write(`Usage: node ui-harness/run.mjs [--no-build]\n`);
+  process.exit(2);
+}
+
+/** 不构建时复用 `src-tauri/target/ui-harness/` 中已有的测试应用，版本差异交给调用者判断。 */
+const reuseBundle = args.includes("--no-build");
+const previousBuild = reuseBundle ? await readBuildStamp() : null;
 
 let workspace;
 let exitCode = 1;
@@ -32,6 +44,8 @@ const report = {
   startedAt: new Date().toISOString(),
   artifacts,
   appBinary,
+  buildMode: reuseBundle ? "reuse" : "build",
+  bundle: previousBuild,
   headSha: gitValue(["rev-parse", "HEAD"]),
   workingTreeDirty: (gitValue(["status", "--porcelain"]) ?? "").length > 0,
   specs: [],
@@ -40,7 +54,12 @@ const report = {
 
 try {
   workspace = await createWorkspace();
-  await buildHarness();
+  if (reuseBundle) {
+    await reuseExistingBundle(previousBuild);
+  } else {
+    await buildHarness();
+    await writeBuildStamp();
+  }
   await stopStaleProcesses();
 
   const picker = await runSpec("project picker", join(harnessRoot, "test", "picker.spec.mjs"));
@@ -263,6 +282,53 @@ async function buildHarness() {
   });
   if (!existsSync(appBinary)) {
     throw new Error(`the harness app binary was not produced at ${appBinary}`);
+  }
+}
+
+/** 记录本次构建对应的源码版本，供 `--no-build` 启动时对照。 */
+async function writeBuildStamp() {
+  const record = {
+    builtAt: new Date().toISOString(),
+    headSha: gitValue(["rev-parse", "HEAD"]),
+    workingTreeDirty: (gitValue(["status", "--porcelain"]) ?? "").length > 0,
+    appBinary,
+  };
+  await mkdir(dirname(buildStampPath), { recursive: true });
+  await writeFile(buildStampPath, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** 读取上一次构建留下的版本戳；缺失或损坏时返回 `null`。 */
+async function readBuildStamp() {
+  try {
+    return JSON.parse(await readFile(buildStampPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 复用已有测试应用启动，不重新构建。
+ *
+ * @remarks 只报告产物与当前源码的版本差异，不阻塞运行：是否接受陈旧产物由调用者决定。
+ */
+async function reuseExistingBundle(previous) {
+  if (!existsSync(appBinary)) {
+    throw new Error(
+      `no reusable harness build at ${appBinary}; run \`npm --prefix apps/desktop run test:ui-harness\` first`,
+    );
+  }
+  process.stdout.write("\n=== reusing the existing harness build; no rebuild ===\n");
+  if (previous === null) {
+    process.stdout.write("no build stamp recorded; the bundle's source revision is unknown\n");
+    return;
+  }
+  process.stdout.write(`bundle built at ${previous.builtAt} from ${previous.headSha ?? "(unknown revision)"}\n`);
+  const currentSha = gitValue(["rev-parse", "HEAD"]);
+  if (previous.headSha !== currentSha) {
+    process.stdout.write(`warning: the bundle was built from ${previous.headSha ?? "(unknown)"}, HEAD is ${currentSha ?? "(unknown)"}\n`);
+  }
+  if ((gitValue(["status", "--porcelain"]) ?? "").length > 0) {
+    process.stdout.write("warning: the working tree is dirty; the bundle may predate your source changes\n");
   }
 }
 

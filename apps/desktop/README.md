@@ -58,6 +58,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
 1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。
 2. 从没有设置文件的 Home 启动，配置 Provider，在首次发送前为各 Goal 选择工作模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新（含 Goal Board 范围与后端快照核对）及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
 
+两个入口共用同一批用例，构建与否由调用者选择：
+
+- `npm --prefix apps/desktop run test:ui-harness` 先完成四步构建再运行，用于源码改动后的验收。构建成功时写入 `src-tauri/target/ui-harness/.harness-build.json`，记录产物对应的提交与工作区脏标记。
+- `npm --prefix apps/desktop run test:ui-harness:reuse` 跳过构建，直接启动已有测试应用。入口依据该版本戳报告产物与当前源码的差异；不一致或工作区脏时只告警，是否接受陈旧产物由调用者判断。产物缺失时明确失败并指向构建入口。
+
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
 
 文件产物用例从桌面窗口点击 **Open file** 和 **Reveal in Finder**，断言接口响应以及文件操作的绝对路径和参数。测试 sidecar 将 `/usr/bin/open` 调用记录到该轮的 `native-open.jsonl`，避免启动编辑器和 Finder 窗口。
