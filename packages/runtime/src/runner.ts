@@ -5759,6 +5759,15 @@ class RunExecutor {
                         if (error.original instanceof TrajectoryCommitMarkerError) {
                             throw error.original;
                         }
+                        // Steer 在模型流内打断了提交：已提交的正文增量先采纳，再交回
+                        // 同一个 pending Steer 处理器重采样，信号不得退化为阶段终态。
+                        if (error.original instanceof PendingSteerAcceptedError) {
+                            if (error.committedGoal !== undefined) {
+                                goal = error.committedGoal;
+                            }
+                            goal = await this.applyPendingSteers(goal, control);
+                            continue;
+                        }
                         if (error.committedGoal !== undefined) {
                             goal = error.committedGoal;
                         }
