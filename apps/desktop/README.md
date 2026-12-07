@@ -69,6 +69,19 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
 
+### Linux 启动预览（WebdriverIO）
+
+Linux 验收直接启动从 amd64 `.deb` 解包出的生产应用，用外部 `tauri-driver` 和 `WebKitWebDriver` 读取原生 WebView。它不启用 `ui-harness` feature、不加载测试 IPC，也不用 Chrome 替代原生窗口；现有 macOS harness 不变。
+
+在配有 Xvfb、xauth、DBus、Openbox、wmctrl 和 `webkit2gtk-driver` 的 Linux 上，使用 Node.js 24.22.1 以上的 24.x 版本：
+
+```bash
+cargo install tauri-driver --version 2.2.0 --locked
+npm --prefix apps/desktop run test:ui-harness:linux -- /absolute/path/lazygoal.deb
+```
+
+测试在独立的 X11 会话和临时 Home 中运行，核对启动预览、最大化与还原时的 WebView 变化，以及关窗后原生宿主、sidecar 和回环端口退出。项目、Provider 与 Goal 均保持禁用；不连接模型服务。截图和诊断留在 `ui-harness/.artifacts/linux-preview.*`，公开仓库的 CI 不上传这些文件。无可用虚拟显示的环境不能完成此测试。
+
 ## 打包
 
 ### macOS arm64

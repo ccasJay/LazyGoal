@@ -84,6 +84,8 @@ Linux 预览包用同一 sidecar 资源布局与独立下载校验的 x64 Node�
 
 WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。
 
+Linux 预览的 WDIO 独立入口使用外部 `tauri-driver` 和 `WebKitWebDriver`，在临时 X11 会话中测试解包后的原始生产程序。它不加载内嵌驱动、测试 IPC 或项目场景。见 [Linux 原生窗口验收](../README.md#linux-启动预览webdriverio)。
+
 ## 边界与限制
 
 - macOS 完整包只支持 arm64；Linux amd64 只提供启动预览。
