@@ -83,6 +83,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：passed
-- 验证：987951b0 · 2026-12-08T19:21:17+08:00
-- 结果：WDIO harness 快照缺陷根治：vendor tauri-plugin-wdio-webdriver 2.0.0-next.0 进仓库（[patch.crates-io]），macOS take_screenshot 前双 rAF 等帧（evaluateJavaScript completion 等 Promise resolve，500ms 兜底防离屏悬挂，eval 失败降级告警不阻断截图）。根因：takeSnapshotWithConfiguration 只取已提交合成帧，真实 goal 重负载后 WKWebView 帧提交滞后数秒；afterScreenUpdates 默认 YES 覆盖不了 WebContent 侧在途提交。验证：验收脚本删除全部人为等帧（pause/execute 往返），复刻曾拍出旧帧的裸模式重跑真实 goal——1 passing（12.2s），4 视图 × day/night + 设置页 5 对截图 MD5 互异，夜相确为夜色，10 张逐图复核通过；cargo check 0 error；新 bundle 已 rsync 至主 checkout harness 路径。今后任何 WDIO 脚本截图无需再遵守往返纪律。
+- 验证：6780dcff · 2026-12-08T23:33:47+08:00
+- 结果：合并交付：feat/goal-board-view-adoption 经冲突解决合入 dev（merge commit e15e8e3a，含 windowbar 保留删除、权限菜单取上游按钮版 .permission-option、轨迹 runbar 保留分页重试并套 chip、main.tsx 主题早应用 × ComposerKeyboardProvider 合并）。合并 origin/dev 上游 101 文件行为改动后重打包 harness 复跑全量 WDIO 验收：真实 goal 1 passing（15.8s），4 视图 × day/night + 设置页 5 对截图 MD5 互异，逐张读图复核通过，持久化断言通过。合并树前端构建 0 error。
 - 未决：无
