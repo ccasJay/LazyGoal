@@ -1580,6 +1580,8 @@ export interface BrowserSettingsModel {
      */
     readonly maxOutputTokens?: number;
     readonly reasoning?: boolean;
+    /** 文件里声明的推理档位；设置编辑器保持未经编辑的模型事实。 */
+    readonly reasoningEfforts?: readonly BrowserReasoningEffort[];
     readonly vision?: boolean;
     readonly tools?: boolean;
     readonly supportsRequiredToolChoice?: boolean;

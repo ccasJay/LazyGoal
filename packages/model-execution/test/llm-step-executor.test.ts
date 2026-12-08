@@ -7,6 +7,7 @@ import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
 import { readAssistantText, readModelMessageText, readModelToolCalls } from "../../llm-core/src/index";
 import { readToolCalls } from "../../llm-core/src/index";
+import { ExecutionAbortedError } from "../../execution-control/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
@@ -646,26 +647,55 @@ test("Runner 将无工具普通正文直接保存为完成答复", async () => {
     assert.deepEqual((await store.restore(goalId))?.state.run, result.state);
 });
 
-test("Runner 保留 Adapter 阶段恢复点并传播原始错误，不伪造 Decision", async () => {
+test("Runner 结算 Adapter 硬失败并保留原始诊断，不伪造 Decision", async () => {
     const store = new InMemoryGoalStore();
     const adapterError = new Error("供应商连接失败");
     const adapter = new RejectingAdapter(adapterError);
-    const executor = createExecutor(adapter);
     const trajectoryStore = createInMemoryTrajectoryStore();
-    const runner = new Runner({
-        store,
-        executor,
-        trajectoryStore,
-    });
+    const runner = new Runner({ store, executor: createExecutor(adapter), trajectoryStore });
+    const runId = "run-adapter";
+    await createStoredGoal(store, runId);
 
-    await createStoredGoal(store, "run-adapter");
-    await assert.rejects(runner.run({ goalId: goalId, runId: "run-adapter" }), adapterError);
+    const result = await runner.run({ goalId, runId });
+
+    assert.ok(result.ok);
+    assert.equal(result.state.status, "failed");
+    assert.equal(result.state.stepCount, 0);
+    assert.equal(result.state.lastStep, undefined);
+    assert.equal(result.state.pendingModelRepair, undefined);
+    assert.deepEqual(result.state.stopReason, {
+        kind: "execution_error", code: "INVALID_AGENT_DECISION", message: adapterError.message,
+    });
+    assert.equal(adapter.requests.length, 1);
+    const snapshot = await store.restore(goalId);
+    assert.deepEqual(snapshot?.state.run, result.state);
+    assert.equal(snapshot?.state.messages.some(message => message.content === adapterError.message), false);
+    const errors = (await trajectoryStore.read({ goalId, runId })).filter(event => event.eventType === "execution_error");
+    assert.equal(errors.length, 1);
+    assert.deepEqual(errors[0]?.payload, {
+        type: "execution_error", code: "INVALID_AGENT_DECISION", message: adapterError.message,
+    });
+});
+
+test("Runner 传播 Adapter 中止并保留仍在运行的阶段恢复点", async () => {
+    const store = new InMemoryGoalStore();
+    const interruption = new ExecutionAbortedError("Adapter interrupted");
+    const adapter = new RejectingAdapter(interruption);
+    const trajectoryStore = createInMemoryTrajectoryStore();
+    const runner = new Runner({ store, executor: createExecutor(adapter), trajectoryStore });
+    const runId = "run-adapter-aborted";
+    await createStoredGoal(store, runId);
+
+    await assert.rejects(runner.run({ goalId, runId }), (error: unknown) => error === interruption);
 
     assert.equal(adapter.requests.length, 1);
     const snapshot = await store.restore(goalId);
     assert.equal(snapshot?.state.run.status, "running");
+    assert.equal(snapshot?.state.run.stepCount, 0);
+    assert.equal(snapshot?.state.run.lastStep, undefined);
     assert.ok(snapshot?.state.run.pendingModelRepair);
-    assert.notEqual(snapshot?.state.messages.at(-1)?.content, adapterError.message);
+    assert.equal(snapshot?.state.messages.some(message => message.content === interruption.message), false);
+    assert.equal((await trajectoryStore.read({ goalId, runId })).some(event => event.eventType === "execution_error"), false);
 });
 
 test("LLMStepExecutor: 连续调用能感知 bindingProvider 发布的新 generation 和新 Adapter", async () => {

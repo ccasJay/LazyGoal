@@ -1,5 +1,5 @@
-import { Activity, ListTree } from "lucide-react";
-import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { Activity, ListChecks, ListTree } from "lucide-react";
+import { TabsList, TabsTrigger } from "./ui/tabs";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { selectConnectionPresentation } from "../connection-presentation";
@@ -7,6 +7,7 @@ import { sessionStatus, sessionStatusTone, type SessionTab } from "../types";
 
 function SessionTabIcon({ tab }: { tab: SessionTab }) {
   if (tab === "Trajectory") return <ListTree size={16} aria-hidden="true" />;
+  if (tab === "Plan") return <ListChecks size={16} aria-hidden="true" />;
   return <Activity size={16} aria-hidden="true" />;
 }
 
@@ -23,33 +24,21 @@ function SessionTabIcon({ tab }: { tab: SessionTab }) {
  * ```
  */
 export function SessionViewTabs() {
-  const { session, sessionTab, setSessionTab, setTrajectoryTarget, draftSessionOpen } = useGoalSessionContext();
+  const { session, setTrajectoryTarget, draftSessionOpen } = useGoalSessionContext();
   if (!draftSessionOpen && session === null) return null;
   const tabs = session?.goalPlan === undefined
     ? (["Activity", "Trajectory"] as const)
     : (["Activity", "Plan", "Trajectory"] as const);
-  const select = (value: string) => {
-    setTrajectoryTarget(null);
-    setSessionTab(value as SessionTab);
-  };
   return (
     <div className="session-view-tabs">
-      <Tabs value={sessionTab} onValueChange={select}>
-        <TabsList className="session-tab-buttons">
-          {draftSessionOpen
-            ? <TabsTrigger value="Activity" aria-label="Activity" title="Activity"><SessionTabIcon tab="Activity" /></TabsTrigger>
-            : tabs.map((tab) => (
-              <TabsTrigger value={tab} onClick={() => select(tab)}
-                key={tab}
-                aria-label={tab}
-                title={tab}
-                aria-pressed={sessionTab === tab}
-              >
-                <SessionTabIcon tab={tab} />
-              </TabsTrigger>
-            ))}
-        </TabsList>
-      </Tabs>
+      <TabsList className="session-tab-buttons" aria-label="Goal session view">
+        {(draftSessionOpen ? (["Activity"] as const) : tabs).map(tab => (
+          <TabsTrigger key={tab} value={tab} onClick={() => setTrajectoryTarget(null)}
+            aria-label={tab} title={tab}>
+            <SessionTabIcon tab={tab} />
+          </TabsTrigger>
+        ))}
+      </TabsList>
     </div>
   );
 }
@@ -82,7 +71,7 @@ export function SessionStatus() {
   return (
     <div className="session-state">
       <span className={`task-state ${tone}`}>
-        <RunStatusIcon status={tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
+        <RunStatusIcon status={tone === "interrupted" ? "interrupted" : tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
         {sessionStatus(session)}
       </span>
       <span className={`stream-state ${connection.state === "linked" ? "connected" : ""}`} title={connection.detail}>

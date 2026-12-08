@@ -30,10 +30,10 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; liveTextSourceKeys?: ReadonlySet<string>; currentRunPresent?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; liveTextSourceKeys?: ReadonlySet<string>; currentRunPresent?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
-    loadingEarlier={options.loadingEarlier ?? false}
+    loadingEarlier={options.loadingEarlier ?? false} earlierActivityFailed={options.earlierActivityFailed}
     showExecutionFacts={options.showExecutionFacts ?? true} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
     livePreviews={options.livePreviews} liveTextSourceKeys={options.liveTextSourceKeys} currentRunPresent={options.currentRunPresent}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
@@ -605,12 +605,12 @@ test("Run 展开状态未记录时默认展开", () => {
   assert.equal(isRunExpanded(new Map([["run-2", true]]), "run-3"), true);
 });
 
-test("loading earlier history is announced without a load action", () => {
+test("loading earlier history is announced and the action is disabled", () => {
   const html = render([
     { kind: "message", itemId: "message:run-1", runId: "run-1", role: "assistant", content: "Current answer", position: position(1) },
   ], { olderAvailable: true, loadingEarlier: true });
   assert.match(html, /Loading earlier activity…/);
-  assert.doesNotMatch(html, /Load earlier activity/);
+  assert.match(html, /aria-disabled="true"[^>]*>Load earlier activity/);
 });
 
 test("非当前 Run 默认展示其执行细节", () => {
@@ -786,4 +786,16 @@ test("an exhausted model request offers manual retry only for the retryable fail
     { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: position(0) },
   ];
   assert.doesNotMatch(timeline(runningModelRun), /Retry run/);
+});
+
+test("failed history pages leave the loaded records and announce a retry only while more history exists", () => {
+  const items: SessionTimelineEntry[] = [
+    { kind: "message", itemId: "message:run-1", presentationKey: "answer", runId: "run-1",
+      role: "assistant", purpose: "answer", content: "Current answer", position: position(1) },
+  ];
+  const failure = render(items, { olderAvailable: true, earlierActivityFailed: true });
+  assert.match(failure, /role="status">Could not load earlier activity/);
+  assert.match(failure, />Retry earlier activity</);
+  assert.match(failure, /Current answer/);
+  assert.doesNotMatch(render(items, { earlierActivityFailed: true }), /Retry earlier activity|Could not load earlier activity/);
 });

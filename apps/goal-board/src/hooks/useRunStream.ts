@@ -113,6 +113,12 @@ export function useRunStream({
   const selectedGoalId = view?.goalId ?? null;
   const session = snapshot?.goal ?? null;
   const hasSession = session !== null;
+  const [restartRequest, setRestartRequest] = useState<{ readonly view: GoalView } | null>(null);
+  const reconnect = useCallback(() => {
+    if (view === null || !ownsView(view)) return;
+    disconnect(view);
+    setRestartRequest({ view });
+  }, [view, ownsView, disconnect]);
   const [outputDisplay, setOutputDisplay] = useState(EMPTY_SESSION_OUTPUT_DISPLAY);
   const [liveEvents, setLiveEvents] = useState<OrderedGoalEvent[]>([]);
   const [progressEntries, setProgressEntries] = useState<readonly ExecutionProgressEntry[]>([]);
@@ -582,7 +588,7 @@ export function useRunStream({
 
     const listen = async () => {
       // 重建订阅后先等新连接的 state_sync 确认权威状态，再接收后续进度。
-      let reconnected = false;
+      let reconnected = restartRequest?.view === view;
       while (active()) {
         const reads = new AbortController();
         connectionReads = reads;
@@ -766,6 +772,7 @@ export function useRunStream({
             }
           }
         } catch (error) {
+          if (!active()) return;
           const rejection = streamRejectionReason(error);
           if (rejection !== undefined) {
             // 明确拒绝不会再自行恢复：停止重试，保留已确认内容并标记可能过期。
@@ -803,7 +810,7 @@ export function useRunStream({
       if (release.cancelPendingFrames) textBatcher.dispose();
     };
   }, [acceptDelta, applyEvent, closeSource, commitPreview, currentState, disconnect, hasSession, nextLiveOrder,
-    onSessionConfirmed, ownsView, reject, resetPreview, textBatcher, view]);
+    onSessionConfirmed, ownsView, reject, resetPreview, restartRequest, textBatcher, view]);
 
   const liveTextSourceKeys = new Set<string>();
   const currentRunId = session?.currentRunId;
@@ -834,5 +841,6 @@ export function useRunStream({
     stateStale: connection.stale || connection.staleScopes.includes("session"),
     streamSynced: connection.synced,
     streamRejection: connection.rejection ?? null,
+    reconnect,
   };
 }

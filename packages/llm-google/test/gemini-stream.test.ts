@@ -156,7 +156,10 @@ test("真实 SDK 流按 Part 顺序分离文本、thought 与整块函数参数�
 
 test("strict 结构化流缓冲原文，投影完成后才交付唯一规范块", async () => {
     const bundle = createModelOutputContractBundle({ kind: "executing", authorizedTools: [] });
-    const rawText = JSON.stringify({ result: { kind: "complete", summary: "完成", memoryPatch: "__lazygoal_null__", evidenceSequences: "12,15" } });
+    const rawText = JSON.stringify({ result: {
+        kind: "run_stage_complete", stageId: "stage-1", summary: "完成",
+        memoryPatch: "__lazygoal_null__", evidenceSequences: "12,15", contextNotes: null,
+    } });
     const recorded: { path: string; body: Record<string, any> }[] = [];
     await withServer(async (incoming, outgoing) => {
         recorded.push({ path: incoming.url ?? "", body: await readBody(incoming) });
@@ -196,9 +199,14 @@ test("strict 结构化流缓冲原文，投影完成后才交付唯一规范块"
         const block = streamed.blocks[0];
         assert.equal(block?.type === "text" ? block.format : undefined, "json");
         const projected = JSON.parse(readAssistantText(streamed));
-        assert.equal(projected.result.kind, "complete");
-        assert.equal(projected.result.memoryPatch, null);
-        assert.deepEqual(projected.result.evidenceSequences, [12, 15]);
+        assert.deepEqual(projected.result, {
+            kind: "run_stage_complete", stageId: "stage-1", summary: "完成",
+            memoryPatch: null, evidenceSequences: [12, 15], contextNotes: null,
+        });
+        // 验证逆投影产物能由同一请求契约解码，而不仅是形似有效 JSON。
+        const decision = bundle.decode(projected);
+        assert.ok(decision.kind === "run_stage_complete");
+        assert.deepEqual(decision.evidenceSequences, [12, 15]);
         // generate 与 stream 共用同一投影规则。
         assert.equal(readAssistantText(streamed), readAssistantText(generated));
         assert.deepEqual(streamed.blocks, generated.blocks);

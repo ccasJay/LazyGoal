@@ -87,6 +87,8 @@ export interface SessionTimelineProps {
   readonly olderAvailable: boolean;
   /** 是否正在自动读取更早的 Activity 页。 */
   readonly loadingEarlier?: boolean;
+  /** 更早一页读取失败时在现有记录上方报告原因，并让用户手动重试。 */
+  readonly earlierActivityFailed?: boolean;
   /** 是否显示技术事实；公开 Think 摘要、工具摘要、异常及 Run／阶段边界始终可见。 */
   readonly showExecutionFacts: boolean;
   /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
@@ -216,6 +218,7 @@ export function SessionTimeline({
   runStatus,
   olderAvailable,
   loadingEarlier = false,
+  earlierActivityFailed = false,
   showExecutionFacts,
   livePreviews = [],
   liveTextSourceKeys,
@@ -442,12 +445,18 @@ export function SessionTimeline({
 
   return (
     <div className="session-timeline-feed" data-testid="session-timeline">
-      {loadingEarlier && <div className="history-note" role="status">Loading earlier activity…</div>}
-      {olderAvailable && !loadingEarlier && (
+      {olderAvailable && (
         <div className="history-note">
-          <span>{olderItemCount > 0 ? `${olderItemCount} earlier items` : "Earlier activity"}</span>
+          <span role="status">
+            {loadingEarlier ? "Loading earlier activity…"
+              : earlierActivityFailed ? "Could not load earlier activity. Already loaded records are still available."
+                : olderItemCount > 0 ? `${olderItemCount} earlier items` : "Earlier activity"}
+          </span>
           {onLoadEarlier !== undefined && (
-            <Button variant="outline" size="sm" type="button" onClick={onLoadEarlier}>Load earlier activity</Button>
+            <Button variant="outline" size="sm" type="button" data-load-earlier aria-disabled={loadingEarlier}
+              onClick={() => { if (!loadingEarlier) onLoadEarlier(); }}>
+              {earlierActivityFailed ? "Retry earlier activity" : "Load earlier activity"}
+            </Button>
           )}
         </div>
       )}
@@ -472,7 +481,7 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const runResult = runResultLabel(run, currentRunId);
-        const runInterrupted = currentRunInterrupted && run.runId === currentRunId && run.status === "running";
+        const runInterrupted = currentRunInterrupted && run.runId === currentRunId;
         const runStatusPresentation = runInterrupted ? "interrupted" : run.status;
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
@@ -505,7 +514,7 @@ export function SessionTimeline({
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
-              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", runStatusPresentation)} data-item-id={run.itemId}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
                 <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>

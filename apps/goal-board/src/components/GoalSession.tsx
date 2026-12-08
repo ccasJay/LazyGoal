@@ -1,11 +1,13 @@
 import { Button } from "./ui/button";
+import { TabsContent } from "./ui/tabs";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
-import { dispatchBrowserInput, goalDisplayTitle } from "../types";
+import { dispatchBrowserInput, goalDisplayTitle, isInterruptedRun, type SessionTab } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useActivityScroll } from "../hooks/useActivityScroll";
 import { pendingIntentOfKind } from "../control/reducer";
 import type { ComponentProps, ReactNode } from "react";
@@ -68,6 +70,12 @@ export function GoalSession({
   manageBusyId,
   scopeBlock,
   onManageFolders,
+  onOpenProviderSettings,
+  visibleTab,
+  projectId,
+  followUpDrafts,
+  onReopenProject,
+  onReconnectLive,
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
@@ -91,7 +99,20 @@ export function GoalSession({
   scopeBlock?: GoalScopeBlock;
   /** 在阻挡提示中进入项目概览维护目录。 */
   onManageFolders?: () => void;
+  /** 打开 AI 设置，关闭后将焦点还给原草稿输入框。 */
+  onOpenProviderSettings: (draftInput: HTMLTextAreaElement | null) => void;
+  /** 当前有对应标签的会话视图；草稿只提供 Activity。 */
+  visibleTab: SessionTab;
+  /** 草稿以登记项目的身份区分，不以目录路径或运行身份区分。 */
+  projectId: string;
+  /** 应用窗口持有的跟进草稿。 */
+  followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
+  /** 显式重新打开项目；后端拒绝时保留已读取的数据。 */
+  onReopenProject?: () => Promise<void>;
+  /** 按当前 Goal 视图重新订阅实时事件。 */
+  onReconnectLive: () => void;
 }) {
+  const draftInput = useRef<HTMLTextAreaElement>(null);
   const {
     session,
     activityPage,
@@ -106,8 +127,8 @@ export function GoalSession({
     sessionLoading,
     sessionError,
     activityError,
+    earlierActivityFailed,
     loadingEarlier,
-    sessionTab,
     setSessionTab,
     trajectoryTarget,
     setTrajectoryTarget,
@@ -158,11 +179,13 @@ export function GoalSession({
       )}
     </div>
   );
-  const draftSubmitBlockedReason = draftModelError !== null
-    ? "Model selection is unavailable. Select Retry or choose another model."
-    : draftModelCatalog === null
-      ? "Still loading models. Send your message when a model is ready."
-      : "Choose an available model before sending.";
+  const draftSubmitBlockedReason = draftProvidersEmpty
+    ? "Add a provider in Settings, then choose a model."
+    : draftModelError !== null
+      ? "Model selection is unavailable. Select Retry or choose another model."
+      : draftModelCatalog === null
+        ? "Still loading models. Send your message when a model is ready."
+        : "Choose an available model before sending.";
 
   const {
     control,
@@ -250,17 +273,10 @@ export function GoalSession({
       setCommandError("Model cannot be changed while this Run is active.");
       return false;
     }
-    if (dispatched.kind === "compact") {
-      setContinuationText("");
-      return compactSession();
-    }
-    if (dispatched.kind === "spec") {
-      setContinuationText("");
-      return onSubmitSpec(dispatched.requirement);
-    }
+    if (dispatched.kind === "compact") return compactSession();
+    if (dispatched.kind === "spec") return onSubmitSpec(dispatched.requirement);
     if (dispatched.kind === "supervisor") {
       if (session === null) return false;
-      setContinuationText("");
       setCommandError(null);
       try {
         await browserApi.promoteSupervisor(session.goalId, { runId: session.currentRunId });
@@ -286,7 +302,7 @@ export function GoalSession({
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
   // 被中断与恢复入口共用同一执行状态来源，保证 Run 徽标与 Resume 按钮同生命周期。
-  const currentRunInterrupted = recoveryRequired;
+  const currentRunInterrupted = session !== null && isInterruptedRun(session.runStatus, session.execution?.state);
   const workbench = selectWorkbenchActions({
     session,
     busy: commandBusy,
@@ -312,7 +328,7 @@ export function GoalSession({
     && (session.runStatus === "running" || waitingArea.processing || questionPopover);
   const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
-  const activityPlan = sessionTab === "Activity" ? session?.goalPlan : undefined;
+  const activityPlan = visibleTab === "Activity" ? session?.goalPlan : undefined;
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
@@ -335,7 +351,8 @@ export function GoalSession({
       }}
     />
   );
-  const [continuationText, setContinuationText] = useState("");
+  const followUpDraft = useFollowUpDraft(followUpDrafts, projectId, session?.goalId ?? null);
+  const { text: continuationText, update: setContinuationText, clearSubmitted } = followUpDraft;
   const [steerText, setSteerText] = useState("");
   const [preferQueue, setPreferQueue] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
@@ -370,7 +387,6 @@ export function GoalSession({
   // 切换 Goal 时清空页面级决定摘要：新会话不复用旧请求的决定记录。
   useEffect(() => {
     setDecisionSummaries([]);
-    setContinuationText("");
     setSteerText("");
     setPreferQueue(false);
     setComposerMode("default");
@@ -389,9 +405,36 @@ export function GoalSession({
   }, [session?.runStatus, continuationAvailable, goalInfoOpen, desktop]);
 
   const sessionGoalId = session?.goalId;
+  const liveRecoveryAttempt = useRef<object | null>(null);
+  const [liveRecovery, setLiveRecovery] = useState<{ readonly pending: boolean; readonly error?: string }>({ pending: false });
+  useLayoutEffect(() => {
+    setLiveRecovery({ pending: false });
+    return () => { liveRecoveryAttempt.current = null; };
+  }, [sessionGoalId]);
+
+  const reopenAndReconnect = async () => {
+    if (onReopenProject === undefined || liveRecoveryAttempt.current !== null) return;
+    const attempt = {};
+    liveRecoveryAttempt.current = attempt;
+    setLiveRecovery({ pending: true });
+    try {
+      await onReopenProject();
+      if (liveRecoveryAttempt.current !== attempt) return;
+      await refreshSelectedSession();
+      if (liveRecoveryAttempt.current !== attempt) return;
+      onReconnectLive();
+      setLiveRecovery({ pending: false });
+    } catch (cause) {
+      if (liveRecoveryAttempt.current === attempt) {
+        setLiveRecovery({ pending: false, error: cause instanceof Error ? cause.message : "Could not reopen the project." });
+      }
+    } finally {
+      if (liveRecoveryAttempt.current === attempt) liveRecoveryAttempt.current = null;
+    }
+  };
   useEffect(() => {
-    if (sessionGoalId !== undefined && (sessionTab === "Plan" || sessionTab === "Trajectory" || goalInfoOpen)) void loadFullSession();
-  }, [sessionGoalId, sessionTab, goalInfoOpen, loadFullSession]);
+    if (sessionGoalId !== undefined && (visibleTab === "Plan" || visibleTab === "Trajectory" || goalInfoOpen)) void loadFullSession();
+  }, [sessionGoalId, visibleTab, goalInfoOpen, loadFullSession]);
 
   const activityGroups = useMemo(
     () => session === null || activityPage === null
@@ -420,13 +463,13 @@ export function GoalSession({
   const timelineScroll = useActivityScroll({
     following: follow,
     setFollowing: setFollow,
-    olderAvailable: activityPage?.range.olderAvailable === true,
+    olderAvailable: activityWindow.page?.range.olderAvailable === true && !earlierActivityFailed,
     loadEarlier: () => void loadEarlierActivity(),
     layout: timelineLayout,
   });
 
   return (
-    <section className={`session${draftSessionOpen || sessionTab === "Activity" ? " session-activity" : ""}`}>
+    <section className={`session${draftSessionOpen || visibleTab === "Activity" ? " session-activity" : ""}`}>
       {goalInfoOpen && session && (
         <Sheet open onOpenChange={open => { if (!open) setGoalInfoOpen(false); }}>
           <SheetContent showCloseButton={false} className="goal-info-panel" aria-describedby={undefined}>
@@ -467,7 +510,7 @@ export function GoalSession({
       )}
 
       {draftSessionOpen ? (
-        <>
+        <TabsContent value="Activity" className="session-tab-panel mt-0">
           {sessionError && <div className="ui-feedback command-error" role="alert">
             <p>{sessionError}</p>
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
@@ -514,6 +557,9 @@ export function GoalSession({
           {draftProvidersEmpty && (
             <div className="command-notice" role="status">
               <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
+              <Button variant="outline" size="sm" type="button" onClick={() => onOpenProviderSettings(draftInput.current)}>
+                Open Settings
+              </Button>
             </div>
           )}
           {!desktop && draftModelCatalog !== null && draftModelId === null && draftModelError === null && (
@@ -534,6 +580,7 @@ export function GoalSession({
             <div className={desktop ? "desktop-composer" : undefined}>
               <MessageComposer
                 key="new-goal-draft"
+                textareaRef={draftInput}
                 draftValue={draftText}
                 onDraftChange={onDraftTextChange}
                 autoFocus
@@ -568,7 +615,7 @@ export function GoalSession({
             </div>
             {desktop && <div className="session-metrics" aria-hidden="true" />}
           </div>
-        </>
+        </TabsContent>
       ) : sessionLoading && session === null ? (
         <div className="ui-empty session-empty">
           <span className="loading-mark" />
@@ -594,46 +641,55 @@ export function GoalSession({
           </div>}
           {connection.isOutdated && (
             <div className="state-stale" role="alert">
-              {streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
-              The last confirmed content is shown, but it may be outdated. New Steer
-              and Resume actions stay unavailable until the state is re-read.
+              {streamRejection === "project_not_open"
+                ? "The project is no longer open for live updates."
+                : streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
+              The last confirmed content is shown. New Steer and Resume actions are unavailable until live state is confirmed.
               <Button variant="ghost" size="sm" type="button" onClick={() => void refreshSelectedSession()}>Re-read state</Button>
+              {streamRejection === "project_not_open" && onReopenProject !== undefined && (
+                <Button variant="outline" size="sm" type="button" disabled={liveRecovery.pending} onClick={() => void reopenAndReconnect()}>
+                  {liveRecovery.pending ? "Reopening project…" : "Reopen project and reconnect"}
+                </Button>
+              )}
+              {liveRecovery.error !== undefined && <span>{liveRecovery.error}</span>}
             </div>
           )}
-          {sessionTab === "Trajectory" ? (
-            fullSession === null ? (
-              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
-                {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Trajectory</Button>}
-              </div>
-            ) : (
-              <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
-                <Trajectory
-                  key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
+          <TabsContent value="Trajectory" className="session-tab-panel mt-0">
+            {visibleTab === "Trajectory" && (fullSession === null ? (
+                <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
+                  <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
+                  {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Trajectory</Button>}
+                </div>
+              ) : (
+                <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
+                  <Trajectory
+                    key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
+                    session={fullSession}
+                    target={trajectoryTarget}
+                  />
+                </SessionBoundary>
+            ))}
+          </TabsContent>
+          {session.goalPlan !== undefined && <TabsContent value="Plan" className="session-tab-panel mt-0">
+            {visibleTab === "Plan" && (fullSession === null ? (
+                <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
+                  <p>{fullSessionLoading ? "Loading Plan…" : fullSessionError ?? "Plan is not loaded."}</p>
+                  {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Plan</Button>}
+                </div>
+              ) : (
+                <GoalDetails
                   session={fullSession}
-                  target={trajectoryTarget}
+                  tab="Plan"
+                  exemptions={exemptions}
+                  exemptionsLoading={exemptionsLoading}
+                  exemptionsError={exemptionsError}
+                  revokingExemptionId={revokingExemptionId}
+                  onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
                 />
-              </SessionBoundary>
-            )
-          ) : sessionTab === "Plan" ? (
-            fullSession === null ? (
-              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                <p>{fullSessionLoading ? "Loading Plan…" : fullSessionError ?? "Plan is not loaded."}</p>
-                {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Plan</Button>}
-              </div>
-            ) : (
-              <GoalDetails
-                session={fullSession}
-                tab="Plan"
-                exemptions={exemptions}
-                exemptionsLoading={exemptionsLoading}
-                exemptionsError={exemptionsError}
-                revokingExemptionId={revokingExemptionId}
-                onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
-              />
-            )
-          ) : (
-            <>
+            ))}
+          </TabsContent>}
+          <TabsContent value="Activity" className="session-tab-panel mt-0">
+            {visibleTab === "Activity" && (
               <SessionBoundary label="Activity view" onReload={() => void refreshSelectedSession()}>
                 <div className="timeline-region">
                   {waitingGuide !== undefined && !follow && (
@@ -674,7 +730,8 @@ export function GoalSession({
                         currentRunId={session.currentRunId}
                         runStatus={session.runStatus}
                         currentRunInterrupted={currentRunInterrupted}
-                        olderAvailable={activityPage.range.olderAvailable}
+                        olderAvailable={activityWindow.page?.range.olderAvailable === true}
+                        earlierActivityFailed={earlierActivityFailed}
                         loadingEarlier={loadingEarlier}
                         showExecutionFacts={false}
                         livePreviews={livePreviews}
@@ -728,8 +785,8 @@ export function GoalSession({
                   )}
                 </div>
               </SessionBoundary>
-            </>
-          )}
+            )}
+          </TabsContent>
 
           {commandError && (
             <div className="ui-feedback command-error" role="alert">
@@ -745,7 +802,7 @@ export function GoalSession({
             </div>
           )}
 
-          {sessionTab !== "Trajectory" && (
+          {visibleTab !== "Trajectory" && (
             <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {scopeNotice}
               {compacting && (
@@ -774,7 +831,7 @@ export function GoalSession({
                   )}
                 </div>
               )}
-              {sessionTab === "Activity" && decisionSummaries.length > 0 && (
+              {visibleTab === "Activity" && decisionSummaries.length > 0 && (
                 <div className="decision-summaries" aria-label="Saved interaction decisions">
                   {decisionSummaries.map((entry) => (
                     <div className="decision-summary" key={`${entry.runId}:${entry.interactionId}`}>
@@ -969,6 +1026,7 @@ export function GoalSession({
                   thinkingEffort={thinkingEffortControl}
                   draft={continuationText}
                   onDraftChange={setContinuationText}
+                  onDraftSent={clearSubmitted}
                   onSubmit={submitSessionMessage}
                   submitBlocked={scopeBlocked}
                   permissionControls={renderPermissionControl(true)}
@@ -1008,6 +1066,7 @@ export function GoalSession({
                     keepDraftEditable
                     draftValue={continuationText}
                     onDraftChange={setContinuationText}
+                    onDraftSent={clearSubmitted}
                     textareaRef={continuationTextareaRef}
                     allowedCommands={continuationAvailable ? continuationAllowedCommands : []}
                     composerMode={continuationAvailable ? composerMode : "default"}
@@ -1045,7 +1104,7 @@ export function GoalSession({
                       ) : (delivery === "queue" || running || blocked) && (
                         <span className="composer-delivery-trigger" data-fixed title={selectedDelivery.label}>{selectedDelivery.shortLabel}</span>
                       )}
-                      <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} />
+                      <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} archived={activeGoal?.archived === true} />
                       {thinkingEffortControl}
                       {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />}
                     </>}

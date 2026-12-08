@@ -2,8 +2,8 @@ import {
   readConnection,
   selectWorkspaceForConnection,
 } from "./api-connection";
-import { createProject, openRegisteredProject } from "./desktop-projects";
-import { isFolderSetupFailure } from "./desktop-project-presentation";
+import { createProject, openRegisteredProject, type DesktopRegisteredProject } from "./desktop-projects";
+import { folderSetupAction } from "./desktop-project-presentation";
 
 /** 恢复上次查看项目时使用的 cookie 名称。 */
 const LAST_PROJECT_COOKIE = "lazygoal_desktop_project";
@@ -21,6 +21,7 @@ const LAST_PROJECT_COOKIE = "lazygoal_desktop_project";
  * ```
  */
 export type ProjectIntent =
+  | { readonly kind: "folders" }
   | { readonly kind: "draft" }
   | { readonly kind: "goal"; readonly goalId: string };
 
@@ -138,21 +139,23 @@ export function rememberLastProject(projectId: string | null): void {
  *
  * @remarks
  * 打开请求可能跨过一次 sidecar 重启；只有发起时的连接仍是当前连接才切换项目。项目没有
- * 可用主目录时打开被拒绝，项目仍留在侧栏并在项目概览中提示添加目录或设置主目录。
+ * 可用主目录时直接选择项目，用户可在概览里添加目录或设置主目录。
  *
- * @param projectId - 登记表中的项目身份。
+ * @param project - 登记表中当前的项目与目录状态。
  * @returns 界面已切换到该项目时完成。
  * @throws 服务端拒绝或传输失败时抛出 `DesktopProjectError`；项目仍保留在侧栏。
  * @example
  * ```ts
- * await openAndSelectProject("project-1");
+ * await openAndSelectProject(project);
  * ```
  */
-export async function openAndSelectProject(projectId: string): Promise<void> {
+export async function openAndSelectProject(project: DesktopRegisteredProject): Promise<void> {
   const connectionAtStart = readConnection();
   if (connectionAtStart === undefined) throw new Error("desktop_connection_missing");
-  discardProjectIntent(projectId);
-  const project = await openRegisteredProject(projectId);
+  discardProjectIntent(project.projectId);
+  if (project.state !== "opened" && folderSetupAction(project) === null) {
+    await openRegisteredProject(project.projectId);
+  }
   if (readConnection() !== connectionAtStart) return;
   if (selectWorkspaceForConnection(connectionAtStart, project.projectId)) {
     rememberLastProject(project.projectId);
@@ -160,37 +163,21 @@ export async function openAndSelectProject(projectId: string): Promise<void> {
 }
 
 /**
- * 创建一个项目、打开它并切换界面到它。
- *
- * @remarks
- * 创建与打开分开：创建成功后即使打开失败，项目仍留在项目列表里并带上失败原因。新建项目
- * 还没有目录，打开必然被拒绝；这属于可由项目概览修复的目录问题，因此界面仍切换到该项目
- * 并显示概览，由用户先添加目录并设置主目录。其余失败不切换界面，由调用方报告原因。
+ * 创建项目并进入其概览；待用户配置主目录后再打开项目实例。
  *
  * @param name - 用户输入的项目名称。
- * @returns 界面已切换到该项目时完成。
- * @throws 创建或打开被拒绝时抛出 `DesktopProjectError`。
+ * @returns 项目创建并选定后完成。创建途中宿主已切换时不改变新宿主的选择。
  * @example
  * ```ts
  * await createAndSelectProject("Desktop Suite");
  * ```
  */
 export async function createAndSelectProject(name: string): Promise<void> {
-  const created = await createProject(name);
   const connectionAtStart = readConnection();
   if (connectionAtStart === undefined) throw new Error("desktop_connection_missing");
-  try {
-    const opened = await openRegisteredProject(created.projectId);
-    if (readConnection() !== connectionAtStart) return;
-    if (selectWorkspaceForConnection(connectionAtStart, opened.projectId)) {
-      rememberLastProject(opened.projectId);
-    }
-  } catch (cause) {
-    if (!isFolderSetupFailure(cause)) throw cause;
-    if (readConnection() !== connectionAtStart) return;
-    if (selectWorkspaceForConnection(connectionAtStart, created.projectId)) {
-      rememberLastProject(created.projectId);
-    }
+  const created = await createProject(name);
+  if (selectWorkspaceForConnection(connectionAtStart, created.projectId)) {
+    rememberLastProject(created.projectId);
   }
 }
 

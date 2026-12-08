@@ -282,3 +282,12 @@ test("jumping to latest from a paused end-of-history window preserves prefetched
   assert.deepEqual(jumped.page?.items.map((item) => item.itemId), ["fact:e1", "fact:e2", "fact:e3", "fact:e4"]);
   assert.equal(jumped.page?.range.olderAvailable, false);
 });
+
+test("达到历史开头时清除旧 cursor，并保留去重后的已读记录", () => {
+  const latest = pageFixture({ items: [messageItem(2, "m2")], beforeCursor: "start", olderCount: 1 });
+  const first = pageFixture({ items: [messageItem(1, "m1"), messageItem(2, "m2")] });
+  const state = prependActivityPage(applyActivityPage(createActivityWindowState(), latest), first);
+  assert.equal(state.page?.beforeCursor, undefined);
+  assert.equal(state.page?.range.olderAvailable, false);
+  assert.deepEqual(state.page?.items.map(item => item.itemId), ["message:m1", "message:m2"]);
+});

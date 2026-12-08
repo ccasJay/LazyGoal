@@ -1,36 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import React from "react";
 
-async function render(element: Parameters<typeof import("react-dom/server").renderToStaticMarkup>[0]): Promise<string> {
+(globalThis as typeof globalThis & { React: typeof React }).React = React;
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: { location: { hash: "", host: "localhost", protocol: "http:" } },
+});
+
+const noop = () => {};
+
+async function render(element: React.ReactElement): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   return renderToStaticMarkup(element);
 }
 
-test("桌面设置面板指向手工配置的 settings.json 并保留显示偏好", async () => {
-  const { DesktopSettingsPage } = await import("../src/components/SettingsPage");
-  const html = await render(createElement(DesktopSettingsPage, {
-    activityWidth: "wide",
-    onActivityWidthChange: () => {},
-  }));
+test("设置面板保持显式的 AI 与显示分区，显示宽度是受控偏好", async () => {
+  const { AppearanceSection, SettingsPage } = await import("../src/components/SettingsPage");
+  const page = await render(<SettingsPage activityWidth="wide" onActivityWidthChange={noop} />);
+  assert.match(page, /aria-label="Settings"/);
+  assert.match(page, />AI<\/button>/);
+  assert.match(page, />Appearance<\/button>/);
+  assert.match(page, /role="status">Loading settings/);
 
-  assert.match(html, /Desktop configuration/);
-  assert.match(html, /settings\.json/);
-  assert.match(html, /LAZYGOAL_HOME/);
-  assert.match(html, /default model/i);
-  assert.match(html, /Appearance/);
-  assert.match(html, /Activity width/);
-  assert.match(html, /value="wide"|aria-checked="true"/);
+  const appearance = await render(<AppearanceSection appearance={{ activityWidth: "wide", onActivityWidthChange: noop }} />);
+  assert.match(appearance, /Activity width/);
+  assert.match(appearance, /role="radiogroup"/);
+  assert.match(appearance, /role="radio"[^>]*aria-checked="true"[^>]*value="wide"/);
+  assert.match(appearance, /role="radio"[^>]*aria-checked="false"[^>]*value="standard"/);
+  assert.doesNotMatch(appearance, /settings-save|Save changes/);
 });
 
-test("桌面设置面板不提供应用内的 Provider 或模型编辑入口", async () => {
-  const { DesktopSettingsPage } = await import("../src/components/SettingsPage");
-  const html = await render(createElement(DesktopSettingsPage, {
-    activityWidth: "standard",
-    onActivityWidthChange: () => {},
-  }));
-
-  assert.doesNotMatch(html, /Save changes/);
-  assert.doesNotMatch(html, /Search settings/);
-  assert.doesNotMatch(html, /data-testid="settings-save"/);
+test("AI 总览说明设置文件并提供显式编辑入口，但不显示凭据输入或提交按钮", async () => {
+  const { AiSection } = await import("../src/components/SettingsPage");
+  const html = await render(<AiSection connections={[{
+    family: "openai-compatible", name: "local-fixture", hasApiKey: true, apiKeyMask: "masked-key",
+    models: [{ id: "model", displayName: "Model" }],
+  }]} presets={[]} onAdd={noop} onEdit={noop} />);
+  assert.match(html, /Changes are written to settings\.json/);
+  assert.match(html, /Add Provider/);
+  assert.match(html, /aria-label="Configure local-fixture"/);
+  assert.match(html, /Credential saved/);
+  assert.match(html, /masked-key/);
+  assert.doesNotMatch(html, /<input|type="submit"|settings-save|Save changes/);
 });

@@ -77,6 +77,7 @@ test("启动时拒绝工具越界的 supervisor Profile", async () => {
             createCompositionRoot({
                 cwd: join(root, "workspace"),
                 env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
+                allowUnconfiguredModels: true,
                 toolPolicy: createDefaultToolPolicy(),
             }),
             (error: unknown) => error instanceof AgentProfileConfigurationError

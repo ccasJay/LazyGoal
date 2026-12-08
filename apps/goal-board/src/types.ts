@@ -1,4 +1,5 @@
 import type {
+  BrowserExecutionState,
   BrowserGoalListItem,
   BrowserGoalSession,
   BrowserGoalSessionState,
@@ -21,7 +22,7 @@ import {
 import { BrowserApiError } from "./api";
 import { isDesktopRuntime } from "./api-connection";
 
-export type GoalStatus = "Ready" | "Running" | "Needs input" | "Completed" | "Stopped";
+export type GoalStatus = "Ready" | "Running" | "Needs input" | "Interrupted" | "Completed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
 /**
  * Goal 会话指标的页面状态。
@@ -205,7 +206,19 @@ export type ModelPickerTarget =
   | { readonly kind: "draft" }
   | { readonly kind: "goal"; readonly goalId: string; readonly runId: string };
 
-export function statusFromRun(status: BrowserGoalListItem["runStatus"]): GoalStatus {
+type RunStatus = BrowserGoalListItem["runStatus"];
+
+export function isTerminalRun(status: RunStatus): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+/** 中断取决于服务端执行事实，不单凭持久化的 Run 阶段推断。结算中的终态仍以 Run 终态呈现。 */
+export function isInterruptedRun(status: RunStatus, execution?: BrowserExecutionState): boolean {
+  return execution === "recoverable" && !isTerminalRun(status);
+}
+
+export function statusFromRun(status: RunStatus, execution?: BrowserExecutionState): GoalStatus {
+  if (isInterruptedRun(status, execution)) return "Interrupted";
   switch (status) {
     case "created": return "Ready";
     case "running": return "Running";
@@ -231,7 +244,8 @@ export interface StatusPresentation {
  * @remarks
  * 统一列表与详情状态：异常失败明确标记为 Failed（配合红色样式）；正常或用户终止标记为 Stopped。
  */
-export function cardStatusPresentation(status: BrowserGoalListItem["runStatus"]): StatusPresentation {
+export function cardStatusPresentation(status: RunStatus, execution?: BrowserExecutionState): StatusPresentation {
+  if (isInterruptedRun(status, execution)) return { label: "Interrupted", className: "interrupted" };
   switch (status) {
     case "created":
       return { label: "Ready", className: "ready" };
@@ -252,6 +266,7 @@ export function cardStatusPresentation(status: BrowserGoalListItem["runStatus"])
  * 计算会话详情页顶部状态的指示样式。
  */
 export function sessionStatusTone(session: BrowserGoalSessionState): string {
+  if (isInterruptedRun(session.runStatus, session.execution?.state)) return "interrupted";
   if (
     session.pendingAction?.status === "outcome_unknown" ||
     session.pendingAction?.status === "awaiting_approval" ||
@@ -278,6 +293,7 @@ export function sessionStatusTone(session: BrowserGoalSessionState): string {
 }
 
 export function sessionStatus(session: BrowserGoalSessionState): string {
+  if (isInterruptedRun(session.runStatus, session.execution?.state)) return "Interrupted";
   if (session.pendingAction?.status === "outcome_unknown") return "Outcome needs review";
   if (session.pendingAction?.status === "awaiting_approval") return "Awaiting approval";
   if (session.pendingAction?.status === "approved") return "Action accepted";

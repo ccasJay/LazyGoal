@@ -324,8 +324,9 @@ export function resolveActivityGaps(page: BrowserActivityPage | undefined): read
  */
 export function prependActivityPage(state: ActivityWindowState, page: BrowserActivityPage): ActivityWindowState {
   if (state.page === undefined) return applyActivityPage(state, page);
+  const { beforeCursor: _previousBefore, ...currentPage } = state.page;
   const merged: BrowserActivityPage = {
-    ...state.page,
+    ...currentPage,
     items: mergeActivityItems(page.items, state.page.items),
     gaps: [
       ...page.gaps.filter((gap) => gap.direction === "older"),

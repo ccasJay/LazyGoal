@@ -12,11 +12,262 @@ var require_BrowserSettingsReadResult_validator = __commonJS({
   "BrowserSettingsReadResult-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema20 = { "type": "string", "enum": ["settings_conflict", "settings_invalid", "settings_path_not_writable", "settings_unavailable"], "description": "\u8BBE\u7F6E\u8BFB\u5199\u7684\u7A33\u5B9A\u5931\u8D25\u5206\u7C7B\u3002" };
+    var schema21 = { "type": "string", "enum": ["settings_conflict", "settings_invalid", "settings_path_not_writable", "settings_unavailable"], "description": "\u8BBE\u7F6E\u8BFB\u5199\u7684\u7A33\u5B9A\u5931\u8D25\u5206\u7C7B\u3002" };
     var pattern0 = new RegExp("^[0-9a-f]{64}$", "u");
     var pattern1 = new RegExp("\\S", "u");
-    var schema16 = { "type": "object", "properties": { "id": { "type": "string", "pattern": "\\S" }, "displayName": { "type": "string", "pattern": "\\S" }, "contextWindowTokens": { "type": "number", "maximum": 9007199254740991, "minimum": 1 }, "maxOutputTokens": { "type": "number", "maximum": 9007199254740991, "minimum": 1 }, "reasoning": { "type": "boolean" }, "vision": { "type": "boolean" }, "tools": { "type": "boolean" }, "supportsRequiredToolChoice": { "type": "boolean" }, "nativeStructuredOutput": { "type": "boolean" } }, "required": ["id", "displayName", "contextWindowTokens"], "additionalProperties": false, "description": "\u8BBE\u7F6E\u6587\u4EF6\u4E2D\u58F0\u660E\u7684\u6A21\u578B\u4E8B\u5B9E\u3002" };
+    var schema16 = { "type": "object", "properties": { "id": { "type": "string", "pattern": "\\S" }, "displayName": { "type": "string", "pattern": "\\S" }, "contextWindowTokens": { "type": "number", "maximum": 9007199254740991, "minimum": 1 }, "maxOutputTokens": { "type": "number", "maximum": 9007199254740991, "minimum": 1 }, "reasoning": { "type": "boolean" }, "reasoningEfforts": { "type": "array", "items": { "$ref": "#/definitions/BrowserReasoningEffort" }, "description": "\u6587\u4EF6\u91CC\u58F0\u660E\u7684\u63A8\u7406\u6863\u4F4D\uFF1B\u8BBE\u7F6E\u7F16\u8F91\u5668\u4FDD\u6301\u672A\u7ECF\u7F16\u8F91\u7684\u6A21\u578B\u4E8B\u5B9E\u3002" }, "vision": { "type": "boolean" }, "tools": { "type": "boolean" }, "supportsRequiredToolChoice": { "type": "boolean" }, "nativeStructuredOutput": { "type": "boolean" } }, "required": ["id", "displayName", "contextWindowTokens"], "additionalProperties": false, "description": "\u8BBE\u7F6E\u6587\u4EF6\u4E2D\u58F0\u660E\u7684\u6A21\u578B\u4E8B\u5B9E\u3002" };
+    var schema17 = { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"], "description": "\u5355\u6B21 Run \u7684\u663E\u5F0F\u6A21\u578B\u63A8\u7406\u6863\u4F4D\uFF0C\u7701\u7565\u65F6\u7531\u8FDE\u63A5\u91C7\u7528\u4F9B\u5E94\u5546\u9ED8\u8BA4\u503C\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
+    function validate14(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+      let vErrors = null;
+      let errors = 0;
+      if (data && typeof data == "object" && !Array.isArray(data)) {
+        if (data.id === void 0) {
+          const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+          if (vErrors === null) {
+            vErrors = [err0];
+          } else {
+            vErrors.push(err0);
+          }
+          errors++;
+        }
+        if (data.displayName === void 0) {
+          const err1 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "displayName" }, message: "must have required property 'displayName'" };
+          if (vErrors === null) {
+            vErrors = [err1];
+          } else {
+            vErrors.push(err1);
+          }
+          errors++;
+        }
+        if (data.contextWindowTokens === void 0) {
+          const err2 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "contextWindowTokens" }, message: "must have required property 'contextWindowTokens'" };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
+          }
+          errors++;
+        }
+        for (const key0 in data) {
+          if (!func2.call(schema16.properties, key0)) {
+            const err3 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+            if (vErrors === null) {
+              vErrors = [err3];
+            } else {
+              vErrors.push(err3);
+            }
+            errors++;
+          }
+        }
+        if (data.id !== void 0) {
+          let data0 = data.id;
+          if (typeof data0 === "string") {
+            if (!pattern1.test(data0)) {
+              const err4 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              if (vErrors === null) {
+                vErrors = [err4];
+              } else {
+                vErrors.push(err4);
+              }
+              errors++;
+            }
+          } else {
+            const err5 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err5];
+            } else {
+              vErrors.push(err5);
+            }
+            errors++;
+          }
+        }
+        if (data.displayName !== void 0) {
+          let data1 = data.displayName;
+          if (typeof data1 === "string") {
+            if (!pattern1.test(data1)) {
+              const err6 = { instancePath: instancePath + "/displayName", schemaPath: "#/properties/displayName/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+          } else {
+            const err7 = { instancePath: instancePath + "/displayName", schemaPath: "#/properties/displayName/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err7];
+            } else {
+              vErrors.push(err7);
+            }
+            errors++;
+          }
+        }
+        if (data.contextWindowTokens !== void 0) {
+          let data2 = data.contextWindowTokens;
+          if (typeof data2 == "number" && isFinite(data2)) {
+            if (data2 > 9007199254740991 || isNaN(data2)) {
+              const err8 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err8];
+              } else {
+                vErrors.push(err8);
+              }
+              errors++;
+            }
+            if (data2 < 1 || isNaN(data2)) {
+              const err9 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+              if (vErrors === null) {
+                vErrors = [err9];
+              } else {
+                vErrors.push(err9);
+              }
+              errors++;
+            }
+          } else {
+            const err10 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+            if (vErrors === null) {
+              vErrors = [err10];
+            } else {
+              vErrors.push(err10);
+            }
+            errors++;
+          }
+        }
+        if (data.maxOutputTokens !== void 0) {
+          let data3 = data.maxOutputTokens;
+          if (typeof data3 == "number" && isFinite(data3)) {
+            if (data3 > 9007199254740991 || isNaN(data3)) {
+              const err11 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err11];
+              } else {
+                vErrors.push(err11);
+              }
+              errors++;
+            }
+            if (data3 < 1 || isNaN(data3)) {
+              const err12 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+              if (vErrors === null) {
+                vErrors = [err12];
+              } else {
+                vErrors.push(err12);
+              }
+              errors++;
+            }
+          } else {
+            const err13 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+            if (vErrors === null) {
+              vErrors = [err13];
+            } else {
+              vErrors.push(err13);
+            }
+            errors++;
+          }
+        }
+        if (data.reasoning !== void 0) {
+          if (typeof data.reasoning !== "boolean") {
+            const err14 = { instancePath: instancePath + "/reasoning", schemaPath: "#/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err14];
+            } else {
+              vErrors.push(err14);
+            }
+            errors++;
+          }
+        }
+        if (data.reasoningEfforts !== void 0) {
+          let data5 = data.reasoningEfforts;
+          if (Array.isArray(data5)) {
+            const len0 = data5.length;
+            for (let i0 = 0; i0 < len0; i0++) {
+              let data6 = data5[i0];
+              if (typeof data6 !== "string") {
+                const err15 = { instancePath: instancePath + "/reasoningEfforts/" + i0, schemaPath: "#/definitions/BrowserReasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err15];
+                } else {
+                  vErrors.push(err15);
+                }
+                errors++;
+              }
+              if (!(data6 === "none" || data6 === "low" || data6 === "medium" || data6 === "high" || data6 === "xhigh" || data6 === "max")) {
+                const err16 = { instancePath: instancePath + "/reasoningEfforts/" + i0, schemaPath: "#/definitions/BrowserReasoningEffort/enum", keyword: "enum", params: { allowedValues: schema17.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err16];
+                } else {
+                  vErrors.push(err16);
+                }
+                errors++;
+              }
+            }
+          } else {
+            const err17 = { instancePath: instancePath + "/reasoningEfforts", schemaPath: "#/properties/reasoningEfforts/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err17];
+            } else {
+              vErrors.push(err17);
+            }
+            errors++;
+          }
+        }
+        if (data.vision !== void 0) {
+          if (typeof data.vision !== "boolean") {
+            const err18 = { instancePath: instancePath + "/vision", schemaPath: "#/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err18];
+            } else {
+              vErrors.push(err18);
+            }
+            errors++;
+          }
+        }
+        if (data.tools !== void 0) {
+          if (typeof data.tools !== "boolean") {
+            const err19 = { instancePath: instancePath + "/tools", schemaPath: "#/properties/tools/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err19];
+            } else {
+              vErrors.push(err19);
+            }
+            errors++;
+          }
+        }
+        if (data.supportsRequiredToolChoice !== void 0) {
+          if (typeof data.supportsRequiredToolChoice !== "boolean") {
+            const err20 = { instancePath: instancePath + "/supportsRequiredToolChoice", schemaPath: "#/properties/supportsRequiredToolChoice/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err20];
+            } else {
+              vErrors.push(err20);
+            }
+            errors++;
+          }
+        }
+        if (data.nativeStructuredOutput !== void 0) {
+          if (typeof data.nativeStructuredOutput !== "boolean") {
+            const err21 = { instancePath: instancePath + "/nativeStructuredOutput", schemaPath: "#/properties/nativeStructuredOutput/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err21];
+            } else {
+              vErrors.push(err21);
+            }
+            errors++;
+          }
+        }
+      } else {
+        const err22 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        if (vErrors === null) {
+          vErrors = [err22];
+        } else {
+          vErrors.push(err22);
+        }
+        errors++;
+      }
+      validate14.errors = vErrors;
+      return errors === 0;
+    }
     function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -170,233 +421,27 @@ var require_BrowserSettingsReadResult_validator = __commonJS({
           if (Array.isArray(data5)) {
             const len0 = data5.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              let data6 = data5[i0];
-              if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
-                if (data6.id === void 0) {
-                  const err14 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserSettingsModel/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
-                  if (vErrors === null) {
-                    vErrors = [err14];
-                  } else {
-                    vErrors.push(err14);
-                  }
-                  errors++;
-                }
-                if (data6.displayName === void 0) {
-                  const err15 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserSettingsModel/required", keyword: "required", params: { missingProperty: "displayName" }, message: "must have required property 'displayName'" };
-                  if (vErrors === null) {
-                    vErrors = [err15];
-                  } else {
-                    vErrors.push(err15);
-                  }
-                  errors++;
-                }
-                if (data6.contextWindowTokens === void 0) {
-                  const err16 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserSettingsModel/required", keyword: "required", params: { missingProperty: "contextWindowTokens" }, message: "must have required property 'contextWindowTokens'" };
-                  if (vErrors === null) {
-                    vErrors = [err16];
-                  } else {
-                    vErrors.push(err16);
-                  }
-                  errors++;
-                }
-                for (const key1 in data6) {
-                  if (!func2.call(schema16.properties, key1)) {
-                    const err17 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserSettingsModel/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
-                    if (vErrors === null) {
-                      vErrors = [err17];
-                    } else {
-                      vErrors.push(err17);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.id !== void 0) {
-                  let data7 = data6.id;
-                  if (typeof data7 === "string") {
-                    if (!pattern1.test(data7)) {
-                      const err18 = { instancePath: instancePath + "/models/" + i0 + "/id", schemaPath: "#/definitions/BrowserSettingsModel/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      if (vErrors === null) {
-                        vErrors = [err18];
-                      } else {
-                        vErrors.push(err18);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err19 = { instancePath: instancePath + "/models/" + i0 + "/id", schemaPath: "#/definitions/BrowserSettingsModel/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err19];
-                    } else {
-                      vErrors.push(err19);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.displayName !== void 0) {
-                  let data8 = data6.displayName;
-                  if (typeof data8 === "string") {
-                    if (!pattern1.test(data8)) {
-                      const err20 = { instancePath: instancePath + "/models/" + i0 + "/displayName", schemaPath: "#/definitions/BrowserSettingsModel/properties/displayName/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      if (vErrors === null) {
-                        vErrors = [err20];
-                      } else {
-                        vErrors.push(err20);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err21 = { instancePath: instancePath + "/models/" + i0 + "/displayName", schemaPath: "#/definitions/BrowserSettingsModel/properties/displayName/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err21];
-                    } else {
-                      vErrors.push(err21);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.contextWindowTokens !== void 0) {
-                  let data9 = data6.contextWindowTokens;
-                  if (typeof data9 == "number" && isFinite(data9)) {
-                    if (data9 > 9007199254740991 || isNaN(data9)) {
-                      const err22 = { instancePath: instancePath + "/models/" + i0 + "/contextWindowTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/contextWindowTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-                      if (vErrors === null) {
-                        vErrors = [err22];
-                      } else {
-                        vErrors.push(err22);
-                      }
-                      errors++;
-                    }
-                    if (data9 < 1 || isNaN(data9)) {
-                      const err23 = { instancePath: instancePath + "/models/" + i0 + "/contextWindowTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/contextWindowTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
-                      if (vErrors === null) {
-                        vErrors = [err23];
-                      } else {
-                        vErrors.push(err23);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err24 = { instancePath: instancePath + "/models/" + i0 + "/contextWindowTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/contextWindowTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                    if (vErrors === null) {
-                      vErrors = [err24];
-                    } else {
-                      vErrors.push(err24);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.maxOutputTokens !== void 0) {
-                  let data10 = data6.maxOutputTokens;
-                  if (typeof data10 == "number" && isFinite(data10)) {
-                    if (data10 > 9007199254740991 || isNaN(data10)) {
-                      const err25 = { instancePath: instancePath + "/models/" + i0 + "/maxOutputTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/maxOutputTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-                      if (vErrors === null) {
-                        vErrors = [err25];
-                      } else {
-                        vErrors.push(err25);
-                      }
-                      errors++;
-                    }
-                    if (data10 < 1 || isNaN(data10)) {
-                      const err26 = { instancePath: instancePath + "/models/" + i0 + "/maxOutputTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/maxOutputTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
-                      if (vErrors === null) {
-                        vErrors = [err26];
-                      } else {
-                        vErrors.push(err26);
-                      }
-                      errors++;
-                    }
-                  } else {
-                    const err27 = { instancePath: instancePath + "/models/" + i0 + "/maxOutputTokens", schemaPath: "#/definitions/BrowserSettingsModel/properties/maxOutputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                    if (vErrors === null) {
-                      vErrors = [err27];
-                    } else {
-                      vErrors.push(err27);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.reasoning !== void 0) {
-                  if (typeof data6.reasoning !== "boolean") {
-                    const err28 = { instancePath: instancePath + "/models/" + i0 + "/reasoning", schemaPath: "#/definitions/BrowserSettingsModel/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                    if (vErrors === null) {
-                      vErrors = [err28];
-                    } else {
-                      vErrors.push(err28);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.vision !== void 0) {
-                  if (typeof data6.vision !== "boolean") {
-                    const err29 = { instancePath: instancePath + "/models/" + i0 + "/vision", schemaPath: "#/definitions/BrowserSettingsModel/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                    if (vErrors === null) {
-                      vErrors = [err29];
-                    } else {
-                      vErrors.push(err29);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.tools !== void 0) {
-                  if (typeof data6.tools !== "boolean") {
-                    const err30 = { instancePath: instancePath + "/models/" + i0 + "/tools", schemaPath: "#/definitions/BrowserSettingsModel/properties/tools/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                    if (vErrors === null) {
-                      vErrors = [err30];
-                    } else {
-                      vErrors.push(err30);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.supportsRequiredToolChoice !== void 0) {
-                  if (typeof data6.supportsRequiredToolChoice !== "boolean") {
-                    const err31 = { instancePath: instancePath + "/models/" + i0 + "/supportsRequiredToolChoice", schemaPath: "#/definitions/BrowserSettingsModel/properties/supportsRequiredToolChoice/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                    if (vErrors === null) {
-                      vErrors = [err31];
-                    } else {
-                      vErrors.push(err31);
-                    }
-                    errors++;
-                  }
-                }
-                if (data6.nativeStructuredOutput !== void 0) {
-                  if (typeof data6.nativeStructuredOutput !== "boolean") {
-                    const err32 = { instancePath: instancePath + "/models/" + i0 + "/nativeStructuredOutput", schemaPath: "#/definitions/BrowserSettingsModel/properties/nativeStructuredOutput/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                    if (vErrors === null) {
-                      vErrors = [err32];
-                    } else {
-                      vErrors.push(err32);
-                    }
-                    errors++;
-                  }
-                }
-              } else {
-                const err33 = { instancePath: instancePath + "/models/" + i0, schemaPath: "#/definitions/BrowserSettingsModel/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                if (vErrors === null) {
-                  vErrors = [err33];
-                } else {
-                  vErrors.push(err33);
-                }
-                errors++;
+              if (!validate14(data5[i0], { instancePath: instancePath + "/models/" + i0, parentData: data5, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate14.errors : vErrors.concat(validate14.errors);
+                errors = vErrors.length;
               }
             }
           } else {
-            const err34 = { instancePath: instancePath + "/models", schemaPath: "#/properties/models/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err14 = { instancePath: instancePath + "/models", schemaPath: "#/properties/models/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err34];
+              vErrors = [err14];
             } else {
-              vErrors.push(err34);
+              vErrors.push(err14);
             }
             errors++;
           }
         }
       } else {
-        const err35 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err15 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err35];
+          vErrors = [err15];
         } else {
-          vErrors.push(err35);
+          vErrors.push(err15);
         }
         errors++;
       }
@@ -1142,7 +1187,7 @@ var require_BrowserSettingsReadResult_validator = __commonJS({
               errors++;
             }
             if (!(data3 === "settings_conflict" || data3 === "settings_invalid" || data3 === "settings_path_not_writable" || data3 === "settings_unavailable")) {
-              const err12 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserSettingsError/enum", keyword: "enum", params: { allowedValues: schema20.enum }, message: "must be equal to one of the allowed values" };
+              const err12 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserSettingsError/enum", keyword: "enum", params: { allowedValues: schema21.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err12];
               } else {

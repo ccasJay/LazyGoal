@@ -11,14 +11,15 @@
 export type ComposerKeyOutcome =
   | { readonly kind: "submit" }
   | { readonly kind: "newline" }
-  | { readonly kind: "ignore" };
+  | { readonly kind: "ignore" }
+  | { readonly kind: "suppress" };
 
 /**
  * 解释输入框的一次按键。
  *
  * @remarks
- * Enter 直接提交普通消息；Shift+Enter 保留换行；输入法组合期间的 Enter 不提交，
- * 也不插入额外换行。
+ * 默认仅无修饰的 Enter 提交。快捷键模式使用当前平台的 Command 或 Control；
+ * 其余 Enter 保留输入行为。组合、229 和按住同一提交键时不提交。
  *
  * @param event - 按键事件的关键字段。
  * @returns 该按键的语义。
@@ -31,11 +32,17 @@ export function resolveComposerKey(event: {
   readonly key: string;
   readonly shiftKey: boolean;
   readonly isComposing: boolean;
+  readonly keyCode?: number;
+  readonly altKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly repeat?: boolean;
+  readonly shortcut?: "Enter" | "Meta+Enter" | "Control+Enter";
 }): ComposerKeyOutcome {
-  if (event.key !== "Enter") return { kind: "ignore" };
-  if (event.isComposing) return { kind: "ignore" };
-  if (event.shiftKey) return { kind: "newline" };
-  return { kind: "submit" };
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return { kind: "ignore" };
+  const shortcut = event.shortcut ?? "Enter";
+  const matches = !event.shiftKey && !event.altKey
+    && Boolean(event.metaKey) === (shortcut === "Meta+Enter")
+    && Boolean(event.ctrlKey) === (shortcut === "Control+Enter");
+  return matches ? { kind: event.repeat ? "suppress" : "submit" } : { kind: "newline" };
 }
-
-

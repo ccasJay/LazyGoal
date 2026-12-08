@@ -64,6 +64,7 @@ export function useGoalSession({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const sessionLoading = view !== null && session === null && sessionError === null;
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [earlierActivityFailed, setEarlierActivityFailed] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const loadingEarlierRef = useRef<object | null>(null);
   const activityLoadVersion = useRef(0);
@@ -207,6 +208,7 @@ export function useGoalSession({
     if (startCursor === undefined || loadingEarlierRef.current !== null || !ownsView(target)) return;
     const request = {};
     const windowVersion = activityWindowVersion.current;
+    const current = () => ownsView(target) && activityWindowVersion.current === windowVersion;
     loadingEarlierRef.current = request;
     setLoadingEarlier(true);
     try {
@@ -215,7 +217,8 @@ export function useGoalSession({
       let pages = 0;
       while (cursor !== undefined && items < budgetItems && pages < maxPages) {
         const page = await browserApi.readGoalActivity(target.goalId, { before: cursor, limit: ACTIVITY_PAGE_LIMIT });
-        if (!ownsView(target) || activityWindowVersion.current !== windowVersion || page.goalId !== target.goalId) return;
+        if (!current() || page.goalId !== target.goalId) return;
+        setEarlierActivityFailed(false);
         setActivityWindow((current) => prependActivityPage(current, page));
         items += page.items.length;
         pages += 1;
@@ -223,7 +226,7 @@ export function useGoalSession({
         cursor = page.beforeCursor;
       }
     } catch {
-      // 保留当前窗口；用户继续上滑时仍可再次尝试。
+      if (current()) setEarlierActivityFailed(true);
     } finally {
       if (ownsView(target) && loadingEarlierRef.current === request) {
         loadingEarlierRef.current = null;
@@ -238,7 +241,7 @@ export function useGoalSession({
    * @remarks 只读历史：读取不恢复执行、不消费队列，也不提交任何输入。失败保留当前窗口。
    */
   const loadEarlierActivity = useCallback(async (): Promise<void> => {
-    const cursor = activityWindow.page?.beforeCursor;
+    const cursor = activityWindow.page?.range.olderAvailable ? activityWindow.page.beforeCursor : undefined;
     if (view === null || cursor === undefined) return;
     await loadEarlierPages(view, cursor, Number.MAX_SAFE_INTEGER, 1);
   }, [activityWindow.page, loadEarlierPages, view]);
@@ -275,6 +278,7 @@ export function useGoalSession({
       const page = await readActivityWindow({ limit: ACTIVITY_PAGE_LIMIT });
       if (page === undefined || !current()) return;
       activityLoadVersion.current += 1;
+      setEarlierActivityFailed(false);
       latestActivityPage.current = page;
       setActivityWindow((current) => mergeLatestPage({ ...current, following: true, unread: 0 }, page));
       setActivityPage(page);
@@ -294,6 +298,7 @@ export function useGoalSession({
     setFullSessionError(null);
     setSessionError(null);
     setActivityError(null);
+    setEarlierActivityFailed(false);
     setLoadingEarlier(false);
   }, [view]);
 
@@ -329,6 +334,7 @@ export function useGoalSession({
     sessionLoading,
     sessionError,
     activityError,
+    earlierActivityFailed,
     loadingEarlier,
     refreshSelectedSession,
     confirmSession,

@@ -77,10 +77,14 @@ const MAX_PROVIDER_BASE_URL_LENGTH = 2_048;
  *
  * @remarks
  * 读取返回脱敏投影与版本令牌；写入按字段路径提交并携带令牌，冲突时失败且不改动磁盘。
+ * 在 Provider 宿主端口中，完整连接写入只创建；更新既有连接使用其子路径。
  *
  * @example
  * ```ts
- * const result = await settings.write({ expected: version, edits: [{ path: ["providers"], value: {} }] });
+ * const result = await settings.write({
+ *     expected: version,
+ *     edits: [{ path: ["providers", "openai-compatible", "gateway", "models", 0, "contextWindow"], value: 96000 }],
+ * });
  * ```
  */
 export interface BrowserSettingsPort {

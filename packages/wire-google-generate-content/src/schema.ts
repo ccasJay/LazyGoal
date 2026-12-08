@@ -275,8 +275,8 @@ function restoreGeminiProjectedValue(value: unknown, schema: JsonSchema202012): 
             changed = true;
             continue;
         }
-        if (key === "evidenceSequences" && propertySchema.type === "array" && typeof value[key] === "string") {
-            const parsed = parseGeminiEvidenceSequences(value[key]);
+        if (key === "evidenceSequences") {
+            const parsed = readGeminiCompactEvidence(value[key], propertySchema);
             if (parsed !== undefined) {
                 value[key] = parsed;
                 changed = true;
@@ -313,14 +313,27 @@ function matchesKnownSchemaShape(value: unknown, schema: JsonSchema202012): bool
             return Object.entries(value).every(([key, propertyValue]) =>
                 properties[key] === undefined
                     || (key === "evidenceSequences"
-                        && properties[key]!.type === "array"
-                        && (propertyValue === GEMINI_ABSENT_SENTINEL
-                            || parseGeminiEvidenceSequences(propertyValue) !== undefined))
+                        && ((properties[key]!.type === "array" && propertyValue === GEMINI_ABSENT_SENTINEL)
+                            || readGeminiCompactEvidence(propertyValue, properties[key]!) !== undefined))
                     || matchesKnownSchemaShape(propertyValue, properties[key]!));
         }
         default:
             return true;
     }
+}
+
+/** Handle compact evidence only for a declared array, including the strict array-or-null shape. */
+function readGeminiCompactEvidence(value: unknown, schema: JsonSchema202012): readonly number[] | undefined {
+    if (typeof value !== "string") return undefined;
+    const branches = schema.anyOf;
+    const arraySchema = schema.type === "array"
+        ? schema
+        : Array.isArray(branches) && branches.length === 2 && branches.some(branch => isRecord(branch) && branch.type === "null")
+            ? branches.find((branch): branch is JsonSchema202012 => isRecord(branch) && branch.type === "array")
+            : undefined;
+    if (arraySchema === undefined) return undefined;
+    const parsed = parseGeminiEvidenceSequences(value);
+    return parsed !== undefined && matchesKnownSchemaShape(parsed, arraySchema) ? parsed : undefined;
 }
 
 function parseGeminiEvidenceSequences(value: unknown): readonly number[] | undefined {
