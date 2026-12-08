@@ -374,7 +374,7 @@ ${sections.join("\n")}
     if (focus) {
       mode = true;
       document.querySelectorAll(".inv-section").forEach(function (section) {
-        section.classList.toggle("inv-hidden", (() => { const f = section.getAttribute("data-focus"); return f === focus || f.startsWith(focus + "-"); })());
+        section.classList.toggle("inv-hidden", (() => { const f = section.getAttribute("data-focus"); return !(f === focus || f.startsWith(focus + "-")); })());
       });
       var name = document.getElementById("inv-focus-name");
       if (name) name.textContent = focus;

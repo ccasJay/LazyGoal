@@ -109,7 +109,7 @@ async function main() {
     });
 
     await cdp.send("Page.navigate", { url: `${fileUrl}#theme=day` }, sessionId);
-    await waitUntil(async () => cdp.evaluate("document.readyState === 'complete' && document.querySelectorAll('.inv-section').length === 14", sessionId), 30_000, "清单页 14 区块渲染");
+    await waitUntil(async () => cdp.evaluate("document.readyState === 'complete' && document.querySelectorAll('.inv-section').length === 18", sessionId), 30_000, "清单页 14 区块渲染");
     await sleep(600);
     const domCheck = await cdp.evaluate(`(() => {
       const html = document.documentElement.outerHTML;
@@ -134,6 +134,7 @@ async function main() {
     /* ---------- TODO8：6 令牌类 + 8 族 × 2 主题分块截图 ---------- */
     const tokenBlocks = ["color", "radius", "font", "space", "shadow", "motion"];
     const familyBlocks = ["button", "chip", "card", "typography", "form", "data", "feedback", "nav"];
+    const stateBlocks = ["three", "disro", "visual", "matrix"];
     const capture = async (name, theme, focus) => {
       await cdp.send("Page.navigate", { url: `${fileUrl}#theme=${theme}&focus=${focus}` }, sessionId);
       await waitUntil(async () => cdp.evaluate(
@@ -151,6 +152,10 @@ async function main() {
     for (const block of familyBlocks) {
       await capture(`family-${block}-day.png`, "day", block);
       await capture(`family-${block}-night.png`, "night", block);
+    }
+    for (const block of stateBlocks) {
+      await capture(`state-${block}-day.png`, "day", `state-${block}`);
+      await capture(`state-${block}-night.png`, "night", `state-${block}`);
     }
 
     /* ---------- TODO9：console error 计数 ---------- */
