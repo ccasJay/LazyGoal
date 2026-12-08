@@ -5,19 +5,19 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../ui-utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[0.5px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[0.5px] focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-[var(--state-disabled-opacity)] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-none hover:bg-primary-hover active:bg-selected",
+          "bg-primary text-primary-foreground shadow-none hover:bg-primary-hover active:bg-state-pressed-solid",
         destructive:
           "bg-destructive text-destructive-foreground shadow-none hover:bg-destructive-hover active:bg-destructive-hover",
         outline:
-          "border-[0.5px] border-input bg-background shadow-none hover:bg-accent hover:text-accent-foreground active:bg-selected",
+          "border-[0.5px] border-input bg-background shadow-none hover:bg-accent hover:text-accent-foreground active:bg-state-pressed",
         secondary:
-          "bg-secondary text-secondary-foreground shadow-none hover:bg-secondary-hover active:bg-selected",
-        ghost: "hover:bg-accent hover:text-accent-foreground active:bg-selected",
+          "bg-secondary text-secondary-foreground shadow-none hover:bg-secondary-hover active:bg-state-pressed",
+        ghost: "hover:bg-accent hover:text-accent-foreground active:bg-state-pressed",
         link: "text-primary-ink underline-offset-4 hover:underline",
       },
       size: {

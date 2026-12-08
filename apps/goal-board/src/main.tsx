@@ -17,6 +17,7 @@ import {
 import { watchDesktopBackend } from "./desktop-backend";
 import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
 import { listProjectRegistry } from "./desktop-projects";
+import { readThemePreference } from "./theme-preferences";
 import "./ui.css";
 import "./patterns.css";
 import "./style.css";
@@ -157,6 +158,7 @@ async function bootstrap() {
   if (import.meta.env.MODE === "ui-harness") {
     await import("@wdio/tauri-plugin");
   }
+  document.documentElement.dataset.theme = readThemePreference() ?? "day";
   createRoot(document.getElementById("root")!).render(<ComposerKeyboardProvider><DesktopShell /></ComposerKeyboardProvider>);
 }
 

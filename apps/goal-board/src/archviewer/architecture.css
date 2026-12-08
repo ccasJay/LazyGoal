@@ -157,8 +157,9 @@
 }
 
 .architecture-arrows-toggle[aria-pressed="true"] {
-  background: var(--accent-selected);
-  color: var(--text);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .architecture-icon-button:hover:not(:disabled) {
@@ -313,8 +314,8 @@
   gap: 3px;
   padding: 8px 12px;
   border: var(--border-width) solid var(--line);
-  border-radius: var(--radius-small);
-  background: var(--panel);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-raised);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -362,13 +363,18 @@
 
 .architecture-node-crap {
   flex: none;
-  color: var(--muted);
+  padding: 0 6px;
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .architecture-node-crap[data-freshness="stale"] {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -422,8 +428,6 @@
 .architecture-file-path {
   display: block;
   padding: 0 8px 8px;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
 
@@ -636,7 +640,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: 7px 0;
-  border-bottom: var(--border-width) solid var(--line);
+  border-bottom: var(--border-width) dashed var(--line);
 }
 
 .architecture-file-metrics > div:last-child {
@@ -690,7 +694,7 @@
   max-width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   cursor: pointer;

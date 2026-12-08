@@ -17,6 +17,7 @@ import { FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
+import { readThemePreference, writeThemePreference, type ThemePreference } from "../theme-preferences";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, Plus, Search } from "lucide-react";
@@ -780,9 +781,24 @@ export function AppearanceSection(props: {
   };
 }) {
   const widthId = useId();
+  const themeId = useId();
+  const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference() ?? "day");
   return <>
     <h3 className="settings-page-title">Appearance</h3>
     <p className="settings-page-sub">Display preferences for this browser. They apply immediately.</p>
+    <SettingsRow title="Theme" titleId={themeId}
+      description="Day and night palettes. Applies immediately and is remembered for the next launch.">
+      <RadioGroup className="ui-segmented settings-segmented" aria-labelledby={themeId} value={theme}
+        onValueChange={value => {
+          if (value === "day" || value === "night") {
+            setTheme(value);
+            writeThemePreference(value);
+          }
+        }}>
+        <RadioGroupItem value="day">Day</RadioGroupItem>
+        <RadioGroupItem value="night">Night</RadioGroupItem>
+      </RadioGroup>
+    </SettingsRow>
     <SettingsGroup label="Layout" />
     <SettingsRow title="Activity width" titleId={`${widthId}-label`}
       description="Applies to Activity and the message composer in this browser.">
@@ -1153,7 +1169,7 @@ export function SettingsPage(props: {
     || props.onActivityWidthChange === undefined ? [] : [{
       value: "appearance",
       label: "Appearance",
-      matchCount: matches("appearance activity width standard wide layout display") ? 1 : 0,
+      matchCount: matches("appearance theme day night activity width standard wide layout display") ? 1 : 0,
       searchable: true,
       content: <AppearanceSection appearance={{
         activityWidth: props.activityWidth,

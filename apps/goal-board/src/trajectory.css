@@ -46,13 +46,7 @@
   max-width:135px;
 }
 .tr-status{
-  display:flex;
-  align-items:center;
   gap:4px;
-  color:var(--success);
-}
-.tr-status.failed{
-  color:var(--danger);
 }
 .tr-event-count{
   margin-left:auto;
@@ -73,7 +67,7 @@
 .tr-toggle{
   width:20px;
   height:11px;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   border:var(--border-width) solid var(--control-border);
   position:relative;
   background:var(--surface-raised);
@@ -174,7 +168,7 @@
   position:absolute;
   height:7px;
   min-width:4px;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   padding:0;
   z-index:2;
   background:var(--accent-ink);
@@ -539,16 +533,7 @@
 }
 .tr-detail-body pre{
   margin:0 0 20px;
-  padding:12px;
-  border:var(--border-width) solid var(--line);
-  border-radius: 0;
-  background:var(--panel);
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
-  font-size: var(--font-size-xs);
   line-height:1.85;
-  color:var(--accent-ink);
 }
 .tr-detail-body dl{
   border-top:var(--border-width) solid var(--line);
@@ -835,7 +820,7 @@
 }
 .mi-message{
   border:var(--border-width) solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius-control);
   margin-bottom:10px;
   overflow:hidden;
 }
@@ -893,7 +878,7 @@
 .mi-open{
   color:var(--accent-ink);
   border:var(--border-width) solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius-control);
   font-size: var(--font-size-xs);
   padding:7px 9px;
   margin-bottom:14px;
@@ -962,7 +947,7 @@
   padding:12px;
   margin-bottom:14px;
   border:var(--border-width) solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius-control);
   color:var(--success);
 }
 .mi-result.rejected{
@@ -1057,7 +1042,7 @@
   width:30px;
   height:30px;
   padding:0;
-  border-radius: 0;
+  border-radius: var(--radius-control);
 }
 .tr-zoom-controls button:hover:not(:disabled),.tr-zoom-controls button[aria-pressed=true]{
   background:var(--accent-soft);
@@ -1166,7 +1151,7 @@
   align-items:center;
   height:28px;
   border:var(--border-width) solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius-control);
   overflow:hidden;
   background:var(--surface);
 }
@@ -1203,7 +1188,7 @@
 .trajectory-view .tr-ledger-foot .tr-latest{
   padding:6px 8px;
   border:var(--border-width) solid transparent;
-  border-radius: 0;
+  border-radius: var(--radius-small);
   color:var(--text-secondary);
 }
 .trajectory-view .tr-ledger-foot .tr-latest:hover:not(:disabled){
@@ -1328,7 +1313,7 @@
   content:"";
   width:7px;
   height:7px;
-  border-radius: 0;
+  border-radius: var(--radius-small);
   background:var(--trace-input);
 }
 .trace-workbench .tr-legend .model:before{
@@ -1375,7 +1360,7 @@
 .trace-workbench .tr-span{
   height:10px;
   min-width:2px;
-  border-radius: 0;
+  border-radius: var(--radius-control);
 }
 .trace-workbench .tr-span.lifecycle,.trace-workbench .tr-span.model-input{
   background:var(--trace-input);
@@ -1402,7 +1387,7 @@
 .trace-workbench .tr-outside-badge{
   display:inline-block;
   padding:2px 8px;
-  border-radius: 0;
+  border-radius: var(--radius-small);
   background:var(--warning-soft);
   border:var(--border-width) solid var(--warning-border);
   color:var(--warning);
@@ -2042,7 +2027,7 @@
   min-width:2px;
   padding:0;
   border:0;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   background:var(--trajectory-event-context);
   opacity:1;
   cursor:pointer;

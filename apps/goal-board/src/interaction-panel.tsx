@@ -936,7 +936,7 @@ export function ActionInteractionView({
         )}
         <div className="action-input-preview">
           <Label>Tool input</Label>
-          <pre className="action-input-full">{formatToolInput(detail.input)}</pre>
+          <pre className="action-input-full ui-payload">{formatToolInput(detail.input)}</pre>
         </div>
         {!recovery && (
           <section className="action-parameter-editor" aria-label="Edit tool parameters">
@@ -1004,11 +1004,11 @@ export function ActionInteractionView({
             )}
             <Collapsible defaultOpen>
               <CollapsibleTrigger>Original parameters</CollapsibleTrigger><CollapsibleContent>
-              <pre className="action-input-full">{formatToolInput(review.originalInput)}</pre>
+              <pre className="action-input-full ui-payload">{formatToolInput(review.originalInput)}</pre>
             </CollapsibleContent></Collapsible>
             <Collapsible defaultOpen>
               <CollapsibleTrigger>Final parameters</CollapsibleTrigger><CollapsibleContent>
-              <pre className="action-input-full">{formatToolInput(review.finalInput)}</pre>
+              <pre className="action-input-full ui-payload">{formatToolInput(review.finalInput)}</pre>
             </CollapsibleContent></Collapsible>
           </section>
         )}

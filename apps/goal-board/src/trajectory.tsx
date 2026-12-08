@@ -332,7 +332,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {runs.length === 0 && <option value={runId}>{runId.slice(0, 12)}</option>}
       {runs.map((run, index) => <option key={run.runId} value={run.runId}>{run.current ? "Current Run" : `Earlier Run ${runs.length - index}`}, {run.runId.slice(0, 8)}</option>)}
-    </NativeSelect><span className={`tr-status ${selectedRun?.status === "failed" ? "failed" : ""}`}>{selectedRun?.status ?? "Loading"}</span>{nextRunOffset !== null && (
+    </NativeSelect><span className={`tr-status ui-chip ${selectedRun?.status === "failed" ? "ui-chip-bad" : selectedRun?.status === "running" ? "ui-chip-accent" : "ui-chip-ok"}`}>{selectedRun?.status ?? "Loading"}</span>{nextRunOffset !== null && (
       <Button variant="ghost" size="sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
         {loadingMoreRuns ? "Loading more runs…" : moreRunsFailed ? "Retry more runs" : "More runs"}
       </Button>

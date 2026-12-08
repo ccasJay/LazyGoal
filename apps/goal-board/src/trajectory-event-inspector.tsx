@@ -265,8 +265,8 @@ function DetailTabContent({ activeTab, detail, selectedEntry, selectedModelCallI
   readonly onInspectInput: (input: ModelInputSelection) => void;
 }) {
   switch (activeTab) {
-    case "Raw": return <pre>{json(detail.event)}</pre>;
-    case "Input": return <><h4>Recorded input</h4><pre>{json(detail.input)}</pre></>;
+    case "Raw": return <pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.event)}</pre>;
+    case "Input": return <><h4>Recorded input</h4><pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.input)}</pre></>;
     case "Result": return <ResultTabContent detail={detail} />;
     case "Timing": return <TimingTabContent detail={detail} />;
     default: return <SummaryTabContent
@@ -280,14 +280,14 @@ function DetailTabContent({ activeTab, detail, selectedEntry, selectedModelCallI
 
 function ResultTabContent({ detail }: { readonly detail: BrowserTrajectoryDetail }) {
   const title = detail.observationConfirmed ? "Committed observation" : "Tool finished, Observation not confirmed";
-  return <><h4>{title}</h4><pre>{json(detail.result)}</pre></>;
+  return <><h4>{title}</h4><pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.result)}</pre></>;
 }
 
 function TimingTabContent({ detail }: { readonly detail: BrowserTrajectoryDetail }) {
   return (
     <>
       <h4>Recorded timing</h4>
-      <dl>
+      <dl className="ui-fields">
         <div><dt>Event time</dt><dd>{detail.event.occurredAt}</dd></div>
         <div><dt>Tool started</dt><dd>{detail.toolStartedAt ?? "Unavailable"}</dd></div>
         <div><dt>Tool finished</dt><dd>{detail.toolFinishedAt ?? "Unavailable"}</dd></div>
