@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   BrowserGoalSessionState,
   BrowserPermissionExemptionSummary,
@@ -105,42 +105,48 @@ export function usePermissions({
     void reloadExemptions();
   }, [permissionMenuOpen, goalId, runId, reloadExemptions]);
 
+  const updatingPermission = useRef(false);
   const updatePermissionProfile = useCallback(
     async (profile: BrowserPermissionProfile) => {
-      if (permissionProfile === null || permissionProfileBusy) return;
+      if (!projectAvailable || permissionProfile === null || permissionProfileBusy || updatingPermission.current) return;
       if (permissionProfilesEqual(profile, permissionProfile.profile)) return;
-      setPermissionProfileError(null);
-      const receipt = await control.submit({
-        kind: "permission_profile",
-        intentId: crypto.randomUUID(),
-        profile,
-        expectedRevision: permissionProfile.revision,
-      });
-      if (receipt.status === "accepted" || receipt.status === "existing") {
-        const permission = permissionProfileOf(receipt.result);
-        if (permission !== undefined) control.mergeResources({ permission });
-        setPermissionMenuOpen(false);
-        return;
-      }
-      if (receipt.status === "rejected") {
+      updatingPermission.current = true;
+      try {
+        setPermissionProfileError(null);
+        const receipt = await control.submit({
+          kind: "permission_profile",
+          intentId: crypto.randomUUID(),
+          profile,
+          expectedRevision: permissionProfile.revision,
+        });
+        if (receipt.status === "accepted" || receipt.status === "existing") {
+          const permission = permissionProfileOf(receipt.result);
+          if (permission !== undefined) control.mergeResources({ permission });
+          setPermissionMenuOpen(false);
+          return;
+        }
+        if (receipt.status === "rejected") {
+          const current = await readPermissionProfile();
+          if (current !== null) control.mergeResources({ permission: current });
+          setPermissionProfileError(describePermissionProfileFailure(
+            receipt.error,
+            current === null ? null : { profile: current.profile, revision: current.revision },
+          ));
+          return;
+        }
+        const verification = await control.verify(receipt.intentId);
         const current = await readPermissionProfile();
         if (current !== null) control.mergeResources({ permission: current });
-        setPermissionProfileError(describePermissionProfileFailure(
-          receipt.error,
-          current === null ? null : { profile: current.profile, revision: current.revision },
-        ));
-        return;
+        setPermissionProfileError(verification === "applied"
+          ? null
+          : verification === "not_applied"
+            ? "The permission level was not changed. You can try again."
+            : "The permission result could not be confirmed. Reload before trying again.");
+      } finally {
+        updatingPermission.current = false;
       }
-      const verification = await control.verify(receipt.intentId);
-      const current = await readPermissionProfile();
-      if (current !== null) control.mergeResources({ permission: current });
-      setPermissionProfileError(verification === "applied"
-        ? null
-        : verification === "not_applied"
-          ? "The permission level was not changed. You can try again."
-          : "The permission result could not be confirmed. Reload before trying again.");
     },
-    [permissionProfile, permissionProfileBusy, control.submit, control.verify, control.mergeResources, readPermissionProfile]
+    [projectAvailable, permissionProfile, permissionProfileBusy, control.submit, control.verify, control.mergeResources, readPermissionProfile]
   );
 
   const revokePermissionExemption = useCallback(

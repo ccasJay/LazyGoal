@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { createFollowUpDrafts } from "./follow-up-drafts";
+import { ComposerKeyboardProvider } from "./composer-keyboard";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
@@ -190,7 +191,7 @@ async function bootstrap() {
   if (import.meta.env.MODE === "ui-harness") {
     await import("@wdio/tauri-plugin");
   }
-  createRoot(document.getElementById("root")!).render(<DesktopShell />);
+  createRoot(document.getElementById("root")!).render(<ComposerKeyboardProvider><DesktopShell /></ComposerKeyboardProvider>);
 }
 
 void bootstrap();

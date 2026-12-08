@@ -28,6 +28,7 @@ import { ModelPicker } from "./ModelPicker";
 import { SettingsPage } from "./SettingsPage";
 import { SessionBoundary } from "./error-boundary";
 import { WorkspaceContext } from "./WorkspaceContext";
+import { selectWorkspaceHeader } from "../workspace-header";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -147,6 +148,11 @@ export function WorkspaceShell({ followUpDrafts }: {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [searchOpen, openGoalSearch]);
   const context = app.workspaceContext;
+  const workspaceHeader = selectWorkspaceHeader({
+    desktop: isDesktopRuntime(), project: currentProject, draft: app.draftSessionOpen,
+    recorded: session?.execution?.workspace ?? app.activeGoal?.execution?.workspace,
+    context, error: app.sessionContextValue.workspaceContextError,
+  });
   const workspaceRoot = context?.workspaceRoot;
   const restoreCompleted = useRef(false);
   const skipNextPersist = useRef(false);
@@ -343,7 +349,7 @@ export function WorkspaceShell({ followUpDrafts }: {
               <span>Search project goals</span>
               <kbd>{searchShortcut}</kbd>
             </Button>
-            <span className="windowbar-muted">{context?.branch == null ? workspaceName : `${context.branch} / ${workspaceName}`}</span>
+            <span className="windowbar-muted">{workspaceHeader.branch === undefined ? workspaceName : `${workspaceHeader.branch} / ${workspaceName}`}</span>
           </div>
         <ResizablePanelGroup direction="horizontal" style={{ flex: 1, minHeight: 0 }} className={`workspace-shell ${collapsed ? "is-collapsed" : ""}`} data-activity-width={activityWidth}>
           {mobile ? <Sheet open={!collapsed} onOpenChange={open => setCollapsed(!open)}><SheetContent showCloseButton={false} side="left" className="workspace-sidebar workspace-sidebar-dialog" aria-describedby={undefined} onCloseAutoFocus={onDrawerCloseAutoFocus}><SheetTitle className="sr-only">Workspace navigation</SheetTitle>{navigation}</SheetContent></Sheet> : <ResizableSidebar hidden={collapsed}>{navigation}</ResizableSidebar>}
@@ -375,7 +381,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                   <div className="header-actions">
                     {!settingsOpen && sessionVisible && <SessionStatus />}
                     {!settingsOpen && sessionVisible && <>
-                      <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />
+                      <WorkspaceContext location={workspaceHeader} />
                       <div className="workspace-context-compact">
                         <Popover>
                           <PopoverTrigger asChild>
@@ -384,7 +390,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent align="end" className="workspace-context-details">
-                            <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />
+                            <WorkspaceContext location={workspaceHeader} />
                           </PopoverContent>
                         </Popover>
                       </div>

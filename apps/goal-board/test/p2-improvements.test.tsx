@@ -275,7 +275,7 @@ test("关闭 Execution details 保留工具摘要、正文与 Run 边界", async
   assert.match(html, /Review complete/);
 });
 
-test("权限档位单选框包含 id 和 name 属性并正确关联 label", async () => {
+test("权限档位是显式动作按钮，并通过可访问描述关联各档位说明", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { PermissionPresetOptions } = await import("../src/components/PermissionControl");
@@ -289,11 +289,11 @@ test("权限档位单选框包含 id 和 name 属性并正确关联 label", asyn
     })
   );
 
-  for (const id of ["ask", "auto", "full", "read-only"]) {
-    assert.match(html, new RegExp(`id="permission-preset-${id}"`));
-    assert.match(html, new RegExp(`for="permission-preset-${id}"`));
-  }
-  assert.match(html, /name="project-permission-preset"/);
+  const buttons = [...html.matchAll(/<button type="button"[^>]*aria-describedby="([^"]+)"[^>]*aria-pressed="(?:true|false)"/g)];
+  assert.equal(buttons.length, 4);
+  assert.equal(new Set(buttons.map(button => button[1])).size, 4);
+  for (const [, id] of buttons) assert.ok(html.includes(`<small id="${id}">`));
+  assert.doesNotMatch(html, /role="radio"/);
 });
 
 test("TrajectoryRecords 渲染记录行时保留选择按钮且不使用 option 语义", async () => {

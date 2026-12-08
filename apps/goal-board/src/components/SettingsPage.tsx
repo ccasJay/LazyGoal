@@ -60,6 +60,8 @@ import type {
   BrowserSettingsSelection,
 } from "../../../../packages/web-contracts/src/index";
 
+import { useComposerKeyboard } from "../composer-keyboard";
+
 const CONFLICT_NOTICE = "Settings changed while you were editing. Your draft is unchanged; saving applies only your edits to the latest settings.";
 const CHATGPT_PLAN_NAME = "chatgpt-plan";
 
@@ -818,6 +820,7 @@ export function SettingsPage(props: {
   /** 写入已确认的连接坐标；在设置回读前触发。 */
   readonly onProvidersCommitted?: (connections: readonly ModelConnection[]) => void;
 }) {
+  const keyboard = useComposerKeyboard();
   const [settings, setSettings] = useState<BrowserSettings | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -1160,6 +1163,25 @@ export function SettingsPage(props: {
       footer: listFooter,
     }];
 
+  const keyboardSection: SettingsSectionDefinition = {
+    value: "keyboard", label: "Keyboard",
+    matchCount: matches("keyboard shortcuts typing send enter command control newline") ? 1 : 0,
+    searchable: true,
+    content: <>
+      <div className="settings-page-head"><h3 className="settings-page-title">Keyboard</h3></div>
+      <SettingsGroup label="Message composer" />
+      <SettingsRow title="Send with" description="The Send button is always available.">
+        <div className="settings-segmented" role="group" aria-label="Send with">
+          <button type="button" aria-pressed={keyboard.mode === "enter"} onClick={() => keyboard.setMode("enter")}>Enter</button>
+          <button type="button" aria-pressed={keyboard.mode === "modifier"} onClick={() => keyboard.setMode("modifier")}>{keyboard.modifierLabel}</button>
+        </div>
+      </SettingsRow>
+      <p className="settings-empty-note">{keyboard.mode === "enter" ? "Shift+Enter inserts a new line." : "Enter inserts a new line."}</p>
+      {keyboard.saveFailed && <p role="alert" className="settings-row-warning">This preference could not be saved and will reset when you reopen the app.</p>}
+    </>,
+    footer: listFooter,
+  };
+
   const sections: readonly SettingsSectionDefinition[] = settings === undefined
     ? [
       {
@@ -1172,6 +1194,7 @@ export function SettingsPage(props: {
         </p>,
         footer: listFooter,
       },
+      keyboardSection,
       ...appearanceSection,
     ]
     : [
@@ -1246,6 +1269,7 @@ export function SettingsPage(props: {
         content: <ExecutionSection settings={settings} />,
         footer: listFooter,
       },
+      keyboardSection,
       ...appearanceSection,
     ];
 

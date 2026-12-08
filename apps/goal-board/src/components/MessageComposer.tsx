@@ -18,6 +18,7 @@ import { ArrowUp, ChevronDown, FileText, Folder, Lightbulb, ShieldCheck, X } fro
 import type { SlashCommandSummary } from "../../../../packages/slash-command/src/index";
 import { slashCommands } from "../types";
 import { resolveComposerKey } from "../session-controls";
+import { createImeEnterGuard, useComposerKeyboard } from "../composer-keyboard";
 
 /** 输入框模式：普通会话输入或 Spec Writing 需求输入。 */
 export type ComposerMode = "default" | "spec";
@@ -255,6 +256,9 @@ export function MessageComposer({
 }) {
   const internalTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = textareaRef ?? internalTextareaRef;
+  const { shortcut, shortcutLabel } = useComposerKeyboard();
+  const [ime] = useState(createImeEnterGuard);
+  const sendHelp = shortcut === "Enter" ? "Enter to send, Shift+Enter for a new line" : `${shortcutLabel} to send, Enter for a new line`;
   const [selectedCommand, setSelectedCommand] = useState(0);
   const [commandMenuClosed, setCommandMenuClosed] = useState(false);
   const [blockedAttempt, setBlockedAttempt] = useState(false);
@@ -313,7 +317,17 @@ export function MessageComposer({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) return;
+    const input = event.nativeEvent;
+    const imeState = ime.keyDown(input);
+    if (imeState === "composing") return;
+    const outcome = resolveComposerKey({
+      key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      isComposing: input.isComposing, keyCode: input.keyCode, repeat: event.repeat, shortcut,
+    });
+    if (outcome.kind === "suppress" || (imeState === "commit" && outcome.kind === "submit")) {
+      event.preventDefault();
+      return;
+    }
     if (specMode && onComposerModeChange !== undefined) {
       if (event.key === "Escape" || (event.key === "Backspace" && draftValue.length === 0)) {
         event.preventDefault();
@@ -332,7 +346,7 @@ export function MessageComposer({
         activateCandidate(activeCandidate, "tab");
         return;
       }
-      if (event.key === "Enter" && !event.shiftKey && activeCandidate !== undefined) {
+      if (outcome.kind === "submit" && activeCandidate !== undefined) {
         event.preventDefault();
         activateCandidate(activeCandidate, "select");
         return;
@@ -343,11 +357,6 @@ export function MessageComposer({
       setCommandMenuClosed(true);
       return;
     }
-    const outcome = resolveComposerKey({
-      key: event.key,
-      shiftKey: event.shiftKey,
-      isComposing: false,
-    });
     if (outcome.kind === "submit") {
       event.preventDefault();
       void submit();
@@ -378,10 +387,7 @@ export function MessageComposer({
       )}
       <form
         method="post"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
+        onSubmit={event => event.preventDefault()}
       >
         <InputGroup className={`composer${specMode ? " composer-spec-mode" : ""}`}>
           {specMode && (
@@ -415,8 +421,8 @@ export function MessageComposer({
               rows={1}
               aria-label={specMode ? "Spec requirement" : textareaLabel}
               aria-describedby={textareaDescription}
-              aria-keyshortcuts="Enter Shift+Enter"
-              title="Enter to send, Shift + Enter for a new line"
+              aria-keyshortcuts={shortcut === "Enter" ? "Enter Shift+Enter" : `${shortcut} Enter`}
+              title={sendHelp}
               placeholder={effectivePlaceholder}
               autoFocus={autoFocus}
               value={draftValue}
@@ -426,7 +432,11 @@ export function MessageComposer({
                 setSelectedCommand(0);
                 setCommandMenuClosed(false);
               }}
+              onCompositionStart={() => ime.start()}
+              onCompositionEnd={event => ime.end(event.timeStamp)}
               onKeyDown={handleKeyDown}
+              onKeyUp={event => ime.keyUp(event.key)}
+              onBlur={() => ime.reset()}
             />
           </div>
           <InputGroupAddon align="block-end" className="composer-tools">
@@ -435,10 +445,10 @@ export function MessageComposer({
               {sendControls}
               {!hideSendButton && (
                 <Button variant="ghost" size="sm"
-                  type="submit"
+                  type="button" onClick={() => void submit()}
                   className="send"
                   aria-label={submitLabel}
-                  title={submitBlocked ? submitBlockedReason ?? submitLabel : submitLabel}
+                  title={submitBlocked ? submitBlockedReason ?? submitLabel : `${submitLabel} (${shortcutLabel})`}
                   disabled={busy || submitBlocked || !hasDraft}
                 >
                   {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
@@ -451,7 +461,7 @@ export function MessageComposer({
       <div id={blockedNoticeId} role="status" className={blockedNotice === undefined ? undefined : "composer-hint"}>
         {blockedNotice}
       </div>
-      {showHint && blockedNotice === undefined && <div className="composer-hint">Enter to submit, Shift + Enter for a new line</div>}
+      {(showHint || shortcut !== "Enter") && blockedNotice === undefined && <div className="composer-hint">{sendHelp}</div>}
     </>
   );
 }

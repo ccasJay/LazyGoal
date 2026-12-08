@@ -177,7 +177,7 @@ export function GoalDetails({
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction className="goal-delete-confirm" onClick={() => {
+                  <AlertDialogAction className="destructive-confirm" onClick={() => {
                     if (!deleteConfirmationOpen.current || recordBusy || !terminal) return;
                     deleteConfirmationOpen.current = false;
                     onDelete();
