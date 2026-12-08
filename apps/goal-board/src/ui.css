@@ -53,6 +53,12 @@
   --shadow: rgba(32, 31, 28, .07);
   --shadow-strong: rgba(32, 31, 28, .14);
   --overlay: rgba(32, 31, 28, .38);
+  /* 交互状态令牌（三态分离：选中/按下/焦点各持独立令牌对） */
+  --state-pressed: var(--surface-active);
+  --state-pressed-ink: var(--text);
+  --state-pressed-solid: var(--accent-hover);
+  --accent-selected-ink: #201F1C;
+  --state-disabled-opacity: 0.5;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --font-size-xs: 12px;
   --font-size-base: 14px;
@@ -109,6 +115,12 @@
   --shadow: rgba(0, 0, 0, .35);
   --shadow-strong: rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .5);
+  /* 交互状态令牌（三态分离；按下/禁用经引用随主题底自动适配，选中前景换暖白） */
+  --state-pressed: var(--surface-active);
+  --state-pressed-ink: var(--text);
+  --state-pressed-solid: var(--accent-hover);
+  --accent-selected-ink: #F1EFE9;
+  --state-disabled-opacity: 0.5;
 }
 
 
@@ -127,6 +139,10 @@
   --color-primary-hover: var(--accent-hover);
   --color-primary-ink: var(--accent-ink);
   --color-selected: var(--accent-selected);
+  --color-selected-ink: var(--accent-selected-ink);
+  --color-state-pressed: var(--state-pressed);
+  --color-state-pressed-ink: var(--state-pressed-ink);
+  --color-state-pressed-solid: var(--state-pressed-solid);
   --color-primary-foreground: var(--accent-contrast);
   --color-secondary: var(--surface-raised);
   --color-secondary-hover: var(--surface-hover);
