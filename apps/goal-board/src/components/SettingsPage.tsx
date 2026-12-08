@@ -60,7 +60,7 @@ import type {
   BrowserSettingsSelection,
 } from "../../../../packages/web-contracts/src/index";
 
-const CONFLICT_NOTICE = "The settings file changed outside this page. Latest values reloaded; your draft is unchanged. Review and save again.";
+const CONFLICT_NOTICE = "Settings changed while you were editing. Your draft is unchanged; saving applies only your edits to the latest settings.";
 const CHATGPT_PLAN_NAME = "chatgpt-plan";
 
 const settingsClient: SettingsClient = {
@@ -88,7 +88,7 @@ export type ProviderCreateTarget =
 
 type EditorState =
   | { readonly kind: "list" }
-  | { readonly kind: "edit"; readonly draft: SettingsConnectionDraft; readonly preset?: ProviderPreset }
+  | { readonly kind: "edit"; readonly baseline: BrowserSettingsConnection; readonly version: string; readonly draft: SettingsConnectionDraft; readonly preset?: ProviderPreset }
   | { readonly kind: "create"; readonly draft: SettingsConnectionDraft; readonly target: ProviderCreateTarget };
 
 type PresetModelResult = {
@@ -99,7 +99,7 @@ type PresetModelResult = {
   | { readonly kind: "failed"; readonly message: string }
 );
 
-function usePresetModels(editor: EditorState, preset: ProviderPreset | undefined, settingsVersion: BrowserSettings["version"] | undefined) {
+function usePresetModels(editor: EditorState, preset: ProviderPreset | undefined, settingsVersion: string | undefined) {
   const draft = editor.kind === "list" ? undefined : editor.draft;
   const apiKey = draft?.apiKey.trim();
   const name = editor.kind === "edit" ? editor.draft.name : undefined;
@@ -823,6 +823,10 @@ export function SettingsPage(props: {
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [conflict, setConflict] = useState<string | undefined>(undefined);
+  const [conflictChoice, setConflictChoice] = useState<{
+    readonly version: string;
+    readonly choice: "draft" | "latest";
+  } | undefined>(undefined);
   const [rejected, setRejected] = useState<{ readonly title: string; readonly diagnostics: readonly BrowserSettingsDiagnostic[] } | undefined>(undefined);
   const [testingProvider, setTestingProvider] = useState(false);
   const [providerTestResult, setProviderTestResult] = useState<{
@@ -835,7 +839,7 @@ export function SettingsPage(props: {
   const [editor, setEditor] = useState<EditorState>({ kind: "list" });
   const preset = editor.kind === "edit" ? editor.preset
     : editor.kind === "create" && editor.target.kind === "preset" ? editor.target.preset : undefined;
-  const discovery = usePresetModels(editor, preset, settings?.version);
+  const discovery = usePresetModels(editor, preset, editor.kind === "edit" ? editor.version : settings?.version.sha256);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -911,12 +915,17 @@ export function SettingsPage(props: {
     setProviderTestResult(undefined);
     setEditor({ kind: "list" });
     setConflict(undefined);
+    setConflictChoice(undefined);
   };
 
   const original = editor.kind === "edit" && settings !== undefined
     ? settings.providers.find(connection => connection.family === editor.draft.family && connection.name === editor.draft.name)
     : undefined;
   const missing = editor.kind === "edit" && original === undefined;
+  // settings.json 的连接名在所有协议下全局唯一，名称区分大小写。
+  const duplicate = editor.kind === "create"
+    ? settings?.providers.find(connection => connection.name === editor.draft.name.trim())
+    : undefined;
   const blocked = settings !== undefined && settings.diagnostics.length > 0;
   const testConnectionDirty = editor.kind === "edit" && original !== undefined
     && (editor.draft.baseURL.trim() !== (original.baseURL ?? "") || editor.draft.apiKey.trim().length > 0);
@@ -994,16 +1003,22 @@ export function SettingsPage(props: {
       </li>)}
     </ul>}
   </>;
-  const plan = editor.kind === "list" ? undefined
+  const plan = editor.kind === "list" || missing ? undefined
+    : duplicate !== undefined ? { kind: "invalid" as const, message: "This connection name is already in use." }
     : providerFamilyRequiresEndpoint(editor.draft.family) && editor.draft.baseURL.trim().length === 0
       ? { kind: "invalid" as const, message: "An endpoint is required for the OpenAI compatible protocol." }
       : preset !== undefined && (discovery.loading || discovery.current?.kind === "failed"
         || (discovery.current?.kind === "loaded" && models.length === 0))
         ? undefined
-        : buildConnectionEdit(original, { ...editor.draft, models });
+        : buildConnectionEdit(editor.kind === "edit" ? editor.baseline : undefined, { ...editor.draft, models },
+          editor.kind === "edit" && original !== undefined && settings !== undefined ? {
+            latest: original,
+            versionChanged: settings.version.sha256 !== editor.version,
+            ...(conflictChoice?.version === settings.version.sha256 ? { choice: conflictChoice.choice } : {}),
+          } : undefined);
 
   const saveEditor = async () => {
-    if (editor.kind === "list" || plan === undefined || plan.kind === "invalid") return;
+    if (editor.kind === "list" || plan?.kind !== "edits") return;
     if (plan.edits.length === 0) {
       setNotice("No changes to save.");
       closeEditor();
@@ -1053,7 +1068,9 @@ export function SettingsPage(props: {
     setRejected(undefined);
     setProviderTestResult(undefined);
     const preset = PROVIDER_PRESETS.find(candidate => matchesProviderPreset(connection, candidate));
-    setEditor({ kind: "edit", draft: createConnectionDraft(connection), preset });
+    if (settings === undefined) return;
+    setConflictChoice(undefined);
+    setEditor({ kind: "edit", baseline: connection, version: settings.version.sha256, draft: createConnectionDraft(connection), preset });
   };
 
   const startCreate = (target: ProviderCreateTarget) => {
@@ -1080,6 +1097,7 @@ export function SettingsPage(props: {
         hasApiKey: false,
         models: [],
       };
+    setConflictChoice(undefined);
     setEditor({ kind: "create", draft, target });
   };
 
@@ -1171,7 +1189,18 @@ export function SettingsPage(props: {
         label: "AI",
         matchCount: 1,
         searchable: false,
-        content: <ProviderEditor draft={editor.draft} creating={editor.kind === "create"}
+        content: <>
+          {duplicate !== undefined && <div className="ui-feedback settings-notice" role="alert">
+            <span>“{duplicate.name}” is already used by {providerProtocolLabel(duplicate.family)}. Choose a different name to keep this draft, or discard it and open the existing connection.</span>
+            <Button variant="outline" size="sm" type="button" onClick={() => startEdit(duplicate)}>Discard draft and open existing connection</Button>
+          </div>}
+          {plan?.kind === "conflicts" && <div className="ui-feedback settings-notice" role="alert">
+            <p>Choose which values to keep for the fields below. Your other edits are unaffected.</p>
+            <ul>{plan.fields.map(field => <li key={field}>{field}</li>)}</ul>
+            <Button variant="outline" size="sm" type="button" onClick={() => setConflictChoice({ version: settings.version.sha256, choice: "latest" })}>Keep latest conflicting values</Button>
+            <Button variant="outline" size="sm" type="button" onClick={() => setConflictChoice({ version: settings.version.sha256, choice: "draft" })}>Use my conflicting values</Button>
+          </div>}
+          <ProviderEditor draft={editor.draft} creating={editor.kind === "create"}
           title={editor.kind === "create" && editor.target.kind === "preset" ? `Add ${editor.target.preset.name}` : "Add custom provider"}
           presetName={editor.kind === "edit" ? editor.preset?.name : undefined}
           protocolLabel={editor.kind === "create"
@@ -1181,14 +1210,18 @@ export function SettingsPage(props: {
           presetEndpoint={editor.kind === "edit" ? editor.preset?.endpoint
             : editor.target.kind === "preset" ? editor.target.preset.endpoint : undefined}
           presetModels={presetModelContent}
-          busy={busy || testingProvider} conflict={conflict}
+          busy={busy || testingProvider} conflict={conflictChoice?.version === settings.version.sha256
+            ? conflictChoice.choice === "draft" ? "Your conflicting values will be saved." : "The latest conflicting values will be kept."
+            : conflict}
           onChange={draft => {
             providerTestAbort.current?.abort();
             providerTestAbort.current = null;
             setTestingProvider(false);
             setProviderTestResult(undefined);
+            setConflictChoice(undefined);
             setEditor({ ...editor, draft });
-          }} onCancel={closeEditor} />,
+          }} onCancel={closeEditor} />
+        </>,
         footer: <ProviderEditorActions creating={editor.kind === "create"} plan={plan} busy={busy} blocked={blocked}
           canTestConnection={canTestConnection} testConnectionNote={testConnectionNote}
           testingConnection={testingProvider} testConnectionResult={providerTestResult}

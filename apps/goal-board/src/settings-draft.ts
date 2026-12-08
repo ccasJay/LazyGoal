@@ -66,11 +66,33 @@ export interface SettingsConnectionDraft {
  *
  * @remarks
  * `invalid` 表示草稿尚未形成合法输入，调用方应禁用提交并展示 `message`；
- * `edits` 可能为空数组，表示草稿与已加载内容一致。
+ * `edits` 可能为空，表示没有要写入的变化；`conflicts` 只列出需要选择的字段，不返回部分写入。
  */
 export type SettingsEditPlan =
     | { readonly kind: "edits"; readonly edits: readonly BrowserSettingsEdit[] }
-    | { readonly kind: "invalid"; readonly message: string };
+    | { readonly kind: "invalid"; readonly message: string }
+    | { readonly kind: "conflicts"; readonly fields: readonly string[] };
+
+/**
+ * 编辑已有连接时的三方比对基线。
+ *
+ * @remarks
+ * `latest` 用于定位实际落盘字段；版本变化时不猜测掩码背后的凭据是否仍相同。
+ * `choice` 仅适用于画面正显示的这一版本，不可复用于新的冲突。
+ *
+ * @example
+ * ```ts
+ * buildConnectionEdit(openedConnection, draft, { latest: refreshedConnection, versionChanged: true });
+ * ```
+ */
+export interface SettingsConnectionReconciliation {
+    /** 最近一次加载的目标连接。 */
+    readonly latest: BrowserSettingsConnection;
+    /** 最新设置版本是否不同于打开编辑页时的版本。 */
+    readonly versionChanged: boolean;
+    /** 用户对列出的冲突项做出的选择，省略时禁止提交这些项。 */
+    readonly choice?: "draft" | "latest";
+}
 
 /**
  * 设置读写端口。
@@ -170,12 +192,13 @@ export function createConnectionDraft(connection?: BrowserSettingsConnection): S
  * 把连接草稿转换为字段路径编辑。
  *
  * @remarks
- * 编辑既有连接时只写入发生变化的字段：容量与输出上限定位到具体数组元素，
- * 元素增删与整行替换写入完整模型对象，删除以省略 `value` 表达。
+ * 首次读取确定编辑意图，重新读取只提供最新值和位置。按模型 ID 合并，
+ * 只修改用户改变的字段；删除从最新索引倒序应用，新增附加到末尾。
  * 传入 `undefined` 的 `original` 时按新连接整体写入，此时凭据必填。
  *
- * @param original - 该连接当前的已加载事实；新连接为 `undefined`。
+ * @param original - 打开编辑时的连接；新连接为 `undefined`。
  * @param draft - 用户正在编辑的草稿。
+ * @param reconciliation - 重新读取后的连接和冲突选择；不传入时直接对编辑基线生成修改。
  * @returns 可直接提交的编辑计划；草稿未形成合法输入时返回 `invalid`。
  *
  * @example
@@ -187,9 +210,10 @@ export function createConnectionDraft(connection?: BrowserSettingsConnection): S
 export function buildConnectionEdit(
     original: BrowserSettingsConnection | undefined,
     draft: SettingsConnectionDraft,
+    reconciliation?: SettingsConnectionReconciliation,
 ): SettingsEditPlan {
-    const family = draft.family.trim();
-    const name = draft.name.trim();
+    const family = original?.family ?? draft.family.trim();
+    const name = original?.name ?? draft.name.trim();
     if (family.length === 0) return { kind: "invalid", message: "A provider family is required." };
     if (name.length === 0) return { kind: "invalid", message: "A connection name is required." };
     const apiKey = draft.apiKey.trim();
@@ -215,36 +239,83 @@ export function buildConnectionEdit(
         };
     }
 
+    const latest = reconciliation?.latest ?? original;
     const edits: BrowserSettingsEdit[] = [];
-    if (baseURL.length === 0) {
-        if (original.baseURL !== undefined) edits.push({ path: [...connectionPath, "baseUrl"] });
-    } else if (baseURL !== original.baseURL) {
-        edits.push({ path: [...connectionPath, "baseUrl"], value: baseURL });
-    }
-    if (apiKey.length > 0) edits.push({ path: [...connectionPath, "apiKey"], value: apiKey });
-
-    models.models.forEach((model, index) => {
-        const current = original.models[index];
-        if (current !== undefined && current.id === model.id) {
-            if (model.contextWindowTokens !== current.contextWindowTokens) {
-                edits.push({ path: [...connectionPath, "models", index, "contextWindow"], value: model.contextWindowTokens });
-            }
-            if (model.maxOutputTokens !== current.maxOutputTokens) {
-                edits.push(model.maxOutputTokens === undefined
-                    ? { path: [...connectionPath, "models", index, "maxOutputTokens"] }
-                    : { path: [...connectionPath, "models", index, "maxOutputTokens"], value: model.maxOutputTokens });
-            }
-            return;
+    const conflicts: string[] = [];
+    const canApplyConflict = (label: string): boolean => {
+        if (reconciliation?.choice !== undefined) return reconciliation.choice === "draft";
+        conflicts.push(label);
+        return false;
+    };
+    const writeValue = (path: BrowserSettingsEdit["path"], value: BrowserJsonValue | undefined) => {
+        edits.push(value === undefined ? { path } : { path, value });
+    };
+    const writeChanged = (
+        path: BrowserSettingsEdit["path"],
+        label: string,
+        previous: BrowserJsonValue | undefined,
+        saved: BrowserJsonValue | undefined,
+        desired: BrowserJsonValue | undefined,
+    ) => {
+        if (desired === previous || desired === saved) return;
+        if (saved === previous || canApplyConflict(label)) {
+            writeValue(path, desired);
         }
-        edits.push({
-            path: [...connectionPath, "models", index],
-            value: connectionModelValue(model, draft.models[index]?.source),
-        });
-    });
-    for (let index = original.models.length - 1; index >= models.models.length; index -= 1) {
-        edits.push({ path: [...connectionPath, "models", index] });
+    };
+    writeChanged([...connectionPath, "baseUrl"], "Endpoint", original.baseURL, latest.baseURL, baseURL || undefined);
+    if (apiKey.length > 0 && (!reconciliation?.versionChanged || canApplyConflict("API key (saved keys cannot be compared)"))) {
+        edits.push({ path: [...connectionPath, "apiKey"], value: apiKey });
     }
-    return { kind: "edits", edits };
+
+    const baseline = new Map(original.models.map(model => [model.id, model]));
+    const saved = new Map(latest.models.map((model, index) => [model.id, { model, index }]));
+    const desired = new Map(models.models.map((model, index) => [model.id, { model, source: draft.models[index]?.source }]));
+    const modelsPath = [...connectionPath, "models"];
+    const removed: number[] = [];
+    const added: BrowserJsonValue[] = [];
+
+    for (const [id, { model, source }] of desired) {
+        const previous = baseline.get(id);
+        const current = saved.get(id);
+        if (current === undefined) {
+            if (previous === undefined || (!sameModelCapacities(previous, model)
+                && canApplyConflict(`Model "${id}" was removed`))) {
+                added.push(connectionModelValue(model, source));
+            }
+            continue;
+        }
+        if (previous === undefined) {
+            if (!sameModelCapacities(current.model, model) && canApplyConflict(`Model "${id}" was also added`)) {
+                const row = [...modelsPath, current.index];
+                if (current.model.contextWindowTokens !== model.contextWindowTokens) {
+                    writeValue([...row, "contextWindow"], model.contextWindowTokens);
+                }
+                if (current.model.maxOutputTokens !== model.maxOutputTokens) {
+                    writeValue([...row, "maxOutputTokens"], model.maxOutputTokens);
+                }
+            }
+            continue;
+        }
+        const row = [...modelsPath, current.index];
+        writeChanged([...row, "contextWindow"], `Model "${id}" context window`,
+            previous.contextWindowTokens, current.model.contextWindowTokens, model.contextWindowTokens);
+        writeChanged([...row, "maxOutputTokens"], `Model "${id}" max output`,
+            previous.maxOutputTokens, current.model.maxOutputTokens, model.maxOutputTokens);
+    }
+    for (const [id, previous] of baseline) {
+        const current = saved.get(id);
+        if (current === undefined || desired.has(id)) continue;
+        const unchanged = JSON.stringify(connectionModelValue(previous, previous))
+            === JSON.stringify(connectionModelValue(current.model, current.model));
+        if (unchanged || canApplyConflict(`Remove model "${id}"`)) removed.push(current.index);
+    }
+    removed.sort((left, right) => right - left).forEach(index => edits.push({ path: [...modelsPath, index] }));
+    added.forEach((value, index) => edits.push({ path: [...modelsPath, latest.models.length - removed.length + index], value }));
+    return conflicts.length > 0 ? { kind: "conflicts", fields: conflicts } : { kind: "edits", edits };
+}
+
+function sameModelCapacities(left: BrowserSettingsModel, right: BrowserSettingsModel): boolean {
+    return left.contextWindowTokens === right.contextWindowTokens && left.maxOutputTokens === right.maxOutputTokens;
 }
 
 /** 删除一个连接的字段路径编辑。 */
@@ -311,9 +382,12 @@ type ModelListResult =
 /** 解析模型草稿；任何一行不合法都不产生编辑。 */
 function readModelDrafts(drafts: readonly SettingsModelDraft[]): ModelListResult {
     const models: BrowserSettingsModel[] = [];
+    const seen = new Set<string>();
     for (const [index, draft] of drafts.entries()) {
-        const id = draft.id.trim();
+        const id = draft.id === draft.source?.id ? draft.id : draft.id.trim();
         if (id.length === 0) return { kind: "invalid", message: `Model ${index + 1} needs a model ID.` };
+        if (seen.has(id)) return { kind: "invalid", message: `Model "${id}" is listed more than once.` };
+        seen.add(id);
         const contextWindowTokens = parseCapacity(draft.contextWindow);
         if (contextWindowTokens === undefined) {
             return { kind: "invalid", message: `Context window for "${id}" must be a positive whole number.` };
@@ -356,6 +430,7 @@ function connectionModelValue(model: BrowserSettingsModel, source: BrowserSettin
         contextWindow: model.contextWindowTokens,
         ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
         ...(source?.reasoning === undefined ? {} : { reasoning: source.reasoning }),
+        ...(source?.reasoningEfforts === undefined ? {} : { reasoningEfforts: source.reasoningEfforts }),
         ...(source?.vision === undefined ? {} : { vision: source.vision }),
         ...(source?.tools === undefined ? {} : { tools: source.tools }),
         ...(source?.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: source.supportsRequiredToolChoice }),
