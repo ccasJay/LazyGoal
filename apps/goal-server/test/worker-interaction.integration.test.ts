@@ -375,6 +375,10 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         assert.deepEqual(triggers.listGoalTriggers(goalId).filter((trigger) => trigger.type === "response"
             && trigger.payload.action === "completed"), [completedReport]);
         assert.equal(runCalls, 2);
+        // This reattached Worker is idle now; assert a graceful close before
+        // the finally block's forced cleanup of processes left by failures.
+        await scheduler.closeIdle();
+        workerPids = [];
     } finally {
         terminalSave.resolve();
         server.closeAllConnections();

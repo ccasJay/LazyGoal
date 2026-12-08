@@ -1,4 +1,5 @@
-import { createDesktopHttpServer, type DesktopHttpServer } from "./desktop-http";
+import { createDesktopHttpServer } from "./desktop-http";
+import { createDesktopPreviewHttpServer } from "./desktop-preview-http";
 
 /** Sidecar 控制协议版本；Rust 与 Node 必须精确一致。 */
 export const SIDECAR_PROTOCOL = 1 as const;
@@ -186,7 +187,7 @@ export async function runDesktopSidecar(options: DesktopSidecarRunOptions): Prom
         }
     };
 
-    let server: DesktopHttpServer | undefined;
+    let server: Pick<ReturnType<typeof createDesktopPreviewHttpServer>, "start" | "close"> | undefined;
     try {
         let startLine: string | undefined;
         while (startLine === undefined) {
@@ -217,7 +218,10 @@ export async function runDesktopSidecar(options: DesktopSidecarRunOptions): Prom
         }
 
         try {
-            server = createDesktopHttpServer({ token: parsed.command.token, env: options.env });
+            const { token } = parsed.command;
+            server = options.linuxPreview === true
+                ? createDesktopPreviewHttpServer(token, options.env)
+                : createDesktopHttpServer({ token, env: options.env });
         } catch (error) {
             log(`startup failed: ${errorMessage(error)}`);
             return 1;
@@ -313,6 +317,8 @@ export interface DesktopSidecarRunOptions {
     readonly stderr: NodeJS.WritableStream;
     /** 传给 HTTP 宿主的工作环境；Worker 入口覆盖变量由调用方设置。 */
     readonly env: NodeJS.ProcessEnv;
+    /** 仅启动 Linux 预览服务，不接收项目、模型或 Goal 请求。 */
+    readonly linuxPreview?: true;
     /** SIGTERM / SIGINT 等外部关闭信号；省略时只由控制行与 stdin 结束触发。 */
     readonly shutdown?: Promise<void> | undefined;
 }

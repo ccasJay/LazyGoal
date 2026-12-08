@@ -254,28 +254,61 @@ function createTailCollector(limit: number): OutputCollector {
     };
 }
 
+const MAX_FAILURE_LINES = 40;
+const MAX_FAILURE_EXCERPT_CHARS = 200;
 const FAILURE_LINE_PATTERN = /(FAILED|ERROR|assert|Traceback|\(.*Error\)|Exception|short test summary|E\s{2,})/i;
 
 /**
  * 单个子进程输出流的首尾双向保留收集器。
  *
+ * @internal
  * @remarks
  * 保留首部 `headLimit` 字符（捕获 pytest 等命令最前端的失败用例与配置头）
  * 与尾部 `tailLimit` 字符（捕获最终总结与最近 Traceback），中间超量部分折叠，
  * 同时智能过滤并提取中间被省略的真实测试失败用例与断言行（如 FAILED/ERROR），
  * 彻底解决长篇测试套件中核心失败信息被截断丢失的痛点。
  */
-function createHeadTailCollector(headLimit: number, tailLimit: number): OutputCollector {
+export function createHeadTailCollector(headLimit: number, tailLimit: number): OutputCollector {
     let head = "";
     let tail = "";
     let initialBuffer = "";
     const totalLimit = headLimit + tailLimit;
     let totalChars = 0;
     let exceeded = false;
-    const failureLines: string[] = [];
+    const failureLines: { start: number; excerpt: string }[] = [];
+    let lineStart = 0;
+    let linePrefix = "";
+
+    function failureExcerpt(end: number): string | undefined {
+        // Lines wholly in the head never need an extra copy. A single
+        // unterminated line may be arbitrarily long, so remember only its prefix.
+        if (end <= headLimit) return undefined;
+        const trimmed = linePrefix.trim();
+        if (!FAILURE_LINE_PATTERN.test(trimmed)) return undefined;
+        let length = Math.min(trimmed.length, MAX_FAILURE_EXCERPT_CHARS);
+        const boundary = trimmed.charCodeAt(length);
+        if (boundary >= 0xdc00 && boundary <= 0xdfff) length -= 1;
+        return trimmed.slice(0, length);
+    }
+
+    function collectFailureLines(chunk: string): void {
+        for (let start = 0; start < chunk.length && failureLines.length < MAX_FAILURE_LINES;) {
+            const newline = chunk.indexOf("\n", start);
+            const end = newline === -1 ? chunk.length : newline;
+            linePrefix += chunk.slice(start, Math.min(end, start + BASH_MAX_OUTPUT_CHARS - linePrefix.length));
+            if (newline === -1) break; // A data event is not necessarily a complete line.
+            const excerpt = failureExcerpt(totalChars + end);
+            if (excerpt !== undefined) failureLines.push({ start: lineStart, excerpt });
+            linePrefix = "";
+            lineStart = totalChars + end + 1;
+            start = end + 1;
+        }
+    }
 
     return {
         push(chunk: string) {
+            // Scan every chunk, including the one that first exceeds the budget.
+            collectFailureLines(chunk);
             totalChars += chunk.length;
 
             if (!exceeded) {
@@ -300,17 +333,6 @@ function createHeadTailCollector(headLimit: number, tailLimit: number): OutputCo
                 return;
             }
 
-            if (failureLines.length < 40) {
-                const lines = chunk.split("\n");
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (trimmed.length > 0 && FAILURE_LINE_PATTERN.test(trimmed)) {
-                        failureLines.push(trimmed.slice(0, 200));
-                        if (failureLines.length >= 40) break;
-                    }
-                }
-            }
-
             tail += chunk;
             if (tail.length > tailLimit) {
                 let drop = tail.length - tailLimit;
@@ -326,8 +348,14 @@ function createHeadTailCollector(headLimit: number, tailLimit: number): OutputCo
                 return initialBuffer;
             }
             const omitted = totalChars - head.length - tail.length;
-            const failureBlock = failureLines.length > 0
-                ? `\n=== 关键失败用例与断言提取 ===\n${failureLines.join("\n")}\n==============================\n`
+            const tailStart = totalChars - tail.length;
+            const omittedFailures = failureLines.filter(({ start }) => start < tailStart).map(({ excerpt }) => excerpt);
+            if (failureLines.length < MAX_FAILURE_LINES && lineStart < tailStart) {
+                const finalExcerpt = failureExcerpt(totalChars);
+                if (finalExcerpt !== undefined) omittedFailures.push(finalExcerpt);
+            }
+            const failureBlock = omittedFailures.length > 0
+                ? `\n=== 关键失败用例与断言提取 ===\n${omittedFailures.join("\n")}\n==============================\n`
                 : "";
             return `${head}\n[...已省略中间 ${omitted} 字符...]${failureBlock}\n${tail}`;
         },

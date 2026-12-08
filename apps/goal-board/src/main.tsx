@@ -9,13 +9,12 @@ import { Button } from "./components/ui/button";
 import {
   clearConnection,
   parseBackendConnection,
-  parseBackendStatus,
   readConnectionState,
   setConnection,
-  setConnectionForHostEpoch,
   subscribeConnectionState,
   type BackendStatus,
 } from "./api-connection";
+import { watchDesktopBackend } from "./desktop-backend";
 import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
 import { listProjectRegistry } from "./desktop-projects";
 import "./ui.css";
@@ -54,81 +53,39 @@ function DesktopShell() {
   );
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const expectedHostEpoch = useRef<string | null | undefined>(undefined);
-  const connectionRequest = useRef(0);
+  const backend = useRef<ReturnType<typeof watchDesktopBackend> | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    const requestId = ++connectionRequest.current;
-    setError(null);
-    void loadBackendConnection().then(
-      (next) => {
-        if (cancelled || requestId !== connectionRequest.current) return;
-        const expected = expectedHostEpoch.current;
-        if (expected === null) return;
-        if (expected === undefined) setConnection(next);
-        else setConnectionForHostEpoch(next, expected);
+    const session = watchDesktopBackend({
+      read: loadBackendConnection,
+      async subscribe(receive) {
+        const { listen } = await import("@tauri-apps/api/event");
+        return listen<unknown>("backend://status", (event) => receive(event.payload));
       },
-      (cause: unknown) => {
-        if (cancelled || requestId !== connectionRequest.current || expectedHostEpoch.current === null) return;
-        clearConnection();
-        setError(errorMessage(cause));
+    }, {
+      connection(next) {
+        if (next === undefined) clearConnection();
+        else setConnection(next);
       },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const stop = await listen<unknown>("backend://status", (event) => {
-        let next: BackendStatus;
-        try {
-          next = parseBackendStatus(event.payload);
-        } catch {
-          return;
-        }
+      status(next) {
         setStatus(next);
-        if (next.state === "ready") {
-          const hostEpoch = next.hostEpoch;
-          if (hostEpoch === null) return;
-          expectedHostEpoch.current = hostEpoch;
-          if (readConnectionState().connection?.hostEpoch !== hostEpoch) clearConnection();
-          const requestId = ++connectionRequest.current;
-          void loadBackendConnection().then(
-            (value) => {
-              if (cancelled || requestId !== connectionRequest.current
-                || expectedHostEpoch.current !== hostEpoch) return;
-              if (setConnectionForHostEpoch(value, hostEpoch)) setError(null);
-            },
-            (cause: unknown) => {
-              if (cancelled || requestId !== connectionRequest.current
-                || expectedHostEpoch.current !== hostEpoch) return;
-              clearConnection();
-              setError(errorMessage(cause));
-            },
-          );
-          return;
+        if (next.state === "ready" && readConnectionState().connection?.hostEpoch !== next.hostEpoch) {
+          clearConnection();
         }
-        expectedHostEpoch.current = null;
-        connectionRequest.current += 1;
-        clearConnection();
-      });
-      if (cancelled) stop();
-      else unlisten = stop;
+      },
+      error(cause) {
+        setError(cause === null ? null : errorMessage(cause));
+      },
     });
+    backend.current = session;
     return () => {
-      cancelled = true;
-      unlisten?.();
+      backend.current = null;
+      session.stop();
     };
   }, []);
 
   useEffect(() => {
-    if (connection === undefined) return;
+    if (connection === undefined || connection.linuxPreview === true) return;
     const lastProject = readLastProjectId();
     if (lastProject === null) return;
     // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
@@ -162,7 +119,7 @@ function DesktopShell() {
         <BootstrapScreen>
           <p role="alert">Cannot connect to the LazyGoal backend.</p>
           <p className="bootstrap-detail">{error}</p>
-          <Button variant="ghost" size="sm" className="secondary" onClick={() => setAttempt((value) => value + 1)}>
+          <Button variant="ghost" size="sm" className="secondary" onClick={() => backend.current?.refresh()}>
             Retry
           </Button>
         </BootstrapScreen>
@@ -176,6 +133,15 @@ function DesktopShell() {
     );
   }
 
+  if (connection.linuxPreview === true) {
+    return (
+      <BootstrapScreen>
+        <h1>LazyGoal Desktop for Linux</h1>
+        <p>Startup preview. The local backend is ready.</p>
+        <p>Projects, providers, and Goal execution are disabled in this build.</p>
+      </BootstrapScreen>
+    );
+  }
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
   return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} />;
 }

@@ -64,6 +64,13 @@ function readArgument(name: string): string | undefined {
 }
 
 async function resolveTarget(root: string): Promise<SidecarTarget> {
+    const debRoot = readArgument("--extracted-deb");
+    if (debRoot !== undefined) {
+        if (process.platform !== "linux") throw new Error("--extracted-deb requires Linux");
+        const bin = resolve(debRoot, "usr", "bin");
+        const assets = resolve(debRoot, "usr", "lib", "LazyGoal Desktop", "sidecar");
+        return { node: join(bin, "lazygoal-node"), entry: join(assets, PACKAGED_DESKTOP_ENTRY), assets };
+    }
     const packagedApp = readArgument("--packaged-app");
     if (packagedApp !== undefined) {
         const app = resolve(packagedApp);
@@ -95,7 +102,8 @@ async function resolveTarget(root: string): Promise<SidecarTarget> {
 /**
  * 端到端验证 sidecar 产物：用真实 Node 启动 sidecar，经协议握手后打开项目、
  * 完成一个脚本化 Goal，并在第二个 Goal 仍占用 Worker 时关闭宿主。默认构建仓库外
- * 的产物；传入 `--packaged-app <path>` 时直接验证已打包 `.app` 内的 Node 与资源。
+ * 的产物；`--packaged-app` 使用 macOS 应用资源，`--extracted-deb` 使用已解包的
+ * Linux 资源。Linux 只验证预览可用、鉴权、拒绝执行业务与优雅关闭。
  */
 async function run(): Promise<void> {
     const nodeMajor = Number(process.versions.node.split(".")[0]);
@@ -108,7 +116,9 @@ async function run(): Promise<void> {
     const project = join(root, "project");
     const home = join(root, "home");
     const hangMarker = join(root, "hang-marker");
-    await createEnvironment(project, home);
+    const linuxPreview = process.platform === "linux";
+    if (linuxPreview) await mkdir(home, { recursive: true, mode: 0o700 });
+    else await createEnvironment(project, home);
     await assertBundledRipgrep(target.assets);
 
     let child: ChildProcess | undefined;
@@ -116,7 +126,13 @@ async function run(): Promise<void> {
         child = spawn(
             target.node,
             ["--disable-warning=ExperimentalWarning", target.entry],
-            { cwd: root, env: hostEnvironment(home, hangMarker), stdio: ["pipe", "pipe", "pipe"] },
+            {
+                cwd: root,
+                env: linuxPreview
+                    ? { HOME: home, PATH: FINDER_PATH, LAZYGOAL_HOME: home, LAZYGOAL_ALLOWED_ORIGINS: "tauri://localhost" }
+                    : hostEnvironment(home, hangMarker),
+                stdio: ["pipe", "pipe", "pipe"],
+            },
         );
         const sidecarPid = child.pid;
         const childStdout = child.stdout;
@@ -150,6 +166,33 @@ async function run(): Promise<void> {
 
         assert.equal((await api(origin, "/api/projects", { token: null })).status, 401);
         ok("unauthenticated requests are rejected");
+
+        if (linuxPreview) {
+            const preview = await fetch(`${origin}/api/preview`, {
+                headers: { authorization: `Bearer ${TOKEN}`, origin: "tauri://localhost" },
+            });
+            assert.equal(preview.status, 200);
+            assert.equal(preview.headers.get("access-control-allow-origin"), "tauri://localhost");
+            assert.deepEqual(await preview.json(), { mode: "linux-preview" });
+            for (const [method, path] of [
+                ["GET", "/api/settings"],
+                ["POST", "/api/project-registry"],
+                ["POST", "/api/project-registry/test/open"],
+                ["GET", "/api/projects/test/api/goals"],
+                ["POST", "/api/projects/test/api/goals"],
+                ["POST", "/api/projects/test/api/project/architecture/metrics/refresh"],
+                ["POST", "/api/providers/chatgpt-plan"],
+            ] as const) {
+                const result = await api(origin, path, { method });
+                assert.equal(result.status, 403, `${method} ${path}`);
+                assert.equal(result.body.error, "linux_preview_execution_disabled");
+            }
+            ok("Linux preview authenticates the health check and refuses project, model and execution requests");
+            await stopSidecar(child, sidecarStdout);
+            assertProtocolStdout(sidecarStdout.lines);
+            ok("Linux preview writes CLOSED and exits cleanly");
+            return;
+        }
 
         const listed = await api(origin, "/api/projects");
         assert.equal(listed.status, 200, JSON.stringify(listed.body));

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { fork, type ChildProcess } from "node:child_process";
+import type { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
 import { connect, Socket } from "node:net";
 import { isAbsolute } from "node:path";
@@ -979,18 +980,27 @@ export class SupervisorWorkerProcess {
         }
         this.closed = true;
         this.closeRequested = true;
+        const transport: EventEmitter = this.child ?? this.socket!;
+        const exitEvent = this.child === undefined ? "close" : "exit";
+        let onClosed!: () => void;
+        let rejectClose!: (error: Error) => void;
         const closed = new Promise<void>((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error("Worker close was not confirmed")), 5000);
-            if (this.child !== undefined) {
-                this.child.once("exit", () => { clearTimeout(timeout); resolve(); });
-                this.child.once("error", (error) => { clearTimeout(timeout); reject(error); });
-            } else if (this.socket !== undefined) {
-                this.socket.once("close", () => { clearTimeout(timeout); resolve(); });
-                this.socket.once("error", (error) => { clearTimeout(timeout); reject(error); });
-            }
+            onClosed = resolve;
+            rejectClose = reject;
         });
-        await this.writeCommand({ kind: "close" });
-        await closed;
+        const onError = (error: Error): void => rejectClose(controlChannelError(error));
+        const timeout = setTimeout(() => rejectClose(new Error("Worker close was not confirmed")), 5000);
+        transport.once(exitEvent, onClosed);
+        transport.once("error", onError);
+        try {
+            // A broken pipe can fail both the write callback and the transport
+            // concurrently. Observe both before either can reject.
+            await Promise.all([this.writeCommand({ kind: "close" }), closed]);
+        } finally {
+            clearTimeout(timeout);
+            transport.off(exitEvent, onClosed);
+            transport.off("error", onError);
+        }
     }
 
     /** 在异步等待前占用唯一操作槽；释放时解除取消请求等待的派发屏障。 */

@@ -5,6 +5,7 @@ import type { ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
@@ -133,6 +134,48 @@ function createFakeWorker(assignedGoalId?: string) {
     });
     return { worker, child };
 }
+
+test("Socket close reports one Worker failure when a broken pipe rejects both the write and close", async (context) => {
+    const socket = new Socket();
+    const options = { workerId: "worker-operation-slot", generation: "generation-operation-slot" };
+    const worker = Reflect.construct(SupervisorWorkerProcess, [options, socket, false]) as SupervisorWorkerProcess;
+    const brokenPipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    context.mock.method(socket, "write", (frame: string, callback: (error: Error) => void): boolean => {
+        assert.deepEqual(JSON.parse(frame), { kind: "close" });
+        queueMicrotask(() => {
+            callback(brokenPipe);
+            socket.emit("error", brokenPipe);
+        });
+        return false;
+    });
+
+    const errorListeners = socket.listenerCount("error");
+    const closeListeners = socket.listenerCount("close");
+    await assert.rejects(worker.close(), { code: "WORKER_EXECUTION_UNAVAILABLE", message: "write EPIPE" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(socket.listenerCount("error"), errorListeners);
+    assert.equal(socket.listenerCount("close"), closeListeners);
+});
+
+test("Socket close waits for both command delivery and socket closure", async (context) => {
+    const socket = new Socket();
+    const worker = Reflect.construct(SupervisorWorkerProcess, [{}, socket, false]) as SupervisorWorkerProcess;
+    let finishWrite!: () => void;
+    context.mock.method(socket, "write", (frame: string, callback: () => void): boolean => {
+        assert.deepEqual(JSON.parse(frame), { kind: "close" });
+        finishWrite = callback;
+        return true;
+    });
+
+    let finished = false;
+    const closing = worker.close().then(() => { finished = true; });
+    finishWrite();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(finished, false, "writing the command without socket closure is not success");
+    socket.emit("close", false);
+    await closing;
+    assert.equal(finished, true);
+});
 
 test("terminate stops a Worker that still owns a Goal and reports an abnormal exit", { timeout: 5000 }, async () => {
     const { worker } = createFakeWorker(goalId);

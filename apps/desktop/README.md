@@ -6,7 +6,7 @@ Tauri 2 桌面宿主，负责窗口、原生能力、项目目录选择、sideca
 
 ## 当前能力
 
-Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重启，并通过 `backend_connection` 命令交付连接信息；`backend://status` 事件把启动、重启与失败状态推给页面。窗口关闭只隐藏，Cmd+Q 触发优雅关闭。
+Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重启，并通过 `backend_connection` 命令交付连接信息；`backend://status` 事件把启动、重启与失败状态推给页面。macOS 关闭窗口只隐藏，Cmd+Q 退出；Linux 关闭最后一个窗口即退出。两种退出路径均关闭 sidecar。
 
 页面加载 Goal Board 的生产构建产物。未打开项目时显示项目选择页：可选择本地目录打开项目、回到 sidecar 中仍打开的项目，或关闭项目。项目打开后由页面直接与 sidecar 通信；Rust 不转发业务请求。
 
@@ -69,7 +69,22 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
 
+### Linux 启动预览（WebdriverIO）
+
+Linux 验收直接启动从 amd64 `.deb` 解包出的生产应用，用外部 `tauri-driver` 和 `WebKitWebDriver` 读取原生 WebView。它不启用 `ui-harness` feature、不加载测试 IPC，也不用 Chrome 替代原生窗口；现有 macOS harness 不变。
+
+在配有 Xvfb、xauth、DBus、Openbox、wmctrl 和 `webkit2gtk-driver` 的 Linux 上，使用 Node.js 24.22.1 以上的 24.x 版本：
+
+```bash
+cargo install tauri-driver --version 2.2.0 --locked
+npm --prefix apps/desktop run test:ui-harness:linux -- /absolute/path/lazygoal.deb
+```
+
+测试在独立的 X11 会话和临时 Home 中运行，核对启动预览、最大化与还原时的 WebView 变化，以及关窗后原生宿主、sidecar 和回环端口退出。项目、Provider 与 Goal 均保持禁用；不连接模型服务。截图和诊断留在 `ui-harness/.artifacts/linux-preview.*`，公开仓库的 CI 不上传这些文件。无可用虚拟显示的环境不能完成此测试。
+
 ## 打包
+
+### macOS arm64
 
 打包顺序固定：先构建前端与 sidecar，再准备 Node 与随包 `rg`，最后由 Tauri 签名并生成 `.app`。命令在仓库根目录执行：
 
@@ -87,6 +102,22 @@ npm --prefix apps/desktop run verify-package
 
 产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。
 
+### Linux amd64 启动预览
+
+Linux 产物用于验收 Tauri 窗口、随包 Node/rg 和 sidecar 生命周期，不是功能完整的桌面版。窗口在后端 READY 后显示预览说明。该平台的 sidecar 只提供带 Bearer 鉴权的就绪检查，不加载项目、Provider、Goal 或 Worker；不读取现有 LazyGoal 数据，不提供绕过开关。
+
+使用 Ubuntu 22.04 amd64 和 [Tauri Linux 构建依赖](https://v2.tauri.app/start/prerequisites/)，包括 Rust 1.96.0、Node 22.22.2、WebKitGTK 4.1 开发库。原生冒烟另需 `binutils`、`xvfb`、`xauth`、`dbus-x11`、`openbox` 和 `wmctrl`。在仓库根目录执行：
+
+```bash
+npm run build:web
+npm --prefix apps/goal-server run build:sidecar
+npm --prefix apps/desktop run prepare-package
+npm --prefix apps/desktop run tauri -- build --bundles deb -- --locked
+bash apps/desktop/scripts/verify-linux-deb.sh apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+```
+
+验证脚本解包，不安装；检查 Debian 元数据、amd64 ELF、glibc 基线与运行时资源，验证 sidecar 拒绝项目和执行请求，并在 Xvfb 中启动解包后的原生窗口，确认关窗后 sidecar 退出。CI 构建并验收 `.deb`，同时生成 `SHA256SUMS`。仅在私有仓库上传 Actions 产物；公开仓库只运行验收，不提供下载，不创建 GitHub Release。Linux 日志为 `${XDG_DATA_HOME:-~/.local/share}/dev.lazygoal.desktop/logs/sidecar.log`。
+
 ## 目录
 
 - `src-tauri/src/main.rs`：应用装配、dialog 插件、单实例、窗口与退出语义、`backend_connection` 命令。
@@ -98,12 +129,12 @@ npm --prefix apps/desktop run verify-package
 - `ui-harness/`：WebdriverIO 配置、用例、脚本化模型与运行入口；产物写入 `.artifacts/`。
 - `scripts/fetch-node.mjs`：下载、校验并交付打包用的 Node 运行时。
 - `scripts/prepare-package.mjs`：准备打包输入并签名随包 `rg`。
-- `scripts/verify-package.mjs`：对生成的 `.app` 做签名与行为验收。
+- `scripts/verify-package.mjs`、`scripts/verify-linux-deb.sh`：分别验收 macOS 应用或 Linux 预览包。
 - `src-tauri/binaries/`：下载的 Node 运行时；被 git 忽略。
 
 ## 限制
 
-- 仅打包 macOS arm64；Intel 与 universal 产物不在本轮。
+- 完整桌面仅支持 macOS arm64；Linux 只构建 amd64 启动预览。未声明 Linux 发行版安装矩阵、其他架构或分发格式。
 - 当前只做 ad-hoc 签名，没有 Developer ID 与公证；分发前需要替换签名身份并重新验证 JIT entitlement。
 - 架构指标采集使用当前项目的测试与开发依赖。依赖要求见 [Desktop 模块说明](./notes/overview.md#边界与限制)。
 - 项目列表保存在 sidecar 进程内，sidecar 重启或应用退出后需要重新选择项目。

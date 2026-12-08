@@ -9,7 +9,8 @@
     "prepare-package": "node scripts/prepare-package.mjs",
     "verify-package": "node scripts/verify-package.mjs",
     "test:ui-harness": "node ui-harness/run.mjs",
-    "test:ui-harness:reuse": "node ui-harness/run.mjs --no-build"
+    "test:ui-harness:reuse": "node ui-harness/run.mjs --no-build",
+    "test:ui-harness:linux": "bash ui-harness/run-linux-preview.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5"

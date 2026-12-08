@@ -2,7 +2,9 @@ mod sidecar;
 #[cfg(target_os = "macos")]
 mod system_proxy;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent};
+#[cfg(target_os = "macos")]
+use tauri::WindowEvent;
 
 use sidecar::{BackendConnection, SidecarSupervisor};
 
@@ -13,6 +15,7 @@ fn backend_connection(
     supervisor.connection()
 }
 
+#[cfg(not(target_os = "linux"))]
 #[tauri::command]
 fn open_chatgpt_authorization(url: String) -> Result<(), String> {
     let parsed =
@@ -29,8 +32,6 @@ fn open_chatgpt_authorization(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     let mut browser = std::process::Command::new("/usr/bin/open");
-    #[cfg(target_os = "linux")]
-    let mut browser = std::process::Command::new("xdg-open");
     #[cfg(target_os = "windows")]
     let mut browser = std::process::Command::new("rundll32");
     #[cfg(target_os = "windows")]
@@ -43,6 +44,13 @@ fn open_chatgpt_authorization(url: String) -> Result<(), String> {
         return Err("Could not open the system browser.".to_string());
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn open_chatgpt_authorization(url: String) -> Result<(), String> {
+    drop(url);
+    Err("ChatGPT authorization is unavailable in the Linux desktop preview.".to_string())
 }
 
 /// UI harness 的目录选择替身：读取测试写入的当前项目路径。
@@ -100,20 +108,25 @@ fn main() {
         open_chatgpt_authorization
     ]);
 
-    let app = builder
+    let builder = builder
         .setup(|app| {
             let supervisor =
                 SidecarSupervisor::start(app.handle()).map_err(std::io::Error::other)?;
             app.manage(supervisor);
             Ok(())
-        })
+        });
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
         // macOS 惯例：关闭窗口只隐藏，应用与 sidecar 继续运行，Cmd+Q 才退出。
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
             }
-        })
+        });
+
+    let app = builder
         .build(tauri::generate_context!())
         .expect("failed to build the LazyGoal desktop host");
 
@@ -125,6 +138,7 @@ fn main() {
                 supervisor.shutdown();
             }
         }
+        #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main_window(app_handle),
         _ => {}
     });

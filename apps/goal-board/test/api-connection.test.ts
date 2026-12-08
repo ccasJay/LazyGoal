@@ -186,6 +186,10 @@ test("parseBackendConnection maps the IPC payload into the connection shape", ()
     { baseUrl: "http://127.0.0.1:9000", token: "token-1", hostEpoch: "epoch-1" },
   );
 
+  assert.deepEqual(
+    parseBackendConnection({ baseUrl: "http://127.0.0.1:9000", accessToken: "token-1", hostEpoch: "epoch-1", linuxPreview: true }),
+    { baseUrl: "http://127.0.0.1:9000", token: "token-1", hostEpoch: "epoch-1", linuxPreview: true },
+  );
   assert.throws(() => parseBackendConnection("not-a-connection"));
   assert.throws(() => parseBackendConnection({ baseUrl: "", accessToken: "token-1", hostEpoch: "epoch-1" }));
   assert.throws(() => parseBackendConnection({ baseUrl: "http://127.0.0.1:9000", accessToken: "", hostEpoch: "epoch-1" }));
