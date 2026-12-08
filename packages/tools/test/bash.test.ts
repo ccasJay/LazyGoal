@@ -17,6 +17,7 @@ import {
     BashTool,
     RIPGREP_PATH_ENV,
 } from "../src/index";
+import { createHeadTailCollector } from "../src/bash";
 
 function asJsonValue(value: unknown): JsonValue {
     return value as JsonValue;
@@ -849,6 +850,46 @@ test("BashTool 在 head_tail 模式下保留首部与尾部并折叠中间超量
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
     }
+});
+
+test("head_tail 在单个流块内越过预算时也收集被截断的中间失败", () => {
+    const output = createHeadTailCollector(100, 100);
+    const noise = "noise line\n".repeat(30);
+    const failure = "FAILED tests/test_sampled.py::test_required_columns - ValueError: missing col";
+    output.push(`HEAD_START\n${noise}${failure}\n${noise}TAIL_END`);
+    const result = output.result();
+    assert.match(result, /^HEAD_START/);
+    assert.match(result, /=== 关键失败用例与断言提取 ===/);
+    assert.ok(result.includes(failure));
+    assert.match(result, /TAIL_END$/);
+});
+
+test("head_tail 从任意流块边界拼回一整条失败断言，并保留未截断的输出", () => {
+    const output = createHeadTailCollector(100, 100);
+    const noise = "noise line\n".repeat(30);
+    for (const chunk of [`HEAD_START\n${noise}FA`, "IL", "ED tests/test_x.py::test_expected", " - expected 1\n", `${noise}TAIL_END`]) {
+        output.push(chunk);
+    }
+    assert.match(output.result(), /\nFAILED tests\/test_x\.py::test_expected - expected 1\n/);
+
+    const short = createHeadTailCollector(100, 100);
+    short.push("FA");
+    short.push("ILED tests/test_x.py");
+    assert.equal(short.result(), "FAILED tests/test_x.py");
+});
+
+test("head_tail 不复制仍可见的失败，且能够提取跨越尾部的无换行断言", () => {
+    const visible = createHeadTailCollector(100, 100);
+    const noise = "noise line\n".repeat(30);
+    visible.push(`FAILED in head\n${noise}${noise}FAILED in tail`);
+    assert.doesNotMatch(visible.result(), /关键失败用例与断言提取/);
+
+    const unfinished = createHeadTailCollector(100, 100);
+    unfinished.push(`HEAD_START\n${noise}FAILED without a newline ${"x".repeat(12000)}`);
+    const result = unfinished.result();
+    assert.match(result, /\nFAILED without a newline x+\n/);
+    const excerpt = result.split("\n").find((line) => line.startsWith("FAILED"));
+    assert.equal(excerpt?.length, 200);
 });
 
 test("BashTool 在 head_tail 模式下智能提取中间被截断的 pytest 失败断言行", async () => {
