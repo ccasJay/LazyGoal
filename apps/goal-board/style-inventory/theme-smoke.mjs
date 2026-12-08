@@ -191,12 +191,20 @@ async function main() {
   await waitUntil(async () => cdp.evaluate("document.body.textContent.includes('Theme') && document.querySelector('[role=radio][value=\"night\"]') !== null", sessionId), 20_000, "Appearance 分区 Theme 行出现");
   console.log("Settings → Appearance 分区，Theme 行可见 ✓");
 
+  const capture = async (name) => {
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "png" }, sessionId);
+    await writeFile(join(HERE, "review", name), Buffer.from(data, "base64"));
+    console.log(`  截图: review/${name}`);
+  };
+  await capture("settings-theme-day.png");
+
 
   // 3. 点 Night → 即时生效
   const nightClicked = await cdp.evaluate(String.raw`(() => { const night = document.querySelector('[role=radio][value="night"]'); if (!night) return false; night.click(); return true; })()`, sessionId);
   await waitUntil(async () => cdp.evaluate("document.documentElement.dataset.theme === 'night'", sessionId), 10_000, "night 即时生效");
   const nightBody = await cdp.evaluate("getComputedStyle(document.body).backgroundColor", sessionId);
   console.log(`Night 即时生效 ✓ body=${nightBody}（预期 rgb(25, 24, 22)）`);
+  await capture("settings-theme-night.png");
 
   // 4. 刷新 → 保持 night（cookie + 启动早应用）
   await cdp.send("Page.navigate", { url: `${VITE_ORIGIN}/#${token}` }, sessionId);
