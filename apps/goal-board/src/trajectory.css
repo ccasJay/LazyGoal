@@ -46,13 +46,7 @@
   max-width:135px;
 }
 .tr-status{
-  display:flex;
-  align-items:center;
   gap:4px;
-  color:var(--success);
-}
-.tr-status.failed{
-  color:var(--danger);
 }
 .tr-event-count{
   margin-left:auto;
@@ -539,16 +533,7 @@
 }
 .tr-detail-body pre{
   margin:0 0 20px;
-  padding:12px;
-  border:var(--border-width) solid var(--line);
-  border-radius: var(--radius-control);
-  background:var(--panel);
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
-  font-size: var(--font-size-xs);
   line-height:1.85;
-  color:var(--accent-ink);
 }
 .tr-detail-body dl{
   border-top:var(--border-width) solid var(--line);
