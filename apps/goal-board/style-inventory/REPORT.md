@@ -38,10 +38,10 @@
 
 ### 主题入口（TODO5）
 
-- **新模块 `src/theme-preferences.ts`**：仿 workspace-preferences 的 cookie 模式。**持久化 key：cookie `lazygoal_theme`**（值 `day|night`，path=/，max-age 1 年，samesite=strict）；`readThemePreference()`（缺失/非法返回 null）、`writeThemePreference()`（cookie + `documentElement.dataset.theme` 即时生效）、`applyThemePreference()`。
+- **新模块 `src/theme-preferences.ts`**：仿 workspace-preferences 的"浏览器本地偏好不写服务端"原则。**持久化 key：localStorage `lazygoal_theme`**（值 `day|night`；初版为 cookie，真机返工后改 localStorage，见下方返工段）；`readThemePreference()`（缺失/不可访问/非法返回 null）、`writeThemePreference()`（localStorage + `documentElement.dataset.theme` 即时生效）、`applyThemePreference()`。
 - **SettingsPage AppearanceSection** 增 Theme 行：RadioGroup（复用 ui/radio-group + settings-segmented 用例形态）Day/Night 两项，点击即 `writeThemePreference`；设置搜索词补 "theme day night"。
 - **main.tsx** `bootstrap()` 渲染前一行：`document.documentElement.dataset.theme = readThemePreference() ?? "day"`（默认 day，防闪变）。
-- **冒烟（theme-smoke.mjs）**：启动默认 day ✓ → Settings→Appearance→Theme 行可见 ✓ → 点 Night 即时生效（body `rgb(25,24,22)`）✓ → 刷新保持 night ✓ → 恢复 Day 刷新保持 ✓。
+- **冒烟（theme-smoke.mjs）**：启动默认 day ✓ → Settings→Appearance→Theme 行可见 ✓ → 点 Night 即时生效（body `rgb(25,24,22)`）✓ → 存储层 `localStorage.getItem("lazygoal_theme") === "night"` 且 cookie 无残留 ✓ → 刷新保持 night ✓ → 恢复 Day 刷新保持 + 存储层同步 day ✓。
 
 ### 冻结对照（否定性保证）
 
@@ -68,6 +68,14 @@
 2. 原型 `.quote` 左线为灰色 3px；接入统一用已交付 ui-quote 语义（2px accent-border），不做灰线变体。
 3. thinking 卡为 CSS 精修加卡视觉（原型 .think 有边框卡、产品原为缩进行流）——不加 tsx 类，避免与 execute 卡的类策略不一致。
 4. `.tr-status`/`.timeline-run-status` 保留旧类名作为布局钩子（gap 等微调），颜色职责整体移交 chip 变体。
+
+### 返工：主题持久化在真实 Tauri webview 失效（R2.1 违约，WDIO 真机验收发现）
+
+- **缺陷**：真机（WDIO harness，Tauri webview，origin `tauri://localhost` 自定义 scheme）经产品入口切 Night 后 `data-theme=night` 与夜色视觉全部正确，但 `document.cookie` 里 `lazygoal_theme` 为 null——重启后主题回退 day，违反 R2.1（重启保持）。
+- **根因**：WKWebView 对自定义 scheme（非 http/https）的 `document.cookie` 写入被静默忽略，同会话读回为空。chrome headless（http 源）的冒烟全绿掩盖了该环境差异——http 源的 cookie 语义与 WKWebView 自定义 scheme 不等价。
+- **修法**：`src/theme-preferences.ts` 持久化从 `document.cookie` 换成 `window.localStorage`（key 仍为 `lazygoal_theme`，值 `day|night`）；API 签名（readThemePreference/writeThemePreference/applyThemePreference）与 try/catch 语义不变（写失败不影响本会话切换）；常量更名为 `THEME_PREFERENCE_STORAGE_KEY`；文档注释记录 WKWebView 教训。`main.tsx` 早应用零改动（读同一 key）。冒烟脚本（theme-smoke.mjs）补存储层断言：`localStorage.getItem("lazygoal_theme") === "night"` 且 cookie 无该 key 残留；恢复 Day 后存储层同步断言。
+- **教训**：http 源冒烟不能证明 Tauri webview 行为——持久化类特性必须在真机（自定义 scheme webview）或至少双环境矩阵下验证；模块注释已写明该教训。
+- **注**：任务书指定修改 `webapp-smoke.mjs` 的主题断言，实际主题持久化断言位于 `theme-smoke.mjs`（webapp-smoke 为视图截图脚本、无主题断言），已按意图在 theme-smoke.mjs 落实。
 
 
 

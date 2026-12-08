@@ -5,8 +5,9 @@
  * 链路复用 webapp-smoke.mjs（sidecar + vite + CDP 伪造桥）。断言：
  *  1. 打开 Settings → Appearance 区出现 Theme 行（Day/Night RadioGroup）；
  *  2. 点击 Night → documentElement.dataset.theme === "night"（即时生效）；
- *  3. 刷新页面 → 仍为 night（cookie 持久化 + main.tsx 启动早应用）；
- *  4. 点击 Day 恢复 → dataset.theme === "day"，刷新保持 day。
+ *  3. 存储层：localStorage.getItem("lazygoal_theme") === "night" 且 cookie 中无该 key；
+ *  4. 刷新页面 → 仍为 night（localStorage 持久化 + main.tsx 启动早应用）；
+ *  5. 点击 Day 恢复 → dataset.theme === "day"，localStorage 同步为 day，刷新保持 day。
  * 用法：node theme-smoke.mjs
  */
 import { spawn } from "node:child_process";
@@ -204,6 +205,15 @@ async function main() {
   await waitUntil(async () => cdp.evaluate("document.documentElement.dataset.theme === 'night'", sessionId), 10_000, "night 即时生效");
   const nightBody = await cdp.evaluate("getComputedStyle(document.body).backgroundColor", sessionId);
   console.log(`Night 即时生效 ✓ body=${nightBody}（预期 rgb(25, 24, 22)）`);
+  const nightStorage = await cdp.evaluate(String.raw`(() => JSON.stringify({
+    stored: window.localStorage.getItem("lazygoal_theme"),
+    cookieLeak: document.cookie.includes("lazygoal_theme"),
+  }))()`, sessionId);
+  const nightStorageParsed = JSON.parse(nightStorage);
+  console.log(`存储层: localStorage=${nightStorageParsed.stored}（预期 night）、cookie 残留=${nightStorageParsed.cookieLeak}（预期 false）`);
+  if (nightStorageParsed.stored !== "night" || nightStorageParsed.cookieLeak !== false) {
+    throw new Error(`主题持久化存储层断言失败: ${nightStorage}`);
+  }
   await capture("settings-theme-night.png");
 
   // 4. 刷新 → 保持 night（cookie + 启动早应用）
@@ -216,6 +226,9 @@ async function main() {
   await waitUntil(async () => cdp.evaluate("document.body.textContent.includes('Theme')", sessionId), 20_000, "Settings 再开");
   const dayClicked = await cdp.evaluate(String.raw`(() => { const day = document.querySelector('[role=radio][value="day"]'); if (!day) return false; day.click(); return true; })()`, sessionId);
   await waitUntil(async () => cdp.evaluate("document.documentElement.dataset.theme === 'day'", sessionId), 10_000, "day 即时生效");
+  const dayStorage = await cdp.evaluate(String.raw`(() => window.localStorage.getItem("lazygoal_theme"))()`, sessionId);
+  console.log(`恢复后存储层: localStorage=${dayStorage}（预期 day）`);
+  if (dayStorage !== "day") throw new Error(`恢复 Day 后存储层断言失败: ${dayStorage}`);
   await cdp.send("Page.navigate", { url: `${VITE_ORIGIN}/#${token}` }, sessionId);
   await waitUntil(async () => cdp.evaluate("document.readyState === 'complete' && document.documentElement.dataset.theme === 'day'", sessionId), 30_000, "刷新后 day 保持");
   console.log("恢复 Day 并刷新保持 ✓");
