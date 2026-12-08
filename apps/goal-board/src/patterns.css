@@ -283,6 +283,18 @@
 .ui-notice-ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
 .ui-notice-warn { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
 .ui-notice-bad { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.ui-notice-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--warning-border);
+  border-radius: var(--radius-control);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
 .ui-pending {
   display: flex;
   align-items: center;
@@ -292,6 +304,21 @@
   background: var(--warning-soft);
   color: var(--warning);
   font-size: var(--font-size-xs);
+}
+
+/* 禁用 / 只读分离（控件规范；只读可聚焦选择复制，tabindex 由使用方给） */
+.ui-disabled {
+  opacity: var(--state-disabled-opacity);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.ui-readonly {
+  cursor: text;
+  user-select: text;
+}
+.ui-readonly:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* 族 8：导航 */
