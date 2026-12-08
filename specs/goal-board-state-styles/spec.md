@@ -1,9 +1,9 @@
 ---
 feature: goal-board-state-styles
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-12-08
-delivered_at: null
+delivered_at: 2026-12-08
 supersedes: []
 superseded_by: null
 ---
@@ -66,18 +66,6 @@ flowchart LR
 | low | 新增状态组合对存在 AA 不达标风险 | 无（对比度脚本状态组合对把关） |
 
 否定性保证：不改组件 DOM 结构、布局属性与交互逻辑（cva 类字符串除外）；不动 Run、队列、草稿等业务状态管理（R3.1）；权限菜单的键盘语义（方向键只移焦点、确认才改变）保持现状（见决策 Radix 行）。
-
-## 任务
-
-- [x] //TODO 1. ui.css 双主题状态令牌对（--state-pressed/-ink、--accent-selected-ink、disabled 规范令牌） → R1.1,R1.2；检查：构建成功 + 令牌 grep
-- [x] //TODO 2. Button/Field/Badge/Tabs cva 状态类字符串统一（pressed/selected/focus-visible/disabled 对齐状态令牌） → R1.1；检查：类字符串 grep + 构建成功
-- [x] //TODO 3. .ui-readonly 原语与 disabled/readonly 分离规范入 patterns.css → R2.1；检查：类名唯一 + 构建成功
-- [x] //TODO 4. 四态视觉规范类（.ui-notice-stale 及 skeleton/empty 用法规范） → R3.1；检查：类名唯一 + 构建成功
-- [x] //TODO 5. 对比度脚本扩展状态组合对 × 2 主题 → R1.2；检查：脚本 exit 0
-- [x] //TODO 6. 清单生成器扩展状态区（可交互三态演示 + disabled/readonly + 四态样例）并重新生成 → R4.1,R4.2；检查：幂等 + 篡改 exit 1
-- [x] //TODO 7. 状态区分块截图 × 双主题 + app 8 张复拍（交互态修复后） → R1.1,R4.1；检查：截图齐备（读图归父代理）
-- [x] //TODO 8. REPORT.md 增量与评审包更新 → R4.1；检查：报告含状态区与检查结果
-
 ## 执行记录
 
 - 状态：passed

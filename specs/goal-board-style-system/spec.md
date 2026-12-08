@@ -1,9 +1,9 @@
 ---
 feature: goal-board-style-system
-status: proposed
+status: delivered
 risk: medium
 created_at: 2026-12-08
-delivered_at: null
+delivered_at: 2026-12-08
 supersedes: []
 superseded_by: null
 ---
@@ -74,20 +74,6 @@ flowchart LR
 | low | night 主题下现有浅色 logo 可能对比度不足，但 logo 样式被冻结不许修改 | 无（如需夜间 logo 适配，另行决策，不在本 spec） |
 
 否定性保证：不改任何组件 DOM 结构、布局属性与交互逻辑；radius 归一仅替换圆角声明值（R1.3）；不引入新 npm 依赖（R1.2）；不动 `trajectory.css` 补丁地层结构（归 goal-board-ui-consistency）。
-
-## 任务
-
-- [x] //TODO 1. 令牌层升级为 day/night 双调色板（6 类：色彩/圆角/字体/间距/阴影/动效 × 2 主题，含 color-scheme 与 mono 补充令牌） → R1.1,R1.2,R1.4；检查：构建成功 + `:root` 与 `[data-theme="night"]` 值 grep 抽查
-- [x] //TODO 2. 归一视图 CSS 中 51 处 `border-radius: 0` 字面量到三档令牌 → R1.3；检查：grep 四文件计数为 0
-- [x] //TODO 3. `patterns.css` 落 8 族 `ui-` 共享原语并消除同形重复定义（样式全经令牌表达） → R2.1；检查：类名 grep 唯一 + 双主题构建成功
-- [x] //TODO 4. 全 app 4 视图 × 2 主题截图回归对照原型 → R1.1；检查：headless 截图脚本产出 8 图并读图过目
-- [x] //TODO 5. AA 对比度抽查脚本跑两主题关键前景/背景对 → R1.2；检查：脚本输出全部 ≥ 4.5:1
-- [x] //TODO 6. 清单生成脚本（从 `ui.css`/`patterns.css` 提取定义注入单文件 HTML）与不一致检测 → R2.2,R3.2；检查：重跑 diff 幂等 + 断链改动触发非零退出
-- [x] //TODO 7. 清单页内容：6 类令牌 + 8 族原语逐行活体实例与说明/示例/场景/映射四栏，含 day/night 内联切换 → R3.1,R3.3,R4.1；检查：类别计数对照 + ≥10 行映射抽查
-- [x] //TODO 8. 逐样式视觉验收：按 8 族 + 令牌区分块截图、两主题逐行读图，未过样式修复后重验 → R3.4；检查：每块截图与读图记录齐备留档
-- [x] //TODO 9. 清单页 `file://` 零依赖验证 → R3.2；检查：headless dump-dom 无外链 + console error 计 0
-- [x] //TODO 10. 交付评审包：新旧 4 视图对比截图（含双主题）与清单路径说明 → R1.1,R3.1；检查：截图与路径齐备
-
 ## 执行记录
 
 - 状态：passed
