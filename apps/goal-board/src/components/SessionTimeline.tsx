@@ -14,6 +14,16 @@ import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityM
 import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, stageSectionIdentity } from "../stage-section-presentation";
 import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
+
+/** Run 状态徽章映射到 ui-chip 语义变体（className 级重接线，无行为语义）。 */
+const RUN_STATUS_CHIP: Record<string, string> = {
+  running: "ui-chip-accent",
+  interrupted: "ui-chip-warn",
+  waiting: "ui-chip-warn",
+  completed: "ui-chip-ok",
+  failed: "ui-chip-bad",
+};
+
 import type { ExecutionProgressEntry } from "../execution-progress";
 
 const SessionMessage = memo(function SessionMessage({
@@ -508,7 +518,7 @@ export function SessionTimeline({
               <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
-                <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
+                <span className={`timeline-run-status ui-chip ${RUN_STATUS_CHIP[runStatusPresentation] ?? "ui-chip-plain"}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
                 {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
                 {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
                 {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
