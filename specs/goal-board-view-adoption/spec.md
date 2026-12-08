@@ -83,6 +83,6 @@ flowchart LR
 ## 执行记录
 
 - 状态：passed
-- 验证：e786ffa1 · 2026-12-08T17:50:18+08:00
-- 结果：WDIO 真机验收通过：真实 goal（Go TODO CLI 任务，deepseek 模型）跑通后 4 视图（session/trajectory/arch/shell）× day/night 双主题逐张读图 10/10 通过；轨迹泳道结构（Context/Model/Tools lanes）与 archviewer 核心布局原样保留；产品入口 Settings→Appearance 切夜生效（02-day/03-night 截图中 Night 选中，插桩 localStorage=night、cookie 残留 false）；五对 day/night 截图 MD5 互异。返工修复：主题持久化 cookie→localStorage（WKWebView 自定义 scheme 忽略 document.cookie，commit 8dbdc155）；发现并规避 harness 快照时序缺陷（真实 goal 后 WKWebView 帧提交延迟数秒，takeSnapshot 需先 execute 往返）。客观检查复跑全绿：build 0 error、contrast 90 对 exit 0、generate-inventory 篡改检出 exit 1、logo 资源 diff 空、死类 0、checkboxes 8/8、day 最低对比 4.59:1、night 4.67:1。
+- 验证：987951b0 · 2026-12-08T19:21:17+08:00
+- 结果：WDIO harness 快照缺陷根治：vendor tauri-plugin-wdio-webdriver 2.0.0-next.0 进仓库（[patch.crates-io]），macOS take_screenshot 前双 rAF 等帧（evaluateJavaScript completion 等 Promise resolve，500ms 兜底防离屏悬挂，eval 失败降级告警不阻断截图）。根因：takeSnapshotWithConfiguration 只取已提交合成帧，真实 goal 重负载后 WKWebView 帧提交滞后数秒；afterScreenUpdates 默认 YES 覆盖不了 WebContent 侧在途提交。验证：验收脚本删除全部人为等帧（pause/execute 往返），复刻曾拍出旧帧的裸模式重跑真实 goal——1 passing（12.2s），4 视图 × day/night + 设置页 5 对截图 MD5 互异，夜相确为夜色，10 张逐图复核通过；cargo check 0 error；新 bundle 已 rsync 至主 checkout harness 路径。今后任何 WDIO 脚本截图无需再遵守往返纪律。
 - 未决：无
