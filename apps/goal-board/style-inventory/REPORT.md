@@ -1,6 +1,60 @@
-# goal-board-style-system 执行报告（评审包）
+# goal-board 共享样式体系执行报告（评审包）
 
-分支 `feat/goal-board-style-system`（worktree `.worktrees/goal-board-style-system`）。本报告覆盖 spec TODO 1-10 的改动摘要、night 微调记录、检查命令与结果、截图清单与 app 截图方法。
+分支 `feat/goal-board-state-styles`（worktree `.worktrees/goal-board-state-styles`，叠在 feat/goal-board-style-system 之上）。本报告覆盖 style-system spec（TODO 1-10 + 白字浅紫底返工）与 state-styles spec（TODO 1-8）的全部改动摘要、night 微调记录、检查命令与结果、截图清单与方法。
+
+## 七、goal-board-state-styles 增量（三态分离 · 禁用/只读 · 四态视觉规范）
+
+### 改动摘要
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| 状态令牌 | `src/ui.css` | day/night 双块新增 5 个状态令牌：`--state-pressed`（=surface-active，中性按下底）、`--state-pressed-ink`（=text）、`--state-pressed-solid`（=accent-hover，实底按下）、`--accent-selected-ink`（day #201F1C / night #F1EFE9，选中前景显式化）、`--state-disabled-opacity: 0.5`；`@theme inline` 补 `--color-selected-ink` / `--color-state-pressed{,-ink,-solid}` 四映射（`--color-selected` 保留） |
+| cva 统一 | `components/ui/button.tsx` | 基类 focus-visible 加 `ring-offset-2`、disabled 换 `disabled:cursor-not-allowed disabled:opacity-[var(--state-disabled-opacity)]`（tailwind v4 任意值经 dist 产物验证真实生成）；default 变体 `active:bg-primary-hover` → `active:bg-state-pressed-solid`；secondary/outline/ghost `active:bg-selected` → `active:bg-state-pressed` |
+| cva 统一 | `components/ui/field.tsx` | 选中态补前景 `has-data-[state=checked]:text-selected-ink`；禁用 group opacity 对齐 `--state-disabled-opacity` |
+| cva 统一 | `components/ui/badge.tsx` | `focus:` → `focus-visible:` 统一 ring 规范（0.5px ring-ring + offset-2） |
+| cva 统一 | `components/ui/tabs.tsx` | 零改动：focus-visible ring 已合规，激活态按定稿保留页签语义（bg-background+text-foreground，与 aria-current 选中 tint 区分），disabled 未被定稿点名保持 `opacity-50` |
+| 选中语义归位 | `src/workspace.css`(5) + `src/style.css`(1) | 产品侧 6 处选中态前景由借位 `var(--text-secondary)` 归位到显式令牌 `var(--accent-selected-ink)`（值相同：day #201F1C，语义唯一真值化） |
+| 原语 | `src/patterns.css` | `.ui-segmented` 选中前景 → `var(--accent-selected-ink)`；新增 `.ui-disabled`（opacity 令牌 + not-allowed + pointer-events:none）与 `.ui-readonly`（user-select:text + cursor:text + :focus-visible 2px 焦点环，无淡化）；新增 `.ui-notice-stale`（warning tint 底 + **1px** dashed warning 边 + warning 文字，边宽按定稿字面采用 1px 而非 --border-width 0.5px）；`.ui-btn` 补 `:active`（→state-pressed-solid）与 `.ui-btn-ghost:active`（→state-pressed），`.ui-btn:disabled` opacity 对齐令牌 |
+| 对比度 | `style-inventory/check-contrast.mjs` | 调色板解析增加 `var()` 链式解引用（新令牌为引用值）；新增状态组合对 3 对 |
+| 清单 | `style-inventory/generate-inventory.mjs` | 新增状态体系 4 区块（state-three/disro/visual/matrix）；focus 匹配支持前缀（`#focus=state` 显示整个状态区、`#focus=state-three` 单块）；demo 强制态类（demo-hover/pressed/selected/focus）+ 活体验区（真实可按/可 Tab）+ skeleton 演示（surface-hover 底波动，等价组件 bg-accent 用法，prefers-reduced-motion 关动画）+ 四组件矩阵；防漂移沿用覆盖新区 |
+
+### 状态组合对数值（check-contrast.mjs，两主题全过 exit 0）
+
+| 组对 | day | night |
+|---|---|---|
+| --accent-selected-ink / --accent-selected | 12.48:1 | 10.15:1 |
+| --state-pressed-ink / --state-pressed | 13.34:1 | 11.43:1 |
+| --accent-contrast / --state-pressed-solid | 7.97:1 | 7.73:1 |
+
+（与定稿预期 day 7.97 / night 7.73 一致；前作 8 组状态/令牌组合对保留复检，全量 90 配对 ✓，day 最低 4.59:1、night 最低 4.67:1；禁用态按 WCAG 豁免不计对。）
+
+### 微调与过程记录
+
+1. 产品侧 6 处选中态前景归位 `--accent-selected-ink`（值不变、语义显式化，CSS 层）。
+2. `patterns.css` 补 `.ui-btn:active` / `.ui-btn-ghost:active` / `.ui-btn:disabled` 令牌化——原语与 cva 组件状态语义对齐（R1.1 一致性，活体验区需真实按压反馈）。
+3. `.ui-notice-stale` 边框 1px dashed（定稿字面），其余边框惯例仍为 `--border-width`。
+4. tabs.tsx 零改动（见上表，按定稿保留）。
+5. 过程缺陷：清单 focus 前缀匹配首版把 toggle force 参数写反（匹配块被隐藏）；经 dump-dom 诊断修复并复验（focus=state 4 块全显、focus=state-three 单显、focus=color 单显）。
+
+### 状态区截图清单（review/，8 张新增）
+
+- `review/state-three-day.png` / `review/state-three-night.png` — 三态（默认/悬停/按下/选中/键盘焦点 + 活体验区）
+- `review/state-disro-day.png` / `review/state-disro-night.png` — 禁用 vs 只读（.ui-disabled 按钮 + .ui-readonly payload 可选中复制）
+- `review/state-visual-day.png` / `review/state-visual-night.png` — 四态视觉（skeleton + .ui-notice-stale + .ui-notice-bad + .ui-empty）
+- `review/state-matrix-day.png` / `review/state-matrix-night.png` — 四组件状态矩阵
+
+### 检查结果（state-styles）
+
+| # | 检查 | 结果 |
+|---|---|---|
+| 1 | `pnpm build` + 令牌 grep（day/night 5 令牌 + @theme 4 映射） | ✓ 0 error，令牌逐字命中 |
+| 2 | cva 类字符串 grep（`active:bg-selected`/`active:bg-primary-hover` 残留 0；badge `focus:ring` 残留 0；field `text-selected-ink` 命中）+ build + dist 产物验证 `opacity:var(--state-disabled-opacity)` 真实生成 | ✓ |
+| 3 | `.ui-disabled`/`.ui-readonly` 类名唯一 + build | ✓ PASS |
+| 4 | `.ui-notice-stale` 类名唯一 + build | ✓ PASS |
+| 5 | `node check-contrast.mjs`（90 配对含状态组合对 ×2 主题） | ✓ exit 0 |
+| 6 | 生成器幂等（重跑 diff 空）+ 篡改 `--panel` exit 1 + 还原幂等 + 18 区块断言 + 状态区引用类存在校验 | ✓ |
+| 7 | 状态区 4 块 × 双主题 8 张 + app 4 视图 × 2 主题 8 张复拍（交互态修复后） | ✓ 44 张齐备（读图归父代理） |
+| — | 清单零依赖：external/link/script-src = 0、console error 0、异常 0、night 切换生效 | ✓ |
 
 ## 一、改动摘要
 
