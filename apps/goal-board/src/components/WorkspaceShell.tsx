@@ -429,7 +429,13 @@ export function WorkspaceShell({ followUpDrafts }: {
                         visibleTab={visibleSessionTab}
                         projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
                         onOpenProviderSettings={input => { settingsReturnTarget.current = input; setSettingsOpen(true); }}
-                        scopeBlock={scopeBlock} onManageFolders={openOverview} />
+                        scopeBlock={scopeBlock} onManageFolders={openOverview}
+                        onReopenProject={currentProject === null ? undefined : async () => {
+                          try { await openRegisteredProject(currentProject.projectId); }
+                          catch (cause) { throw new Error(describeProjectFailure(cause)); }
+                          finally { refreshProjectRegistry(); }
+                        }}
+                        onReconnectLive={app.reconnectLive} />
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}

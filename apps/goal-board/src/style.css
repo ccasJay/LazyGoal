@@ -666,7 +666,8 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .goal-delete-panel p { margin: 5px 0 0; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; }
 .goal-delete-panel button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 10px; border: var(--border-width) solid var(--danger-border); border-radius: var(--radius-control); color: var(--danger); font-size: var(--font-size-xs); }
 .goal-delete-panel button.goal-archive-action { border-color: var(--line); color: var(--text-secondary); }
-.goal-delete-panel button.is-confirming { background: var(--danger-soft); color: var(--danger); }
+.goal-delete-confirm { background: var(--danger-soft); color: var(--danger); }
+.goal-delete-confirm:hover { background: var(--danger-soft); color: var(--danger); }
 @media (max-width: 560px) {
   .approval-scopes { grid-template-columns: 1fr; gap: 3px; }
   .approval-scopes label { padding: 8px 7px; }

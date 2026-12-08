@@ -4,7 +4,7 @@ import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
 import { dispatchBrowserInput, goalDisplayTitle, type SessionTab } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
@@ -74,6 +74,8 @@ export function GoalSession({
   visibleTab,
   projectId,
   followUpDrafts,
+  onReopenProject,
+  onReconnectLive,
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
@@ -105,6 +107,10 @@ export function GoalSession({
   projectId: string;
   /** 应用窗口持有的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
+  /** 显式重新打开项目；后端拒绝时保留已读取的数据。 */
+  onReopenProject?: () => Promise<void>;
+  /** 按当前 Goal 视图重新订阅实时事件。 */
+  onReconnectLive: () => void;
 }) {
   const draftInput = useRef<HTMLTextAreaElement>(null);
   const {
@@ -399,6 +405,33 @@ export function GoalSession({
   }, [session?.runStatus, continuationAvailable, goalInfoOpen, desktop]);
 
   const sessionGoalId = session?.goalId;
+  const liveRecoveryAttempt = useRef<object | null>(null);
+  const [liveRecovery, setLiveRecovery] = useState<{ readonly pending: boolean; readonly error?: string }>({ pending: false });
+  useLayoutEffect(() => {
+    setLiveRecovery({ pending: false });
+    return () => { liveRecoveryAttempt.current = null; };
+  }, [sessionGoalId]);
+
+  const reopenAndReconnect = async () => {
+    if (onReopenProject === undefined || liveRecoveryAttempt.current !== null) return;
+    const attempt = {};
+    liveRecoveryAttempt.current = attempt;
+    setLiveRecovery({ pending: true });
+    try {
+      await onReopenProject();
+      if (liveRecoveryAttempt.current !== attempt) return;
+      await refreshSelectedSession();
+      if (liveRecoveryAttempt.current !== attempt) return;
+      onReconnectLive();
+      setLiveRecovery({ pending: false });
+    } catch (cause) {
+      if (liveRecoveryAttempt.current === attempt) {
+        setLiveRecovery({ pending: false, error: cause instanceof Error ? cause.message : "Could not reopen the project." });
+      }
+    } finally {
+      if (liveRecoveryAttempt.current === attempt) liveRecoveryAttempt.current = null;
+    }
+  };
   useEffect(() => {
     if (sessionGoalId !== undefined && (visibleTab === "Plan" || visibleTab === "Trajectory" || goalInfoOpen)) void loadFullSession();
   }, [sessionGoalId, visibleTab, goalInfoOpen, loadFullSession]);
@@ -608,10 +641,17 @@ export function GoalSession({
           </div>}
           {connection.isOutdated && (
             <div className="state-stale" role="alert">
-              {streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
-              The last confirmed content is shown, but it may be outdated. New Steer
-              and Resume actions stay unavailable until the state is re-read.
+              {streamRejection === "project_not_open"
+                ? "The project is no longer open for live updates."
+                : streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
+              The last confirmed content is shown. New Steer and Resume actions are unavailable until live state is confirmed.
               <Button variant="ghost" size="sm" type="button" onClick={() => void refreshSelectedSession()}>Re-read state</Button>
+              {streamRejection === "project_not_open" && onReopenProject !== undefined && (
+                <Button variant="outline" size="sm" type="button" disabled={liveRecovery.pending} onClick={() => void reopenAndReconnect()}>
+                  {liveRecovery.pending ? "Reopening project…" : "Reopen project and reconnect"}
+                </Button>
+              )}
+              {liveRecovery.error !== undefined && <span>{liveRecovery.error}</span>}
             </div>
           )}
           <TabsContent value="Trajectory" className="session-tab-panel mt-0">
