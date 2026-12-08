@@ -93,28 +93,18 @@ async function goConversation() {
   await ui.click(ui.CONVERSATION_VIEW_BUTTON);
 }
 
-/** 依次截四视图，前缀区分 day/night。每张截图前记录 DOM 侧主题真值。 */
+/** 依次截四视图，前缀区分 day/night。导航等待后直接截图，不加 pause、不加 execute 往返——
+ * 截图帧新鲜度由 harness 工具自身保障（vendored webdriver 插件在 take_screenshot 前做双 rAF 等帧）。
+ * 有意复刻曾拍出旧帧的裸模式：若截图再次翻旧帧，说明工具修复无效。 */
 async function shootViews(prefix) {
-  const log = (tag) => browser.execute(() => ({
-    theme: document.documentElement.dataset.theme ?? "day",
-    bg: getComputedStyle(document.body).backgroundColor,
-  })).then((s) => console.log(`[${prefix}] ${tag}: ${JSON.stringify(s)}`));
   await goSession();
-  await browser.pause(600);
-  await log("session");
   await shot(`${prefix}-session.png`);
   await goTrajectory();
-  await browser.pause(600);
-  await log("trajectory");
   await shot(`${prefix}-trajectory.png`);
   await goArchitecture();
-  await browser.pause(600);
-  await log("arch");
   await shot(`${prefix}-arch.png`);
   await goConversation();
   await goOverview();
-  await browser.pause(600);
-  await log("shell");
   await shot(`${prefix}-shell.png`);
 }
 
@@ -177,14 +167,12 @@ describe("view-adoption WDIO 验收：真实 goal × 4 视图 × 双主题", () 
     const appearanceNav = await browser.$('//nav[@aria-label="Settings"]//button[normalize-space(.)="Appearance"]');
     await appearanceNav.waitForDisplayed({ timeout: 5_000, timeoutMsg: "Appearance 分区导航未出现" });
     await appearanceNav.click();
-    await browser.pause(400);
     await shot("02-settings-day.png");
     const night = await browser.$('button[role="radio"][value="night"]');
     await night.waitForDisplayed({ timeout: 5_000, timeoutMsg: "Theme Night 选项未出现" });
     await night.click();
     await browser.waitUntil(async () => (await readState()).theme === "night",
       { timeout: 5_000, timeoutMsg: "产品入口切夜未即时生效" });
-    await browser.pause(600);
     await shot("03-settings-night.png");
     await browser.keys("Escape");
     await browser.waitUntil(async () => browser.execute(() =>

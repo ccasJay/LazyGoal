@@ -26,3 +26,11 @@ custom-protocol = ["tauri/custom-protocol"]
 # WebDriver server and the test-only project-directory and quit commands.
 # Production builds omit it.
 ui-harness = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
+
+# Vendored from crates.io tauri-plugin-wdio-webdriver 2.0.0-next.0.
+# Local fix: take_screenshot waits for the web process to commit a fresh frame
+# (double rAF) before WKWebView.takeSnapshotWithConfiguration — after heavy
+# WebContent work (long agent runs) the composited frame lags the DOM by seconds
+# and the snapshot otherwise races it, returning stale pixels.
+[patch.crates-io]
+tauri-plugin-wdio-webdriver = { path = "../vendor/tauri-plugin-wdio-webdriver" }
