@@ -44,46 +44,14 @@ cd "$work"
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/runtime" XDG_DATA_HOME="$work/data"
 export LAZYGOAL_HOME="$work/home/lazygoal" LIBGL_ALWAYS_SOFTWARE=1
 log="$XDG_DATA_HOME/dev.lazygoal.desktop/logs/sidecar.log"
-xvfb-run -a dbus-run-session -- bash -euo pipefail -s -- "$bin/lazygoal-desktop" "$log" <<'NATIVE'
-host=$1
-log=$2
-openbox >openbox.log 2>&1 &
-wm=$!
-"$host" >desktop.log 2>&1 &
-app=$!
-cleanup() {
+if xvfb-run -a -e "$work/xvfb.log" dbus-run-session -- bash "$repo/apps/desktop/scripts/verify-linux-native-window.sh" \
+    "$bin/lazygoal-desktop" "$log"; then
+    :
+else
     status=$?
-    if (( status != 0 )); then
-        cat desktop.log openbox.log >&2
-        if [[ -f $log ]]; then cat "$log" >&2; fi
+    if [[ -s $work/xvfb.log ]]; then
+        printf 'Xvfb / Xauthority log:\n' >&2
+        tail -60 "$work/xvfb.log" >&2
     fi
-    kill "$app" "$wm" 2>/dev/null || true
-    wait "$app" "$wm" 2>/dev/null || true
     exit "$status"
-}
-trap cleanup EXIT
-port=
-window=
-for _ in $(seq 1 120); do
-    kill -0 "$app"
-    if [[ -f $log ]]; then port=$(sed -n 's/.*sidecar ready on port \([0-9][0-9]*\).*/\1/p' "$log" | tail -n 1); fi
-    window=$(wmctrl -lp 2>/dev/null | awk -v pid="$app" '$3 == pid { print $1; exit }' || true)
-    if [[ -n $port && -n $window ]]; then break; fi
-    sleep 0.25
-done
-[[ -n $port && -n $window ]]
-[[ $(curl --noproxy '*' --max-time 2 --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/api/preview") == 401 ]]
-wmctrl -ic "$window"
-for _ in $(seq 1 120); do
-    if ! kill -0 "$app" 2>/dev/null; then break; fi
-    sleep 0.25
-done
-! kill -0 "$app" 2>/dev/null
-wait "$app"
-grep -q 'sidecar exited (exit status: 0)' "$log"
-if curl --noproxy '*' --max-time 2 --silent "http://127.0.0.1:$port/api/preview" >/dev/null; then
-    echo "The sidecar still responds after the Linux window closed" >&2
-    exit 1
 fi
-echo "Native Linux window and bundled sidecar started and closed"
-NATIVE
