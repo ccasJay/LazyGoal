@@ -33,6 +33,28 @@ const css = readFileSync(UI_CSS, "utf8");
 const day = parseBlock(css, ":root");
 const night = parseBlock(css, String.raw`\[data-theme="night"\]`);
 
+/** 把 `var(--x)` 引用解析到同块内的字面值（支持链式引用与环检测）。 */
+function dereference(palette) {
+  const resolved = {};
+  for (const [name, value] of Object.entries(palette)) {
+    let current = value;
+    const seen = new Set([name]);
+    while (true) {
+      const m = current.match(/^var\((--[\w-]+)\)$/);
+      if (m === null) break;
+      const target = m[1];
+      if (seen.has(target)) throw new Error(`令牌引用成环: ${[...seen, target].join(" -> ")}`);
+      seen.add(target);
+      current = palette[target];
+      if (current === undefined) throw new Error(`令牌引用缺失: ${name} -> ${target}`);
+    }
+    resolved[name] = current;
+  }
+  return resolved;
+}
+const paletteDay = dereference(day);
+const paletteNight = dereference(night);
+
 /* ---------- 2. sRGB -> 相对亮度 -> WCAG 对比度 ---------- */
 
 function channelToLinear(c8) {
@@ -124,9 +146,12 @@ const PAIRS = [
   ["--text", "--accent-selected", "text"],
   ["--text-secondary", "--accent-selected", "text"],
   ["--accent-ink", "--accent-selected", "text"],
-  // 按下组合 —— Button default 变体按下态（active:bg-primary-hover + text-primary-foreground）
-  // 与中性按下参考（secondary/outline/ghost active:bg-selected 前景为深色，text 即代表）
+  ["--accent-selected-ink", "--accent-selected", "text"],
+  // 按下组合 —— Button default 变体按下态（active:bg-state-pressed-solid + text-primary-foreground）
+  // 与中性变体按下态（active:bg-state-pressed，前景 --state-pressed-ink）；禁用态 WCAG 豁免不计对
   ["--accent-contrast", "--accent-hover", "text"],
+  ["--accent-contrast", "--state-pressed-solid", "text"],
+  ["--state-pressed-ink", "--state-pressed", "text"],
   ["--text", "--surface-active", "text"],
   // 图形/焦点指示（≥ 3:1）
   ["--focus-ring", "--panel", "graphic"],
@@ -139,7 +164,7 @@ let failures = 0;
 const width = (s, n) => String(s).padEnd(n);
 
 console.log(`对比度检查（ui.css 双主题语义调色板）\n`);
-for (const [theme, palette] of [["day(:root)", day], ["night", night]]) {
+for (const [theme, palette] of [["day(:root)", paletteDay], ["night", paletteNight]]) {
   console.log(`—— ${theme} ——`);
   let worst = { ratio: Infinity };
   for (const [fgToken, bgToken, level] of PAIRS) {
