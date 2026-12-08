@@ -1,6 +1,75 @@
 # goal-board 共享样式体系执行报告（评审包）
 
-分支 `feat/goal-board-state-styles`（worktree `.worktrees/goal-board-state-styles`，叠在 feat/goal-board-style-system 之上）。本报告覆盖 style-system spec（TODO 1-10 + 白字浅紫底返工）与 state-styles spec（TODO 1-8）的全部改动摘要、night 微调记录、检查命令与结果、截图清单与方法。
+分支 `feat/goal-board-view-adoption`（worktree `.worktrees/goal-board-view-adoption`，基于最新 dev，含 style-system 与 state-styles 全部前作）。本报告覆盖三个 spec：style-system（TODO 1-10 + 返工）、state-styles（TODO 1-8）、view-adoption（TODO 1-8 视图接入与主题入口）。
+
+## 八、goal-board-view-adoption 增量（视图接入 · 卡片级精修 · day/night 产品入口）
+
+### 接入映射表（旧类/元素 → 原语）
+
+| 视图 | 元素（旧类） | 接入 | 方式 |
+|---|---|---|---|
+| 会话流 | Run 状态徽章 `.timeline-run-status`（run 头） | `ui-chip` + 变体（running→accent / interrupted,waiting→warn / completed→ok / failed→bad，`RUN_STATUS_CHIP` 映射） | tsx className + style.css 删 5 条被取代色规则 |
+| 会话流 | execute 活动卡 `.timeline-activity[data-category=execute]` | ui-card 卡语言（radius overlay + surface 底） | CSS 精修 |
+| 会话流 | thinking 卡 `.timeline-activity.timeline-thinking` | 原型 .think 卡语言（1px line 边 + overlay 圆角 + surface 底） | CSS 精修 |
+| 会话流 | 结果预览块 `.action-input-full`（×3） | `ui-payload` | tsx className + CSS 视觉交原语（保留 130px 高度约束） |
+| 会话流 | markdown 引用 `blockquote` | ui-quote 视觉（2px accent 左线 + 次级文字 + xs） | CSS 精修（react-markdown 无 className 钩子） |
+| 会话流 | 指标行 `.session-metric` | ui-metric 语义（mono + tabular） | CSS 精修 |
+| 会话流 | 文件面板 `.run-artifacts` | 原型 .files 卡语言（border + surface 底 + dashed 行 + mono 路径） | CSS 精修 |
+| 会话流 | 审批卡 `.approval` | 原型 .pending 语义（warning-soft 底） | CSS 精修 |
+| 轨迹 | runbar 状态 `.tr-status` | `ui-chip` 变体（failed→bad / running→accent / 其他→ok） | tsx className + CSS 删被取代声明 |
+| 轨迹 | 检查器原始数据块 Raw/Input/Result `pre`（×3） | `ui-payload ui-readonly` + `tabIndex={0}`（可聚焦选择复制） | tsx className + tabindex（只读语义允许项） |
+| 轨迹 | 模型输入检查器 Messages/System/Raw `pre`（×3） | 同上 | 同上 |
+| 轨迹 | Timing 键值表 `dl` | `ui-fields` | tsx className |
+| 轨迹 | `.tr-detail-body pre` 视觉 | 交 ui-payload（保留 margin/行高） | CSS 精修 |
+| 架构 | 节点卡 `.architecture-node` | ui-card 语义（radius overlay + surface-raised 白卡底） | CSS 精修 |
+| 架构 | CRAP 徽章 `.architecture-node-crap` | `ui-chip`（原型 warn pill：warning-soft 底 + warning 边字；stale→danger 系） | tsx className + CSS |
+| 架构 | 详情键值表 `.architecture-file-metrics`（×2） | `ui-fields`（dashed 分隔对齐） | tsx className + CSS |
+| 架构 | 文件路径 `.architecture-file-path` | `ui-code` | tsx className + CSS 精简 |
+| 架构 | 箭头显隐 toggle 选中态 | 原型选中实底语义（accent 底 + accent-contrast 6.22:1） | CSS 精修 |
+| 壳层 | 顶栏视图切换组 `.topbar-view-switch` | 原型 .view-switch 胶囊语言（容器 99px 胶囊 + 选中 --text 实底反白 16.48:1） | CSS 精修 |
+| 壳层 | 侧栏 goal 选中行 `.project-list-goal[aria-current]` 等 6 处 | `--accent-selected-ink`（state-styles 已归位，沿用） | 无需改动 |
+
+不接入（按映射原则保留信息结构）：`.task-state`/`.stream-state`（原型同构纯文字状态）、`.status-dot` 圆点行（原型 goalrow 无对应单行形态）、`ui-btn-pill` 无产品消费点（原型胶囊语言经 `.topbar-view-switch` 落地，pill 原语保持清单演示可用）、决策卡渐变（归后续 spec）。
+
+### 死类清理
+
+- 扫描 5 个视图 CSS（style/trajectory/architecture/workspace/patterns）共 763 个类定义，全 src 消费者对照：**死类 0**。
+- 接入策略为"旧类保留布局钩子 + 原语类叠加"，无 className 被整体删除；**被取代的声明已删 8 处**（`timeline-run-status.*` 5 条状态色规则、`.tr-status` 旧状态样式、`.action-input-full`/`.tr-detail-body pre` 被 ui-payload 取代的视觉声明、`.architecture-file-path` 被 ui-code 取代的声明）。
+
+### 主题入口（TODO5）
+
+- **新模块 `src/theme-preferences.ts`**：仿 workspace-preferences 的 cookie 模式。**持久化 key：cookie `lazygoal_theme`**（值 `day|night`，path=/，max-age 1 年，samesite=strict）；`readThemePreference()`（缺失/非法返回 null）、`writeThemePreference()`（cookie + `documentElement.dataset.theme` 即时生效）、`applyThemePreference()`。
+- **SettingsPage AppearanceSection** 增 Theme 行：RadioGroup（复用 ui/radio-group + settings-segmented 用例形态）Day/Night 两项，点击即 `writeThemePreference`；设置搜索词补 "theme day night"。
+- **main.tsx** `bootstrap()` 渲染前一行：`document.documentElement.dataset.theme = readThemePreference() ?? "day"`（默认 day，防闪变）。
+- **冒烟（theme-smoke.mjs）**：启动默认 day ✓ → Settings→Appearance→Theme 行可见 ✓ → 点 Night 即时生效（body `rgb(25,24,22)`）✓ → 刷新保持 night ✓ → 恢复 Day 刷新保持 ✓。
+
+### 冻结对照（否定性保证）
+
+- 轨道查看器（.tr-timeline/.tr-span/.tr-viewport/.tr-lane/.tr-boundary/.tr-selection/.tr-hoverline/.tr-gridline）：git diff 相关行 **0**；trajectory.tsx 全文件仅 1 行 className 改动（tr-status 徽章）。
+- archviewer 画布/详情栏布局属性（canvas/surface/edge/layout/position/width/height）：git diff 相关行 **0**。
+- windowbar 与 logo：`src/components/WorkspaceShell.tsx` diff **0 行**、`src/assets/lazygoal/` diff **空**、workspace.css windowbar 相关改动 **0**。
+- 业务逻辑/数据流/权限菜单键盘语义：零触碰（改动集为 className 字符串、tabIndex 只读补充、CSS）。
+
+### 检查结果（view-adoption）
+
+| # | 检查 | 结果 |
+|---|---|---|
+| 1 | build + 类消费 grep（ui-chip×7 SessionTimeline、ui-payload×3 interaction-panel 等） | ✓ 0 error |
+| 2 | 轨道 DOM 结构对照（git diff：泳道相关 0 行）+ build | ✓ |
+| 3 | 画布布局对照（0 行）+ build | ✓ |
+| 4 | logo 资源 diff 空 + WorkspaceShell.tsx diff 0 + build | ✓ |
+| 5 | 主题切换冒烟（theme-smoke.mjs 全链路 5 断言） | ✓ |
+| 6 | 死类 grep 0 + build 0 error + contrast 90 对 exit 0 + generate 幂等/篡改 exit 1/还原幂等 | ✓ |
+| 7 | app 4×2 复拍 8 张 + settings-theme 2 张 | ✓ 46 张齐备（读图归父代理） |
+
+### 微调记录（view-adoption）
+
+1. `.ui-chip` radius `--radius-small(7px)` → `99px`（胶囊）：对齐已批原型 `.chip` 的 99px 胶囊语言与"胶囊形沿用 99px 惯例"决策；清单 chip 行同步更新（幂等重生成）。
+2. 原型 `.quote` 左线为灰色 3px；接入统一用已交付 ui-quote 语义（2px accent-border），不做灰线变体。
+3. thinking 卡为 CSS 精修加卡视觉（原型 .think 有边框卡、产品原为缩进行流）——不加 tsx 类，避免与 execute 卡的类策略不一致。
+4. `.tr-status`/`.timeline-run-status` 保留旧类名作为布局钩子（gap 等微调），颜色职责整体移交 chip 变体。
+
+
 
 ## 七、goal-board-state-styles 增量（三态分离 · 禁用/只读 · 四态视觉规范）
 
@@ -42,6 +111,15 @@
 - `review/state-disro-day.png` / `review/state-disro-night.png` — 禁用 vs 只读（.ui-disabled 按钮 + .ui-readonly payload 可选中复制）
 - `review/state-visual-day.png` / `review/state-visual-night.png` — 四态视觉（skeleton + .ui-notice-stale + .ui-notice-bad + .ui-empty）
 - `review/state-matrix-day.png` / `review/state-matrix-night.png` — 四组件状态矩阵
+
+### view-adoption 增量截图（`review/`）
+
+- `review/app-shell-day.png` / `review/app-shell-night.png` — 壳层（接入后复拍）
+- `review/app-session-day.png` / `review/app-session-night.png` — 会话流（接入后复拍，含 chip 状态徽章与卡片精修）
+- `review/app-trajectory-day.png` / `review/app-trajectory-night.png` — 轨迹（接入后复拍，含 ui-payload/ui-readonly）
+- `review/app-arch-day.png` / `review/app-arch-night.png` — 架构（接入后复拍，含 ui-card/ui-chip/ui-fields）
+- `review/settings-theme-day.png` — Settings → Appearance 分区，Theme 行（Day/Night RadioGroup）可见
+- `review/settings-theme-night.png` — 经产品入口点击 Night 后即时生效的 Settings 夜色（非注入）
 
 ### 检查结果（state-styles）
 
