@@ -119,6 +119,15 @@ const PAIRS = [
   ["--danger", "--danger-soft", "text"],
   ["--event-model", "--panel", "text"],
   ["--event-model", "--event-model-soft", "text"],
+  // 状态组合对（跨消费组合）：
+  // 选中组合 —— 侧栏/导航选中项、分段选中、权限模式选中、field 选中底上的各类前景
+  ["--text", "--accent-selected", "text"],
+  ["--text-secondary", "--accent-selected", "text"],
+  ["--accent-ink", "--accent-selected", "text"],
+  // 按下组合 —— Button default 变体按下态（active:bg-primary-hover + text-primary-foreground）
+  // 与中性按下参考（secondary/outline/ghost active:bg-selected 前景为深色，text 即代表）
+  ["--accent-contrast", "--accent-hover", "text"],
+  ["--text", "--surface-active", "text"],
   // 图形/焦点指示（≥ 3:1）
   ["--focus-ring", "--panel", "graphic"],
   ["--focus-ring", "--surface-raised", "graphic"],

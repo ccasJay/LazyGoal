@@ -22,6 +22,32 @@
 
 微调后两主题最低配对：day 4.59:1（`--warning`/`--warning-soft`）、night 4.67:1（`--event-model`/`--event-model-soft`）。day 调色板为已定稿值，逐字采用、未做任何修改。
 
+## 二b、返工修复：白字浅紫底 R1.2 违约（评审返工）
+
+**缺陷**：day 主题下"白字压浅紫底"（`--accent-contrast` 白 / `--color-selected` = `--accent-selected` #E2DDF6）约 1.4:1，违反 R1.2（AA）。**根因**：交付时 check-contrast.mjs 只查令牌对，未查跨消费组合；且选中态组合在令牌层各自达标、组合后违约。
+
+**审计与修复（8 处，均"改前景为深色"或"改底为加深紫"）**：
+
+| # | 文件 | 位置 | 修复 |
+|---|---|---|---|
+| 1 | `src/ui.css` | `@theme` `--color-sidebar-accent-foreground` | `var(--accent-contrast)` → `var(--text-secondary)`（修正 sidebar 组件选中/hover/active 前景） |
+| 2 | `src/components/ui/button.tsx` | default 变体 cva | `active:bg-selected` → `active:bg-primary-hover`（按下态 = 悬停加深紫 #4940AF，白字 7.97:1；类字符串级，不动 DOM/交互） |
+| 3 | `src/style.css` | `.permission-modes label.selected` | 前景 `var(--accent-contrast)` → `var(--text-secondary)` |
+| 4 | `src/workspace.css` | `.workspace-new-goal[aria-current="page"]` | 同上 |
+| 5 | `src/workspace.css` | `.workspace-recent button[aria-current="page"]` | 同上 |
+| 6 | `src/workspace.css` | `.project-list-goal[aria-current="true"]`（侧栏选中项） | 同上 |
+| 7 | `src/workspace.css` | `.workspace-settings[aria-current="page"]` | 同上 |
+| 8 | `src/workspace.css` | `.settings-nav button[aria-current="page"]` | 同上 |
+
+不违约、经审计确认保持不动：`.primary/.send/.approval-primary`（白字压 `--accent` 深紫 6.22:1）、badge/tooltip/native-select/checkbox（`bg-primary` 深紫底白字）、field.tsx `has-data-[state=checked]:bg-selected`（前景为深字 ≈12:1）、button outline/secondary/ghost 变体 `active:bg-selected`（前景本为深色，留状态体系 spec 统一设计）。
+
+**验证收口（check-contrast.mjs 扩展）**：新增"状态组合对"两组 × 两主题（此前只查令牌对，此为漏网原因）：
+- 选中组合：text/accent-selected 12.48:1（day）/ 10.15:1（night）；text-secondary/accent-selected 12.48:1 / 10.15:1；accent-ink/accent-selected 4.71:1 / 6.77:1
+- 按下组合：accent-contrast/accent-hover 7.97:1 / 7.73:1；text/surface-active 13.34:1 / 11.43:1
+全部 ≥4.5:1，脚本 exit 0。
+
+**复拍**：`app-shell-day/night.png`、`app-session-day/night.png` 4 张同名覆盖（session 视图侧栏选中项 `.project-list-goal[aria-current]` 深字浅紫底可见，读图归父代理）。`webapp-smoke.mjs` 增 `--only <views>` 参数支持部分复拍。
+
 ## 三、检查命令与结果
 
 | # | 检查 | 命令 | 结果 |

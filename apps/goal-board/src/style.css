@@ -354,7 +354,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .permission-modes { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
 .permission-modes label { position: relative; display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 7px 9px; border-radius: var(--radius-small); cursor: pointer; }
 .permission-modes label:hover { background: var(--surface-raised); }
-.permission-modes label.selected { background: var(--accent-selected); color: var(--accent-contrast); }
+.permission-modes label.selected { background: var(--accent-selected); color: var(--text-secondary); }
 .permission-modes input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .permission-modes input:focus-visible + svg { outline: var(--border-width) solid var(--focus-ring); outline-offset: 4px; border-radius: var(--radius-control); }
 .permission-modes label > svg:first-of-type { color: var(--text-secondary); }

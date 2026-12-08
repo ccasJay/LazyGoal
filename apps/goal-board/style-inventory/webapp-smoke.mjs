@@ -33,6 +33,11 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const TSX = join(REPO_ROOT, "node_modules", ".bin", "tsx");
 const VITE_PORT = 4173;
 const VITE_ORIGIN = `http://localhost:${VITE_PORT}`;
+/** --only shell,session 时只拍指定视图（复拍用）；缺省拍全部 4 视图。 */
+const ONLY_VIEWS = (() => {
+  const idx = process.argv.indexOf("--only");
+  return idx === -1 ? null : new Set(process.argv[idx + 1].split(",").map((v) => v.trim()).filter(Boolean));
+})();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -261,31 +266,39 @@ async function main() {
     await sleep(700);
   };
 
+  const want = (view) => ONLY_VIEWS === null || ONLY_VIEWS.has(view);
+
   // shell（项目概览）
-  await shootPair("shell");
+  if (want("shell")) await shootPair("shell");
 
   // session（会话：选 draft goal；桌面分支侧栏为 ProjectList，goal 行为 .project-list-goal）
-  await clickAndStabilize(
-    "(() => { const b = document.querySelector('.project-list-goal') || document.querySelector('.workspace-recent button'); if (!b) return false; b.click(); return true; })()",
-    ".composer", "会话视图渲染",
-  );
-  await shootPair("session");
+  if (want("session") || want("trajectory") || want("arch")) {
+    await clickAndStabilize(
+      "(() => { const b = document.querySelector('.project-list-goal') || document.querySelector('.workspace-recent button'); if (!b) return false; b.click(); return true; })()",
+      ".composer", "会话视图渲染",
+    );
+    if (want("session")) await shootPair("session");
 
-  // trajectory（轨迹 tab）
-  await clickAndStabilize(
-    "(() => { const b = document.querySelector('[aria-label=\"Trajectory\"]'); if (!b) return false; b.click(); return true; })()",
-    ".trajectory-view", "轨迹视图渲染",
-  );
-  await shootPair("trajectory");
+    // trajectory（轨迹 tab）
+    if (want("trajectory")) {
+      await clickAndStabilize(
+        "(() => { const b = document.querySelector('[aria-label=\"Trajectory\"]'); if (!b) return false; b.click(); return true; })()",
+        ".trajectory-view", "轨迹视图渲染",
+      );
+      await shootPair("trajectory");
+    }
 
-  // arch（架构视图）
-  await clickAndStabilize(
-    "(() => { const b = [...document.querySelectorAll('[aria-label=\"Goal view\"] button')].find(x => (x.textContent || '').includes('Architecture')); if (!b) return false; b.click(); return true; })()",
-    ".architecture-canvas", "架构视图渲染",
-  );
-  await shootPair("arch");
+    // arch（架构视图）
+    if (want("arch")) {
+      await clickAndStabilize(
+        "(() => { const b = [...document.querySelectorAll('[aria-label=\"Goal view\"] button')].find(x => (x.textContent || '').includes('Architecture')); if (!b) return false; b.click(); return true; })()",
+        ".architecture-canvas", "架构视图渲染",
+      );
+      await shootPair("arch");
+    }
+  }
 
-  console.log("全部 8 张 app 视图截图完成");
+  console.log(ONLY_VIEWS === null ? "全部 8 张 app 视图截图完成" : `指定视图截图完成: ${[...ONLY_VIEWS].join(", ")}`);
 }
 
 try {
