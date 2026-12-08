@@ -430,12 +430,22 @@ function wdioRelease(el) {
   if (wdioDisabled(el)) {
     return;
   }
+  // Double-click fidelity: real browsers raise the click's detail to 2 and fire a `dblclick`
+  // when the same element is clicked again within the OS double-click interval; synthetic
+  // dispatches never do, so pages keyed on either (e.g. dblclick-to-open) were untestable
+  // through the driver. Track the previous click and mirror the browser.
+  const last = window.__wdioLastElementClick;
+  const repeat = last !== undefined && last.el === el && Date.now() - last.t < 500;
+  window.__wdioLastElementClick = { el, t: Date.now() };
   // A component's own click() can pass the click to a control in its shadow root.
   if (wdioOwnMethod(el, 'click')) {
     el.click();
   } else {
     // Chrome's click comes from the primary mouse but isn't marked primary.
-    el.dispatchEvent(new PointerEvent('click', { ...wdioPointer(init), detail: 1, isPrimary: false }));
+    el.dispatchEvent(new PointerEvent('click', { ...wdioPointer(init), detail: repeat ? 2 : 1, isPrimary: false }));
+  }
+  if (repeat) {
+    el.dispatchEvent(new MouseEvent('dblclick', { ...init, detail: 2 }));
   }
 }
 

@@ -62,7 +62,11 @@ type PendingCanvasScroll =
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
 
 /** 可下钻节点的双击窗口；窗口结束时应用单击聚焦。 */
-const NODE_DOUBLE_CLICK_WINDOW_MS = 150;
+// 单击聚焦与双击进入的消歧窗口。双击进入由原生 dblclick（走系统双击阈值）兜底，
+// 窗口只需覆盖"第一次点击后定时器过早触发导致焦点在连点中途闪烁"的场景：
+// 150ms 低于常见系统双击间隔（macOS 默认约 500ms、最快约 200ms），定时器会在
+// 连点中途触发并把 pending 记录删掉，旧实现因此几乎无法触发进入。
+const NODE_DOUBLE_CLICK_WINDOW_MS = 300;
 
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。

@@ -100,16 +100,49 @@ pub fn pointer_event_script(
     String::new()
   };
   // click is not a compatibility mouse event, so suppression never drops it.
+  // Double-click fidelity: real browsers raise `detail` to 2 and fire a `dblclick` on the
+  // second click at the same position within the OS double-click interval; synthetic
+  // dispatches never do, so pages keyed on either (e.g. dblclick-to-open) were untestable
+  // through the driver. Mirror it: track the last click and, when the next one lands at the
+  // same coordinates within 500ms, dispatch the click with detail 2 plus a `dblclick`.
   let click_dispatch = if clicks {
     format!(
-      r"var path = window.__wdioPointerDownPath || [];
+      r#"var path = window.__wdioPointerDownPath || [];
+            var clickDetail = 1;
+            var lastClick = window.__wdioLastClick;
+            if (lastClick && Date.now() - lastClick.t < 500 && Math.abs(lastClick.x - {x}) < 5 && Math.abs(lastClick.y - {y}) < 5) {{
+                clickDetail = 2;
+            }}
+            window.__wdioLastClick = {{ t: Date.now(), x: {x}, y: {y} }};
             for (var i = 0; i < path.length; i++) {{
                 if (path[i].isConnected && path[i].contains(el)) {{
-                    path[i].dispatchEvent({});
+                    path[i].dispatchEvent(new MouseEvent('click', {{
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true,
+                        view: window,
+                        detail: clickDetail,
+                        clientX: {x},
+                        clientY: {y},
+                        button: {button},
+                        buttons: {buttons},
+                    }}));
+                    if (clickDetail === 2) {{
+                        path[i].dispatchEvent(new MouseEvent('dblclick', {{
+                            bubbles: true,
+                            cancelable: true,
+                            composed: true,
+                            view: window,
+                            detail: 2,
+                            clientX: {x},
+                            clientY: {y},
+                            button: {button},
+                            buttons: {buttons},
+                        }}));
+                    }}
                     break;
                 }}
-            }}",
-      mouse_event("click")
+            }}"#,
     )
   } else {
     String::new()
@@ -234,6 +267,14 @@ mod tests {
     let lookup = position(&script, "if (path[i].isConnected && path[i].contains(el)) {");
     let click = position(&script, "path[i].dispatchEvent(new MouseEvent('click'");
     assert!(mouseup < lookup && lookup < click);
-    assert_eq!(script.matches("detail: 1,").count(), 2);
+    // Double-click fidelity: the click's detail is decided at runtime (a second click at
+    // the same coordinates within 500ms raises it to 2) and such a repeat additionally
+    // dispatches a `dblclick` with detail 2 after the click.
+    assert!(script.contains("detail: clickDetail,"));
+    assert_eq!(script.matches("detail: 1,").count(), 1);
+    let dblclick = position(&script, "path[i].dispatchEvent(new MouseEvent('dblclick'");
+    assert!(click < dblclick);
+    assert!(script.contains("detail: 2,"));
+    assert!(script.contains("window.__wdioLastClick = { t: Date.now(), x: 0, y: 0 };"));
   }
 }
