@@ -269,20 +269,6 @@ export function WorkspaceShell() {
     <GoalSessionProvider value={app.sessionContextValue}>
       <RunControlProvider value={app.runControlContextValue}>
         <div className="app-frame">
-          <div className="windowbar">
-            <img className="windowbar-logo" src={logoOnLight} alt="LazyGoal" />
-            <span className="windowbar-sep" aria-hidden="true" />
-            <span className="windowbar-title">LazyGoal</span>
-            <span className="windowbar-muted" aria-hidden="true">›</span>
-            <span className="windowbar-muted">{workspaceName}</span>
-            <span className="windowbar-spacer" />
-            <Button variant="ghost" size="sm" className="windowbar-search" aria-label="Search goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={() => { if (mobile) setCollapsed(true); setSearchOpen(true); }}>
-              <Search size={14} aria-hidden="true" />
-              <span>Search goals</span>
-              <kbd>{searchShortcut}</kbd>
-            </Button>
-            <span className="windowbar-muted">{context?.branch == null ? workspaceName : `${context.branch} / ${workspaceName}`}</span>
-          </div>
         <ResizablePanelGroup direction="horizontal" style={{ flex: 1, minHeight: 0 }} className={`workspace-shell ${collapsed ? "is-collapsed" : ""}`} data-activity-width={activityWidth}>
           {mobile ? <Sheet open={!collapsed} onOpenChange={open => setCollapsed(!open)}><SheetContent showCloseButton={false} side="left" className="workspace-sidebar workspace-sidebar-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); sidebarToggle.current?.focus(); }}><SheetTitle className="sr-only">Workspace navigation</SheetTitle>{navigation}</SheetContent></Sheet> : <ResizableSidebar hidden={collapsed}>{navigation}</ResizableSidebar>}
           <ResizablePanel minSize={30} className="min-w-0">
