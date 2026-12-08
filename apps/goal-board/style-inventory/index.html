@@ -50,6 +50,12 @@
   --shadow: rgba(32, 31, 28, .07);
   --shadow-strong: rgba(32, 31, 28, .14);
   --overlay: rgba(32, 31, 28, .38);
+  /* 交互状态令牌（三态分离：选中/按下/焦点各持独立令牌对） */
+  --state-pressed: var(--surface-active);
+  --state-pressed-ink: var(--text);
+  --state-pressed-solid: var(--accent-hover);
+  --accent-selected-ink: #201F1C;
+  --state-disabled-opacity: 0.5;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --font-size-xs: 12px;
   --font-size-base: 14px;
@@ -106,6 +112,12 @@
   --shadow: rgba(0, 0, 0, .35);
   --shadow-strong: rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .5);
+  /* 交互状态令牌（三态分离；按下/禁用经引用随主题底自动适配，选中前景换暖白） */
+  --state-pressed: var(--surface-active);
+  --state-pressed-ink: var(--text);
+  --state-pressed-solid: var(--accent-hover);
+  --accent-selected-ink: #F1EFE9;
+  --state-disabled-opacity: 0.5;
 }
 /* ===== 源副本：patterns.css 共享原语 ===== */
 .ui-toolbar {
@@ -130,7 +142,7 @@
 }
 .ui-segmented > button:is([aria-pressed="true"], [data-state="checked"]) {
   background: var(--accent-selected);
-  color: var(--text);
+  color: var(--accent-selected-ink);
   font-weight: var(--font-weight-medium);
 }
 .ui-segmented > button:focus-visible {
@@ -189,7 +201,8 @@
   cursor: pointer;
 }
 .ui-btn:hover:not(:disabled) { background: var(--accent); }
-.ui-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ui-btn:active:not(:disabled) { background: var(--state-pressed-solid); }
+.ui-btn:disabled { opacity: var(--state-disabled-opacity); cursor: not-allowed; }
 .ui-btn:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 2px; }
 .ui-btn-ghost {
   background: transparent;
@@ -201,6 +214,7 @@
   border-color: var(--control-border-hover);
   color: var(--text);
 }
+.ui-btn-ghost:active:not(:disabled) { background: var(--state-pressed); }
 .ui-btn-danger {
   background: var(--danger-soft);
   border-color: var(--danger-border);
@@ -393,6 +407,18 @@
 .ui-notice-ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
 .ui-notice-warn { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
 .ui-notice-bad { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.ui-notice-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--warning-border);
+  border-radius: var(--radius-control);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
 .ui-pending {
   display: flex;
   align-items: center;
@@ -402,6 +428,21 @@
   background: var(--warning-soft);
   color: var(--warning);
   font-size: var(--font-size-xs);
+}
+
+/* 禁用 / 只读分离（控件规范；只读可聚焦选择复制，tabindex 由使用方给） */
+.ui-disabled {
+  opacity: var(--state-disabled-opacity);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.ui-readonly {
+  cursor: text;
+  user-select: text;
+}
+.ui-readonly:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* 族 8：导航 */
@@ -476,6 +517,21 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 .inv-shadow-box { display: inline-flex; align-items: center; justify-content: center; min-width: 110px; height: 44px; margin: 4px; background: var(--surface-raised); border-radius: var(--radius-control); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .inv-demo-text { margin: 0; }
 .inv-tab-row { display: flex; gap: 2px; }
+.inv-state-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.inv-state-demo .ui-btn { pointer-events: none; }
+.inv-state-demo .demo-hover { background: var(--accent-hover) !important; }
+.inv-state-demo .demo-pressed { background: var(--state-pressed-solid) !important; }
+.inv-state-demo .demo-selected { background: var(--accent-selected) !important; border-color: transparent !important; color: var(--accent-selected-ink) !important; }
+.inv-state-demo .demo-focus { outline: 2px solid var(--focus-ring) !important; outline-offset: 2px !important; }
+.inv-state-live { display: inline-flex; flex-wrap: wrap; gap: 8px; padding-left: 10px; border-left: var(--border-width) dashed var(--line); }
+.inv-state-live .ui-btn { pointer-events: auto; }
+.inv-skeleton-group { display: inline-flex; flex-direction: column; gap: 0; }
+.inv-skeleton { display: block; width: 96px; height: 12px; border-radius: var(--radius-small); background: var(--surface-hover); animation: inv-pulse 1.6s ease-in-out infinite; }
+.inv-skeleton-line { width: 140px; margin-top: 6px; }
+@keyframes inv-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .inv-skeleton { animation: none; } }
+.inv-matrix { display: grid; gap: 6px; font-size: 11px; color: var(--text-secondary); line-height: 1.6; }
+.inv-matrix strong { color: var(--text); font-weight: var(--font-weight-medium); }
 .inv-hidden { display: none !important; }
 .inv-focus-banner { display: none; margin: 12px 24px 0; padding: 8px 12px; border: var(--border-width) solid var(--accent-border); border-radius: var(--radius-control); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--font-size-xs); }
 [data-focus-mode="true"] .inv-focus-banner { display: block; }
@@ -484,10 +540,10 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 <body>
 <header class="inv-header">
   <h1>goal-board 共享样式清单</h1>
-  <div class="inv-links"><a href="#focus=color">色彩</a><a href="#focus=radius">圆角</a><a href="#focus=font">字体</a><a href="#focus=space">间距</a><a href="#focus=shadow">阴影</a><a href="#focus=motion">动效</a><a href="#focus=button">按钮</a><a href="#focus=chip">徽章</a><a href="#focus=card">卡片</a><a href="#focus=typography">排版</a><a href="#focus=form">表单</a><a href="#focus=data">数据展示</a><a href="#focus=feedback">反馈</a><a href="#focus=nav">导航</a></div>
+  <div class="inv-links"><a href="#focus=color">色彩</a><a href="#focus=radius">圆角</a><a href="#focus=font">字体</a><a href="#focus=space">间距</a><a href="#focus=shadow">阴影</a><a href="#focus=motion">动效</a><a href="#focus=button">按钮</a><a href="#focus=chip">徽章</a><a href="#focus=card">卡片</a><a href="#focus=typography">排版</a><a href="#focus=form">表单</a><a href="#focus=data">数据展示</a><a href="#focus=feedback">反馈</a><a href="#focus=nav">导航</a><a href="#focus=state">状态体系</a></div>
   <button class="inv-theme-toggle" type="button" data-action="toggle-theme">🌗 切换 day / night</button>
 </header>
-<p class="inv-intro">单文件零依赖清单：内嵌 ui.css 语义令牌（:root = day，[data-theme="night"] = night）与 patterns.css 全部 ui- 原语副本，由 generate-inventory.mjs 从源注入。URL 支持 <code>#theme=night</code> 与 <code>#focus=&lt;族名&gt;</code>（如 focus=chip、focus=color，仅显示该区块，便于分块截图）。切换主题即时生效。</p>
+<p class="inv-intro">单文件零依赖清单：内嵌 ui.css 语义令牌（:root = day，[data-theme="night"] = night）与 patterns.css 全部 ui- 原语副本，由 generate-inventory.mjs 从源注入。URL 支持 <code>#theme=night</code> 与 <code>#focus=&lt;族名&gt;</code>（如 focus=chip、focus=color、focus=state，仅显示该区块，便于分块截图；focus=state 显示整个状态体系区）。切换主题即时生效。</p>
 <div class="inv-focus-banner">焦点模式：当前只显示 <span id="inv-focus-name"></span> 区块。<a href="#" data-action="clear-focus">显示全部</a></div>
 <main id="inv-main">
 <section class="inv-section" id="tokens-color" data-focus="color"><h2>令牌 · 色彩</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--panel)"></span><code>var(--panel)</code><small>panel</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface)"></span><code>var(--surface)</code><small>surface</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-raised)"></span><code>var(--surface-raised)</code><small>raised</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-hover)"></span><code>var(--surface-hover)</code><small>hover</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-active)"></span><code>var(--surface-active)</code><small>active</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-wash)"></span><code>var(--surface-wash)</code><small>wash</small></span></span></div><div class="inv-cell inv-desc">页面、卡片、浮层与交互态的暖纸底色阶；night 主题整体切换为深色阶</div><div class="inv-cell inv-code"><code>background: var(--surface-raised)</code></div><div class="inv-cell inv-usage">body 底、卡片底、列表 hover、按下 active、轻提示 wash</div><div class="inv-cell inv-map">body / .timeline / .queued-input-item</div></article>
@@ -548,6 +604,26 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 <article class="inv-row"><div class="inv-cell inv-demo"><nav class="ui-crumb"><a href="#">项目</a><span class="sep">/</span><a href="#">目标</a><span class="sep">/</span><strong>运行详情</strong></nav></div><div class="inv-cell inv-desc">面包屑：链接 muted、当前项正文加粗、分隔符 subtle</div><div class="inv-cell inv-code"><code>&lt;nav class="ui-crumb"&gt;…&lt;/nav&gt;</code></div><div class="inv-cell inv-usage">路径导航</div><div class="inv-cell inv-map">.breadcrumb</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-toolbar" style="padding: var(--space-2) 0"><span class="inv-demo-text">工具栏（已有）：line 底边 + xs 字号的横条容器。</span></div></div><div class="inv-cell inv-desc">工具栏容器（已有）：底边 line、xs 字号</div><div class="inv-cell inv-code"><code>&lt;div class="ui-toolbar"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">列表上方操作条</div><div class="inv-cell inv-map">已有：.session-workspace 区</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-segmented"><button type="button" aria-pressed="true">日</button><button type="button">周</button><button type="button">月</button></div></div><div class="inv-cell inv-desc">分段控件（已有）：line 描边胶囊容器，选中项 accent-selected 底</div><div class="inv-cell inv-code"><code>&lt;div class="ui-segmented"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">互斥视图切换、密度切换</div><div class="inv-cell inv-map">已有</div></article></section>
+<section class="inv-section" id="state-three" data-focus="state-three"><h2>状态体系 · 三态（selected / pressed / focus）</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-state-demo">
+      <button class="ui-btn " type="button">默认</button><button class="ui-btn demo-hover" type="button">悬停</button><button class="ui-btn demo-pressed" type="button">按下</button><button class="ui-btn demo-selected" type="button">选中</button><button class="ui-btn demo-focus" type="button">键盘焦点</button>
+      <span class="inv-state-live"><button class="ui-btn" type="button">活体验 · 可按</button><button class="ui-btn ui-btn-ghost" type="button">活体验 · 中性可按</button></span>
+    </span></div><div class="inv-cell inv-desc">三态分离令牌对：选中=--accent-selected 浅紫 tint + --accent-selected-ink 深字；实底按下=--state-pressed-solid（day 加深紫/night 提亮紫，前景不变）；中性按下=--state-pressed 中性底 + --state-pressed-ink 深字；键盘焦点=focus-visible 统一 ring（0.5px --focus-ring + offset-2）</div><div class="inv-cell inv-code"><code>active:bg-state-pressed-solid / active:bg-state-pressed</code></div><div class="inv-cell inv-usage">按钮、分段控件、页签、侧栏项、field 选中卡的全部交互态</div><div class="inv-cell inv-map">Button cva / .ui-btn / .ui-segmented / .project-list-goal</div></article></section>
+<section class="inv-section" id="state-disro" data-focus="state-disro"><h2>状态体系 · 禁用 vs 只读</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-state-demo">
+      <button class="ui-btn ui-disabled" type="button">禁用按钮</button>
+      <pre class="ui-payload ui-readonly" tabindex="0">{"goalId":"demo-goal","runId":"run-1","status":"completed"}</pre>
+    </span></div><div class="inv-cell inv-desc">禁用=不可操作：opacity var(--state-disabled-opacity) + cursor not-allowed + pointer-events none；只读=可聚焦、可选择、可复制（user-select:text + cursor:text，无淡化，:focus-visible 2px 焦点环；tabindex 由使用方给）</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-disabled"&gt;…&lt;/button&gt;&lt;pre class="ui-payload ui-readonly" tabindex="0"&gt;…&lt;/pre&gt;</code></div><div class="inv-cell inv-usage">禁用：提交中/无权限的动作；只读：轨迹原始数据、payload 展示等可复制内容</div><div class="inv-cell inv-map">Button disabled / .ui-payload 展示区</div></article></section>
+<section class="inv-section" id="state-visual" data-focus="state-visual"><h2>状态体系 · 四态视觉（loading / stale / failed / empty）</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-state-demo">
+      <span class="inv-skeleton-group"><span class="inv-skeleton"></span><span class="inv-skeleton inv-skeleton-line"></span></span>
+      <span class="ui-notice ui-notice-stale" style="max-width:250px"><span>◌</span><div>数据可能过时：上次同步 5 分钟前</div></span>
+      <span class="ui-notice ui-notice-bad" style="max-width:220px"><span>✕</span><div>加载失败，无法连接后端</div></span>
+      <span class="ui-empty" style="min-height:60px"><small>暂无内容</small></span>
+    </span></div><div class="inv-cell inv-desc">共享视觉规范，样式层不持有业务状态：loading=skeleton 占位（surface-hover 底波动，等价组件 bg-accent 用法）；stale=.ui-notice-stale（warning tint 底 + 1px dashed warning 边）；failed=.ui-notice-bad；empty=.ui-empty。断线保留上次 Run 属功能行为，归原功能管理</div><div class="inv-cell inv-code"><code>&lt;div class="ui-notice ui-notice-stale"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">会话流恢复中、指标过时提示、请求失败横幅、空列表</div><div class="inv-cell inv-map">.ui-notice 族 / .ui-empty / skeleton 组件</div></article></section>
+<section class="inv-section" id="state-matrix" data-focus="state-matrix"><h2>状态体系 · 四组件状态矩阵</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div class="inv-matrix">
+      <div><strong>Button</strong>：默认 accent 实底白字 · 悬停 primary-hover · 按下 default=state-pressed-solid、中性变体=state-pressed · 焦点 ring 0.5px+offset-2 · 禁用 opacity 令牌+not-allowed</div>
+      <div><strong>Field</strong>：选中 bg-selected+text-selected-ink · 禁用 group opacity 令牌</div>
+      <div><strong>Badge</strong>：focus-visible ring 统一 · 无交互态（只读徽标）</div>
+      <div><strong>Tabs</strong>：激活=bg-background+text-foreground（页签选中语义，与 aria-current tint 区分）· 焦点 ring · 禁用 opacity-50</div>
+    </div></div><div class="inv-cell inv-desc">Button/Field/Badge/Tabs 的状态类字符串全部映射到状态令牌体系；Tabs 激活保留页签语义（实底+正文色），与 aria-current 选中 tint（浅紫+深字）语义区分</div><div class="inv-cell inv-code"><code>cva: active:bg-state-pressed-solid · has-data-[state=checked]:bg-selected has-data-[state=checked]:text-selected-ink</code></div><div class="inv-cell inv-usage">四组件全状态一致性审查的对照表</div><div class="inv-cell inv-map">components/ui/{button,field,badge,tabs}.tsx</div></article></section>
 </main>
 <script>
 (function () {
@@ -565,7 +641,7 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
     if (focus) {
       mode = true;
       document.querySelectorAll(".inv-section").forEach(function (section) {
-        section.classList.toggle("inv-hidden", section.getAttribute("data-focus") !== focus);
+        section.classList.toggle("inv-hidden", (() => { const f = section.getAttribute("data-focus"); return f === focus || f.startsWith(focus + "-"); })());
       });
       var name = document.getElementById("inv-focus-name");
       if (name) name.textContent = focus;

@@ -161,6 +161,67 @@ const FAMILY_LABELS = {
   button: "按钮", chip: "徽章", card: "卡片", typography: "排版",
   form: "表单", data: "数据展示", feedback: "反馈", nav: "导航",
 };
+
+/* ---------- 状态体系区行数据（三态分离 · 禁用/只读 · 四态视觉 · 组件矩阵） ---------- */
+
+const stateDemo = (cls, label) => `<button class="ui-btn ${cls}" type="button">${label}</button>`;
+const STATE_ROWS = {
+  three: [[
+    "三态 · 选中/按下/焦点",
+    `<span class="inv-state-demo">
+      ${stateDemo("", "默认")}${stateDemo("demo-hover", "悬停")}${stateDemo("demo-pressed", "按下")}${stateDemo("demo-selected", "选中")}${stateDemo("demo-focus", "键盘焦点")}
+      <span class="inv-state-live"><button class="ui-btn" type="button">活体验 · 可按</button><button class="ui-btn ui-btn-ghost" type="button">活体验 · 中性可按</button></span>
+    </span>`,
+    "三态分离令牌对：选中=--accent-selected 浅紫 tint + --accent-selected-ink 深字；实底按下=--state-pressed-solid（day 加深紫/night 提亮紫，前景不变）；中性按下=--state-pressed 中性底 + --state-pressed-ink 深字；键盘焦点=focus-visible 统一 ring（0.5px --focus-ring + offset-2）",
+    "active:bg-state-pressed-solid / active:bg-state-pressed",
+    "按钮、分段控件、页签、侧栏项、field 选中卡的全部交互态",
+    "Button cva / .ui-btn / .ui-segmented / .project-list-goal",
+  ]],
+  disro: [[
+    "禁用 vs 只读",
+    `<span class="inv-state-demo">
+      <button class="ui-btn ui-disabled" type="button">禁用按钮</button>
+      <pre class="ui-payload ui-readonly" tabindex="0">{"goalId":"demo-goal","runId":"run-1","status":"completed"}</pre>
+    </span>`,
+    "禁用=不可操作：opacity var(--state-disabled-opacity) + cursor not-allowed + pointer-events none；只读=可聚焦、可选择、可复制（user-select:text + cursor:text，无淡化，:focus-visible 2px 焦点环；tabindex 由使用方给）",
+    `<button class="ui-btn ui-disabled">…</button><pre class="ui-payload ui-readonly" tabindex="0">…</pre>`,
+    "禁用：提交中/无权限的动作；只读：轨迹原始数据、payload 展示等可复制内容",
+    "Button disabled / .ui-payload 展示区",
+  ]],
+  visual: [[
+    "四态视觉 · loading/stale/failed/empty",
+    `<span class="inv-state-demo">
+      <span class="inv-skeleton-group"><span class="inv-skeleton"></span><span class="inv-skeleton inv-skeleton-line"></span></span>
+      <span class="ui-notice ui-notice-stale" style="max-width:250px"><span>◌</span><div>数据可能过时：上次同步 5 分钟前</div></span>
+      <span class="ui-notice ui-notice-bad" style="max-width:220px"><span>✕</span><div>加载失败，无法连接后端</div></span>
+      <span class="ui-empty" style="min-height:60px"><small>暂无内容</small></span>
+    </span>`,
+    "共享视觉规范，样式层不持有业务状态：loading=skeleton 占位（surface-hover 底波动，等价组件 bg-accent 用法）；stale=.ui-notice-stale（warning tint 底 + 1px dashed warning 边）；failed=.ui-notice-bad；empty=.ui-empty。断线保留上次 Run 属功能行为，归原功能管理",
+    `<div class="ui-notice ui-notice-stale">…</div>`,
+    "会话流恢复中、指标过时提示、请求失败横幅、空列表",
+    ".ui-notice 族 / .ui-empty / skeleton 组件",
+  ]],
+  matrix: [[
+    "四组件状态矩阵",
+    `<div class="inv-matrix">
+      <div><strong>Button</strong>：默认 accent 实底白字 · 悬停 primary-hover · 按下 default=state-pressed-solid、中性变体=state-pressed · 焦点 ring 0.5px+offset-2 · 禁用 opacity 令牌+not-allowed</div>
+      <div><strong>Field</strong>：选中 bg-selected+text-selected-ink · 禁用 group opacity 令牌</div>
+      <div><strong>Badge</strong>：focus-visible ring 统一 · 无交互态（只读徽标）</div>
+      <div><strong>Tabs</strong>：激活=bg-background+text-foreground（页签选中语义，与 aria-current tint 区分）· 焦点 ring · 禁用 opacity-50</div>
+    </div>`,
+    "Button/Field/Badge/Tabs 的状态类字符串全部映射到状态令牌体系；Tabs 激活保留页签语义（实底+正文色），与 aria-current 选中 tint（浅紫+深字）语义区分",
+    "cva: active:bg-state-pressed-solid · has-data-[state=checked]:bg-selected has-data-[state=checked]:text-selected-ink",
+    "四组件全状态一致性审查的对照表",
+    "components/ui/{button,field,badge,tabs}.tsx",
+  ]],
+};
+
+const STATE_SECTIONS = [
+  { id: "state-three", focus: "state-three", title: "状态体系 · 三态（selected / pressed / focus）", key: "three" },
+  { id: "state-disro", focus: "state-disro", title: "状态体系 · 禁用 vs 只读", key: "disro" },
+  { id: "state-visual", focus: "state-visual", title: "状态体系 · 四态视觉（loading / stale / failed / empty）", key: "visual" },
+  { id: "state-matrix", focus: "state-matrix", title: "状态体系 · 四组件状态矩阵", key: "matrix" },
+];
 const TOKEN_SECTIONS = [
   { id: "tokens-color", focus: "color", title: "令牌 · 色彩", rows: TOKEN_COLOR_ROWS },
   { id: "tokens-radius", focus: "radius", title: "令牌 · 圆角", rows: TOKEN_OTHER_ROWS.slice(0, 3) },
@@ -179,6 +240,10 @@ for (const rows of Object.values(FAMILY_ROWS)) {
     const name = cls.replace(/^\./, "");
     if (!definedClasses.has(name)) throw new Error(`行数据引用了源中不存在的类: ${name}`);
   }
+}
+// 状态区 demo 引用的原语类也必须真实存在于源
+for (const needed of ["ui-btn", "ui-btn-ghost", "ui-disabled", "ui-readonly", "ui-payload", "ui-notice", "ui-notice-stale", "ui-notice-bad", "ui-empty"]) {
+  if (!definedClasses.has(needed)) throw new Error(`状态区引用了源中不存在的类: ${needed}`);
 }
 
 /* ---------- 4. 生成 HTML ---------- */
@@ -207,9 +272,14 @@ for (const s of TOKEN_SECTIONS) {
 for (const [family, rows] of Object.entries(FAMILY_ROWS)) {
   sections.push(section(`family-${family}`, family, `原语 · ${FAMILY_LABELS[family]}`, rowHead + rows.map((r) => row(r[1], r[2], r[3], r[4], r[5])).join("\n")));
 }
+for (const s of STATE_SECTIONS) {
+  const rows = STATE_ROWS[s.key];
+  sections.push(section(s.id, s.focus, s.title, rowHead + rows.map((r) => row(r[1], r[2], r[3], r[4], r[5])).join("\n")));
+}
 
 const familyLinks = Object.entries(FAMILY_LABELS).map(([k, v]) => `<a href="#focus=${k}">${v}</a>`).join("");
 const tokenLinks = TOKEN_SECTIONS.map((s) => `<a href="#focus=${s.focus}">${s.title.replace("令牌 · ", "")}</a>`).join("");
+const stateLinks = `<a href="#focus=state">状态体系</a>`;
 
 const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -257,6 +327,21 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 .inv-shadow-box { display: inline-flex; align-items: center; justify-content: center; min-width: 110px; height: 44px; margin: 4px; background: var(--surface-raised); border-radius: var(--radius-control); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .inv-demo-text { margin: 0; }
 .inv-tab-row { display: flex; gap: 2px; }
+.inv-state-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.inv-state-demo .ui-btn { pointer-events: none; }
+.inv-state-demo .demo-hover { background: var(--accent-hover) !important; }
+.inv-state-demo .demo-pressed { background: var(--state-pressed-solid) !important; }
+.inv-state-demo .demo-selected { background: var(--accent-selected) !important; border-color: transparent !important; color: var(--accent-selected-ink) !important; }
+.inv-state-demo .demo-focus { outline: 2px solid var(--focus-ring) !important; outline-offset: 2px !important; }
+.inv-state-live { display: inline-flex; flex-wrap: wrap; gap: 8px; padding-left: 10px; border-left: var(--border-width) dashed var(--line); }
+.inv-state-live .ui-btn { pointer-events: auto; }
+.inv-skeleton-group { display: inline-flex; flex-direction: column; gap: 0; }
+.inv-skeleton { display: block; width: 96px; height: 12px; border-radius: var(--radius-small); background: var(--surface-hover); animation: inv-pulse 1.6s ease-in-out infinite; }
+.inv-skeleton-line { width: 140px; margin-top: 6px; }
+@keyframes inv-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .inv-skeleton { animation: none; } }
+.inv-matrix { display: grid; gap: 6px; font-size: 11px; color: var(--text-secondary); line-height: 1.6; }
+.inv-matrix strong { color: var(--text); font-weight: var(--font-weight-medium); }
 .inv-hidden { display: none !important; }
 .inv-focus-banner { display: none; margin: 12px 24px 0; padding: 8px 12px; border: var(--border-width) solid var(--accent-border); border-radius: var(--radius-control); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--font-size-xs); }
 [data-focus-mode="true"] .inv-focus-banner { display: block; }
@@ -265,10 +350,10 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 <body>
 <header class="inv-header">
   <h1>goal-board 共享样式清单</h1>
-  <div class="inv-links">${tokenLinks}${familyLinks}</div>
+  <div class="inv-links">${tokenLinks}${familyLinks}${stateLinks}</div>
   <button class="inv-theme-toggle" type="button" data-action="toggle-theme">🌗 切换 day / night</button>
 </header>
-<p class="inv-intro">单文件零依赖清单：内嵌 ui.css 语义令牌（:root = day，[data-theme="night"] = night）与 patterns.css 全部 ui- 原语副本，由 generate-inventory.mjs 从源注入。URL 支持 <code>#theme=night</code> 与 <code>#focus=&lt;族名&gt;</code>（如 focus=chip、focus=color，仅显示该区块，便于分块截图）。切换主题即时生效。</p>
+<p class="inv-intro">单文件零依赖清单：内嵌 ui.css 语义令牌（:root = day，[data-theme="night"] = night）与 patterns.css 全部 ui- 原语副本，由 generate-inventory.mjs 从源注入。URL 支持 <code>#theme=night</code> 与 <code>#focus=&lt;族名&gt;</code>（如 focus=chip、focus=color、focus=state，仅显示该区块，便于分块截图；focus=state 显示整个状态体系区）。切换主题即时生效。</p>
 <div class="inv-focus-banner">焦点模式：当前只显示 <span id="inv-focus-name"></span> 区块。<a href="#" data-action="clear-focus">显示全部</a></div>
 <main id="inv-main">
 ${sections.join("\n")}
@@ -289,7 +374,7 @@ ${sections.join("\n")}
     if (focus) {
       mode = true;
       document.querySelectorAll(".inv-section").forEach(function (section) {
-        section.classList.toggle("inv-hidden", section.getAttribute("data-focus") !== focus);
+        section.classList.toggle("inv-hidden", (() => { const f = section.getAttribute("data-focus"); return f === focus || f.startsWith(focus + "-"); })());
       });
       var name = document.getElementById("inv-focus-name");
       if (name) name.textContent = focus;

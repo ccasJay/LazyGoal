@@ -79,7 +79,8 @@
   cursor: pointer;
 }
 .ui-btn:hover:not(:disabled) { background: var(--accent); }
-.ui-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ui-btn:active:not(:disabled) { background: var(--state-pressed-solid); }
+.ui-btn:disabled { opacity: var(--state-disabled-opacity); cursor: not-allowed; }
 .ui-btn:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 2px; }
 .ui-btn-ghost {
   background: transparent;
@@ -91,6 +92,7 @@
   border-color: var(--control-border-hover);
   color: var(--text);
 }
+.ui-btn-ghost:active:not(:disabled) { background: var(--state-pressed); }
 .ui-btn-danger {
   background: var(--danger-soft);
   border-color: var(--danger-border);
