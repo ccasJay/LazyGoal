@@ -481,7 +481,7 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const runResult = runResultLabel(run, currentRunId);
-        const runInterrupted = currentRunInterrupted && run.runId === currentRunId && run.status === "running";
+        const runInterrupted = currentRunInterrupted && run.runId === currentRunId;
         const runStatusPresentation = runInterrupted ? "interrupted" : run.status;
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
@@ -514,7 +514,7 @@ export function SessionTimeline({
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
-              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", run.status)} data-item-id={run.itemId}>
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", runStatusPresentation)} data-item-id={run.itemId}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
                 <span className={`timeline-run-status ${runStatusPresentation}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>

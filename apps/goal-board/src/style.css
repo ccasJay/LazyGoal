@@ -40,7 +40,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .secondary { padding: 7px 10px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .status-dot { width: 7px; height: 7px; display: inline-block; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
 .running .status-dot, .status-dot.running { background: var(--accent-ink); }
-.needs-input .status-dot, .status-dot.needs-input { background: var(--warning); }
+.needs-input .status-dot, .status-dot.needs-input, .status-dot.interrupted { background: var(--warning); }
 .completed .status-dot, .status-dot.completed { background: var(--success); }
 .stopped .status-dot, .status-dot.stopped { background: var(--muted); }
 .failed .status-dot, .status-dot.failed { background: var(--danger); }
@@ -777,7 +777,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 
 .session-state { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .task-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
-.task-state.attention { color: var(--warning); }
+.task-state.attention, .task-state.interrupted { color: var(--warning); }
 .task-state.failed { color: var(--danger); font-weight: 550; }
 .task-state.stopped { color: var(--muted); }
 .task-state.completed { color: var(--success); }

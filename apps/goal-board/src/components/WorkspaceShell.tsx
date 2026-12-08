@@ -80,6 +80,11 @@ export function WorkspaceShell({ followUpDrafts }: {
   const selectedProjectId = readSelectedWorkspaceId();
   const currentProject = registry.projects?.find(project => project.projectId === selectedProjectId) ?? null;
   const app = useGoalBoardApp(!isDesktopRuntime() || currentProject?.state === "opened");
+  const { refreshGoals } = app;
+  useEffect(() => {
+    // 打开搜索时读取一份当前项目摘要，捕获未选中 Goal 的恢复或中断。不轮询或逐条读详情。
+    if (searchMode === "all") void refreshGoals();
+  }, [searchMode, refreshGoals]);
   const setup = currentProject === null ? null : folderSetupAction(currentProject);
   const folderSetupButton = useRef<HTMLButtonElement>(null);
   const [focusFolderSetup, setFocusFolderSetup] = useState(false);
@@ -319,7 +324,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                 <span className="sidebar-section-toggle" aria-hidden="true"><ChevronRight size={12} /><span>Goals</span></span>
                 <nav className="workspace-recent" aria-label="Recent goals">
                   {goals.slice(0, 8).map(goal => <Button variant="ghost" size="sm" key={goal.goalId} aria-current={!settingsOpen && app.selectedGoalId === goal.goalId ? "page" : undefined} title={goal.intent} onClick={() => selectGoal(goal.goalId)}>
-                    <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
+                    <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus, goal.execution?.state))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
                   </Button>)}
                   {goals.length === 0 && <p className="sidebar-empty">No recent goals yet.</p>}
                 </nav>

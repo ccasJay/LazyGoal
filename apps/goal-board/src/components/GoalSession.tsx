@@ -2,7 +2,7 @@ import { Button } from "./ui/button";
 import { TabsContent } from "./ui/tabs";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
-import { dispatchBrowserInput, goalDisplayTitle, type SessionTab } from "../types";
+import { dispatchBrowserInput, goalDisplayTitle, isInterruptedRun, type SessionTab } from "../types";
 import { Input } from "./ui/input";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
@@ -302,7 +302,7 @@ export function GoalSession({
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
   // 被中断与恢复入口共用同一执行状态来源，保证 Run 徽标与 Resume 按钮同生命周期。
-  const currentRunInterrupted = recoveryRequired;
+  const currentRunInterrupted = session !== null && isInterruptedRun(session.runStatus, session.execution?.state);
   const workbench = selectWorkbenchActions({
     session,
     busy: commandBusy,
@@ -1104,7 +1104,7 @@ export function GoalSession({
                       ) : (delivery === "queue" || running || blocked) && (
                         <span className="composer-delivery-trigger" data-fixed title={selectedDelivery.label}>{selectedDelivery.shortLabel}</span>
                       )}
-                      <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} />
+                      <GoalMessageQueue session={session} queue={queue} disabled={queueDisabled} archived={activeGoal?.archived === true} />
                       {thinkingEffortControl}
                       {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />}
                     </>}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
 import { type MetricsState, errorMessage } from "../types";
@@ -46,18 +46,22 @@ export function useGoals({
     ?? pendingIntentOfKind(control.state, "goal_delete")?.goalId
     ?? null;
 
-  const refreshGoals = useCallback(async () => {
-    if (!goalsAvailable) return;
+  const requestVersion = useRef(0);
+  const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
+  const refreshGoals = useCallback(async (signal?: AbortSignal) => {
+    if (!goalsAvailable || !hasToken || signal?.aborted) return;
+    const version = ++requestVersion.current;
+    const isCurrent = () => !signal?.aborted && version === requestVersion.current;
     try {
-      const result = await browserApi.listGoals();
+      const result = await browserApi.listGoals(signal);
+      if (!isCurrent()) return;
       control.mergeResources({ goals: result });
       onError?.(null);
     } catch (error) {
-      onError?.(errorMessage(error));
+      if (isCurrent()) onError?.(errorMessage(error));
     }
-  }, [goalsAvailable, onError, control.mergeResources]);
+  }, [goalsAvailable, hasToken, onError, control.mergeResources]);
 
-  const hasToken = accessToken !== undefined ? accessToken.length > 0 : browserApi.hasAccessToken;
   useEffect(() => {
     if (!goalsAvailable) {
       onError?.(null);
@@ -68,17 +72,12 @@ export function useGoals({
       return;
     }
     const controller = new AbortController();
-    void browserApi
-      .listGoals(controller.signal)
-      .then((result) => {
-        control.mergeResources({ goals: result });
-        onError?.(null);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) onError?.(errorMessage(error));
-      });
-    return () => controller.abort();
-  }, [goalsAvailable, hasToken, accessToken, onError, control.mergeResources]);
+    void refreshGoals(controller.signal);
+    return () => {
+      ++requestVersion.current;
+      controller.abort();
+    };
+  }, [goalsAvailable, hasToken, accessToken, onError, refreshGoals]);
 
   useEffect(() => {
     if (selectedGoalId === null) return;

@@ -71,7 +71,7 @@ export function SessionStatus() {
   return (
     <div className="session-state">
       <span className={`task-state ${tone}`}>
-        <RunStatusIcon status={tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
+        <RunStatusIcon status={tone === "interrupted" ? "interrupted" : tone.startsWith("needs-input") ? "waiting" : session.runStatus} />
         {sessionStatus(session)}
       </span>
       <span className={`stream-state ${connection.state === "linked" ? "connected" : ""}`} title={connection.detail}>

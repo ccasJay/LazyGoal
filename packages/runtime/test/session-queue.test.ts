@@ -489,6 +489,41 @@ test("a failed Run commits its queue pause and only an explicit continue restart
     assert.equal(harness.started(), 4);
 });
 
+test("continuing an empty paused queue clears the pause without starting a Run", async () => {
+    const store = new InMemoryGoalStore();
+    const harness = createHarness({
+        store,
+        runIdPrefix: "run-empty-paused",
+        decide: () => { throw new Error("an empty queue must not execute"); },
+    });
+    const goal = createGoal({
+        ...currentProtocols, id: "goal-empty-paused", runId: "original-run",
+        intent: "Stopped", profile, promptBundleVersion: 1,
+    });
+    await store.save({
+        ...goal,
+        state: {
+            ...goal.state,
+            run: { ...goal.state.run, status: "cancelled" },
+            messageQueue: { items: [], revision: 3, pause: { reason: "user_interrupt", runId: "original-run" } },
+        },
+    });
+    const opened = await harness.sessions.open(goal.id);
+    assert.ok(opened.ok);
+    const receipt = await opened.session.send({
+        kind: "queue_control", action: "continue", inputId: "unpause-empty", queueRevision: 3,
+    });
+    assert.ok(receipt.ok);
+    await harness.sessions.waitForIdle();
+
+    const saved = await store.restore(goal.id);
+    assert.equal(saved?.state.run.id, "original-run");
+    assert.equal(saved?.state.run.status, "cancelled");
+    assert.deepEqual(saved?.state.messageQueue, { items: [], revision: 4 });
+    assert.equal(saved?.state.inputLedger?.find(entry => entry.inputId === "unpause-empty")?.status, "applied");
+    assert.equal(harness.started(), 0);
+});
+
 test("clearing the queue only drops unapplied messages and keeps receipts and runs", async () => {
     const store = new InMemoryGoalStore();
     const entered = deferred();

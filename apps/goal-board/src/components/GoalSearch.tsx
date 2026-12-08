@@ -50,11 +50,15 @@ export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, o
             : archivedOnly ? "No archived goals."
               : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet. Create a goal to get started."}</CommandEmpty>
           <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : archivedOnly ? "Archived goals" : "Recent goals"}>
-            {matches.map(goal => <CommandItem key={goal.goalId} value={goal.goalId} onSelect={() => { onSelect(goal.goalId); onClose(); }}>
-              <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} />
-              <span className="flex-1 truncate" title={goal.intent}>{goalDisplayTitle(goal)}</span>
-              <Badge variant="outline">{goal.archived ? "Archived" : cardStatusPresentation(goal.runStatus).label}</Badge>
-            </CommandItem>)}
+            {matches.map(goal => {
+              const status = cardStatusPresentation(goal.runStatus, goal.execution?.state);
+              const dot = goal.archived ? statusClass(statusFromRun(goal.runStatus)) : status.className;
+              return <CommandItem key={goal.goalId} value={goal.goalId} onSelect={() => { onSelect(goal.goalId); onClose(); }}>
+                <span className={`status-dot ${dot}`} aria-hidden="true" />
+                <span className="flex-1 truncate" title={goal.intent}>{goalDisplayTitle(goal)}</span>
+                <Badge variant="outline">{goal.archived ? "Archived" : status.label}</Badge>
+              </CommandItem>;
+            })}
           </CommandGroup>
         </CommandList>
       </Command>
