@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { required } from "../support/env.mjs";
+import { readLinuxPreviewView } from "../support/linux-preview-view.mjs";
 import { portClosed, processesContaining, waitForProcessesGone } from "../support/processes.mjs";
 
 const appBinary = required("LAZYGOAL_WDIO_APP");
@@ -22,12 +23,25 @@ function findDesktopWindow() {
 
 describe("Linux desktop startup preview", () => {
   it("renders the packaged preview, responds to native window actions, and closes its sidecar", async () => {
-    const heading = await browser.$("h1");
-    await heading.waitForDisplayed();
-    assert.equal(await heading.getText(), "LazyGoal Desktop for Linux");
-    const text = await browser.$("body").getText();
-    assert.match(text, /The local backend is ready\./);
-    assert.match(text, /Projects, providers, and Goal execution are disabled/);
+    let view;
+    try {
+      // The unmodified package has no WDIO plugin. Query the real WebView
+      // through standard script execution rather than plugin-aware element
+      // lookups that probe the absent plugin before each poll.
+      await browser.waitUntil(async () => {
+        view = await browser.execute(readLinuxPreviewView);
+        return view?.visible === true;
+      });
+    } catch (error) {
+      const state = view?.documentState ?? "WebView snapshot unavailable";
+      throw new Error(
+        `Packaged Linux preview heading did not become visible (document: ${state}; root children: ${view?.rootChildren ?? "unknown"}; startup: ${view?.startup ?? "unknown"})`,
+        { cause: error },
+      );
+    }
+    assert.equal(view.heading, "LazyGoal Desktop for Linux");
+    assert.match(view.text, /The local backend is ready\./);
+    assert.match(view.text, /Projects, providers, and Goal execution are disabled/);
 
     const ready = await readFile(sidecarLog, "utf8");
     const port = Number(ready.match(/sidecar ready on port (\d+)/)?.[1]);

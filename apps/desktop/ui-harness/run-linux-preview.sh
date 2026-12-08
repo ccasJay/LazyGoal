@@ -48,6 +48,13 @@ if ! xvfb-run -a -e "$LAZYGOAL_WDIO_ARTIFACTS/xvfb.log" \
     trap '"'"'kill "$wm" 2>/dev/null || true; wait "$wm" 2>/dev/null || true'"'"' EXIT
     node "$1" run "$2"
 ' linux-wdio "$wdio" "$harness/wdio.linux-preview.conf.mjs"; then
+    sidecar_log="$XDG_DATA_HOME/dev.lazygoal.desktop/logs/sidecar.log"
+    printf 'WDIO sidecar lifecycle (isolated session):\n' >&2
+    if [[ -s "$sidecar_log" ]]; then
+        grep -Eo 'sidecar ready on port [0-9]+|sidecar exited \(exit status: [0-9]+\)|startup timed out|spawn failed|closed before ready' "$sidecar_log" | tail -20 >&2 || true
+    else
+        printf 'No sidecar log was written.\n' >&2
+    fi
     if [[ -s "$LAZYGOAL_WDIO_ARTIFACTS/xvfb.log" ]]; then
         sed -n '1,18p' "$LAZYGOAL_WDIO_ARTIFACTS/xvfb.log" >&2
     fi
