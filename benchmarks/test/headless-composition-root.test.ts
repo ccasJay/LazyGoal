@@ -1,5 +1,5 @@
 import { toolResponseFixture } from "../../packages/agent/test/tool-response-fixture";
-import { readToolCalls } from "../../packages/llm-core/src/index";
+import { readAssistantText, readToolCalls } from "../../packages/llm-core/src/index";
 import { blockResponse, textResponse, toolCallResponse } from "../../packages/llm-core/test/response-fixtures";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -965,46 +965,68 @@ test("provider-reported usage counts toward benchmark totals", async () => {
         createEpisode: async () => ({ registry: { get: () => undefined }, readOutcome: () => true, close: async () => undefined }),
     }, trajectoryStore);
     let calls = 0;
+    let fixtureError: unknown;
     const server = createServer((req, res) => {
         let body = "";
         req.setEncoding("utf8");
         req.on("data", (chunk) => { body += chunk; });
         req.on("end", () => {
-            calls += 1;
-            const result = calls === 1
-                ? { kind: "tool_discovery", query: "benchmark evidence" }
-                : calls === 2
-                    ? {
-                        kind: "run_stage_update",
-                        stageId: null,
-                        baseRevision: null,
-                        reason: null,
-                        target: "Record evidence",
-                        acceptanceCriteria: ["Evidence recorded"],
-                        memoryPatch: null,
-                        contextNotes: null,
-                    }
-                    : calls === 3
-                        ? { kind: "tool_call", action: { actionId: "pi-evidence", toolId: "benchmark_evidence", input: {} }, memoryPatch: null }
-                        : { kind: "complete", summary: "done", evidenceSequences: [latestObservationSequence(trajectoryStore)], memoryPatch: null, contextNotes: null };
-            const call = readToolCalls(toolResponseFixture(JSON.stringify({ result })))[0]!;
-            const usage = { prompt_tokens: 100, completion_tokens: 20 };
-            const toolCall = { id: call.callId, type: "function", function: { name: call.toolId, arguments: call.argumentsJson } };
-            if (JSON.parse(body).stream === true) {
-                res.setHeader("Content-Type", "text/event-stream");
-                res.end(`data: ${JSON.stringify({
-                    id: "pi-usage", model: "local-model",
-                    choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, ...toolCall }] }, finish_reason: "tool_calls" }],
+            try {
+                calls += 1;
+                if (calls > 4) throw new Error(`Unexpected fake provider request ${calls}`);
+                const result = calls === 1
+                    ? { kind: "tool_discovery", query: "benchmark evidence" }
+                    : calls === 2
+                        ? {
+                            kind: "run_stage_update",
+                            stageId: null,
+                            baseRevision: null,
+                            reason: null,
+                            target: "Record evidence",
+                            acceptanceCriteria: ["Evidence recorded"],
+                            memoryPatch: null,
+                            contextNotes: null,
+                        }
+                        : calls === 3
+                            ? { kind: "tool_call", action: { actionId: "pi-evidence", toolId: "benchmark_evidence", input: {} }, memoryPatch: null }
+                            : { kind: "complete", summary: "done", evidenceSequences: [latestObservationSequence(trajectoryStore)], memoryPatch: null, contextNotes: null };
+                const response = toolResponseFixture(JSON.stringify({ result }));
+                const [call] = readToolCalls(response);
+                const text = readAssistantText(response);
+                if ((calls <= 3 && call === undefined) || (calls === 4 && (call !== undefined || text.trim() === ""))) {
+                    throw new Error(`Unexpected fake provider response at request ${calls}`);
+                }
+                const tool = call === undefined ? undefined
+                    : { id: call.callId, type: "function", function: { name: call.toolId, arguments: call.argumentsJson } };
+                const finishReason = tool === undefined ? "stop" : "tool_calls";
+                const usage = { prompt_tokens: 100, completion_tokens: 20 };
+                if (JSON.parse(body).stream === true) {
+                    const delta = tool === undefined
+                        ? { role: "assistant", content: text }
+                        : { role: "assistant", tool_calls: [{ index: 0, ...tool }] };
+                    res.setHeader("Content-Type", "text/event-stream");
+                    res.end(`data: ${JSON.stringify({
+                        id: "pi-usage", model: "local-model",
+                        choices: [{ index: 0, delta, finish_reason: finishReason }],
+                        usage,
+                    })}\n\ndata: [DONE]\n\n`);
+                    return;
+                }
+                const message = tool === undefined
+                    ? { role: "assistant", content: text }
+                    : { role: "assistant", content: "", tool_calls: [tool] };
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({
+                    id: "pi-usage", model: "local-model", created: 1,
+                    choices: [{ index: 0, message, finish_reason: finishReason }],
                     usage,
-                })}\n\ndata: [DONE]\n\n`);
-                return;
+                }));
+            } catch (error) {
+                // Never throw out of the event listener: the requesting test would stay
+                // blocked on an unanswered socket and prevent the suite from exiting.
+                fixtureError ??= error;
+                res.writeHead(500).end("Invalid fake provider exchange");
             }
-            res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify({
-                id: "pi-usage", model: "local-model", created: 1,
-                choices: [{ index: 0, message: { role: "assistant", content: "", tool_calls: [toolCall] }, finish_reason: "tool_calls" }],
-                usage,
-            }));
         });
     });
     server.listen(0, "127.0.0.1");
@@ -1019,12 +1041,14 @@ test("provider-reported usage counts toward benchmark totals", async () => {
         }, { acceptsEndpointOverride: () => true }));
         const root = new HeadlessCompositionRoot({ ...dependencies, llmAdapter });
         const result = await root.run({ id: "pi-usage" });
+        assert.equal(fixtureError, undefined);
         assert.equal(result.model.completed, true);
         assert.equal(calls, 4);
         assert.deepEqual(result.model.usage, { inputTokens: 400, outputTokens: 80, missingCalls: 0 });
     } finally {
+        const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
         server.closeAllConnections();
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        await closed;
     }
 });
 

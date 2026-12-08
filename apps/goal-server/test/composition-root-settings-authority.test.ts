@@ -56,7 +56,12 @@ async function withHome(
     }
 }
 
-test("设置文件的 selection 提供启动连接与默认模型选择", async () => {
+function savedSelection(name: string, modelId: string): GoalModelSelection {
+    return { provider: "openai", name, modelId, contextWindowTokens: 128_000, maxOutputTokens: 8_192,
+        inputEstimator: { kind: "character-v1" } };
+}
+
+test("Home 提供显式选型所需的连接凭据，旧 selection 不提供宿主默认模型", async () => {
     await withHome(async (home) => {
         await writeFile(join(home, "settings.json"), settingsText, { encoding: "utf8", mode: 0o600 });
     }, async (home, workspace, dataDirectory) => {
@@ -64,17 +69,21 @@ test("设置文件的 selection 提供启动连接与默认模型选择", async 
             cwd: workspace,
             dataDirectory,
             env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
+            allowUnconfiguredModels: true,
             profile: agentProfile,
             toolPolicy: createDefaultToolPolicy(),
         });
         try {
-            assert.equal(root.llmConfig?.provider, "main");
-            assert.equal(root.llmConfig?.apiKey, SETTINGS_KEY);
-            assert.equal(root.llmConfig?.model, "gpt-4.1-mini");
-            assert.equal((root.llmConfig as { baseURL?: string } | undefined)?.baseURL, "https://gateway.example/v1");
-            assert.equal(root.defaultModelSelection!.provider, "openai", "默认选择的 provider 是适配器家族");
-            assert.equal(root.defaultModelSelection!.name, "main", "默认选择记录连接实例名");
-            assert.equal(root.defaultModelSelection!.modelId, "gpt-4.1-mini");
+            assert.equal(root.llmConfig, undefined);
+            assert.equal(root.defaultModelSelection, undefined);
+            assert.equal(root.modelBinding.isBound(), false);
+            const config = root.resolveConnectionSelection({ family: "openai", name: "main", modelId: "gpt-4.1-mini" });
+            assert.equal(config.provider, "main");
+            assert.equal(config.apiKey, SETTINGS_KEY);
+            assert.equal(config.model, "gpt-4.1-mini");
+            assert.equal((config as { baseURL?: string }).baseURL, "https://gateway.example/v1");
+            root.alignModelBinding(savedSelection("main", "gpt-4.1-mini"));
+            assert.equal(root.modelBinding.current().selection.name, "main");
             assert.deepEqual(root.providerDeclarations().map(declaration => declaration.provider), ["main"]);
         } finally {
             await root.resources.closeAll().catch(() => undefined);
@@ -82,7 +91,7 @@ test("设置文件的 selection 提供启动连接与默认模型选择", async 
     });
 });
 
-test("环境变量优先于设置文件的 selection", async () => {
+test("显式环境变量提供启动绑定且不使用 Home 的连接凭据", async () => {
     await withHome(async (home) => {
         await writeFile(join(home, "settings.json"), settingsText, { encoding: "utf8", mode: 0o600 });
     }, async (home, workspace, dataDirectory) => {
@@ -168,18 +177,12 @@ test("恢复只按连接名解析：连接不存在、模型未声明或缺少�
             cwd: workspace,
             dataDirectory,
             env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
+            allowUnconfiguredModels: true,
             profile: agentProfile,
             toolPolicy: createDefaultToolPolicy(),
         });
         try {
-            const resolved: GoalModelSelection = {
-                provider: "openai",
-                name: "main",
-                modelId: "gpt-4.1-mini",
-                contextWindowTokens: 128_000,
-                maxOutputTokens: 8192,
-                inputEstimator: { kind: "character-v1" },
-            };
+            const resolved = savedSelection("main", "gpt-4.1-mini");
             root.alignModelBinding(resolved);
             assert.equal(root.modelBinding.current().selection.name, "main");
 
@@ -228,7 +231,10 @@ test("恢复只按连接名解析：连接不存在、模型未声明或缺少�
     });
 });
 
-test("快照引用的连接不可解析时，恢复推进被阻断且不回退启动连接", async () => {
+test("快照引用的连接不可解析时，恢复推进被阻断且不回退上一绑定", async (t) => {
+    const blockedFetch = t.mock.method(globalThis, "fetch", async () => {
+        throw new Error("Unexpected request while resolving an absent connection");
+    });
     await withHome(async (home) => {
         await writeFile(join(home, "settings.json"), settingsText, { encoding: "utf8", mode: 0o600 });
     }, async (home, workspace, dataDirectory) => {
@@ -236,10 +242,12 @@ test("快照引用的连接不可解析时，恢复推进被阻断且不回退�
             cwd: workspace,
             dataDirectory,
             env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
+            allowUnconfiguredModels: true,
             profile: agentProfile,
             toolPolicy: createDefaultToolPolicy(),
         });
         try {
+            root.alignModelBinding(savedSelection("main", "gpt-4.1-mini"));
             const goal = createGoal({
                 ...currentProtocols,
                 id: "goal-missing-connection",
@@ -265,7 +273,8 @@ test("快照引用的连接不可解析时，恢复推进被阻断且不回退�
                 commitRevision: goal.state.commitRevision ?? 0,
             });
             assert.equal(resumed.ok, true, JSON.stringify(resumed));
-            await new Promise<void>((resolve) => setTimeout(resolve, 200));
+            await root.sessions.waitForIdle();
+            assert.equal(blockedFetch.mock.callCount(), 0, "不得用上一绑定请求模型");
 
             const recovered = await root.workspaceGoalStore.restore(goal.id);
             assert.ok(recovered);
@@ -275,14 +284,14 @@ test("快照引用的连接不可解析时，恢复推进被阻断且不回退�
                 true,
                 "阻断后 Run 保持可恢复状态",
             );
-            assert.equal(root.modelBinding.current().selection.name, "main", "阻断不得回退到启动连接");
+            assert.equal(root.modelBinding.current().selection.name, "main", "阻断不得回退或改写上一绑定");
         } finally {
             await root.resources.closeAll().catch(() => undefined);
         }
     });
 });
 
-test("恢复时按连接名从设置文件解析凭据，不使用启动连接的凭据", async () => {
+test("恢复时按连接名从设置文件解析凭据，不使用上一绑定的凭据", async () => {
     const settingsWithTwoConnections = `{
   "providers": {
     "openai": {
@@ -308,11 +317,13 @@ test("恢复时按连接名从设置文件解析凭据，不使用启动连接�
             cwd: workspace,
             dataDirectory,
             env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
+            allowUnconfiguredModels: true,
             profile: agentProfile,
             toolPolicy: createDefaultToolPolicy(),
         });
         try {
-            assert.equal(root.defaultModelSelection!.name, "primary");
+            assert.equal(root.defaultModelSelection, undefined);
+            root.alignModelBinding(savedSelection("primary", "gpt-4.1-mini"));
             const goal = createGoal({
                 ...currentProtocols,
                 id: "goal-named-connection",
