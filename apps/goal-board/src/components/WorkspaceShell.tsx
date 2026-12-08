@@ -1,13 +1,14 @@
 import { Button } from "./ui/button";
 import { Tabs } from "./ui/tabs";
-import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, GitBranch, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
 import { isDesktopRuntime, readSelectedWorkspaceId } from "../api-connection";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
 import { RunControlProvider } from "../context/RunControlContext";
+import type { createFollowUpDrafts } from "../follow-up-drafts";
 import { useGoalBoardApp } from "../hooks/useGoalBoardApp";
 import { goalDisplayTitle, statusClass, statusFromRun, type SessionTab } from "../types";
 import {
@@ -29,7 +30,7 @@ import { SessionBoundary } from "./error-boundary";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { Popover } from "./ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { ResizablePanelGroup, ResizablePanel } from "./ui/resizable";
 import { ProjectList } from "./ProjectList";
 import { ResizableSidebar } from "./ResizableSidebar";
@@ -49,7 +50,10 @@ import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbS
  * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
  * 因此会话流、指标轮询与界面状态按项目重新建立。
  */
-export function WorkspaceShell() {
+export function WorkspaceShell({ followUpDrafts }: {
+  /** 跨项目、跨视图保留但不持久化到磁盘的跟进草稿。 */
+  followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
+}) {
   const registry = useProjectRegistry();
   const [view, setView] = useState<WorkspaceView>("project");
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
@@ -61,6 +65,8 @@ export function WorkspaceShell() {
     return () => media.removeEventListener("change", update);
   }, []);
   const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
+  const pendingDrawerSearch = useRef<"all" | "archived" | null>(null);
+  const searchReturnTarget = useRef<HTMLElement | null>(null);
   const searchOpen = searchMode !== null;
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -103,18 +109,43 @@ export function WorkspaceShell() {
     setActivityWidth(width);
   };
 
+  const openGoalSearch = useCallback((mode: "all" | "archived", opener: EventTarget | null) => {
+    if (mobile && !collapsed) {
+      pendingDrawerSearch.current = mode;
+      searchReturnTarget.current = sidebarToggle.current;
+      setCollapsed(true);
+      return;
+    }
+    searchReturnTarget.current = opener instanceof HTMLElement && opener !== document.body ? opener : sidebarToggle.current;
+    setSearchMode(mode);
+  }, [mobile, collapsed]);
+
+  const onDrawerCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    const pending = pendingDrawerSearch.current;
+    pendingDrawerSearch.current = null;
+    if (pending === null) sidebarToggle.current?.focus();
+    else setSearchMode(pending);
+  };
+
+  const restoreSearchFocus = () => {
+    const target = searchReturnTarget.current;
+    if (target?.isConnected && target.getClientRects().length > 0) target.focus();
+    if (document.activeElement !== target) sidebarToggle.current?.focus();
+  };
+
   useEffect(() => {
     setSearchShortcut(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K");
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
       if (document.querySelector('[role="dialog"]:not(.workspace-sidebar-dialog)') && !searchOpen) return;
       event.preventDefault();
-      if (mobile) setCollapsed(true);
-      setSearchMode(value => value === null ? "all" : null);
+      if (searchOpen) setSearchMode(null);
+      else openGoalSearch("all", document.activeElement);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen, mobile]);
+  }, [searchOpen, openGoalSearch]);
   const context = app.workspaceContext;
   const workspaceRoot = context?.workspaceRoot;
   const restoreCompleted = useRef(false);
@@ -261,8 +292,8 @@ export function WorkspaceShell() {
               <span className="project-name-text sidebar-label">{workspaceName}</span>
             </Button>
             <div className="workspace-quick-actions">
-              <Button variant="ghost" size="sm" className="workspace-search" title={`Search goals (${searchShortcut})`} aria-label="Search all goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={() => { if (mobile) setCollapsed(true); setSearchMode("all"); }}>
-                <Search size={16} /><span className="sidebar-label">Search goals</span><kbd className="sidebar-label">{searchShortcut}</kbd>
+              <Button variant="ghost" size="sm" className="workspace-search" title={`Search project goals (${searchShortcut})`} aria-label="Search project goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={event => openGoalSearch("all", event.currentTarget)}>
+                <Search size={16} /><span className="sidebar-label">Search project goals</span><kbd className="sidebar-label">{searchShortcut}</kbd>
               </Button>
               <Button variant="ghost" size="sm" className="workspace-new-goal primary" aria-current={!settingsOpen && app.draftSessionOpen ? "page" : undefined} aria-label={setup ? "Set up project folders" : "New goal"} title={setup ?? "New goal"} onClick={() => void startNewGoal()} disabled={!browserApi.hasAccessToken || (isDesktopRuntime() && currentProject === null)}>
                 <SquarePen size={16} /><span className="sidebar-label">{setup ? "Set up project folders" : "New goal"}</span>
@@ -307,15 +338,15 @@ export function WorkspaceShell() {
             <span className="windowbar-muted" aria-hidden="true">›</span>
             <span className="windowbar-muted">{workspaceName}</span>
             <span className="windowbar-spacer" />
-            <Button variant="ghost" size="sm" className="windowbar-search" aria-label="Search goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={() => { if (mobile) setCollapsed(true); setSearchMode("all"); }}>
+            <Button variant="ghost" size="sm" className="windowbar-search" aria-label="Search project goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={event => openGoalSearch("all", event.currentTarget)}>
               <Search size={14} aria-hidden="true" />
-              <span>Search goals</span>
+              <span>Search project goals</span>
               <kbd>{searchShortcut}</kbd>
             </Button>
             <span className="windowbar-muted">{context?.branch == null ? workspaceName : `${context.branch} / ${workspaceName}`}</span>
           </div>
         <ResizablePanelGroup direction="horizontal" style={{ flex: 1, minHeight: 0 }} className={`workspace-shell ${collapsed ? "is-collapsed" : ""}`} data-activity-width={activityWidth}>
-          {mobile ? <Sheet open={!collapsed} onOpenChange={open => setCollapsed(!open)}><SheetContent showCloseButton={false} side="left" className="workspace-sidebar workspace-sidebar-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); sidebarToggle.current?.focus(); }}><SheetTitle className="sr-only">Workspace navigation</SheetTitle>{navigation}</SheetContent></Sheet> : <ResizableSidebar hidden={collapsed}>{navigation}</ResizableSidebar>}
+          {mobile ? <Sheet open={!collapsed} onOpenChange={open => setCollapsed(!open)}><SheetContent showCloseButton={false} side="left" className="workspace-sidebar workspace-sidebar-dialog" aria-describedby={undefined} onCloseAutoFocus={onDrawerCloseAutoFocus}><SheetTitle className="sr-only">Workspace navigation</SheetTitle>{navigation}</SheetContent></Sheet> : <ResizableSidebar hidden={collapsed}>{navigation}</ResizableSidebar>}
           <ResizablePanel minSize={30} className="min-w-0">
           <main className="workspace-main">
             {preferenceNotice !== undefined && (
@@ -343,7 +374,21 @@ export function WorkspaceShell() {
                   </div>
                   <div className="header-actions">
                     {!settingsOpen && sessionVisible && <SessionStatus />}
-                    {!settingsOpen && sessionVisible && <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />}
+                    {!settingsOpen && sessionVisible && <>
+                      <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />
+                      <div className="workspace-context-compact">
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button variant="ghost" size="sm" className="icon" aria-label="Execution workspace" title="Execution workspace">
+                              <GitBranch size={16} aria-hidden="true" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent align="end" className="workspace-context-details">
+                            <WorkspaceContext context={app.workspaceContext} error={app.sessionContextValue.workspaceContextError} />
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </>}
                     {!settingsOpen && sessionVisible && app.isCurrentGoalSelected && <Button variant="ghost" size="sm" className="icon goal-info-toggle" aria-label="Goal information and permissions" title="Goal information and permissions" onClick={() => app.setGoalInfoOpen(true)}><PanelRight size={17} aria-hidden="true" /></Button>}
                     {!settingsOpen && architectureAvailable && (
                       <div className="topbar-view-switch" role="group" aria-label="Goal view">
@@ -365,7 +410,7 @@ export function WorkspaceShell() {
                       goalsError={app.goalsError}
                       onSelectGoal={selectGoal}
                       onNewGoal={() => void startNewGoal()}
-                      onViewArchivedGoals={() => setSearchMode("archived")}
+                      onViewArchivedGoals={() => openGoalSearch("archived", document.activeElement)}
                     />
                   )}
                   {activeView === "architecture" && app.activeGoal !== undefined && selectedProjectId !== null && (
@@ -382,6 +427,7 @@ export function WorkspaceShell() {
                         onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
                         onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId}
                         visibleTab={visibleSessionTab}
+                        projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
                         onOpenProviderSettings={input => { settingsReturnTarget.current = input; setSettingsOpen(true); }}
                         scopeBlock={scopeBlock} onManageFolders={openOverview} />
                       {app.modelPickerTarget !== null && (
@@ -400,7 +446,7 @@ export function WorkspaceShell() {
             </div>
           </main>
           </ResizablePanel>
-          {searchOpen && <GoalSearch archivedOnly={searchMode === "archived"} goals={app.goals} unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchMode(null)} />}
+          {searchOpen && <GoalSearch onRestoreFocus={restoreSearchFocus} archivedOnly={searchMode === "archived"} goals={app.goals} unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchMode(null)} />}
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
             <DialogContent className="settings-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); (settingsReturnTarget.current ?? settingsButton.current ?? sidebarToggle.current)?.focus(); }}>
               <DialogTitle className="settings-dialog-title">Settings</DialogTitle>

@@ -323,7 +323,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     setGoalInfoOpen,
     manageError: goalsManager.manageError,
     manageBusyId: goalsManager.manageBusyId,
-    onClearManageError: () => goalsManager.refreshGoals(),
+    onClearManageError: goalsManager.clearManageError,
     unreadableCount: goalsManager.unreadableCount,
     onChangeArchive: goalsManager.changeArchive,
     goalsError,

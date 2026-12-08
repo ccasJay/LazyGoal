@@ -225,6 +225,7 @@ export function useGoals({
     metricsByGoal,
     manageBusyId,
     manageError,
+    clearManageError: () => setManageError(null),
     refreshGoals,
     changeArchive,
     deleteGoal,

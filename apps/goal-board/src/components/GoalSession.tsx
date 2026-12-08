@@ -7,6 +7,7 @@ import { Input } from "./ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useActivityScroll } from "../hooks/useActivityScroll";
 import { pendingIntentOfKind } from "../control/reducer";
 import type { ComponentProps, ReactNode } from "react";
@@ -71,6 +72,8 @@ export function GoalSession({
   onManageFolders,
   onOpenProviderSettings,
   visibleTab,
+  projectId,
+  followUpDrafts,
 }: {
   activeGoal?: BrowserGoalListItem;
   goals: readonly BrowserGoalListItem[];
@@ -98,6 +101,10 @@ export function GoalSession({
   onOpenProviderSettings: (draftInput: HTMLTextAreaElement | null) => void;
   /** 当前有对应标签的会话视图；草稿只提供 Activity。 */
   visibleTab: SessionTab;
+  /** 草稿以登记项目的身份区分，不以目录路径或运行身份区分。 */
+  projectId: string;
+  /** 应用窗口持有的跟进草稿。 */
+  followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
 }) {
   const draftInput = useRef<HTMLTextAreaElement>(null);
   const {
@@ -260,17 +267,10 @@ export function GoalSession({
       setCommandError("Model cannot be changed while this Run is active.");
       return false;
     }
-    if (dispatched.kind === "compact") {
-      setContinuationText("");
-      return compactSession();
-    }
-    if (dispatched.kind === "spec") {
-      setContinuationText("");
-      return onSubmitSpec(dispatched.requirement);
-    }
+    if (dispatched.kind === "compact") return compactSession();
+    if (dispatched.kind === "spec") return onSubmitSpec(dispatched.requirement);
     if (dispatched.kind === "supervisor") {
       if (session === null) return false;
-      setContinuationText("");
       setCommandError(null);
       try {
         await browserApi.promoteSupervisor(session.goalId, { runId: session.currentRunId });
@@ -345,7 +345,8 @@ export function GoalSession({
       }}
     />
   );
-  const [continuationText, setContinuationText] = useState("");
+  const followUpDraft = useFollowUpDraft(followUpDrafts, projectId, session?.goalId ?? null);
+  const { text: continuationText, update: setContinuationText, clearSubmitted } = followUpDraft;
   const [steerText, setSteerText] = useState("");
   const [preferQueue, setPreferQueue] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
@@ -380,7 +381,6 @@ export function GoalSession({
   // 切换 Goal 时清空页面级决定摘要：新会话不复用旧请求的决定记录。
   useEffect(() => {
     setDecisionSummaries([]);
-    setContinuationText("");
     setSteerText("");
     setPreferQueue(false);
     setComposerMode("default");
@@ -986,6 +986,7 @@ export function GoalSession({
                   thinkingEffort={thinkingEffortControl}
                   draft={continuationText}
                   onDraftChange={setContinuationText}
+                  onDraftSent={clearSubmitted}
                   onSubmit={submitSessionMessage}
                   submitBlocked={scopeBlocked}
                   permissionControls={renderPermissionControl(true)}
@@ -1025,6 +1026,7 @@ export function GoalSession({
                     keepDraftEditable
                     draftValue={continuationText}
                     onDraftChange={setContinuationText}
+                    onDraftSent={clearSubmitted}
                     textareaRef={continuationTextareaRef}
                     allowedCommands={continuationAvailable ? continuationAllowedCommands : []}
                     composerMode={continuationAvailable ? composerMode : "default"}

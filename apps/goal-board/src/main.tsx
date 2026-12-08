@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { createFollowUpDrafts } from "./follow-up-drafts";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
@@ -44,6 +45,7 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 新项目重新加载。
  */
 function DesktopShell() {
+  const [followUpDrafts] = useState(createFollowUpDrafts);
   const { connection, selectedWorkspaceId } = useSyncExternalStore(
     subscribeConnectionState,
     readConnectionState,
@@ -174,7 +176,7 @@ function DesktopShell() {
   }
 
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} />;
 }
 
 /**

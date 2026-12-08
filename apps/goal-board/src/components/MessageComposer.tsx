@@ -214,6 +214,7 @@ export function MessageComposer({
   keepDraftEditable = false,
   draftValue,
   onDraftChange,
+  onDraftSent,
   submitLabels,
   allowedCommands,
   composerMode = "default",
@@ -240,6 +241,8 @@ export function MessageComposer({
   keepDraftEditable?: boolean;
   draftValue: string;
   onDraftChange: React.Dispatch<React.SetStateAction<string>>;
+  /** 由持有草稿的调用方按提交时的记录版本清除已成功发送的文字。 */
+  onDraftSent?: () => void;
   submitLabels?: { readonly idle: string; readonly busy: string; readonly empty?: string };
   /** 当前上下文允许展示的斜杠命令名列表；省略时展示全部注册命令。 */
   allowedCommands?: readonly string[];
@@ -284,7 +287,8 @@ export function MessageComposer({
     const submittedDraft = draftValue;
     if (keepDraftEditable) inputRef.current?.focus({ preventScroll: true });
     if (await onSubmit(content)) {
-      onDraftChange((current) => (current === submittedDraft ? "" : current));
+      if (onDraftSent !== undefined) onDraftSent();
+      else onDraftChange((current) => (current === submittedDraft ? "" : current));
       setCommandMenuClosed(false);
       setSelectedCommand(0);
     }
