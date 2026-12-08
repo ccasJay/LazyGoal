@@ -80,7 +80,7 @@ flowchart LR
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
+- 状态：passed
+- 验证：6e7b56c5 · 2026-12-08T17:15:08+08:00
+- 结果：R1.1,R1.2,R2.1,R3.1,R4.1,R4.2 全部通过：构建 0 error；对比度脚本两主题 90 配对全达标（新增状态组合对 selected-ink 12.48/10.15、pressed-ink 13.34/11.43、solid 7.97/7.73）；防漂移篡改 --state-pressed exit 1、还原幂等；cva 类字符串 grep 确认 default→state-pressed-solid、中性变体→state-pressed、无 active:bg-selected 残留；.ui-readonly/.ui-disabled/.ui-notice-stale 类名唯一；父代理读图 17 张（状态区 4 块×双主题 + app 8 张复拍 + nav 复拍抽检）：三态分离、禁用/只读分离、四态视觉双主题均正确，选中≠按下≠焦点、无白字浅紫底回归；其余 26 张复拍为同值令牌交换（--accent-selected-ink 值不变、.ui-btn:active 仅活体验区可见），抽检 nav 块确认一致
 - 未决：无
