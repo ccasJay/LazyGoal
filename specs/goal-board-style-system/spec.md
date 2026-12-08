@@ -78,7 +78,7 @@ flowchart LR
 ## 任务
 
 - [x] //TODO 1. 令牌层升级为 day/night 双调色板（6 类：色彩/圆角/字体/间距/阴影/动效 × 2 主题，含 color-scheme 与 mono 补充令牌） → R1.1,R1.2,R1.4；检查：构建成功 + `:root` 与 `[data-theme="night"]` 值 grep 抽查
-- [ ] //TODO 2. 归一视图 CSS 中 51 处 `border-radius: 0` 字面量到三档令牌 → R1.3；检查：grep 四文件计数为 0
+- [x] //TODO 2. 归一视图 CSS 中 51 处 `border-radius: 0` 字面量到三档令牌 → R1.3；检查：grep 四文件计数为 0
 - [ ] //TODO 3. `patterns.css` 落 8 族 `ui-` 共享原语并消除同形重复定义（样式全经令牌表达） → R2.1；检查：类名 grep 唯一 + 双主题构建成功
 - [ ] //TODO 4. 全 app 4 视图 × 2 主题截图回归对照原型 → R1.1；检查：headless 截图脚本产出 8 图并读图过目
 - [ ] //TODO 5. AA 对比度抽查脚本跑两主题关键前景/背景对 → R1.2；检查：脚本输出全部 ≥ 4.5:1

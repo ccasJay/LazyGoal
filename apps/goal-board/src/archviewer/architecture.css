@@ -690,7 +690,7 @@
   max-width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   cursor: pointer;
