@@ -20,7 +20,7 @@
 }
 .ui-segmented > button:is([aria-pressed="true"], [data-state="checked"]) {
   background: var(--accent-selected);
-  color: var(--text);
+  color: var(--accent-selected-ink);
   font-weight: var(--font-weight-medium);
 }
 .ui-segmented > button:focus-visible {
