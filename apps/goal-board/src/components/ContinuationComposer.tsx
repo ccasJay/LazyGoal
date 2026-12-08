@@ -30,6 +30,7 @@ export function ContinuationComposer({
   thinkingEffort,
   draft,
   onDraftChange,
+  onDraftSent,
   onSubmit,
   permissionControls,
   supervisor,
@@ -52,6 +53,8 @@ export function ContinuationComposer({
   readonly thinkingEffort: ReactNode;
   readonly draft: string;
   readonly onDraftChange: React.Dispatch<React.SetStateAction<string>>;
+  /** 按提交时的草稿版本清除已成功发送的文字。 */
+  readonly onDraftSent?: () => void;
   readonly onSubmit: (content: string) => Promise<boolean>;
   readonly permissionControls: ReactNode;
   readonly supervisor: boolean;
@@ -75,6 +78,7 @@ export function ContinuationComposer({
       showHint={false}
       draftValue={draft}
       onDraftChange={onDraftChange}
+      onDraftSent={onDraftSent}
       allowedCommands={allowedCommands}
       composerMode={composerMode}
       onComposerModeChange={onComposerModeChange}

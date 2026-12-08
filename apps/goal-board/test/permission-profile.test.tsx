@@ -85,10 +85,10 @@ test("权限入口渲染四个档位并只标记服务端当前档位为选中",
   assert.match(html, /Full access/);
   assert.match(html, /Read-only/);
   assert.equal((html.match(/ selected"/g) ?? []).length, 1);
-  assert.match(html, / selected" for="permission-preset-auto"/);
-  assert.match(html, /id="permission-preset-read-only"/);
-  assert.match(html, /aria-checked="true"/);
-  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
+  assert.match(html, /role="group" aria-label="Permission level"/);
+  assert.match(html, /permission-option selected" aria-label="Approve for me"[^>]*aria-pressed="true"/);
+  assert.match(html, /aria-label="Full access"[^>]*aria-haspopup="dialog"/);
+  assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
 });
 
 test("只读自定义档位展示真实三轴取值且不提供写权限", async () => {
@@ -132,8 +132,8 @@ test("档位冲突展示服务端当前值与 revision，并保留可重试的�
   assert.match(html, /Sandbox<\/dt><dd>Workspace write<\/dd>/);
   assert.match(html, /Reviewer<\/dt><dd>Automatic review<\/dd>/);
   assert.equal((html.match(/ selected"/g) ?? []).length, 1);
-  assert.match(html, / selected" for="permission-preset-auto"/);
-  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
+  assert.match(html, /permission-option selected" aria-label="Approve for me"[^>]*aria-pressed="true"/);
+  assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
 });
 
 test("豁免面板展示真实网络范围、路径、读写方向与状态", async () => {

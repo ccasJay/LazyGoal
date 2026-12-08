@@ -21,6 +21,7 @@ import {
 import {
   describeProjectFailure,
   isFolderSetupFailure,
+  folderSetupAction,
   selectProjectRowState,
 } from "../desktop-project-presentation";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
@@ -192,7 +193,7 @@ export function ProjectList({
     setActionError(null);
     setRowError(project.projectId, undefined);
     try {
-      await openAndSelectProject(project.projectId);
+      await openAndSelectProject(project);
     } catch (cause) {
       setRowError(project.projectId, describeProjectFailure(cause));
       if (isFolderSetupFailure(cause)) {
@@ -215,6 +216,11 @@ export function ProjectList({
         next.delete(project.projectId);
         return next;
       });
+      return;
+    }
+    if (folderSetupAction(project) !== null) {
+      await select(project);
+      setExpanded(current => new Set(current).add(project.projectId));
       return;
     }
     if (project.state !== "opened" && !await openInBackground(project)) return;
@@ -252,9 +258,16 @@ export function ProjectList({
   };
 
   const createDraft = async (project: DesktopRegisteredProject) => {
-    if (project.projectId !== selectedProjectId) requestSidebarFocus(`${project.projectId}/new`);
-    requestProjectIntent(project.projectId, { kind: "draft" });
-    await select(project);
+    const connection = readConnection();
+    const setup = folderSetupAction(project) !== null;
+    if (!setup && project.state !== "opened" && !await openInBackground(project)) return;
+    if (readConnection() !== connection) return;
+    if (!setup && project.projectId !== selectedProjectId) requestSidebarFocus(`${project.projectId}/new`);
+    requestProjectIntent(project.projectId, { kind: setup ? "folders" : "draft" });
+    if (project.projectId !== selectedProjectId) {
+      rememberLastProject(project.projectId);
+      selectWorkspace(project.projectId);
+    }
   };
 
   const openGoal = async (project: DesktopRegisteredProject, goalId: string) => {
@@ -299,6 +312,7 @@ export function ProjectList({
             const projectGoals = project.state === "opened" ? projectGoalsFor(project.projectId) : undefined;
             const busy = busyProjects.has(project.projectId);
             const notice = rowError ?? row.notice;
+            const newGoalLabel = `${folderSetupAction(project) ?? "New goal"} in ${row.name}`;
             return (
               <div className={`project-list-row${row.current ? " current" : ""}`} key={project.projectId}>
                 <div className="project-list-row-main">
@@ -362,8 +376,8 @@ export function ProjectList({
                       size="sm"
                       className="icon project-list-action project-list-create"
                       data-nav-key={`${project.projectId}/new`}
-                      aria-label={`New goal in ${row.name}`}
-                      title={`New goal in ${row.name}`}
+                      aria-label={newGoalLabel}
+                      title={newGoalLabel}
                       disabled={busy}
                       onClick={() => void createDraft(project)}
                     >

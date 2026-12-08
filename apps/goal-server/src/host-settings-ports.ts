@@ -3,6 +3,7 @@ import {
     isAcceptableBaseUrl,
     maskProviderApiKey,
     parseSettingsDocument,
+    parseSettingsText,
     readSettingsDocument,
     readSettingsSnapshot,
     resolveLazyGoalHomePaths,
@@ -21,6 +22,10 @@ import type {
     BrowserSettingsSelection,
 } from "../../../packages/web-contracts/src/index";
 import type { HostSettingsWriteRequest, HostSettingsWriteResult } from "./host-settings";
+
+function record(value: unknown): Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
 
 type SettingsPortsOptions = {
     readonly env: NodeJS.ProcessEnv;
@@ -95,6 +100,7 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
                             contextWindowTokens: model.contextWindowTokens,
                             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
                             ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+                            ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
                             ...(model.vision === undefined ? {} : { vision: model.vision }),
                             ...(model.tools === undefined ? {} : { tools: model.tools }),
                             ...(model.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
@@ -127,23 +133,40 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
                 };
             },
             write: async (input) => {
-                if (input.edits.some(edit => edit.path[0] !== "providers"
-                    || (desktop && edit.path[2] === CHATGPT_PLAN_CONNECTION))) {
+                if (input.edits.some(edit => edit.path[0] !== "providers" || typeof edit.path[1] !== "string"
+                    || typeof edit.path[2] !== "string" || (desktop && edit.path[2] === CHATGPT_PLAN_CONNECTION))) {
                     return { ok: false as const, error: "settings_path_not_writable" as const };
                 }
                 const edits = input.edits.map(edit => ({ path: edit.path, value: edit.value }));
-                if (desktop) {
-                    const snapshot = await readSnapshot();
-                    if (snapshot === undefined || snapshot.version.sha256 !== input.expected.sha256
-                        || (snapshot.version.mtimeMs === 0) !== (input.expected.mtimeMs === 0)) {
+                const snapshot = await readSnapshot();
+                if (snapshot === undefined || snapshot.version.sha256 !== input.expected.sha256
+                    || (snapshot.version.mtimeMs === 0) !== (input.expected.mtimeMs === 0)) {
+                    return { ok: false, error: "settings_conflict" };
+                }
+                try {
+                    const providers = parseSettingsText(snapshot.text).providers;
+                    const registry = record(providers);
+                    const existingNames = new Set(Object.values(registry).flatMap(family => Object.keys(record(family))));
+                    const created = new Map<string, string>();
+                    for (const edit of edits) {
+                        const family = edit.path[1] as string;
+                        const name = edit.path[2] as string;
+                        if (edit.path.length !== 3 || edit.value === undefined) continue;
+                        // 整连接写入只用于创建；同名属于全局冲突。正式写入锁内仍比较此快照摘要。
+                        if (existingNames.has(name) || created.has(name)) return { ok: false, error: "settings_conflict" };
+                        created.set(name, family);
+                    }
+                    if (edits.some(edit => edit.path.length > 3 && typeof edit.path[1] === "string"
+                        && typeof edit.path[2] === "string" && created.get(edit.path[2]) !== edit.path[1]
+                        && !Object.hasOwn(record(registry[edit.path[1]]), edit.path[2]))) {
                         return { ok: false, error: "settings_conflict" };
                     }
-                    try {
+                    if (desktop || created.size > 0) {
                         parseSettingsDocument(applySettingsEdits(snapshot.text, edits), parseOptions());
-                    } catch (error) {
-                        const diagnostics = settingsDiagnostics(error);
-                        return { ok: false, error: "settings_invalid", diagnostics };
                     }
+                } catch (error) {
+                    const diagnostics = settingsDiagnostics(error);
+                    return { ok: false, error: "settings_invalid", diagnostics };
                 }
                 const result = await options.writeSettings({
                     expected: input.expected,

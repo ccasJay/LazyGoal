@@ -1,9 +1,9 @@
-import React from "react";
+import React, { useId, useRef, useState } from "react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
 import { Button } from "./ui/button";
-import { Label } from "./ui/label";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
-import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { Check, ChevronDown, Eye, Shield, ShieldCheck, Zap } from "lucide-react";
 import type {
   BrowserPermissionExemptionSummary,
@@ -24,7 +24,7 @@ import {
 interface PermissionPresetProps {
   /** 服务端当前生效的档位；尚未读取到时为 `null`。 */
   readonly profile: BrowserPermissionProfile | null;
-  /** 是否有档位提交正在等待受理，期间禁用单选项。 */
+  /** 是否有档位提交正在等待受理，期间禁用档位按钮。 */
   readonly profileBusy: boolean;
   /** 选择档位时提交完整三轴取值。 */
   readonly onChoosePreset: (profile: BrowserPermissionProfile) => void;
@@ -40,7 +40,7 @@ interface PermissionDisplayProps extends PermissionPresetProps {
  * 权限档位入口。
  *
  * @remarks
- * 按钮展示当前档位名称；展开后以单选列出可选档位，并展示服务端真实的三轴取值与
+ * 按钮展示当前档位名称；展开后列出需明确激活的档位，并展示服务端真实的三轴取值与
  * 仍在生效的边界豁免。档位值只来自服务端读取结果，提交失败时保留服务端值而不是
  * 假装已切换。
  *
@@ -210,34 +210,73 @@ export function PermissionPanel({
   );
 }
 
-/** 受控档位单选；由 RadioGroup 统一处理键盘与单选语义，不自行保存档位。 */
+/** 方向键只移动焦点；明确激活才提交档位，Full access 还需独立确认。 */
 export function PermissionPresetOptions({
   profile,
   profileBusy,
   onChoosePreset,
 }: PermissionPresetProps) {
   const selected = profile === null ? undefined : permissionPresetOf(profile);
+  const [reviewedProfile, setReviewedProfile] = useState<BrowserPermissionProfile | null>(null);
+  const approved = useRef(false);
+  const groupId = useId();
+  const disabled = profileBusy || profile === null;
   return (
-    <RadioGroup className="permission-modes" name="project-permission-preset" aria-label="Permission level"
-      value={selected?.id ?? ""}
-      onValueChange={(value) => {
-        const option = PERMISSION_PRESET_OPTIONS.find((candidate) => candidate.id === value);
-        if (option !== undefined) onChoosePreset(option.profile);
-      }}
-      disabled={profileBusy || profile === null}
-    >
-      {PERMISSION_PRESET_OPTIONS.map((option) => (
-        <Label className={selected?.id === option.id ? "selected" : ""} htmlFor={`permission-preset-${option.id}`} key={option.id}>
-          <RadioGroupItem id={`permission-preset-${option.id}`} value={option.id} />
-          {presetIcon(option.id)}
-          <span>
-            <strong>{option.label}</strong>
-            <small>{option.description}</small>
-          </span>
-          {selected?.id === option.id && <Check className="permission-selected-icon" size={15} aria-hidden="true" />}
-        </Label>
-      ))}
-    </RadioGroup>
+    <div className="permission-modes" role="group" aria-label="Permission level" onKeyDown={event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        return;
+      }
+      const direction = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1
+        : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+      if (direction === 0) return;
+      const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button.permission-option:enabled")];
+      const start = options.indexOf(document.activeElement as HTMLButtonElement);
+      if (start === -1) return;
+      event.preventDefault();
+      options[(start + direction + options.length) % options.length]?.focus();
+    }}>
+      {PERMISSION_PRESET_OPTIONS.map(option => {
+        const active = selected?.id === option.id;
+        const activation = (
+          <button type="button" className={`permission-option${active ? " selected" : ""}`}
+            aria-label={option.label} aria-describedby={`${groupId}-${option.id}`} aria-pressed={active} disabled={disabled}
+            onClick={option.id === "full" || active ? undefined : () => onChoosePreset(option.profile)}>
+            {presetIcon(option.id)}
+            <span><strong>{option.label}</strong><small id={`${groupId}-${option.id}`}>{option.description}</small></span>
+            {active && <Check className="permission-selected-icon" size={15} aria-hidden="true" />}
+          </button>
+        );
+        if (option.id !== "full" || active) return <React.Fragment key={option.id}>{activation}</React.Fragment>;
+        return <AlertDialog key={option.id} onOpenChange={open => {
+          approved.current = false;
+          setReviewedProfile(open ? profile : null);
+        }}>
+          <AlertDialogTrigger asChild>{activation}</AlertDialogTrigger>
+          <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Enable Full access for this project?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Goals in this project can access files and the network beyond the workspace without asking for approval.
+              </AlertDialogDescription>
+              {reviewedProfile !== null && reviewedProfile !== profile && (
+                <p role="alert">Project permissions changed. Cancel and review the current settings.</p>
+              )}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction className="destructive-confirm"
+                disabled={disabled || reviewedProfile === null || reviewedProfile !== profile}
+                onClick={() => {
+                  if (disabled || reviewedProfile === null || reviewedProfile !== profile || approved.current) return;
+                  approved.current = true;
+                  onChoosePreset(option.profile);
+                }}>Enable Full access</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>;
+      })}
+    </div>
   );
 }
 

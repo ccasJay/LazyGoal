@@ -46,8 +46,7 @@ function settingsText(connection: string, model: string): string {
         "models": [{ "id": "${model}", "contextWindow": 128000, "maxOutputTokens": 8192 }]
       }
     }
-  },
-  "selection": { "family": "openai", "name": "${connection}", "model": "${model}" }
+  }
 }
 `;
 }
@@ -75,11 +74,15 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
     const scoped = await createScopedHome(settingsText("primary", "gpt-4o-mini"));
     let runtime: RuntimeComposition | undefined;
     try {
-        runtime = await createCompositionRoot({ cwd: scoped.workspace, env: scoped.env });
+        runtime = await createCompositionRoot({ cwd: scoped.workspace, env: scoped.env, allowUnconfiguredModels: true });
         assert.deepEqual(runtime.providerDeclarations().map(item => item.provider), ["primary"]);
         assert.equal(runtime.settingsDiagnostics(), undefined);
-        assert.equal(runtime.defaultModelSelection!.name, "primary");
-        assert.equal(runtime.defaultModelSelection!.modelId, "gpt-4o-mini");
+        assert.equal(runtime.defaultModelSelection, undefined);
+        runtime.alignModelBinding({
+            provider: "openai", name: "primary", modelId: "gpt-4o-mini", contextWindowTokens: 128_000,
+            maxOutputTokens: 8192, inputEstimator: { kind: "character-v1" },
+        });
+        const activeBinding = runtime.modelBinding.current();
 
         await writeFile(scoped.settingsFile, settingsText("secondary", "gpt-4.1-mini"), "utf8");
 
@@ -89,15 +92,13 @@ test("设置文件被外部修改后，完整解析成功才替换解析视图",
         assert.equal(declarations[0]?.models[0]?.id, "gpt-4.1-mini");
         assert.equal(runtime.settingsDiagnostics(), undefined);
         assert.equal(runtime.hasProviderFamily("openai"), true);
-        // 新 Goal 冻结的默认选型跟随重载后的 `selection`，而在途绑定不变。
-        assert.deepEqual(
-            [runtime.defaultModelSelection!.provider, runtime.defaultModelSelection!.name, runtime.defaultModelSelection!.modelId],
-            ["openai", "secondary", "gpt-4.1-mini"],
-        );
-        assert.equal(runtime.modelBinding.current().selection.name, "primary", "已发布的绑定不得随热加载改动");
+        assert.equal(runtime.defaultModelSelection, undefined, "重载不应给新 Goal 指派未选择的模型");
+        assert.equal(runtime.modelBinding.current(), activeBinding, "已发布的绑定不得随热加载改动");
         const config = runtime.resolveConnectionSelection({
             family: "openai", name: "secondary", modelId: "gpt-4.1-mini",
         });
+        assert.equal(config.provider, "secondary");
+        assert.equal(config.apiKey, "sk-test-secondary");
         const models = await runtime.modelCatalog.list(config, {
             fetch: async () => Response.json({ data: [{ id: "gpt-4.1-mini" }] }),
             requireTokenCapacity: true,
@@ -118,7 +119,7 @@ test("语法错误保留上一版解析视图并暴露行列诊断，且不回�
     const scoped = await createScopedHome(settingsText("primary", "gpt-4o-mini"));
     let runtime: RuntimeComposition | undefined;
     try {
-        runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env });
+        runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env, allowUnconfiguredModels: true });
         const broken = '{ "providers": {\n  "openai": {\n';
         await writeFile(scoped.settingsFile, broken, "utf8");
 
@@ -154,7 +155,7 @@ test("结构非法时按字段路径暴露诊断", async () => {
     const scoped = await createScopedHome(settingsText("primary", "gpt-4o-mini"));
     let runtime: RuntimeComposition | undefined;
     try {
-        runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env });
+        runtime = await createRuntimeComposition({ cwd: scoped.workspace, env: scoped.env, allowUnconfiguredModels: true });
         await writeFile(
             scoped.settingsFile,
             `{
@@ -166,7 +167,6 @@ test("结构非法时按字段路径暴露诊断", async () => {
       }
     }
   },
-  "selection": { "family": "openai", "name": "primary", "model": "gpt-4o-mini" },
   "unexpectedSetting": true
 }
 `,

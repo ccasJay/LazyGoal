@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { createFollowUpDrafts } from "./follow-up-drafts";
+import { ComposerKeyboardProvider } from "./composer-keyboard";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
@@ -15,6 +17,7 @@ import {
   type BackendStatus,
 } from "./api-connection";
 import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
+import { listProjectRegistry } from "./desktop-projects";
 import "./ui.css";
 import "./patterns.css";
 import "./style.css";
@@ -43,6 +46,7 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 新项目重新加载。
  */
 function DesktopShell() {
+  const [followUpDrafts] = useState(createFollowUpDrafts);
   const { connection, selectedWorkspaceId } = useSyncExternalStore(
     subscribeConnectionState,
     readConnectionState,
@@ -128,7 +132,12 @@ function DesktopShell() {
     const lastProject = readLastProjectId();
     if (lastProject === null) return;
     // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
-    void openAndSelectProject(lastProject).catch(() => undefined);
+    const controller = new AbortController();
+    void listProjectRegistry(controller.signal).then(projects => {
+      const project = projects.find(entry => entry.projectId === lastProject);
+      if (project && !controller.signal.aborted) return openAndSelectProject(project);
+    }).catch(() => undefined);
+    return () => controller.abort();
   }, [connection]);
 
   if (connection === undefined) {
@@ -168,7 +177,7 @@ function DesktopShell() {
   }
 
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} />;
 }
 
 /**
@@ -182,7 +191,7 @@ async function bootstrap() {
   if (import.meta.env.MODE === "ui-harness") {
     await import("@wdio/tauri-plugin");
   }
-  createRoot(document.getElementById("root")!).render(<DesktopShell />);
+  createRoot(document.getElementById("root")!).render(<ComposerKeyboardProvider><DesktopShell /></ComposerKeyboardProvider>);
 }
 
 void bootstrap();

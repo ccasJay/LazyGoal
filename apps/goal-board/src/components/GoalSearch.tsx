@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandItem, CommandGroup } from "./ui/command";
@@ -7,26 +7,30 @@ import { Button } from "./ui/button";
 import { cardStatusPresentation, goalDisplayTitle, statusClass, statusFromRun } from "../types";
 
 /** 在已读取的 Goal 中按标题或意图查找；Command 管理键盘导航，选择只导航。不可读的已保存 Goal 在面板内说明原因。 */
-export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, onClose }: {
+export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, onClose, onRestoreFocus, archivedOnly = false }: {
   goals: readonly BrowserGoalListItem[];
+  /** 只浏览当前项目中已归档的 Goal。 */
+  archivedOnly?: boolean;
   unreadableCount: number;
   error: string | null;
   onRetry: () => Promise<void>;
   onSelect: (goalId: string) => void;
   onClose: () => void;
+  /** 恢复搜索入口；从窄屏抽屉打开时由调用方聚焦侧栏开关。 */
+  onRestoreFocus: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const opener = useRef(typeof document === "undefined" ? null : document.activeElement);
   const needle = query.trim().toLocaleLowerCase();
-  const matches = goals.filter(goal =>
+  const candidates = archivedOnly ? goals.filter(goal => goal.archived) : goals;
+  const matches = candidates.filter(goal =>
     goalDisplayTitle(goal).toLocaleLowerCase().includes(needle)
     || goal.intent.toLocaleLowerCase().includes(needle));
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="goal-search-dialog p-0" aria-describedby={undefined} onCloseAutoFocus={event => {
       event.preventDefault();
-      if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+      onRestoreFocus();
     }}>
-      <DialogTitle className="sr-only">Search goals</DialogTitle>
+      <DialogTitle className="sr-only">{archivedOnly ? "Archived goals" : "Search project goals"}</DialogTitle>
       {error && (
         <div className="ui-feedback goal-search-error" role="alert">
           <span>{error}</span>
@@ -40,15 +44,21 @@ export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, o
         </div>
       )}
       <Command shouldFilter={false} loop>
-        <CommandInput aria-label="Search saved goals" placeholder="Search goals…" value={query} onValueChange={setQuery} />
+        <CommandInput aria-label={archivedOnly ? "Search archived goals" : "Search project goals"} placeholder={archivedOnly ? "Search archived goals…" : "Search project goals…"} value={query} onValueChange={setQuery} />
         <CommandList aria-label="Saved goals">
-          <CommandEmpty>{goals.length ? "No matching goals. Try a different title." : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet. Create a goal to get started."}</CommandEmpty>
-          <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : "Recent goals"}>
-            {matches.map(goal => <CommandItem key={goal.goalId} value={goal.goalId} onSelect={() => { onSelect(goal.goalId); onClose(); }}>
-              <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus))}`} />
-              <span className="flex-1 truncate" title={goal.intent}>{goalDisplayTitle(goal)}</span>
-              <Badge variant="outline">{goal.archived ? "Archived" : cardStatusPresentation(goal.runStatus).label}</Badge>
-            </CommandItem>)}
+          <CommandEmpty>{candidates.length ? "No matching goals. Try a different title."
+            : archivedOnly ? "No archived goals."
+              : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet. Create a goal to get started."}</CommandEmpty>
+          <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : archivedOnly ? "Archived goals" : "Recent goals"}>
+            {matches.map(goal => {
+              const status = cardStatusPresentation(goal.runStatus, goal.execution?.state);
+              const dot = goal.archived ? statusClass(statusFromRun(goal.runStatus)) : status.className;
+              return <CommandItem key={goal.goalId} value={goal.goalId} onSelect={() => { onSelect(goal.goalId); onClose(); }}>
+                <span className={`status-dot ${dot}`} aria-hidden="true" />
+                <span className="flex-1 truncate" title={goal.intent}>{goalDisplayTitle(goal)}</span>
+                <Badge variant="outline">{goal.archived ? "Archived" : status.label}</Badge>
+              </CommandItem>;
+            })}
           </CommandGroup>
         </CommandList>
       </Command>

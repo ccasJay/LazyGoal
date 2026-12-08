@@ -3923,6 +3923,7 @@
           "BrowserSettingsVersion",
           "BrowserSettingsConnection",
           "BrowserSettingsModel",
+          "BrowserReasoningEffort",
           "BrowserSettingsSelection",
           "BrowserSettingsDiagnostic",
           "BrowserSettingsError"

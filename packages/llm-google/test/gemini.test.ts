@@ -215,18 +215,19 @@ test("Gemini preserves valid decision evidence without rewriting", async () => {
     assert.deepEqual(decoded.kind === "run_stage_complete" ? decoded.evidenceSequences : undefined, [96]);
 });
 
-test("Gemini passes through valid evidence sequences and rejects invalid formats", async () => {
+test("Gemini restores compact evidence and rejects invalid formats", async () => {
     const bundle = createModelOutputContractBundle({
         kind: "executing",
         authorizedTools: [{ id: "read_file", description: "Read file", inputBinding: readFileInputBinding }],
     });
     const adapter = createAdapter();
-    let responseValue: unknown;
+    let responseValue: { result: Record<string, unknown> };
     mockClient(adapter as Gemini, async () => ({ text: JSON.stringify(responseValue) }));
 
     for (const evidenceSequences of [
         [96],
         null,
+        "0,96",
     ]) {
         responseValue = {
             result: {
@@ -242,12 +243,19 @@ test("Gemini passes through valid evidence sequences and rejects invalid formats
             messages: [],
             structuredOutput: { name: bundle.name, schema: bundle.jsonSchema },
         });
-        assert.deepEqual(JSON.parse(readAssistantText(response)), responseValue, JSON.stringify(evidenceSequences));
-        assert.equal(bundle.decode(JSON.parse(readAssistantText(response))).kind, "run_stage_complete");
+        const wire = JSON.parse(readAssistantText(response));
+        const expectedEvidence = typeof evidenceSequences === "string" ? [0, 96] : evidenceSequences;
+        assert.deepEqual(wire, { result: { ...responseValue.result, evidenceSequences: expectedEvidence } });
+        const decision = bundle.decode(wire);
+        assert.ok(decision.kind === "run_stage_complete");
+        assert.deepEqual(decision.evidenceSequences, expectedEvidence ?? undefined);
     }
 
     for (const evidenceSequences of [
         "0:96",
+        "12,,15",
+        "-1,12",
+        "9007199254740992,12",
         ["96"],
         [-1],
         [1.5],

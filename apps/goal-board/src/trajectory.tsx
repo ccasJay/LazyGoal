@@ -3,7 +3,7 @@ import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable";
 import { requestResult } from "./trajectory-presentation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, FileText, ListTree, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import type {
@@ -30,6 +30,10 @@ import { useTrajectoryEventDetail } from "./hooks/useTrajectoryEventDetail";
 import { primaryTimelineEntries, timelineTimesValid, type TrajectoryTimelineMode, type TrajectoryTimelineRange } from "./trajectory-timeline-model";
 
 type Target = { runId: string; executionUnitId: string; nonce: number };
+function mergeTrajectoryRuns(previous: readonly BrowserTrajectoryRun[], page: readonly BrowserTrajectoryRun[]): BrowserTrajectoryRun[] {
+  return [...new Map([...previous, ...page].map(run => [run.runId, run])).values()];
+}
+
 type Inspection = { kind: "event"; sequence: number } | { kind: "input"; input: ModelInputSelection; nonce: number };
 const categoryLabels = ["All events", "lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"];
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -43,6 +47,10 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   const [runId, setRunId] = useState(target?.runId ?? session.currentRunId);
   const [runs, setRuns] = useState<BrowserTrajectoryRun[]>([]);
   const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
+  const catalogCursor = useRef<number | null>(null);
+  const inFlightCatalogPage = useRef<AbortController | null>(null);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [moreRunsFailed, setMoreRunsFailed] = useState(false);
   const [overview, setOverview] = useState<BrowserTrajectoryTimeline | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("All events");
@@ -98,14 +106,25 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   useEffect(() => {
     setCopyStatus("Copy JSON");
   }, [session, runId, selected, refresh]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController();
+    catalogCursor.current = null;
+    setNextRunOffset(null);
+    setLoadingMoreRuns(false);
+    setMoreRunsFailed(false);
     setCatalogError(null);
     void browserApi.trajectoryRuns(session.goalId, 0, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setRuns([...result.runs]); setNextRunOffset(result.nextOffset); }
+      if (controller.signal.aborted) return;
+      setRuns(mergeTrajectoryRuns([], result.runs));
+      catalogCursor.current = result.nextOffset;
+      setNextRunOffset(result.nextOffset);
     }).catch(reason => { if (!controller.signal.aborted) setCatalogError(errorText(reason)); });
-    return () => controller.abort();
-  }, [session, refresh]);
+    return () => {
+      controller.abort();
+      inFlightCatalogPage.current?.abort();
+      inFlightCatalogPage.current = null;
+    };
+  }, [session.goalId, session.currentRunId, refresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -256,13 +275,25 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     setInspection({ kind: "event", sequence: next.locatedSequence });
   }
   async function loadMoreRuns() {
-    if (nextRunOffset === null) return;
+    const offset = catalogCursor.current;
+    if (offset === null || inFlightCatalogPage.current !== null) return;
+    const controller = new AbortController();
+    inFlightCatalogPage.current = controller;
+    setLoadingMoreRuns(true);
+    setMoreRunsFailed(false);
     try {
-      const result = await browserApi.trajectoryRuns(session.goalId, nextRunOffset);
-      setRuns(current => [...current, ...result.runs]);
+      const result = await browserApi.trajectoryRuns(session.goalId, offset, controller.signal);
+      if (controller.signal.aborted) return;
+      setRuns(current => mergeTrajectoryRuns(current, result.runs));
+      catalogCursor.current = result.nextOffset;
       setNextRunOffset(result.nextOffset);
-    } catch (reason) {
-      setCatalogError(errorText(reason));
+    } catch {
+      if (!controller.signal.aborted) setMoreRunsFailed(true);
+    } finally {
+      if (inFlightCatalogPage.current === controller) {
+        inFlightCatalogPage.current = null;
+        setLoadingMoreRuns(false);
+      }
     }
   }
   function loadEarlier() {
@@ -301,7 +332,12 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {runs.length === 0 && <option value={runId}>{runId.slice(0, 12)}</option>}
       {runs.map((run, index) => <option key={run.runId} value={run.runId}>{run.current ? "Current Run" : `Earlier Run ${runs.length - index}`}, {run.runId.slice(0, 8)}</option>)}
-    </NativeSelect><span className={`tr-status ${selectedRun?.status === "failed" ? "failed" : ""}`}>{selectedRun?.status ?? "Loading"}</span>{nextRunOffset !== null && <Button variant="ghost" size="sm" onClick={() => void loadMoreRuns()}>More runs</Button>}<span className="tr-event-count">{overview?.eventCount ?? page?.committedCount ?? "—"} committed events</span></div>
+    </NativeSelect><span className={`tr-status ${selectedRun?.status === "failed" ? "failed" : ""}`}>{selectedRun?.status ?? "Loading"}</span>{nextRunOffset !== null && (
+      <Button variant="ghost" size="sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
+        {loadingMoreRuns ? "Loading more runs…" : moreRunsFailed ? "Retry more runs" : "More runs"}
+      </Button>
+    )}<span className="tr-event-count">{overview?.eventCount ?? page?.committedCount ?? "—"} committed events</span></div>
+    {moreRunsFailed && <p className="tr-feedback" role="alert">Could not load more runs. The runs already shown are still available.</p>}
     {(error || catalogError) && <Alert variant="destructive" className="tr-feedback rounded-none border-x-0 border-t-0">{error ?? catalogError}{page && " Displayed data has not been updated."}<Button variant="ghost" size="sm" onClick={() => setRefresh(value => value + 1)}>Retry</Button></Alert>}
     <TrajectoryTimeline
       entries={entries}

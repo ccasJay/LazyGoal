@@ -85,7 +85,7 @@ test("Think 与 Decide 共用同一实例，Google 使用原生 Gemini", () => {
     assert.ok(compatibleStages.decideAdapter instanceof ChatCompletionsAdapter);
 });
 
-test("loadRuntimeConfig 从 providers 声明解析选型", async () => {
+test("loadRuntimeConfig 按显式选型解析 providers，旧 selection 不作启动回退", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "lazygoal-two-stage-"));
     try {
         const homePaths = resolveLazyGoalHomePaths({ LAZYGOAL_HOME: tempDir });
@@ -95,10 +95,21 @@ test("loadRuntimeConfig 从 providers 声明解析选型", async () => {
   "selection": { "family": "openai", "name": "main", "model": "gpt-4o" }
 }
 `);
-        const runtimeConfig = await loadRuntimeConfig({ homePaths });
-        assert.equal(runtimeConfig.llm!.provider, "main");
-        assert.equal(runtimeConfig.llm!.model, "gpt-4o");
-        assert.equal("structuredOutputMode" in runtimeConfig.llm!, false);
+        await assert.rejects(loadRuntimeConfig({ homePaths }), { code: "INVALID_LLM_CONFIG" });
+        const unbound = await loadRuntimeConfig({ homePaths, allowMissingSelection: true });
+        assert.equal(unbound.llm, undefined);
+        assert.deepEqual(unbound.providers?.map(provider => provider.provider), ["main"]);
+
+        const runtimeConfig = await loadRuntimeConfig({
+            homePaths,
+            selection: { family: "openai", name: "main", model: "gpt-4o" },
+        });
+        const config = runtimeConfig.llm;
+        assert.ok(config);
+        assert.equal(config.provider, "main");
+        assert.equal(config.model, "gpt-4o");
+        assert.equal(config.apiKey, "sk-test");
+        assert.equal("structuredOutputMode" in config, false);
     } finally {
         await rm(tempDir, { recursive: true, force: true });
     }

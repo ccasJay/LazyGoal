@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
+import type { DesktopRegisteredProject } from "../src/desktop-projects";
 import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).React = React;
@@ -48,7 +49,7 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
     goals: [goal("goal-1", "Improve recovery", "/workspace/alpha"), goal("goal-2", "Retired folder work", "/workspace/gamma")],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
   assert.match(html, /Desktop Suite/);
@@ -67,9 +68,10 @@ test("没有目录的项目概览给出添加目录的空态", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
+  assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
   assert.match(html, /Add a folder to start the first Goal\./);
   assert.match(html, /No Goals yet\./);
   assert.equal(html.match(/Set as main/g)?.length ?? 0, 0);
@@ -81,9 +83,10 @@ test("有目录但没有主目录时提示设置主目录", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {},
+    onNewGoal: () => {}, onViewArchivedGoals: () => {},
   }));
 
+  assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
   assert.match(html, /Set a main folder to start a new Goal\./);
 });
 
@@ -127,4 +130,34 @@ test("项目行尾的新建入口与行主体是相邻的两个原生按钮", ()
   assert.doesNotMatch(body![0], /tabindex=|role="/, "行主体必须保持原生按钮，Enter 与 Space 由浏览器激活");
   assert.match(html, /<\/button><div class="project-list-row-tail">/,
     "行尾动作必须是行主体的兄弟节点，点击留白与点击新建因此互不嵌套");
+});
+
+test("缺失的主目录不可开始草稿，已关闭且目录可用的项目可以重新打开", () => {
+  const render = (entry: DesktopRegisteredProject) =>
+    renderToStaticMarkup(React.createElement(ProjectOverview, {
+      project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    }));
+  const closed = { ...project, state: "closed" as const };
+  assert.match(render(closed), /This project is not open/);
+  assert.match(render(closed), />New goal</);
+  const missing = { ...closed, folders: closed.folders.map(folder => ({ ...folder, missing: true })) };
+  assert.doesNotMatch(render(missing), />New goal<|>Set as main<|This project is not open/);
+
+  const sidebar = renderToStaticMarkup(React.createElement(ProjectList, {
+    selectedProjectId: null, projects: [missing, { ...project, projectId: "other", mainFolderId: null }],
+    registryError: null, onRefreshRegistry: () => {}, currentView: "project",
+  }));
+  assert.match(sidebar, /aria-label="Add folder… in Desktop Suite"/);
+  assert.match(sidebar, /aria-label="Choose main folder in Desktop Suite"/);
+  assert.doesNotMatch(sidebar, /aria-label="New goal in/);
+});
+
+test("只有归档 Goal 时说明归档状态，而不是提示从未创建 Goal", () => {
+  const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project, goals: [{ ...goal("archived-1", "Archived item", "/workspace/alpha"), archived: true }],
+    goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+  }));
+  assert.match(html, /No active goals/);
+  assert.match(html, />View 1 archived goal</);
+  assert.doesNotMatch(html, /No Goals yet|Archived item/);
 });

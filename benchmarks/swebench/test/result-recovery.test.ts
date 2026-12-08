@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { blockResponse, textResponse, toolCallResponse } from "../../../packages/llm-core/test/response-fixtures";
+import { blockResponse } from "../../../packages/llm-core/test/response-fixtures";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,8 @@ test("recovers failed Snapshot and invalid-response usage without terminal ACP m
     const result = await runSwebenchAcpTask({ metadata, workspaceRoot: root, stateRoot: join(root, "state"),
         llmAdapter: { generate: async () => ({
             ...blockResponse(
-                { type: "text", format: "json", text: "{}" },
+                // Nonempty text is a valid direct answer; this is an invalid native tool payload.
+                { type: "tool_call", callId: "invalid", toolId: "system_find_tools", argumentsJson: "{" },
             ),
             providerMetadata: { usage: { inputTokens: 15, outputTokens: 7 } },
         }) },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
-  BrowserGoalListItem,
+  BrowserGoalSessionState,
   BrowserGoalSession,
 } from "../../packages/web-contracts/src/index";
 
@@ -92,6 +92,41 @@ test("sessionStatus 与 sessionStatusTone 保持一致性", async () => {
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("search and toolbar label a recoverable nonterminal Run Interrupted and return to Running after recovery", async () => {
+  const { cardStatusPresentation, sessionStatus, sessionStatusTone, statusFromRun } = await import("../src/types");
+  const session: BrowserGoalSessionState = {
+    goalId: "g-1",
+    currentRunId: "r-1",
+    currentRunStepCount: 1,
+    intent: "Recover the saved work",
+    runStatus: "running",
+    history: {
+      messages: { included: false, source: "activity" },
+      steps: { included: false, source: "activity" },
+      stages: { included: false, source: "activity" },
+    },
+    execution: { state: "recoverable", committedThroughSequence: 10 },
+  };
+
+  for (const runStatus of ["created", "running", "waiting"] as const) {
+    assert.deepEqual(cardStatusPresentation(runStatus, "recoverable"), { label: "Interrupted", className: "interrupted" });
+    assert.equal(statusFromRun(runStatus, "recoverable"), "Interrupted");
+    assert.equal(sessionStatus({ ...session, runStatus }), "Interrupted");
+    assert.equal(sessionStatusTone({ ...session, runStatus }), "interrupted");
+  }
+
+  const active = { ...session, execution: { state: "active" as const, committedThroughSequence: 10 } };
+  assert.equal(sessionStatus(active), "Running");
+  assert.equal(sessionStatusTone(active), "running");
+  assert.equal(cardStatusPresentation(active.runStatus, active.execution.state).label, "Running");
+  assert.equal(cardStatusPresentation("running").label, "Running"); // Older wire with no execution projection.
+  assert.equal(cardStatusPresentation("waiting", "active").label, "Needs input");
+  for (const [runStatus, label] of [["completed", "Completed"], ["failed", "Failed"], ["cancelled", "Stopped"]] as const) {
+    assert.equal(cardStatusPresentation(runStatus, "recoverable").label, label); // Terminal state wins during cleanup.
+    assert.equal(sessionStatus({ ...session, runStatus }), label);
   }
 });
 

@@ -52,6 +52,8 @@ export interface GoalSessionContextValue {
   readonly sessionError: string | null;
   /** Activity 固定窗口读取失败的原因；不影响已读取的窄会话状态。 */
   readonly activityError: string | null;
+  /** 更早一页读取失败；已加载内容仍可阅读，手动重试同一页。 */
+  readonly earlierActivityFailed: boolean;
   /** 是否正在自动读取更早的 Activity 页；只读，不阻断已展示内容。 */
   readonly loadingEarlier: boolean;
   readonly workspaceContext: BrowserWorkspaceContext | null;
