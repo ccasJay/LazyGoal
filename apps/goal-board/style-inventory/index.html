@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>goal-board 共享样式清单 · day/night</title>
+<style id="inv-css">
+/* ===== 源副本：ui.css 语义令牌（day） ===== */
+:root {
+  --border-width: 0.5px;
+  --touch-target-size: 44px;
+  --radius-small: 7px;
+  --radius-control: 8px;
+  --radius-overlay: 10px;
+  --panel: #F6F5F2;
+  --surface: #FBFAF7;
+  --surface-raised: #FFFFFF;
+  --surface-hover: #F0EEE8;
+  --surface-active: #EAE7DF;
+  --surface-wash: #EFEDE7;
+  --line: #E6E3DC;
+  --control-border: #CFCABD;
+  --control-border-hover: #BDB7A8;
+  --accent: #5A4FC7;
+  --accent-hover: #4940AF;
+  --accent-ink: #5A4FC7;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: #EEEBFA;
+  --accent-selected: #E2DDF6;
+  --accent-border: #C6BEEB;
+  --focus-ring: #5A4FC7;
+  --text: #201F1C;
+  --text-secondary: #201F1C;
+  --muted: #6E6A5F;
+  --subtle: #6E6A5F;
+  --success: #177A45;
+  --success-soft: #E9F4EC;
+  --success-border: #B9DEC7;
+  --warning: #96620A;
+  --warning-soft: #FAF0DC;
+  --warning-border: #E8D2A6;
+  --danger: #B3261E;
+  --danger-soft: #F9E8E7;
+  --danger-border: #E7B9B5;
+  --danger-solid: #B3261E;
+  --danger-hover: #971F19;
+  --solid-contrast: #FFFFFF;
+  --event-model: #5A4FC7;
+  --event-model-soft: #EEEBFA;
+  --shadow: rgba(32, 31, 28, .07);
+  --shadow-strong: rgba(32, 31, 28, .14);
+  --overlay: rgba(32, 31, 28, .38);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-size-xs: 12px;
+  --font-size-base: 14px;
+  --font-size-title: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 600;
+  --line-height-body: 1.5;
+  --shadow-overlay: 0 8px 24px var(--shadow-strong);
+  --motion-fast: 150ms;
+}
+/* ===== 源副本：ui.css 语义令牌（night） ===== */
+[data-theme="night"] {
+  color-scheme: dark;
+  --panel: #191816;
+  --surface: #201F1C;
+  --surface-raised: #262421;
+  --surface-hover: #2C2A26;
+  --surface-active: #33302B;
+  --surface-wash: #232119;
+  --line: #35322B;
+  --control-border: #4A463E;
+  --control-border-hover: #5A554B;
+  --accent: #8B80F5;
+  --accent-hover: #A79EFF;
+  --accent-ink: #C5BEFE;
+  --accent-contrast: #17151D;
+  --accent-soft: #2C2850;
+  --accent-selected: #373263;
+  --accent-border: #514A85;
+  --focus-ring: #8B80F5;
+  --text: #F1EFE9;
+  --text-secondary: #F1EFE9;
+  --muted: #B0AA9D;
+  --subtle: #B0AA9D;
+  --success: #57C48C;
+  --success-soft: #1C3327;
+  --success-border: #2F5842;
+  --warning: #E8B25C;
+  --warning-soft: #383018;
+  --warning-border: #5A4826;
+  --danger: #F09289;
+  --danger-soft: #3A2320;
+  --danger-border: #5C352E;
+  --danger-solid: #D9776C;
+  --danger-hover: #F6B0A9;
+  --solid-contrast: #191816;
+  --event-model: #8B80F5;
+  --event-model-soft: #232050;
+  --shadow: rgba(0, 0, 0, .35);
+  --shadow-strong: rgba(0, 0, 0, .5);
+  --overlay: rgba(0, 0, 0, .5);
+}
+/* ===== 源副本：patterns.css 共享原语 ===== */
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  border-bottom: var(--border-width) solid var(--line);
+  font-size: var(--font-size-xs);
+}
+
+.ui-segmented {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+.ui-segmented > button {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+}
+.ui-segmented > button:is([aria-pressed="true"], [data-state="checked"]) {
+  background: var(--accent-selected);
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+.ui-segmented > button:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.ui-segmented > button:disabled { opacity: .5; cursor: not-allowed; }
+.ui-segmented > button:active:not(:disabled) { background: var(--surface-active); }
+@media (hover: hover) {
+  .ui-segmented > button:hover:not(:disabled):not([aria-pressed="true"]):not([data-state="checked"]) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+@media (forced-colors: active) {
+  .ui-segmented > button:is([aria-pressed="true"], [data-state="checked"]) {
+    outline: var(--border-width) solid Highlight;
+    outline-offset: -2px;
+  }
+}
+@media (pointer: coarse) {
+  .ui-segmented { box-sizing: content-box; min-height: var(--touch-target-size); }
+  .ui-segmented > button { min-width: var(--touch-target-size); min-height: var(--touch-target-size); }
+}
+
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  text-align: center;
+}
+.ui-feedback {
+  background: var(--surface);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
+
+/* ---------- 8 族共享原语（全部消费 ui.css 语义令牌） ---------- */
+
+/* 族 1：按钮 */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--text);
+  color: var(--solid-contrast);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-btn:hover:not(:disabled) { background: var(--accent); }
+.ui-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ui-btn:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 2px; }
+.ui-btn-ghost {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text-secondary);
+}
+.ui-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--control-border-hover);
+  color: var(--text);
+}
+.ui-btn-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.ui-btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.ui-btn-pill {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: var(--border-width) solid var(--control-border);
+  border-radius: 99px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+}
+.ui-btn-pill:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--control-border-hover);
+  color: var(--text);
+}
+
+/* 族 2：徽章 */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.ui-chip .d { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
+.ui-chip-ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.ui-chip-ok .d { background: var(--success); }
+.ui-chip-warn { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.ui-chip-warn .d { background: var(--warning); }
+.ui-chip-bad { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.ui-chip-bad .d { background: var(--danger); }
+.ui-chip-accent { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-ink); }
+.ui-chip-accent .d { background: var(--accent-ink); }
+.ui-chip-plain { border-color: var(--line); background: var(--surface-wash); color: var(--muted); }
+.ui-chip-plain .d { background: var(--muted); }
+
+/* 族 3：卡片 */
+.ui-card {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.ui-card-padless { padding: 0; }
+.ui-card-sep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) dashed var(--control-border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+/* 族 4：排版 */
+.ui-caption {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+.ui-quote {
+  margin: 0;
+  padding: 2px 0 2px var(--space-3);
+  border-left: 2px solid var(--accent-border);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
+.ui-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-small);
+  background: var(--surface-wash);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+.ui-metric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* 族 5：表单 */
+.ui-input,
+.ui-textarea,
+.ui-select {
+  padding: 6px 9px;
+  border: var(--border-width) solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+}
+.ui-textarea { display: block; width: 100%; min-height: 64px; resize: vertical; line-height: var(--line-height-body); }
+.ui-input:focus-visible,
+.ui-textarea:focus-visible,
+.ui-select:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: 0;
+  border-color: var(--accent-border);
+}
+@media (hover: hover) {
+  .ui-input:hover:not(:focus-visible),
+  .ui-textarea:hover:not(:focus-visible),
+  .ui-select:hover:not(:focus-visible) { border-color: var(--control-border-hover); }
+}
+.ui-input::placeholder,
+.ui-textarea::placeholder { color: var(--subtle); opacity: 1; }
+
+/* 族 6：数据展示 */
+.ui-fields { margin: 0; }
+.ui-fields > div {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) 1fr;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) dashed var(--line);
+}
+.ui-fields > div:last-child { border-bottom: 0; }
+.ui-fields dt { color: var(--muted); font-size: var(--font-size-xs); }
+.ui-fields dd { margin: 0; color: var(--text); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.ui-payload {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ui-diff {
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow: auto;
+}
+.ui-diff > * { padding: 1px var(--space-3); }
+.ui-diff .add { background: var(--success-soft); color: var(--success); }
+.ui-diff .del { background: var(--danger-soft); color: var(--danger); }
+.ui-kv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+}
+.ui-kv > dt { color: var(--muted); }
+.ui-kv > dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+
+/* 族 7：反馈 */
+.ui-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-body);
+}
+.ui-notice-ok { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.ui-notice-warn { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.ui-notice-bad { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.ui-pending {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+}
+
+/* 族 8：导航 */
+.ui-tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+.ui-tab:is([aria-selected="true"], [aria-current="page"], [data-state="active"]) {
+  border-bottom-color: var(--accent-ink);
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+.ui-tab:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .ui-tab:hover:not(:is([aria-selected="true"], [aria-current="page"], [data-state="active"])) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+.ui-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  min-width: 0;
+}
+.ui-crumb a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.ui-crumb a:hover { color: var(--text); text-decoration: underline; }
+.ui-crumb .sep { color: var(--subtle); flex-shrink: 0; }
+.ui-crumb strong { color: var(--text); font-weight: var(--font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+<style id="inv-page-css">
+/* ===== 清单页自身布局样式（仅本页，不进产品） ===== */
+:root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: var(--font-size-base); color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text); }
+.inv-header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px; background: var(--surface); border-bottom: var(--border-width) solid var(--line); }
+.inv-header h1 { margin: 0; font-size: var(--font-size-title); font-weight: var(--font-weight-medium); }
+.inv-header .inv-links { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--font-size-xs); }
+.inv-header a { color: var(--muted); text-decoration: none; padding: 2px 6px; border-radius: var(--radius-small); }
+.inv-header a:hover { background: var(--surface-hover); color: var(--text); }
+.inv-theme-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-raised); color: var(--text); font-size: var(--font-size-xs); cursor: pointer; }
+.inv-theme-toggle:hover { border-color: var(--control-border-hover); }
+.inv-intro { padding: 16px 24px; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.7; }
+.inv-section { margin: 0 24px 28px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface-raised); overflow: hidden; }
+.inv-section h2 { margin: 0; padding: 12px 16px; border-bottom: var(--border-width) solid var(--line); background: var(--surface); color: var(--text-secondary); font-size: var(--font-size-base); font-weight: var(--font-weight-medium); }
+.inv-row { display: grid; grid-template-columns: minmax(240px, 1.1fr) 1.4fr 1fr 1fr 0.9fr; gap: 12px; padding: 12px 16px; border-bottom: var(--border-width) dashed var(--line); }
+.inv-row:last-child { border-bottom: 0; }
+.inv-row-head { padding-block: 8px; background: var(--surface-wash); color: var(--muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
+.inv-cell { min-width: 0; font-size: var(--font-size-xs); line-height: 1.6; overflow-wrap: anywhere; }
+.inv-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inv-desc { color: var(--text-secondary); }
+.inv-code code { font-family: var(--font-mono); color: var(--accent-ink); background: var(--surface-wash); padding: 1px 4px; border-radius: var(--radius-small); }
+.inv-usage { color: var(--muted); }
+.inv-map { color: var(--text-secondary); }
+.inv-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.inv-swatch { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.inv-swatch-chip { display: inline-block; width: 52px; height: 30px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-small); }
+.inv-swatch code { font-size: 10px; }
+.inv-swatch small { color: var(--muted); font-size: 10px; }
+.inv-radius-box { display: inline-flex; align-items: center; justify-content: center; min-width: 96px; height: 40px; background: var(--accent-soft); border: var(--border-width) solid var(--accent-border); color: var(--accent-ink); font-size: var(--font-size-xs); }
+.inv-radius-box-lg { min-width: 140px; height: 52px; }
+.inv-font-sample { margin: 0; }
+.inv-font-mono-sample { margin: 0; font-family: var(--font-mono); font-size: var(--font-size-xs); }
+.inv-space-rule { display: inline-block; height: 12px; background: var(--accent-ink); vertical-align: middle; }
+.inv-shadow-box { display: inline-flex; align-items: center; justify-content: center; min-width: 110px; height: 44px; margin: 4px; background: var(--surface-raised); border-radius: var(--radius-control); color: var(--text-secondary); font-size: var(--font-size-xs); }
+.inv-demo-text { margin: 0; }
+.inv-tab-row { display: flex; gap: 2px; }
+.inv-hidden { display: none !important; }
+.inv-focus-banner { display: none; margin: 12px 24px 0; padding: 8px 12px; border: var(--border-width) solid var(--accent-border); border-radius: var(--radius-control); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--font-size-xs); }
+[data-focus-mode="true"] .inv-focus-banner { display: block; }
+</style>
+</head>
+<body>
+<header class="inv-header">
+  <h1>goal-board 共享样式清单</h1>
+  <div class="inv-links"><a href="#focus=color">色彩</a><a href="#focus=radius">圆角</a><a href="#focus=font">字体</a><a href="#focus=space">间距</a><a href="#focus=shadow">阴影</a><a href="#focus=motion">动效</a><a href="#focus=button">按钮</a><a href="#focus=chip">徽章</a><a href="#focus=card">卡片</a><a href="#focus=typography">排版</a><a href="#focus=form">表单</a><a href="#focus=data">数据展示</a><a href="#focus=feedback">反馈</a><a href="#focus=nav">导航</a></div>
+  <button class="inv-theme-toggle" type="button" data-action="toggle-theme">🌗 切换 day / night</button>
+</header>
+<p class="inv-intro">单文件零依赖清单：内嵌 ui.css 语义令牌（:root = day，[data-theme="night"] = night）与 patterns.css 全部 ui- 原语副本，由 generate-inventory.mjs 从源注入。URL 支持 <code>#theme=night</code> 与 <code>#focus=&lt;族名&gt;</code>（如 focus=chip、focus=color，仅显示该区块，便于分块截图）。切换主题即时生效。</p>
+<div class="inv-focus-banner">焦点模式：当前只显示 <span id="inv-focus-name"></span> 区块。<a href="#" data-action="clear-focus">显示全部</a></div>
+<main id="inv-main">
+<section class="inv-section" id="tokens-color" data-focus="color"><h2>令牌 · 色彩</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--panel)"></span><code>var(--panel)</code><small>panel</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface)"></span><code>var(--surface)</code><small>surface</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-raised)"></span><code>var(--surface-raised)</code><small>raised</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-hover)"></span><code>var(--surface-hover)</code><small>hover</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-active)"></span><code>var(--surface-active)</code><small>active</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--surface-wash)"></span><code>var(--surface-wash)</code><small>wash</small></span></span></div><div class="inv-cell inv-desc">页面、卡片、浮层与交互态的暖纸底色阶；night 主题整体切换为深色阶</div><div class="inv-cell inv-code"><code>background: var(--surface-raised)</code></div><div class="inv-cell inv-usage">body 底、卡片底、列表 hover、按下 active、轻提示 wash</div><div class="inv-cell inv-map">body / .timeline / .queued-input-item</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--line)"></span><code>var(--line)</code><small>line</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--control-border)"></span><code>var(--control-border)</code><small>control-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--control-border-hover)"></span><code>var(--control-border-hover)</code><small>control-border-hover</small></span></span></div><div class="inv-cell inv-desc">分隔线用 --line，控件外框用 --control-border（hover 加深一档）；边框宽度统一 --border-width: 0.5px</div><div class="inv-cell inv-code"><code>border: var(--border-width) solid var(--control-border)</code></div><div class="inv-cell inv-usage">卡片描边、分隔线、输入框与下拉外框</div><div class="inv-cell inv-map">.goal-info-panel / .ui-input</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent)"></span><code>var(--accent)</code><small>accent</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-hover)"></span><code>var(--accent-hover)</code><small>accent-hover</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-ink)"></span><code>var(--accent-ink)</code><small>accent-ink</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-contrast)"></span><code>var(--accent-contrast)</code><small>accent-contrast</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-soft)"></span><code>var(--accent-soft)</code><small>accent-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-selected)"></span><code>var(--accent-selected)</code><small>accent-selected</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-border)"></span><code>var(--accent-border)</code><small>accent-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--focus-ring)"></span><code>var(--focus-ring)</code><small>focus-ring</small></span></span></div><div class="inv-cell inv-desc">紫罗兰为默认主题色：实底、悬浮、文字（ink）、底上反白、软底、选中底、描边与焦点环各一档</div><div class="inv-cell inv-code"><code>background: var(--accent); color: var(--accent-contrast)</code></div><div class="inv-cell inv-usage">主按钮、选中项、焦点环、running 状态</div><div class="inv-cell inv-map">.primary / .history-unread / .loading-mark</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--text)"></span><code>var(--text)</code><small>text</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--text-secondary)"></span><code>var(--text-secondary)</code><small>text-secondary</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--muted)"></span><code>var(--muted)</code><small>muted</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--subtle)"></span><code>var(--subtle)</code><small>subtle</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--solid-contrast)"></span><code>var(--solid-contrast)</code><small>solid-contrast</small></span></span></div><div class="inv-cell inv-desc">正文、次级文字、弱化文字与实底反白；day 深墨、night 暖白，均达 AA</div><div class="inv-cell inv-code"><code>color: var(--muted)</code></div><div class="inv-cell inv-usage">正文、标题、辅助说明、实底按钮文字</div><div class="inv-cell inv-map">h1 / .timeline-fact / .stream-state</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success)"></span><code>var(--success)</code><small>success</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-soft)"></span><code>var(--success-soft)</code><small>success-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-border)"></span><code>var(--success-border)</code><small>success-border</small></span></span></div><div class="inv-cell inv-desc">成功/完成态：图标与文字用实色，徽章横幅用 soft 底 + border 描边</div><div class="inv-cell inv-code"><code>background: var(--success-soft); color: var(--success)</code></div><div class="inv-cell inv-usage">completed 状态点、通过横幅、diff 新增行</div><div class="inv-cell inv-map">.status-dot.completed / .ui-chip-ok</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning)"></span><code>var(--warning)</code><small>warning</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning-soft)"></span><code>var(--warning-soft)</code><small>warning-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning-border)"></span><code>var(--warning-border)</code><small>warning-border</small></span></span></div><div class="inv-cell inv-desc">等待/需输入态：amber 系；night 下为亮金，soft 底加深保证 AA</div><div class="inv-cell inv-code"><code>background: var(--warning-soft); color: var(--warning)</code></div><div class="inv-cell inv-usage">needs-input 状态点、审批横幅、等待行</div><div class="inv-cell inv-map">.list-notice / .floating-approval-guide</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger)"></span><code>var(--danger)</code><small>danger</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-soft)"></span><code>var(--danger-soft)</code><small>danger-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-border)"></span><code>var(--danger-border)</code><small>danger-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-solid)"></span><code>var(--danger-solid)</code><small>danger-solid</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-hover)"></span><code>var(--danger-hover)</code><small>danger-hover</small></span></span></div><div class="inv-cell inv-desc">失败/危险态：实色文字、soft 徽章底与 solid 实底按钮两个档位</div><div class="inv-cell inv-code"><code>background: var(--danger-solid); color: var(--solid-contrast)</code></div><div class="inv-cell inv-usage">failed 状态点、删除按钮、错误横幅</div><div class="inv-cell inv-map">.page-error / .status-dot.failed</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--event-model)"></span><code>var(--event-model)</code><small>event-model</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--event-model-soft)"></span><code>var(--event-model-soft)</code><small>event-model-soft</small></span></span></div><div class="inv-cell inv-desc">模型事件标识色，与 accent 同族但语义独立；night soft 底加深至 AA</div><div class="inv-cell inv-code"><code>color: var(--event-model)</code></div><div class="inv-cell inv-usage">轨迹模型事件、模型标签</div><div class="inv-cell inv-map">.timeline-run-status.running / .event-model 徽章</div></article></section>
+<section class="inv-section" id="tokens-radius" data-focus="radius"><h2>令牌 · 圆角</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-radius-box" style="border-radius: var(--radius-small)">7px</span></div><div class="inv-cell inv-desc">小标记、圆点容器、行内码的圆角档</div><div class="inv-cell inv-code"><code>border-radius: var(--radius-small)</code></div><div class="inv-cell inv-usage">状态徽章、行内 code、小图标容器</div><div class="inv-cell inv-map">.icon / .ui-chip</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-radius-box" style="border-radius: var(--radius-control)">8px</span></div><div class="inv-cell inv-desc">控件、输入、横幅的圆角档</div><div class="inv-cell inv-code"><code>border-radius: var(--radius-control)</code></div><div class="inv-cell inv-usage">按钮、输入框、通知横幅</div><div class="inv-cell inv-map">.primary / .ui-input</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-radius-box inv-radius-box-lg" style="border-radius: var(--radius-overlay)">10px</span></div><div class="inv-cell inv-desc">大面板与弹层的圆角档</div><div class="inv-cell inv-code"><code>border-radius: var(--radius-overlay)</code></div><div class="inv-cell inv-usage">模态、抽屉、大卡片</div><div class="inv-cell inv-map">.spec-draft-modal / .ui-card</div></article></section>
+<section class="inv-section" id="tokens-font" data-focus="font"><h2>令牌 · 字体</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><p class="inv-font-sample">系统 UI 字体栈 The quick brown fox 快捷目标</p></div><div class="inv-cell inv-desc">day/night 双主题下的正文字体族：-apple-system, PingFang SC 等系统栈，无外部字体依赖</div><div class="inv-cell inv-code"><code>font-family: inherit（:root 注入）</code></div><div class="inv-cell inv-usage">全部视图正文</div><div class="inv-cell inv-map">style.css :root font-family</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p class="inv-font-mono-sample">ui-monospace · SF Mono · Menlo · 0123456789</p></div><div class="inv-cell inv-desc">代码、路径、指标数字的等宽栈令牌</div><div class="inv-cell inv-code"><code>font-family: var(--font-mono)</code></div><div class="inv-cell inv-usage">行内码、payload 预览、diff</div><div class="inv-cell inv-map">.markdown-body code / .ui-code</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p><span style="font-size: var(--font-size-xs)">xs 12px</span> · <span style="font-size: var(--font-size-base)">base 14px</span> · <span style="font-size: var(--font-size-title)">title 18px</span></p></div><div class="inv-cell inv-desc">三档字号令牌（12/14/18），本 spec 不改档位</div><div class="inv-cell inv-code"><code>font-size: var(--font-size-xs)</code></div><div class="inv-cell inv-usage">辅助文字、正文、页面标题</div><div class="inv-cell inv-map">全视图</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p><span style="font-weight: var(--font-weight-regular)">regular 400</span> · <span style="font-weight: var(--font-weight-medium)">medium 600</span></p></div><div class="inv-cell inv-desc">两档字重令牌；标题与强调用 medium</div><div class="inv-cell inv-code"><code>font-weight: var(--font-weight-medium)</code></div><div class="inv-cell inv-usage">区块标题、按钮文字</div><div class="inv-cell inv-map">.ui-caption / .primary</div></article></section>
+<section class="inv-section" id="tokens-space" data-focus="space"><h2>令牌 · 间距</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-space-rule" style="width: var(--space-1)"></span></div><div class="inv-cell inv-desc">最小间距档（组内元素间隙）</div><div class="inv-cell inv-code"><code>gap: var(--space-1)</code></div><div class="inv-cell inv-usage">图标与文字间隙</div><div class="inv-cell inv-map">.composer gap</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-space-rule" style="width: var(--space-2)"></span></div><div class="inv-cell inv-desc">行内元素间距档</div><div class="inv-cell inv-code"><code>gap: var(--space-2)</code></div><div class="inv-cell inv-usage">徽章行、按钮组</div><div class="inv-cell inv-map">.ui-chip gap</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-space-rule" style="width: var(--space-3)"></span></div><div class="inv-cell inv-desc">卡片内边距与列表行距档</div><div class="inv-cell inv-code"><code>padding: var(--space-3)</code></div><div class="inv-cell inv-usage">卡片内边距、dl 行距</div><div class="inv-cell inv-map">.ui-fields > div padding</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-space-rule" style="width: var(--space-4)"></span></div><div class="inv-cell inv-desc">区块内边距档</div><div class="inv-cell inv-code"><code>padding: var(--space-4)</code></div><div class="inv-cell inv-usage">卡片内边距</div><div class="inv-cell inv-map">.ui-card</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-space-rule" style="width: var(--space-6)"></span></div><div class="inv-cell inv-desc">页面级留白档</div><div class="inv-cell inv-code"><code>margin: var(--space-6)</code></div><div class="inv-cell inv-usage">页面边距、分区间距</div><div class="inv-cell inv-map">.timeline padding</div></article></section>
+<section class="inv-section" id="tokens-shadow" data-focus="shadow"><h2>令牌 · 阴影</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-shadow-box" style="box-shadow: 0 2px 8px var(--shadow)">shadow</span> <span class="inv-shadow-box" style="box-shadow: 0 4px 12px var(--shadow-strong)">shadow-strong</span></div><div class="inv-cell inv-desc">浮层与卡片的投影色令牌（rgba，day 暖黑低透明、night 纯黑高透明）</div><div class="inv-cell inv-code"><code>box-shadow: 0 2px 8px var(--shadow)</code></div><div class="inv-cell inv-usage">弹层、抽屉、浮动提示</div><div class="inv-cell inv-map">.floating-approval-guide / .session .goal-info-panel</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-shadow-box" style="box-shadow: var(--shadow-overlay)">overlay 阴影</span> <span class="inv-swatch"><span class="inv-swatch-chip" style="background: var(--overlay)"></span><code>var(--overlay)</code><small>遮罩</small></span></div><div class="inv-cell inv-desc">模态投影组合值与半屏遮罩色；遮罩令牌随主题适配</div><div class="inv-cell inv-code"><code>box-shadow: var(--shadow-overlay)</code></div><div class="inv-cell inv-usage">模态框、抽屉、全屏遮罩</div><div class="inv-cell inv-map">.goal-info-backdrop</div></article></section>
+<section class="inv-section" id="tokens-motion" data-focus="motion"><h2>令牌 · 动效</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><p>过渡时长令牌：hover/选中/展开统一 150ms；--touch-target-size: 44px 保证触控目标。</p></div><div class="inv-cell inv-desc">全局动效档位与触控目标尺寸；无 keyframes 改动</div><div class="inv-cell inv-code"><code>transition: background var(--motion-fast) ease</code></div><div class="inv-cell inv-usage">控件 hover、分段切换</div><div class="inv-cell inv-map">.ui-segmented 过渡</div></article></section>
+<section class="inv-section" id="family-button" data-focus="button"><h2>原语 · 按钮</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn" type="button">主操作</button></div><div class="inv-cell inv-desc">实底主按钮：背景 --text、文字 --solid-contrast（day 深底白字 / night 浅底深字），悬浮变 accent</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn"&gt;主操作&lt;/button&gt;</code></div><div class="inv-cell inv-usage">页面主操作、提交</div><div class="inv-cell inv-map">.primary（现有实底主按钮）</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn ui-btn-ghost" type="button">次操作</button></div><div class="inv-cell inv-desc">描边按钮：透明底 + --control-border 描边，hover 浮 --surface-hover</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-btn-ghost"&gt;次操作&lt;/button&gt;</code></div><div class="inv-cell inv-usage">次要操作、取消</div><div class="inv-cell inv-map">.secondary</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn ui-btn-danger" type="button">危险操作</button></div><div class="inv-cell inv-desc">danger 描边按钮：--danger-soft 底 + --danger-border 描边 + --danger 文字</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-btn-danger"&gt;危险操作&lt;/button&gt;</code></div><div class="inv-cell inv-usage">删除、终止</div><div class="inv-cell inv-map">.failure-guidance-actions button</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn ui-btn-pill" type="button">⌘</button></div><div class="inv-cell inv-desc">99px 图标胶囊按钮（产品胶囊惯例 99px）：28px 圆形图标底</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-btn-pill"&gt;⌘&lt;/button&gt;</code></div><div class="inv-cell inv-usage">浮动图标、缩放控件</div><div class="inv-cell inv-map">新增</div></article></section>
+<section class="inv-section" id="family-chip" data-focus="chip"><h2>原语 · 徽章</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip "><span class="d"></span>默认</span></div><div class="inv-cell inv-desc">徽章基类：soft 底 + 语义色文字 + 6px 圆点 .d；radius small</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip"&gt;&lt;span class="d"&gt;&lt;/span&gt;标签&lt;/span&gt;</code></div><div class="inv-cell inv-usage">状态徽章、属性标签</div><div class="inv-cell inv-map">.tag（项目文件夹标签）</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-ok"><span class="d"></span>通过</span></div><div class="inv-cell inv-desc">成功徽章：--success-soft 底 + --success 文字与圆点</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-ok"&gt;&lt;span class="d"&gt;&lt;/span&gt;通过&lt;/span&gt;</code></div><div class="inv-cell inv-usage">completed 状态</div><div class="inv-cell inv-map">.status-dot.completed</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-warn"><span class="d"></span>等待</span></div><div class="inv-cell inv-desc">等待徽章：--warning-soft 底 + --warning</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-warn"&gt;&lt;span class="d"&gt;&lt;/span&gt;等待&lt;/span&gt;</code></div><div class="inv-cell inv-usage">needs-input 状态</div><div class="inv-cell inv-map">.status-dot.needs-input</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-bad"><span class="d"></span>失败</span></div><div class="inv-cell inv-desc">失败徽章：--danger-soft 底 + --danger</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-bad"&gt;&lt;span class="d"&gt;&lt;/span&gt;失败&lt;/span&gt;</code></div><div class="inv-cell inv-usage">failed 状态</div><div class="inv-cell inv-map">.status-dot.failed</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-accent"><span class="d"></span>运行中</span></div><div class="inv-cell inv-desc">accent 徽章：--accent-soft 底 + --accent-ink</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-accent"&gt;&lt;span class="d"&gt;&lt;/span&gt;运行中&lt;/span&gt;</code></div><div class="inv-cell inv-usage">running 状态、模型事件</div><div class="inv-cell inv-map">.timeline-run-status.running</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-plain"><span class="d"></span>中性</span></div><div class="inv-cell inv-desc">中性徽章：--surface-wash 底 + --muted</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-plain"&gt;&lt;span class="d"&gt;&lt;/span&gt;中性&lt;/span&gt;</code></div><div class="inv-cell inv-usage">无状态标签</div><div class="inv-cell inv-map">.status-dot.ready</div></article></section>
+<section class="inv-section" id="family-card" data-focus="card"><h2>原语 · 卡片</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card" style="max-width:280px"><div class="ui-caption">卡片标题</div><p class="inv-demo-text">1px --line 描边、radius overlay、--surface-raised 底的容器卡。</p></div></div><div class="inv-cell inv-desc">卡片容器：1px line 边、radius overlay、surface-raised 底，自带 16px 内边距</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">面板、设置分组、审批卡</div><div class="inv-cell inv-map">.action-approval / .sandbox-review</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card ui-card-padless" style="max-width:280px"><div style="padding: var(--space-3)"><p class="inv-demo-text">去内边距变体：内边距交由内容区块自排（列表、表格、图表面）。</p></div></div></div><div class="inv-cell inv-desc">去内边距变体：padding 0，适配通栏内容</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card ui-card-padless"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">内嵌列表、通栏内容</div><div class="inv-cell inv-map">新增</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card ui-card-padless" style="max-width:280px"><div style="padding: var(--space-3)"><p class="inv-demo-text">卡片内容</p></div><div class="ui-card-sep">分隔行（虚线顶边 + surface 底）</div></div></div><div class="inv-cell inv-desc">虚线分隔行：dashed 顶边 + surface 底 + muted 文字</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card-sep"&gt;脚注&lt;/div&gt;</code></div><div class="inv-cell inv-usage">卡片页脚、操作行</div><div class="inv-cell inv-map">新增</div></article></section>
+<section class="inv-section" id="family-typography" data-focus="typography"><h2>原语 · 排版</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div><div class="ui-caption">区块标题</div><p class="inv-demo-text">区块小标题：muted、字重 medium、大写间隔。</p></div></div><div class="inv-cell inv-desc">区块小标题：muted 色 + medium 字重 + letter-spacing</div><div class="inv-cell inv-code"><code>&lt;div class="ui-caption"&gt;区块标题&lt;/div&gt;</code></div><div class="inv-cell inv-usage">卡片分区、表单分组</div><div class="inv-cell inv-map">.project-section-hint</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p class="ui-quote">引用回复或摘要文字：左线 2px accent-border，次级文字色。</p></div><div class="inv-cell inv-desc">左线引用：2px accent 左线 + 次级文字</div><div class="inv-cell inv-code"><code>&lt;blockquote class="ui-quote"&gt;…&lt;/blockquote&gt;</code></div><div class="inv-cell inv-usage">引用回复、说明性摘录</div><div class="inv-cell inv-map">新增</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p>行内码示例 <code class="ui-code">pnpm build</code> 与 <code class="ui-code">var(--panel)</code>。</p></div><div class="inv-cell inv-desc">行内码：mono 栈 + surface-wash 底 + accent-ink 文字 + radius small</div><div class="inv-cell inv-code"><code>&lt;code class="ui-code"&gt;code&lt;/code&gt;</code></div><div class="inv-cell inv-usage">行内代码、文件名、命令</div><div class="inv-cell inv-map">.markdown-body :not(pre) > code</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><p>会话指标 <span class="ui-metric">12,345</span> tokens · <span class="ui-metric">98.6%</span></p></div><div class="inv-cell inv-desc">mono 数字：等宽 + tabular-nums，数字列对齐</div><div class="inv-cell inv-code"><code>&lt;span class="ui-metric"&gt;12,345&lt;/span&gt;</code></div><div class="inv-cell inv-usage">指标、计数、token 用量</div><div class="inv-cell inv-map">.session-metrics（现有 mono 数字）</div></article></section>
+<section class="inv-section" id="family-form" data-focus="form"><h2>原语 · 表单</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><input class="ui-input" placeholder="输入目标意图…" /></div><div class="inv-cell inv-desc">单行输入：--control-border 描边、radius control、focus 环 --focus-ring + accent-border</div><div class="inv-cell inv-code"><code>&lt;input class="ui-input" /&gt;</code></div><div class="inv-cell inv-usage">搜索框、名称输入</div><div class="inv-cell inv-map">.question-other-input / .goal-search</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><textarea class="ui-textarea" placeholder="多行输入…"></textarea></div><div class="inv-cell inv-desc">多行输入：同输入边框体系，可纵向缩放</div><div class="inv-cell inv-code"><code>&lt;textarea class="ui-textarea"&gt;&lt;/textarea&gt;</code></div><div class="inv-cell inv-usage">意图编辑、反馈输入</div><div class="inv-cell inv-map">.composer textarea</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><select class="ui-select"><option>选项一</option><option>选项二</option></select></div><div class="inv-cell inv-desc">下拉选择：统一边框与 focus 环，保留原生箭头（随 color-scheme 主题化）</div><div class="inv-cell inv-code"><code>&lt;select class="ui-select"&gt;…&lt;/select&gt;</code></div><div class="inv-cell inv-usage">筛选、模型选择</div><div class="inv-cell inv-map">[data-slot=native-select]</div></article></section>
+<section class="inv-section" id="family-data" data-focus="data"><h2>原语 · 数据展示</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><dl class="ui-fields" style="max-width:360px"><div><dt>工作目录</dt><dd>/Users/demo/project</dd></div><div><dt>分支</dt><dd>dev</dd></div><div><dt>运行状态</dt><dd>completed</dd></div></dl></div><div class="inv-cell inv-desc">dl 键值行：dashed 分隔，dt muted / dd 正文</div><div class="inv-cell inv-code"><code>&lt;dl class="ui-fields"&gt;&lt;div&gt;&lt;dt&gt;键&lt;/dt&gt;&lt;dd&gt;值&lt;/dd&gt;&lt;/div&gt;&lt;/dl&gt;</code></div><div class="inv-cell inv-usage">详情面板、目标信息</div><div class="inv-cell inv-map">.goal-info-panel 详情区</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><pre class="ui-payload" style="max-width:360px">{"goalId":"style-review","runId":"run-1"}</pre></div><div class="inv-cell inv-desc">mono 预览块：panel 底、radius control、滚动裁剪</div><div class="inv-cell inv-code"><code>&lt;pre class="ui-payload"&gt;…&lt;/pre&gt;</code></div><div class="inv-cell inv-usage">请求体、模型输入预览</div><div class="inv-cell inv-map">.action-input-preview pre</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-diff" style="max-width:360px"><div class="add">+ 新增一行</div><div class="del">- 删除一行</div><div>  保留行</div></div></div><div class="inv-cell inv-desc">diff 着色行：.add 用 success-soft、.del 用 danger-soft</div><div class="inv-cell inv-code"><code>&lt;div class="ui-diff"&gt;&lt;div class="add"&gt;+ …&lt;/div&gt;&lt;/div&gt;</code></div><div class="inv-cell inv-usage">代码差异、产物对比</div><div class="inv-cell inv-map">.timeline diff 行</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><dl class="ui-kv"><dt>运行时长</dt><dd><span class="ui-metric">2m 14s</span></dd></dl></div><div class="inv-cell inv-desc">行内键值对：dt muted + dd 正文，基线对齐</div><div class="inv-cell inv-code"><code>&lt;dl class="ui-kv"&gt;&lt;dt&gt;键&lt;/dt&gt;&lt;dd&gt;值&lt;/dd&gt;&lt;/dl&gt;</code></div><div class="inv-cell inv-usage">状态行、指标行</div><div class="inv-cell inv-map">.timeline-fact</div></article></section>
+<section class="inv-section" id="family-feedback" data-focus="feedback"><h2>原语 · 反馈</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-notice" style="max-width:360px"><span>ℹ</span><div>中性提示横幅：surface 底 + line 描边，次级文字。</div></div></div><div class="inv-cell inv-desc">提示横幅基类：radius control，四栏变体着色</div><div class="inv-cell inv-code"><code>&lt;div class="ui-notice"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">空态提示、说明横幅</div><div class="inv-cell inv-map">.session-intro</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-notice ui-notice-ok" style="max-width:360px"><span>✓</span><div>成功横幅：success-soft 底 + success-border 描边。</div></div></div><div class="inv-cell inv-desc">成功横幅变体</div><div class="inv-cell inv-code"><code>&lt;div class="ui-notice ui-notice-ok"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">完成提示</div><div class="inv-cell inv-map">新增</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-notice ui-notice-warn" style="max-width:360px"><span>⚠</span><div>等待横幅：warning-soft 底 + warning-border 描边 + warning 文字。</div></div></div><div class="inv-cell inv-desc">等待/需输入横幅变体</div><div class="inv-cell inv-code"><code>&lt;div class="ui-notice ui-notice-warn"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">审批等待、需输入</div><div class="inv-cell inv-map">.list-notice / .approval</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-notice ui-notice-bad" style="max-width:360px"><span>✕</span><div>错误横幅：danger-soft 底 + danger-border 描边 + danger 文字。</div></div></div><div class="inv-cell inv-desc">错误横幅变体</div><div class="inv-cell inv-code"><code>&lt;div class="ui-notice ui-notice-bad"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">失败提示、连接错误</div><div class="inv-cell inv-map">.page-error / .manage-error-overlay</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-pending" style="max-width:360px"><span class="loading-mark"></span>等待模型响应…</div></div><div class="inv-cell inv-desc">warn 底等待行：warning-soft 底 + warning 文字，行内等待指示</div><div class="inv-cell inv-code"><code>&lt;div class="ui-pending"&gt;等待…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">流式等待、队列行</div><div class="inv-cell inv-map">.floating-approval-guide（等待行）</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-empty" style="min-height:96px"><p>暂无内容</p><small>空态引导文案</small></div></div><div class="inv-cell inv-desc">空态容器（已有）：居中 muted 引导</div><div class="inv-cell inv-code"><code>&lt;div class="ui-empty"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">空列表、空搜索结果</div><div class="inv-cell inv-map">已有：.session-empty 等场景</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-feedback" style="padding: var(--space-3)"><p class="inv-demo-text">反馈区容器（已有）：surface 底 + xs 字号的通用反馈块。</p></div></div><div class="inv-cell inv-desc">反馈区容器（已有）：surface 底、xs 字号、1.5 行高</div><div class="inv-cell inv-code"><code>&lt;div class="ui-feedback"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">工作区状态反馈</div><div class="inv-cell inv-map">已有</div></article></section>
+<section class="inv-section" id="family-nav" data-focus="nav"><h2>原语 · 导航</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div class="inv-tab-row"><button class="ui-tab" aria-selected="true" type="button">会话</button><button class="ui-tab" type="button">轨迹</button><button class="ui-tab" type="button">架构</button></div></div><div class="inv-cell inv-desc">下划线选中标签：选中 accent-ink 下划线 + medium 字重</div><div class="inv-cell inv-code"><code>&lt;button class="ui-tab" aria-selected="true"&gt;…&lt;/button&gt;</code></div><div class="inv-cell inv-usage">视图切换、子页签</div><div class="inv-cell inv-map">.topbar-view-switch 按钮</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><nav class="ui-crumb"><a href="#">项目</a><span class="sep">/</span><a href="#">目标</a><span class="sep">/</span><strong>运行详情</strong></nav></div><div class="inv-cell inv-desc">面包屑：链接 muted、当前项正文加粗、分隔符 subtle</div><div class="inv-cell inv-code"><code>&lt;nav class="ui-crumb"&gt;…&lt;/nav&gt;</code></div><div class="inv-cell inv-usage">路径导航</div><div class="inv-cell inv-map">.breadcrumb</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-toolbar" style="padding: var(--space-2) 0"><span class="inv-demo-text">工具栏（已有）：line 底边 + xs 字号的横条容器。</span></div></div><div class="inv-cell inv-desc">工具栏容器（已有）：底边 line、xs 字号</div><div class="inv-cell inv-code"><code>&lt;div class="ui-toolbar"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">列表上方操作条</div><div class="inv-cell inv-map">已有：.session-workspace 区</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-segmented"><button type="button" aria-pressed="true">日</button><button type="button">周</button><button type="button">月</button></div></div><div class="inv-cell inv-desc">分段控件（已有）：line 描边胶囊容器，选中项 accent-selected 底</div><div class="inv-cell inv-code"><code>&lt;div class="ui-segmented"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">互斥视图切换、密度切换</div><div class="inv-cell inv-map">已有</div></article></section>
+</main>
+<script>
+(function () {
+  var root = document.documentElement;
+  function applyHash() {
+    var hash = window.location.hash.replace(/^#/, "");
+    var params = {};
+    hash.split("&").forEach(function (part) {
+      var eq = part.indexOf("=");
+      if (eq !== -1) params[part.slice(0, eq)] = decodeURIComponent(part.slice(eq + 1));
+    });
+    if (params.theme === "night" || params.theme === "day") root.dataset.theme = params.theme;
+    var focus = params.focus;
+    var mode = false;
+    if (focus) {
+      mode = true;
+      document.querySelectorAll(".inv-section").forEach(function (section) {
+        section.classList.toggle("inv-hidden", section.getAttribute("data-focus") !== focus);
+      });
+      var name = document.getElementById("inv-focus-name");
+      if (name) name.textContent = focus;
+    } else {
+      document.querySelectorAll(".inv-section").forEach(function (section) { section.classList.remove("inv-hidden"); });
+    }
+    document.body.setAttribute("data-focus-mode", mode ? "true" : "false");
+  }
+  window.addEventListener("hashchange", applyHash);
+  document.querySelector("[data-action=toggle-theme]").addEventListener("click", function () {
+    var next = root.dataset.theme === "night" ? "day" : "night";
+    var hash = window.location.hash.replace(/^#/, "");
+    var params = {};
+    hash.split("&").forEach(function (part) {
+      var eq = part.indexOf("=");
+      if (eq !== -1) params[part.slice(0, eq)] = part.slice(eq + 1);
+    });
+    params.theme = next;
+    window.location.hash = Object.keys(params).map(function (key) { return key + "=" + encodeURIComponent(params[key]); }).join("&");
+  });
+  var clearLink = document.querySelector("[data-action=clear-focus]");
+  if (clearLink) clearLink.addEventListener("click", function (event) {
+    event.preventDefault();
+    var hash = window.location.hash.replace(/^#/, "");
+    var kept = hash.split("&").filter(function (part) { return part.indexOf("focus=") === -1 && part.length > 0; });
+    window.location.hash = kept.join("&");
+  });
+  applyHash();
+})();
+</script>
+</body>
+</html>
