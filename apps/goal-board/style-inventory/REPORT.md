@@ -1,0 +1,82 @@
+# goal-board-style-system 执行报告（评审包）
+
+分支 `feat/goal-board-style-system`（worktree `.worktrees/goal-board-style-system`）。本报告覆盖 spec TODO 1-10 的改动摘要、night 微调记录、检查命令与结果、截图清单与 app 截图方法。
+
+## 一、改动摘要
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| 令牌 | `apps/goal-board/src/ui.css` | `:root` 的 `var(--gray-*)` 映射整体替换为 day 字面值（暖纸底 + 紫罗兰 accent + `--radius-*` 升为 7/8/10 + 阴影/遮罩改 rgba 暖黑）；新增 `[data-theme="night"]` 夜色板块（`color-scheme: dark`，同一批语义令牌全覆盖）；新增 `--font-mono` 令牌。`@radix-ui/colors` 的 `@import` 按要求保留（已无引用，构建不报错）；`@theme inline` 块未动；`--border-width`、字号/间距/字重、`--motion-fast`、`--touch-target-size`、`--shadow-overlay` 未动 |
+| 字体 | `apps/goal-board/src/style.css` | `:root` font-family 由 `"Avenir Next",…` 换为系统栈 `-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif`；`color-scheme: light` 保持 day 默认 |
+| 圆角 | `style.css`(33) / `trajectory.css`(13) / `workspace.css`(4) / `archviewer/architecture.css`(1) | 51 处 `border-radius: 0` 逐处按语义换 `var(--radius-control)`（控件/输入/横幅/代码块/卡片）、`var(--radius-small)`（小标记/圆点容器/行内码/头像/列表行）、`var(--radius-overlay)`（大面板/模态）。两处特殊：style.css `.activity-dock-plan` 的复合角 `0 0 small small` 改写为等价 logical properties（`border-end-start/end-end-radius`）；workspace.css 的 3 处全屏/贴边布局区（`.workspace-canvas`、`.workspace-sidebar-dialog`、媒体查询内 `.workspace-canvas`）删除与默认值相同的冗余零声明（视觉零变化）。四文件 `border-radius: 0` 计数归零 |
+| 原语 | `apps/goal-board/src/patterns.css` | 保留既有 `.ui-toolbar/.ui-segmented/.ui-empty/.ui-feedback`，新增 8 族 31 类 `ui-` 原语（按钮 4 / 徽章 7 / 卡片 3 / 排版 4 / 表单 3 / 数据展示 4 / 反馈 5 / 导航 4 + 变体），全部只消费语义令牌，颜色零硬编码 |
+| 清单 | `apps/goal-board/style-inventory/` | 新增 `check-contrast.mjs`（AA 对比度）、`generate-inventory.mjs`（清单生成 + 防漂移自校验）、`index.html`（单文件零依赖清单页产物）、`webapp-smoke.mjs`（真 app 截图）、`shoot-inventory.mjs`（分块截图 + 零依赖验证）、`review/`（36 张截图）、本报告 |
+
+组件 DOM 结构、类名引用与交互逻辑零改动；LazyGoal logo 资源与品牌样式零改动；specs/ 未动。
+
+## 二、night 值微调记录（day 值零改动）
+
+| 令牌 | 初始稿 | 微调后 | 原因 |
+|---|---|---|---|
+| `--event-model-soft` | `#2C2850` | `#232050` | `--event-model: #8B80F5` 文字在其 soft 底上对比度 4.26:1 < AA 4.5:1，加深一档后 4.67:1 达标 |
+
+微调后两主题最低配对：day 4.59:1（`--warning`/`--warning-soft`）、night 4.67:1（`--event-model`/`--event-model-soft`）。day 调色板为已定稿值，逐字采用、未做任何修改。
+
+## 三、检查命令与结果
+
+| # | 检查 | 命令 | 结果 |
+|---|---|---|---|
+| 基线 | 构建基线 | `cd apps/goal-board && pnpm build`（tsc --noEmit && vite build） | 通过（先以 `npm install` 装独立 lock；见环境注记） |
+| 1 | 双调色板 | `pnpm build` + grep 抽查 `:root` / `[data-theme="night"]` 关键值 + `grep -c "var(--gray-" src/ui.css` | build ✓；day/night 关键值逐字命中；gray 直引 0 |
+| 2 | 圆角归一 | `grep -c "border-radius: 0"` × 4 文件 + `pnpm build` | 0/0/0/0 ✓，build ✓ |
+| 3 | 原语唯一 | 类名定义全局 grep（python 精确断言 31 类仅在 patterns.css）+ `pnpm build` | PASS(31 类) ✓，build ✓ |
+| 4 | app 截图 | `node style-inventory/webapp-smoke.mjs` | 产出 8 张（4 视图 × 2 主题）；读图验收归父代理 |
+| 5 | AA 对比度 | `node style-inventory/check-contrast.mjs` | 全部配对 ≥4.5（正文）/≥3.0（图形），exit 0 |
+| 6 | 防漂移 | `node generate-inventory.mjs` ×2 后 diff；改 `--panel` 一位后重跑；还原后重跑 | 重跑 diff 空 ✓；漂移时 exit 1 ✓；还原幂等 ✓ |
+| 7 | 清单内容 | 生成物结构统计 | 14 区块（6 令牌类 + 8 族）✓；58 内容行；映射栏 58 行全非空（53 行标注现有产品类 + 5 行“新增”）≥10 ✓ |
+| 8 | 分块截图 | `node style-inventory/shoot-inventory.mjs` | 28 张（14 区块 × 2 主题）✓ |
+| 9 | 零依赖 | headless CDP：DOM 断言 `external/links/scripts=0`、`Runtime.consoleAPICalled(error)` 与 `exceptionThrown` 计数 | external 0 / link 0 / script-src 0；console error 0；异常 0；night 切换生效（body 背景 `rgb(25,24,22)`）✓ |
+
+## 四、截图清单（相对 `apps/goal-board/style-inventory/`）
+
+### 真 app 4 视图 × 2 主题（`review/`）
+
+- `review/app-shell-day.png` / `review/app-shell-night.png` — 壳层（项目概览）
+- `review/app-session-day.png` / `review/app-session-night.png` — 会话（选中 draft goal）
+- `review/app-trajectory-day.png` / `review/app-trajectory-night.png` — 轨迹
+- `review/app-arch-day.png` / `review/app-arch-night.png` — 架构
+
+### 清单分块 6 令牌类 × 2（`review/`）
+
+- `review/tokens-color-day.png` / `review/tokens-color-night.png`
+- `review/tokens-radius-day.png` / `review/tokens-radius-night.png`
+- `review/tokens-font-day.png` / `review/tokens-font-night.png`
+- `review/tokens-space-day.png` / `review/tokens-space-night.png`
+- `review/tokens-shadow-day.png` / `review/tokens-shadow-night.png`
+- `review/tokens-motion-day.png` / `review/tokens-motion-night.png`
+
+### 清单分块 8 原语族 × 2（`review/`）
+
+- `review/family-button-day.png` / `review/family-button-night.png`
+- `review/family-chip-day.png` / `review/family-chip-night.png`
+- `review/family-card-day.png` / `review/family-card-night.png`
+- `review/family-typography-day.png` / `review/family-typography-night.png`
+- `review/family-form-day.png` / `review/family-form-night.png`
+- `review/family-data-day.png` / `review/family-data-night.png`
+- `review/family-feedback-day.png` / `review/family-feedback-night.png`
+- `review/family-nav-day.png` / `review/family-nav-night.png`
+
+## 五、app 截图方法（web 模式全链路）
+
+1. **依赖装配（worktree 内）**：root `pnpm install`（根工具链 tsx/typescript 等）；`apps/goal-board` 为独立 npm 项目，用 `npm install` 按其 `package-lock.json` 锁定安装（root pnpm 装到的 typescript 7 与 app 锁定的 5.9 不兼容，独立安装避免 TS5102）；`packages/` 下 11 个声明外部依赖的包逐个 `npm install --omit=dev`（tsx 直跑 sidecar 时 Node 需逐包解析 `html-to-text` 等外部依赖；`packages/permission` 仅依赖内部 `@lazygoal/*`、实际走相对 import，跳过）。`pnpm-workspace.yaml` 为本地环境文件（`allowBuilds: esbuild: true`，修复 pnpm 11 verify-deps-before-run 拦截），git 未跟踪、未提交。
+2. **sidecar**：`tsx src/desktop-sidecar-entry.ts` 直跑（cwd=apps/goal-server），stdin 写入 `{"kind":"start","protocol":1,"token":"<43 字符 base64url>"}`，读 stdout `LAZYGOAL_SIDECAR_READY` 行取端口。环境：`LAZYGOAL_HOME` 指向脚本自建隔离 Home（`agent-profiles/default.json` + `settings.json`（0600，openai-compatible 假端点 `http://127.0.0.1:9/v1`））；`LAZYGOAL_ALLOWED_ORIGINS=http://localhost:4173` 放行 vite dev 源的 CORS。
+3. **项目与 goal**：按 registry API 注册并打开临时项目目录（`POST /api/project-registry` → `POST …/folders` → `PUT …/main-folder` → `POST …/open`），再 `POST /api/projects/:id/goals` 创建一个不执行的 draft goal 供会话/轨迹/架构视图取数。
+4. **web 门控突破（关键）**：`main.tsx` 的 DesktopShell 在纯浏览器（非 Tauri）会卡在 "Cannot connect" 门控。脚本用 CDP `Page.addScriptToEvaluateOnNewDocument` 在任何页面脚本运行前注入伪造的 `window.__TAURI_INTERNALS__` 桥：`invoke("backend_connection")` 返回真 sidecar 的 `{baseUrl, accessToken, hostEpoch}`，`plugin:event|listen` 返回事件 id；同时预置 cookie `lazygoal_desktop_project=<projectId>`，让页面自动恢复并打开项目。API 请求本身仍以真 Bearer token 直连真 sidecar HTTP 端点（token 同时经 URL hash 提供，`readAccessToken` 双通道一致）。
+5. **截图驱动**：Chrome `--headless=new --remote-debugging-pipe`（CDP over pipe，Node 零依赖手写客户端：JSON 消息以 NUL 分帧）；vite dev 起 4173；视图导航用 `Runtime.evaluate` 触发元素 `.click()`（React 合成事件正常响应）：侧栏 `.project-list-goal` → 会话；`[aria-label="Trajectory"]` tab → 轨迹；`[aria-label="Goal view"]` 内 Architecture 按钮 → 架构。night 主题经 `Runtime.evaluate` 设 `document.documentElement.dataset.theme="night"`（清单页另支持 `#theme=` / `#focus=` URL 参数，分块截图即用此参数）。
+
+## 六、阻塞点与环境注记
+
+- **无未解决阻塞**。全部 10 项任务完成并过基本检查。
+- 任务书提到的现成模板 `apps/desktop/ui-harness/.artifacts/2026-12-07-ux-lab/shared/project-template` 在 worktree 中不存在（主 checkout 的未跟踪产物，worktree 不共享）；未触碰主 checkout，改为参照 `apps/goal-server/test` 集成测试 fixture 的 Home/settings 结构自建隔离环境，链路验证等效。
+- `@radix-ui/colors` 的 `@import` 按 spec 要求保留；当前已无 `--gray-*` 引用（grep 0），vite 构建正常。
+- 分块截图使用 `Page.captureScreenshot` 的 `captureBeyondViewport`，focus 区块整段可见；截图均由父代理读图验收（执行代理按纪律不读取图片）。
