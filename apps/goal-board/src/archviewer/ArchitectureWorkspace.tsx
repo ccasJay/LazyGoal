@@ -695,11 +695,11 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
       <div className="architecture-detail-title">
         <span title={moduleTitle}>{moduleTitle ?? file.path}</span>
       </div>
-      {moduleTitle !== undefined && <code className="architecture-file-path">{file.path}</code>}
+      {moduleTitle !== undefined && <code className="architecture-file-path ui-code">{file.path}</code>}
       {file.crap === undefined ? (
         <p className="architecture-empty">No CRAP data</p>
       ) : (
-        <dl className="architecture-file-metrics">
+        <dl className="architecture-file-metrics ui-fields">
           <div>
             <dt>Highest CRAP function</dt>
             <dd>{file.crap.functionName}</dd>
@@ -822,7 +822,7 @@ function ExternalCrateDetails({ crate }: ExternalCrateDetailsProps) {
       <div className="architecture-detail-title">
         <span title={crate.alias}>{crate.alias}</span>
       </div>
-      <dl className="architecture-file-metrics">
+      <dl className="architecture-file-metrics ui-fields">
         <div>
           <dt>Package</dt>
           <dd>{crate.package}</dd>

@@ -428,7 +428,7 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         {node.kind === "file" && node.crap !== undefined ? (
           <span className="architecture-node-heading">
             <span className="architecture-node-label">{title}</span>
-            <span className="architecture-node-crap" data-freshness={node.crapFreshness}>
+            <span className="architecture-node-crap ui-chip" data-freshness={node.crapFreshness}>
               CRAP {formatCrapScore(node.crap)}
               {node.crapFreshness === "stale" && " · Stale"}
             </span>
