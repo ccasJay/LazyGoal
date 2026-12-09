@@ -50,6 +50,8 @@ import type {
 } from "../../../packages/storage/src/trigger-store";
 import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { createProjectGoalApiPort } from "./project-goal-api";
+import { readProjectGoalFileRoot } from "./project-file-root";
+import type { GoalFileRoot } from "../../../packages/browser/src/index";
 import {
     additionalFolderRoots,
     isFolderMounted,
@@ -513,6 +515,8 @@ export interface ProjectReadApiDependencies {
      * 读取失败同样回落到执行根，避免一次登记表读取失败让页面整体不可用。
      */
     readonly mainFolderRoot: () => Promise<string>;
+    /** 返回仍获当前挂载授权的冻结执行根；缺失、关闭与失效时拒绝。 */
+    readonly goalFileRoot: (goalId: string) => Promise<GoalFileRoot>;
     /** 该项目独立的数据目录；架构路由从此读取指标快照。 */
     readonly workspaceDataDirectory: string;
     /** 正式工作区 Goal Store；只读路由用它验证 Goal 与已提交引用。 */
@@ -801,6 +805,12 @@ export class ProjectInstance {
         return {
             workspaceRoot: this.runtime.workspaceRoot,
             mainFolderRoot: async () => await this.currentMainFolderRoot(),
+            goalFileRoot: goalId => readProjectGoalFileRoot(goalId, this.goals, this.runtime.dataDirectory, async root => {
+                if (this.isClosing) return false;
+                if (this.registry === undefined) return root === this.runtime.workspaceRoot;
+                const registered = await readRegisteredProject(this.registry, this.projectIdentity);
+                return !this.isClosing && isFolderMounted(registered, root);
+            }),
             workspaceDataDirectory: this.runtime.dataDirectory,
             workspaceGoalStore: this.runtime.workspaceGoalStore,
             workspaceTrajectoryStore: this.runtime.workspaceTrajectoryStore,

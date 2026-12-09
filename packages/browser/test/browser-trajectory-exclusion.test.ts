@@ -48,3 +48,29 @@ test("trajectory routes exclude abandoned facts from pages, counts, timeline and
         },
     );
 });
+
+test("related action detail returns only records visible at the Goal's commit boundary", async () => {
+    const base = goal(3);
+    const actionId = "read-file", toolId = "read_file";
+    const observation = { kind: "success" as const, summary: "Read fixture", output: { text: "synthetic-record" } };
+    const events = [
+        fact(1, { goalId, runId, phase: "executing", eventType: "tool_started", payload: { type: "tool_started", actionId, toolId, input: { path: "a.ts" } } }),
+        fact(2, { goalId, runId, phase: "executing", eventType: "tool_finished", payload: { type: "tool_finished", actionId, toolId, observation } }),
+        fact(3, { goalId, runId, phase: "executing", eventType: "observation_recorded", payload: { type: "observation_recorded", actionId, observation } }),
+    ];
+    await withTrajectory(base, { [runId]: events }, async ({ app }) => {
+        const full = await app.request(`/api/goals/${goalId}/trajectory/events/1?runId=${runId}`);
+        assert.equal(full.status, 200);
+        assert.match(await full.text(), /synthetic-record/);
+    });
+    const value = { ...base, state: { ...base.state, run: { ...base.state.run, excludedFactSequences: [2, 3] } } };
+    await withTrajectory(value, { [runId]: events }, async ({ app }) => {
+        const detail = await app.request(`/api/goals/${goalId}/trajectory/events/1?runId=${runId}`);
+        assert.equal(detail.status, 200);
+        const body = await detail.json() as { related: Record<string, unknown>; result?: unknown };
+        assert.equal(body.result, undefined);
+        assert.equal(body.related.toolFinished, undefined);
+        assert.equal(body.related.observation, undefined);
+        assert.equal((await app.request(`/api/goals/${goalId}/trajectory/events/3?runId=${runId}`)).status, 404);
+    });
+});

@@ -41,6 +41,7 @@ import {
 } from "./rust-source";
 import type { RustTraitImplementation, RustUseDeclaration } from "./rust-source";
 import { hashSource } from "./source-fingerprint";
+import { attachFunctionAnchors } from "./function-anchors";
 import {
     ArchviewerConfigError,
     resolveWorkspaceComponents,
@@ -60,6 +61,8 @@ interface WorkspaceSourceIndex {
 
 /** 架构扫描读取指标快照所需的工作区数据目录。 */
 export interface ArchitectureScanOptions {
+    /** 仅已鉴权的 Goal 级查询提供；签发绑定同一源文件指纹、成员与行号的预览凭据。 */
+    readonly signFunction?: (path: string, hash: string, identity: string, line: number) => string | undefined;
     /** 当前工作区的数据目录；省略时不附带 CRAP 指标。 */
     readonly workspaceDataDirectory?: string;
 }
@@ -306,11 +309,15 @@ export async function scanWorkspaceArchitecture(
             const publicFunctions = publicFunctionsByFile.get(file.path);
             const members = membersByFile.get(file.path);
             if (publicFunctions === undefined && members === undefined) return file;
-            return {
+            const entry = {
                 ...file,
                 ...(publicFunctions === undefined ? {} : { publicFunctions }),
                 ...(members === undefined ? {} : { members }),
             };
+            const hash = sourceHashes.get(file.path);
+            const sign = options.signFunction;
+            return sign === undefined || hash === undefined ? entry : attachFunctionAnchors(entry,
+                (identity, line) => sign(file.path, hash, identity, line));
         });
 
     return {
@@ -673,6 +680,9 @@ export function createBrowserArchitectureRoutes(
  * ```
  */
 export interface GoalArchitectureRouteOptions {
+    /** 仅在目标 Goal 的当前执行根仍获授权时提供签发器；没有授权则不附加函数入口。 */
+    readonly functionAnchors?: (goalId: string, root: string) => Promise<ArchitectureScanOptions["signFunction"]>;
+
     /** 该项目的数据目录；架构图从这里附带 CRAP 指标快照。 */
     readonly workspaceDataDirectory: string;
     /**
@@ -827,7 +837,10 @@ export function createBrowserGoalArchitectureRoutes(
         const source = await readExecutionSource(context.req.param("goalId"));
         if (!source.ok) return context.json(source.body, source.status);
         try {
-            const graph = await scanWorkspaceArchitecture(source.root, scanOptions);
+            const signFunction = await options.functionAnchors?.(context.req.param("goalId"), source.root);
+            const graph = await scanWorkspaceArchitecture(source.root, {
+                ...scanOptions, ...(signFunction === undefined ? {} : { signFunction }),
+            });
             return context.json(graph satisfies BrowserArchitectureGraph);
         } catch (error) {
             return error instanceof ArchviewerConfigError

@@ -368,10 +368,12 @@ export class TrajectoryIndex {
             .map((row) => row.model_call_id);
     }
 
-    /** @returns 同一 Action 在水位内的全部事件行，按序号升序。 */
-    rowsByAction(actionId: string, committedThroughSequence: number): TrajectoryIndexRow[] {
-        return (this.statement(`SELECT ${SELECT_COLUMNS} FROM events WHERE action_id = ? AND sequence <= ? ORDER BY sequence ASC`)
-            .all(actionId, committedThroughSequence) as unknown as RawIndexRow[]).map(mapIndexRow);
+    /** @returns 同一 Action 在提交水位内且未被排除的关联事件，按序号升序。 */
+    rowsByAction(actionId: string, committedThroughSequence: number, excludedSequences: readonly number[] = []): TrajectoryIndexRow[] {
+        const excluded = exclusionClause(excludedSequences);
+        const filter = excluded.clause.length === 0 ? "" : ` AND ${excluded.clause}`;
+        return (this.statement(`SELECT ${SELECT_COLUMNS} FROM events WHERE action_id = ? AND sequence <= ?${filter} ORDER BY sequence ASC`)
+            .all(actionId, committedThroughSequence, ...excluded.params) as unknown as RawIndexRow[]).map(mapIndexRow);
     }
 
     /** @returns 执行单元首条显式归属事件的序号；不存在时返回 `undefined`。 */

@@ -66,3 +66,4 @@
 | BrowserArchitectureReferencePreview | 两个已扫描源文件之间第一处相对导入的只读片段；行号从 1 开始，仅用于展示。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureDependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；合法边省略。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | Architecture rule status | 规则文件缺失或无效的图级状态；仍返回完整组件、文件与依赖。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
+| Goal 文件响应 | 分离当前目录页、当前文本和已确认源码行，不公开宿主绝对路径。 | [Web 契约](../README.md) | [wire](../src/wire.ts) |

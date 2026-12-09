@@ -74,3 +74,4 @@
 | Dependency rules | 工作区根 `architecture-rules.json` 的 `appDependencies` 与 `packageDependencies`；缺失映射视为空，未声明的来源不参加判定。CLI 要求每个实际源码包都有 `packageDependencies` 条目，架构图允许仅应用规则。 | [浏览器服务边界](../README.md) | [规则加载](../src/archviewer/architecture-rules.mjs)、[依赖检查](../../../scripts/check-dependencies.mjs) |
 | Package dependency rules | 包间允许列表；同包引用豁免，空列表拒绝所有跨包出站引用；CLI 从实际源码包发现扫描范围，并要求每个包声明规则。 | [浏览器服务边界](../README.md) | [规则加载](../src/archviewer/architecture-rules.mjs)、[依赖检查](../../../scripts/check-dependencies.mjs) |
 | Architecture dependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；架构扫描不做聚合。 | [浏览器服务边界](../README.md) | [源码架构](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |
+| Goal 当前文件 | 当前执行目录中的有界文本、目录页或锚定声明；不是 Run 已提交结果。 | [浏览器服务边界](../README.md) | [文件查询](../src/browser-goal-files.ts) |

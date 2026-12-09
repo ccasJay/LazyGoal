@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import {
     createBrowserArchitectureRoutes,
     createBrowserGoalArchitectureRoutes,
+    createBrowserGoalFiles,
     createBrowserModelInputRoutes,
     createBrowserRunArtifactRoutes,
     createBrowserRunSpecRoutes,
@@ -49,7 +50,9 @@ export function createDesktopProjectReadRoutes(
     refreshMetrics: (scope: string) => Promise<CrapRefreshResult>,
     refreshGoalMetrics: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>,
 ): readonly BrowserProjectExtraRoute[] {
+    const files = createBrowserGoalFiles(dependencies.goalFileRoot);
     return [
+        { prefix: "/api", routes: files.routes },
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },
         {
             prefix: "/",
@@ -75,6 +78,7 @@ export function createDesktopProjectReadRoutes(
             routes: createBrowserGoalArchitectureRoutes(dependencies.workspaceGoalStore, {
                 workspaceDataDirectory: dependencies.workspaceDataDirectory,
                 refreshMetrics: refreshGoalMetrics,
+                functionAnchors: files.functionAnchors,
             }),
         },
         {
