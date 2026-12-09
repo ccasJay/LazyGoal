@@ -1,5 +1,5 @@
 import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowLeft, Code2, Folder, FolderTree, History } from "lucide-react";
+import { ArrowLeft, Code2, Folder, FolderTree, History, TriangleAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../components/ui/alert-dialog";
@@ -195,6 +195,7 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const relativeHistory = history && currentRelativePath(history.path, scope.root);
   const line = fn ? result?.line : current?.line;
   const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
+  const reviewing = comparison !== undefined && draft !== undefined;
   return <section className="goal-files-workbench dock-file-preview" aria-label="File Preview">
     <header className="dock-header files-toolbar">
       <h2 ref={fileHeading} tabIndex={-1}><Code2 size={16} aria-hidden="true" />File Preview</h2>
@@ -203,46 +204,49 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
       </DockButton>}
       {focusControl}
     </header>
-    <article className="files-document" aria-label={record ? "Run record" : fn ? "Function source" : "Current file"}>
+    <article className="files-document" data-comparing={reviewing || undefined} aria-label={record ? "Run record" : fn ? "Function source" : "Current file"}>
       {entryPath ? <>
-        <div className="files-document-head">
-          <div className="files-document-kind">{record ? <History size={14} aria-hidden="true" /> : fn ? <Code2 size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
-            {record ? "Run record" : fn ? "Function source" : "Current file"}</div>
-          <h3 title={entryPath}>{entryPath}</h3>
-          {record ? <div className="file-read-meta"><span>Run {record.runId}</span><span>Event {record.sequence}</span>
-            <span>Requested: {requestRange(record)}</span><span>Returned: {record.text ? `${record.startLine}–${record.endLine}` : "Empty"}</span>
-            {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}</div> : <div className="file-read-meta">
-            {fn && <><span>{fn.title}</span>{line !== undefined && <span>Line {line}</span>}</>}
-            <span title={scope.root}>Execution folder: {scope.root === undefined ? "Unavailable" : pathDisplayName(scope.root)}</span>
+        <div className="files-document-tools">
+          <div className="files-document-head">
+            <div className="files-document-kind">{record ? <History size={14} aria-hidden="true" /> : fn ? <Code2 size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
+              {record ? "Run record" : fn ? "Function source" : "Current file"}</div>
+            <h3 title={entryPath}>{entryPath}</h3>
+            {record ? <div className="file-read-meta"><span>Run {record.runId}</span><span>Event {record.sequence}</span>
+              <span>Requested: {requestRange(record)}</span><span>Returned: {record.text ? `${record.startLine}–${record.endLine}` : "Empty"}</span>
+              {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}</div> : <div className="file-read-meta">
+              {fn && <><span>{fn.title}</span>{line !== undefined && <span>Line {line}</span>}</>}
+              <span title={scope.root}>Execution folder: {scope.root === undefined ? "Unavailable" : pathDisplayName(scope.root)}</span>
+            </div>}
+            {history && (record && relativeHistory || !record) && <DockButton label={record ? "Open current file" : "Back to Run record"}
+              onClick={event => files?.open(record && relativeHistory ? { kind: "current", path: relativeHistory, line: history.startLine, record: history } :
+                { kind: "record", record: history }, event.currentTarget)}>
+              {record ? <Folder aria-hidden="true" /> : <History aria-hidden="true" />}
+            </DockButton>}
+          </div>
+          {draftPath !== undefined && (draft !== undefined || result?.text !== undefined) && <div className="files-draft-controls">
+            <span role="status" className="files-draft-status">{draft?.save?.kind === "saved"
+              ? dirty ? "Saved the submitted version. Newer edits are unsaved." : "Saved to disk."
+              : dirty ? "Unsaved changes" : !canEdit && !checking ? "Read-only" : ""}</span>
+            {canEdit && !reviewing && <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
+              {saving ? "Saving…" : "Save"}
+            </Button>}
+            {draft && (dirty || conflict || failure || comparison !== undefined) && <Button ref={compareButton} variant="ghost" size="sm" disabled={!canEdit || saving}
+              aria-disabled={editingAction !== null || undefined} aria-expanded={comparison !== undefined}
+              aria-controls={comparison === undefined ? undefined : comparisonId} onClick={compareDisk}>
+              {editingAction === "compare" ? "Checking disk…" : comparison === undefined ? "Compare with disk" : "Close comparison"}
+            </Button>}
+            {!reviewing && canEdit && (draft?.hasPrevious ?? writable?.hasPrevious) && !dirty && !saving && !conflict && !failure &&
+              <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
+            {!reviewing && result?.readOnlyReason && <Button ref={reloadButton} variant="ghost" size="sm" disabled={checking || saving} onClick={() => setReload(value => value + 1)}>Reload file</Button>}
+            {!reviewing && (dirty || conflict || failure) && <Button ref={discardButton} variant="ghost" size="sm" disabled={saving || editingAction !== null}
+              onClick={() => dirty ? setDiscard(true) : discardDraft()}>{dirty ? "Discard draft" : "Reload disk version"}</Button>}
           </div>}
-          {history && (record && relativeHistory || !record) && <DockButton label={record ? "Open current file" : "Back to Run record"}
-            onClick={event => files?.open(record && relativeHistory ? { kind: "current", path: relativeHistory, line: history.startLine, record: history } :
-              { kind: "record", record: history }, event.currentTarget)}>
-            {record ? <Folder aria-hidden="true" /> : <History aria-hidden="true" />}
-          </DockButton>}
         </div>
-        {draftPath !== undefined && (draft !== undefined || result?.text !== undefined) && <div className="files-draft-controls">
-          <span role="status" className="files-draft-status">{draft?.save?.kind === "saved"
-            ? dirty ? "Saved the submitted version. Newer edits are unsaved." : "Saved to disk."
-            : dirty ? "Unsaved changes" : !canEdit && !checking ? "Read-only" : ""}</span>
-          {canEdit && <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
-            {saving ? "Saving…" : "Save"}
-          </Button>}
-          {draft && (dirty || conflict || failure || comparison !== undefined) && <Button ref={compareButton} variant="ghost" size="sm" disabled={!canEdit || saving}
-            aria-disabled={editingAction !== null || undefined} aria-expanded={comparison !== undefined}
-            aria-controls={comparison === undefined ? undefined : comparisonId} onClick={compareDisk}>
-            {editingAction === "compare" ? "Checking disk…" : comparison === undefined ? "Compare with disk" : "Close comparison"}
-          </Button>}
-          {canEdit && (draft?.hasPrevious ?? writable?.hasPrevious) && !dirty && !saving && !conflict && !failure &&
-            <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
-          {result?.readOnlyReason && <Button ref={reloadButton} variant="ghost" size="sm" disabled={checking || saving} onClick={() => setReload(value => value + 1)}>Reload file</Button>}
-          {(dirty || conflict || failure) && <Button ref={discardButton} variant="ghost" size="sm" disabled={saving || editingAction !== null}
-            onClick={() => dirty ? setDiscard(true) : discardDraft()}>{dirty ? "Discard draft" : "Reload disk version"}</Button>}
-        </div>}
         {result?.readOnlyReason && <p className="files-draft-note" role="status">{result.readOnlyReason}</p>}
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "files-draft-conflict" : "files-draft-note"}>{feedback.text}</p>}
-        {(failure || conflict) && <p role="alert" className="files-draft-conflict">{failure?.message ??
-          "The disk file changed. Your draft was kept. Compare the versions before reloading the disk file."}</p>}
+        {(failure || conflict) && <p role="alert" className="files-draft-conflict">{reviewing && <TriangleAlert size={14} aria-hidden="true" />}
+          {failure?.message ?? (reviewing ? "The disk file changed. Your draft was kept."
+            : "The disk file changed. Your draft was kept. Compare the versions before reloading the disk file.")}</p>}
         {comparison !== undefined && draft && <FileComparison id={comparisonId} regionRef={comparisonRegion} disk={comparison}
           draft={fileDraftText(draft)} path={entryPath} onClose={closeComparison} />}
         {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
