@@ -21,11 +21,12 @@ import {
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { FilesContext, type FilesScope } from "../files/files-context";
-import { DockButton, DockSideResize } from "./DockChrome";
+import { DockButton, DockColumnResize, DockSideResize } from "./DockChrome";
 import { MainTabStrip } from "./MainTabStrip";
 import { Tabs, TabsContent } from "./ui/tabs";
 import { TooltipProvider } from "./ui/tooltip";
-import { DEFAULT_DOCK, dockAppearance, setDockPanel, type DockPanel, type FocusRegion } from "../dock-layout";
+import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, resizeDockColumn, setDockPanel,
+  type DockColumn, type DockPanel, type DockPreference, type FocusRegion } from "../dock-layout";
 import { selectWaitingArea } from "../session-waiting";
 import { selectConnectionPresentation } from "../connection-presentation";
 import "../docked-workbench.css";
@@ -56,6 +57,8 @@ const FileTreePane = lazy(() => import("../files/FileTreePane"));
 
 type FocusViewport = { element: HTMLElement; left: number; top: number };
 type PendingFocusViewport = FocusViewport & { region: FocusRegion; scope: string };
+
+type ColumnSizing = { frame: string; widths: NonNullable<DockPreference["widths"]>; detailsWidth: number };
 
 /**
  * 当前项目的工作台外壳。
@@ -96,6 +99,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
   const [activityWidth, setActivityWidth] = useState<"standard" | "wide">("standard");
   const [goalInformation, setGoalInformation] = useState(DEFAULT_GOAL_INFORMATION);
   const [dockPreference, setDockPreference] = useState(DEFAULT_DOCK);
+  const [columnSizing, setColumnSizing] = useState<ColumnSizing | null>(null);
   const [focusedDock, setFocusedDock] = useState<"chat" | "tree" | "details" | "main" | null>("chat");
   const [workbenchFocus, setWorkbenchFocus] = useState<{
     scope: string; region: FocusRegion; opener: HTMLElement;
@@ -197,8 +201,10 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
     const plan = planWorkspaceRestore(decoded, app.goalsLoaded ? app.goals : undefined, explicitNavigation.current);
     setRestoredFor(preferenceScope);
     setGoalInformation(decoded.kind === "valid" ? decoded.value.goalInformation ?? DEFAULT_GOAL_INFORMATION : DEFAULT_GOAL_INFORMATION);
-    if (!touchedDock.current && decoded.kind === "valid") {
-      setDockPreference(decoded.value.dock ?? (decoded.value.goalInformation?.open ? setDockPanel(DEFAULT_DOCK, "details", true) : DEFAULT_DOCK));
+    if (decoded.kind === "valid") {
+      const saved = decoded.value.dock ?? (decoded.value.goalInformation?.open ? setDockPanel(DEFAULT_DOCK, "details", true) : DEFAULT_DOCK);
+      setDockPreference(current => ({ ...(touchedDock.current ? current : saved),
+        widths: { ...saved.widths, ...current.widths } }));
     }
     if (plan.kind === "defaulted") {
       setPreferenceNotice(plan.notice);
@@ -358,9 +364,41 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
     : activeTab?.kind === "trajectory" || activeTab?.kind === "plan" ? "inspection" : undefined;
   const focusScope = filesScopeKey ?? (sessionVisible && app.draftSessionOpen ? "draft" : null);
   const focused = workbenchFocus?.scope === focusScope ? workbenchFocus : null;
-  const plan = dockAppearance({ width: contentWidth, preference: dockPreference, navigator: !collapsed, narrowPanel: focusedDock,
-    focusRegion: focused?.region ?? null, mainRegion, enabled: controlsEnabled, project: !sessionVisible,
-    draft: app.draftSessionOpen, detailsWidth: goalInformation.width });
+  const layout: Parameters<typeof dockAppearance>[0] = {
+    width: contentWidth, preference: dockPreference, navigator: !collapsed, narrowPanel: focusedDock,
+    focusRegion: focused?.region ?? null, ...(mainRegion === undefined ? {} : { mainRegion }), enabled: controlsEnabled, project: !sessionVisible,
+    draft: app.draftSessionOpen, detailsWidth: goalInformation.width };
+  const restingPlan = dockAppearance(layout);
+  const columnFrame = `${preferenceScope}/${contentWidth}/${restingPlan.areas}/${goalInformation.width}`;
+  const currentColumnFrame = useRef(columnFrame);
+  useLayoutEffect(() => {
+    currentColumnFrame.current = columnFrame;
+    setColumnSizing(previous => previous?.frame === columnFrame ? previous : null);
+  }, [columnFrame]);
+  const activeSizing = columnSizing?.frame === columnFrame ? columnSizing : null;
+  const plan = activeSizing === null ? restingPlan : dockAppearance({ ...layout,
+    preference: { ...dockPreference, widths: activeSizing.widths }, detailsWidth: activeSizing.detailsWidth });
+  const divider = (column: DockColumn, label: string) => {
+    const boundary = plan.boundaries[column];
+    if (!boundary) return null;
+    const remember = (widths: ColumnSizing["widths"]) =>
+      setDockPreference(current => ({ ...current, widths: { ...current.widths, ...widths } }));
+    const restore = () => { if (currentColumnFrame.current === columnFrame) setColumnSizing(activeSizing); };
+    return <DockColumnResize column={column} label={label} boundary={boundary} onCancel={restore}
+      onReset={() => {
+        setColumnSizing(null);
+        remember({ [column]: DOCK_COLUMNS[column].initial });
+      }}
+      onResize={(requested, commit) => {
+        if (currentColumnFrame.current !== columnFrame) return;
+        const widths = resizeDockColumn(column, boundary, requested);
+        if (Object.keys(widths).length === 0) { restore(); return; }
+        // 保持未拖动的栏不动；宽窗保存的偏好不能趁这次拖动挤占 Main 刚释放的空间。
+        const before = Object.fromEntries(Object.entries(plan.boundaries).map(([name, range]) => [name, range.width]));
+        setColumnSizing({ frame: columnFrame, widths: { ...before, ...widths }, detailsWidth: plan.detailsSize });
+        if (commit) remember(widths);
+      }} />;
+  };
   const shown = (panel: DockPanel) => plan.open.has(panel);
   const visibleDetails = shown("details");
   const { setGoalInfoOpen } = app;
@@ -685,6 +723,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
                 aria-label="Workspace navigation" hidden={!shown("workspace")}>
                 {navigation}
               </section>
+              {divider("workspace", "Workspace navigation")}
               <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles, watermarks: app.sessionContextValue.activityPage?.window ?? [] } : null}>
                 <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible}>
                   <header className="dock-header dock-chat-header" tabIndex={-1}>
@@ -723,6 +762,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
                     </Popover>
                   </SessionBoundary>}
                 </section>
+                {divider("chat", "Chat")}
                 <div className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage}>
                   <section className="dock-overview" hidden={sessionVisible}>
                     {preferenceNotice !== undefined && <div className="state-stale" role="status">
@@ -804,6 +844,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
                     </div>
                   </Tabs>
                 </div>
+                {divider("tree", "File Tree")}
                 <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible}>
                   {filesScope && (treeVisible || visitedTree === filesScopeKey) && <Suspense fallback={<p role="status">Opening File Tree…</p>}>
                     <FileTreePane key={filesScopeKey!} scope={filesScope} visible={treeVisible}
