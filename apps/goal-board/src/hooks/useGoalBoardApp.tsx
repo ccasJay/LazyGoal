@@ -234,8 +234,6 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     setTrajectoryTarget,
     follow,
     setFollow,
-    goalInfoOpen,
-    setGoalInfoOpen,
     exemptions,
     exemptionsLoading,
     exemptionsError,

@@ -5,7 +5,7 @@ import { isDesktopRuntime } from "../api-connection";
 import { dispatchBrowserInput, goalDisplayTitle, isInterruptedRun, type SessionTab } from "../types";
 import { Input } from "./ui/input";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
+import { GoalInformationLayout, type GoalInformationSurface } from "./GoalInformationLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useActivityScroll } from "../hooks/useActivityScroll";
@@ -72,6 +72,7 @@ export function GoalSession({
   onManageFolders,
   onOpenProviderSettings,
   visibleTab,
+  informationSurface,
   projectId,
   followUpDrafts,
   onReopenProject,
@@ -103,6 +104,8 @@ export function GoalSession({
   onOpenProviderSettings: (draftInput: HTMLTextAreaElement | null) => void;
   /** 当前有对应标签的会话视图；草稿只提供 Activity。 */
   visibleTab: SessionTab;
+  /** 详情只改变会话区域的呈现，不替换会话及其订阅。 */
+  informationSurface: GoalInformationSurface;
   /** 草稿以登记项目的身份区分，不以目录路径或运行身份区分。 */
   projectId: string;
   /** 应用窗口持有的跟进草稿。 */
@@ -134,8 +137,6 @@ export function GoalSession({
     setTrajectoryTarget,
     follow,
     setFollow,
-    goalInfoOpen,
-    setGoalInfoOpen,
     exemptions,
     exemptionsLoading,
     exemptionsError,
@@ -167,6 +168,7 @@ export function GoalSession({
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
+  const goalInfoOpen = informationSurface.mode !== null;
   const scopeBlocked = scopeBlock !== undefined;
   const scopeNotice = scopeBlock === undefined ? null : (
     <div className="composer-blocked" role="status">
@@ -468,47 +470,30 @@ export function GoalSession({
     layout: timelineLayout,
   });
 
-  return (
-    <section className={`session${draftSessionOpen || visibleTab === "Activity" ? " session-activity" : ""}`}>
-      {goalInfoOpen && session && (
-        <Sheet open onOpenChange={open => { if (!open) setGoalInfoOpen(false); }}>
-          <SheetContent showCloseButton={false} className="goal-info-panel" aria-describedby={undefined}>
-            <header>
-              <SheetTitle>Goal information</SheetTitle>
-              <Button variant="ghost" size="sm"
-                className="icon"
-                aria-label="Close Goal information"
-                onClick={() => setGoalInfoOpen(false)}
-              >
-                <X size={17} />
-              </Button>
-            </header>
-            {fullSession === null ? (
-              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
-                {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
-              </div>
-            ) : (
-              <GoalDetails
-                session={fullSession}
-                tab="Details"
-                exemptions={exemptions}
-                exemptionsLoading={exemptionsLoading}
-                exemptionsError={exemptionsError}
-                revokingExemptionId={revokingExemptionId}
-                onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
-                archived={activeGoal?.archived === true}
-                onArchive={activeGoal && onChangeArchive
-                  ? () => void onChangeArchive(activeGoal, !activeGoal.archived)
-                  : undefined}
-                onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
-                recordBusy={manageBusyId === fullSession.goalId}
-              />
-            )}
-          </SheetContent>
-        </Sheet>
-      )}
+  const information = !goalInfoOpen ? null : fullSession === null ? (
+    <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
+      <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
+      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
+    </div>
+  ) : (
+    <GoalDetails
+      session={fullSession}
+      tab="Details"
+      exemptions={exemptions}
+      exemptionsLoading={exemptionsLoading}
+      exemptionsError={exemptionsError}
+      revokingExemptionId={revokingExemptionId}
+      onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
+      archived={activeGoal?.archived === true}
+      onArchive={activeGoal && onChangeArchive ? () => void onChangeArchive(activeGoal, !activeGoal.archived) : undefined}
+      onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
+      recordBusy={manageBusyId === fullSession.goalId}
+    />
+  );
 
+  return (
+    <GoalInformationLayout surface={informationSurface} details={information}>
+    <section className={`session${draftSessionOpen || visibleTab === "Activity" ? " session-activity" : ""}`}>
       {draftSessionOpen ? (
         <TabsContent value="Activity" className="session-tab-panel mt-0">
           {sessionError && <div className="ui-feedback command-error" role="alert">
@@ -1135,6 +1120,7 @@ export function GoalSession({
         </>
       )}
     </section>
+    </GoalInformationLayout>
   );
 }
 

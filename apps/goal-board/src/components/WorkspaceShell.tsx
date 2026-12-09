@@ -23,6 +23,8 @@ import { FilesContext, type FilesScope } from "../files/files-context";
 import { FilesLayout } from "../files/FilesLayout";
 import type { FileTarget } from "../files/files-state";
 import { GoalSession } from "./GoalSession";
+import { GOAL_INFORMATION_PANEL_ID, type GoalInformationSurface } from "./GoalInformationLayout";
+import { canDockGoalInformation, DEFAULT_GOAL_INFORMATION } from "../goal-information-layout";
 import { ArchitecturePage } from "../archviewer";
 import { ProjectOverview } from "./ProjectOverview";
 import { GoalSearch } from "./GoalSearch";
@@ -81,6 +83,7 @@ export function WorkspaceShell({ followUpDrafts }: {
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityWidth, setActivityWidth] = useState<"standard" | "wide">("standard");
+  const [goalInformation, setGoalInformation] = useState(DEFAULT_GOAL_INFORMATION);
   const [widthSaveError, setWidthSaveError] = useState<string | undefined>();
   const [preferenceNotice, setPreferenceNotice] = useState<string | undefined>();
   const [restoredFor, setRestoredFor] = useState<string | null>(null);
@@ -183,6 +186,7 @@ export function WorkspaceShell({ followUpDrafts }: {
     const decoded = decodeWorkspacePreferences(readWorkspaceCookie(workspacePreferenceCookieName(workspaceRoot)));
     const plan = planWorkspaceRestore(decoded, app.goalsLoaded ? app.goals : undefined, explicitNavigation.current);
     setRestoredFor(workspaceRoot);
+    setGoalInformation(decoded.kind === "valid" ? decoded.value.goalInformation ?? DEFAULT_GOAL_INFORMATION : DEFAULT_GOAL_INFORMATION);
     if (plan.kind === "defaulted") {
       setPreferenceNotice(plan.notice);
       return;
@@ -260,6 +264,7 @@ export function WorkspaceShell({ followUpDrafts }: {
     const layout = {
       sidebarCollapsed: desktopCollapsed,
       activityWidth,
+      goalInformation,
       selectedGoalId: app.selectedGoalId,
       view: app.sessionContextValue.sessionTab,
     };
@@ -272,7 +277,7 @@ export function WorkspaceShell({ followUpDrafts }: {
     } catch {
       setWidthSaveError("Could not save this setting. It will reset when the page is reloaded.");
     }
-  }, [workspaceRoot, restoredFor, desktopCollapsed, activityWidth, app.selectedGoalId, app.sessionContextValue.sessionTab]);
+  }, [workspaceRoot, restoredFor, desktopCollapsed, activityWidth, goalInformation, app.selectedGoalId, app.sessionContextValue.sessionTab]);
   const workspaceName = currentProject?.name ?? "Project";
   const goals = app.goals.filter(goal => !goal.archived);
   const opening = openingGoal !== null && view !== "project" && app.activeGoal?.goalId !== openingGoal;
@@ -285,6 +290,70 @@ export function WorkspaceShell({ followUpDrafts }: {
   const filesScopeKey = filesScope && JSON.stringify([filesScope.hostEpoch, filesScope.projectId, filesScope.goalId, filesScope.root]);
   const [files, setFiles] = useState<{ scopeKey: string; target: FileTarget } | null>(null);
   const fileTarget = files !== null && files.scopeKey === filesScopeKey ? files.target : null;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    // 观测外层可用空间，而不是会因打开详情而缩小的会话分栏。
+    const measure = () => {
+      const width = content.clientWidth, height = content.clientHeight;
+      setContentSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  const informationScope = sessionVisible && app.isCurrentGoalSelected && !app.draftSessionOpen && session
+    ? JSON.stringify([session.goalId, visibleSessionTab, fileTarget !== null]) : null;
+  const canUseInformationDock = isDesktopRuntime() && workspaceRoot !== undefined && restoredFor === workspaceRoot
+    && canDockGoalInformation(contentSize.width, contentSize.height, fileTarget === null && visibleSessionTab === "Activity");
+  const [informationSheetScope, setInformationSheetScope] = useState<string | null>(null);
+  const informationOpen = informationScope !== null && (canUseInformationDock ? goalInformation.open : informationSheetScope === informationScope);
+  const informationButton = useRef<HTMLButtonElement>(null);
+  const informationOpener = useRef<HTMLButtonElement | null>(null);
+  const { setGoalInfoOpen } = app;
+  useLayoutEffect(() => {
+    if (informationSheetScope !== null && (canUseInformationDock || informationSheetScope !== informationScope)) {
+      setInformationSheetScope(null);
+    }
+    setGoalInfoOpen(informationOpen);
+  }, [canUseInformationDock, informationOpen, informationScope, informationSheetScope, setGoalInfoOpen]);
+
+  function closeGoalInformation() {
+    if (canUseInformationDock) setGoalInformation(previous => ({ ...previous, open: false }));
+    else setInformationSheetScope(null);
+    const opener = informationOpener.current;
+    requestAnimationFrame(() => {
+      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
+      const target = opener?.isConnected && !opener.disabled ? opener : informationButton.current;
+      target?.focus({ preventScroll: true });
+    });
+  }
+
+  function toggleGoalInformation(opener: HTMLButtonElement, moveFocus: boolean) {
+    if (informationScope === null) return;
+    informationOpener.current = opener;
+    if (informationOpen) { closeGoalInformation(); return; }
+    if (canUseInformationDock) {
+      setGoalInformation(previous => ({ ...previous, open: true }));
+      if (moveFocus) requestAnimationFrame(() => document.getElementById(GOAL_INFORMATION_PANEL_ID)?.focus({ preventScroll: true }));
+    } else setInformationSheetScope(informationScope);
+  }
+
+  const informationSurface: GoalInformationSurface = {
+    mode: informationOpen ? canUseInformationDock ? "dock" : "sheet" : null,
+    workspaceWidth: contentSize.width,
+    preferredWidth: goalInformation.width,
+    onResize: width => setGoalInformation(previous => previous.width === width ? previous : { ...previous, width }),
+    onClose: closeGoalInformation,
+  };
+  const informationButtonState = {
+    "aria-expanded": informationOpen,
+    "aria-controls": informationOpen ? GOAL_INFORMATION_PANEL_ID : undefined,
+    "aria-haspopup": informationScope !== null && !canUseInformationDock ? "dialog" as const : undefined,
+  };
   const filesButton = useRef<HTMLButtonElement>(null);
   const filesReturn = useRef<HTMLElement | null>(null);
   const readingAnchor = useRef<{ element?: HTMLElement; offset: number; scrollTop: number } | null>(null);
@@ -488,7 +557,9 @@ export function WorkspaceShell({ followUpDrafts }: {
                         </Popover>
                       </div>
                     </>}
-                    {!settingsOpen && sessionVisible && app.isCurrentGoalSelected && <Button variant="ghost" size="sm" className="icon goal-info-toggle" aria-label="Goal information and permissions" title="Goal information and permissions" onClick={() => app.setGoalInfoOpen(true)}><PanelRight size={17} aria-hidden="true" /></Button>}
+                    {!settingsOpen && informationScope !== null && <Button variant="ghost" size="sm" className="icon goal-info-toggle" type="button"
+                      aria-label="Goal information and permissions" title="Goal information and permissions" {...informationButtonState}
+                      onClick={event => toggleGoalInformation(event.currentTarget, event.detail === 0)}><PanelRight size={17} aria-hidden="true" /></Button>}
                     {!settingsOpen && architectureAvailable && (
                       <div className="topbar-view-switch" role="group" aria-label="Goal view">
                         <Button variant="ghost" size="sm" aria-pressed={activeView === "conversation"} onClick={() => { setSettingsOpen(false); setView("conversation"); }}>Conversation</Button>
@@ -497,7 +568,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                     )}
                   </div>
                 </header>
-                <div className={`content${sessionVisible ? " session-open" : ""}`}>
+                <div ref={contentRef} className={`content${sessionVisible ? " session-open" : ""}`}>
                   <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
                   {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
                   {opening && <section className="session"><div className="ui-empty session-empty" role={openingError ? "alert" : "status"}>
@@ -535,7 +606,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot} draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
                         onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId}
-                        visibleTab={visibleSessionTab}
+                        visibleTab={visibleSessionTab} informationSurface={informationSurface}
                         projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
                         onOpenProviderSettings={input => { settingsReturnTarget.current = input; setSettingsOpen(true); }}
                         scopeBlock={scopeBlock} onManageFolders={openOverview}
@@ -581,7 +652,9 @@ export function WorkspaceShell({ followUpDrafts }: {
             <span>LazyGoal</span>
             <span className="statusbar-spacer" />
             <span className="statusbar-count">{app.goalsLoaded ? `${goals.length} ${goals.length === 1 ? "goal" : "goals"}` : ""}</span>
-            <Button variant="ghost" size="sm" className="icon statusbar-button" aria-label="Goal information" title={app.isCurrentGoalSelected ? "Goal information" : "Select a goal to inspect it"} disabled={!app.isCurrentGoalSelected} onClick={() => app.setGoalInfoOpen(true)}>
+            <Button ref={informationButton} variant="ghost" size="sm" className="icon statusbar-button goal-info-toggle" type="button"
+              aria-label="Goal information" title={informationScope !== null ? "Goal information" : "Open a Goal conversation to see its information"}
+              disabled={informationScope === null || settingsOpen} {...informationButtonState} onClick={event => toggleGoalInformation(event.currentTarget, event.detail === 0)}>
               <PanelRight size={14} aria-hidden="true" />
             </Button>
           </footer>
