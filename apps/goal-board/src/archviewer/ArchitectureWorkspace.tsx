@@ -61,13 +61,6 @@ type PendingCanvasScroll =
 
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
 
-/** 可下钻节点的双击窗口；窗口结束时应用单击聚焦。 */
-// 单击聚焦与双击进入的消歧窗口。双击进入由原生 dblclick（走系统双击阈值）兜底，
-// 窗口只需覆盖"第一次点击后定时器过早触发导致焦点在连点中途闪烁"的场景：
-// 150ms 低于常见系统双击间隔（macOS 默认约 500ms、最快约 200ms），定时器会在
-// 连点中途触发并把 pending 记录删掉，旧实现因此几乎无法触发进入。
-const NODE_DOUBLE_CLICK_WINDOW_MS = 300;
-
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。
  *
@@ -118,12 +111,11 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   const latestStateRef = useRef<Omit<ArchitectureViewState, "scrollLeft" | "scrollTop"> | null>(null);
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
-  const pendingFocusTimersRef = useRef(new Map<string, number>());
-  const levelRef = useRef<ArchitectureLevel | null>(null);
+  const currentBreadcrumbRef = useRef<HTMLSpanElement>(null);
+  const focusOnEntryRef = useRef(false);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
-  levelRef.current = level;
   const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
   const selectedConnection = selection?.kind === "connection"
     ? level.connections.find((connection) => connection.key === selection.key)
@@ -316,21 +308,6 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     setScrollRestoreToken((token) => token + 1);
   }, []);
 
-  const clearPendingFocus = useCallback((nodeId?: string) => {
-    const timers = pendingFocusTimersRef.current;
-    if (nodeId === undefined) {
-      for (const timer of timers.values()) window.clearTimeout(timer);
-      timers.clear();
-      return;
-    }
-    const timer = timers.get(nodeId);
-    if (timer === undefined) return;
-    window.clearTimeout(timer);
-    timers.delete(nodeId);
-  }, []);
-
-  useEffect(() => () => clearPendingFocus(), [clearPendingFocus]);
-
   const toggleNodeFocus = useCallback((nodeId: string) => {
     setFocusedNodeIds((current) => {
       const next = new Set(current);
@@ -340,9 +317,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   }, []);
 
   const clearFocus = useCallback(() => {
-    clearPendingFocus();
     setFocusedNodeIds(NO_FOCUSED_NODES);
-  }, [clearPendingFocus]);
+  }, []);
 
   const navigate = useCallback((nextScopeId: string | null) => {
     if (nextScopeId === activeScopeId) return;
@@ -369,25 +345,22 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     if (level.scopeId !== null) navigate(level.parentScopeId);
   }, [level.parentScopeId, level.scopeId, navigate]);
 
-  const selectNode = useCallback((nodeId: string, deferFocus: boolean, secondClick: boolean) => {
-    if (deferFocus && secondClick && pendingFocusTimersRef.current.has(nodeId)) {
-      navigate(nodeId);
-      return;
-    }
+  const enterScope = useCallback((nodeId: string, fromKeyboard: boolean) => {
+    focusOnEntryRef.current = fromKeyboard;
+    navigate(nodeId);
+  }, [navigate]);
+
+  useLayoutEffect(() => {
+    if (!focusOnEntryRef.current) return;
+    focusOnEntryRef.current = false;
+    currentBreadcrumbRef.current?.focus({ preventScroll: true });
+  }, [activeScopeId]);
+
+  const selectNode = useCallback((nodeId: string) => {
     noteUserAction();
     setSelection({ kind: "node", nodeId });
-    clearPendingFocus(nodeId);
-    if (!deferFocus) {
-      toggleNodeFocus(nodeId);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      pendingFocusTimersRef.current.delete(nodeId);
-      if (levelRef.current?.nodes.some((node) => node.id === nodeId) !== true) return;
-      toggleNodeFocus(nodeId);
-    }, NODE_DOUBLE_CLICK_WINDOW_MS);
-    pendingFocusTimersRef.current.set(nodeId, timer);
-  }, [clearPendingFocus, navigate, noteUserAction, toggleNodeFocus]);
+    toggleNodeFocus(nodeId);
+  }, [noteUserAction, toggleNodeFocus]);
 
   const selectConnection = useCallback((key: string) => {
     noteUserAction();
@@ -494,7 +467,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
                   <ChevronRight className="architecture-breadcrumb-separator" size={12} aria-hidden="true" />
                 )}
                 {current ? (
-                  <span className="architecture-breadcrumb-current" aria-current="page" title={entry.label}>
+                  <span className="architecture-breadcrumb-current" aria-current="page" title={entry.label}
+                    ref={currentBreadcrumbRef} tabIndex={-1}>
                     {entry.label}
                   </span>
                 ) : (
@@ -650,7 +624,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
           selection={selection}
           onSelectNode={selectNode}
           onClearFocus={clearFocus}
-          onOpenScope={navigate}
+          onOpenScope={enterScope}
           onSelectConnection={selectConnection}
         />
 

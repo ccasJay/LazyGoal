@@ -10,6 +10,7 @@ import type {
 } from "./architecture-graph";
 import { formatCrapScore } from "./architecture-graph";
 import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
+import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 
 const EMPTY_PORTS: readonly ArchitecturePort[] = [];
@@ -34,12 +35,12 @@ export interface ArchitectureCanvasProps {
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   /** 当前右侧详情的选择，独立于画布聚焦。 */
   readonly selection: ArchitectureSelection;
-  /** 单击节点时立即更新选择。第二次点击可下钻节点时，工作区判断是否在下钻窗口内。 */
-  readonly onSelectNode: (nodeId: string, deferFocus: boolean, secondClick: boolean) => void;
+  /** 激活卡片时更新详情选择并立即切换依赖聚焦。 */
+  readonly onSelectNode: (nodeId: string) => void;
   /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
   readonly onClearFocus: () => void;
-  /** 按 Enter 进入节点子层。 */
-  readonly onOpenScope: (nodeId: string) => void;
+  /** 激活节点的下钻按钮时进入子层；键盘激活后将焦点交给新层级。 */
+  readonly onOpenScope: (nodeId: string, fromKeyboard: boolean) => void;
   /** 点击箭头或入口目标时锁定右侧文件明细。 */
   readonly onSelectConnection: (key: string) => void;
 }
@@ -48,8 +49,8 @@ export interface ArchitectureCanvasProps {
  * 渲染当前架构层级的节点、聚合箭头与跨层入口。
  *
  * @remarks
- * 单击节点立即更新右侧选择；可下钻节点在延迟窗口后切换聚焦，叶子节点立即切换，
- * 因此双击下钻时父层不会被短暂过滤。双击或 Enter 进入可下钻节点；点击箭头锁定右侧
+ * 激活节点卡片立即更新右侧选择并切换依赖聚焦；连点只应用第一次。可下钻节点
+ * 由独立按钮进入子层；点击箭头锁定右侧
  * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
  * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
  * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
@@ -378,8 +379,8 @@ interface ArchitectureNodeViewProps {
   readonly selected: boolean;
   readonly active: boolean;
   readonly selectedConnectionKey: string | undefined;
-  readonly onSelectNode: (nodeId: string, deferFocus: boolean, secondClick: boolean) => void;
-  readonly onOpenScope: (nodeId: string) => void;
+  readonly onSelectNode: ArchitectureCanvasProps["onSelectNode"];
+  readonly onOpenScope: ArchitectureCanvasProps["onOpenScope"];
   readonly onSelectConnection: (key: string) => void;
 }
 
@@ -418,17 +419,8 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         aria-pressed={selected}
         aria-label={nodeAriaLabel(node)}
         title={summary?.title ?? node.id}
-        onClick={(event) => onSelectNode(node.id, node.hasChildren, event.detail === 2)}
-        onDoubleClick={(event) => {
-          if (!node.hasChildren) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenScope(node.id);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || !node.hasChildren) return;
-          event.preventDefault();
-          onOpenScope(node.id);
+        onClick={(event) => {
+          if (event.detail <= 1) onSelectNode(node.id);
         }}
       >
         {node.kind === "file" && node.crap !== undefined ? (
@@ -452,8 +444,24 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
             ))}
           </span>
         )}
-        {node.hasChildren && <ChevronRight className="architecture-node-open" size={12} aria-hidden="true" />}
       </button>
+
+      {node.hasChildren && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="architecture-node-open"
+          aria-label={`Open ${title}`}
+          title={`Open ${title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenScope(node.id, event.detail === 0);
+          }}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      )}
 
       {inbound.length > 0 && (
         <ArchitecturePortButton
@@ -567,13 +575,12 @@ function nodeAriaLabel(node: ArchitectureNode): string {
       : node.crapFreshness === "unknown"
         ? " Source version unknown."
         : "";
-  const openHint = node.hasChildren ? " Double-click or press Enter to open." : "";
   const summary = node.moduleSummary;
   if (summary !== undefined) {
     const members = summary.members.length > 0 ? ` ${countLabel(summary.members.length, "member")}.` : "";
     return `Module ${summary.title}.${members}${crap}${sourceNote}`;
   }
-  return `${kind} ${node.label}. ${node.detail}.${crap}${sourceNote}${openHint}`;
+  return `${kind} ${node.label}. ${node.detail}.${crap}${sourceNote}`;
 }
 
 function countLabel(count: number, noun: string): string {
