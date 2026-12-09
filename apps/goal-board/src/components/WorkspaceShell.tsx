@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Activity, AlertCircle, ChevronRight, Code2, FolderTree, GitBranch, Info, ListChecks, ListTree, MessageSquare, Network, PanelLeft, Search, Settings, SquarePen, Wifi, WifiOff, X } from "lucide-react";
 import { browserApi } from "../api";
 import { isDesktopRuntime, readConnection, readSelectedWorkspaceId } from "../api-connection";
+import markOnDark from "../assets/lazygoal/mark-on-dark.svg?no-inline";
+import logoOnDark from "../assets/lazygoal/logo-on-dark.svg?no-inline";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
@@ -503,7 +505,8 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row dock-header">
               <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open project overview" onClick={openOverview}>
-                <picture className="brand-logo"><source media="(max-width: 879px)" srcSet={markOnLight} /><img className="sidebar-full-logo" src={logoOnLight} alt="LazyGoal" width={124} height={30} /></picture>
+                <picture className="brand-logo dock-brand-day"><source media="(max-width: 879px)" srcSet={markOnLight} /><img className="sidebar-full-logo" src={logoOnLight} alt="" width={124} height={30} /></picture>
+                <picture className="brand-logo dock-brand-night"><source media="(max-width: 879px)" srcSet={markOnDark} /><img className="sidebar-full-logo" src={logoOnDark} alt="" width={124} height={30} /></picture>
               </Button>
               <DockButton label="Hide Workspace navigation" className="dock-nav-hide" onClick={() => { setCollapsed(true); requestAnimationFrame(() => sidebarToggle.current?.focus()); }}><X aria-hidden="true" /></DockButton>
             </div>

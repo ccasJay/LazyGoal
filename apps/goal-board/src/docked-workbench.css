@@ -20,6 +20,8 @@
   padding-inline: 10px 5px; min-height: var(--dock-bar);
 }
 .docked-app .workspace-brand-row .sidebar-brand { min-height: var(--dock-target); }
+.docked-app .dock-brand-night, :root[data-theme="night"] .docked-app .dock-brand-day { display: none; }
+:root[data-theme="night"] .docked-app .dock-brand-night { display: inline-flex; }
 .docked-app .workspace-brand-row img { height: 20px; width: 84px; object-position: left; }
 .docked-body[data-room="narrow"] .workspace-brand-row img { width: 19px; }
 .docked-app .dock-nav-hide { margin-inline-start: auto; }
