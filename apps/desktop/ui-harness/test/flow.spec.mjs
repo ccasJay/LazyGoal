@@ -266,7 +266,14 @@ describe("desktop project flow", () => {
     await ui.waitForAttribute(ui.ARCHITECTURE_SOURCE_PATH, "title", await realpath(projectB));
     assert.equal(await browser.$$(".architecture-page").length, 1,
       "the window must mount exactly one Architecture view");
-    await ui.waitForAttribute(ui.ARCHITECTURE_VIEW_BUTTON, "aria-pressed", "true");
+    const architectureTab = 'button[role="tab"][data-main-tab="architecture"]';
+    await ui.waitForAttribute(architectureTab, "aria-selected", "true");
+    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+    assert.equal((await browser.$$(architectureTab)).length, 1, "relaunching Architecture must reuse its Main tab");
+    await ui.click('button[aria-label="Focus Architecture"]');
+    await ui.waitForAttribute(".docked-app", "data-focus-region", "architecture");
+    await ui.click('button[aria-label="Restore Architecture layout"]');
+    await ui.waitForAttribute(architectureTab, "aria-selected", "true");
     assert.equal(await (await browser.$(ui.ARCHITECTURE_VIEW_BUTTON)).getText(), "", "dock buttons are icon-only");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-source.png"));
 
@@ -332,15 +339,15 @@ describe("desktop project flow", () => {
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
     await writeFile(goalBoardTestFile, passingGoalBoardTest);
 
-    // 关图只隐藏原组件；回到 Chat 不换 Goal、不丢图的当前层级。
-    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
-    await ui.waitForAttribute(ui.ARCHITECTURE_VIEW_BUTTON, "aria-pressed", "false");
+    // 关闭 Main 标签而非再次点击启动器；Chat 不换 Goal。
+    await ui.click('button[aria-label="Close Architecture"]');
+    await (await browser.$(architectureTab)).waitForExist({ reverse: true });
     const chat = await ui.waitForDisplayed(ui.CONVERSATION_VIEW_BUTTON);
     if (await chat.getAttribute("aria-pressed") !== "true") await chat.click();
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
     assert.equal(await (await browser.$(".architecture-page")).isDisplayed(), false);
     assert.equal(await browser.$$(".architecture-page").length, 1,
-      "closing a dock must keep the previously mounted Architecture view");
+      "closing the Architecture tab keeps the graph state scoped to the current Goal");
 
     const specComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
     await specComposer.setValue("/spec Design a small desktop interaction.");

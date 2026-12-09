@@ -72,7 +72,8 @@ export function GoalSession({
   onOpenProviderSettings,
   visibleTab,
   detailsTarget,
-  inspectionTarget,
+  trajectoryMount,
+  planMount,
   onOpenTrajectory,
   onOpenPlan,
   projectId,
@@ -109,7 +110,9 @@ export function GoalSession({
   /** 独立详情区仅在可见时提供容器，不替换会话及其订阅。 */
   detailsTarget: HTMLElement | null;
   /** 轨迹和计划共享主区；Chat 不随该区的显隐重建。 */
-  inspectionTarget: HTMLElement | null;
+  trajectoryMount: HTMLElement | null;
+  /** 当前 Goal 的计划标签内容容器。 */
+  planMount: HTMLElement | null;
   /** 显示已定位实际事件的轨迹区。 */
   onOpenTrajectory: (target: { runId: string; executionUnitId: string }) => void;
   /** 在独立检查区显示当前 Goal 的计划。 */
@@ -510,24 +513,18 @@ export function GoalSession({
       {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load {tab}</Button>}
     </div>
   );
-  const inspection = session === null ? null : <>
-    {keepTrajectory && <div className="dock-inspection-body" hidden={visibleTab !== "Trajectory"} inert={visibleTab !== "Trajectory"}>
-      {fullSession === null ? loadingInspection("Trajectory") : <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
-        <Trajectory key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
-          session={fullSession} currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }} target={trajectoryTarget} />
-      </SessionBoundary>}
-    </div>}
-    {visibleTab === "Plan" && session.goalPlan !== undefined && <div className="dock-inspection-body">
-      {fullSession === null ? loadingInspection("Plan") : <GoalDetails session={fullSession} tab="Plan" exemptions={exemptions}
-        exemptionsLoading={exemptionsLoading} exemptionsError={exemptionsError} revokingExemptionId={revokingExemptionId}
-        onRevokeExemption={(exemption) => void onRevokeExemption(exemption)} />}
-    </div>}
-  </>;
-
   return (
     <>
     {detailsTarget && createPortal(information, detailsTarget)}
-    {inspectionTarget && session && createPortal(inspection, inspectionTarget)}
+    {trajectoryMount && session && keepTrajectory && createPortal(
+      fullSession === null ? loadingInspection("Trajectory") : <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
+        <Trajectory key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
+          session={fullSession} currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }} target={trajectoryTarget} />
+      </SessionBoundary>, trajectoryMount)}
+    {planMount && visibleTab === "Plan" && session?.goalPlan !== undefined && createPortal(
+      fullSession === null ? loadingInspection("Plan") : <GoalDetails session={fullSession} tab="Plan" exemptions={exemptions}
+        exemptionsLoading={exemptionsLoading} exemptionsError={exemptionsError} revokingExemptionId={revokingExemptionId}
+        onRevokeExemption={(exemption) => void onRevokeExemption(exemption)} />, planMount)}
     <section className="session session-activity">
       {draftSessionOpen ? (
         <div className="session-tab-panel">

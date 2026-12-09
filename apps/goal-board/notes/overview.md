@@ -38,13 +38,15 @@ Goal 事件流按原因区分重连：鉴权失败、`project_not_open`、`goal_
 
 ### Goal 文件工作台
 
-[停靠工作台](../src/components/WorkspaceShell.tsx) 没有跨栏顶栏。底边的 Chat、Architecture、File Preview 与 File Tree 开关只有图标，键盘聚焦和鼠标悬停均显示名称。宽窗允许会话、架构、代码与树同时显示；中窗保留一个主区和一个辅助区；窄窗就地显示选中的一个区域。按下态以实际可见为准。当前 Goal 被保留，隐藏的 Chat 持续接收同一事件流；待决审批与运行中的安全控件可从底边返回 Chat 处理，开合本身不发送动作。执行范围和分支留在 Chat 的 Execution workspace 入口，Trajectory 和 Settings 各有独立入口。宽窗布局偏好按 Workspace 保存；窄窗的开合不覆盖。显式打开的当前文件相对位置可在同一宿主实例中跨项目返回；目录、历史正文和函数定位均不持久化，也不跨作用域复用。
+[工作台](../src/components/WorkspaceShell.tsx) 保持项目导航和 Chat 的相对位置，没有跨栏顶栏。中央 [Main](../src/main-work-area.ts) 是唯一标签组，架构、Trajectory、计划各按 Goal 复用一个标签，当前文件、Run 记录、函数源码各有自己的标签。底边 Architecture、Files、Trajectory 图标打开或激活对应标签，不负责关闭。普通树预览可被下一次选择替换，固定或显式打开的文档不被替换。关闭活动标签选择相邻项，最后一项关闭仍保留同一 Goal。窄窗在项目、Chat、Main 和辅助区之间就地切换，不写回宽窗设置。
+
+Architecture、File Preview、Chat 的区域标题提供 **Focus**。暂时专注保留激活标签、原来的会话、草稿和事件流；再次点击或按 Escape 恢复（编辑器、菜单及对话框优先处理 Escape）。等待决定时，底边仍可回到同一个 Chat 权限表单；开合或专注本身不提交决定。执行范围和分支仍在 Chat 的 Execution workspace 入口。
 
 [已提交读取](../src/files/recorded-code.ts) 按调用身份和 Activity 水位重新读取正式 Observation。工具卡显示至多六行；展开代码保留原行号及实际返回的内容。执行目录的当前文件来自另一条受权只读请求；历史缺失不会触发磁盘读取或工具调用。[目录](../src/files/FileTree.tsx) 只加载已显示的层级，目录分页失效后单独重载，不清空其他分支。
 
-架构图的函数动作在[只读 File Preview](../src/files/FilesPane.tsx) 停靠源文件，仅使用该 Goal 图中已签发的位置，从同一授权响应读取正文与声明行。宽窗按空间左右或上下分隔；窄窗用 **Back to Architecture** 回到图的层级、选择、平移、缩放及原触发点。位置信息不可证实时不猜测，不打开通用文件。文件标题和依赖引用预览原行为不变。[只读代码视图](../src/files/ReadOnlyCode.tsx) 按需加载语言，不把内容发往模型、写入 Activity、持久化到浏览器或执行其中的脚本。
+架构图的函数动作在 [File Preview](../src/files/FilesPane.tsx) 打开独立的签名源码标签，不覆盖先前打开的文件。**Back to Architecture** 切回原图与原触发点；图的层级、选择、平移和缩放保留。签名、声明位置由同一受权响应复核，失败不猜测或回退为普通文件；依赖引用的原预览不变。只读代码按需加载，不写磁盘、不发送模型。按宿主实例、项目、Goal 与授权执行根隔离；跨项目返回只保留安全的当前位置和无需正文的标签，历史正文和签名不写入偏好。
 
-后续批准的停靠方案只替代[原批准规格](../../../specs/goal-files-workbench/spec.md) R4.1 中可拖动浮窗的呈现与验收方式；原规格与执行记录原样保留。签名、路径、Goal 作用域和只读契约不变。Chromium 与 Desktop HTTP 隔离验收不替代 macOS 和 Linux 原生 WebView 门槛。
+[原批准规格](../../../specs/goal-files-workbench/spec.md) 与历史验收记录原样保留。后续批准的 Main 单标签组替代旧函数浮窗及自动图／源码分栏的展示方式，不改变读权限。Chromium + 隔离 Desktop HTTP 不是 macOS 或 Linux 原生 WebView 验收。
 
 
 会话输入随草稿增长，超过高度上限时在输入框内滚动。当前问卷由输入区展示，答复后在 Activity 回看问题和答复。Desktop 在同一个底部输入框中发送 Steer 或把消息排入下一轮。工具栏的队列计数打开管理浮层，Steer 受理后在 Activity 显示待应用状态。队首应用后在对应 Run 标题显示 **Started from queue**。已结算 Run 的 **Files** 区显示有已提交工具结果的产物，可打开文本文件或在 Finder 中定位。文件操作由 [Desktop 项目 API](../../goal-server/notes/desktop-api.md#项目请求) 复核。

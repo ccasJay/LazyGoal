@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
@@ -49,6 +50,10 @@ export interface ArchitecturePageProps {
   readonly onViewConversation: () => void;
   /** 隐藏时暂停后台源版本探测；已经选中的图与滚动仍保留。 */
   readonly visible?: boolean;
+  /** Main 标题栏命令；由外壳负责暂时专注和焦点还原。 */
+  readonly focusControl?: ReactNode;
+  /** 专注布局造成的画布位移不写入常规浏览位置。 */
+  readonly transientViewport?: boolean;
   /** 由工作台停靠签名函数预览；不在图内创建浮窗。 */
   readonly onOpenSource: ArchitectureWorkspaceProps["onOpenSource"];
 }
@@ -70,7 +75,7 @@ export interface ArchitecturePageProps {
  *   onViewConversation={openChat} onOpenSource={openSource} />
  * ```
  */
-export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true }: ArchitecturePageProps) {
+export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false }: ArchitecturePageProps) {
   const api = useMemo(() => goalArchitectureApi(projectId, goalId), [projectId, goalId]);
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
@@ -127,6 +132,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
             : <span className="tag">{workspace.mode === "worktree" ? "Worktree" : "Local folder"}</span>}
           {workspace !== undefined && <code className="architecture-source-path" title={workspace.root}>{pathDisplayName(workspace.root)}</code>}
         </div>
+        {focusControl}
       </header>
       {view.kind === "loading" && (
         <div className="ui-empty architecture-status" role="status">Scanning Goal sources.</div>
@@ -175,6 +181,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
             api={api}
             onRefresh={reload}
             onOpenSource={onOpenSource}
+            transientViewport={transientViewport}
           />
         </>
       )}

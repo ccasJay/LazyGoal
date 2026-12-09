@@ -43,6 +43,8 @@ import { DockButton } from "../components/DockChrome";
 
 /** 架构画布的当前工作区来源与刷新入口。 */
 export interface ArchitectureWorkspaceProps {
+  /** 在专注布局以及宽度还原时，忽略被动滚动，不写回常规位置。 */
+  readonly transientViewport?: boolean;
   /** 服务端返回的当前 Goal 执行目录源码架构图。 */
   readonly graph: BrowserArchitectureGraph;
   /** 当前 Goal 执行目录；用于按目录保存浏览现场，未就绪时为 `undefined`。 */
@@ -100,7 +102,7 @@ const NODE_DOUBLE_CLICK_WINDOW_MS = 300;
  * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} onOpenSource={openSource} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
@@ -114,6 +116,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<PendingCanvasScroll | null>(null);
   const scrollRef = useRef<CanvasScroll>({ left: 0, top: 0 });
+  const viewportLock = useRef(transientViewport);
+  useLayoutEffect(() => { viewportLock.current = transientViewport; }, [transientViewport]);
   const scopeViewportsRef = useRef(new Map<string | null, { readonly zoom: number; readonly scroll: CanvasScroll }>());
   const userActedRef = useRef(false);
   const restoredForRef = useRef<string | null>(null);
@@ -297,7 +301,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const onScroll = () => {
-      if (canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
+      if (viewportLock.current || canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
       const next = { left: canvas.scrollLeft, top: canvas.scrollTop };
       if (next.left === scrollRef.current.left && next.top === scrollRef.current.top) return;
       scrollRef.current = next;

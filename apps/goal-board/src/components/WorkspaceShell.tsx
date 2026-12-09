@@ -1,6 +1,6 @@
 import { Button } from "./ui/button";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Activity, AlertCircle, ChevronRight, Code2, FolderTree, GitBranch, Info, ListChecks, ListTree, MessageSquare, Network, PanelLeft, Search, Settings, SquarePen, Wifi, WifiOff, X } from "lucide-react";
+import { Activity, AlertCircle, ChevronRight, Code2, FolderTree, GitBranch, Info, ListChecks, ListTree, Maximize2, MessageSquare, Minimize2, Network, PanelLeft, PanelsTopLeft, Search, Settings, SquarePen, Wifi, WifiOff, X } from "lucide-react";
 import { browserApi } from "../api";
 import { isDesktopRuntime, readConnection, readSelectedWorkspaceId } from "../api-connection";
 import markOnDark from "../assets/lazygoal/mark-on-dark.svg?no-inline";
@@ -21,13 +21,17 @@ import {
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { FilesContext, type FilesScope } from "../files/files-context";
-import { DockButton, DockSideResize, DockSplit, dockSplitStyle } from "./DockChrome";
+import { DockButton, DockSideResize } from "./DockChrome";
+import { MainTabStrip } from "./MainTabStrip";
+import { Tabs, TabsContent } from "./ui/tabs";
 import { TooltipProvider } from "./ui/tooltip";
-import { DEFAULT_DOCK, dockAppearance, setDockPanel, type DockPanel } from "../dock-layout";
+import { DEFAULT_DOCK, dockAppearance, setDockPanel, type DockPanel, type FocusRegion } from "../dock-layout";
 import { selectWaitingArea } from "../session-waiting";
 import { selectConnectionPresentation } from "../connection-presentation";
 import "../docked-workbench.css";
-import type { createDockFileMemory, FileTarget } from "../files/files-state";
+import type { FileTarget } from "../files/files-state";
+import { EMPTY_MAIN, activateMainTab, activeMainTab, closeMainTab, openMainDocument, openMainFiles, openMainTool, pinMainTab,
+  type createMainTabsMemory, type MainTab, type MainTabs, type MainTool } from "../main-work-area";
 import { GoalSession } from "./GoalSession";
 import { DEFAULT_GOAL_INFORMATION } from "../goal-information-layout";
 import { ArchitecturePage } from "../archviewer";
@@ -50,20 +54,23 @@ import { PROJECT_INTENT_EVENT, takeProjectIntent, type ProjectIntent } from "../
 const FilesPane = lazy(() => import("../files/FilesPane"));
 const FileTreePane = lazy(() => import("../files/FileTreePane"));
 
+type FocusViewport = { element: HTMLElement; left: number; top: number };
+type PendingFocusViewport = FocusViewport & { region: FocusRegion; scope: string };
+
 /**
  * 当前项目的工作台外壳。
  *
  * @remarks
- * 项目概览是默认视图；当前 Goal 的会话、架构、文件和检查区域在同一工作台中停靠。
- * 关闭区域不会改变 Goal；删除 Goal 或关闭草稿后回落到项目概览。项目登记表由
+ * 项目概览是默认视图；选中 Goal 后，由 Main 管理架构、文件和检查标签，Chat 始终由同一会话承载。
+ * 关闭标签或暂时专注不改变 Goal；删除 Goal 或关闭草稿后回落到项目概览。项目登记表由
  * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
  * 因此会话流、指标轮询与界面状态按项目重新建立。
  */
-export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
+export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
   /** 跨项目、跨视图保留但不持久化到磁盘的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
-  /** 跨项目保留的当前文件位置；按运行根隔离且不含正文。 */
-  dockFileMemory: ReturnType<typeof createDockFileMemory>;
+  /** 不含文档正文和签名的宿主内标签记忆。 */
+  mainTabsMemory: ReturnType<typeof createMainTabsMemory>;
 }) {
   const registry = useProjectRegistry();
   const [view, setView] = useState<WorkspaceView>("project");
@@ -89,7 +96,12 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
   const [activityWidth, setActivityWidth] = useState<"standard" | "wide">("standard");
   const [goalInformation, setGoalInformation] = useState(DEFAULT_GOAL_INFORMATION);
   const [dockPreference, setDockPreference] = useState(DEFAULT_DOCK);
-  const [focusedDock, setFocusedDock] = useState<DockPanel | null>("chat");
+  const [focusedDock, setFocusedDock] = useState<"chat" | "tree" | "details" | "main" | null>("chat");
+  const [workbenchFocus, setWorkbenchFocus] = useState<{
+    scope: string; region: FocusRegion; opener: HTMLElement;
+    viewport?: FocusViewport;
+  } | null>(null);
+  const [pendingViewports, setPendingViewports] = useState<readonly PendingFocusViewport[]>([]);
   const touchedDock = useRef(false);
   const [widthSaveError, setWidthSaveError] = useState<string | undefined>();
   const [preferenceNotice, setPreferenceNotice] = useState<string | undefined>();
@@ -103,6 +115,7 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
     pendingSavedGoal.current = null;
     setGoalOpening(goalId === null ? null : { id: goalId, source: "user" });
     setDrawerDestination(null);
+    setWorkbenchFocus(null);
   };
   const settingsButton = useRef<HTMLButtonElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
@@ -120,19 +133,6 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
   const [openError, setOpenError] = useState<string | null>(null);
   const settingsReturnTarget = useRef<HTMLElement | null>(null);
   const { session, sessionTab, setSessionTab, setTrajectoryTarget } = app.sessionContextValue;
-  const wideInspection = useRef<SessionTab>("Activity");
-  const wasNarrow = useRef(mobile);
-  useLayoutEffect(() => {
-    if (wasNarrow.current === mobile) return;
-    wasNarrow.current = mobile;
-    if (!mobile) setSessionTab(wideInspection.current);
-  }, [mobile, setSessionTab]);
-  function showSessionTab(tab: SessionTab) {
-    if (!mobile) wideInspection.current = tab;
-    setSessionTab(tab);
-  }
-  const visibleSessionTab = app.draftSessionOpen || (sessionTab === "Plan" && session?.goalPlan === undefined)
-    ? "Activity" : sessionTab;
   const conversationAvailable = app.sessionVisible;
   const architectureAvailable = app.activeGoal !== undefined;
   const activeView = resolveWorkspaceView(view, {
@@ -213,14 +213,11 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
       app.selectGoal(plan.session.goalId);
       setView("conversation");
     }
-    wideInspection.current = plan.session.tab;
-    setSessionTab(plan.session.tab);
-    setFocusedDock(plan.session.tab === "Activity" ? "chat" : "inspection");
+    setFocusedDock("chat");
   }, [workspaceRoot, preferenceScope, restoredFor, app.goalsLoaded, app.goals, app.selectGoal, app.sessionContextValue]);
 
   useLayoutEffect(() => {
-    // 挂载时消费的意图来自另一次项目切换，按新项目的默认视图进入会话；同一挂载内的事件来自
-    // 当前侧栏，沿用架构视图保持规则，使切换 Goal 不离开 Architecture。
+    // 项目切换时先接手显式导航；Goal 的标签随后按已验证的作用域恢复。
     const consume = (initial: boolean) => () => {
       const intent = selectedProjectId === null ? null : takeProjectIntent(selectedProjectId);
       if (intent === null) return;
@@ -288,7 +285,7 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
       goalInformation: { ...goalInformation, open: dockPreference.open.includes("details") },
       dock: dockPreference,
       selectedGoalId: app.selectedGoalId,
-      view: mobile ? wideInspection.current : sessionTab,
+      view: "Activity" as const,
     };
     try {
       const cookieName = workspacePreferenceCookieName(preferenceScope);
@@ -299,31 +296,49 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
     } catch {
       setWidthSaveError("Could not save this setting. It will reset when the page is reloaded.");
     }
-  }, [workspaceRoot, preferenceScope, restoredFor, desktopCollapsed, activityWidth, goalInformation, dockPreference, app.selectedGoalId, sessionTab, mobile]);
+  }, [workspaceRoot, preferenceScope, restoredFor, desktopCollapsed, activityWidth, goalInformation, dockPreference, app.selectedGoalId]);
   const workspaceName = currentProject?.name ?? "Project";
   const goals = app.goals.filter(goal => !goal.archived);
   const opening = openingGoal !== null && view !== "project" && app.activeGoal?.goalId !== openingGoal;
   const openingError = !opening ? null : registry.error ?? app.goalsError
     ?? (app.goalsLoaded ? "This Goal is no longer in the project list." : null);
   const sessionVisible = !opening && conversationAvailable && activeView !== "project";
+  const executionWorkspace = app.activeGoal?.execution?.workspace;
   const filesScope: FilesScope | null = sessionVisible && selectedProjectId && app.activeGoal && !app.draftSessionOpen
     && (session === null || session.goalId === app.activeGoal.goalId)
     ? { projectId: selectedProjectId, goalId: app.activeGoal.goalId, hostEpoch: readConnection()?.hostEpoch ?? "",
-        root: app.activeGoal.execution?.workspace?.root } : null;
-  const filesScopeKey = filesScope && JSON.stringify([filesScope.hostEpoch, filesScope.projectId, filesScope.goalId, filesScope.root]);
-  const [files, setFiles] = useState<{ scopeKey: string; target: FileTarget } | null>(null);
-  const fileTarget = files !== null && files.scopeKey === filesScopeKey ? files.target :
-    filesScopeKey === null ? null : dockFileMemory.read(filesScopeKey) ?? null;
+        root: executionWorkspace?.root } : null;
+  const filesScopeKey = filesScope && JSON.stringify([
+    filesScope.hostEpoch, filesScope.projectId, filesScope.goalId, filesScope.root, executionWorkspace?.projectRoot, executionWorkspace?.mode,
+  ]);
+  const [tabsByGoal, setTabsByGoal] = useState<ReadonlyMap<string, MainTabs>>(() => new Map());
+  const currentScope = useRef(filesScopeKey);
+  useLayoutEffect(() => { currentScope.current = filesScopeKey; }, [filesScopeKey]);
+  const tabs = filesScopeKey === null ? EMPTY_MAIN : tabsByGoal.get(filesScopeKey) ?? mainTabsMemory.read(filesScopeKey) ?? EMPTY_MAIN;
+  const activeTab = activeMainTab(tabs);
+  const visibleSessionTab: SessionTab = activeTab?.kind === "trajectory" ? "Trajectory"
+    : activeTab?.kind === "plan" && session?.goalPlan !== undefined ? "Plan" : "Activity";
+  useLayoutEffect(() => {
+    if (sessionTab !== visibleSessionTab) setSessionTab(visibleSessionTab);
+  }, [sessionTab, visibleSessionTab, setSessionTab]);
+
+  function changeMain(update: (state: MainTabs) => MainTabs) {
+    if (filesScopeKey === null || currentScope.current !== filesScopeKey) return null;
+    const next = update(tabs);
+    if (next !== tabs) {
+      setTabsByGoal(previous => new Map(previous).set(filesScopeKey, next));
+      mainTabsMemory.remember(filesScopeKey, next);
+    }
+    return next;
+  }
+
   const contentRef = useRef<HTMLElement>(null);
-  const [contentSize, setContentSize] = useState(() => ({ width: window.innerWidth, height: Math.max(0, window.innerHeight - 32) }));
+  const [contentWidth, setContentWidth] = useState(window.innerWidth);
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
-    // 只观测包住所有区域的节点，禁止观测打开区域后会缩水的子区。
-    const measure = () => {
-      const width = content.clientWidth, height = content.clientHeight;
-      setContentSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    };
+    // 观测包含所有区域的外层，避免因开关侧栏而在断点之间来回变化。
+    const measure = () => setContentWidth(content.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(content);
@@ -337,99 +352,207 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
   if (sessionVisible && !app.draftSessionOpen && app.isCurrentGoalSelected && session) {
     controlsEnabled.add("details"); controlsEnabled.add("inspection");
   }
-  const plan = dockAppearance({ ...contentSize, preference: dockPreference, navigator: !collapsed,
-    focused: focusedDock, enabled: controlsEnabled, project: !sessionVisible,
-    inspection: visibleSessionTab !== "Activity", detailsWidth: goalInformation.width });
+
+  const mainRegion = activeTab?.kind === "architecture" ? "architecture"
+    : activeTab?.kind === "document" || activeTab?.kind === "files" ? "preview"
+    : activeTab?.kind === "trajectory" || activeTab?.kind === "plan" ? "inspection" : undefined;
+  const focusScope = filesScopeKey ?? (sessionVisible && app.draftSessionOpen ? "draft" : null);
+  const focused = workbenchFocus?.scope === focusScope ? workbenchFocus : null;
+  const plan = dockAppearance({ width: contentWidth, preference: dockPreference, navigator: !collapsed, narrowPanel: focusedDock,
+    focusRegion: focused?.region ?? null, mainRegion, enabled: controlsEnabled, project: !sessionVisible,
+    draft: app.draftSessionOpen, detailsWidth: goalInformation.width });
   const shown = (panel: DockPanel) => plan.open.has(panel);
   const visibleDetails = shown("details");
   const { setGoalInfoOpen } = app;
   useLayoutEffect(() => { setGoalInfoOpen(visibleDetails); }, [visibleDetails, setGoalInfoOpen]);
   const [detailsTarget, setDetailsTarget] = useState<HTMLDivElement | null>(null);
-  const [inspectionTarget, setInspectionTarget] = useState<HTMLDivElement | null>(null);
+  const [trajectoryMount, setTrajectoryMount] = useState<HTMLDivElement | null>(null);
+  const [planMount, setPlanMount] = useState<HTMLDivElement | null>(null);
   const [visitedTree, setVisitedTree] = useState<string | null>(null);
-  const [visitedPreview, setVisitedPreview] = useState<string | null>(null);
   const [visitedArchitecture, setVisitedArchitecture] = useState<string | null>(null);
+  const visitedDocuments = useRef(new Map<string, Set<MainTab["id"]>>());
   const treeVisible = shown("tree"), architectureVisible = shown("architecture"), previewVisible = shown("preview");
   useLayoutEffect(() => {
-    if (treeVisible && filesScopeKey !== null) setVisitedTree(filesScopeKey);
-    if (architectureVisible && filesScopeKey !== null) setVisitedArchitecture(filesScopeKey);
-    if (previewVisible && filesScopeKey !== null) setVisitedPreview(filesScopeKey);
-  }, [filesScopeKey, treeVisible, architectureVisible, previewVisible]);
+    if (filesScopeKey === null) return;
+    if (treeVisible) setVisitedTree(filesScopeKey);
+    if (architectureVisible) setVisitedArchitecture(filesScopeKey);
+    if (!previewVisible || activeTab === undefined) return;
+    if (!visitedDocuments.current.has(filesScopeKey)) visitedDocuments.current.set(filesScopeKey, new Set());
+    visitedDocuments.current.get(filesScopeKey)?.add(activeTab.id);
+  }, [filesScopeKey, treeVisible, architectureVisible, previewVisible, activeTab?.id]);
   const graphPane = useRef<HTMLElement>(null);
   const chatPane = useRef<HTMLElement>(null);
-  const fileRestore = useRef<{ opener: HTMLElement; kind: "chat" | "tree" | "architecture"; graph?: { left: number; top: number }; scope: string } | undefined>(undefined);
-  const chatVisible = shown("chat");
+  const mainEmpty = useRef<HTMLElement>(null);
+  const [sourceIntent, setSourceIntent] = useState<{ scope: string; tabId: MainTab["id"] } | null>(null);
+  const graphReturns = useRef(new Map<MainTab["id"], { scope: string; opener: HTMLElement; scroll?: { left: number; top: number } }>());
   useLayoutEffect(() => {
-    if (fileRestore.current?.scope !== filesScopeKey) fileRestore.current = undefined;
+    graphReturns.current.clear();
+    setSourceIntent(null);
   }, [filesScopeKey]);
+  const chatVisible = shown("chat");
 
   function focusDock(panel: DockPanel) {
     return document.querySelector<HTMLButtonElement>(`[data-dock-toggle="${panel}"]`);
   }
 
-  function activateDock(panel: Exclude<DockPanel, "workspace" | "inspection">) {
+  function focusMainTab(id: MainTab["id"] | null) {
+    requestAnimationFrame(() => {
+      const trigger = id === null ? mainEmpty.current : document.querySelector<HTMLElement>(`[data-main-tab="${id}"]`);
+      if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+      else focusDock("preview")?.focus({ preventScroll: true });
+    });
+  }
+
+  function leaveFocus(returnFocus: boolean) {
+    if (focused === null) return;
+    const viewport = focused.viewport;
+    if (viewport) {
+      setPendingViewports(previous => [...previous.filter(item => item.element !== viewport.element),
+        { ...viewport, scope: focused.scope, region: focused.region }]);
+    }
+    setWorkbenchFocus(null);
+    if (returnFocus) requestAnimationFrame(() => {
+      if (focused.opener.isConnected && focused.opener.getClientRects().length) focused.opener.focus({ preventScroll: true });
+      else if (focused.region === "chat") focusDock("chat")?.focus({ preventScroll: true });
+      else focusMainTab(tabs.active);
+    });
+  }
+
+  useLayoutEffect(() => {
+    if (pendingViewports.length === 0 || focused !== null) return;
+    const discarded = pendingViewports.filter(item => item.scope !== focusScope || !item.element.isConnected);
+    const ready = pendingViewports.filter(item => item.scope === focusScope && item.element.getClientRects().length);
+    if (ready.length === 0 && discarded.length === 0) return;
+    // 切出标签的画布没有尺寸。等待它实际再次可见后再恢复，并跨一帧忽略恢复引起的滚动事件。
+    let finished: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      const completed = ready.filter(item => item.element.getClientRects().length);
+      for (const item of completed) item.element.scrollTo({ left: item.left, top: item.top });
+      finished = requestAnimationFrame(() => {
+        setPendingViewports(previous => previous.filter(item => !discarded.includes(item) && !completed.includes(item)));
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (finished !== undefined) cancelAnimationFrame(finished);
+    };
+  }, [pendingViewports, focused, focusScope, tabs.active, plan.hasStage, contentWidth]);
+
+  useEffect(() => {
+    if (focused === null) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const innerUI = document.querySelectorAll<HTMLElement>(
+        "[role=dialog], [role=alertdialog], [role=menu], [data-slot=popover-content][data-state=open], .cm-search",
+      );
+      if ([...innerUI].some(element => element.getClientRects().length)) return;
+      event.preventDefault();
+      leaveFocus(true);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [focused, tabs.active]);
+
+  function focusControl(region: FocusRegion, title: string) {
+    const active = focused?.region === region;
+    return <DockButton label={active ? `Restore ${title} layout` : `Focus ${title}`} aria-pressed={active}
+      data-focus-control={region} onClick={event => {
+        if (active) leaveFocus(true);
+        else if (focusScope !== null) {
+          const element = region === "architecture" ? graphPane.current?.querySelector<HTMLElement>(".architecture-canvas")
+            : region === "preview" ? document.querySelector<HTMLElement>("#dock-preview [data-state=active] .cm-scroller") : null;
+          setWorkbenchFocus({ scope: focusScope, region, opener: event.currentTarget,
+            ...(element ? { viewport: { element, left: element.scrollLeft, top: element.scrollTop } } : {}),
+          });
+        }
+      }}>
+      {active ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+    </DockButton>;
+  }
+
+  function activateDock(panel: "chat" | "tree" | "details") {
+    leaveFocus(false);
     if (!mobile) {
       touchedDock.current = true;
       setDockPreference(previous => setDockPanel(previous, panel, true));
     }
     setFocusedDock(panel);
     if (mobile) setCollapsed(true);
-    if (panel === "architecture" || panel === "preview") showSessionTab("Activity");
   }
 
-  function closeFiles() {
-    const context = fileRestore.current;
-    const opener = context?.opener;
-    const restoreGraph = fileTarget?.kind === "function" && context?.scope === filesScopeKey;
-    if (!mobile) {
-      touchedDock.current = true;
-      setDockPreference(previous => {
-        const closed = setDockPanel(previous, "preview", false);
-        return restoreGraph ? setDockPanel(closed, "architecture", true) : closed;
-      });
-    }
-    setFocusedDock(restoreGraph ? "architecture" : context?.kind ?? null);
-    if (restoreGraph) showSessionTab("Activity");
-    requestAnimationFrame(() => {
-      if (restoreGraph && context?.graph) graphPane.current?.querySelector<HTMLElement>(".architecture-canvas")?.scrollTo(context.graph);
-      if (opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
-      else if (restoreGraph) graphPane.current?.querySelector<HTMLElement>(".architecture-details")?.focus({ preventScroll: true });
-      else focusDock("preview")?.focus({ preventScroll: true });
-    });
-  }
-
-  function toggleDock(panel: Exclude<DockPanel, "workspace" | "inspection">) {
+  function toggleDock(panel: "chat" | "tree" | "details") {
     if (!controlsEnabled.has(panel)) return;
+    if (focused !== null) { leaveFocus(false); if (!shown(panel)) activateDock(panel); return; }
     if (!shown(panel)) { activateDock(panel); return; }
-    if (panel === "preview") { closeFiles(); return; }
     if (!mobile) {
       touchedDock.current = true;
       setDockPreference(previous => setDockPanel(previous, panel, false));
     }
-    setFocusedDock(null);
+    setFocusedDock("main");
   }
 
-  function openFiles(target: FileTarget, trigger: HTMLElement) {
+  function revealMain() {
+    leaveFocus(false);
+    setFocusedDock("main");
+    if (mobile) setCollapsed(true);
+  }
+
+  function openTool(tool: MainTool) {
     if (filesScopeKey === null) return;
-    if (target.kind === "function" || !shown("preview") || fileRestore.current === undefined) {
-      const canvas = target.kind === "function" ? graphPane.current?.querySelector<HTMLElement>(".architecture-canvas") : undefined;
-      fileRestore.current = { opener: trigger, scope: filesScopeKey,
-        kind: target.kind === "function" ? "architecture" : trigger.closest(".docked-tree") ? "tree" : "chat",
-        graph: canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined };
-    }
-    dockFileMemory.remember(filesScopeKey, target);
-    setFiles({ scopeKey: filesScopeKey, target });
-    activateDock("preview");
+    changeMain(previous => openMainTool(previous, tool));
+    revealMain();
+  }
+
+  function launchFiles() {
+    if (filesScopeKey === null) return;
+    const next = changeMain(openMainFiles);
+    if (next?.active === "files" && !mobile && !shown("tree")) activateDock("tree");
+    revealMain();
+  }
+
+  function openFiles(target: FileTarget, trigger: HTMLElement, asPreview = false) {
+    if (filesScopeKey === null) return;
+    if (target.kind === "browse") { launchFiles(); return; }
+    const next = changeMain(previous => openMainDocument(previous, target, asPreview));
+    if (next?.active === null || next === null) return;
+    if (target.kind === "function") {
+      const canvas = graphPane.current?.querySelector<HTMLElement>(".architecture-canvas");
+      graphReturns.current.set(next.active, { scope: filesScopeKey, opener: trigger,
+        scroll: focused?.region === "architecture" && focused.viewport
+          ? { left: focused.viewport.left, top: focused.viewport.top }
+          : canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined });
+      setSourceIntent({ scope: filesScopeKey, tabId: next.active });
+    } else setSourceIntent(null);
+    revealMain();
+    if (mobile && target.kind !== "function") focusMainTab(next.active);
+  }
+
+  function backToArchitecture(id: MainTab["id"]) {
+    const origin = graphReturns.current.get(id);
+    openTool("architecture");
+    setSourceIntent(null);
+    requestAnimationFrame(() => {
+      if (origin?.scope === currentScope.current && origin.scroll) {
+        graphPane.current?.querySelector<HTMLElement>(".architecture-canvas")?.scrollTo(origin.scroll);
+      }
+      if (origin?.opener.isConnected && origin.opener.getClientRects().length) origin.opener.focus({ preventScroll: true });
+      else graphPane.current?.querySelector<HTMLElement>(".architecture-details")?.focus({ preventScroll: true });
+    });
+  }
+
+  function closeTab(id: MainTab["id"], restoreFocus: boolean) {
+    const next = changeMain(previous => closeMainTab(previous, id));
+    if (next === null) return;
+    if (tabs.active === id) revealMain();
+    graphReturns.current.delete(id);
+    if (filesScopeKey !== null) visitedDocuments.current.get(filesScopeKey)?.delete(id);
+    if (restoreFocus) focusMainTab(next.active);
   }
 
   function openInspection(tab: "Plan" | "Trajectory", target?: { runId: string; executionUnitId: string }) {
     if (target) setTrajectoryTarget({ ...target, nonce: Date.now() });
-    if (!target && visibleSessionTab === tab && shown("inspection")) {
-      showSessionTab("Activity"); setFocusedDock(null); return;
-    }
-    showSessionTab(tab); setFocusedDock("inspection");
-    if (mobile) setCollapsed(true);
-    if (target) requestAnimationFrame(() => inspectionTarget?.parentElement?.focus({ preventScroll: true }));
+    openTool(tab === "Plan" ? "plan" : "trajectory");
+    if (target) requestAnimationFrame(() => trajectoryMount?.parentElement?.focus({ preventScroll: true }));
   }
 
   const waitingGuide = selectWaitingArea(session).guide;
@@ -485,7 +608,7 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
     }
     app.openNewGoalDraft();
     activateDock("chat");
-    showSessionTab("Activity");
+    setSessionTab("Activity");
     setView("conversation");
     if (mobile) setCollapsed(true);
   };
@@ -555,7 +678,7 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
     <GoalSessionProvider value={app.sessionContextValue}>
       <RunControlProvider value={app.runControlContextValue}>
         <TooltipProvider delayDuration={240}>
-          <div className="app-frame docked-app">
+          <div className="app-frame docked-app" data-focus-region={focused?.region}>
             <main className="docked-body" ref={contentRef} data-room={plan.room} data-activity-width={activityWidth}
               style={{ gridTemplateColumns: plan.columns, gridTemplateAreas: plan.areas }}>
               <section id="dock-workspace" className="docked-slot docked-workspace workspace-sidebar" data-dock-slot="workspace"
@@ -572,15 +695,16 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
                       <PopoverTrigger asChild><DockButton label="Execution workspace"><GitBranch aria-hidden="true" /></DockButton></PopoverTrigger>
                       <PopoverContent align="end" className="workspace-context-details"><WorkspaceContext location={workspaceHeader} /></PopoverContent>
                     </Popover>
+                    {focusControl("chat", "Chat")}
                   </header>
                   {sessionVisible && <SessionBoundary label="Conversation" onReload={() => window.location.reload()}>
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot}
                         draftText={app.draftText} onDraftTextChange={app.setDraftText}
-                        onSelectGoal={selectGoal} onViewArchitecture={() => activateDock("architecture")} onChangeArchive={app.onChangeArchive}
+                        onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
                         onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}
-                        detailsTarget={visibleDetails ? detailsTarget : null} inspectionTarget={inspectionTarget}
+                        detailsTarget={visibleDetails ? detailsTarget : null} trajectoryMount={trajectoryMount} planMount={planMount}
                         onOpenTrajectory={target => openInspection("Trajectory", target)} onOpenPlan={() => openInspection("Plan")}
                         projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
                         onOpenProviderSettings={input => { settingsReturnTarget.current = input; setSettingsOpen(true); }}
@@ -599,10 +723,8 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
                     </Popover>
                   </SessionBoundary>}
                 </section>
-                <div className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage}
-                  data-layout={plan.center === "split" ? plan.axis : "single"}
-                  style={plan.center === "split" ? dockSplitStyle(plan.axis, dockPreference.split, plan.axis === "horizontal" ? plan.stageSize : contentSize.height) : undefined}>
-                  <section className="dock-overview" hidden={plan.center !== "project" && plan.center !== "empty"}>
+                <div className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage}>
+                  <section className="dock-overview" hidden={sessionVisible}>
                     {preferenceNotice !== undefined && <div className="state-stale" role="status">
                       <span>{preferenceNotice}</span><DockButton label="Dismiss layout notice" onClick={() => setPreferenceNotice(undefined)}><X aria-hidden="true" /></DockButton>
                     </div>}
@@ -611,54 +733,82 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
                         <Button variant="ghost" size="sm" onClick={retryGoalList}>Reload goals</Button>
                         <Button variant="ghost" size="sm" onClick={() => { app.closeSession(); openOverview(); }}>Project overview</Button></>
                         : <><span className="loading-mark" /><p>Opening the selected Goal…</p></>}
-                    </div> : plan.center === "project" && <>
+                    </div> : activeView === "project" && <>
                       {openError && <p className="project-overview-error" role="alert">{openError}</p>}
                       <ProjectOverview folderSetupButton={folderSetupButton} project={currentProject} goals={app.goals} goalsError={app.goalsError}
                         goalsLoading={currentProject?.state === "opened" && !app.goalsLoaded} onRetryGoals={retryGoalList} onSelectGoal={selectGoal}
                         onNewGoal={() => void startNewGoal()} onViewArchivedGoals={() => openGoalSearch("archived", document.activeElement)} />
                     </>}
-                    {plan.center === "empty" && <div className="ui-empty dock-empty">
-                      <h2>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
-                      <p>Use the bottom controls to open a panel for this Goal.</p>
-                      <div className="dock-actions">
-                        <DockButton label="Show Chat" onClick={() => activateDock("chat")}><MessageSquare aria-hidden="true" /></DockButton>
-                        {filesScope && <>
-                          <DockButton label="Show Architecture" onClick={() => activateDock("architecture")}><Network aria-hidden="true" /></DockButton>
-                          <DockButton label="Show File Tree" onClick={() => activateDock("tree")}><FolderTree aria-hidden="true" /></DockButton>
-                        </>}
+                  </section>
+                  <Tabs className="main-work-area" hidden={!sessionVisible} value={tabs.active ?? ""} activationMode="manual" onValueChange={id => {
+                    const target = tabs.tabs.find(tab => tab.id === id);
+                    if (!target) return;
+                    changeMain(state => activateMainTab(state, target.id));
+                    if (target.id !== tabs.active) {
+                      setSourceIntent(null);
+                      revealMain();
+                    }
+                  }}>
+                    <MainTabStrip state={tabs} onClose={closeTab} onPin={id => {
+                      changeMain(state => pinMainTab(state, id)); focusMainTab(id);
+                    }} />
+                    <div className="main-tab-content">
+                      <section className="main-empty ui-empty" hidden={activeTab !== undefined} aria-label="Goal overview" tabIndex={-1} ref={mainEmpty}>
+                        <h2>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
+                        <p>{filesScope ? "Open a file, Architecture, or Trajectory." : "Open Chat to continue."}</p>
+                        <div className="dock-actions">
+                          {filesScope ? <>
+                            <DockButton label="Open files" onClick={launchFiles}><FolderTree aria-hidden="true" /></DockButton>
+                            <DockButton label="Open Architecture" onClick={() => openTool("architecture")}><Network aria-hidden="true" /></DockButton>
+                            {controlsEnabled.has("inspection") && <DockButton label="Open Trajectory" onClick={() => openInspection("Trajectory")}><ListTree aria-hidden="true" /></DockButton>}
+                          </> : <DockButton label="Show Chat" onClick={() => activateDock("chat")}><MessageSquare aria-hidden="true" /></DockButton>}
+                        </div>
+                      </section>
+                      <TabsContent value="architecture" forceMount data-main-panel className="docked-architecture" inert={activeTab?.kind !== "architecture"}>
+                        <section id="dock-architecture" ref={graphPane} className="main-panel" aria-label="Architecture">
+                          {filesScope && (architectureVisible || visitedArchitecture === filesScopeKey) &&
+                            <SessionBoundary label="Architecture" onReload={() => window.location.reload()}>
+                              <ArchitecturePage key={filesScopeKey!} projectId={filesScope.projectId} goalId={filesScope.goalId}
+                                workspace={executionWorkspace} visible={architectureVisible} focusControl={focusControl("architecture", "Architecture")}
+                                transientViewport={focused?.region === "architecture" || pendingViewports.some(item => item.scope === focusScope && item.region === "architecture")}
+                                onViewConversation={() => activateDock("chat")}
+                                onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
+                            </SessionBoundary>}
+                        </section>
+                      </TabsContent>
+                      <div id="dock-preview" className="main-preview-group" hidden={mainRegion !== "preview"}>
+                        {filesScope && tabs.tabs.filter(tab => tab.kind === "document" || tab.kind === "files").map(tab => {
+                          const active = tab.id === tabs.active;
+                          const visited = filesScopeKey !== null && visitedDocuments.current.get(filesScopeKey)?.has(tab.id);
+                          return <TabsContent value={tab.id} key={tab.id} forceMount data-main-panel inert={!active}>
+                            {(active && previewVisible || visited) && <Suspense fallback={<p role="status">Opening File Preview…</p>}>
+                              <FilesPane key={filesScopeKey!} scope={filesScope} target={tab.kind === "files" ? { kind: "browse" } : tab.target}
+                                focusControl={focusControl("preview", "File Preview")}
+                                focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
+                                onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
+                                onTree={() => activateDock("tree")} />
+                            </Suspense>}
+                          </TabsContent>;
+                        })}
                       </div>
-                    </div>}
-                  </section>
-                  <section id="dock-architecture" ref={graphPane} className="docked-architecture" aria-label="Architecture" hidden={!architectureVisible}>
-                    {filesScope && (architectureVisible || visitedArchitecture === filesScopeKey) &&
-                      <SessionBoundary label="Architecture" onReload={() => window.location.reload()}>
-                        <ArchitecturePage key={filesScopeKey!} projectId={filesScope.projectId} goalId={filesScope.goalId}
-                          workspace={app.activeGoal?.execution?.workspace} visible={architectureVisible}
-                          onViewConversation={() => activateDock("chat")}
-                          onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
-                      </SessionBoundary>}
-                  </section>
-                  {plan.center === "split" && <DockSplit axis={plan.axis} ratio={dockPreference.split}
-                    span={plan.axis === "horizontal" ? plan.stageSize : contentSize.height} onResize={split => {
-                      touchedDock.current = true;
-                      setDockPreference(previous => previous.split === split ? previous : { ...previous, split });
-                    }} />}
-                  <div id="dock-preview" className="docked-preview" hidden={!shown("preview")}>
-                    {filesScope && (previewVisible || visitedPreview === filesScopeKey) && <Suspense fallback={<p role="status">Opening File Preview…</p>}>
-                      <FilesPane key={filesScopeKey!} scope={filesScope} target={fileTarget ?? { kind: "browse" }}
-                        focusBack={!architectureVisible && previewVisible} onClose={closeFiles} onTree={() => activateDock("tree")} />
-                    </Suspense>}
-                  </div>
-                  <section id="dock-inspection" className="docked-inspection" aria-label="Run inspection" hidden={!shown("inspection")} tabIndex={-1}>
-                    <header className="dock-header"><h2><ListTree aria-hidden="true" />{visibleSessionTab === "Plan" ? "Plan" : "Trajectory"}</h2></header>
-                    <div ref={setInspectionTarget} className="dock-inspection-body" />
-                  </section>
+                      <section id="dock-inspection" className="main-inspection-group" hidden={mainRegion !== "inspection"} aria-label="Run inspection">
+                        <TabsContent value="trajectory" forceMount data-main-panel className="docked-inspection" inert={activeTab?.kind !== "trajectory"}>
+                          <header className="dock-header"><h2><ListTree aria-hidden="true" />Trajectory</h2></header>
+                          <div ref={setTrajectoryMount} className="dock-inspection-body" />
+                        </TabsContent>
+                        <TabsContent value="plan" forceMount data-main-panel className="docked-inspection" inert={activeTab?.kind !== "plan"}>
+                          <header className="dock-header"><h2><ListChecks aria-hidden="true" />Plan</h2></header>
+                          <div ref={setPlanMount} className="dock-inspection-body" />
+                        </TabsContent>
+                      </section>
+                    </div>
+                  </Tabs>
                 </div>
                 <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible}>
                   {filesScope && (treeVisible || visitedTree === filesScopeKey) && <Suspense fallback={<p role="status">Opening File Tree…</p>}>
                     <FileTreePane key={filesScopeKey!} scope={filesScope} visible={treeVisible}
-                      selected={fileTarget?.kind === "current" || fileTarget?.kind === "function" ? fileTarget.path : undefined}
-                      onChoose={(path, trigger) => openFiles({ kind: "current", path }, trigger)} />
+                      selected={activeTab?.kind === "document" && (activeTab.target.kind === "current" || activeTab.target.kind === "function") ? activeTab.target.path : undefined}
+                      onChoose={(path, trigger) => openFiles({ kind: "current", path }, trigger, true)} />
                   </Suspense>}
                 </div>
                 <section id="dock-details" className="docked-slot docked-details" data-dock-slot="details" aria-label="Goal information" hidden={!visibleDetails}
@@ -680,26 +830,31 @@ export function WorkspaceShell({ followUpDrafts, dockFileMemory }: {
             <footer className="dock-strip" aria-label="Workbench controls">
               <div className="dock-actions" role="group" aria-label="Panels">
                 <DockButton ref={sidebarToggle} dock="workspace" label="Workspace navigation" aria-controls="dock-workspace"
-                  aria-pressed={shown("workspace")} onClick={() => setCollapsed(!collapsed)}><PanelLeft aria-hidden="true" /></DockButton>
+                  aria-pressed={shown("workspace")} onClick={() => { if (focused !== null) leaveFocus(false); setCollapsed(focused !== null ? false : !collapsed); }}><PanelLeft aria-hidden="true" /></DockButton>
                 {sessionVisible && <>
                   <span className="dock-seam" aria-hidden="true" />
                   <DockButton dock="chat" label="Chat" aria-controls="dock-chat" aria-pressed={chatVisible} onClick={() => toggleDock("chat")}><MessageSquare aria-hidden="true" /></DockButton>
-                  <DockButton dock="architecture" label="Architecture" aria-controls="dock-architecture" aria-pressed={architectureVisible}
-                    disabled={!filesScope} onClick={() => toggleDock("architecture")}><Network aria-hidden="true" /></DockButton>
-                  <DockButton dock="preview" label="File Preview" aria-controls="dock-preview" aria-pressed={shown("preview")}
-                    disabled={!filesScope} onClick={() => toggleDock("preview")}><Code2 aria-hidden="true" /></DockButton>
+                  {plan.room === "narrow" && filesScope && <DockButton label="Main Work Area" aria-pressed={plan.hasStage}
+                    onClick={revealMain}><PanelsTopLeft aria-hidden="true" /></DockButton>}
+                  <DockButton dock="architecture" label="Architecture" aria-controls="dock-architecture" data-main-current={architectureVisible || undefined}
+                    disabled={!filesScope} onClick={() => openTool("architecture")}><Network aria-hidden="true" /></DockButton>
+                  <DockButton dock="preview" label="Files" aria-controls="dock-preview" data-main-current={previewVisible || undefined}
+                    disabled={!filesScope} onClick={launchFiles}><Code2 aria-hidden="true" /></DockButton>
                   <DockButton dock="tree" label="File Tree" aria-controls="dock-tree" aria-pressed={treeVisible}
                     disabled={!filesScope} onClick={() => toggleDock("tree")}><FolderTree aria-hidden="true" /></DockButton>
                 </>}
               </div>
               <div className="dock-actions" role="group" aria-label="Session controls">
-                {sessionVisible && !chatVisible && waitingGuide && <DockButton label={waitingGuide} className="dock-attention" onClick={() => revealChatControl("waiting")}>
-                  <AlertCircle aria-hidden="true" /></DockButton>}
+                {sessionVisible && !chatVisible && waitingGuide && <>
+                  <DockButton label={waitingGuide} className="dock-attention dock-waiting" onClick={() => revealChatControl("waiting")}>
+                    <AlertCircle aria-hidden="true" />
+                  </DockButton><span className="sr-only" role="status">{waitingGuide}</span>
+                </>}
                 {!chatVisible && runIsActive && <DockButton label="Show Run controls" onClick={() => revealChatControl("run")}><Activity aria-hidden="true" /></DockButton>}
                 {controlsEnabled.has("inspection") && <>
-                  <DockButton dock="inspection" label="Trajectory" aria-controls="dock-inspection" aria-pressed={shown("inspection") && visibleSessionTab === "Trajectory"}
+                  <DockButton dock="inspection" label="Trajectory" aria-controls="dock-inspection" data-main-current={shown("inspection") && visibleSessionTab === "Trajectory" || undefined}
                     onClick={() => openInspection("Trajectory")}><ListTree aria-hidden="true" /></DockButton>
-                  {session?.goalPlan && <DockButton label="Plan" aria-controls="dock-inspection" aria-pressed={shown("inspection") && visibleSessionTab === "Plan"}
+                  {session?.goalPlan && <DockButton label="Plan" aria-controls="dock-inspection" data-main-current={shown("inspection") && visibleSessionTab === "Plan" || undefined}
                     onClick={() => openInspection("Plan")}><ListChecks aria-hidden="true" /></DockButton>}
                 </>}
                 {controlsEnabled.has("details") && <DockButton dock="details" label="Goal information" aria-controls="dock-details"

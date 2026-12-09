@@ -1,5 +1,5 @@
-import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Code2, Folder, FolderTree, History, X } from "lucide-react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Code2, Folder, FolderTree, History } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
 import { browserApi } from "../api";
@@ -15,8 +15,8 @@ const ReadOnlyCode = lazy(() => import("./ReadOnlyCode"));
 type ReadResult = { key: string; text?: string; line?: number; error?: string };
 
 /** 只读文件及签名函数的正文。树是独立区域，不会被打开正文的动作隐式扫描。 */
-export default function FilesPane({ scope, target, onClose, onTree, focusBack = false }: {
-  scope: FilesScope; target: FileTarget; onClose: () => void; onTree: () => void; focusBack?: boolean;
+export default function FilesPane({ scope, target, onBackToArchitecture, onTree, focusControl, focusBack = false }: {
+  scope: FilesScope; target: FileTarget; onBackToArchitecture?: () => void; onTree: () => void; focusControl: ReactNode; focusBack?: boolean;
 }) {
   const files = useContext(FilesContext);
   const current = target.kind === "current" ? target : undefined;
@@ -58,15 +58,13 @@ export default function FilesPane({ scope, target, onClose, onTree, focusBack = 
   const relativeHistory = history && currentRelativePath(history.path, scope.root);
   const line = fn ? result?.line : current?.line;
   const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
-  return <section className="goal-files-workbench dock-file-preview" aria-label="File Preview" onKeyDown={event => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.target !== back.current) return;
-    event.preventDefault(); onClose();
-  }}>
+  return <section className="goal-files-workbench dock-file-preview" aria-label="File Preview">
     <header className="dock-header files-toolbar">
       <h2><Code2 size={16} aria-hidden="true" />File Preview</h2>
-      <DockButton ref={back} label={fn ? "Back to Architecture" : "Close File Preview"} data-preview-return={fn ? true : undefined} onClick={onClose}>
-        {fn ? <ArrowLeft aria-hidden="true" /> : <X aria-hidden="true" />}
-      </DockButton>
+      {fn && onBackToArchitecture && <DockButton ref={back} label="Back to Architecture" onClick={onBackToArchitecture}>
+        <ArrowLeft aria-hidden="true" />
+      </DockButton>}
+      {focusControl}
     </header>
     <article className="files-document" aria-label={record ? "Run record" : fn ? "Function source" : "Current file"}>
       {entryPath ? <>
@@ -89,7 +87,7 @@ export default function FilesPane({ scope, target, onClose, onTree, focusBack = 
         {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
         {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
           <ReadOnlyCode path={entryPath} text={record?.text ?? result!.text!} label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
-            firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} focus={fn === undefined} />
+            firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} />
         </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
           {!fn && <Button variant="outline" size="sm" onClick={() => setReload(n => n + 1)}>Reload file</Button>}</div> :
           <p className="ui-empty" role="status">{fn ? "Locating declaration…" : "Reading file…"}</p>}

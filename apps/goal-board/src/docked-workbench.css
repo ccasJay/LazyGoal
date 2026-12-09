@@ -4,7 +4,7 @@
   display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; min-inline-size: 0; min-block-size: 0;
   gap: var(--border-width); position: relative; overflow: hidden; background: var(--line);
 }
-.docked-slot, .docked-stage > :not(.dock-split) {
+.docked-slot, .docked-stage > * {
   display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; background: var(--panel);
 }
 .docked-body [data-dock-slot][hidden], .docked-stage > [hidden], .dock-inspection-body[hidden] { display: none; }
@@ -63,19 +63,43 @@
 .docked-app .dock-button.dock-connected { color: var(--success); }
 .docked-app .dock-button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
 
-.docked-body .docked-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.docked-stage[data-layout="vertical"] { grid-template-rows: minmax(0, var(--dock-first)) var(--border-width) minmax(0, var(--dock-second)); }
-.docked-stage[data-layout="horizontal"] { grid-template-columns: minmax(0, var(--dock-first)) var(--border-width) minmax(0, var(--dock-second)); }
-.docked-stage[data-layout="vertical"] > .docked-architecture { grid-row: 1; }
-.docked-stage[data-layout="vertical"] > .docked-preview { grid-row: 3; }
-.docked-stage[data-layout="horizontal"] > .docked-architecture { grid-column: 1; }
-.docked-stage[data-layout="horizontal"] > .docked-preview { grid-column: 3; }
-.dock-split { position: relative; z-index: 2; background: var(--line); touch-action: none; user-select: none; }
-.dock-split::before { content: ""; position: absolute; inset: -4px 0; }
-.docked-stage[data-layout="vertical"] .dock-split { grid-row: 2; cursor: row-resize; }
-.docked-stage[data-layout="horizontal"] .dock-split { grid-column: 2; grid-row: 1; cursor: col-resize; }
-.docked-stage[data-layout="horizontal"] .dock-split::before { inset: 0 -4px; }
-.dock-split:is(:hover, :focus-visible, :active) { background: var(--focus-ring); outline: 1px solid var(--focus-ring); }
+
+.main-work-area, .main-tab-content, .main-panel, .main-preview-group, .main-inspection-group, [data-main-panel] {
+  display: flex; flex: 1; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden;
+}
+.docked-app [data-main-panel] { margin-block-start: 0; }
+.main-work-area[hidden], .main-tab-content > [hidden], .main-tab-content [data-main-panel][data-state="inactive"],
+.main-tab-content .main-empty[hidden] { display: none; }
+.docked-app .main-tabbar {
+  display: flex; flex: 0 0 var(--dock-bar); justify-content: flex-start; align-items: stretch;
+  min-width: 0; min-height: var(--dock-bar); height: var(--dock-bar); gap: 0; padding: 0;
+  overflow-x: auto; scrollbar-width: none; border-radius: 0; border-block-end: var(--border-width) solid var(--line);
+  background: var(--surface-raised);
+}
+.docked-app header.main-tabbar { align-items: center; padding-inline: 10px; }
+.main-tab {
+  display: flex; min-width: 0; flex: 0 0 auto; align-items: center; max-width: min(236px, 65vw);
+  border-inline-end: var(--border-width) solid var(--line); color: var(--muted);
+}
+.main-tab[data-active] {
+  color: var(--accent-selected-ink); background: var(--panel); box-shadow: inset 0 calc(-1 * var(--border-width)) var(--focus-ring);
+}
+.docked-app .main-tab-trigger {
+  display: flex; min-width: 0; min-height: 0; height: 100%; gap: 6px; padding: 0 8px; border-radius: 0;
+  color: inherit; background: transparent; font-size: var(--font-size-xs); font-weight: 520;
+}
+.main-tab-trigger > svg { width: 14px; height: 14px; }
+.main-tab-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+.main-tab[data-preview] .main-tab-trigger > span { font-style: italic; }
+.docked-app .main-tab-trigger:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
+.docked-app .main-tab .main-tab-action { inline-size: 26px; block-size: 26px; }
+.docked-app .main-tab .main-tab-action > svg { inline-size: 13px; block-size: 13px; }
+.docked-app .dock-button[data-main-current] { color: var(--accent-selected-ink); background: var(--accent-selected); }
+.docked-app .dock-button.dock-waiting { box-shadow: inset 0 0 0 var(--border-width) var(--warning-border); }
+.main-empty { flex: 1; place-content: center; text-align: center; }
+.main-empty .dock-actions { justify-content: center; }
+.docked-app[data-focus-region="chat"] .dock-chat-header h2 { flex: 1; }
+.docked-app[data-focus-region="chat"] .docked-chat .session { --conversation-width: min(840px, 100%); }
 
 .docked-chat { container: dock-chat / inline-size; }
 .docked-chat .session { --conversation-width: min(840px, 100%); min-block-size: 0; }
@@ -123,8 +147,6 @@
 .docked-tree-root strong { color: var(--text-secondary); font-weight: 550; }
 .docked-details-body { overflow: auto; }
 .dock-overview .project-page { background: var(--panel); }
-.dock-empty { margin: auto; text-align: center; }
-.dock-empty .dock-actions { justify-content: center; }
 .dock-overview .state-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px; }
 
 @media (pointer: coarse) {

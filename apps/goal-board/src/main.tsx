@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createDockFileMemory } from "./files/files-state";
+import { createMainTabsMemory } from "./main-work-area";
 import { createFollowUpDrafts } from "./follow-up-drafts";
 import { ComposerKeyboardProvider } from "./composer-keyboard";
 import { WorkspaceShell } from "./components/WorkspaceShell";
@@ -54,7 +54,7 @@ function DesktopShell() {
     readConnectionState,
   );
   // 重连到另一宿主即丢弃浏览位置，切换 Workspace 则按对应作用域取回。
-  const dockFileMemory = useMemo(createDockFileMemory, [connection?.hostEpoch]);
+  const mainTabsMemory = useMemo(createMainTabsMemory, [connection?.hostEpoch]);
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const backend = useRef<ReturnType<typeof watchDesktopBackend> | null>(null);
@@ -147,7 +147,7 @@ function DesktopShell() {
     );
   }
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} dockFileMemory={dockFileMemory} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} mainTabsMemory={mainTabsMemory} />;
 }
 
 /**

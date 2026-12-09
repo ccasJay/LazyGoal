@@ -111,4 +111,4 @@
 | ChatGPT 套餐设置 | 从 Desktop 配置页发起浏览器授权，显示脱敏账户状态，支持显式刷新模型和打开 ChatGPT 用量页面。 | [Goal Board](../README.md) | [设置组件](../src/components/ChatGPTPlanSettings.tsx) |
 | Run 读取片段 | 同一 Goal、Run、调用和提交边界的正式读取结果；当前磁盘不是历史来源。 | [Goal Board](../README.md) | [提交结果选择](../src/files/recorded-code.ts) |
 | 当前 Goal 文件 | 来自该 Goal 冻结执行根的按需受权读取；正文、选中路径和目录展开仅在内存中。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx) |
-| 架构函数源码 | 显示服务端复核的函数声明行，停靠到同一 Goal 的只读 File Preview，返回时恢复图选择、视口与触发点。 | [Goal Board](../README.md) | [文件预览](../src/files/FilesPane.tsx) |
+| 架构函数源码 | 显示服务端复核的函数声明行，作为独立的只读 File Preview 标签打开，不覆盖之前的文档；返回时恢复图选择、视口与触发点。 | [Goal Board](../README.md) | [文件预览](../src/files/FilesPane.tsx) |
