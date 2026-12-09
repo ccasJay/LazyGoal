@@ -171,6 +171,13 @@
   color: var(--text);
 }
 
+.architecture-zoom-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
 .architecture-zoom-value {
   min-width: 36px;
   color: var(--muted);
@@ -436,15 +443,20 @@
   overflow-wrap: anywhere;
 }
 
-.architecture-node-open {
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  color: var(--muted);
+.architecture-node-shell:has(> .architecture-node-open) > .architecture-node {
+  padding-inline-end: 36px;
 }
 
-.architecture-node[aria-pressed="true"] .architecture-node-open,
-.architecture-node:hover .architecture-node-open {
+.architecture-node-shell:has(> .architecture-node-open) .architecture-node-detail {
+  padding-inline-end: 0;
+}
+
+.architecture-node-open {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 24px;
+  height: 24px;
   color: var(--text-secondary);
 }
 
@@ -742,6 +754,46 @@
   line-height: 1.5;
 }
 
+.architecture-node-entry,
+.architecture-node-dependencies {
+  padding: 8px;
+}
+
+.architecture-node-dependencies {
+  display: grid;
+  gap: 12px;
+}
+
+.architecture-node-dependencies :is(h3, p, small) {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+.architecture-node-dependencies ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.architecture-node-dependencies button {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 4px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.architecture-node-dependencies small {
+  flex: none;
+  white-space: nowrap;
+}
+
 .architecture-file-functions,
 .architecture-file-members {
   padding: 0 8px 10px;
@@ -918,10 +970,6 @@
     gap: 6px;
     row-gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
-  }
-
-  .architecture-zoom-value {
-    display: none;
   }
 }
 

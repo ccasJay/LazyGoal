@@ -277,7 +277,44 @@ describe("desktop project flow", () => {
     assert.equal(await (await browser.$(ui.ARCHITECTURE_VIEW_BUTTON)).getText(), "", "dock buttons are icon-only");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-source.png"));
 
-    await ui.openArchitectureScope("packages/runtime");
+    const architectureScope = '.architecture-breadcrumb [aria-current="page"]';
+    const packagesCard = '[data-node-id="packages"] > .architecture-node';
+    await ui.click(packagesCard);
+    await ui.waitForText(".architecture-focus-target", "Focusing packages");
+    await ui.waitForText("#architecture-details-heading", "Node details");
+    await ui.waitForText(".architecture-details", "Incoming dependencies");
+    await ui.waitForText(".architecture-details", "Outgoing dependencies");
+    assert.equal(await browser.$(packagesCard).getAttribute("aria-pressed"), "true");
+    await ui.waitForText(architectureScope, "Workspace");
+
+    await ui.click(".architecture-focus-toggle");
+    await browser.$(packagesCard).doubleClick();
+    await ui.waitForText(".architecture-focus-target", "Focusing packages");
+    await ui.waitForText(architectureScope, "Workspace");
+
+    await browser.execute(selector => document.querySelector(selector).focus(), packagesCard);
+    await browser.keys("Enter");
+    await ui.waitForText(architectureScope, "Workspace");
+    assert.equal(await browser.$(packagesCard).getAttribute("aria-pressed"), "true");
+    await browser.keys("Tab");
+    assert.equal(await browser.execute(() => document.activeElement?.getAttribute("aria-label")), "Open packages");
+    await browser.keys("Space");
+    await ui.waitForText(architectureScope, "packages");
+    assert.equal(await browser.execute(selector => document.activeElement === document.querySelector(selector), architectureScope), true);
+
+    await ui.click('[data-node-id="packages/runtime"] > .architecture-node-open');
+    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    const runtimeFile = '[data-node-id="packages/runtime/src/value.ts"]';
+    assert.equal(await browser.$(`${runtimeFile} > .architecture-node-open`).isExisting(), false);
+    await ui.click(`${runtimeFile} > .architecture-node`);
+    await ui.waitForText("#architecture-details-heading", "File details");
+    await browser.execute(() => document.querySelector("button.architecture-back").focus());
+    await browser.keys("Enter");
+    await ui.waitForText(architectureScope, "packages");
+    assert.equal(await browser.execute(() =>
+      document.activeElement === document.querySelector('[data-node-id="packages/runtime"] > .architecture-node-open'),
+    ), true);
+    await ui.click('[data-node-id="packages/runtime"] > .architecture-node-open');
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const refreshMetrics = 'button[data-architecture-action="refresh-metrics"]';
     await ui.click(refreshMetrics);

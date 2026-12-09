@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -33,6 +33,7 @@ import {
   decodeArchitectureViewState,
   decreaseZoom,
   encodeArchitectureViewState,
+  fitArchitectureZoom,
   formatZoomPercent,
   increaseZoom,
   type ArchitectureViewState,
@@ -66,13 +67,6 @@ type PendingCanvasScroll =
 
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
 
-/** 可下钻节点的双击窗口；窗口结束时应用单击聚焦。 */
-// 单击聚焦与双击进入的消歧窗口。双击进入由原生 dblclick（走系统双击阈值）兜底，
-// 窗口只需覆盖"第一次点击后定时器过早触发导致焦点在连点中途闪烁"的场景：
-// 150ms 低于常见系统双击间隔（macOS 默认约 500ms、最快约 200ms），定时器会在
-// 连点中途触发并把 pending 记录删掉，旧实现因此几乎无法触发进入。
-const NODE_DOUBLE_CLICK_WINDOW_MS = 300;
-
 /**
  * 承载架构层级导航、画布缩放与右侧连接明细。
  *
@@ -90,9 +84,9 @@ const NODE_DOUBLE_CLICK_WINDOW_MS = 300;
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 单击节点立即更新右侧选择；可下钻节点在 150 ms 后切换聚焦，叶子节点立即切换，
- * 窗口内的第二次点击取消待执行聚焦并立即下钻。单击空白处或使用
- * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。刷新时只保留仍存在的
+ * 单击节点立即更新右侧详情并切换依赖聚焦；进入由独立按钮触发。单击空白处或使用
+ * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。键盘返回上层将焦点交给
+ * 刚离开的节点入口；若入口已不存在则交给当前面包屑。刷新时只保留仍存在的
  * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
@@ -126,12 +120,14 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const latestStateRef = useRef<Omit<ArchitectureViewState, "scrollLeft" | "scrollTop"> | null>(null);
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
-  const pendingFocusTimersRef = useRef(new Map<string, number>());
-  const levelRef = useRef<ArchitectureLevel | null>(null);
+  const currentBreadcrumbRef = useRef<HTMLSpanElement>(null);
+  // 键盘导航记录目的入口；null 表示当前面包屑，指针导航不接管焦点。
+  const scopeFocusRef = useRef<string | null | undefined>(undefined);
+  const detailsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusConnectionDetailsRef = useRef(false);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
-  levelRef.current = level;
   const layout = useMemo(() => layoutArchitectureLevel(level), [level]);
   const selectedConnection = selection?.kind === "connection"
     ? level.connections.find((connection) => connection.key === selection.key)
@@ -139,6 +135,19 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const selectedNode = selection?.kind === "node"
     ? level.nodes.find((node) => node.id === selection.nodeId)
     : undefined;
+  const visibleConnectionKeys = useMemo(() => {
+    if (focusedNodeIds.size === 0) return null;
+    return new Set(level.connections.filter(({ from, to }) =>
+      focusedNodeIds.has(from.id) || focusedNodeIds.has(to.id)).map(({ key }) => key));
+  }, [focusedNodeIds, level.connections]);
+  const selectedNodePath = selectedNode === undefined ? undefined
+    : selectedNode.kind === "component"
+      ? graph.components.find(({ id }) => id === selectedNode.id)?.sourceRoot ?? selectedNode.id
+      : selectedNode.id;
+  const incoming = selectedNode === undefined ? []
+    : level.connections.filter(({ to }) => to.id === selectedNode.id);
+  const outgoing = selectedNode === undefined ? []
+    : level.connections.filter(({ from }) => from.id === selectedNode.id);
   const selectedFile = selectedNode?.kind === "file"
     ? graph.files.find((file) => file.path === selectedNode.id)
     : undefined;
@@ -325,21 +334,6 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     setScrollRestoreToken((token) => token + 1);
   }, []);
 
-  const clearPendingFocus = useCallback((nodeId?: string) => {
-    const timers = pendingFocusTimersRef.current;
-    if (nodeId === undefined) {
-      for (const timer of timers.values()) window.clearTimeout(timer);
-      timers.clear();
-      return;
-    }
-    const timer = timers.get(nodeId);
-    if (timer === undefined) return;
-    window.clearTimeout(timer);
-    timers.delete(nodeId);
-  }, []);
-
-  useEffect(() => () => clearPendingFocus(), [clearPendingFocus]);
-
   const toggleNodeFocus = useCallback((nodeId: string) => {
     setFocusedNodeIds((current) => {
       const next = new Set(current);
@@ -349,11 +343,10 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   }, []);
 
   const clearFocus = useCallback(() => {
-    clearPendingFocus();
     setFocusedNodeIds(NO_FOCUSED_NODES);
-  }, [clearPendingFocus]);
+  }, []);
 
-  const navigate = useCallback((nextScopeId: string | null) => {
+  const navigate = useCallback((nextScopeId: string | null, focus?: string | null) => {
     if (nextScopeId === activeScopeId) return;
     const canvas = canvasRef.current;
     const viewports = scopeViewportsRef.current;
@@ -365,6 +358,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     }
 
     const restored = viewports.get(nextScopeId);
+    scopeFocusRef.current = focus;
     noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
@@ -374,34 +368,48 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     setScrollRestoreToken((token) => token + 1);
   }, [activeScopeId, clearFocus, noteUserAction, zoom]);
 
-  const goBack = useCallback(() => {
-    if (level.scopeId !== null) navigate(level.parentScopeId);
+  const goBack = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    if (level.scopeId !== null) {
+      navigate(level.parentScopeId, event.detail === 0 ? level.scopeId : undefined);
+    }
   }, [level.parentScopeId, level.scopeId, navigate]);
 
-  const selectNode = useCallback((nodeId: string, deferFocus: boolean, secondClick: boolean) => {
-    if (deferFocus && secondClick && pendingFocusTimersRef.current.has(nodeId)) {
-      navigate(nodeId);
-      return;
-    }
+  const enterScope = useCallback((nodeId: string, fromKeyboard: boolean) => {
+    navigate(nodeId, fromKeyboard ? null : undefined);
+  }, [navigate]);
+
+  useLayoutEffect(() => {
+    const focusId = scopeFocusRef.current;
+    if (focusId === undefined) return;
+    scopeFocusRef.current = undefined;
+    const entry = focusId === null ? null : canvasRef.current?.querySelector<HTMLButtonElement>(
+      `[data-node-id="${CSS.escape(focusId)}"] > .architecture-node-open`,
+    );
+    if (entry) entry.focus();
+    else currentBreadcrumbRef.current?.focus({ preventScroll: true });
+  }, [activeScopeId]);
+
+  const selectNode = useCallback((nodeId: string) => {
     noteUserAction();
     setSelection({ kind: "node", nodeId });
-    clearPendingFocus(nodeId);
-    if (!deferFocus) {
-      toggleNodeFocus(nodeId);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      pendingFocusTimersRef.current.delete(nodeId);
-      if (levelRef.current?.nodes.some((node) => node.id === nodeId) !== true) return;
-      toggleNodeFocus(nodeId);
-    }, NODE_DOUBLE_CLICK_WINDOW_MS);
-    pendingFocusTimersRef.current.set(nodeId, timer);
-  }, [clearPendingFocus, navigate, noteUserAction, toggleNodeFocus]);
+    toggleNodeFocus(nodeId);
+  }, [noteUserAction, toggleNodeFocus]);
 
   const selectConnection = useCallback((key: string) => {
     noteUserAction();
     setSelection({ kind: "connection", key });
   }, [noteUserAction]);
+
+  const inspectNodeConnection = (key: string, fromKeyboard: boolean) => {
+    focusConnectionDetailsRef.current = fromKeyboard;
+    selectConnection(key);
+  };
+
+  useLayoutEffect(() => {
+    if (selectedConnection === undefined || !focusConnectionDetailsRef.current) return;
+    focusConnectionDetailsRef.current = false;
+    detailsHeadingRef.current?.focus({ preventScroll: true });
+  }, [selectedConnection]);
 
   const changeZoom = useCallback((delta: number) => {
     noteUserAction();
@@ -447,13 +455,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
 
   const fitToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
-    if (canvas === null || layout.width <= 0 || layout.height <= 0) return;
-    const availableWidth = canvas.clientWidth - ARCHITECTURE_CANVAS_GUTTER * 2;
-    const availableHeight = canvas.clientHeight - ARCHITECTURE_CANVAS_GUTTER * 2;
-    if (availableWidth <= 0 || availableHeight <= 0) return;
+    if (canvas === null) return;
+    const fitZoom = fitArchitectureZoom(
+      canvas.clientWidth - ARCHITECTURE_CANVAS_GUTTER * 2,
+      canvas.clientHeight - ARCHITECTURE_CANVAS_GUTTER * 2,
+      layout.width,
+      layout.height,
+    );
+    if (fitZoom === undefined) return;
     noteUserAction();
-    const fitZoom = Math.min(availableWidth / layout.width, availableHeight / layout.height, 1);
-    if (fitZoom <= 0) return;
     setZoom(fitZoom);
     resetCanvasScroll();
   }, [layout.height, layout.width, noteUserAction, resetCanvasScroll]);
@@ -473,7 +483,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     : selectedExternal !== undefined
       ? `${selectedExternal.alias}, package ${selectedExternal.package}, ${countLabel(selectedExternal.referencedBy.length, "file")}`
       : selectedFile === undefined
-        ? "No connection selected"
+        ? selectedNode === undefined ? "No node or connection selected"
+          : `${selectedNode.label}, ${countLabel(selectedNode.fileCount, "file")}, ${incoming.length} incoming, ${outgoing.length} outgoing`
         : `${selectedFile.path}${selectedFile.crap === undefined
           ? ", no CRAP data"
           : `, ${selectedFile.crap.functionName}, CRAP ${formatCrapScore(selectedFile.crap.crap)}`}`;
@@ -494,7 +505,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
                   <ChevronRight className="architecture-breadcrumb-separator" size={12} aria-hidden="true" />
                 )}
                 {current ? (
-                  <span className="architecture-breadcrumb-current" aria-current="page" title={entry.label}>
+                  <span className="architecture-breadcrumb-current" aria-current="page" title={entry.label}
+                    ref={currentBreadcrumbRef} tabIndex={-1}>
                     {entry.label}
                   </span>
                 ) : (
@@ -504,7 +516,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
                     className="architecture-breadcrumb-link"
                     type="button"
                     title={entry.label}
-                    onClick={() => navigate(entry.scopeId)}
+                    onClick={(event) => navigate(entry.scopeId,
+                      event.detail === 0 ? level.breadcrumb[index + 1]?.scopeId ?? null : undefined)}
                   >
                     {entry.label}
                   </Button>
@@ -516,7 +529,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
 
         <div className="architecture-counts">
           <span>{countLabel(level.nodes.length, nodeNoun)}</span>
-          <span>{countLabel(level.connections.length, "connection")}</span>
+          <span>{visibleConnectionKeys === null || visibleConnectionKeys.size === level.connections.length
+            ? countLabel(level.connections.length, "connection")
+            : `${visibleConnectionKeys.size} of ${level.connections.length} connections`}</span>
         </div>
 
         <div className="architecture-controls">
@@ -541,13 +556,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           )}
           <DockButton label={showArrows ? "Hide dependency arrows" : "Show dependency arrows"} className="architecture-arrows-toggle"
             aria-pressed={showArrows} onClick={toggleArrows}><ArrowLeftRight aria-hidden="true" /></DockButton>
-          <DockButton label="Zoom out" className="architecture-icon-button" onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
-            disabled={zoom <= ARCHITECTURE_MIN_ZOOM}><Minus aria-hidden="true" /></DockButton>
-          <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
-          <DockButton label="Zoom in" className="architecture-icon-button" onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
-            disabled={zoom >= ARCHITECTURE_MAX_ZOOM}><Plus aria-hidden="true" /></DockButton>
-          <DockButton label="Fit to canvas" className="architecture-icon-button" onClick={fitToCanvas}
-            disabled={level.nodes.length === 0}><Maximize2 aria-hidden="true" /></DockButton>
+          <div className="architecture-zoom-controls" role="group" aria-label="Zoom">
+            <DockButton label="Zoom out" className="architecture-icon-button" onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom <= ARCHITECTURE_MIN_ZOOM}><Minus aria-hidden="true" /></DockButton>
+            <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
+            <DockButton label="Zoom in" className="architecture-icon-button" onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom >= ARCHITECTURE_MAX_ZOOM}><Plus aria-hidden="true" /></DockButton>
+            <DockButton label="Fit to canvas" className="architecture-icon-button" onClick={fitToCanvas}
+              disabled={level.nodes.length === 0}><Maximize2 aria-hidden="true" /></DockButton>
+          </div>
           <DockButton label="Refresh architecture" className="architecture-icon-button" onClick={onRefresh}>
             <RefreshCw aria-hidden="true" />
           </DockButton>
@@ -579,35 +596,85 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           zoom={zoom}
           showArrows={showArrows}
           focusedNodeIds={focusedNodeIds}
+          visibleConnectionKeys={visibleConnectionKeys}
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
           onClearFocus={clearFocus}
-          onOpenScope={navigate}
+          onOpenScope={enterScope}
           onSelectConnection={selectConnection}
         />
 
         <aside ref={details} tabIndex={-1} className="architecture-details" aria-labelledby="architecture-details-heading">
-          <h2 id="architecture-details-heading">
-            {selectedExternal !== undefined
-              ? "External crate"
-              : selectedFile === undefined ? "Connection details" : "File details"}
+          <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
+            {selectedExternal !== undefined ? "External crate"
+              : selectedFile !== undefined ? "File details"
+              : selectedNode !== undefined ? "Node details" : "Connection details"}
           </h2>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
-          <div key={selectedFile?.path} className="architecture-detail-scroll">
+          <div key={selectedNode?.id ?? selectedConnection?.key} className="architecture-detail-scroll">
             {selectedConnection !== undefined ? (
               <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
-              <FileDetails file={selectedFile} onSource={(anchor, title, trigger) => onOpenSource(selectedFile.path, anchor, title, trigger)} moduleTitle={selectedNode?.moduleSummary?.title} />
+              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title}
+                onSource={(anchor, title, trigger) => onOpenSource(selectedFile.path, anchor, title, trigger)} />
+            ) : selectedNode !== undefined ? (
+              <>
+                <div className="architecture-detail-title"><span>{selectedNode.label}</span></div>
+                <dl className="architecture-file-metrics ui-fields">
+                  <div><dt>Path</dt><dd><code>{selectedNodePath}</code></dd></div>
+                  <div><dt>Files</dt><dd>{selectedNode.fileCount}</dd></div>
+                </dl>
+                {selectedNode.hasChildren && (
+                  <div className="architecture-node-entry">
+                    <Button type="button" variant="outline" size="sm"
+                      aria-label={`Open ${selectedNode.label} in Architecture`}
+                      onClick={(event) => enterScope(selectedNode.id, event.detail === 0)}>
+                      Open node <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
+              </>
             ) : (
-              <p className="architecture-empty">Select a connection to inspect its files.</p>
+              <p className="architecture-empty">Select a node or connection to inspect it.</p>
+            )}
+            {selectedNode !== undefined && (
+              <div className="architecture-node-dependencies">
+                <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
+                <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
+              </div>
             )}
           </div>
         </aside>
       </div>
     </>
+  );
+}
+
+function NodeDependencies({ direction, connections, onInspect }: {
+  readonly direction: "Incoming" | "Outgoing";
+  readonly connections: readonly ArchitectureConnection[];
+  readonly onInspect: (key: string, fromKeyboard: boolean) => void;
+}) {
+  return (
+    <section aria-label={`${direction} dependencies`}>
+      <h3>{direction} dependencies <span>({connections.length})</span></h3>
+      {connections.length === 0 ? <p>None at this level.</p> : (
+        <ul>
+          {connections.map((connection) => (
+            <li key={connection.key}>
+              <Button type="button" variant="ghost" size="sm"
+                onClick={(event) => onInspect(connection.key, event.detail === 0)}>
+                <span>{direction === "Incoming" ? connection.from.label : connection.to.label}</span>
+                <small>{countLabel(connection.files.length, "file pair")}</small>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

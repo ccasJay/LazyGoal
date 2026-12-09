@@ -35,7 +35,7 @@ export interface ArchitectureNode {
   readonly crap?: number;
   /** CRAP 相对当前源码的新鲜度；仅在存在分数时出现。 */
   readonly crapFreshness?: BrowserArchitectureCrapFreshness;
-  /** 是否可以通过双击或 Enter 进入下一层。 */
+  /** 是否显示进入下一层的按钮。 */
   readonly hasChildren: boolean;
 }
 

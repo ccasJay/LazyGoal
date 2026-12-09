@@ -231,9 +231,7 @@ export async function openArchitectureScope(scope) {
   let current = "";
   for (const segment of scope.split("/")) {
     current = current.length === 0 ? segment : `${current}/${segment}`;
-    const node = await waitForDisplayed(`[data-node-id="${current}"] > button`);
-    await node.click();
-    await browser.keys("Enter");
+    await click(`[data-node-id="${current}"] > .architecture-node-open`);
   }
 }
 
