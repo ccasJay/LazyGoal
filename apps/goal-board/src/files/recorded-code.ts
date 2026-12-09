@@ -1,4 +1,4 @@
-import type { BrowserTrajectoryDetail } from "../../../../packages/web-contracts/src";
+import type { BrowserActivityToolLifecycleEntry, BrowserTrajectoryDetail } from "../../../../packages/web-contracts/src";
 import { isRecord } from "../../../../packages/web-contracts/src";
 import type { RecordedCode } from "./files-state";
 
@@ -32,7 +32,7 @@ export async function readRecordedCode(key: ReadIdentity, readDetail: ReadDetail
       typeof output.endLine !== "number" || !Number.isSafeInteger(output.endLine) || output.endLine < output.startLine ||
       typeof output.eof !== "boolean" || typeof output.truncated !== "boolean" ||
       !isRecord(input) || input.path !== output.path) throw new Error("This read has no complete recorded text.");
-  return { runId: key.runId, actionId: key.actionId, sequence, path: output.path, text: output.text,
+  return { goalId: key.goalId, runId: key.runId, actionId: key.actionId, eventId: detail.event.eventId, watermark: key.watermark, sequence, path: output.path, text: output.text,
     startLine: output.startLine, endLine: output.endLine, eof: output.eof, truncated: output.truncated,
     continuation: typeof input.cursor === "string",
     requestedStart: typeof input.startLine === "number" ? input.startLine : undefined,
@@ -46,4 +46,14 @@ export function previewLines(record: RecordedCode): string[] {
 export function requestRange(record: RecordedCode): string {
   if (record.continuation) return "Continuation";
   return record.requestedEnd === undefined ? `From ${record.requestedStart ?? 1}` : `${record.requestedStart ?? 1}–${record.requestedEnd}`;
+}
+
+
+/** 文件片段已证明普通成功后，仅保留会改变审阅判断的权限、失败和后续尝试。 */
+export function readLifecycle(entries: readonly BrowserActivityToolLifecycleEntry[], verified: boolean) {
+  return !verified ? entries : entries.filter(row => row.detail !== undefined || !(
+    row.kind === "approval" && row.title === "Action approved" ||
+    row.kind === "execution" && row.title === "Tool started" ||
+    row.kind === "retry" && row.title === "Tool attempt 1 started" ||
+    row.kind === "result" && row.title === "Result saved"));
 }

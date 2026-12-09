@@ -6,12 +6,13 @@ export function fileLayoutForWidth(width: number): "wide" | "medium" | "narrow" 
 /** 历史是指定 Run 的已提交读取结果；它从不因磁盘变化而替换。 */
 export type RecordedCode = {
   path: string; text: string; startLine: number; endLine: number; requestedStart?: number; requestedEnd?: number;
-  continuation: boolean; eof: boolean; truncated: boolean; runId: string; actionId: string; sequence: number;
+  continuation: boolean; eof: boolean; truncated: boolean; goalId: string; runId: string; actionId: string;
+  eventId: string; sequence: number; watermark: number;
 };
 
 export type FileTarget =
   | { kind: "browse" }
-  | { kind: "current"; path: string; line?: number }
+  | { kind: "current"; path: string; line?: number; record?: RecordedCode }
   | { kind: "record"; record: RecordedCode };
 
 /** 根据冻结执行根解析记录路径；未知或根外绝对路径不提供当前文件跳转。 */

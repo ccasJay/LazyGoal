@@ -19,6 +19,7 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
     "@radix-ui/colors": "3.0.0",
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-checkbox": "^1.4.1",

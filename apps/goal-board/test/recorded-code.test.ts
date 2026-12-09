@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { BrowserTrajectoryDetail } from "../../../packages/web-contracts/src";
-import { readRecordedCode, previewLines, requestRange } from "../src/files/recorded-code";
+import { readRecordedCode, previewLines, requestRange, readLifecycle } from "../src/files/recorded-code";
 
 const key = { goalId: "A", runId: "R", actionId: "read1", sequence: 2, watermark: 9 };
 const text = Array.from({ length: 13 }, (_, i) => `line ${i+12}`).join("\n");
@@ -35,4 +35,16 @@ test("未提交、排除、超限及错位的记录不会取磁盘正文", async
   for (const msg of ["event_not_found", "trajectory_detail_too_large"]) {
     await assert.rejects(readRecordedCode(key, async n => { if (n === 6) throw new Error(msg); return detail(n); }), new RegExp(msg));
   }
+});
+
+
+test("已确认文件预览只省略普通成功步骤，审批、失败、第二次尝试保留", () => {
+  const entries = [
+    { kind: "approval", title: "Action approved" }, { kind: "retry", title: "Tool attempt 1 started" },
+    { kind: "execution", title: "Tool started" }, { kind: "result", title: "Result saved" },
+    { kind: "approval", title: "Permission requested" }, { kind: "retry", title: "Tool attempt 1 failed" },
+    { kind: "retry", title: "Tool attempt 2 started" },
+  ] as const;
+  assert.deepEqual(readLifecycle(entries, true), entries.slice(4));
+  assert.equal(readLifecycle(entries, false), entries);
 });

@@ -2,9 +2,17 @@ import { useLayoutEffect, useRef } from "react";
 import { Compartment, EditorState, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Button } from "../components/ui/button";
+
+const syntaxColors = HighlightStyle.define([
+  { tag: tags.keyword, color: "var(--accent-ink)" }, { tag: tags.string, color: "var(--success)" },
+  { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
+  { tag: [tags.number, tags.bool], color: "var(--accent-ink)" },
+  { tag: [tags.function(tags.variableName), tags.typeName], fontWeight: "600" },
+]);
 
 async function languageFor(path: string) {
   const extension = path.split(".").at(-1)?.toLowerCase();
@@ -33,7 +41,7 @@ export default function ReadOnlyCode({ text, path, label, firstLine = 1, locate,
         "aria-readonly": "true", "aria-label": label, spellcheck: "false" }),
       lineNumbers({ formatNumber: number => String(firstLine + number - 1) }),
       search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]), language.of([]),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      syntaxHighlighting(syntaxColors),
     ] });
     const view = new EditorView({ state, parent: host.current });
     editor.current = view;
