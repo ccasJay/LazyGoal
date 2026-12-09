@@ -161,3 +161,25 @@ test("只有归档 Goal 时说明归档状态，而不是提示从未创建 Goal
   assert.match(html, />View 1 archived goal</);
   assert.doesNotMatch(html, /No Goals yet|Archived item/);
 });
+
+test("项目首次读取不把在途当成空结果；503 留下可操作的重试，成功后才显示空态", () => {
+  const props = { project, goals: [], onSelectGoal() {}, onNewGoal() {}, onViewArchivedGoals() {}, onRetryGoals() {} };
+  const overview = (loading: boolean, error: string | null) => renderToStaticMarkup(
+    React.createElement(ProjectOverview, { ...props, goalsLoading: loading, goalsError: error }));
+  assert.match(overview(true, null), /Loading goals…/);
+  assert.doesNotMatch(overview(true, null), /No Goals yet/);
+  assert.match(overview(true, "fixture unavailable"), /fixture unavailable.*Reload goals/s);
+  assert.doesNotMatch(overview(true, "fixture unavailable"), /Loading goals|No Goals yet/);
+  assert.match(overview(false, null), /No Goals yet/);
+});
+
+test("当前项目侧栏在第一份摘要到达前没有空态；经过确认的零条列表才显示 No goals yet", () => {
+  const props = { selectedProjectId: project.projectId, projects: [project], registryError: null,
+    onRefreshRegistry() {}, currentView: "conversation" as const };
+  const sidebar = (selectedGoals?: ReturnType<typeof goal>[]) =>
+    renderToStaticMarkup(React.createElement(ProjectList, { ...props, selectedGoals }));
+  assert.match(sidebar(), /Loading goals…/);
+  assert.doesNotMatch(sidebar(), /No goals yet/);
+  assert.match(sidebar([]), /No goals yet/);
+  assert.match(sidebar([goal("clicked", "Clicked Goal", "/workspace/alpha")]), /Clicked Goal/);
+});

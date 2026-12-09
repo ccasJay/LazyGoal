@@ -170,6 +170,26 @@ export function selectWorkspaceRestoreState(input: {
 }
 
 /**
+ * 只在没有用户导航时恢复上次会话；无论列表与工作区身份谁先到，明确点击都优先。
+ * 仍然可以恢复宽屏侧栏和 Activity 宽度。窄窗的临时导航抽屉不属于持久布局。
+ */
+export function planWorkspaceRestore(
+  decode: PreferenceDecode,
+  goals: readonly { goalId: string; archived: boolean }[] | undefined,
+  explicitNavigation: boolean,
+) {
+  const saved = decode.kind === "valid" ? decode.value.selectedGoalId : null;
+  const goalAvailable = explicitNavigation || saved === null || goals === undefined
+    || goals.some(goal => goal.goalId === saved && !goal.archived);
+  const state = selectWorkspaceRestoreState({ identity: "ready", decode, goalAvailable });
+  if (state.kind !== "restored") return { kind: "defaulted", notice: restoreNotice(state) } as const;
+  return {
+    kind: "restored", desktopCollapsed: state.value.sidebarCollapsed, activityWidth: state.value.activityWidth,
+    session: explicitNavigation ? null : { goalId: state.value.selectedGoalId, tab: state.value.view },
+  } as const;
+}
+
+/**
  * 把恢复结论转成用户可见说明。
  *
  * @param state - 恢复结论。
@@ -184,7 +204,7 @@ export function restoreNotice(state: WorkspaceRestoreState): string | undefined 
   switch (state.reason) {
     case "no-preference": return undefined;
     case "unreadable": return "Saved layout could not be read. Using the default layout.";
-    case "goal-unavailable": return "The last opened Goal is no longer available. Showing Architecture.";
+    case "goal-unavailable": return "The last opened Goal is no longer available. Showing the project overview.";
     case "identity-unavailable": return "This workspace could not be identified. Layout will not be restored.";
   }
 }

@@ -5,6 +5,7 @@ import {
   decodeWorkspacePreferences,
   encodeWorkspacePreferences,
   restoreNotice,
+  planWorkspaceRestore,
   selectWorkspaceRestoreState,
   workspacePreferenceCookieName,
   workspacePreferenceKey,
@@ -93,4 +94,32 @@ test("未保存过位置时不打扰用户", () => {
   assert.match(restoreNotice({ kind: "defaulted", reason: "goal-unavailable" }) ?? "", /no longer available/);
   assert.match(restoreNotice({ kind: "defaulted", reason: "identity-unavailable" }) ?? "", /could not be identified/);
   assert.equal(restoreNotice({ kind: "restored", value: layout }), undefined);
+});
+
+const visitedAtlas = {
+  kind: "valid" as const,
+  value: { ...layout, selectedGoalId: "old-waiting", view: "Trajectory" as const },
+};
+const atlasGoals = [{ goalId: "old-waiting", archived: false }, { goalId: "clicked", archived: false }];
+
+test("A→B→A 的显式 Goal 在身份或 Goal 列表最后到达时都优先，且不继承旧 Goal 的 Tab", () => {
+  // 穷举到达先后，而不是睡眠猜测请求时序：undefined 是仍在途的列表，[] 是已确认的空列表。
+  for (const goals of [undefined, atlasGoals, []]) {
+    const result = planWorkspaceRestore(visitedAtlas, goals, true);
+    assert.deepEqual(result, { kind: "restored", desktopCollapsed: false, activityWidth: "wide", session: null });
+  }
+});
+
+test("只切项目时仍恢复上次 Goal / Tab；真正空或已归档则明确回到项目概览", () => {
+  for (const goals of [undefined, atlasGoals]) {
+    assert.deepEqual(planWorkspaceRestore(visitedAtlas, goals, false), {
+      kind: "restored", desktopCollapsed: false, activityWidth: "wide",
+      session: { goalId: "old-waiting", tab: "Trajectory" },
+    });
+  }
+  for (const goals of [[], [{ goalId: "old-waiting", archived: true }]]) {
+    const plan = planWorkspaceRestore(visitedAtlas, goals, false);
+    assert.equal(plan.kind, "defaulted");
+    if (plan.kind === "defaulted") assert.match(plan.notice ?? "", /project overview/);
+  }
 });

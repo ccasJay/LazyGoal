@@ -302,6 +302,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
 
   return {
     goals: goalsManager.goals,
+    goalsLoaded: control.state.resources.goals !== undefined,
     draftText,
     setDraftText,
     workspaceContext,
