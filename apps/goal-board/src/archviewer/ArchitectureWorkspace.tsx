@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -38,6 +38,7 @@ import {
   type ArchitectureViewState,
 } from "./architecture-view-state";
 import { readWorkspaceCookie } from "../workspace-preferences";
+const FunctionSourceWindow = lazy(() => import("./FunctionSourceWindow").then(module => ({ default: module.FunctionSourceWindow })));
 import { Button } from "../components/ui/button";
 
 /** 架构画布的当前工作区来源与刷新入口。 */
@@ -103,6 +104,13 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   const [zoom, setZoom] = useState(1);
   const wheelZoomRef = useRef(zoom);
   wheelZoomRef.current = zoom;
+  const [functionSource, setFunctionSource] = useState<{ path: string; anchor: string; title: string; trigger: HTMLElement } | null>(null);
+  const details = useRef<HTMLElement>(null);
+  const closeFunction = () => {
+    const trigger = functionSource?.trigger;
+    setFunctionSource(null);
+    requestAnimationFrame(() => (trigger?.isConnected && trigger.getClientRects().length ? trigger : details.current)?.focus({ preventScroll: true }));
+  };
   const [showArrows, setShowArrows] = useState(true);
   const [focusedNodeIds, setFocusedNodeIds] = useState(NO_FOCUSED_NODES);
   const [persistReady, setPersistReady] = useState(false);
@@ -654,7 +662,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
           onSelectConnection={selectConnection}
         />
 
-        <aside className="architecture-details" aria-labelledby="architecture-details-heading">
+        <aside ref={details} tabIndex={-1} className="architecture-details" aria-labelledby="architecture-details-heading">
           <h2 id="architecture-details-heading">
             {selectedExternal !== undefined
               ? "External crate"
@@ -667,23 +675,30 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
-              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title} />
+              <FileDetails file={selectedFile} onSource={(anchor, title, trigger) => setFunctionSource({ path: selectedFile.path, anchor, title, trigger })} moduleTitle={selectedNode?.moduleSummary?.title} />
             ) : (
               <p className="architecture-empty">Select a connection to inspect its files.</p>
             )}
           </div>
         </aside>
       </div>
+      {functionSource && <Suspense fallback={null}><FunctionSourceWindow key={functionSource.anchor} path={functionSource.path} anchor={functionSource.anchor}
+        title={functionSource.title} read={api.readFunction} onClose={closeFunction} /></Suspense>}
     </>
   );
 }
 
 interface FileDetailsProps {
+  readonly onSource: (anchor: string, title: string, trigger: HTMLElement) => void;
   readonly file: BrowserArchitectureFile;
   readonly moduleTitle: string | undefined;
 }
 
-function FileDetails({ file, moduleTitle }: FileDetailsProps) {
+function FileDetails({ file, moduleTitle, onSource }: FileDetailsProps) {
+  const functionEntry = (name: string, anchor: string | undefined, title = name) => anchor
+    ? <Button variant="ghost" size="sm" className="architecture-function-source" aria-label={`Open source for ${title}`}
+        onClick={event => onSource(anchor, title, event.currentTarget)}><code>{name}</code></Button>
+    : <><code>{name}</code><span className="architecture-detail-kind">Source location unavailable</span></>;
   const reExportsBySource = new Map<string, BrowserArchitectureReExport[]>();
   for (const reExport of file.members?.reExports ?? []) {
     const group = reExportsBySource.get(reExport.from);
@@ -744,7 +759,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
           <ul className="architecture-function-list">
             {file.publicFunctions.map((fn) => (
               <li key={`${fn.name}:${fn.line}`} className="architecture-function-item">
-                <code>{fn.name}</code>
+                {functionEntry(fn.name, fn.sourceAnchor)}
                 {fn.tauriCommand === true && (
                   <span className="architecture-detail-kind">Tauri command</span>
                 )}
@@ -763,7 +778,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
                 className="architecture-member"
               >
                 <div className="architecture-member-row">
-                  <code>{declaration.name}</code>
+                  {declaration.kind === "function" ? functionEntry(declaration.name, declaration.sourceAnchor) : <code>{declaration.name}</code>}
                   {declaration.exportName !== undefined
                     && declaration.exportName !== declaration.name && (
                     <span className="architecture-detail-kind">
@@ -779,7 +794,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
                         className="architecture-member"
                       >
                         <div className="architecture-member-row">
-                          <code>{member.name}</code>
+                          {functionEntry(member.name, member.sourceAnchor, `${declaration.name}.${member.name}`)}
                         </div>
                       </li>
                     ))}

@@ -108,3 +108,6 @@
 | supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |
 | ChatGPT 套餐设置 | 从 Desktop 配置页发起浏览器授权，显示脱敏账户状态，支持显式刷新模型和打开 ChatGPT 用量页面。 | [Goal Board](../README.md) | [设置组件](../src/components/ChatGPTPlanSettings.tsx) |
+| Run 读取片段 | 同一 Goal、Run、调用和提交边界的正式读取结果；当前磁盘不是历史来源。 | [Goal Board](../README.md) | [提交结果选择](../src/files/recorded-code.ts) |
+| 当前 Goal 文件 | 来自该 Goal 冻结执行根的按需受权读取；正文、选中路径和目录展开仅在内存中。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx) |
+| 架构函数源码 | 显示服务端复核的函数声明行，只在架构页的可移动窗口展示，不改变图选择与缩放。 | [Goal Board](../README.md) | [函数浮窗](../src/archviewer/FunctionSourceWindow.tsx) |
