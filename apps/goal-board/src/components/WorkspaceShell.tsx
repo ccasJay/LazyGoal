@@ -68,6 +68,7 @@ export function WorkspaceShell({ followUpDrafts }: {
   const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
   const pendingDrawerSearch = useRef<"all" | "archived" | null>(null);
   const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "folders" }> | null>(null);
+  const [retryingDrawerGoal, setRetryingDrawerGoal] = useState<string | null>(null);
   const searchReturnTarget = useRef<HTMLElement | null>(null);
   const searchOpen = searchMode !== null;
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
@@ -306,6 +307,15 @@ export function WorkspaceShell({ followUpDrafts }: {
     if (mobile) setCollapsed(true);
   };
 
+  const failedDrawerGoal = mobile && !collapsed && drawerDestination?.kind === "goal"
+    && drawerDestination.goalId === app.selectedGoalId && app.sessionContextValue.sessionError
+    ? drawerDestination.goalId : null;
+  const retryDrawerGoal = async (goalId: string) => {
+    if (retryingDrawerGoal === goalId) return;
+    setRetryingDrawerGoal(goalId);
+    try { await app.sessionContextValue.refreshSelectedSession(); }
+    finally { setRetryingDrawerGoal(previous => previous === goalId ? null : previous); }
+  };
   const navigation = (
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row">
@@ -326,6 +336,13 @@ export function WorkspaceShell({ followUpDrafts }: {
                 <SquarePen size={16} /><span className="sidebar-label">{setup ? "Set up project folders" : "New goal"}</span>
               </Button>
             </div>
+            {failedDrawerGoal !== null && <div className="mx-2 mb-2 space-y-1 rounded-md border border-destructive/40 p-2 text-xs">
+              <p role="alert">Could not open this Goal. {app.sessionContextValue.sessionError}</p>
+              <Button variant="outline" size="sm" type="button" disabled={retryingDrawerGoal === failedDrawerGoal}
+                onClick={() => void retryDrawerGoal(failedDrawerGoal)}>
+                {retryingDrawerGoal === failedDrawerGoal ? "Retrying…" : "Reload session"}
+              </Button>
+            </div>}
             {isDesktopRuntime()
               ? <ProjectList
                   selectedProjectId={selectedProjectId}
