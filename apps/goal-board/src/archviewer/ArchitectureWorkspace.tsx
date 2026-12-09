@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -33,6 +33,7 @@ import {
   decodeArchitectureViewState,
   decreaseZoom,
   encodeArchitectureViewState,
+  fitArchitectureZoom,
   formatZoomPercent,
   increaseZoom,
   type ArchitectureViewState,
@@ -78,9 +79,9 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 单击节点立即更新右侧选择；可下钻节点在 150 ms 后切换聚焦，叶子节点立即切换，
- * 窗口内的第二次点击取消待执行聚焦并立即下钻。单击空白处或使用
- * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。刷新时只保留仍存在的
+ * 单击节点立即更新右侧详情并切换依赖聚焦；进入由独立按钮触发。单击空白处或使用
+ * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。键盘返回上层将焦点交给
+ * 刚离开的节点入口；若入口已不存在则交给当前面包屑。刷新时只保留仍存在的
  * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
  * 画布本身不持有扫描数据；层级投影与布局都从同一份 `BrowserArchitectureGraph`
  * 纯派生，刷新由上层重新加载工作区快照。
@@ -112,7 +113,10 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const currentBreadcrumbRef = useRef<HTMLSpanElement>(null);
-  const focusOnEntryRef = useRef(false);
+  // 键盘导航记录目的入口；null 表示当前面包屑，指针导航不接管焦点。
+  const scopeFocusRef = useRef<string | null | undefined>(undefined);
+  const detailsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusConnectionDetailsRef = useRef(false);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
@@ -123,6 +127,19 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   const selectedNode = selection?.kind === "node"
     ? level.nodes.find((node) => node.id === selection.nodeId)
     : undefined;
+  const visibleConnectionKeys = useMemo(() => {
+    if (focusedNodeIds.size === 0) return null;
+    return new Set(level.connections.filter(({ from, to }) =>
+      focusedNodeIds.has(from.id) || focusedNodeIds.has(to.id)).map(({ key }) => key));
+  }, [focusedNodeIds, level.connections]);
+  const selectedNodePath = selectedNode === undefined ? undefined
+    : selectedNode.kind === "component"
+      ? graph.components.find(({ id }) => id === selectedNode.id)?.sourceRoot ?? selectedNode.id
+      : selectedNode.id;
+  const incoming = selectedNode === undefined ? []
+    : level.connections.filter(({ to }) => to.id === selectedNode.id);
+  const outgoing = selectedNode === undefined ? []
+    : level.connections.filter(({ from }) => from.id === selectedNode.id);
   const selectedFile = selectedNode?.kind === "file"
     ? graph.files.find((file) => file.path === selectedNode.id)
     : undefined;
@@ -320,7 +337,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     setFocusedNodeIds(NO_FOCUSED_NODES);
   }, []);
 
-  const navigate = useCallback((nextScopeId: string | null) => {
+  const navigate = useCallback((nextScopeId: string | null, focus?: string | null) => {
     if (nextScopeId === activeScopeId) return;
     const canvas = canvasRef.current;
     const viewports = scopeViewportsRef.current;
@@ -332,6 +349,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     }
 
     const restored = viewports.get(nextScopeId);
+    scopeFocusRef.current = focus;
     noteUserAction();
     setScopeId(nextScopeId);
     setSelection(null);
@@ -341,19 +359,25 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     setScrollRestoreToken((token) => token + 1);
   }, [activeScopeId, clearFocus, noteUserAction, zoom]);
 
-  const goBack = useCallback(() => {
-    if (level.scopeId !== null) navigate(level.parentScopeId);
+  const goBack = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    if (level.scopeId !== null) {
+      navigate(level.parentScopeId, event.detail === 0 ? level.scopeId : undefined);
+    }
   }, [level.parentScopeId, level.scopeId, navigate]);
 
   const enterScope = useCallback((nodeId: string, fromKeyboard: boolean) => {
-    focusOnEntryRef.current = fromKeyboard;
-    navigate(nodeId);
+    navigate(nodeId, fromKeyboard ? null : undefined);
   }, [navigate]);
 
   useLayoutEffect(() => {
-    if (!focusOnEntryRef.current) return;
-    focusOnEntryRef.current = false;
-    currentBreadcrumbRef.current?.focus({ preventScroll: true });
+    const focusId = scopeFocusRef.current;
+    if (focusId === undefined) return;
+    scopeFocusRef.current = undefined;
+    const entry = focusId === null ? null : canvasRef.current?.querySelector<HTMLButtonElement>(
+      `[data-node-id="${CSS.escape(focusId)}"] > .architecture-node-open`,
+    );
+    if (entry) entry.focus();
+    else currentBreadcrumbRef.current?.focus({ preventScroll: true });
   }, [activeScopeId]);
 
   const selectNode = useCallback((nodeId: string) => {
@@ -366,6 +390,17 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     noteUserAction();
     setSelection({ kind: "connection", key });
   }, [noteUserAction]);
+
+  const inspectNodeConnection = (key: string, fromKeyboard: boolean) => {
+    focusConnectionDetailsRef.current = fromKeyboard;
+    selectConnection(key);
+  };
+
+  useLayoutEffect(() => {
+    if (selectedConnection === undefined || !focusConnectionDetailsRef.current) return;
+    focusConnectionDetailsRef.current = false;
+    detailsHeadingRef.current?.focus({ preventScroll: true });
+  }, [selectedConnection]);
 
   const changeZoom = useCallback((delta: number) => {
     noteUserAction();
@@ -411,13 +446,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
 
   const fitToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
-    if (canvas === null || layout.width <= 0 || layout.height <= 0) return;
-    const availableWidth = canvas.clientWidth - ARCHITECTURE_CANVAS_GUTTER * 2;
-    const availableHeight = canvas.clientHeight - ARCHITECTURE_CANVAS_GUTTER * 2;
-    if (availableWidth <= 0 || availableHeight <= 0) return;
+    if (canvas === null) return;
+    const fitZoom = fitArchitectureZoom(
+      canvas.clientWidth - ARCHITECTURE_CANVAS_GUTTER * 2,
+      canvas.clientHeight - ARCHITECTURE_CANVAS_GUTTER * 2,
+      layout.width,
+      layout.height,
+    );
+    if (fitZoom === undefined) return;
     noteUserAction();
-    const fitZoom = Math.min(availableWidth / layout.width, availableHeight / layout.height, 1);
-    if (fitZoom <= 0) return;
     setZoom(fitZoom);
     resetCanvasScroll();
   }, [layout.height, layout.width, noteUserAction, resetCanvasScroll]);
@@ -437,7 +474,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     : selectedExternal !== undefined
       ? `${selectedExternal.alias}, package ${selectedExternal.package}, ${countLabel(selectedExternal.referencedBy.length, "file")}`
       : selectedFile === undefined
-        ? "No connection selected"
+        ? selectedNode === undefined ? "No node or connection selected"
+          : `${selectedNode.label}, ${countLabel(selectedNode.fileCount, "file")}, ${incoming.length} incoming, ${outgoing.length} outgoing`
         : `${selectedFile.path}${selectedFile.crap === undefined
           ? ", no CRAP data"
           : `, ${selectedFile.crap.functionName}, CRAP ${formatCrapScore(selectedFile.crap.crap)}`}`;
@@ -478,7 +516,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
                     className="architecture-breadcrumb-link"
                     type="button"
                     title={entry.label}
-                    onClick={() => navigate(entry.scopeId)}
+                    onClick={(event) => navigate(entry.scopeId,
+                      event.detail === 0 ? level.breadcrumb[index + 1]?.scopeId ?? null : undefined)}
                   >
                     {entry.label}
                   </Button>
@@ -490,7 +529,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
 
         <div className="architecture-counts">
           <span>{countLabel(level.nodes.length, nodeNoun)}</span>
-          <span>{countLabel(level.connections.length, "connection")}</span>
+          <span>{visibleConnectionKeys === null || visibleConnectionKeys.size === level.connections.length
+            ? countLabel(level.connections.length, "connection")
+            : `${visibleConnectionKeys.size} of ${level.connections.length} connections`}</span>
         </div>
 
         <div className="architecture-controls">
@@ -544,43 +585,45 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
             <ArrowLeftRight size={14} aria-hidden="true" />
             <span>Show arrows</span>
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-icon-button"
-            type="button"
-            aria-label="Zoom out"
-            title="Zoom out"
-            onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
-            disabled={zoom <= ARCHITECTURE_MIN_ZOOM}
-          >
-            <Minus size={14} aria-hidden="true" />
-          </Button>
-          <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-icon-button"
-            type="button"
-            aria-label="Zoom in"
-            title="Zoom in"
-            onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
-            disabled={zoom >= ARCHITECTURE_MAX_ZOOM}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-icon-button"
-            type="button"
-            aria-label="Fit to canvas"
-            title="Fit to canvas"
-            onClick={fitToCanvas}
-            disabled={level.nodes.length === 0}
-          >
-            <Maximize2 size={14} aria-hidden="true" />
-          </Button>
+          <div className="architecture-zoom-controls" role="group" aria-label="Zoom">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="architecture-icon-button"
+              type="button"
+              aria-label="Zoom out"
+              title="Zoom out"
+              onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom <= ARCHITECTURE_MIN_ZOOM}
+            >
+              <Minus size={14} aria-hidden="true" />
+            </Button>
+            <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="architecture-icon-button"
+              type="button"
+              aria-label="Zoom in"
+              title="Zoom in"
+              onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom >= ARCHITECTURE_MAX_ZOOM}
+            >
+              <Plus size={14} aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="architecture-icon-button"
+              type="button"
+              aria-label="Fit to canvas"
+              title="Fit to canvas at a readable scale"
+              onClick={fitToCanvas}
+              disabled={level.nodes.length === 0}
+            >
+              <Maximize2 size={14} aria-hidden="true" />
+            </Button>
+          </div>
           <Button
             variant="ghost"
             size="sm"
@@ -620,6 +663,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
           zoom={zoom}
           showArrows={showArrows}
           focusedNodeIds={focusedNodeIds}
+          visibleConnectionKeys={visibleConnectionKeys}
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
@@ -629,26 +673,74 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
         />
 
         <aside className="architecture-details" aria-labelledby="architecture-details-heading">
-          <h2 id="architecture-details-heading">
-            {selectedExternal !== undefined
-              ? "External crate"
-              : selectedFile === undefined ? "Connection details" : "File details"}
+          <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
+            {selectedExternal !== undefined ? "External crate"
+              : selectedFile !== undefined ? "File details"
+              : selectedNode !== undefined ? "Node details" : "Connection details"}
           </h2>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
-          <div key={selectedFile?.path} className="architecture-detail-scroll">
+          <div key={selectedNode?.id ?? selectedConnection?.key} className="architecture-detail-scroll">
             {selectedConnection !== undefined ? (
               <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
               <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title} />
+            ) : selectedNode !== undefined ? (
+              <>
+                <div className="architecture-detail-title"><span>{selectedNode.label}</span></div>
+                <dl className="architecture-file-metrics ui-fields">
+                  <div><dt>Path</dt><dd><code>{selectedNodePath}</code></dd></div>
+                  <div><dt>Files</dt><dd>{selectedNode.fileCount}</dd></div>
+                </dl>
+                {selectedNode.hasChildren && (
+                  <div className="architecture-node-entry">
+                    <Button type="button" variant="outline" size="sm"
+                      aria-label={`Open ${selectedNode.label} in Architecture`}
+                      onClick={(event) => enterScope(selectedNode.id, event.detail === 0)}>
+                      Open node <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
+              </>
             ) : (
-              <p className="architecture-empty">Select a connection to inspect its files.</p>
+              <p className="architecture-empty">Select a node or connection to inspect it.</p>
+            )}
+            {selectedNode !== undefined && (
+              <div className="architecture-node-dependencies">
+                <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
+                <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
+              </div>
             )}
           </div>
         </aside>
       </div>
     </>
+  );
+}
+
+function NodeDependencies({ direction, connections, onInspect }: {
+  readonly direction: "Incoming" | "Outgoing";
+  readonly connections: readonly ArchitectureConnection[];
+  readonly onInspect: (key: string, fromKeyboard: boolean) => void;
+}) {
+  return (
+    <section aria-label={`${direction} dependencies`}>
+      <h3>{direction} dependencies <span>({connections.length})</span></h3>
+      {connections.length === 0 ? <p>None at this level.</p> : (
+        <ul>
+          {connections.map((connection) => (
+            <li key={connection.key}>
+              <Button type="button" variant="ghost" size="sm"
+                onClick={(event) => onInspect(connection.key, event.detail === 0)}>
+                <span>{direction === "Incoming" ? connection.from.label : connection.to.label}</span>
+                <small>{countLabel(connection.files.length, "file pair")}</small>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

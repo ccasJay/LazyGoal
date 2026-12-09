@@ -276,6 +276,9 @@ describe("desktop project flow", () => {
     const packagesCard = '[data-node-id="packages"] > .architecture-node';
     await ui.click(packagesCard);
     await ui.waitForText(".architecture-focus-target", "Focusing packages");
+    await ui.waitForText("#architecture-details-heading", "Node details");
+    await ui.waitForText(".architecture-details", "Incoming dependencies");
+    await ui.waitForText(".architecture-details", "Outgoing dependencies");
     assert.equal(await browser.$(packagesCard).getAttribute("aria-pressed"), "true");
     await ui.waitForText(architectureScope, "Workspace");
 
@@ -300,8 +303,12 @@ describe("desktop project flow", () => {
     assert.equal(await browser.$(`${runtimeFile} > .architecture-node-open`).isExisting(), false);
     await ui.click(`${runtimeFile} > .architecture-node`);
     await ui.waitForText("#architecture-details-heading", "File details");
-    await ui.click('button.architecture-back[aria-label="Back"]');
+    await browser.execute(() => document.querySelector("button.architecture-back").focus());
+    await browser.keys("Enter");
     await ui.waitForText(architectureScope, "packages");
+    assert.equal(await browser.execute(() =>
+      document.activeElement === document.querySelector('[data-node-id="packages/runtime"] > .architecture-node-open'),
+    ), true);
     await ui.click('[data-node-id="packages/runtime"] > .architecture-node-open');
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const refreshMetrics = 'button[aria-label="Refresh metrics"]';

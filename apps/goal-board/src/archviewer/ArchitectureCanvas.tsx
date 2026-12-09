@@ -31,6 +31,8 @@ export interface ArchitectureCanvasProps {
   readonly showArrows: boolean;
   /** 聚焦的可见节点 `id`；只渲染命中任一聚焦节点的连接，集合为空时显示全部。 */
   readonly focusedNodeIds: ReadonlySet<string>;
+  /** 聚焦时仍显示的依赖连接；未聚焦时为 `null`。 */
+  readonly visibleConnectionKeys: ReadonlySet<string> | null;
   /** 负责滚动与尺寸测量的画布容器。 */
   readonly canvasRef: RefObject<HTMLDivElement | null>;
   /** 当前右侧详情的选择，独立于画布聚焦。 */
@@ -65,7 +67,7 @@ export interface ArchitectureCanvasProps {
  *
  * @example
  * ```tsx
- * <ArchitectureCanvas level={level} layout={layout} zoom={1} focusedNodeIds={new Set(["apps"])} ... />
+ * <ArchitectureCanvas level={level} layout={layout} zoom={1} focusedNodeIds={new Set()} visibleConnectionKeys={null} ... />
  * ```
  */
 export function ArchitectureCanvas({
@@ -74,6 +76,7 @@ export function ArchitectureCanvas({
   zoom,
   showArrows,
   focusedNodeIds,
+  visibleConnectionKeys,
   canvasRef,
   selection,
   onSelectNode,
@@ -115,17 +118,6 @@ export function ArchitectureCanvas({
       onClearFocus();
     }
   }
-
-  const visibleConnectionKeys = useMemo(() => {
-    if (focusedNodeIds.size === 0) return null;
-    const keys = new Set<string>();
-    for (const connection of level.connections) {
-      if (focusedNodeIds.has(connection.from.id) || focusedNodeIds.has(connection.to.id)) {
-        keys.add(connection.key);
-      }
-    }
-    return keys;
-  }, [focusedNodeIds, level.connections]);
 
   const visibleEdges = useMemo(
     () => visibleConnectionKeys === null
