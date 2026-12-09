@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
-import { createGoal, transition, type GoalModelSelection, type GoalTriggerContext } from "../../../packages/runtime/src/index";
+import { createGoal, transition, type GoalDefinition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
@@ -122,7 +122,7 @@ async function writeSeededGoal(
     dataDirectory: string,
     goalId: string,
     selection: GoalModelSelection,
-    workspace?: GoalTriggerContext["authorization"]["workspace"],
+    workspace?: NonNullable<GoalDefinition["triggerContext"]>["authorization"]["workspace"],
 ): Promise<void> {
     const created = createGoal({
         ...currentProtocols,
