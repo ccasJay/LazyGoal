@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileTex
 import type {
   BrowserRunStatus,
 } from "../../../../packages/web-contracts/src/index";
+import { RecordedReadCard } from "../files/RecordedReadCard";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { RunArtifacts } from "./RunArtifacts";
@@ -1496,6 +1497,7 @@ export function ActivityGroupRow({
               ))}
             </ol>
           )}
+          {member.toolId === "read_file" && <RecordedReadCard member={member} />}
           {member.think !== undefined && (
             <div className="message-body markdown-body timeline-activity-member-think">
               {member.think.output === undefined

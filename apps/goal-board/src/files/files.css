@@ -5,3 +5,17 @@
 .goal-files-layout[data-open="true"][data-layout="narrow"] .goal-files-chat,
 .goal-files-layout[data-layout="narrow"] .goal-files-divider { position: absolute; visibility: hidden; pointer-events: none; width: 0; }
 .goal-files-layout[data-layout="narrow"] .goal-files-pane { flex: 1 1 100% !important; }
+.file-read-card { display: grid; gap: var(--space-2, 8px); min-width: 0; padding-block: var(--space-2, 8px); }
+.file-read-meta, .file-read-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.file-read-meta, .file-read-notice { font-size: var(--text-xs, 12px); color: var(--text-secondary); }
+.file-read-lines { margin: 0; padding: 8px; max-width: 100%; overflow: auto; white-space: pre; background: var(--surface-wash); }
+.file-line-number { display: inline-block; user-select: none; text-align: right; min-width: 3ch; margin-inline-end: 12px; color: var(--text-secondary); }
+.files-code-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.files-find { align-self: end; }
+.files-code-host { flex: 1; min-height: 0; overflow: hidden; }
+.files-code-host .cm-editor { height: 100%; font-size: 12px; color: var(--text); }
+.files-code-host .cm-scroller { overflow: auto; }
+.files-code-host .cm-gutters, .files-code-host .cm-panels { color: var(--text-secondary); background: var(--surface-wash); border-color: var(--line); }
+.files-code-host .files-located-line { background: var(--accent-selected); }
+.files-toggle { flex-shrink: 0; }
+@media(max-width: 900px) { .files-toggle span { display: none; } }

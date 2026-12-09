@@ -287,10 +287,11 @@ export const browserApi = {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/timeline?${params}`, browserTrajectoryTimelineBinding, signal);
   },
 
-  trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal): Promise<BrowserTrajectoryDetail> {
+  trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal, projectId?: string): Promise<BrowserTrajectoryDetail> {
     const params = new URLSearchParams({ runId });
     if (watermark !== undefined) params.set("watermark", String(watermark));
-    return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}?${params}`, browserTrajectoryDetailBinding, signal);
+    const path = `/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}?${params}`;
+    return requestContract(projectId ? projectApiPath(projectId, path) : path, browserTrajectoryDetailBinding, signal);
   },
 
   readMetrics(goalId: string, signal?: AbortSignal): Promise<SessionMetricsSnapshot> {

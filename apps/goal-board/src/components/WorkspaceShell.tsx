@@ -530,7 +530,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                   )}
                   {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
-                      <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles } : null}>
+                      <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles, watermarks: app.sessionContextValue.activityPage?.window ?? [] } : null}>
                       <FilesLayout target={fileTarget} scope={filesScope} onClose={closeFiles}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot} draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
