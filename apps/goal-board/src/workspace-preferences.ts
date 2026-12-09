@@ -1,4 +1,5 @@
 import type { SessionTab } from "./types";
+import { decodeDockPreference, type DockPreference } from "./dock-layout";
 import { GOAL_INFORMATION_MAX_WIDTH, GOAL_INFORMATION_MIN_WIDTH, type GoalInformationPreference } from "./goal-information-layout";
 
 /** 工作区偏好的 cookie 名称前缀。 */
@@ -12,6 +13,8 @@ export interface WorkspaceLayout {
   readonly activityWidth: "standard" | "wide";
   /** 仅宽屏的 Goal 详情右栏偏好；未保存时默认关闭。 */
   readonly goalInformation?: GoalInformationPreference;
+  /** 宽窗的区域布局，不保存临时聚焦或浏览内容。 */
+  readonly dock?: DockPreference;
   /** 上次打开的 Goal；没有选择时为 `null`。 */
   readonly selectedGoalId: string | null;
   /** 上次打开的视图。 */
@@ -131,6 +134,8 @@ export function decodeWorkspacePreferences(raw: string | undefined): PreferenceD
   if (record.selectedGoalId !== null && typeof record.selectedGoalId !== "string") {
     return { kind: "invalid", reason: "selected-goal" };
   }
+  const dock = record.dock === undefined ? undefined : decodeDockPreference(record.dock);
+  if (record.dock !== undefined && dock === undefined) return { kind: "invalid", reason: "dock-layout" };
   const view = decodeSessionTab(record.view);
   if (view === undefined) return { kind: "invalid", reason: "view" };
   const goalInformation = record.goalInformation;
@@ -142,6 +147,7 @@ export function decodeWorkspacePreferences(raw: string | undefined): PreferenceD
     value: {
       sidebarCollapsed: record.sidebarCollapsed,
       activityWidth: record.activityWidth,
+      ...(dock === undefined ? {} : { dock }),
       ...(goalInformation === undefined ? {} : { goalInformation: { open: goalInformation.open, width: goalInformation.width } }),
       selectedGoalId: record.selectedGoalId,
       view,

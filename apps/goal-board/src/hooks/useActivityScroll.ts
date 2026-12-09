@@ -117,7 +117,8 @@ export function useActivityScroll({
   const previousMetrics = useRef<ScrollMetrics>({ scrollHeight: 0, scrollTop: 0, clientHeight: 0 });
 
   const restore = useCallback(() => {
-    if (element === null) return;
+    // 同一 Activity 在隐藏区域仍挂载；零宽高不是阅读位置。
+    if (element === null || element.clientWidth === 0 || element.clientHeight === 0) return;
     const landing = restoreScrollPosition(element, anchor.current, following);
     previousMetrics.current = readScrollMetrics(element);
     if (landing === undefined) return;
@@ -217,6 +218,7 @@ function handleScroll(
   restore: () => void,
 ): void {
   const target = event.currentTarget;
+  if (!target.clientWidth || !target.clientHeight) return;
   const metrics = readScrollMetrics(target);
   const previous = refs.previousMetrics.current;
   const outcome = resolveScrollOutcome(

@@ -13,6 +13,7 @@ export type RecordedCode = {
 export type FileTarget =
   | { kind: "browse" }
   | { kind: "current"; path: string; line?: number; record?: RecordedCode }
+  | { kind: "function"; path: string; anchor: string; title: string }
   | { kind: "record"; record: RecordedCode };
 
 /** 根据冻结执行根解析记录路径；未知或根外绝对路径不提供当前文件跳转。 */
@@ -28,4 +29,31 @@ export function currentRelativePath(path: string, root: string | undefined): str
 export function sourceLineNumber(editorLine: number, firstLine: number, lastRecordedLine?: number): string {
   const original = firstLine + editorLine - 1;
   return lastRecordedLine !== undefined && original > lastRecordedLine ? "" : String(original);
+}
+
+type CurrentFileChoice = Pick<Extract<FileTarget, { kind: "current" }>, "kind" | "path" | "line">;
+
+/**
+ * 在同一次宿主连接中保留用户主动打开的文件位置，不缓存正文、审计记录或函数签名。
+ *
+ * @example
+ * ```ts
+ * const memory = createDockFileMemory();
+ * memory.remember("host+project+goal+root", { kind: "current", path: "src/index.ts", line: 2 });
+ * ```
+ */
+export function createDockFileMemory() {
+  const byScope = new Map<string, CurrentFileChoice>();
+  return {
+    read: (scope: string): CurrentFileChoice | undefined => byScope.get(scope),
+    remember(scope: string, target: FileTarget): void {
+      byScope.delete(scope);
+      if (target.kind !== "current" || currentRelativePath(target.path, "/") !== target.path) return;
+      byScope.set(scope, { kind: "current", path: target.path, ...(target.line === undefined ? {} : { line: target.line }) });
+      if (byScope.size > 24) {
+        const oldest = byScope.keys().next();
+        if (!oldest.done) byScope.delete(oldest.value);
+      }
+    },
+  };
 }

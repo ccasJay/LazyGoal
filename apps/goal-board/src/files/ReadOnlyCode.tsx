@@ -5,7 +5,8 @@ import { defaultKeymap } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { Button } from "../components/ui/button";
+import { Search } from "lucide-react";
+import { DockButton } from "../components/DockChrome";
 import { sourceLineNumber } from "./files-state";
 
 const syntaxColors = HighlightStyle.define([
@@ -62,7 +63,7 @@ export default function ReadOnlyCode({ text, path, label, firstLine = 1, lastRec
     return () => { editor.current = null; view.destroy(); };
   }, [text, path, label, firstLine, lastRecordedLine, locate, focus]);
   return <div className="files-code-view">
-    <Button className="files-find" variant="ghost" size="sm" onClick={() => { if (editor.current) openSearchPanel(editor.current); }}>Find in file</Button>
+    <DockButton className="files-find" label="Find in file" onClick={() => { if (editor.current) openSearchPanel(editor.current); }}><Search aria-hidden="true" /></DockButton>
     <div className="files-code-host" ref={host} />
   </div>;
 }

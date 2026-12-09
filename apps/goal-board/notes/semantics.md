@@ -98,7 +98,7 @@
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
 | 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory-event-inspector.tsx) |
 | 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖，删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
-| 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 页不渲染输入区。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
+| 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 自身不渲染输入区，Chat 可独立显示。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
 | Think activity | 同一 Step 内独立展示的显式思考目标、进行状态及已提交分析；可定位原轨迹。 | [Goal Board](../README.md) | [活动投影](../src/activity-projector.ts)、[轨迹详情](../src/trajectory-event-summary.tsx) |
 | 审批参数编辑与审阅 | 同一工具的 JSON 参数编辑、只读预检与原／最终参数差异确认；再次编辑使旧审阅失效。 | [Goal Board](../README.md) | [交互面板](../src/interaction-panel.tsx) |
 | 步骤内进度 | 当前 Run 的公开进度按真实执行单元或 Action 放入对应节点折叠内容；未保存单元显示临时步骤，无身份不猜测归属，等待或终态隐藏临时进度。最多缓存二十条，不显示独立面板或推理正文。 | [Goal Board](../README.md) | [进度投影](../src/execution-progress.ts)、[时间线](../src/components/SessionTimeline.tsx) |
@@ -111,4 +111,4 @@
 | ChatGPT 套餐设置 | 从 Desktop 配置页发起浏览器授权，显示脱敏账户状态，支持显式刷新模型和打开 ChatGPT 用量页面。 | [Goal Board](../README.md) | [设置组件](../src/components/ChatGPTPlanSettings.tsx) |
 | Run 读取片段 | 同一 Goal、Run、调用和提交边界的正式读取结果；当前磁盘不是历史来源。 | [Goal Board](../README.md) | [提交结果选择](../src/files/recorded-code.ts) |
 | 当前 Goal 文件 | 来自该 Goal 冻结执行根的按需受权读取；正文、选中路径和目录展开仅在内存中。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx) |
-| 架构函数源码 | 显示服务端复核的函数声明行，只在架构页的可移动窗口展示，不改变图选择与缩放。 | [Goal Board](../README.md) | [函数浮窗](../src/archviewer/FunctionSourceWindow.tsx) |
+| 架构函数源码 | 显示服务端复核的函数声明行，停靠到同一 Goal 的只读 File Preview，返回时恢复图选择、视口与触发点。 | [Goal Board](../README.md) | [文件预览](../src/files/FilesPane.tsx) |

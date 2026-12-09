@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button as AriaButton, Tree, TreeItem, TreeItemContent, type Key } from "react-aria-components";
 import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -44,7 +44,7 @@ export function useFileTree(scope: FilesScope, visible: boolean) {
 }
 
 export function FileTree({ tree, selected, onChoose }: {
-  tree: ReturnType<typeof useFileTree>; selected?: string; onChoose: (path: string) => void;
+  tree: ReturnType<typeof useFileTree>; selected?: string; onChoose: (path: string, trigger: HTMLElement | null) => void;
 }) {
   const { pages, expanded, expand, load } = tree;
   const footer = (path: string, state?: DirectoryState) => {
@@ -61,9 +61,11 @@ export function FileTree({ tree, selected, onChoose }: {
     return state?.entries.map(item => {
       const directory = item.kind === "directory";
       const current = !directory && selected === item.path;
+      const row = createRef<HTMLDivElement>();
       return <TreeItem data-current={current || undefined} key={item.path} id={item.path} textValue={item.name} hasChildItems={directory}
+        ref={row}
         onAction={() => {
-          if (!directory) { onChoose(item.path); return; }
+          if (!directory) { onChoose(item.path, row.current); return; }
           const next = new Set(expanded);
           if (next.has(item.path)) next.delete(item.path); else next.add(item.path);
           expand(next);
