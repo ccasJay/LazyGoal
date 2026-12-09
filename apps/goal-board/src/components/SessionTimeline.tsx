@@ -491,8 +491,24 @@ export function SessionTimeline({
           ? liveEntries.filter((entry) => entry.runId === run.runId)
           : [];
         const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(visible, runLive, run.runId);
+        const retryable = onRetryRun !== undefined
+          && run.status === "failed"
+          && run.runId === currentRunId
+          && run.detail?.code === "MODEL_REQUEST_FAILED";
+        const retrying = retryingRunId === run.runId;
+        const retryDisabled = retryingRunId != null;
+        const retryInTerminal = expanded && terminal?.status === "failed";
+        const retryButton = retryable && <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="timeline-run-retry aria-disabled:cursor-not-allowed aria-disabled:opacity-[var(--state-disabled-opacity)]"
+          aria-disabled={retryDisabled}
+          onClick={() => { if (!retryDisabled) onRetryRun(run.runId); }}
+        >{retrying ? "Retrying" : "Retry run"}</Button>;
         const runOptions: TimelineRenderOptions = {
           ...options,
+          terminalRetry: retryInTerminal ? retryButton : undefined,
           reasoningByUnit,
           consumedReasoningUnits: new Set<string>(),
           ...(activeStageId === undefined ? {} : { activeStageId }),
@@ -510,11 +526,6 @@ export function SessionTimeline({
             <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
           )}
         </>;
-        const retryable = onRetryRun !== undefined
-          && run.status === "failed"
-          && run.runId === currentRunId
-          && run.detail?.code === "MODEL_REQUEST_FAILED";
-        const retrying = retryingRunId === run.runId;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
@@ -526,14 +537,7 @@ export function SessionTimeline({
                 {showHeaderDetail && runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
                 {showHeaderDetail && detail?.code && <code className="timeline-run-error-code">{detail.code}</code>}
               </Button></CollapsibleTrigger>
-              {retryable && <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="timeline-run-retry"
-                disabled={retrying || (retryingRunId ?? null) !== null}
-                onClick={() => onRetryRun?.(run.runId)}
-              >{retrying ? "Retrying" : "Retry run"}</Button>}
+              {!retryInTerminal && retryButton}
             </div>
             <CollapsibleContent forceMount>{content}</CollapsibleContent>
           </Collapsible>
@@ -655,6 +659,7 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
 }
 
 type TimelineRenderOptions = {
+    readonly terminalRetry?: React.ReactNode;
     readonly currentRunId: string;
     readonly stages: SessionTimelineProjection["stages"];
     readonly actionGroups: SessionTimelineProjection["actionGroups"];
@@ -1369,6 +1374,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
             {item.detail.code !== undefined && <code>{item.detail.code}: </code>}
             {item.detail.message}
           </p>}
+          {options.terminalRetry}
         </div>
       </div>
     );

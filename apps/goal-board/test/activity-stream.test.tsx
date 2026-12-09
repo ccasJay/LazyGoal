@@ -805,7 +805,15 @@ test("an exhausted model request offers manual retry only for the retryable fail
   const retryable = timeline(failedModelRun);
   assert.match(retryable, /Model request failed after 6 attempts: the connection to the provider timed out/);
   assert.match(retryable, /Retry run/);
-  assert.match(timeline(failedModelRun, "run-1"), /Retrying/);
+  const pending = timeline(failedModelRun, "run-1").match(/<button[^>]+timeline-run-retry[^>]*>Retrying<\/button>/)?.[0] ?? "";
+  assert.match(pending, /aria-disabled="true"/);
+  assert.doesNotMatch(pending, /\sdisabled=""/);
+
+  const withTerminal = timeline([...failedModelRun, { kind: "terminal", itemId: "terminal:run-1:failed",
+    runId: "run-1", status: "failed", position: position(5),
+    detail: { code: "MODEL_REQUEST_FAILED", message: "The request failed." } }]);
+  assert.equal(withTerminal.split(">Retry run<").length - 1, 1);
+  assert.match(withTerminal, /class="timeline-terminal-detail"[^>]*>[\s\S]*?The request failed\.<\/p>\s*<button[^>]+timeline-run-retry/);
 
   const otherFailure: SessionTimelineEntry[] = [
     { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0),

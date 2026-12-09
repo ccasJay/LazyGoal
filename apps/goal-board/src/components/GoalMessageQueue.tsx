@@ -19,6 +19,10 @@ export function GoalMessageQueue({
 }) {
   const messages = session.pendingMessages ?? [];
   const paused = session.queue?.paused === true;
+  const reason = session.queue?.pauseReason;
+  const pauseMessage = reason === "run_failed" ? "Queue paused because the run failed."
+    : reason === "user_interrupt" ? "Queue paused because the run was stopped."
+    : "Queue paused.";
   const canContinue = !archived && paused && session.execution?.state === "inactive" && isTerminalRun(session.runStatus);
   const actionsDisabled = disabled || queue.busy;
 
@@ -27,14 +31,16 @@ export function GoalMessageQueue({
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" type="button" className="composer-queue-trigger"
           aria-label={`Message queue, ${messages.length} queued${paused ? ", paused" : ""}`}
-          title={paused ? "Message queue paused" : "Message queue"}>
+          title={paused ? pauseMessage : "Message queue"}>
           {paused ? <Pause data-icon aria-hidden="true" /> : <ListOrdered data-icon aria-hidden="true" />}
+          {paused && messages.length > 0 && <span aria-hidden="true">Paused</span>}
           <span className="queue-status-count" aria-hidden="true">{messages.length}</span>
         </Button>
       </PopoverTrigger>
-      <span className="sr-only" role="status">{messages.length} queued{paused ? ", paused" : ""}</span>
+      <span className="sr-only" role="status">{messages.length} queued{paused ? `. ${pauseMessage}` : ""}</span>
       <PopoverContent aria-label="Message queue" side="top" align="start" sideOffset={6} className="queued-input-status-body">
-        {messages.length === 0 ? <p>{paused ? "The queue is paused. There are no queued messages." : "No queued messages."}</p> : (
+        {paused && <p>{pauseMessage}</p>}
+        {messages.length === 0 ? <p>No queued messages.</p> : (
           <ol aria-label="Queued messages" className="grid gap-1.5">
             {messages.map((message, index) => (
               <li className="queued-input-item" key={message.inputId}>
@@ -55,7 +61,7 @@ export function GoalMessageQueue({
           <div className="flex flex-wrap gap-2">
             {canContinue && <Button type="button" variant="outline" size="sm" disabled={actionsDisabled}
               onClick={() => void queue.continueQueue()}>
-              {messages.length === 0 ? "Unpause queue" : "Continue queue"}
+              {messages.length === 0 ? "Unpause queue" : "Start next queued run"}
             </Button>}
             {messages.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={actionsDisabled}
               onClick={() => void queue.clearQueue()}>
