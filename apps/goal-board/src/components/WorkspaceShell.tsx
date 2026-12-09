@@ -39,7 +39,7 @@ import { openRegisteredProject } from "../desktop-projects";
 import { describeProjectFailure, folderSetupAction, selectGoalScopeBlock } from "../desktop-project-presentation";
 import { refreshProjectRegistry, useProjectRegistry } from "../hooks/useProjectRegistry";
 import { resolveWorkspaceView, viewAfterGoalSelected, type WorkspaceView } from "../workspace-view";
-import { PROJECT_INTENT_EVENT, takeProjectIntent } from "../desktop-selection";
+import { PROJECT_INTENT_EVENT, takeProjectIntent, type ProjectIntent } from "../desktop-selection";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
 
 /**
@@ -67,6 +67,7 @@ export function WorkspaceShell({ followUpDrafts }: {
   }, []);
   const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
   const pendingDrawerSearch = useRef<"all" | "archived" | null>(null);
+  const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "folders" }> | null>(null);
   const searchReturnTarget = useRef<HTMLElement | null>(null);
   const searchOpen = searchMode !== null;
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
@@ -199,6 +200,7 @@ export function WorkspaceShell({ followUpDrafts }: {
         if (window.matchMedia("(max-width: 760px)").matches) setCollapsed(true);
         return;
       }
+      if (window.matchMedia("(max-width: 760px)").matches) setDrawerDestination(intent);
       if (intent.kind === "draft") {
         app.openNewGoalDraft();
         setView("conversation");
@@ -214,6 +216,20 @@ export function WorkspaceShell({ followUpDrafts }: {
     window.addEventListener(PROJECT_INTENT_EVENT, onIntent);
     return () => window.removeEventListener(PROJECT_INTENT_EVENT, onIntent);
   }, []);
+
+  useEffect(() => {
+    if (drawerDestination === null) return;
+    if (!mobile) { setDrawerDestination(null); return; }
+    // 只有目标已展示才关闭：项目展开、请求失败、上一条 Goal 的迟到响应都不是成功导航。
+    const ready = drawerDestination.kind === "draft"
+      ? app.draftSessionOpen && activeView === "conversation"
+      : activeView !== "project" && app.activeGoal?.goalId === drawerDestination.goalId && session?.goalId === drawerDestination.goalId;
+    if (!ready) return;
+    setDrawerDestination(null);
+    setCollapsed(true);
+    // 同一工作区由 Sheet 的 onCloseAutoFocus 归还焦点；跨项目重挂载后 Sheet 可能本来就是关闭的。
+    if (collapsed) sidebarToggle.current?.focus({ preventScroll: true });
+  }, [drawerDestination, mobile, activeView, app.activeGoal?.goalId, app.draftSessionOpen, session?.goalId, collapsed]);
 
   useEffect(() => {
     if (pendingSavedGoal.current === null || app.goals.length === 0) return;

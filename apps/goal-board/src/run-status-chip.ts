@@ -1,5 +1,12 @@
 import type { BrowserRunStatus } from "../../../packages/web-contracts/src/index";
 
+/**
+ * 当前 Goal 已加载的 Run 状态。只可用于匹配 id 的 Run；历史条目不得借用中断标记。
+ * @example
+ * ```ts
+ * const active: CurrentRunChipState = { id: "run-1", status: "running", interrupted: true };
+ * ```
+ */
 export interface CurrentRunChipState {
   readonly id: string;
   readonly status: BrowserRunStatus;
@@ -18,7 +25,7 @@ const chips = {
   loading:     { label: "Loading",     tone: "ui-chip-plain" },
 } as const satisfies Record<RunChipState, { label: string; tone: string }>;
 
-/** The current Run follows live Goal state; a historical Run never borrows its status. */
+/** 当前 Run 的徽章跟随已加载的 Goal 状态；其他 Run 使用各自记录，未加载时保持中性。 */
 export function runStatusChip(runId: string, recorded: BrowserRunStatus | undefined, current: CurrentRunChipState) {
   const state = runId === current.id
     ? current.interrupted ? "interrupted" : current.status
