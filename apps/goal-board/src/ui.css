@@ -25,6 +25,8 @@
   --line: #E6E3DC;
   --control-border: #CFCABD;
   --control-border-hover: #BDB7A8;
+  --field-border: #817B70;
+  --field-border-hover: #766F62;
   --accent: #5A4FC7;
   --accent-hover: #4940AF;
   --accent-ink: #5A4FC7;
@@ -91,6 +93,8 @@
   --line: #35322B;
   --control-border: #4A463E;
   --control-border-hover: #5A554B;
+  --field-border: #8B8476;
+  --field-border-hover: #969082;
   --accent: #8B80F5;
   --accent-hover: #A79EFF;
   --accent-ink: #C5BEFE;
@@ -165,6 +169,7 @@
   --color-destructive-hover: var(--danger-hover);
   --color-border: var(--line);
   --color-input: var(--control-border);
+  --color-field-border: var(--field-border);
   --color-ring: var(--focus-ring);
   --color-overlay: var(--overlay);
   --color-sidebar: var(--surface);

@@ -199,7 +199,7 @@
 .ui-textarea,
 .ui-select {
   padding: 6px 9px;
-  border: var(--border-width) solid var(--control-border);
+  border: var(--border-width) solid var(--field-border);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text);
@@ -214,10 +214,11 @@
   border-color: var(--accent-border);
 }
 @media (hover: hover) {
-  .ui-input:hover:not(:focus-visible),
-  .ui-textarea:hover:not(:focus-visible),
-  .ui-select:hover:not(:focus-visible) { border-color: var(--control-border-hover); }
+  .ui-input:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]),
+  .ui-textarea:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]),
+  .ui-select:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]) { border-color: var(--field-border-hover); }
 }
+:is(.ui-input, .ui-textarea, .ui-select):is(:disabled, [readonly], [aria-readonly="true"]) { border-color: var(--control-border); }
 .ui-input::placeholder,
 .ui-textarea::placeholder { color: var(--subtle); opacity: 1; }
 
