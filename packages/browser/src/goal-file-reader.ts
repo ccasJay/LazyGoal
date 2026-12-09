@@ -51,9 +51,9 @@ type NodeIdentity = Pick<BigIntStats, "dev" | "ino">;
 /** 本次项目授权所确认的根路径及文件系统节点；任何根句柄都必须与此授权身份相同。 */
 export type BoundGoalFileRoot = NodeIdentity & { readonly path: string };
 const sameNode = (a: NodeIdentity, b: NodeIdentity) => a.dev === b.dev && a.ino === b.ino;
-// Darwin open(2) 保证在整个路径解析期间拒绝任何符号链接，不仅是最后一段。
+// Darwin 的 O_NOFOLLOW_ANY 拒绝路径上的任何符号链接；与 O_NOFOLLOW 同用时 open(2) 返回 EINVAL。
 const darwinNoFollowAny = 0x20000000;
-const readFlags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
+const readFlags = constants.O_RDONLY | constants.O_NONBLOCK;
 
 function classify(error: unknown, missingRoot: boolean): never {
     if (error instanceof GoalFileError) throw error;
@@ -78,7 +78,7 @@ async function withEntry<T>(
     try {
         if (process.platform !== "linux" && process.platform !== "darwin") throw new GoalFileError("file_read_unavailable", 503);
         if (await realpath(root.path) !== root.path) throw new GoalFileError("file_access_denied", 403);
-        const flags = readFlags | (process.platform === "darwin" ? darwinNoFollowAny : 0);
+        const flags = readFlags | (process.platform === "darwin" ? darwinNoFollowAny : constants.O_NOFOLLOW);
         const rootHandle = await open(root.path, flags | constants.O_DIRECTORY);
         handles.push(rootHandle);
         const rootStats = await rootHandle.stat({ bigint: true });

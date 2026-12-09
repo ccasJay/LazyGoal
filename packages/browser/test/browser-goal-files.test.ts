@@ -1,6 +1,8 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { link, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import fs, { link, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,6 +14,39 @@ async function fixture(run: (root: string) => Promise<void>) {
     const home = await realpath(await mkdtemp(join(tmpdir(), "lg-files-")));
     try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
+
+test("file reads use the no-symlink flag for their platform without combining it with another", t => fixture(async root => {
+    await writeFile(join(root, "note"), "local synthetic text");
+    const { dev, ino } = await lstat(root, { bigint: true });
+    const host = process.platform;
+    const noFollowAny = 0x20000000;
+    const flagsUsed: number[] = [];
+    const open = fs.open;
+    const mock = t.mock.method(fs, "open", (...args: Parameters<typeof fs.open>) => {
+        const [path, flags, mode] = args;
+        if (typeof flags !== "number") return open(...args);
+        flagsUsed.push(flags);
+        // Linux can exercise the Darwin branch, but only the native kernel interprets its own flags.
+        if (host === "linux" && process.platform === "darwin") {
+            return open(path, (flags & ~noFollowAny) | constants.O_NOFOLLOW, mode);
+        }
+        return open(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+        for (const platform of host === "linux" ? ["linux", "darwin"] : ["darwin"]) {
+            Object.defineProperty(process, "platform", { value: platform });
+            flagsUsed.length = 0;
+            assert.equal(await readGoalText({ path: root, dev, ino }, "note"), "local synthetic text");
+            const flags = constants.O_RDONLY | constants.O_NONBLOCK | (platform === "darwin" ? noFollowAny : constants.O_NOFOLLOW);
+            assert.deepEqual(flagsUsed, [flags | constants.O_DIRECTORY, flags], platform);
+        }
+    } finally {
+        Object.defineProperty(process, "platform", { value: host });
+        mock.mock.restore();
+        syncBuiltinESMExports();
+    }
+}));
 
 test("directory pages contain only direct children and reject stale and foreign cursors", async () => fixture(async root => {
     const folder = join(root, "a");
