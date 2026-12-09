@@ -1,13 +1,14 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import fs, { link, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import fs, { link, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { GoalFileError, listGoalDirectory, readGoalText } from "../src/goal-file-reader";
 import { createBrowserGoalFiles } from "../src/browser-goal-files";
+import { atomicWriteJson } from "../../storage/src/json-file-write";
 import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
 
 async function fixture(run: (root: string) => Promise<void>) {
@@ -123,4 +124,109 @@ test("opening a file or listing a directory requires the exact root node approve
         await assert.rejects(read, (error: unknown) => error instanceof GoalFileError
             && error.code === "goal_root_unmounted" && error.status === 403);
     }
+}));
+
+function recoveryStorage(dataDirectory: string) {
+    return { resolveDataDirectory: async () => {
+        await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+        return dataDirectory;
+    }, writeAtomic: (path: string, value: unknown) => atomicWriteJson({
+        path, value, durable: true, indent: undefined, trailingNewline: false,
+    }) };
+}
+
+test("Desktop editor saves one exact version, preserves mode and exposes only the previous successful version", async () => fixture(async home => {
+    const root = join(home, "project"), storage = join(home, "private");
+    await mkdir(root);
+    const target = join(root, "fix.txt");
+    await writeFile(target, "old\r\n", { mode: 0o640 });
+    const { routes } = createBrowserGoalFiles(async () => ({ ok: true, root }), recoveryStorage(storage));
+    const path = "/goals/demo/files/editor?path=fix.txt";
+    const get = () => routes.request(path);
+    const put = (version: string, text: string) => routes.request(path, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version, text }),
+    });
+    const start = await get();
+    assert.equal(start.status, 200);
+    assert.equal(start.headers.get("cache-control"), "no-store");
+    const before = await start.json() as { version: string; text: string; hasPrevious: boolean };
+    assert.equal(before.text, "old\r\n");
+    assert.equal(before.hasPrevious, false);
+    const attempts = await Promise.all([put(before.version, "first\r\n"), put(before.version, "second\r\n")]);
+    assert.deepEqual(attempts.map(response => response.status).sort(), [200, 409]);
+    const saved = await attempts.find(response => response.status === 200)!.json() as typeof before;
+    assert.notEqual(saved.version, before.version);
+    assert.equal(saved.hasPrevious, true);
+    assert.equal(await readFile(target, "utf8"), saved.text);
+    assert.equal((await lstat(target)).mode & 0o777, 0o640);
+    const previous = () => routes.request("/goals/demo/files/previous?path=fix.txt");
+    assert.deepEqual(await (await previous()).json(), { path: "fix.txt", text: before.text });
+    await writeFile(target, "updated by another editor\r\n");
+    const conflict = await put(saved.version, "would overwrite\r\n");
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(await conflict.json(), { error: "file_version_changed" });
+    assert.equal(await readFile(target, "utf8"), "updated by another editor\r\n");
+    assert.deepEqual(await (await previous()).json(), { path: "fix.txt", text: before.text });
+    const latest = await (await get()).json() as typeof before;
+    assert.equal((await put(latest.version, before.text)).status, 200);
+    assert.equal(await readFile(target, "utf8"), before.text);
+    assert.deepEqual(await (await previous()).json(), { path: "fix.txt", text: "updated by another editor\r\n" });
+}));
+
+test("Desktop editor never creates files or writes unsafe, stale, withdrawn or different Goal sources", async () => fixture(async home => {
+    const root = join(home, "project"), storage = join(home, "private");
+    await mkdir(root);
+    const target = join(root, "note.txt");
+    await writeFile(target, "original");
+    await writeFile(join(root, ".env"), "synthetic");
+    await writeFile(join(root, "readonly.txt"), "read only", { mode: 0o400 });
+    await writeFile(join(root, "mixed.txt"), "a\r\nb\n");
+    await writeFile(join(home, "unrelated"), "synthetic outside the scope");
+    await symlink(join(home, "unrelated"), join(root, "link.txt"));
+    let allowed = true;
+    const { routes } = createBrowserGoalFiles(async () => allowed ? { ok: true, root } : { ok: false, error: "goal_root_unmounted" }, recoveryStorage(storage));
+    const editor = (name: string, goal = "a") => `/goals/${goal}/files/editor?${new URLSearchParams({ path: name })}`;
+    const response = await (await routes.request(editor("note.txt"))).json() as { version: string };
+    const command = { version: response.version, text: "edited" };
+    const put = (name: string, value: unknown = command, goal = "a") => routes.request(editor(name, goal), {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+    });
+    const denials = [[".env", 403], ["link.txt", 403], ["../unrelated", 400], ["missing.txt", 404], ["readonly.txt", 403], ["mixed.txt", 415], [".lazygoal-file-recovery/value", 403]] as const;
+    for (const [name, status] of denials) assert.equal((await put(name)).status, status, name);
+    assert.equal((await put("note.txt", command, "b")).status, 409);
+    assert.equal((await put("note.txt", { ...command, force: true })).status, 400);
+    assert.equal((await put("note.txt", { ...command, text: "a\r\nb\n" })).status, 415);
+    assert.equal((await put("note.txt", { ...command, text: "雨".repeat(100_000) })).status, 413);
+    assert.equal((await put("note.txt", { ...command, text: "\ud800" })).status, 415);
+    assert.equal((await createBrowserGoalFiles(async () => ({ ok: true, root })).routes.request(editor("note.txt"))).status, 404);
+    allowed = false;
+    assert.equal((await put("note.txt")).status, 403);
+    assert.equal(await readFile(target, "utf8"), "original");
+    assert.equal(await readFile(join(home, "unrelated"), "utf8"), "synthetic outside the scope");
+}));
+
+
+test("Desktop save rechecks the exact mounted root immediately before dispatch", async () => fixture(async home => {
+    const root = join(home, "project"), archive = join(home, "old-project");
+    await mkdir(root);
+    await writeFile(join(root, "note.txt"), "original root contents");
+    let writes = false;
+    let checks = 0;
+    const { routes } = createBrowserGoalFiles(async () => writes && ++checks >= 3
+        ? { ok: false, error: "goal_root_unmounted" } : { ok: true, root }, recoveryStorage(join(home, "private")));
+    const path = "/goals/a/files/editor?path=note.txt";
+    const edit = await (await routes.request(path)).json() as { version: string };
+    const request = () => routes.request(path, { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: edit.version, text: "external location must remain unchanged" }) });
+    writes = true;
+    assert.equal((await request()).status, 403);
+    assert.equal(checks, 3);
+    assert.equal(await readFile(join(root, "note.txt"), "utf8"), "original root contents");
+    writes = false;
+    await rename(root, archive);
+    await mkdir(root);
+    await writeFile(join(root, "note.txt"), "replacement root contents");
+    assert.equal((await request()).status, 409);
+    assert.equal(await readFile(join(root, "note.txt"), "utf8"), "replacement root contents");
+    assert.equal(await readFile(join(archive, "note.txt"), "utf8"), "original root contents");
 }));

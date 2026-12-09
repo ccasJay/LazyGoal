@@ -14,6 +14,7 @@ import { REPOSITORY_ROOT, SIDECAR_ASSETS } from "../scripts/sidecar-manifest";
  * 否则本测试失败。
  */
 const ASSET_SOURCES = [
+    "packages/browser/src/goal-file-editor.ts",
     "packages/prompt-bundle/src/default-bundles.ts",
     "packages/prompt-bundle/src/global-system-prompt/template.ts",
     "packages/prompt-bundle/src/step-prompt/template.ts",

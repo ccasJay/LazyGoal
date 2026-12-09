@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { lstat, realpath } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import {
     createBrowserArchitectureRoutes,
@@ -13,8 +15,24 @@ import {
     type CrapRefreshResult,
 } from "../../../packages/browser/src/index";
 import { createSessionMetricsRoutes } from "../../../packages/session-metrics/src/index";
+import { atomicWriteJson } from "../../../packages/storage/src/json-file-write";
 import type { ProjectReadApiDependencies } from "./project-instance";
 const execute = promisify(execFile);
+
+async function editorDataDirectory(homeDirectory: string, dataDirectory: string): Promise<string> {
+    const segments = relative(homeDirectory, dataDirectory).split(sep);
+    const [section, projectId] = segments;
+    if (segments.length !== 2 || section !== "projects" || !projectId || projectId === "..") {
+        throw new Error("Invalid editor project data directory");
+    }
+    // 规范化宿主配置的 Home（包括 macOS 的系统目录别名），不接受任何项目内部的重定向。
+    const canonicalHome = await realpath(homeDirectory);
+    const directory = join(canonicalHome, section, projectId);
+    if (await realpath(directory) !== directory || !(await lstat(directory)).isDirectory()) {
+        throw new Error("Invalid editor project data directory");
+    }
+    return directory;
+}
 
 /**
  * 构造项目查询和架构指标采集的 HTTP 路由。
@@ -31,6 +49,7 @@ const execute = promisify(execFile);
  *
  * @param dependencies - 项目 Runtime 的只读依赖视图。
  * @param allowedOrigins - 启动方注入的页面 Origin allowlist。
+ * @param homeDirectory - 宿主配置的 LazyGoal Home；只为编辑器恢复目录规范化该路径。
  * @param refreshMetrics - 绑定到项目执行根的指标采集入口。
  * @param refreshGoalMetrics - 绑定到 Goal 执行目录的指标采集入口。
  * @returns 由项目子应用按前缀挂载的路由列表。
@@ -39,6 +58,7 @@ const execute = promisify(execFile);
  * const routes = createDesktopProjectReadRoutes(
  *     project.createReadApiDependencies(),
  *     allowedOrigins,
+ *     homeDirectory,
  *     (scope) => project.refreshArchitectureMetrics(scope),
  *     (executionRoot, scope) => project.refreshGoalArchitectureMetrics(executionRoot, scope),
  * );
@@ -47,10 +67,14 @@ const execute = promisify(execFile);
 export function createDesktopProjectReadRoutes(
     dependencies: ProjectReadApiDependencies,
     allowedOrigins: ReadonlySet<string>,
+    homeDirectory: string,
     refreshMetrics: (scope: string) => Promise<CrapRefreshResult>,
     refreshGoalMetrics: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>,
 ): readonly BrowserProjectExtraRoute[] {
-    const files = createBrowserGoalFiles(dependencies.goalFileRoot);
+    const files = createBrowserGoalFiles(dependencies.goalFileRoot, {
+        resolveDataDirectory: () => editorDataDirectory(homeDirectory, dependencies.workspaceDataDirectory),
+        writeAtomic: (path, value) => atomicWriteJson({ path, value, durable: true, indent: undefined, trailingNewline: false }),
+    });
     return [
         { prefix: "/api", routes: files.routes },
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },

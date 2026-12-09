@@ -124,7 +124,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         externalId: options.externalId ?? "desktop-host",
         registry,
     });
-    const settingsFile = resolveLazyGoalHomePaths(env).settingsFile;
+    const { settingsFile, homeDirectory } = resolveLazyGoalHomePaths(env);
     const plan = new ChatGPTPlan(env, async models => {
         for (let attempt = 0; attempt < 3; attempt++) {
             const snapshot = await readSettingsSnapshot(settingsFile, true);
@@ -239,6 +239,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
             return createDesktopProjectReadRoutes(
                 project.createReadApiDependencies(),
                 allowedOrigins,
+                homeDirectory,
                 (scope) => project.refreshArchitectureMetrics(scope),
                 (executionRoot, scope) => project.refreshGoalArchitectureMetrics(executionRoot, scope),
             );

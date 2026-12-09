@@ -4390,6 +4390,130 @@
         "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserGoalFileEditor",
+      "declaration": "BrowserGoalFileEditor",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3666
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.editor"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalFileEditor",
+        "declaredTypes": [
+          "BrowserGoalFileEditor"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-file-editor-schema.ts",
+          "validator": "goal-file-editor-validator.mjs",
+          "validatorTypes": "goal-file-editor-validator.d.mts",
+          "manifest": "goal-file-editor-manifest.json",
+          "binding": "goal-file-editor-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalFileEditor",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalFileEditorBinding",
+          "names": {
+            "schema": "browserGoalFileEditorSchema",
+            "metadata": "browserGoalFileEditorMetadata",
+            "validator": "browserGoalFileEditorValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserGoalFileSaveInput",
+      "declaration": "BrowserGoalFileSaveInput",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3684
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.save-input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalFileSaveInput",
+        "declaredTypes": [
+          "BrowserGoalFileSaveInput"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-file-save-input-schema.ts",
+          "validator": "goal-file-save-input-validator.mjs",
+          "validatorTypes": "goal-file-save-input-validator.d.mts",
+          "manifest": "goal-file-save-input-manifest.json",
+          "binding": "goal-file-save-input-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalFileSaveInput",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalFileSaveInputBinding",
+          "names": {
+            "schema": "browserGoalFileSaveInputSchema",
+            "metadata": "browserGoalFileSaveInputMetadata",
+            "validator": "browserGoalFileSaveInputValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
     }
   ]
 }

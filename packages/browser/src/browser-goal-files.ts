@@ -1,9 +1,13 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { Hono, type Context } from "hono";
-import type { BrowserGoalDirectoryPage, BrowserGoalFileText, BrowserGoalFunctionSource } from "../../web-contracts/src/index";
+import { bodyLimit } from "hono/body-limit";
+import { browserGoalFileSaveInputBinding, type BrowserGoalDirectoryPage, type BrowserGoalFileEditor,
+    type BrowserGoalFileText, type BrowserGoalFunctionSource } from "../../web-contracts/src/index";
 import { hashSource } from "./archviewer/source-fingerprint";
-import { checkRelativePath, GoalFileError, listGoalDirectory, readGoalText } from "./goal-file-reader";
+import { checkRelativePath, GoalFileError, GOAL_FILE_RECOVERY_DIRECTORY, GOAL_TEXT_MAX_BYTES,
+    listGoalDirectory, readGoalText, readWritableGoalText } from "./goal-file-reader";
+import { createGoalFileRecovery, serializeGoalFileEdit, type GoalFileEditorStorage } from "./goal-file-editor";
 
 /** 由宿主重新核对项目登记与 Goal 冻结执行根；绝对根仅留在服务端。 */
 export type GoalFileRoot = { readonly ok: true; readonly root: string }
@@ -12,21 +16,26 @@ export type GoalFileRoot = { readonly ok: true; readonly root: string }
 const statusByRootError = { goal_not_found: 404, goal_root_unmounted: 403, goal_root_unassigned: 503, goal_root_missing: 503, file_access_denied: 403 } as const;
 
 /**
- * 为一个已打开 Desktop 项目构建按 Goal 授权的只读查询，并向同一实例的架构扫描提供签发器。
+ * 为一个已打开 Desktop 项目构建 Goal 文件查询和可选的显式编辑入口，并向同一实例的架构扫描提供签发器。
  * @remarks 不挂载到通用 Web；宿主的 bearer 校验与项目所有权检查先于此入口。凭据不保存正文或宿主绝对路径，
  * 不跨 Goal、目录、根节点或实例复用。响应不缓存，返回前再次检查当前权限。
+ * 仅 Desktop 提供私有项目数据目录时启用编辑；写入只允许替换匹配版本的已有文本。
  * @example
  * ```ts
  * const files = createBrowserGoalFiles(readCurrentGoalRoot);
  * projectApp.route("/api", files.routes);
  * ```
  */
-export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<GoalFileRoot>) {
+export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<GoalFileRoot>, editorStorage?: GoalFileEditorStorage) {
     const key = randomBytes(32);
+    const editor = editorStorage === undefined ? undefined : createGoalFileRecovery(editorStorage);
     const scopeFor = async (goalId: string) => {
         const source = await resolveRoot(goalId);
         if (!source.ok) throw new GoalFileError(source.error, statusByRootError[source.error]);
         const root = source.root;
+        if (root.split("/").some(part => part.normalize("NFKC").toLowerCase() === GOAL_FILE_RECOVERY_DIRECTORY)) {
+            throw new GoalFileError("file_access_denied", 403);
+        }
         const info = await lstat(root, { bigint: true }).catch(() => undefined);
         if (info === undefined || !info.isDirectory()) throw new GoalFileError("goal_root_missing", 503);
         if (await realpath(root) !== root) throw new GoalFileError("file_access_denied", 403);
@@ -108,5 +117,63 @@ export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<
         }
     };
     for (const kind of ["directory", "text", "function"] as const) routes.get(base + kind, context => read(context, kind));
+    if (editor !== undefined) {
+        const edit = async (context: Context, operation: "read" | "save" | "previous") => {
+            context.header("Cache-Control", "no-store");
+            try {
+                const { goalId } = context.req.param();
+                const query = new URL(context.req.url).searchParams;
+                if (!goalId || !/^[A-Za-z0-9_-]{1,128}$/.test(goalId) || [...query.keys()].some(name => name !== "path")
+                    || query.getAll("path").length !== 1) throw new GoalFileError("invalid_file_request", 400);
+                const path = query.get("path")!;
+                checkRelativePath(path, false);
+                const source = await scopeFor(goalId);
+                const version = (file: Awaited<ReturnType<typeof readWritableGoalText>>) => pack(source.scope, "editor", path, [file.stamp, file.digest, String(file.parent.dev), String(file.parent.ino)]);
+                const requireScope = async () => {
+                    if ((await scopeFor(goalId)).scope !== source.scope) throw new GoalFileError("goal_root_unmounted", 403);
+                };
+                const response = async (file: Awaited<ReturnType<typeof readWritableGoalText>>): Promise<BrowserGoalFileEditor> => {
+                    const hasPrevious = await editor.previous(source.scope, path, file.digest) !== undefined;
+                    await requireScope();
+                    return { path, text: file.text, version: version(file), hasPrevious };
+                };
+                if (operation !== "save") {
+                    const file = await readWritableGoalText(source.root, path);
+                    if (operation === "read") return context.json(await response(file));
+                    const text = await editor.previous(source.scope, path, file.digest);
+                    await requireScope();
+                    if (text === undefined) throw new GoalFileError("file_previous_unavailable", 404);
+                    return context.json({ path, text } satisfies BrowserGoalFileText);
+                }
+                const json: unknown = await context.req.json().catch(() => undefined);
+                const command = browserGoalFileSaveInputBinding.read(json, "reject");
+                if (!command.ok || !command.data.version) throw new GoalFileError("invalid_file_request", 400);
+                const first = await readWritableGoalText(source.root, path);
+                if (version(first) !== command.data.version) throw new GoalFileError("file_version_changed", 409);
+                return await serializeGoalFileEdit(first.parent, async () => {
+                    await requireScope();
+                    const current = await readWritableGoalText(source.root, path);
+                    if (version(current) !== command.data.version || current.parent.dev !== first.parent.dev || current.parent.ino !== first.parent.ino) {
+                        throw new GoalFileError("file_version_changed", 409);
+                    }
+                    await editor.write(source.root, source.scope, path, current, command.data.text, requireScope);
+                    try {
+                        const written = await readWritableGoalText(source.root, path);
+                        if (written.text !== command.data.text) throw new Error("Text changed after save");
+                        return context.json(await response(written));
+                    } catch { throw new GoalFileError("file_save_unconfirmed", 409); }
+                });
+            } catch (error) {
+                return error instanceof GoalFileError
+                    ? context.json({ error: error.code }, error.status)
+                    : context.json({ error: "file_save_unavailable" }, 503);
+            }
+        };
+        routes.get(base + "editor", context => edit(context, "read"));
+        routes.get(base + "previous", context => edit(context, "previous"));
+        routes.put(base + "editor", bodyLimit({ maxSize: GOAL_TEXT_MAX_BYTES * 6 + 2048,
+            onError: context => { context.header("Cache-Control", "no-store"); return context.json({ error: "file_too_large" }, 413); } }),
+        context => edit(context, "save"));
+    }
     return { routes, functionAnchors };
 }

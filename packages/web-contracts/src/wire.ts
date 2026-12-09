@@ -3655,3 +3655,35 @@ export interface BrowserGoalFunctionSource extends BrowserGoalFileText {
      * @minimum 1 */
     readonly line: number;
 }
+
+/**
+ * 可编辑当前文件的已验证版本；不供 Run 记录或签名函数预览使用。
+ * @example
+ * ```ts
+ * const file: BrowserGoalFileEditor = { path: "src/main.ts", text: "", version: "server-token", hasPrevious: false };
+ * ```
+ */
+export interface BrowserGoalFileEditor {
+    /** 当前 Goal 执行根内的相对路径。 */
+    readonly path: string;
+    /** 完整、有界的 UTF-8 源文本。 */
+    readonly text: string;
+    /** 绑定宿主、Goal、根、路径以及内容／文件节点的服务端版本，不可跨文件复用。 */
+    readonly version: string;
+    /** 同一作用域有可读取的上次版本。读取不改变磁盘源文件。 */
+    readonly hasPrevious: boolean;
+}
+
+/**
+ * 用户明确提交一次现有文本文件保存；不支持强制覆盖、重命名或创建。
+ * @example
+ * ```ts
+ * const command: BrowserGoalFileSaveInput = { version: "server-token", text: "replacement" };
+ * ```
+ */
+export interface BrowserGoalFileSaveInput {
+    /** 最近一次编辑状态读取时由服务端签发的版本。 @maxLength 1024 */
+    readonly version: string;
+    /** 要保存的完整正文，服务端验证 256 KiB UTF-8 字节上限。 @maxLength 262144 */
+    readonly text: string;
+}

@@ -31,6 +31,7 @@ import { selectWaitingArea } from "../session-waiting";
 import { selectConnectionPresentation } from "../connection-presentation";
 import "../docked-workbench.css";
 import type { FileTarget } from "../files/files-state";
+import { isDirtyFileDraft, type createFileEditorDrafts } from "../files/file-editor-drafts";
 import { EMPTY_MAIN, activateMainTab, activeMainTab, closeMainTab, openMainDocument, openMainFiles, openMainTool, pinMainTab,
   type createMainTabsMemory, type MainTab, type MainTabs, type MainTool } from "../main-work-area";
 import { GoalSession } from "./GoalSession";
@@ -45,6 +46,7 @@ import { SessionBoundary } from "./error-boundary";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { selectWorkspaceHeader } from "../workspace-header";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "./ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { ProjectList } from "./ProjectList";
 import { openRegisteredProject } from "../desktop-projects";
@@ -69,11 +71,13 @@ type ColumnSizing = { frame: string; widths: NonNullable<DockPreference["widths"
  * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
  * 因此会话流、指标轮询与界面状态按项目重新建立。
  */
-export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
+export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDrafts }: {
   /** 跨项目、跨视图保留但不持久化到磁盘的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
   /** 不含文档正文和签名的宿主内标签记忆。 */
   mainTabsMemory: ReturnType<typeof createMainTabsMemory>;
+  /** 在原文件作用域下保留窗口内未写盘内容。 */
+  fileEditorDrafts: ReturnType<typeof createFileEditorDrafts>;
 }) {
   const registry = useProjectRegistry();
   const [view, setView] = useState<WorkspaceView>("project");
@@ -422,10 +426,13 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
   const chatPane = useRef<HTMLElement>(null);
   const mainEmpty = useRef<HTMLElement>(null);
   const [sourceIntent, setSourceIntent] = useState<{ scope: string; tabId: MainTab["id"] } | null>(null);
+  const [discardingFile, setDiscardingFile] = useState<{ scope: string; id: MainTab["id"]; path: string; restore: boolean } | null>(null);
+  const discardFileReturn = useRef<HTMLElement | null>(null);
   const graphReturns = useRef(new Map<MainTab["id"], { scope: string; opener: HTMLElement; scroll?: { left: number; top: number } }>());
   useLayoutEffect(() => {
     graphReturns.current.clear();
     setSourceIntent(null);
+    setDiscardingFile(null);
   }, [filesScopeKey]);
   const chatVisible = shown("chat");
 
@@ -551,7 +558,8 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
   function openFiles(target: FileTarget, trigger: HTMLElement, asPreview = false) {
     if (filesScopeKey === null) return;
     if (target.kind === "browse") { launchFiles(); return; }
-    const next = changeMain(previous => openMainDocument(previous, target, asPreview));
+    const existingDraft = target.kind === "current" && fileEditorDrafts.read(filesScopeKey, target.path) !== undefined;
+    const next = changeMain(previous => openMainDocument(previous, target, asPreview && !existingDraft));
     if (next?.active === null || next === null) return;
     if (target.kind === "function") {
       const canvas = graphPane.current?.querySelector<HTMLElement>(".architecture-canvas");
@@ -579,6 +587,26 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
   }
 
   function closeTab(id: MainTab["id"], restoreFocus: boolean) {
+    const target = tabs.tabs.find(tab => tab.id === id);
+    if (filesScopeKey !== null && target?.kind === "document" && target.target.kind === "current") {
+      const path = target.target.path;
+      if (fileEditorDrafts.isSaving(filesScopeKey, path)) {
+        changeMain(previous => activateMainTab(previous, id));
+        revealMain();
+        focusMainTab(id);
+        return;
+      }
+      if (isDirtyFileDraft(fileEditorDrafts.read(filesScopeKey, path))) {
+        discardFileReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setDiscardingFile({ scope: filesScopeKey, id, path, restore: restoreFocus });
+        return;
+      }
+      fileEditorDrafts.discard(filesScopeKey, path);
+    }
+    finishCloseTab(id, restoreFocus);
+  }
+
+  function finishCloseTab(id: MainTab["id"], restoreFocus: boolean) {
     const next = changeMain(previous => closeMainTab(previous, id));
     if (next === null) return;
     if (tabs.active === id) revealMain();
@@ -822,7 +850,9 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
                           const visited = filesScopeKey !== null && visitedDocuments.current.get(filesScopeKey)?.has(tab.id);
                           return <TabsContent value={tab.id} key={tab.id} forceMount data-main-panel inert={!active}>
                             {(active && previewVisible || visited) && <Suspense fallback={<p role="status">Opening File Preview…</p>}>
-                              <FilesPane key={filesScopeKey!} scope={filesScope} target={tab.kind === "files" ? { kind: "browse" } : tab.target}
+                              <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
+                                target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
+                                onStartEdit={() => changeMain(previous => pinMainTab(previous, tab.id))}
                                 focusControl={focusControl("preview", "File Preview")}
                                 focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
                                 onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
@@ -909,6 +939,24 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory }: {
             </footer>
             {searchOpen && <GoalSearch onRestoreFocus={restoreSearchFocus} archivedOnly={searchMode === "archived"} goals={app.goals}
               unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchMode(null)} />}
+            <AlertDialog open={discardingFile !== null} onOpenChange={open => { if (!open) setDiscardingFile(null); }}>
+              <AlertDialogContent onCloseAutoFocus={event => {
+                event.preventDefault();
+                const returnFocus = discardFileReturn.current;
+                if (returnFocus?.isConnected && returnFocus.getClientRects().length) returnFocus.focus({ preventScroll: true });
+              }}>
+                <AlertDialogTitle>Discard changes and close file?</AlertDialogTitle>
+                <AlertDialogDescription>Changes to {discardingFile?.path} are only in this window. The disk file will not change.</AlertDialogDescription>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep editing</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => {
+                    if (discardingFile?.scope !== currentScope.current) return;
+                    fileEditorDrafts.discard(discardingFile.scope, discardingFile.path);
+                    finishCloseTab(discardingFile.id, discardingFile.restore);
+                  }}>Discard and close</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
             <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
               <DialogContent className="settings-dialog" aria-describedby={undefined} onCloseAutoFocus={event => {
                 event.preventDefault();

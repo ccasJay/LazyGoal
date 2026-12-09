@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { createMainTabsMemory } from "./main-work-area";
 import { createFollowUpDrafts } from "./follow-up-drafts";
+import { createFileEditorDrafts } from "./files/file-editor-drafts";
 import { ComposerKeyboardProvider } from "./composer-keyboard";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { ProjectPicker } from "./components/ProjectPicker";
@@ -48,6 +49,16 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  */
 function DesktopShell() {
   const [followUpDrafts] = useState(createFollowUpDrafts);
+  const [fileEditorDrafts] = useState(createFileEditorDrafts);
+  useEffect(() => {
+    const warnIfDirty = (event: BeforeUnloadEvent) => {
+      if (!fileEditorDrafts.hasUnsavedChanges()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnIfDirty);
+    return () => window.removeEventListener("beforeunload", warnIfDirty);
+  }, [fileEditorDrafts]);
   const { connection, selectedWorkspaceId } = useSyncExternalStore(
     subscribeConnectionState,
     readConnectionState,
@@ -147,7 +158,7 @@ function DesktopShell() {
     );
   }
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} mainTabsMemory={mainTabsMemory} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />;
 }
 
 /**

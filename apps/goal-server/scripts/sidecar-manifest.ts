@@ -122,6 +122,10 @@ export const SIDECAR_ASSETS: readonly SidecarAsset[] = [
         specifier: "./assets/spec-template.md",
     },
     {
+        source: "packages/browser/src/goal-file-commit.mjs",
+        specifier: "./goal-file-commit.mjs",
+    },
+    {
         source: "packages/sandbox/src/program-worker.cjs",
         specifier: "./program-worker.cjs",
     },

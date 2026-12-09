@@ -1,7 +1,7 @@
 import {
   acceptedCommandBinding,
   browserArchitectureGraphBinding,
-  browserGoalDirectoryPageBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
+  browserGoalDirectoryPageBinding, browserGoalFileEditorBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
   browserArchitectureSourceRevisionBinding,
@@ -54,6 +54,7 @@ import {
   type BrowserGoalList,
   type BrowserGoalListItem,
   type BrowserGoalEvent,
+  type BrowserGoalFileSaveInput,
   type BrowserGoalSupervisorCommand,
   type BrowserGoalSession,
   type BrowserGoalSessionState,
@@ -277,6 +278,17 @@ export const browserApi = {
   },
   goalFileText(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/text?${new URLSearchParams({ path })}`), browserGoalFileTextBinding, signal, { cache: "no-store" });
+  },
+  goalFileEditor(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/editor?${new URLSearchParams({ path })}`), browserGoalFileEditorBinding, signal, { cache: "no-store" });
+  },
+  saveGoalFile(projectId: string, goalId: string, path: string, input: BrowserGoalFileSaveInput) {
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/editor?${new URLSearchParams({ path })}`), browserGoalFileEditorBinding, undefined, {
+      method: "PUT", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+    });
+  },
+  goalFilePrevious(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/previous?${new URLSearchParams({ path })}`), browserGoalFileTextBinding, signal, { cache: "no-store" });
   },
   goalFunctionSource(projectId: string, goalId: string, path: string, anchor: string, signal?: AbortSignal) {
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/function?${new URLSearchParams({ path, anchor })}`), browserGoalFunctionSourceBinding, signal, { cache: "no-store" });
