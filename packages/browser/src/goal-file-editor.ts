@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkEditableLineEndings, decodeGoalText, GoalFileError, GOAL_FILE_RECOVERY_DIRECTORY, GOAL_TEXT_MAX_BYTES,
@@ -47,22 +47,39 @@ function invokeWriter(root: BoundGoalFileRoot, file: File, text: string): Promis
  * 本机 Desktop 装配的私有恢复写入口，不能把恢复放在用户源码树中。
  * @example
  * ```ts
- * const storage: GoalFileEditorStorage = { dataDirectory: projectData, writeAtomic: writePrivateRecord };
+ * const storage: GoalFileEditorStorage = { resolveDataDirectory: getPrivateProjectDirectory, writeAtomic: writePrivateRecord };
  * ```
  */
 export interface GoalFileEditorStorage {
-    /** 由当前项目登记环境分配的内部数据目录。 */
-    readonly dataDirectory: string;
+    /** 返回当前项目既有的规范数据目录；任何内部路径重定向都必须拒绝。 */
+    readonly resolveDataDirectory: () => Promise<string>;
     /** 将记录持久写入指定恢复文件；覆盖仅针对应用内部的恢复记录。 */
     readonly writeAtomic: (path: string, value: unknown) => Promise<void>;
 }
 
 /** 恢复数据位于项目私有目录，只保留一次确认的保存和至多一次未确认尝试。 */
 export function createGoalFileRecovery(storage: GoalFileEditorStorage) {
-    const directory = join(storage.dataDirectory, GOAL_FILE_RECOVERY_DIRECTORY);
-    const paths = (scope: string, path: string) => {
+    const paths = async (scope: string, path: string) => {
+        let directory: string;
+        try { directory = join(await storage.resolveDataDirectory(), GOAL_FILE_RECOVERY_DIRECTORY); }
+        catch { throw new GoalFileError("file_recovery_unavailable", 503); }
         const key = sha256(JSON.stringify([scope, path]));
-        return { previous: join(directory, `${key}.json`), pending: join(directory, `${key}.pending.json`) };
+        return { directory, previous: join(directory, `${key}.json`), pending: join(directory, `${key}.pending.json`) };
+    };
+    const checkDirectory = async (directory: string, create: boolean) => {
+        try {
+            if (create) await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+                if (error.code !== "EEXIST") throw error;
+            });
+            const info = await lstat(directory);
+            if (!info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid !== undefined && info.uid !== process.getuid())) {
+                throw new Error("Invalid private recovery directory");
+            }
+            return true;
+        } catch (error) {
+            if (!create && (error as NodeJS.ErrnoException).code === "ENOENT") return false;
+            throw new GoalFileError("file_recovery_unavailable", 503);
+        }
     };
     const save = (path: string, value: Recovery) => storage.writeAtomic(path, value);
     const read = async (name: string): Promise<Recovery | undefined> => {
@@ -95,7 +112,8 @@ export function createGoalFileRecovery(storage: GoalFileEditorStorage) {
         } finally { await handle?.close(); }
     };
     const selected = async (scope: string, path: string, digest: string) => {
-        const names = paths(scope, path);
+        const names = await paths(scope, path);
+        if (!await checkDirectory(names.directory, false)) return undefined;
         const pending = await read(names.pending);
         // 若保存未得到确认，仍可读取它捕获的旧内容；未实际写入则保留上次确认的恢复记录。
         return pending !== undefined && pending.before !== digest ? pending : read(names.previous);
@@ -109,14 +127,15 @@ export function createGoalFileRecovery(storage: GoalFileEditorStorage) {
             const seed = Buffer.from(text, "utf-8");
             if (decodeGoalText(path, seed) !== text) throw new GoalFileError("file_not_text", 415);
             checkEditableLineEndings(text);
-            const { pending, previous } = paths(scope, path);
-            const priorAttempt = await read(pending);
+            const { directory, pending, previous } = await paths(scope, path);
+            const priorAttempt = await checkDirectory(directory, false) ? await read(pending) : undefined;
             if (priorAttempt !== undefined) {
                 if (priorAttempt.after === current.digest) await rename(pending, previous);
                 else if (priorAttempt.before === current.digest) await unlink(pending);
                 else throw new GoalFileError("file_save_unconfirmed", 409);
             }
             if (text === current.text) return;
+            await checkDirectory(directory, true);
             // 旧版先落保护目录；失败不移除此前确认的恢复版本，未知结果保留待确认副本。
             const recovery = { text: current.text, before: current.digest, after: sha256(text) };
             await save(pending, recovery);

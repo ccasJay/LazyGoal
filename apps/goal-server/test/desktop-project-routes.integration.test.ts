@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
@@ -9,6 +10,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
+import { GOAL_FILE_RECOVERY_DIRECTORY } from "../../../packages/browser/src/goal-file-reader";
 import { createGoal, transition, type GoalDefinition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -518,10 +520,29 @@ test("desktop refreshes each project's metrics and cancels collection when that 
     }
 });
 
-test("Desktop Files reads only a recorded mounted execution root and only authentic Goal function anchors", async () => {
+test("Desktop Files reads only a recorded mounted execution root and only authentic Goal function anchors", async t => {
     const environment = await createEnvironment();
-    const first = await realpath(environment.project), second = join(await realpath(environment.root), "second");
-    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const root = await realpath(environment.root);
+    const first = await realpath(environment.project), second = join(root, "second");
+    const canonicalHome = await realpath(environment.env.LAZYGOAL_HOME!);
+    const alias = join(root, "home-alias");
+    await symlink(canonicalHome, alias, "dir");
+    const env = { ...environment.env, LAZYGOAL_HOME: alias };
+    const server = createDesktopHttpServer({ token: TOKEN, env });
+    const recoveryOpens: string[] = [];
+    const nativeOpen = fs.open;
+    const configuredHome = t.mock.method(fs, "open", (...args: Parameters<typeof fs.open>) => {
+        const path = args[0];
+        if (typeof path === "string" && path.includes(`/${GOAL_FILE_RECOVERY_DIRECTORY}/`)) {
+            recoveryOpens.push(path);
+            // Linux 的 O_NOFOLLOW 只拒绝末段；保留 Darwin 对配置前缀的拒绝来覆盖此处 HTTP 回归。
+            if (process.platform === "linux" && path.startsWith(`${alias}/`)) {
+                return Promise.reject(Object.assign(new Error("Non-canonical Home path"), { code: "ELOOP" }));
+            }
+        }
+        return nativeOpen(...args);
+    });
+    syncBuiltinESMExports();
     const model: GoalModelSelection = { provider: "openai-compatible", modelId: "test-model", contextWindowTokens: 16_000,
         maxOutputTokens: 4096, inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" } };
     try {
@@ -532,7 +553,7 @@ test("Desktop Files reads only a recorded mounted execution root and only authen
         await writeFile(join(first, path), text);
         await writeFile(join(second, "other.txt"), "second folder");
         const origin = (await server.start()).origin, request = createClient(origin);
-        const projectId = await registerProject(request, "Files", first), data = projectDataDirectory(environment.env, projectId);
+        const projectId = await registerProject(request, "Files", first), data = projectDataDirectory(env, projectId);
         const registry = `/api/project-registry/${projectId}`;
         const added = await request(registry + "/folders", { method: "POST", body: { directory: second } });
         const folders = (added.body.project as { folders: { path: string; folderId: string }[] }).folders;
@@ -570,6 +591,18 @@ test("Desktop Files reads only a recorded mounted execution root and only authen
         assert.equal((await put(edit.body.version, "stale")).status, 409);
         const previousWorktree = goals + "/isolated/files/previous?path=" + path;
         assert.deepEqual((await request(previousWorktree)).body, { path, text: "Independent worktree" });
+        assert.ok(recoveryOpens.length > 0);
+        assert.ok(recoveryOpens.every(path => path.startsWith(`${canonicalHome}/projects/${projectId}/`)));
+        const recovery = join(data, GOAL_FILE_RECOVERY_DIRECTORY), backup = join(root, "recovery-directory");
+        await rename(recovery, backup);
+        await symlink(backup, recovery, "dir");
+        try {
+            assert.deepEqual((await request(worktreeEditor)).body, { error: "file_recovery_unavailable" });
+            assert.equal((await request(isolated)).body.text, "edited only in the worktree\n");
+        } finally {
+            await rm(recovery);
+            await rename(backup, recovery);
+        }
         await git("git", ["-C", first, "worktree", "remove", "--force", worktree.executionRoot]);
         assert.equal((await put(written.body.version, "would write through to main")).status, 503);
         assert.equal(await readFile(join(first, path), "utf8"), text);
@@ -610,6 +643,8 @@ test("Desktop Files reads only a recorded mounted execution root and only authen
         assert.equal((await request(goals + "/original/trajectory/runs")).status, 200);
         assert.equal(await readFile(join(first, path), "utf8"), "// moved\n" + text);
     } finally {
+        configuredHome.mock.restore();
+        syncBuiltinESMExports();
         try { await server.close(); } finally { await environment.cleanup(); }
     }
 });

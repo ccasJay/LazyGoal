@@ -127,7 +127,10 @@ test("opening a file or listing a directory requires the exact root node approve
 }));
 
 function recoveryStorage(dataDirectory: string) {
-    return { dataDirectory, writeAtomic: (path: string, value: unknown) => atomicWriteJson({
+    return { resolveDataDirectory: async () => {
+        await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+        return dataDirectory;
+    }, writeAtomic: (path: string, value: unknown) => atomicWriteJson({
         path, value, durable: true, indent: undefined, trailingNewline: false,
     }) };
 }
