@@ -38,7 +38,7 @@ export function DockColumnResize({ column, label, boundary, onResize, onCancel, 
     active.cancel();
   };
   return <div role="separator" className="dock-column-resize" data-column={column} data-dragging={dragging || undefined}
-    tabIndex={0} style={{ gridArea: column }} title={`Resize ${label} (double-click to reset)`}
+    tabIndex={0} style={{ gridArea: column }}
     aria-controls={`dock-${column}`} aria-label={`Resize ${label}`} aria-orientation="vertical"
     aria-valuemin={boundary.min} aria-valuemax={boundary.max} aria-valuenow={boundary.width}
     aria-valuetext={`${boundary.width} pixels`}

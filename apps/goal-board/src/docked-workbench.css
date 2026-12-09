@@ -172,13 +172,11 @@
 
 .dock-column-resize {
   position: relative; z-index: 2; justify-self: end; inline-size: 10px;
-  transform: translateX(50%); touch-action: none; cursor: col-resize;
+  transform: translateX(50%); touch-action: none; cursor: col-resize; outline: none;
 }
 .dock-column-resize[data-column="tree"] { justify-self: start; transform: translateX(-50%); }
 .dock-column-resize::after {
   content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%;
   inline-size: var(--border-width); pointer-events: none;
 }
-.dock-column-resize:is(:hover, :focus-visible, [data-dragging]) { outline: none; }
-.dock-column-resize:is(:hover, :focus-visible, [data-dragging])::after { background: var(--focus-ring); }
-.dock-column-resize:focus-visible::after { box-shadow: 0 0 0 var(--border-width) var(--focus-ring); }
+.dock-column-resize:is(:hover, [data-dragging])::after { background: var(--focus-ring); }
