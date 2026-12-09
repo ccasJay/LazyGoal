@@ -325,10 +325,13 @@ export function WorkspaceShell({ followUpDrafts }: {
     if (canUseInformationDock) setGoalInformation(previous => ({ ...previous, open: false }));
     else setInformationSheetScope(null);
     const opener = informationOpener.current;
+    const previousFocus = document.activeElement;
     requestAnimationFrame(() => {
+      // 不抢回已被另一操作或确认框接管的焦点。
+      if (document.activeElement !== document.body && document.activeElement !== previousFocus) return;
       if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
       const target = opener?.isConnected && !opener.disabled ? opener : informationButton.current;
-      target?.focus({ preventScroll: true });
+      if (target && !target.disabled) target.focus({ preventScroll: true });
     });
   }
 
@@ -338,7 +341,9 @@ export function WorkspaceShell({ followUpDrafts }: {
     if (informationOpen) { closeGoalInformation(); return; }
     if (canUseInformationDock) {
       setGoalInformation(previous => ({ ...previous, open: true }));
-      if (moveFocus) requestAnimationFrame(() => document.getElementById(GOAL_INFORMATION_PANEL_ID)?.focus({ preventScroll: true }));
+      if (moveFocus) requestAnimationFrame(() => {
+        if (document.activeElement === opener) document.getElementById(GOAL_INFORMATION_PANEL_ID)?.focus({ preventScroll: true });
+      });
     } else setInformationSheetScope(informationScope);
   }
 

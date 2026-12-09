@@ -32,6 +32,10 @@ Goal 事件流按原因区分重连：鉴权失败、`project_not_open`、`goal_
 
 ## 页面交互
 
+### Goal 信息
+
+从会话右下角的 **Goal information** 打开或关闭详情。Desktop 的 Activity 有足够内容面积时以[可调整的右栏](../src/components/GoalInformationLayout.tsx)并排显示，会话与事件流不换页；窄窗、短窗或正在使用 Files、Plan、Trajectory 时按需打开抽屉，退出还原触发焦点。工作区偏好只记宽屏右栏的显隐和宽度，默认关闭；窗口或视图变化不会自动打开抽屉。
+
 ### Goal 文件工作台
 
 [Files 分栏](../src/files/FilesLayout.tsx) 调整现有会话 Panel，不创建会话、重连事件流或修改项目导航偏好。按内容区宽度并排显示 Chat、代码与树；中窗用抽屉显示树，窄窗在代码与原 Chat 之间切换。树、当前选择与文件正文只留在当前项目、Goal 和宿主生命周期的内存中。
