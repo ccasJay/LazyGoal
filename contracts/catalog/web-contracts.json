@@ -4203,6 +4203,193 @@
         "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserGoalDirectoryPage",
+      "declaration": "BrowserGoalDirectoryPage",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3622
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.directory"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalDirectoryPage",
+        "declaredTypes": [
+          "BrowserGoalDirectoryPage"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-directory-page-schema.ts",
+          "validator": "goal-directory-page-validator.mjs",
+          "validatorTypes": "goal-directory-page-validator.d.mts",
+          "manifest": "goal-directory-page-manifest.json",
+          "binding": "goal-directory-page-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalDirectoryPage",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalDirectoryPageBinding",
+          "names": {
+            "schema": "browserGoalDirectoryPageSchema",
+            "metadata": "browserGoalDirectoryPageMetadata",
+            "validator": "browserGoalDirectoryPageValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserGoalFileText",
+      "declaration": "BrowserGoalFileText",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3638
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.text"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalFileText",
+        "declaredTypes": [
+          "BrowserGoalFileText"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-file-text-schema.ts",
+          "validator": "goal-file-text-validator.mjs",
+          "validatorTypes": "goal-file-text-validator.d.mts",
+          "manifest": "goal-file-text-manifest.json",
+          "binding": "goal-file-text-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalFileText",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalFileTextBinding",
+          "names": {
+            "schema": "browserGoalFileTextSchema",
+            "metadata": "browserGoalFileTextMetadata",
+            "validator": "browserGoalFileTextValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserGoalFunctionSource",
+      "declaration": "BrowserGoalFunctionSource",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3652
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.function"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalFunctionSource",
+        "declaredTypes": [
+          "BrowserGoalFunctionSource",
+          "BrowserGoalFileText"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-function-source-schema.ts",
+          "validator": "goal-function-source-validator.mjs",
+          "validatorTypes": "goal-function-source-validator.d.mts",
+          "manifest": "goal-function-source-manifest.json",
+          "binding": "goal-function-source-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalFunctionSource",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalFunctionSourceBinding",
+          "names": {
+            "schema": "browserGoalFunctionSourceSchema",
+            "metadata": "browserGoalFunctionSourceMetadata",
+            "validator": "browserGoalFunctionSourceValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
     }
   ]
 }

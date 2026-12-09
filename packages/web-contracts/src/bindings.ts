@@ -70,3 +70,6 @@ export { browserControlReceiptBinding } from "./generated/control-receipt-bindin
 export { browserSettingsReadResultBinding } from "./generated/settings-read-result-binding";
 export { browserSettingsWriteResultBinding } from "./generated/settings-write-result-binding";
 export { browserSettingsWriteInputBinding } from "./generated/settings-write-input-binding";
+export { browserGoalDirectoryPageBinding } from "./generated/goal-directory-page-binding";
+export { browserGoalFileTextBinding } from "./generated/goal-file-text-binding";
+export { browserGoalFunctionSourceBinding } from "./generated/goal-function-source-binding";

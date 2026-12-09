@@ -2081,6 +2081,8 @@ export interface BrowserArchitectureCrapSummary {
  * ```
  */
 export interface BrowserArchitecturePublicFunction {
+    /** 仅 Goal 级受权图中的唯一可定位函数有此不透明凭据；随源码、Goal 或宿主变化失效。 */
+    readonly sourceAnchor?: string;
     /** 函数名。
      * @pattern \S */
     readonly name: string;
@@ -2104,6 +2106,8 @@ export type BrowserArchitectureClassMemberKind = "constructor" | "method";
  * ```
  */
 export interface BrowserArchitectureClassMember {
+    /** 仅 Goal 级受权图中的唯一可定位函数有此不透明凭据；随源码、Goal 或宿主变化失效。 */
+    readonly sourceAnchor?: string;
     /** 成员名；构造函数固定为 `constructor`。
      * @pattern \S */
     readonly name: string;
@@ -2132,6 +2136,8 @@ export interface BrowserArchitectureClassMember {
  * ```
  */
 export interface BrowserArchitectureDeclaration {
+    /** 仅 Goal 级受权图中的唯一可定位函数有此不透明凭据；随源码、Goal 或宿主变化失效。 */
+    readonly sourceAnchor?: string;
     /** 绑定作用域中的声明名。
      * @pattern \S */
     readonly name: string;
@@ -3605,3 +3611,47 @@ export type BrowserContentEvent = Extract<
     }
 >;
 
+
+/**
+ * Goal 执行目录中某一层的可见直接子项；路径均相对冻结执行根，游标不可跨目录或项目复用。
+ * @example
+ * ```ts
+ * const page: BrowserGoalDirectoryPage = { path: "", entries: [{ name: "src", path: "src", kind: "directory" }] };
+ * ```
+ */
+export interface BrowserGoalDirectoryPage {
+    /** 所列目录的相对路径，空串表示根。 */
+    readonly path: string;
+    /** 仅返回当前页的可见普通目录与文件，不包含正文。 @maxItems 200 */
+    readonly entries: readonly { readonly name: string; readonly path: string; readonly kind: "directory" | "file" }[];
+    /** 服务端生成的续页凭据；不存在表示本页已到底。 */
+    readonly nextCursor?: string;
+}
+
+/**
+ * 从指定 Goal 当前执行目录读取的、有界 UTF-8 文档；不是历史 Run 证据。
+ * @example
+ * ```ts
+ * const file: BrowserGoalFileText = { path: "src/main.ts", text: "" };
+ * ```
+ */
+export interface BrowserGoalFileText {
+    /** 经服务端复核的根内相对路径。 */
+    readonly path: string;
+    /** 只读展示的完整正文；空文件返回空串。 */
+    readonly text: string;
+}
+
+/**
+ * 源码与声明行取自经过同一内容指纹校验的文档；不接受客户端推测的行号。
+ * @example
+ * ```ts
+ * const source: BrowserGoalFunctionSource = { path: "src/a.ts", text: "function a() {}", line: 1 };
+ * ```
+ */
+export interface BrowserGoalFunctionSource extends BrowserGoalFileText {
+    /** 函数声明的 1-based 行号。
+     * @asType integer
+     * @minimum 1 */
+    readonly line: number;
+}
