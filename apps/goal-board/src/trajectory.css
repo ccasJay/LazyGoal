@@ -2007,6 +2007,7 @@
   position:relative;
   height:50px;
   min-width:0;
+  overflow:clip; /* Guides never extend the physical scroll range beyond this track. */
 }
 .tr-timeline-track:focus-visible{
   outline:var(--border-width) solid var(--accent-ink);

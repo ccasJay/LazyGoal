@@ -162,10 +162,13 @@ export interface TimelineWheelAnchor {
   readonly pointerOffset: number;
 }
 
-/** 缩放后在原指针位置展示同一内容；只有碰到轨道端点时才限制滚动。 */
-export function timelineWheelScrollLeft(anchor: TimelineWheelAnchor, nextWidth: number, viewportWidth: number): number {
+/** 滚轮后保住内容与指针线；Fit、键盘定位等非滚轮布局没有应保留的指针线。 */
+export function timelineWheelPlacement(anchor: TimelineWheelAnchor | null, nextWidth: number, viewportWidth: number) {
+  if (anchor === null) return null;
   const fraction = (anchor.scrollLeft + anchor.pointerOffset) / Math.max(1, anchor.trackWidth);
-  return Math.max(0, Math.min(nextWidth - viewportWidth, fraction * nextWidth - anchor.pointerOffset));
+  const scrollLeft = Math.max(0, Math.min(nextWidth - viewportWidth, fraction * nextWidth - anchor.pointerOffset));
+  const guideLeft = Math.max(0, Math.min(nextWidth - 1, scrollLeft + anchor.pointerOffset));
+  return { scrollLeft, guideLeft };
 }
 
 function sequenceSpan(

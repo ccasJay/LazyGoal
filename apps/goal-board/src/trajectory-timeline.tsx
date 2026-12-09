@@ -8,7 +8,7 @@ import {
   timelineSpan,
   timelineStepBoundaries,
   timelineTimesValid,
-  timelineWheelScrollLeft,
+  timelineWheelPlacement,
   type TimelineWheelAnchor,
   type TrajectoryTimelineMode,
   type TrajectoryTimelineRange,
@@ -150,10 +150,11 @@ export function TrajectoryTimeline({
   useLayoutEffect(() => {
     const element = viewport.current;
     if (element === null) return;
-    const anchor = pendingAnchor.current;
-    if (anchor !== null) {
-      element.scrollLeft = timelineWheelScrollLeft(anchor, width, element.clientWidth);
-      pendingAnchor.current = null;
+    const placement = timelineWheelPlacement(pendingAnchor.current, width, element.clientWidth);
+    pendingAnchor.current = null;
+    setHover(placement?.guideLeft ?? null);
+    if (placement !== null) {
+      element.scrollLeft = placement.scrollLeft;
       return; // 主动滚轮缩放不能又被已有选中事件拉回；新的事件选择仍会定位。
     }
     if (selectedLeft === undefined || selectedRight === undefined) return;
