@@ -1,0 +1,7 @@
+.goal-files-layout { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; }
+.goal-files-chat-inner, .goal-files-workbench { display: flex; height: 100%; min-width: 0; min-height: 0; }
+.goal-files-workbench { flex-direction: column; background: var(--surface); }
+.goal-files-layout[data-open="true"] .goal-files-chat-inner .session { --conversation-width: 100%; }
+.goal-files-layout[data-open="true"][data-layout="narrow"] .goal-files-chat,
+.goal-files-layout[data-layout="narrow"] .goal-files-divider { position: absolute; visibility: hidden; pointer-events: none; width: 0; }
+.goal-files-layout[data-layout="narrow"] .goal-files-pane { flex: 1 1 100% !important; }

@@ -1,9 +1,9 @@
 import { Button } from "./ui/button";
 import { Tabs } from "./ui/tabs";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, GitBranch, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
+import { ChevronRight, GitBranch, Network, Files, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
-import { isDesktopRuntime, readSelectedWorkspaceId } from "../api-connection";
+import { isDesktopRuntime, readConnection, readSelectedWorkspaceId } from "../api-connection";
 import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
@@ -19,6 +19,9 @@ import {
   planWorkspaceRestore,
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
+import { FilesContext, type FilesScope } from "../files/files-context";
+import { FilesLayout } from "../files/FilesLayout";
+import type { FileTarget } from "../files/files-state";
 import { GoalSession } from "./GoalSession";
 import { ArchitecturePage } from "../archviewer";
 import { ProjectOverview } from "./ProjectOverview";
@@ -276,6 +279,44 @@ export function WorkspaceShell({ followUpDrafts }: {
   const openingError = !opening ? null : registry.error ?? app.goalsError
     ?? (app.goalsLoaded ? "This Goal is no longer in the project list." : null);
   const sessionVisible = !opening && conversationAvailable && activeView === "conversation";
+  const filesScope: FilesScope | null = sessionVisible && selectedProjectId && app.activeGoal && !app.draftSessionOpen
+    ? { projectId: selectedProjectId, goalId: app.activeGoal.goalId, hostEpoch: readConnection()?.hostEpoch ?? "",
+        root: app.activeGoal.execution?.workspace?.root } : null;
+  const filesScopeKey = filesScope && JSON.stringify([filesScope.hostEpoch, filesScope.projectId, filesScope.goalId, filesScope.root]);
+  const [files, setFiles] = useState<{ scopeKey: string; target: FileTarget } | null>(null);
+  const fileTarget = files !== null && files.scopeKey === filesScopeKey ? files.target : null;
+  const filesButton = useRef<HTMLButtonElement>(null);
+  const filesReturn = useRef<HTMLElement | null>(null);
+  const readingAnchor = useRef<{ element?: HTMLElement; offset: number; scrollTop: number } | null>(null);
+  useLayoutEffect(() => { setFiles(null); readingAnchor.current = null; }, [filesScopeKey]);
+  const openFiles = (target: FileTarget, trigger: HTMLElement) => {
+    if (filesScopeKey === null) return;
+    if (fileTarget === null) {
+      filesReturn.current = trigger;
+      const timeline = document.querySelector<HTMLElement>(".goal-files-chat .timeline");
+      if (timeline && !app.sessionContextValue.follow) {
+        const top = timeline.getBoundingClientRect().top;
+        const element = Array.from(timeline.querySelectorAll<HTMLElement>("[data-item-id]"))
+          .find(item => item.getBoundingClientRect().bottom > top);
+        readingAnchor.current = { element, offset: (element?.getBoundingClientRect().top ?? top) - top, scrollTop: timeline.scrollTop };
+      }
+    }
+    setFiles({ scopeKey: filesScopeKey, target });
+  };
+  const closeFiles = () => {
+    setFiles(null);
+    const trigger = filesReturn.current;
+    const anchor = readingAnchor.current;
+    readingAnchor.current = null;
+    requestAnimationFrame(() => {
+      const timeline = document.querySelector<HTMLElement>(".goal-files-chat .timeline");
+      if (anchor && timeline && !app.sessionContextValue.follow) {
+        if (anchor.element?.isConnected) timeline.scrollTop += anchor.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - anchor.offset;
+        else timeline.scrollTop = anchor.scrollTop;
+      }
+      (trigger?.isConnected && trigger.getClientRects().length ? trigger : filesButton.current)?.focus({ preventScroll: true });
+    });
+  };
   // 已知宽屏会话目的地沿用会话顶栏，列表到达时无需从概览高度跳到会话高度。
   const sessionHeader = sessionVisible || (!mobile && opening && goalOpening?.source === "user"
     && view === "conversation" && openingError === null);
@@ -406,6 +447,7 @@ export function WorkspaceShell({ followUpDrafts }: {
             )}
             <div className="workspace-canvas">
               <Tabs className="main project-view" value={visibleSessionTab} onValueChange={value => {
+                if (fileTarget) setFiles(null);
                 setTrajectoryTarget(null);
                 setSessionTab(value as SessionTab);
               }}>
@@ -425,6 +467,11 @@ export function WorkspaceShell({ followUpDrafts }: {
                     {sessionVisible && <SessionViewTabs />}
                   </div>
                   <div className="header-actions">
+                    {!settingsOpen && filesScope && <Button ref={filesButton} variant="ghost" size="sm" className="files-toggle" type="button"
+                      aria-label="Files" title="Files" aria-pressed={fileTarget !== null}
+                      onClick={event => fileTarget ? closeFiles() : openFiles({ kind: "browse" }, event.currentTarget)}>
+                      <Files size={16} aria-hidden="true" /><span>Files</span>
+                    </Button>}
                     {!settingsOpen && sessionVisible && <SessionStatus />}
                     {!settingsOpen && sessionVisible && <>
                       <WorkspaceContext location={workspaceHeader} />
@@ -483,6 +530,8 @@ export function WorkspaceShell({ followUpDrafts }: {
                   )}
                   {sessionVisible && (
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
+                      <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles } : null}>
+                      <FilesLayout target={fileTarget} scope={filesScope} onClose={closeFiles}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot} draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         onSelectGoal={selectGoal} onViewArchitecture={openArchitecture} onChangeArchive={app.onChangeArchive} renderPermissionControl={app.renderPermissionControl}
                         onRevokeExemption={app.revokeExemption} onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId}
@@ -496,6 +545,8 @@ export function WorkspaceShell({ followUpDrafts }: {
                           finally { refreshProjectRegistry(); }
                         }}
                         onReconnectLive={app.reconnectLive} />
+                      </FilesLayout>
+                      </FilesContext.Provider>
                       {app.modelPickerTarget !== null && (
                         <ModelPicker key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                           view={app.directoryView} busyId={app.pendingModelKey}

@@ -1,0 +1,24 @@
+/** 文件布局只依赖 Goal 内容区宽度，不以原生窗口宽度代替。 */
+export function fileLayoutForWidth(width: number): "wide" | "medium" | "narrow" {
+  return width >= 1050 ? "wide" : width >= 700 ? "medium" : "narrow";
+}
+
+/** 历史是指定 Run 的已提交读取结果；它从不因磁盘变化而替换。 */
+export type RecordedCode = {
+  path: string; text: string; startLine: number; endLine: number; requestedStart?: number; requestedEnd?: number;
+  continuation: boolean; eof: boolean; truncated: boolean; runId: string; actionId: string; sequence: number;
+};
+
+export type FileTarget =
+  | { kind: "browse" }
+  | { kind: "current"; path: string; line?: number }
+  | { kind: "record"; record: RecordedCode };
+
+/** 根据冻结执行根解析记录路径；未知或根外绝对路径不提供当前文件跳转。 */
+export function currentRelativePath(path: string, root: string | undefined): string | undefined {
+  if (!root || !path || path.includes("\\") || path.includes("\0")) return undefined;
+  const prefix = root.endsWith("/") ? root : root + "/";
+  const relative = path.startsWith("/") ? path.startsWith(prefix) ? path.slice(prefix.length) : undefined : path;
+  if (!relative || relative.split("/").some(part => !part || part === "." || part === "..")) return undefined;
+  return relative;
+}
