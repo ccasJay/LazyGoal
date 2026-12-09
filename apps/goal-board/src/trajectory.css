@@ -1,13 +1,4 @@
 .trajectory-view{
-  --trajectory-event-context:var(--green-12);
-  --trajectory-event-model:var(--violet-11);
-  --trajectory-event-tool:var(--amber-12);
-  --trajectory-event-error:var(--ruby-11);
-  --success:var(--green-12);
-  --success-soft:var(--green-3);
-  --warning:var(--amber-12);
-  --danger:var(--ruby-11);
-  --danger-soft:var(--ruby-3);
   display:flex;
   flex-direction:column;
   flex:1;

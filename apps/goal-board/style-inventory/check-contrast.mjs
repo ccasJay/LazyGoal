@@ -154,6 +154,11 @@ const PAIRS = [
   ["--state-pressed-ink", "--state-pressed", "text"],
   ["--text", "--surface-active", "text"],
   // 图形/焦点指示（≥ 3:1）
+  // 轨迹标记绘制在 .tr-timeline 的 --surface 上，不以卡片底色代替实际轨道底色。
+  ["--trajectory-event-context", "--surface", "graphic"],
+  ["--trajectory-event-model", "--surface", "graphic"],
+  ["--trajectory-event-tool", "--surface", "graphic"],
+  ["--trajectory-event-error", "--surface", "graphic"],
   ["--focus-ring", "--panel", "graphic"],
   ["--focus-ring", "--surface-raised", "graphic"],
 ];
