@@ -1,6 +1,6 @@
 import { Button } from "./ui/button";
 import { Tabs } from "./ui/tabs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, GitBranch, Network, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings, SquarePen, X } from "lucide-react";
 import { browserApi } from "../api";
 import { isDesktopRuntime, readSelectedWorkspaceId } from "../api-connection";
@@ -16,7 +16,7 @@ import {
   encodeWorkspacePreferences,
   readWorkspaceCookie,
   restoreNotice,
-  selectWorkspaceRestoreState,
+  planWorkspaceRestore,
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { GoalSession } from "./GoalSession";
@@ -39,7 +39,7 @@ import { openRegisteredProject } from "../desktop-projects";
 import { describeProjectFailure, folderSetupAction, selectGoalScopeBlock } from "../desktop-project-presentation";
 import { refreshProjectRegistry, useProjectRegistry } from "../hooks/useProjectRegistry";
 import { resolveWorkspaceView, viewAfterGoalSelected, type WorkspaceView } from "../workspace-view";
-import { PROJECT_INTENT_EVENT, takeProjectIntent } from "../desktop-selection";
+import { PROJECT_INTENT_EVENT, takeProjectIntent, type ProjectIntent } from "../desktop-selection";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
 
 /**
@@ -58,15 +58,21 @@ export function WorkspaceShell({ followUpDrafts }: {
   const registry = useProjectRegistry();
   const [view, setView] = useState<WorkspaceView>("project");
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
-  const [collapsed, setCollapsed] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  // 宽屏侧栏是持久布局；窄窗抽屉是临时模态，不能由一次迟到的偏好读取重新打开。
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(true);
+  const collapsed = mobile ? drawerCollapsed : desktopCollapsed;
+  const setCollapsed = mobile ? setDrawerCollapsed : setDesktopCollapsed;
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
-    const update = () => { setMobile(media.matches); setCollapsed(media.matches); };
+    const update = () => { setMobile(media.matches); setDrawerCollapsed(true); };
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
   const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
   const pendingDrawerSearch = useRef<"all" | "archived" | null>(null);
+  const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "folders" }> | null>(null);
+  const [retryingDrawerGoal, setRetryingDrawerGoal] = useState<string | null>(null);
   const searchReturnTarget = useRef<HTMLElement | null>(null);
   const searchOpen = searchMode !== null;
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
@@ -74,7 +80,17 @@ export function WorkspaceShell({ followUpDrafts }: {
   const [activityWidth, setActivityWidth] = useState<"standard" | "wide">("standard");
   const [widthSaveError, setWidthSaveError] = useState<string | undefined>();
   const [preferenceNotice, setPreferenceNotice] = useState<string | undefined>();
-  const restoredFor = useRef<string | null>(null);
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
+  const explicitNavigation = useRef(false);
+  const pendingSavedGoal = useRef<string | null>(null);
+  const [goalOpening, setGoalOpening] = useState<{ id: string; source: "user" | "restore" } | null>(null);
+  const openingGoal = goalOpening?.id ?? null;
+  const recordNavigation = (goalId: string | null = null) => {
+    explicitNavigation.current = true;
+    pendingSavedGoal.current = null;
+    setGoalOpening(goalId === null ? null : { id: goalId, source: "user" });
+    setDrawerDestination(null);
+  };
   const settingsButton = useRef<HTMLButtonElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const selectedProjectId = readSelectedWorkspaceId();
@@ -159,52 +175,47 @@ export function WorkspaceShell({ followUpDrafts }: {
     context, error: app.sessionContextValue.workspaceContextError,
   });
   const workspaceRoot = context?.workspaceRoot;
-  const restoreCompleted = useRef(false);
-  const skipNextPersist = useRef(false);
-  const pendingSavedGoal = useRef<string | null>(null);
-
   useEffect(() => {
-    if (workspaceRoot === undefined || restoredFor.current === workspaceRoot) return;
+    if (workspaceRoot === undefined || restoredFor === workspaceRoot) return;
     const decoded = decodeWorkspacePreferences(readWorkspaceCookie(workspacePreferenceCookieName(workspaceRoot)));
-    const savedGoal = decoded.kind === "valid" ? decoded.value.selectedGoalId : null;
-    const goalAvailable = savedGoal === null || app.goals.length === 0
-      || app.goals.some(goal => goal.goalId === savedGoal && !goal.archived);
-    const state = selectWorkspaceRestoreState({ identity: "ready", decode: decoded, goalAvailable });
-    restoredFor.current = workspaceRoot;
-    restoreCompleted.current = true;
-    if (state.kind !== "restored") {
-      setPreferenceNotice(restoreNotice(state));
+    const plan = planWorkspaceRestore(decoded, app.goalsLoaded ? app.goals : undefined, explicitNavigation.current);
+    setRestoredFor(workspaceRoot);
+    if (plan.kind === "defaulted") {
+      setPreferenceNotice(plan.notice);
       return;
     }
-    skipNextPersist.current = true;
-    setCollapsed(state.value.sidebarCollapsed);
-    setActivityWidth(state.value.activityWidth);
-    if (state.value.selectedGoalId !== null) {
-      pendingSavedGoal.current = state.value.selectedGoalId;
-      app.selectGoal(state.value.selectedGoalId);
+    setDesktopCollapsed(plan.desktopCollapsed);
+    setActivityWidth(plan.activityWidth);
+    if (plan.session === null) return;
+    if (plan.session.goalId !== null) {
+      pendingSavedGoal.current = plan.session.goalId;
+      setGoalOpening({ id: plan.session.goalId, source: "restore" });
+      app.selectGoal(plan.session.goalId);
       setView("conversation");
     }
-    app.sessionContextValue.setSessionTab(state.value.view);
-  }, [workspaceRoot, app.goals, app.selectGoal, app.sessionContextValue]);
+    app.sessionContextValue.setSessionTab(plan.session.tab);
+  }, [workspaceRoot, restoredFor, app.goalsLoaded, app.goals, app.selectGoal, app.sessionContextValue]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // 挂载时消费的意图来自另一次项目切换，按新项目的默认视图进入会话；同一挂载内的事件来自
     // 当前侧栏，沿用架构视图保持规则，使切换 Goal 不离开 Architecture。
     const consume = (initial: boolean) => () => {
       const intent = selectedProjectId === null ? null : takeProjectIntent(selectedProjectId);
       if (intent === null) return;
+      // 在新项目首帧前接手意图；之后到达的工作区身份不能把它换成上次的 Goal。
+      recordNavigation(intent.kind === "goal" ? intent.goalId : null);
       if (intent.kind === "folders") {
         setView("project");
         setFocusFolderSetup(true);
-        if (window.matchMedia("(max-width: 760px)").matches) setCollapsed(true);
+        if (window.matchMedia("(max-width: 760px)").matches) setDrawerCollapsed(true);
         return;
       }
+      if (window.matchMedia("(max-width: 760px)").matches) setDrawerDestination(intent);
       if (intent.kind === "draft") {
         app.openNewGoalDraft();
         setView("conversation");
         return;
       }
-      pendingSavedGoal.current = intent.goalId;
       app.selectGoal(intent.goalId);
       setView(current => initial ? "conversation" : viewAfterGoalSelected(current));
     };
@@ -216,22 +227,35 @@ export function WorkspaceShell({ followUpDrafts }: {
   }, []);
 
   useEffect(() => {
-    if (pendingSavedGoal.current === null || app.goals.length === 0) return;
+    if (drawerDestination === null) return;
+    if (!mobile) { setDrawerDestination(null); return; }
+    // 只有目标已展示才关闭：项目展开、请求失败、上一条 Goal 的迟到响应都不是成功导航。
+    const ready = drawerDestination.kind === "draft"
+      ? app.draftSessionOpen && activeView === "conversation"
+      : activeView !== "project" && app.activeGoal?.goalId === drawerDestination.goalId && session?.goalId === drawerDestination.goalId;
+    if (!ready) return;
+    setDrawerDestination(null);
+    setCollapsed(true);
+    // 同一工作区由 Sheet 的 onCloseAutoFocus 归还焦点；跨项目重挂载后 Sheet 可能本来就是关闭的。
+    if (collapsed) sidebarToggle.current?.focus({ preventScroll: true });
+  }, [drawerDestination, mobile, activeView, app.activeGoal?.goalId, app.draftSessionOpen, session?.goalId, collapsed]);
+
+  useEffect(() => {
+    if (openingGoal !== null && app.activeGoal?.goalId === openingGoal) setGoalOpening(null);
+    if (pendingSavedGoal.current === null || !app.goalsLoaded) return;
     if (!app.goals.some(goal => goal.goalId === pendingSavedGoal.current && !goal.archived)) {
       app.closeSession();
+      setGoalOpening(null);
       setPreferenceNotice(restoreNotice({ kind: "defaulted", reason: "goal-unavailable" }));
     }
     pendingSavedGoal.current = null;
-  }, [app.goals, app.closeSession]);
+  }, [openingGoal, app.activeGoal?.goalId, app.goalsLoaded, app.goals, app.closeSession]);
 
   useEffect(() => {
-    if (workspaceRoot === undefined || !restoreCompleted.current) return;
-    if (skipNextPersist.current) {
-      skipNextPersist.current = false;
-      return;
-    }
+    // 只有本次身份恢复后的渲染才可写入，避免用首次挂载的空选择覆盖旧偏好。
+    if (workspaceRoot === undefined || restoredFor !== workspaceRoot) return;
     const layout = {
-      sidebarCollapsed: collapsed,
+      sidebarCollapsed: desktopCollapsed,
       activityWidth,
       selectedGoalId: app.selectedGoalId,
       view: app.sessionContextValue.sessionTab,
@@ -245,21 +269,30 @@ export function WorkspaceShell({ followUpDrafts }: {
     } catch {
       setWidthSaveError("Could not save this setting. It will reset when the page is reloaded.");
     }
-  }, [workspaceRoot, collapsed, activityWidth, app.selectedGoalId, app.sessionContextValue.sessionTab]);
+  }, [workspaceRoot, restoredFor, desktopCollapsed, activityWidth, app.selectedGoalId, app.sessionContextValue.sessionTab]);
   const workspaceName = currentProject?.name ?? "Project";
   const goals = app.goals.filter(goal => !goal.archived);
-  const sessionVisible = conversationAvailable && activeView === "conversation";
+  const opening = openingGoal !== null && view !== "project" && app.activeGoal?.goalId !== openingGoal;
+  const openingError = !opening ? null : registry.error ?? app.goalsError
+    ?? (app.goalsLoaded ? "This Goal is no longer in the project list." : null);
+  const sessionVisible = !opening && conversationAvailable && activeView === "conversation";
+  // 已知宽屏会话目的地沿用会话顶栏，列表到达时无需从概览高度跳到会话高度。
+  const sessionHeader = sessionVisible || (!mobile && opening && goalOpening?.source === "user"
+    && view === "conversation" && openingError === null);
+  const retryGoalList = async () => { if (registry.error) registry.refresh(); else await refreshGoals(); };
   const openArchitecture = () => {
     setSettingsOpen(false);
     setView("architecture");
     if (mobile) setCollapsed(true);
   };
   const openOverview = () => {
+    recordNavigation();
     setSettingsOpen(false);
     setView("project");
     if (mobile) setCollapsed(true);
   };
   const selectGoal = (goalId: string) => {
+    recordNavigation(goalId);
     setSettingsOpen(false);
     app.selectGoal(goalId);
     setView(viewAfterGoalSelected(activeView));
@@ -268,6 +301,7 @@ export function WorkspaceShell({ followUpDrafts }: {
   const startNewGoal = async () => {
     setSettingsOpen(false);
     if (isDesktopRuntime() && currentProject === null) return;
+    recordNavigation();
     setOpenError(null);
     if (setup !== null) {
       openOverview();
@@ -290,6 +324,17 @@ export function WorkspaceShell({ followUpDrafts }: {
     if (mobile) setCollapsed(true);
   };
 
+  const failedDrawerGoal = mobile && !collapsed && drawerDestination?.kind === "goal"
+    && drawerDestination.goalId === app.selectedGoalId && (openingError || app.sessionContextValue.sessionError)
+    ? drawerDestination.goalId : null;
+  const retryDrawerGoal = async (goalId: string) => {
+    if (retryingDrawerGoal === goalId) return;
+    setRetryingDrawerGoal(goalId);
+    try {
+      if (openingError) await retryGoalList();
+      else await app.sessionContextValue.refreshSelectedSession();
+    } finally { setRetryingDrawerGoal(previous => previous === goalId ? null : previous); }
+  };
   const navigation = (
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row">
@@ -310,14 +355,21 @@ export function WorkspaceShell({ followUpDrafts }: {
                 <SquarePen size={16} /><span className="sidebar-label">{setup ? "Set up project folders" : "New goal"}</span>
               </Button>
             </div>
+            {failedDrawerGoal !== null && <div className="mx-2 mb-2 space-y-1 rounded-md border border-destructive/40 p-2 text-xs">
+              <p role="alert">Could not open this Goal. {openingError ?? app.sessionContextValue.sessionError}</p>
+              <Button variant="outline" size="sm" type="button" disabled={retryingDrawerGoal === failedDrawerGoal}
+                onClick={() => void retryDrawerGoal(failedDrawerGoal)}>
+                {retryingDrawerGoal === failedDrawerGoal ? "Retrying…" : openingError ? "Reload goals" : "Reload session"}
+              </Button>
+            </div>}
             {isDesktopRuntime()
               ? <ProjectList
                   selectedProjectId={selectedProjectId}
                   projects={registry.projects}
                   registryError={registry.error}
                   onRefreshRegistry={registry.refresh}
-                  currentView={activeView}
-                  selectedGoals={app.goals}
+                  currentView={opening ? "conversation" : activeView}
+                  selectedGoals={app.goalsLoaded ? app.goals : undefined}
                   selectedGoalId={app.selectedGoalId}
                 />
               : <div className="workspace-projects">
@@ -326,7 +378,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                   {goals.slice(0, 8).map(goal => <Button variant="ghost" size="sm" key={goal.goalId} aria-current={!settingsOpen && app.selectedGoalId === goal.goalId ? "page" : undefined} title={goal.intent} onClick={() => selectGoal(goal.goalId)}>
                     <span className={`status-dot ${statusClass(statusFromRun(goal.runStatus, goal.execution?.state))}`} /><span className="recent-title">{goalDisplayTitle(goal)}</span>
                   </Button>)}
-                  {goals.length === 0 && <p className="sidebar-empty">No recent goals yet.</p>}
+                  {goals.length === 0 && <p className="sidebar-empty">{app.goalsLoaded ? "No recent goals yet." : app.goalsError ?? "Loading goals…"}</p>}
                 </nav>
               </div>}
             <footer className="workspace-sidebar-footer">
@@ -357,15 +409,18 @@ export function WorkspaceShell({ followUpDrafts }: {
                 setTrajectoryTarget(null);
                 setSessionTab(value as SessionTab);
               }}>
-                <header className={`topbar${sessionVisible ? " session-topbar" : ""}`}>
+                <header className={`topbar${sessionHeader ? " session-topbar" : ""}`}>
                   <div className="topbar-identity">
                     <Button variant="ghost" size="sm" ref={sidebarToggle} className="icon workspace-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
                       {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
                     </Button>
                     <Breadcrumb className="breadcrumb"><BreadcrumbList>
                       <BreadcrumbItem><Button variant="ghost" size="sm" className="breadcrumb-project" onClick={openOverview}>{workspaceName}</Button></BreadcrumbItem>
-                      {activeView !== "project" && <BreadcrumbSeparator />}
-                      {activeView !== "project" && <BreadcrumbItem><BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</BreadcrumbPage></BreadcrumbItem>}
+                      {(opening || activeView !== "project") && <><BreadcrumbSeparator /><BreadcrumbItem>
+                        <BreadcrumbPage className="breadcrumb-current truncate" title={app.activeGoal?.intent}>
+                          {opening ? (openingError ? "Goal unavailable" : "Opening Goal…") : app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}
+                        </BreadcrumbPage>
+                      </BreadcrumbItem></>}
                     </BreadcrumbList></Breadcrumb>
                     {sessionVisible && <SessionViewTabs />}
                   </div>
@@ -398,13 +453,21 @@ export function WorkspaceShell({ followUpDrafts }: {
                 <div className={`content${sessionVisible ? " session-open" : ""}`}>
                   <SessionBoundary label="Workspace and session content" onReload={() => window.location.reload()}>
                   {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}<Button variant="ghost" size="sm" onClick={app.onClearManageError}>Dismiss</Button></div>}
-                  {activeView === "project" && openError && <p className="project-overview-error" role="alert">{openError}</p>}
-                  {activeView === "project" && (
+                  {opening && <section className="session"><div className="ui-empty session-empty" role={openingError ? "alert" : "status"}>
+                    {openingError ? <><p>{openingError}</p>
+                      <Button variant="ghost" size="sm" onClick={retryGoalList}>Reload goals</Button>
+                      <Button variant="ghost" size="sm" onClick={() => { app.closeSession(); openOverview(); }}>Project overview</Button></>
+                      : <><span className="loading-mark" /><p>Opening the selected Goal…</p></>}
+                  </div></section>}
+                  {!opening && activeView === "project" && openError && <p className="project-overview-error" role="alert">{openError}</p>}
+                  {!opening && activeView === "project" && (
                     <ProjectOverview
                       folderSetupButton={folderSetupButton}
                       project={currentProject}
                       goals={app.goals}
                       goalsError={app.goalsError}
+                      goalsLoading={currentProject?.state === "opened" && !app.goalsLoaded}
+                      onRetryGoals={retryGoalList}
                       onSelectGoal={selectGoal}
                       onNewGoal={() => void startNewGoal()}
                       onViewArchivedGoals={() => openGoalSearch("archived", document.activeElement)}
@@ -466,7 +529,7 @@ export function WorkspaceShell({ followUpDrafts }: {
             <span className="statusbar-sep" aria-hidden="true" />
             <span>LazyGoal</span>
             <span className="statusbar-spacer" />
-            <span className="statusbar-count">{`${goals.length} ${goals.length === 1 ? "goal" : "goals"}`}</span>
+            <span className="statusbar-count">{app.goalsLoaded ? `${goals.length} ${goals.length === 1 ? "goal" : "goals"}` : ""}</span>
             <Button variant="ghost" size="sm" className="icon statusbar-button" aria-label="Goal information" title={app.isCurrentGoalSelected ? "Goal information" : "Select a goal to inspect it"} disabled={!app.isCurrentGoalSelected} onClick={() => app.setGoalInfoOpen(true)}>
               <PanelRight size={14} aria-hidden="true" />
             </Button>

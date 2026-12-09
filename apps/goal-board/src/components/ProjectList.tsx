@@ -390,6 +390,9 @@ export function ProjectList({
                     {goalErrors[project.projectId] !== undefined && (
                       <p className="sidebar-empty" role="alert">{goalErrors[project.projectId]}</p>
                     )}
+                    {goalErrors[project.projectId] === undefined && project.state === "opened" && projectGoals === undefined && (
+                      <p className="sidebar-empty" role="status">Loading goals…</p>
+                    )}
                     {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && (
                       <p className="sidebar-empty">No goals yet.</p>
                     )}

@@ -14,6 +14,7 @@ import type {
   BrowserTrajectoryTimeline,
 } from "../../../packages/web-contracts/src/index";
 import { browserApi } from "./api";
+import { runStatusChip, type CurrentRunChipState } from "./run-status-chip";
 import "./trajectory.css";
 import { TrajectoryRecords } from "./trajectory-records";
 import { displayStepBySequence } from "./trajectory-display-step";
@@ -37,7 +38,7 @@ function mergeTrajectoryRuns(previous: readonly BrowserTrajectoryRun[], page: re
 type Inspection = { kind: "event"; sequence: number } | { kind: "input"; input: ModelInputSelection; nonce: number };
 const categoryLabels = ["All events", "lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"];
 const json = (value: unknown) => JSON.stringify(value, null, 2);
-export function Trajectory({ session, target }: { session: BrowserGoalSession; target: Target | null }) {
+export function Trajectory({ session, target, currentRun }: { session: BrowserGoalSession; target: Target | null; currentRun: CurrentRunChipState }) {
   const [inputCalls, setInputCalls] = useState<BrowserModelInputSummary[]>([]);
   const [showSteps, setShowSteps] = useState(true);
   const [inspection, setInspection] = useState<Inspection | null>(null);
@@ -215,7 +216,8 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
   useEffect(() => {
     if (timelineMode === "time" && !validTimes) setTimelineMode("sequence");
   }, [timelineMode, validTimes]);
-  const selectedRun = runs.find(run => run.runId === runId) ?? page?.run;
+  const selectedRun = runs.find(run => run.runId === runId) ?? (page?.run.runId === runId ? page.run : undefined);
+  const chip = runStatusChip(runId, selectedRun?.status, currentRun);
   const eventMatched = (entry: BrowserTrajectoryEntry) => category === "All events" || isEventMatched(entry, category);
 
   function select(entry: BrowserTrajectoryEntry) {
@@ -332,7 +334,7 @@ export function Trajectory({ session, target }: { session: BrowserGoalSession; t
     <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {runs.length === 0 && <option value={runId}>{runId.slice(0, 12)}</option>}
       {runs.map((run, index) => <option key={run.runId} value={run.runId}>{run.current ? "Current Run" : `Earlier Run ${runs.length - index}`}, {run.runId.slice(0, 8)}</option>)}
-    </NativeSelect><span className={`tr-status ui-chip ${selectedRun?.status === "failed" ? "ui-chip-bad" : selectedRun?.status === "running" ? "ui-chip-accent" : "ui-chip-ok"}`}>{selectedRun?.status ?? "Loading"}</span>{nextRunOffset !== null && (
+    </NativeSelect><span className={`tr-status ui-chip ${chip.tone}`}>{chip.label}</span>{nextRunOffset !== null && (
       <Button variant="ghost" size="sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
         {loadingMoreRuns ? "Loading more runs…" : moreRunsFailed ? "Retry more runs" : "More runs"}
       </Button>

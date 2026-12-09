@@ -10,6 +10,7 @@
 @source "./";
 
 :root {
+  color-scheme: light;
   --border-width: 0.5px;
   --touch-target-size: 44px;
   --radius-small: 7px;
@@ -24,6 +25,8 @@
   --line: #E6E3DC;
   --control-border: #CFCABD;
   --control-border-hover: #BDB7A8;
+  --field-border: #817B70;
+  --field-border-hover: #766F62;
   --accent: #5A4FC7;
   --accent-hover: #4940AF;
   --accent-ink: #5A4FC7;
@@ -50,6 +53,10 @@
   --solid-contrast: #FFFFFF;
   --event-model: #5A4FC7;
   --event-model-soft: #EEEBFA;
+  --trajectory-event-context: var(--success);
+  --trajectory-event-model: var(--event-model);
+  --trajectory-event-tool: var(--warning);
+  --trajectory-event-error: var(--danger);
   --shadow: rgba(32, 31, 28, .07);
   --shadow-strong: rgba(32, 31, 28, .14);
   --overlay: rgba(32, 31, 28, .38);
@@ -86,6 +93,8 @@
   --line: #35322B;
   --control-border: #4A463E;
   --control-border-hover: #5A554B;
+  --field-border: #8B8476;
+  --field-border-hover: #969082;
   --accent: #8B80F5;
   --accent-hover: #A79EFF;
   --accent-ink: #C5BEFE;
@@ -112,6 +121,10 @@
   --solid-contrast: #191816;
   --event-model: #8B80F5;
   --event-model-soft: #232050;
+  --trajectory-event-context: var(--success);
+  --trajectory-event-model: var(--event-model);
+  --trajectory-event-tool: var(--warning);
+  --trajectory-event-error: var(--danger);
   --shadow: rgba(0, 0, 0, .35);
   --shadow-strong: rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .5);
@@ -156,6 +169,7 @@
   --color-destructive-hover: var(--danger-hover);
   --color-border: var(--line);
   --color-input: var(--control-border);
+  --color-field-border: var(--field-border);
   --color-ring: var(--focus-ring);
   --color-overlay: var(--overlay);
   --color-sidebar: var(--surface);

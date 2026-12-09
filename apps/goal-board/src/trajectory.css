@@ -1,13 +1,4 @@
 .trajectory-view{
-  --trajectory-event-context:var(--green-12);
-  --trajectory-event-model:var(--violet-11);
-  --trajectory-event-tool:var(--amber-12);
-  --trajectory-event-error:var(--ruby-11);
-  --success:var(--green-12);
-  --success-soft:var(--green-3);
-  --warning:var(--amber-12);
-  --danger:var(--ruby-11);
-  --danger-soft:var(--ruby-3);
   display:flex;
   flex-direction:column;
   flex:1;
@@ -2016,6 +2007,7 @@
   position:relative;
   height:50px;
   min-width:0;
+  overflow:clip; /* Guides never extend the physical scroll range beyond this track. */
 }
 .tr-timeline-track:focus-visible{
   outline:var(--border-width) solid var(--accent-ink);

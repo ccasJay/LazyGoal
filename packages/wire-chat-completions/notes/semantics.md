@@ -9,6 +9,7 @@
 | 事件映射 | 把 SSE 数据帧转换为块开始、增量、完成与唯一 `completed`。 | [Chat Completions 线格式](../README.md) | [事件映射](../src/events.ts) |
 | 终态校验 | 只接受请求声明的 `stop`／`tool_calls`，拒绝截断、过滤、空流与重复终态。 | [Chat Completions 线格式](../README.md) | [事件映射](../src/events.ts) |
 | 调用身份策略 | 供应商未返回调用 ID 时按适配器策略分配或拒绝。 | [Chat Completions 线格式](../README.md) | [事件映射](../src/events.ts) |
+| HTTP 拒绝 | 优先区分窗口拒绝与暂时故障；其余 HTTP 拒绝是请求失败，不是输出格式错误。 | [Chat Completions 线格式](../README.md) | [请求结算](../src/client.ts) |
 | 协议错误 | 不完整响应与模型拒绝的稳定分类；通用传输分类归 `llm-core`。 | [Chat Completions 线格式](../README.md) | [错误分类](../src/errors.ts) |
 | 文本转 JSON 兜底 | 供应商无原生结构约束时，用 `llm-core` 的提取与修复归一化正文。 | [LLM 核心契约](../../llm-core/README.md) | [事件映射](../src/events.ts) |
 | SSE 分帧 | 字节流到 `ServerSentEvent` 的增量切分，归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [SSE 分帧](../../llm-core/src/sse.ts) |

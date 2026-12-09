@@ -15,15 +15,7 @@ import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, s
 import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
 
-/** Run 状态徽章映射到 ui-chip 语义变体（className 级重接线，无行为语义）。 */
-const RUN_STATUS_CHIP: Record<string, string> = {
-  running: "ui-chip-accent",
-  interrupted: "ui-chip-warn",
-  waiting: "ui-chip-warn",
-  completed: "ui-chip-ok",
-  failed: "ui-chip-bad",
-};
-
+import { runStatusChip } from "../run-status-chip";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
 const SessionMessage = memo(function SessionMessage({
@@ -490,15 +482,33 @@ export function SessionTimeline({
         const runVisible = hasLeadingUserMessage
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
-        const runResult = runResultLabel(run, currentRunId);
-        const runInterrupted = currentRunInterrupted && run.runId === currentRunId;
-        const runStatusPresentation = runInterrupted ? "interrupted" : run.status;
+        const terminal = entries.find(entry => entry.kind === "terminal");
+        const showHeaderDetail = !expanded || terminal?.detail === undefined;
+        const detail = terminal?.detail ?? run.detail;
+        const runResult = detail?.message ?? runResultLabel(run, currentRunId);
+        const chip = runStatusChip(run.runId, run.status, { id: currentRunId, status: runStatus, interrupted: currentRunInterrupted });
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
           : [];
         const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(visible, runLive, run.runId);
+        const retryable = onRetryRun !== undefined
+          && run.status === "failed"
+          && run.runId === currentRunId
+          && run.detail?.code === "MODEL_REQUEST_FAILED";
+        const retrying = retryingRunId === run.runId;
+        const retryDisabled = retryingRunId != null;
+        const retryInTerminal = expanded && terminal?.status === "failed";
+        const retryButton = retryable && <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="timeline-run-retry aria-disabled:cursor-not-allowed aria-disabled:opacity-[var(--state-disabled-opacity)]"
+          aria-disabled={retryDisabled}
+          onClick={() => { if (!retryDisabled) onRetryRun(run.runId); }}
+        >{retrying ? "Retrying" : "Retry run"}</Button>;
         const runOptions: TimelineRenderOptions = {
           ...options,
+          terminalRetry: retryInTerminal ? retryButton : undefined,
           reasoningByUnit,
           consumedReasoningUnits: new Set<string>(),
           ...(activeStageId === undefined ? {} : { activeStageId }),
@@ -516,30 +526,18 @@ export function SessionTimeline({
             <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
           )}
         </>;
-        const retryable = onRetryRun !== undefined
-          && run.status === "failed"
-          && run.runId === currentRunId
-          && run.detail?.code === "MODEL_REQUEST_FAILED";
-        const retrying = retryingRunId === run.runId;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
-              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", runStatusPresentation)} data-item-id={run.itemId}>
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", chip.state)} data-item-id={run.itemId}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
-                <span className={`timeline-run-status ui-chip ${RUN_STATUS_CHIP[runStatusPresentation] ?? "ui-chip-plain"}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
+                <span className={`timeline-run-status ui-chip ${chip.tone}`}><RunStatusIcon status={chip.state} />{chip.label}</span>
                 {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
-                {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
-                {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
+                {showHeaderDetail && runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
+                {showHeaderDetail && detail?.code && <code className="timeline-run-error-code">{detail.code}</code>}
               </Button></CollapsibleTrigger>
-              {retryable && <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="timeline-run-retry"
-                disabled={retrying || (retryingRunId ?? null) !== null}
-                onClick={() => onRetryRun?.(run.runId)}
-              >{retrying ? "Retrying" : "Retry run"}</Button>}
+              {!retryInTerminal && retryButton}
             </div>
             <CollapsibleContent forceMount>{content}</CollapsibleContent>
           </Collapsible>
@@ -661,6 +659,7 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
 }
 
 type TimelineRenderOptions = {
+    readonly terminalRetry?: React.ReactNode;
     readonly currentRunId: string;
     readonly stages: SessionTimelineProjection["stages"];
     readonly actionGroups: SessionTimelineProjection["actionGroups"];
@@ -1375,6 +1374,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
             {item.detail.code !== undefined && <code>{item.detail.code}: </code>}
             {item.detail.message}
           </p>}
+          {options.terminalRetry}
         </div>
       </div>
     );
@@ -1384,13 +1384,15 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     return renderLiveReasoningBlock(item, options);
   }
 
+  const completedReveal = options.runStatus === "completed" && item.runId === options.currentRunId;
   return (
-    <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId} aria-label="Uncommitted assistant activity">
+    <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId}
+      aria-label={completedReveal ? "Assistant reply" : "Uncommitted assistant activity"}>
       <div className="message-content">
         <div className="message-meta">
           <strong>LazyGoal</strong>
-          <small>{item.active ? "Streaming" : "Draft"}</small>
-          {item.active && <span className="cursor" aria-hidden="true" />}
+          {!completedReveal && <small>{item.active ? "Streaming" : "Draft"}</small>}
+          {!completedReveal && item.active && <span className="cursor" aria-hidden="true" />}
         </div>
         <div className="message-body markdown-body">
           <AssistantMarkdown content={item.content} />
@@ -1617,7 +1619,7 @@ function activityIconForStatus(status: ActivityGroupStatus, member?: ActivityGro
   return <FileText />;
 }
 
-/** 活动与 Run 状态共用的文案；领域特有状态在各自函数中先处理。 */
+/** 活动组的生命周期文案；重试和审批状态由 activityStatusLabel 单独处理。 */
 const sharedStatusLabels: Readonly<Record<string, string | undefined>> = {
   running: "Running",
   waiting: "Waiting",
@@ -1639,18 +1641,10 @@ function interactionLabel(kind: string): string {
   return "Action awaiting your approval";
 }
 
-function formatRunStatus(status: string): string {
-  if (status === "created") return "Starting";
-  if (status === "cancelled") return "Stopped";
-  if (status === "interrupted") return "Interrupted";
-  return sharedStatusLabels[status] ?? "Pending";
-}
-
 function runResultLabel(
   run: Extract<SessionTimelineEntry, { kind: "run" }>,
   currentRunId: string,
 ): string | undefined {
-  if (run.detail?.message !== undefined) return run.detail.message;
   if (run.status === "failed") return "Failure reason unavailable";
   if (run.status === "completed" || run.status === "cancelled") return undefined;
   return run.runId === currentRunId ? "Current run" : undefined;

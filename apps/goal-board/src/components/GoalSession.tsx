@@ -665,6 +665,7 @@ export function GoalSession({
                   <Trajectory
                     key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
                     session={fullSession}
+                    currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }}
                     target={trajectoryTarget}
                   />
                 </SessionBoundary>

@@ -38,6 +38,9 @@ export interface ProjectOverviewProps {
   readonly goals: readonly BrowserGoalListItem[];
   /** Goal 列表读取失败原因；成功后为 `null`。 */
   readonly goalsError: string | null;
+  /** 首次摘要还未读到；空数组此时不能解释成零个 Goal。 */
+  readonly goalsLoading?: boolean;
+  readonly onRetryGoals?: () => void;
   /** 打开一个 Goal 会话。 */
   readonly onSelectGoal: (goalId: string) => void;
   /** 指向当前可用的目录设置按钮，供侧栏导航后聚焦。 */
@@ -64,7 +67,7 @@ export interface ProjectOverviewProps {
  *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} onViewArchivedGoals={viewArchivedGoals} />
  * ```
  */
-export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNewGoal, onViewArchivedGoals, folderSetupButton }: ProjectOverviewProps) {
+export function ProjectOverview({ project, goals, goalsError, goalsLoading = false, onRetryGoals, onSelectGoal, onNewGoal, onViewArchivedGoals, folderSetupButton }: ProjectOverviewProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DesktopProjectFolder | null>(null);
@@ -179,8 +182,11 @@ export function ProjectOverview({ project, goals, goalsError, onSelectGoal, onNe
         {project.state === "closed" && setup === null && (
           <p className="project-section-hint">This project is not open. Choose New goal to open it.</p>
         )}
-        {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}</p>}
-        {goalsError === null && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
+        {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}
+          {onRetryGoals && <Button variant="ghost" size="sm" onClick={onRetryGoals}>Reload goals</Button>}
+        </p>}
+        {goalsError === null && goalsLoading && <p className="project-section-hint" role="status">Loading goals…</p>}
+        {goalsError === null && !goalsLoading && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
         {goalsError === null && activeGoals.length === 0 && archivedCount > 0 && (
           <p className="project-section-hint">No active goals. This project has archived goals.</p>
         )}

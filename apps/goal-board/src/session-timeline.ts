@@ -30,7 +30,7 @@ import type { LiveTextBlock } from "./live-timeline";
  * ```
  */
 export type SessionTimelineEntry =
-  | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: string; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition; readonly queuedStart?: true; readonly artifactPaths?: readonly string[] }
+  | { readonly kind: "run"; readonly itemId: string; readonly runId: string; readonly status: BrowserRunStatus; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition; readonly queuedStart?: true; readonly artifactPaths?: readonly string[] }
   | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly sourceKey?: string; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {

@@ -40,3 +40,26 @@ test("The composer only submits a new Goal and exposes no Run control", async ()
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /Pause Run|Resume Run|Queue next task|Steer/);
 });
+
+test("the queue identifies a recorded pause and does not infer a cause from run status", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { GoalMessageQueue } = await import("../src/components/GoalMessageQueue");
+  const { controlSnapshot } = await import("./control-fixtures");
+  const noCommand = async () => false;
+  const queue = { busy: false, enqueue: noCommand, clearQueue: noCommand, continueQueue: noCommand, removeQueuedInput: noCommand };
+  const fixture = controlSnapshot().goal;
+  for (const [reason, copy] of [
+    ["run_failed", "Queue paused because the run failed."],
+    ["user_interrupt", "Queue paused because the run was stopped."],
+    [undefined, "Queue paused."],
+  ] as const) {
+    const html = renderToStaticMarkup(React.createElement(GoalMessageQueue, {
+      session: { ...fixture, runStatus: "failed", pendingMessages: [{ inputId: "next", content: "Next task" }],
+        queue: { paused: true, revision: 1, ...(reason === undefined ? {} : { pauseReason: reason }) } },
+      archived: false, disabled: false, queue,
+    }));
+    assert.ok(html.includes(copy));
+    assert.match(html, />Paused</);
+    if (reason === undefined) assert.doesNotMatch(html, /run failed|run was stopped/);
+  }
+});

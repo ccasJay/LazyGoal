@@ -4,7 +4,6 @@
   background: var(--panel);
   font-synthesis: none;
   font-size: var(--font-size-base);
-  color-scheme: light;
 
 }
 
@@ -352,13 +351,14 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .permission-modes { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
 .permission-modes .permission-option { position: relative; display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 7px 9px; border-radius: var(--radius-small); text-align: left; cursor: pointer; }
 .permission-modes .permission-option:hover { background: var(--surface-raised); }
-.permission-modes .permission-option.selected { background: var(--accent-selected); color: var(--accent-contrast); }
+.permission-modes .permission-option.selected { background: var(--accent-selected); color: var(--accent-selected-ink); }
 .permission-modes .permission-option:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; }
 .permission-modes .permission-option > svg:first-of-type { color: var(--text-secondary); }
 .permission-modes .permission-option.selected > svg:first-of-type, .permission-selected-icon { color: var(--accent-ink); }
 .permission-modes .permission-option > span { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .permission-modes strong { font-size: var(--font-size-xs); font-weight: 550; }
 .permission-modes small { color: var(--muted); font-size: var(--font-size-xs); line-height: 1.4; }
+.permission-modes .permission-option.selected small { color: var(--accent-selected-ink); }
 .permission-axes { display: grid; gap: 2px; margin: 8px 0 0; padding: 7px 9px; border-top: var(--border-width) solid var(--line); }
 .permission-axes > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .permission-axes dt { color: var(--muted); font-size: var(--font-size-xs); }
@@ -534,11 +534,12 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .answer-option small { display: block; margin-block-start: var(--space-1); color: var(--muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-regular); }
 .answer-option:hover, .other-answer:hover { background: var(--surface-hover); }
 .answer-option:has([data-state="checked"]), .other-answer:has([data-state="checked"]) { background: var(--accent-selected); }
+.answer-option:has([data-state="checked"]) small { color: var(--accent-selected-ink); }
 .other-answer { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-1) var(--space-3); }
 .other-answer-choice { display: grid; place-items: center; align-self: stretch; cursor: pointer; }
 .other-answer input { min-width: 0; background: var(--panel); }
 .question-region .other-answer .question-other-input { height: 32px; min-height: 32px; padding-block: 0; }
-.feedback-form textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); }
+.feedback-form textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); }
 .approval-primary { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-contrast); font-size: var(--font-size-xs); }
 .approval-primary:disabled { opacity: .5; }
 .ask-user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
@@ -604,7 +605,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .action-rejection button[data-state]::-webkit-details-marker { display: none; }
 .action-rejection .feedback-form { flex-basis: 100%; margin: 0; padding-top: 10px; border-color: var(--line); }
 .action-rejection .feedback-form label { color: var(--muted); font-size: var(--font-size-xs); }
-.action-rejection textarea { border-color: var(--control-border); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); }
+.action-rejection textarea { border-color: var(--field-border); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); }
 .action-rejection button { border-color: var(--line); color: var(--text); font-size: var(--font-size-xs); }
 .interaction-region { padding: 14px; }
 .composer-area .approval:not(.action-approval) { border: 0; background: transparent; }
@@ -626,7 +627,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .question legend:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: 3px; }
 .overall-reply { display: grid; gap: 6px; margin: 12px 0; }
 .overall-reply label { color: var(--muted); font-size: var(--font-size-xs); }
-.overall-reply textarea { min-height: 76px; padding: 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); resize: vertical; }
+.overall-reply textarea { min-height: 76px; padding: 8px; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: var(--font-size-xs); resize: vertical; }
 .interaction-status { margin: 8px 0 0; color: var(--muted); font-size: var(--font-size-xs); }
 .interaction-kind-note { display: inline-flex; align-items: center; gap: 5px; margin: 6px 0; padding: 4px 7px; border-radius: var(--radius-small); background: var(--surface-raised); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .interaction-warning { margin: 6px 0; padding: 7px 8px; border-left: 0; background: var(--warning-soft); color: var(--warning); font-size: var(--font-size-xs); line-height: 1.6; }
@@ -765,6 +766,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .model-option[data-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .model-option-main { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .model-option-main small { color: var(--muted); font-size: var(--font-size-xs); }
+.model-option:is([data-selected="true"], :hover):not([data-disabled="true"]) .model-option-main small { color: var(--accent-selected-ink); }
 .model-option-progress { animation: spin .8s linear infinite; }
 .model-loading, .model-error, .model-empty { margin: 0; padding: var(--space-3); color: var(--muted); font-size: var(--font-size-xs); }
 .model-loading { display: flex; align-items: center; gap: var(--space-2); }

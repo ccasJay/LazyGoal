@@ -699,6 +699,37 @@ test("uncommitted live previews use calm LazyGoal speaker and Streaming/Draft la
   assert.doesNotMatch(html, /Live response|Earlier response|Not saved yet/);
 });
 
+test("completed reply tails keep revealing text without claiming a draft or active stream", () => {
+  const source = { sourceKey: "m1", runId: "run-1", content: "The final words", truncated: false, order: 1 } as const;
+  const saved: SessionTimelineEntry = {
+    kind: "message", itemId: "message:saved", presentationKey: "message:saved", runId: "run-1",
+    role: "assistant", purpose: "answer", sourceKey: source.sourceKey,
+    content: "The final words are here.", position: position(1),
+  };
+  for (const active of [true, false]) {
+    const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [saved], stages: [], actionGroups: [] }}
+      currentRunId="run-1" runStatus="completed" olderAvailable={false} showExecutionFacts={false}
+      livePreviews={[{ ...source, active }]} liveTextSourceKeys={new Set([source.sourceKey])}
+      showCompletedTextPreview streamConnected brandMark="/logo.svg" />);
+    assert.equal(html.split("The final words").length - 1, 1);
+    assert.doesNotMatch(html, />Draft<|>Streaming<|class="cursor"|Uncommitted assistant activity/);
+  }
+});
+
+test("an expanded failed run shows its terminal cause once", () => {
+  const detail = { code: "MODEL_REQUEST_FAILED", message: "The model provider rejected the request (HTTP 400)." };
+  const items: SessionTimelineEntry[] = [
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0), detail },
+    { kind: "terminal", itemId: "terminal:run-1:failed", runId: "run-1", status: "failed", position: position(3), detail },
+  ];
+  const html = renderToStaticMarkup(<SessionTimeline projection={{ items, stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="failed" olderAvailable={false} showExecutionFacts={false}
+    streamConnected brandMark="/logo.svg" />);
+  assert.equal(html.split(detail.message).length - 1, 1);
+  assert.equal(html.split(detail.code).length - 1, 1);
+  assert.match(html, /Run failed/);
+});
+
 test("stage tool execution rows stay expandable and show input summary for non-bash tools when expanded", () => {
   const group = projectActivityGroups({
     goalId: "goal-1",
@@ -774,7 +805,15 @@ test("an exhausted model request offers manual retry only for the retryable fail
   const retryable = timeline(failedModelRun);
   assert.match(retryable, /Model request failed after 6 attempts: the connection to the provider timed out/);
   assert.match(retryable, /Retry run/);
-  assert.match(timeline(failedModelRun, "run-1"), /Retrying/);
+  const pending = timeline(failedModelRun, "run-1").match(/<button[^>]+timeline-run-retry[^>]*>Retrying<\/button>/)?.[0] ?? "";
+  assert.match(pending, /aria-disabled="true"/);
+  assert.doesNotMatch(pending, /\sdisabled=""/);
+
+  const withTerminal = timeline([...failedModelRun, { kind: "terminal", itemId: "terminal:run-1:failed",
+    runId: "run-1", status: "failed", position: position(5),
+    detail: { code: "MODEL_REQUEST_FAILED", message: "The request failed." } }]);
+  assert.equal(withTerminal.split(">Retry run<").length - 1, 1);
+  assert.match(withTerminal, /class="timeline-terminal-detail"[^>]*>[\s\S]*?The request failed\.<\/p>\s*<button[^>]+timeline-run-retry/);
 
   const otherFailure: SessionTimelineEntry[] = [
     { kind: "run", itemId: "run:run-1", runId: "run-1", status: "failed", position: position(0),

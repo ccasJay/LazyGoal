@@ -14,6 +14,7 @@
 .architecture-toolbar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-height: 40px;
@@ -79,6 +80,10 @@
 
 .architecture-controls {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  min-width: 0;
   align-items: center;
   gap: 1px;
   margin-left: auto;
@@ -892,7 +897,8 @@
 @media (max-width: 980px) {
   .architecture-body {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(360px, 1fr) minmax(180px, 0.6fr);
+    /* Share the available body height; each pane already has its own scroll container. */
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.6fr);
   }
 
   .architecture-details {
@@ -910,7 +916,8 @@
 @media (max-width: 760px) {
   .architecture-toolbar {
     gap: 6px;
-    padding-inline: var(--space-2);
+    row-gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
   }
 
   .architecture-zoom-value {
