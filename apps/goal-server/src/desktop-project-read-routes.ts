@@ -13,6 +13,7 @@ import {
     type CrapRefreshResult,
 } from "../../../packages/browser/src/index";
 import { createSessionMetricsRoutes } from "../../../packages/session-metrics/src/index";
+import { atomicWriteJson } from "../../../packages/storage/src/json-file-write";
 import type { ProjectReadApiDependencies } from "./project-instance";
 const execute = promisify(execFile);
 
@@ -50,7 +51,10 @@ export function createDesktopProjectReadRoutes(
     refreshMetrics: (scope: string) => Promise<CrapRefreshResult>,
     refreshGoalMetrics: (executionRoot: string, scope: string) => Promise<CrapRefreshResult>,
 ): readonly BrowserProjectExtraRoute[] {
-    const files = createBrowserGoalFiles(dependencies.goalFileRoot);
+    const files = createBrowserGoalFiles(dependencies.goalFileRoot, {
+        dataDirectory: dependencies.workspaceDataDirectory,
+        writeAtomic: (path, value) => atomicWriteJson({ path, value, durable: true, indent: undefined, trailingNewline: false }),
+    });
     return [
         { prefix: "/api", routes: files.routes },
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },

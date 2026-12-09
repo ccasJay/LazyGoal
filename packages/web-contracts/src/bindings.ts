@@ -72,4 +72,6 @@ export { browserSettingsWriteResultBinding } from "./generated/settings-write-re
 export { browserSettingsWriteInputBinding } from "./generated/settings-write-input-binding";
 export { browserGoalDirectoryPageBinding } from "./generated/goal-directory-page-binding";
 export { browserGoalFileTextBinding } from "./generated/goal-file-text-binding";
+export { browserGoalFileEditorBinding } from "./generated/goal-file-editor-binding";
+export { browserGoalFileSaveInputBinding } from "./generated/goal-file-save-input-binding";
 export { browserGoalFunctionSourceBinding } from "./generated/goal-function-source-binding";

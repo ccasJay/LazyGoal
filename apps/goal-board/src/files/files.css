@@ -1,4 +1,4 @@
-.goal-files-workbench { flex-direction: column; background: var(--surface); }
+.goal-files-workbench { flex-direction: column; background: var(--surface); container: dock-preview / inline-size; }
 .file-read-card { display: grid; gap: var(--space-2, 8px); min-width: 0; padding-block: var(--space-2, 8px); }
 .file-read-meta, .file-read-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .file-read-meta, .file-read-notice { font-size: var(--text-xs, 12px); color: var(--text-secondary); }
@@ -30,3 +30,23 @@
 .files-empty { height: 100%; padding: 16px; }
 .files-empty h3 { font-size: var(--font-size-base); }
 .timeline-activity-members > li > .file-read-card, .timeline-activity-members > li > .file-read-notice { grid-column: 1 / -1; }
+
+.files-draft-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  padding: 4px 10px; border-block-end: var(--border-width) solid var(--line);
+}
+.files-draft-status { flex: 1 1 150px; font-size: var(--font-size-xs); color: var(--muted); }
+.files-draft-conflict { margin: 0; padding: 6px 10px; font-size: var(--font-size-xs); color: var(--warning); background: var(--warning-soft); }
+.files-draft-note { margin: 0; padding: 6px 10px; font-size: var(--font-size-xs); color: var(--text-secondary); }
+.files-editor-body { display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
+.files-editor-body[hidden] { display: none; }
+.files-draft-comparison {
+  flex: 1; min-block-size: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--border-width); background: var(--line); overflow: auto;
+}
+.files-draft-comparison > div { display: flex; min-block-size: 0; flex-direction: column; background: var(--panel); }
+.files-draft-comparison h4 { margin: 0; padding: 8px 10px; font-size: var(--font-size-xs); border-block-end: var(--border-width) solid var(--line); }
+.files-draft-comparison pre { flex: 1; min-block-size: 0; margin: 0; padding: 8px 10px; overflow: auto; font-size: var(--font-size-xs); }
+@container dock-preview (max-width: 480px) {
+  .files-draft-comparison { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(110px, 1fr)); }
+}

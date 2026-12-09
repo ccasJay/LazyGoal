@@ -15,6 +15,7 @@
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
 | Workspace shell | 项目导航、Chat、Main 标签和文件树可并排显示。可见外层边界支持拖动和键盘调整；显隐和偏好宽度按项目保存，临时窗口约束及专注不覆盖宽度。切换区域或打开架构不清除 Goal。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[停靠布局](../src/dock-layout.ts)、[工作区偏好](../src/workspace-preferences.ts) |
+| 当前文件草稿 | CodeMirror 的编辑草稿在首次获准后开启，按原作用域留在窗口；明确保存、冲突保留、上一版装入草稿，均不改变历史来源。 | [Goal Board](../README.md) | [FilesPane](../src/files/FilesPane.tsx)、[草稿](../src/files/file-editor-drafts.ts) |
 | Goal 信息栏 | 宽屏 Activity 的非模态右栏或按需打开的模态抽屉。宽屏布局按工作区保存，和 Goal、审批及会话连接状态分开。 | [Goal Board](../README.md) | [Goal 信息](./overview.md#goal-信息)、[工作区偏好](../src/workspace-preferences.ts) |
 | 项目概览 | 主内容区的项目视图：Folders 段显示每个登记目录的路径、Git 分支与 `Main` 标签，非主目录提供 `Set as main`，每个目录可移除并在移除前说明 Goal 历史保留、重新挂载后可继续；没有目录时提示先添加目录，没有主目录时提示设置主目录。Goals 段列出该项目的 Goal、执行位置与目录脱离挂载或缺失的提示。 | [Goal Board](../README.md) | [项目概览](../src/components/ProjectOverview.tsx)、[展示判定](../src/desktop-project-presentation.ts) |
 | Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；按组件 `sourceRoot` 计算目录，根 `src` 组件与分组同级，概览端点沿父链聚合；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |

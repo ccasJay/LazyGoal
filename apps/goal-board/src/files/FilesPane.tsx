@@ -1,22 +1,25 @@
-import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowLeft, Code2, Folder, FolderTree, History } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
-import { browserApi } from "../api";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../components/ui/alert-dialog";
+import { BrowserApiError, browserApi } from "../api";
 import { pathDisplayName } from "../desktop-project-presentation";
 import { FilesContext, type FilesScope } from "./files-context";
 import { fileError } from "./file-errors";
 import { currentRelativePath, type FileTarget } from "./files-state";
 import { requestRange } from "./recorded-code";
+import { fileDraftText, isDirtyFileDraft, type createFileEditorDrafts } from "./file-editor-drafts";
 import "./files.css";
 
-const ReadOnlyCode = lazy(() => import("./ReadOnlyCode"));
+const FileCode = lazy(() => import("./FileCode"));
 
-type ReadResult = { key: string; text?: string; line?: number; error?: string };
+type ReadResult = { key: string; request: number; text?: string; line?: number; error?: string };
 
-/** 只读文件及签名函数的正文。树是独立区域，不会被打开正文的动作隐式扫描。 */
-export default function FilesPane({ scope, target, onBackToArchitecture, onTree, focusControl, focusBack = false }: {
-  scope: FilesScope; target: FileTarget; onBackToArchitecture?: () => void; onTree: () => void; focusControl: ReactNode; focusBack?: boolean;
+/** 当前文件可进入窗口内草稿；Run 历史和签名函数只能读取。 */
+export default function FilesPane({ scope, scopeKey, target, onBackToArchitecture, onTree, focusControl, focusBack = false, editorDrafts, onStartEdit }: {
+  scope: FilesScope; scopeKey: string; target: FileTarget; onBackToArchitecture?: () => void; onTree: () => void; focusControl: ReactNode; focusBack?: boolean;
+  editorDrafts: ReturnType<typeof createFileEditorDrafts>; onStartEdit: () => void;
 }) {
   const files = useContext(FilesContext);
   const current = target.kind === "current" ? target : undefined;
@@ -25,6 +28,18 @@ export default function FilesPane({ scope, target, onBackToArchitecture, onTree,
   const record = target.kind === "record" ? target.record : undefined;
   const [read, setRead] = useState<ReadResult>();
   const [reload, setReload] = useState(0);
+  const [discard, setDiscard] = useState(false);
+  const [editingAction, setEditingAction] = useState<"open" | "save" | "compare" | "previous" | null>(null);
+  const inAction = useRef(false);
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const [diskVersion, setDiskVersion] = useState<string>();
+  const [confirmDisk, setConfirmDisk] = useState(false);
+  const [comparison, setComparison] = useState<string>();
+  const draftPath = current?.path;
+  const draft = useSyncExternalStore(editorDrafts.subscribe, () => draftPath === undefined ? undefined : editorDrafts.read(scopeKey, draftPath));
+  const dirty = isDirtyFileDraft(draft);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const discardButton = useRef<HTMLButtonElement>(null);
   const path = fn?.path ?? current?.path;
   const anchor = fn?.anchor;
   const back = useRef<HTMLButtonElement>(null);
@@ -35,26 +50,107 @@ export default function FilesPane({ scope, target, onBackToArchitecture, onTree,
   useEffect(() => {
     if (!path || key === undefined) return;
     const ctl = new AbortController();
-    setRead(undefined);
     const request = anchor === undefined ? browserApi.goalFileText(scope.projectId, scope.goalId, path, ctl.signal)
       : browserApi.goalFunctionSource(scope.projectId, scope.goalId, path, anchor, ctl.signal);
     void request.then(result => {
       if (ctl.signal.aborted) return;
       if (result.path !== path) {
-        setRead({ key, error: "The returned file does not match this location." });
+        setRead({ key, request: reload, error: "The returned file does not match this location." });
         return;
       }
       if (anchor !== undefined) {
         const line = "line" in result ? result.line : undefined;
         if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 1 || line > result.text.split(/\r\n|\r|\n/u).length) {
-          setRead({ key, error: "This function has no verified source location." });
-        } else setRead({ key, text: result.text, line });
-      } else setRead({ key, text: result.text });
-    }).catch(error => { if (!ctl.signal.aborted) setRead({ key, error: fileError(error) }); });
+          setRead({ key, request: reload, error: "This function has no verified source location." });
+        } else setRead({ key, request: reload, text: result.text, line });
+      } else setRead({ key, request: reload, text: result.text });
+    }).catch(error => { if (!ctl.signal.aborted) setRead({ key, request: reload, error: fileError(error) }); });
     return () => ctl.abort();
   }, [path, anchor, key, scope.hostEpoch, scope.projectId, scope.goalId, reload]);
   const entryPath = record?.path ?? path;
   const result = read?.key === key ? read : undefined;
+  const checking = key !== undefined && (result === undefined || result.request !== reload);
+  const conflict = draft !== undefined && (result?.text !== undefined && result.text !== draft.base
+    || diskVersion !== undefined && diskVersion !== draft.version);
+  function runEditorAction(mode: NonNullable<typeof editingAction>, act: () => Promise<void>) {
+    if (inAction.current) return;
+    inAction.current = true;
+    setEditingAction(mode);
+    setFeedback(undefined);
+    void act().catch(error => {
+      if (mode === "save") setConfirmDisk(true);
+      const text = error instanceof BrowserApiError ? fileError(error)
+        : mode === "save" ? "Could not confirm the save. Check the disk file before trying again." : "Could not read this file.";
+      setFeedback({ text, error: true });
+    }).finally(() => { inAction.current = false; setEditingAction(null); });
+  }
+  const setDisk = (text: string, version: string) => {
+    if (key !== undefined) setRead({ key, request: reload, text });
+    setDiskVersion(version);
+  };
+  const startEdit = () => {
+    if (draftPath === undefined || result?.text === undefined || checking) return;
+    runEditorAction("open", async () => {
+      const disk = await browserApi.goalFileEditor(scope.projectId, scope.goalId, draftPath);
+      if (disk.path !== draftPath) throw new Error("File location mismatch");
+      setDisk(disk.text, disk.version);
+      onStartEdit();
+      editorDrafts.start(scopeKey, draftPath, disk);
+    });
+  };
+  const save = () => {
+    if (draftPath === undefined || conflict || confirmDisk) return;
+    const edited = editorDrafts.read(scopeKey, draftPath);
+    if (!edited || !isDirtyFileDraft(edited)) return;
+    runEditorAction("save", async () => {
+      const finish = editorDrafts.beginSave(scopeKey, draftPath);
+      if (!finish) return;
+      try {
+        const text = fileDraftText(edited);
+        const disk = await browserApi.saveGoalFile(scope.projectId, scope.goalId, draftPath, { text, version: edited.version });
+        if (disk.path !== draftPath || disk.text !== text) throw new Error("Save response mismatch");
+        setDisk(disk.text, disk.version);
+        editorDrafts.acceptSave(scopeKey, draftPath, edited, disk);
+        setComparison(undefined);
+        setFeedback({ text: "Saved to disk.", error: false });
+      } finally { finish(); }
+    });
+  };
+  const compareDisk = () => {
+    if (draftPath === undefined) return;
+    if (comparison !== undefined) { setComparison(undefined); return; }
+    runEditorAction("compare", async () => {
+      const disk = await browserApi.goalFileEditor(scope.projectId, scope.goalId, draftPath);
+      if (disk.path !== draftPath) throw new Error("File location mismatch");
+      setDisk(disk.text, disk.version);
+      setComparison(disk.text);
+      setConfirmDisk(false);
+    });
+  };
+  const loadPrevious = () => {
+    if (draftPath === undefined || !draft || dirty || conflict || confirmDisk) return;
+    runEditorAction("previous", async () => {
+      const disk = await browserApi.goalFileEditor(scope.projectId, scope.goalId, draftPath);
+      if (disk.path !== draftPath) throw new Error("File location mismatch");
+      setDisk(disk.text, disk.version);
+      if (disk.version !== draft.version) { setComparison(disk.text); return; }
+      const previous = await browserApi.goalFilePrevious(scope.projectId, scope.goalId, draftPath);
+      if (previous.path !== draftPath) throw new Error("File location mismatch");
+      if (editorDrafts.loadPrevious(scopeKey, draftPath, draft, previous.text)) {
+        setFeedback({ text: "Previous version loaded into the draft. Save to apply it.", error: false });
+      }
+    });
+  };
+  const discardEdit = () => {
+    if (draftPath === undefined || inAction.current) return;
+    editorDrafts.discard(scopeKey, draftPath);
+    setComparison(undefined);
+    setDiskVersion(undefined);
+    setConfirmDisk(false);
+    setFeedback(undefined);
+    setReload(n => n + 1);
+    requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  };
   const relativeHistory = history && currentRelativePath(history.path, scope.root);
   const line = fn ? result?.line : current?.line;
   const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
@@ -84,10 +180,36 @@ export default function FilesPane({ scope, target, onBackToArchitecture, onTree,
             {record ? <Folder aria-hidden="true" /> : <History aria-hidden="true" />}
           </DockButton>}
         </div>
+        {draftPath !== undefined && (draft !== undefined || result?.text !== undefined) && <div className="files-draft-controls">
+          {draft === undefined ? <Button ref={editButton} variant="outline" size="sm" disabled={checking || editingAction !== null} onClick={startEdit}>
+            {editingAction === "open" ? "Checking file…" : "Edit"}
+          </Button> : <>
+            <span role="status" className="files-draft-status">{dirty ? "Unsaved changes" : "Editing current file"}</span>
+            <Button variant="default" size="sm" disabled={!dirty || conflict || confirmDisk || editingAction !== null} onClick={save}>
+              {editingAction === "save" ? "Saving…" : "Save"}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={checking || editingAction !== null} onClick={compareDisk}>
+              {comparison === undefined ? "Compare with disk" : "Close comparison"}
+            </Button>
+            {draft.hasPrevious && !dirty && !conflict && !confirmDisk && <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
+            <Button ref={discardButton} variant="ghost" size="sm" disabled={editingAction !== null}
+              onClick={() => dirty ? setDiscard(true) : discardEdit()}>{dirty ? "Discard draft" : "Done"}</Button>
+          </>}
+        </div>}
+        {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "files-draft-conflict" : "files-draft-note"}>{feedback.text}</p>}
+        {conflict && <p role="alert" className="files-draft-conflict">The disk file changed. Your draft was kept. Compare the versions before reloading the disk file.</p>}
+        {comparison !== undefined && draft && <section className="files-draft-comparison" aria-label="File comparison">
+          <div><h4>On disk</h4><pre tabIndex={0}>{comparison}</pre></div>
+          <div><h4>Your draft</h4><pre tabIndex={0}>{fileDraftText(draft)}</pre></div>
+        </section>}
         {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
         {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
-          <ReadOnlyCode path={entryPath} text={record?.text ?? result!.text!} label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
-            firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} />
+          <div className="files-editor-body" hidden={comparison !== undefined && draft !== undefined}>
+            <FileCode key={draft ? `draft-${draft.generation}` : "preview"} path={entryPath} text={draft?.text ?? record?.text ?? result!.text!}
+              label={draft ? "File draft code" : record ? "Recorded code" : fn ? "Function code" : "Current file code"}
+              firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={draft || invalidLine ? undefined : line} focus={draft !== undefined}
+              {...(draft && draftPath !== undefined ? { onEdit: (text: string) => editorDrafts.change(scopeKey, draftPath, text), onSave: save } : {})} />
+          </div>
         </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
           {!fn && <Button variant="outline" size="sm" onClick={() => setReload(n => n + 1)}>Reload file</Button>}</div> :
           <p className="ui-empty" role="status">{fn ? "Locating declaration…" : "Reading file…"}</p>}
@@ -95,5 +217,18 @@ export default function FilesPane({ scope, target, onBackToArchitecture, onTree,
         <Button variant="outline" size="sm" onClick={onTree}>Browse files</Button>
       </div>}
     </article>
+    <AlertDialog open={discard} onOpenChange={setDiscard}>
+      <AlertDialogContent onCloseAutoFocus={event => {
+        event.preventDefault();
+        (discardButton.current ?? editButton.current)?.focus({ preventScroll: true });
+      }}>
+        <AlertDialogTitle>Discard this file draft?</AlertDialogTitle>
+        <AlertDialogDescription>Unsaved edits will be removed. The current disk file will be reloaded, not changed.</AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction onClick={discardEdit}>Discard draft</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </section>;
 }

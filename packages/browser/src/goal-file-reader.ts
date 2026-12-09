@@ -1,16 +1,17 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { createHash } from "node:crypto";
 import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
 
-const MAX_BYTES = 256 * 1024;
+export const GOAL_TEXT_MAX_BYTES = 256 * 1024;
+export const GOAL_FILE_RECOVERY_DIRECTORY = ".lazygoal-file-recovery";
 const deniedNames = new Set([
     ".git", ".lazygoal", ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure",
     ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig", ".envrc",
     ".bash_history", ".zsh_history", "credentials", "credentials.json", "credentials.toml",
     "application_default_credentials.json", "access_tokens.db", "credentials.db", "kubeconfig", ".terraform", ".secrets", ".authinfo", ".pgpass",
-    "client_secret.json", "secrets.json", "auth.json", "keychain-db", ".ds_store",
+    "client_secret.json", "secrets.json", "auth.json", "keychain-db", ".ds_store", GOAL_FILE_RECOVERY_DIRECTORY,
 ]);
 
 /** 文件读取 HTTP 错误只携带稳定码，不转发宿主路径、系统诊断或正文。 */
@@ -22,7 +23,7 @@ export class GoalFileError extends Error {
 
 export function protectedFileName(name: string): boolean {
     const value = name.toLowerCase().normalize("NFKC");
-    return deniedNames.has(value) || /^\.env(?:$|[.-])/.test(value)
+    return deniedNames.has(value) || value.startsWith(".lazygoal-editor-") || /^\.env(?:$|[.-])/.test(value)
         || /^id_(?:rsa|dsa|ecdsa|ed25519)(?:$|[._-])/.test(value)
         || /\.(?:pem|key|p12|pfx|ppk|kdbx|jks|keystore|keychain(?:-db)?)$/.test(value)
         || /^(?:service[_-]account|client[_-]secret)[._-].*\.json$/.test(value);
@@ -67,11 +68,11 @@ function classify(error: unknown, missingRoot: boolean): never {
     throw new GoalFileError("file_read_unavailable", 503);
 }
 
-type Opened = { handle: FileHandle; path: string; stats: BigIntStats };
+type Opened = { handle: FileHandle; path: string; stats: BigIntStats; parent?: BoundGoalFileRoot };
 
 /** 先识别普通文件/目录再以只读方式打开；已打开句柄必须仍与当前授权路径指向同一节点。 */
 async function withEntry<T>(
-    root: BoundGoalFileRoot, path: string, directory: boolean, read: (entry: Opened) => Promise<T>,
+    root: BoundGoalFileRoot, path: string, directory: boolean, read: (entry: Opened) => Promise<T>, writable = false,
 ): Promise<T> {
     const handles: FileHandle[] = [];
     let missingRoot = true;
@@ -86,6 +87,7 @@ async function withEntry<T>(
         missingRoot = false;
         let current = rootHandle;
         let full = root.path;
+        let parent: BoundGoalFileRoot | undefined;
         const parts = path === "" ? [] : path.split("/");
         for (const [index, part] of parts.entries()) {
             full = join(full, part);
@@ -95,7 +97,11 @@ async function withEntry<T>(
             const needsDirectory = index < parts.length - 1 || directory;
             if (needsDirectory ? !info.isDirectory() : !info.isFile()) throw new GoalFileError("file_not_regular", 415);
             if (info.isFile() && info.nlink !== 1n) throw new GoalFileError("file_access_denied", 403);
-            current = await open(target, flags | (needsDirectory ? constants.O_DIRECTORY : 0));
+            if (writable && !needsDirectory) {
+                const stats = await current.stat({ bigint: true });
+                parent = { path: dirname(full), dev: stats.dev, ino: stats.ino };
+            }
+            current = await open(target, flags | (needsDirectory ? constants.O_DIRECTORY : writable ? constants.O_RDWR : 0));
             handles.push(current);
             if (!sameNode(info, await current.stat({ bigint: true }))) throw new GoalFileError("file_access_denied", 403);
         }
@@ -103,12 +109,14 @@ async function withEntry<T>(
         const validate = async () => {
             if (await realpath(full) !== full || !sameNode(rootStats, await lstat(root.path, { bigint: true }))
                 || !sameNode(stats, await lstat(full, { bigint: true }))) throw new GoalFileError("file_access_denied", 403);
+            if (parent !== undefined && (await realpath(parent.path) !== parent.path
+                || !sameNode(parent, await lstat(parent.path, { bigint: true })))) throw new GoalFileError("goal_root_unmounted", 403);
             if (process.platform === "linux" && await realpath(`/proc/self/fd/${current.fd}`) !== full) {
                 throw new GoalFileError("file_access_denied", 403);
             }
         };
         await validate();
-        const result = await read({ handle: current, path: full, stats });
+        const result = await read({ handle: current, path: full, stats, ...(parent === undefined ? {} : { parent }) });
         await validate();
         return result;
     } catch (error) {
@@ -118,32 +126,61 @@ async function withEntry<T>(
     }
 }
 
+/** 读取和保存共用同一文本边界；磁盘字节不能经替换字符或控制码伪装为文本。 */
+export function decodeGoalText(path: string, bytes: Uint8Array): string {
+    if (bytes.byteLength > GOAL_TEXT_MAX_BYTES) throw new GoalFileError("file_too_large", 413);
+    if (/\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|bz2|xz|7z|tar|wasm|exe|so|dylib|dll|class|sqlite3?|mp[34]|woff2?|ttf|otf)$/i.test(path)) {
+        throw new GoalFileError("file_not_text", 415);
+    }
+    let text: string;
+    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw new GoalFileError("file_not_text", 415); }
+    if (/[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]/u.test(text) || /^(?:%PDF-|GIF8[79]a)/.test(text)) throw new GoalFileError("file_not_text", 415);
+    if (/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/.test(text)) throw new GoalFileError("file_access_denied", 403);
+    return text;
+}
+
+/** 草稿采用一种行结束符；混用时只读，避免保存未编辑的行时改变字节。 */
+export function checkEditableLineEndings(text: string): void {
+    if (new Set(text.match(/\r\n|\r|\n/gu) ?? []).size > 1) throw new GoalFileError("file_mixed_line_endings", 415);
+}
+
+async function verifiedText(path: string, { handle, stats }: Opened) {
+    if (stats.size > GOAL_TEXT_MAX_BYTES) throw new GoalFileError("file_too_large", 413);
+    const bytes = Buffer.alloc(Number(stats.size) + 1);
+    let size = 0;
+    while (size < bytes.length) {
+        const { bytesRead } = await handle.read(bytes, size, bytes.length - size, size);
+        if (!bytesRead) break;
+        size += bytesRead;
+    }
+    const text = decodeGoalText(path, bytes.subarray(0, size));
+    const after = await handle.stat({ bigint: true });
+    if (after.size !== BigInt(size) || stats.mtimeNs !== after.mtimeNs || stats.ctimeNs !== after.ctimeNs || after.nlink !== 1n) {
+        throw new GoalFileError("file_read_unavailable", 503);
+    }
+    return text;
+}
+
 export async function readGoalText(root: BoundGoalFileRoot, path: string): Promise<string> {
     checkRelativePath(path, false);
-    return withEntry(root, path, false, async ({ handle, stats }) => {
-        if (/\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|bz2|xz|7z|tar|wasm|exe|so|dylib|dll|class|sqlite3?|mp[34]|woff2?|ttf|otf)$/i.test(path)) {
-            throw new GoalFileError("file_not_text", 415);
+    return withEntry(root, path, false, entry => verifiedText(path, entry));
+}
+
+/** 只打开已有、当前用户所有的普通文本；返回提交进程重验所需的实际节点与版本。 */
+export async function readWritableGoalText(root: BoundGoalFileRoot, path: string) {
+    checkRelativePath(path, false);
+    return withEntry(root, path, false, async entry => {
+        const { stats, parent } = entry;
+        if (!parent || stats.uid !== BigInt(process.getuid?.() ?? -1)
+            || (stats.mode & 0o200n) === 0n || (stats.mode & 0o7000n) !== 0n) {
+            throw new GoalFileError("file_not_writable", 403);
         }
-        if (stats.size > MAX_BYTES) throw new GoalFileError("file_too_large", 413);
-        const bytes = Buffer.alloc(Number(stats.size) + 1);
-        let size = 0;
-        while (size < bytes.length) {
-            const { bytesRead } = await handle.read(bytes, size, bytes.length - size, size);
-            if (!bytesRead) break;
-            size += bytesRead;
-        }
-        if (size > MAX_BYTES) throw new GoalFileError("file_too_large", 413);
-        const after = await handle.stat({ bigint: true });
-        if (after.size !== BigInt(size) || stats.mtimeNs !== after.mtimeNs || stats.ctimeNs !== after.ctimeNs) {
-            throw new GoalFileError("file_read_unavailable", 503);
-        }
-        let text: string;
-        try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, size)); }
-        catch { throw new GoalFileError("file_not_text", 415); }
-        if (/[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]/u.test(text) || /^(?:%PDF-|GIF8[79]a)/.test(text)) throw new GoalFileError("file_not_text", 415);
-        if (/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/.test(text)) throw new GoalFileError("file_access_denied", 403);
-        return text;
-    });
+        const text = await verifiedText(path, entry);
+        checkEditableLineEndings(text);
+        const stamp = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs, stats.mode, stats.uid, stats.gid].map(String);
+        return { text, parent, leaf: basename(path), stamp, digest: createHash("sha256").update(text).digest("hex") };
+    }, true);
 }
 
 export async function listGoalDirectory(root: BoundGoalFileRoot, path: string) {
