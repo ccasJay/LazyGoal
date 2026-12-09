@@ -712,7 +712,7 @@ describe("desktop project flow", () => {
       };
     });
     await ui.openGoalInSidebar("project-a", goalModelA.intent);
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Goal missing");
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "aria-label", "Goal missing");
     const rejectedCalls = await browser.execute(() => window.__uiHarnessRejectedStreamCalls);
     assert.equal(rejectedCalls, 1, "a rejected subscription must not retry");
     await new Promise((resolve) => setTimeout(resolve, 1_600));
@@ -739,7 +739,7 @@ describe("desktop project flow", () => {
       };
     });
     await ui.openGoalInSidebar("project-a", goalA.intent);
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected", 30_000);
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "data-dock-connection", "linked", 30_000);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));
 
