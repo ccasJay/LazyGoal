@@ -50,6 +50,10 @@ test("pending Save prevents another request or discard; failure keeps the draft 
   assert.equal(store.isSaving("scope", "a"), true);
   assert.equal(store.beginSave("scope", "a"), undefined);
   assert.equal(store.isSaving("another scope", "a"), false);
+  store.change("scope", "a", "original");
+  assert.equal(isDirtyFileDraft(store.read("scope", "a")), false);
+  assert.equal(store.hasUnsavedChanges(), true);
+  store.change("scope", "a", "draft");
   store.discard("scope", "a");
   assert.equal(store.read("scope", "a")?.text, "draft");
   store.failSave("scope", "a", submitted, "Check the disk file.");

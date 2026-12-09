@@ -112,6 +112,6 @@ export function createFileEditorDrafts() {
       views.delete(id);
       if (drafts.delete(id)) notify();
     },
-    hasUnsavedChanges: () => [...drafts.values()].some(isDirtyFileDraft),
+    hasUnsavedChanges: () => [...drafts.values()].some(draft => draft.save?.kind === "saving" || isDirtyFileDraft(draft)),
   };
 }

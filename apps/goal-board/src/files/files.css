@@ -41,12 +41,22 @@
 .files-editor-body { display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
 .files-editor-body[hidden] { display: none; }
 .files-draft-comparison {
+  flex: 1; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column;
+}
+.files-draft-comparison:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px; }
+.files-comparison-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+  min-block-size: 32px; padding-inline: 10px; border-block-end: var(--border-width) solid var(--line);
+  color: var(--text-secondary); font-size: var(--font-size-xs);
+}
+.files-comparison-columns {
   flex: 1; min-block-size: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--border-width); background: var(--line); overflow: auto;
 }
-.files-draft-comparison > div { display: flex; min-block-size: 0; flex-direction: column; background: var(--panel); }
-.files-draft-comparison h4 { margin: 0; padding: 8px 10px; font-size: var(--font-size-xs); border-block-end: var(--border-width) solid var(--line); }
-.files-draft-comparison pre { flex: 1; min-block-size: 0; margin: 0; padding: 8px 10px; overflow: auto; font-size: var(--font-size-xs); }
+.files-comparison-columns > div { display: flex; min-block-size: 0; min-inline-size: 0; flex-direction: column; background: var(--panel); }
+.files-comparison-columns h4 { margin: 0; padding: 8px 10px; font-size: var(--font-size-xs); border-block-end: var(--border-width) solid var(--line); }
+.files-comparison-columns h4 span { margin-inline-start: 8px; color: var(--text-secondary); font-weight: 400; }
+.files-comparison-columns pre { flex: 1; min-block-size: 0; margin: 0; padding: 8px 10px; overflow: auto; font-size: var(--font-size-xs); }
 @container dock-preview (max-width: 480px) {
-  .files-draft-comparison { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(110px, 1fr)); }
+  .files-comparison-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(110px, 1fr)); }
 }

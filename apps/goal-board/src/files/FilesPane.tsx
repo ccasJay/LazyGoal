@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowLeft, Code2, Folder, FolderTree, History } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
@@ -10,6 +10,7 @@ import { fileError } from "./file-errors";
 import { currentRelativePath, type FileTarget } from "./files-state";
 import { requestRange } from "./recorded-code";
 import { fileDraftText, isDirtyFileDraft, type createFileEditorDrafts, type FileDraftView } from "./file-editor-drafts";
+import { FileComparison } from "./FileComparison";
 import "./files.css";
 
 const FileCode = lazy(() => import("./FileCode"));
@@ -34,6 +35,15 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [diskVersion, setDiskVersion] = useState<string>();
   const [comparison, setComparison] = useState<string>();
+  const comparisonId = useId();
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const comparisonRegion = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (comparison !== undefined && document.activeElement === compareButton.current
+      && comparisonRegion.current?.getClientRects().length && !comparisonRegion.current.closest("[inert]")) {
+      comparisonRegion.current.focus({ preventScroll: true });
+    }
+  }, [comparison]);
   const draftPath = current?.path;
   const draft = useSyncExternalStore(editorDrafts.subscribe, () => draftPath === undefined ? undefined : editorDrafts.read(scopeKey, draftPath));
   const dirty = isDirtyFileDraft(draft);
@@ -121,9 +131,13 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
         : "Could not confirm the save. Check the disk file before trying again.");
     });
   };
+  const closeComparison = () => {
+    setComparison(undefined);
+    compareButton.current?.focus({ preventScroll: true });
+  };
   const compareDisk = () => {
-    if (draftPath === undefined || draft === undefined || saving) return;
-    if (comparison !== undefined) { setComparison(undefined); return; }
+    if (draftPath === undefined || draft === undefined || saving || inAction.current) return;
+    if (comparison !== undefined) { closeComparison(); return; }
     runEditorAction("compare", async () => {
       const disk = await browserApi.goalFileEditor(scope.projectId, scope.goalId, draftPath);
       if (disk.path !== draftPath) throw new Error("File location mismatch");
@@ -191,11 +205,13 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
             <span role="status" className="files-draft-status">{draft.save?.kind === "saved"
               ? dirty ? "Saved the submitted version. Newer edits are unsaved." : "Saved to disk."
               : dirty ? "Unsaved changes" : "Editing current file"}</span>
-            <Button variant="default" size="sm" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
+            <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
               {saving ? "Saving…" : "Save"}
             </Button>
-            <Button variant="ghost" size="sm" disabled={checking || saving || editingAction !== null} onClick={compareDisk}>
-              {comparison === undefined ? "Compare with disk" : "Close comparison"}
+            <Button ref={compareButton} variant="ghost" size="sm" disabled={checking || saving}
+              aria-disabled={editingAction !== null || undefined} aria-expanded={comparison !== undefined}
+              aria-controls={comparison === undefined ? undefined : comparisonId} onClick={compareDisk}>
+              {editingAction === "compare" ? "Checking disk…" : comparison === undefined ? "Compare with disk" : "Close comparison"}
             </Button>
             {draft.hasPrevious && !dirty && !saving && !conflict && !failure && <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
             <Button ref={discardButton} variant="ghost" size="sm" disabled={saving || editingAction !== null}
@@ -205,10 +221,8 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "files-draft-conflict" : "files-draft-note"}>{feedback.text}</p>}
         {(failure || conflict) && <p role="alert" className="files-draft-conflict">{failure?.message ??
           "The disk file changed. Your draft was kept. Compare the versions before reloading the disk file."}</p>}
-        {comparison !== undefined && draft && <section className="files-draft-comparison" aria-label="File comparison">
-          <div><h4>On disk</h4><pre tabIndex={0}>{comparison}</pre></div>
-          <div><h4>Your draft</h4><pre tabIndex={0}>{fileDraftText(draft)}</pre></div>
-        </section>}
+        {comparison !== undefined && draft && <FileComparison id={comparisonId} regionRef={comparisonRegion} disk={comparison}
+          draft={fileDraftText(draft)} onClose={closeComparison} />}
         {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
         {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
           <div className="files-editor-body" hidden={comparison !== undefined && draft !== undefined}>
