@@ -103,8 +103,8 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
     ): GoalModelSelection["inputEstimator"] => {
         if (selection !== undefined) return selection.inputEstimator;
         const tokenEstimator = runtime.modelCapabilities?.tokenEstimator;
-        return tokenEstimator !== undefined && "encoding" in tokenEstimator
-            ? { kind: "token-encoding", encoding: tokenEstimator.encoding as "cl100k_base" | "o200k_base" }
+        return tokenEstimator?.encoding !== undefined
+            ? { kind: "token-encoding", encoding: tokenEstimator.encoding }
             : { kind: "character-v1" };
     };
 

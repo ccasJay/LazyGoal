@@ -72,6 +72,8 @@ import {
     resolveModelInputEstimator,
     createModelCapabilities,
     ModelCapabilitiesError,
+    ModelContextHardOverflowError,
+    TokenBudgetPlanner,
     resolveTokenEstimatorEncoding,
     resolveEpochCapacity,
     tryResolveEpochCapacity,
@@ -111,7 +113,7 @@ import {
     resolveWorkspaceHomePaths,
 } from "../../../../packages/config/src/index";
 import { createLlmStageAdapters, type LlmStageAdapters } from "../../../../packages/llm/src/index";
-import type { LLMAdapter } from "../../../../packages/llm-core/src/index";
+import type { LLMAdapter, LLMRequest } from "../../../../packages/llm-core/src/index";
 import {
     createLlmModelCatalog,
     type LlmModelCatalog,
@@ -252,10 +254,7 @@ export function readConversationCharBudget(
     return budget;
 }
 
-export function readModelCapabilities(
-    env: NodeJS.ProcessEnv = process.env,
-    estimator?: ModelInputEstimator,
-): ModelCapabilities | undefined {
+function readModelCapacity(env: NodeJS.ProcessEnv): Pick<ModelCapabilities, "contextWindowTokens" | "maxOutputTokens"> | undefined {
     const windowRaw = env.LLM_CONTEXT_WINDOW_TOKENS;
     const outputRaw = env.LLM_MAX_OUTPUT_TOKENS;
     const encoding = env.LLM_TOKENIZER_ENCODING?.trim();
@@ -276,17 +275,27 @@ export function readModelCapabilities(
         }
         return value;
     };
-    if (!encoding && estimator?.unit !== "token") {
-        throw new ModelCapabilitiesError(
-            "LLM_TOKENIZER_ENCODING is required when the estimator does not provide token counts",
-        );
+    const contextWindowTokens = parse(windowRaw, "LLM_CONTEXT_WINDOW_TOKENS");
+    const maxOutputTokens = parse(outputRaw, "LLM_MAX_OUTPUT_TOKENS");
+    if (maxOutputTokens >= contextWindowTokens) {
+        throw new ModelCapabilitiesError("maxOutputTokens must be less than contextWindowTokens");
     }
+    return { contextWindowTokens, maxOutputTokens };
+}
+
+/** 明确编码才建立 Token 能力；只有容量时保留容量并使用独立的字符兜底。 */
+export function readModelCapabilities(
+    env: NodeJS.ProcessEnv = process.env,
+    estimator?: ModelInputEstimator,
+): ModelCapabilities | undefined {
+    const capacity = readModelCapacity(env);
+    if (capacity === undefined) return undefined;
+    const encoding = env.LLM_TOKENIZER_ENCODING?.trim() || estimator?.encoding;
+    if (encoding === undefined) return undefined;
+    const named = resolveTokenEstimatorEncoding(encoding);
     return createModelCapabilities({
-        contextWindowTokens: parse(windowRaw, "LLM_CONTEXT_WINDOW_TOKENS"),
-        maxOutputTokens: parse(outputRaw, "LLM_MAX_OUTPUT_TOKENS"),
-        tokenEstimator: estimator?.unit === "token"
-            ? estimator
-            : resolveTokenEstimatorEncoding(encoding!),
+        ...capacity,
+        tokenEstimator: estimator?.unit === "token" && estimator.encoding === named.encoding ? estimator : named,
     });
 }
 
@@ -872,14 +881,15 @@ async function assembleRuntimeComposition(
     const conversationCharBudget = readConversationCharBudget(env);
     const configuredEstimator = resolveModelInputEstimator(options.modelInputEstimator);
     const modelCapabilities = readModelCapabilities(env, configuredEstimator);
-    const modelInputEstimator = modelCapabilities?.tokenEstimator ?? configuredEstimator;
+    const envCapacity = readModelCapacity(env);
+    const modelInputEstimator = modelCapabilities?.tokenEstimator ?? resolveModelInputEstimator();
     // 注入适配器时由调用方拥有模型与上下文配置，不读取真实 Home 的设置文件。
     const contextConfig = options.contextConfig
         ?? (options.adapter === undefined ? await loadContextConfig({ homePaths }) : undefined);
     // 选择快照可能来自在线目录且不含容量；此时以该 Goal 所属 Provider 配置声明的窗口为准。
     const configuredContextWindowTokens = (): number | undefined => llmConfig !== undefined && "contextWindowTokens" in llmConfig
         ? llmConfig.contextWindowTokens
-        : modelCapabilities?.contextWindowTokens;
+        : envCapacity?.contextWindowTokens;
     const resolveGoalEpochCapacity = (goal: Goal): EpochCapacity => resolveEpochCapacity({
         modelContextWindowTokens: goal.state.modelSelection?.contextWindowTokens
             ?? configuredContextWindowTokens(),
@@ -1031,7 +1041,7 @@ async function assembleRuntimeComposition(
     const metricsStore = new JsonFileMetricsStore(goalsDirectory);
     const sessionMetricsService = new SessionMetricsService(store, metricsStore, metricsStore, (goal) => tryResolveEpochCapacity({
         modelContextWindowTokens: goal.state.modelSelection?.contextWindowTokens
-            ?? modelCapabilities?.contextWindowTokens,
+            ?? configuredContextWindowTokens(),
         configuredLimitTokens: contextConfig?.epochLimitTokens,
         thresholdPercent: contextConfig?.compactThresholdPercent,
     }));
@@ -1093,9 +1103,8 @@ async function assembleRuntimeComposition(
     const executionStream = new InMemoryExecutionStreamPublisher();
     resources.register({ close: () => executionStream.dispose() });
     const toolPolicy = options.toolPolicy ?? createDefaultToolPolicy();
-    const inputEstimator: GoalModelSelection["inputEstimator"] = modelCapabilities !== undefined
-        && "encoding" in modelCapabilities.tokenEstimator
-        ? { kind: "token-encoding", encoding: (modelCapabilities.tokenEstimator as { encoding: "cl100k_base" | "o200k_base" }).encoding }
+    const inputEstimator: GoalModelSelection["inputEstimator"] = modelCapabilities?.tokenEstimator.encoding !== undefined
+        ? { kind: "token-encoding", encoding: modelCapabilities.tokenEstimator.encoding }
         : { kind: "character-v1" };
     const bootProviderFamily = llmConfig?.provider
         ?? (adapter as { readonly provider?: string } | undefined)?.provider
@@ -1129,12 +1138,9 @@ async function assembleRuntimeComposition(
             } : llmConfig !== undefined && "contextWindowTokens" in llmConfig ? {
                 contextWindowTokens: llmConfig.contextWindowTokens,
                 maxOutputTokens: llmConfig.maxOutputTokens,
-            } : modelCapabilities === undefined ? {
+            } : envCapacity ?? {
                 contextWindowTokens: DEFAULT_GOAL_MODEL_SELECTION.contextWindowTokens!,
                 maxOutputTokens: DEFAULT_GOAL_MODEL_SELECTION.maxOutputTokens!,
-            } : {
-                contextWindowTokens: modelCapabilities.contextWindowTokens,
-                maxOutputTokens: modelCapabilities.maxOutputTokens,
             }),
             inputEstimator,
         };
@@ -1415,15 +1421,21 @@ async function assembleRuntimeComposition(
         },
         compact: async (input) => {
             const prompt = await renderContextCompactionPrompt(input);
-            const response = await modelBinding.current().decideAdapter.generate({
+            const binding = modelBinding.current();
+            const request: LLMRequest = {
                 messages: [
                     { role: "system", content: prompt },
                     { role: "user", content: "Produce the compacted summary now following the instructions above." },
                 ],
-                ...(modelCapabilities === undefined
-                    ? {}
-                    : { maxOutputTokens: modelCapabilities.maxOutputTokens }),
-            });
+                ...(binding.selection.maxOutputTokens === undefined
+                    ? {} : { maxOutputTokens: binding.selection.maxOutputTokens }),
+            };
+            const policy = binding.modelContextPolicy;
+            const overflow = binding.modelCapabilities === undefined
+                ? policy.estimator.estimate(request) > policy.modelInputBudget - policy.responseReserve
+                : new TokenBudgetPlanner(binding.modelCapabilities).measure(request).hardOverflow;
+            if (overflow) throw new ModelContextHardOverflowError();
+            const response = await binding.decideAdapter.generate(request);
             const text = readAssistantText(response).trim();
             return text.length === 0 ? undefined : text;
         },
@@ -1628,8 +1640,8 @@ async function assembleRuntimeComposition(
         contextCompactor,
         modelInputEstimator,
         ...(modelCapabilities === undefined ? {} : { modelCapabilities }),
-        modelContextPolicy,
-        trajectoryContextAssembler,
+        modelContextPolicy: modelBinding.isBound() ? modelBinding.current().modelContextPolicy : modelContextPolicy,
+        trajectoryContextAssembler: modelBinding.isBound() ? modelBinding.current().trajectoryContextAssembler : trajectoryContextAssembler,
         adapter,
         profile,
         profiles,
