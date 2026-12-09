@@ -314,33 +314,92 @@ test("[Adversarial] 脱敏有效性：stdout 输出中模型复述的敏感密�
 // Suite 3: 模拟模型失败断言、退出码与绝不回退至 Working LM
 // =========================================================================
 
-test("[Adversarial] 退出码与单行 JSON 契约：模型故障返回退出码 1，stderr 单行 JSON", async (t) => {
+const REFLECTION_BACKOFF_MS = [1_100, 2_100, 4_100, 8_100, 16_100, 30_100, 30_100];
+
+async function runWithRetryClock(
+    t: TestContext,
+    operation: (signal: AbortSignal) => Promise<number>,
+    delays: readonly number[],
+    requests: () => number,
+): Promise<number> {
+    const control = new AbortController();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const jitter = t.mock.method(Math, "random", () => 0.5);
+    const setTimer = globalThis.setTimeout;
+    const scheduled: number[] = [];
+    let notifyScheduled: (() => void) | undefined;
+    const timer = t.mock.method(globalThis, "setTimeout", (callback: () => void, delay?: number, ...args: unknown[]) => {
+        const handle: ReturnType<typeof setTimer> = Reflect.apply(setTimer, globalThis, [callback, delay, ...args]);
+        scheduled.push(delay ?? 0);
+        notifyScheduled?.();
+        return handle;
+    });
+
+    try {
+        const result = operation(control.signal);
+        for (const [index, delay] of delays.entries()) {
+            if (scheduled.length <= index) {
+                await Promise.race([
+                    new Promise<void>((resolve) => { notifyScheduled = resolve; }),
+                    result.then((code) => assert.fail(`Reflection exited with ${code} before retry delay ${index + 1}`)),
+                ]);
+            }
+            assert.equal(scheduled[index], delay);
+            assert.equal(requests(), index + 1);
+            t.mock.timers.tick(delay - 1);
+            await Promise.resolve();
+            assert.equal(requests(), index + 1, "Do not retry before the scheduled delay");
+            t.mock.timers.tick(1);
+        }
+        // A final extra retry must fail the test rather than leave the result waiting on the mock clock.
+        const code = await Promise.race([
+            result,
+            new Promise<never>((_resolve, reject) => {
+                const unexpectedTimer = () => reject(new Error("Unexpected retry after the last request"));
+                if (scheduled.length > delays.length) unexpectedTimer();
+                else notifyScheduled = unexpectedTimer;
+            }),
+        ]);
+        assert.deepEqual(scheduled, delays);
+        assert.equal(requests(), delays.length + 1);
+        return code;
+    } finally {
+        control.abort();
+        timer.mock.restore();
+        t.mock.timers.reset();
+        jitter.mock.restore();
+    }
+}
+
+test("[Adversarial] 退出码与单行 JSON 契约：模型故障返回退出码 1，stderr 单行 JSON", { timeout: 15_000 }, async (t) => {
     const tempDir = await createTempDir(t, "adv-fail-1-");
     const reqFile = join(tempDir, "request.json");
     await writeFile(reqFile, JSON.stringify({ prompt: "test" }));
 
-    const failureErrors = [
-        new Error("Rate limit exceeded 429"),
-        new Error("API connection timeout"),
-        new Error("500 Internal Server Error"),
-        new Error("Multline\nerror\nmessage\nwith\r\nnewlines"),
+    const failures = [
+        {
+            error: Object.assign(new Error("Rate limit exceeded 429"), {
+                status: 429,
+                headers: { "retry-after": "3" },
+            }),
+            delays: [3_100, 3_100, ...REFLECTION_BACKOFF_MS.slice(2)],
+        },
+        { error: new Error("API connection timeout"), delays: [] },
+        { error: new Error("500 Internal Server Error"), delays: REFLECTION_BACKOFF_MS },
+        { error: new Error("Multline\nerror\nmessage\nwith\r\nnewlines"), delays: [] },
     ];
 
-    for (const err of failureErrors) {
+    for (const { error, delays } of failures) {
         const errors: string[] = [];
         const outputs: string[] = [];
-        const failingAdapter: LLMAdapter = {
-            async generate() {
-                throw err;
-            },
-        };
-
-        const code = await runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
+        const failingAdapter = new MockReflectionLLMAdapter(async () => { throw error; });
+        const code = await runWithRetryClock(t, (signal) => runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
+            signal,
             cwd: tempDir,
             reflectionAdapter: failingAdapter,
             writeOutput: (l) => outputs.push(l),
             writeError: (l) => errors.push(l),
-        });
+        }), delays, () => failingAdapter.receivedRequests.length);
 
         assert.equal(code, 1, "模型失败时退出码必须严格为 1");
         assert.equal(outputs.length, 0, "模型失败时 stdout 不得有输出");
@@ -351,7 +410,7 @@ test("[Adversarial] 退出码与单行 JSON 契约：模型故障返回退出码
         assert.ok(!rawStderr.includes("\n"), "单行 JSON 严禁包含未转义换行符");
         const parsed = JSON.parse(rawStderr);
         assert.equal(parsed.error, "model_error");
-        assert.ok(typeof parsed.message === "string");
+        assert.equal(parsed.message, error.message);
     }
 });
 
@@ -400,68 +459,67 @@ test("[Adversarial] 退出码与单行 JSON 契约：无效请求返回退出码
     }
 });
 
-test("[Adversarial] 物理与逻辑隔离：绝不回退至 Working LM", async (t) => {
+test("[Adversarial] 物理与逻辑隔离：绝不回退至 Working LM", { timeout: 15_000 }, async (t) => {
     const tempDir = await createTempDir(t, "adv-no-fallback-");
     const lazygoalHome = join(tempDir, ".config");
     await mkdir(lazygoalHome, { recursive: true });
-    await writeFile(join(lazygoalHome, "settings.json"), `{
-  "providers": {
-    "openai": {
-      "working": {
-        "apiKey": "sk-working-lm-key",
-        "models": [{ "id": "gpt-4o-working-never-call", "contextWindow": 128000, "maxOutputTokens": 8192 }]
-      },
-      "reflection": {
-        "apiKey": "sk-reflection-lm-key",
-        "models": [{ "id": "gpt-4o-reflection-failing", "contextWindow": 128000, "maxOutputTokens": 8192 }]
-      }
-    }
-  },
-  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working-never-call" },
-  "gepa": { "reflection": { "family": "openai", "name": "reflection", "model": "gpt-4o-reflection-failing" } }
-}
-`);
+    const working = {
+        providers: {
+            "openai-compatible": {
+                "openai-compatible": {
+                    apiKey: "sk-working-lm-key",
+                    baseUrl: "http://127.0.0.1:1/v1",
+                    models: [{ id: "gpt-4o-working-never-call", contextWindow: 128_000 }],
+                },
+            },
+        },
+        selection: { family: "openai-compatible", name: "openai-compatible", model: "gpt-4o-working-never-call" },
+    };
+    const settings = join(lazygoalHome, "settings.json");
+    await writeFile(settings, JSON.stringify({
+        ...working,
+        providers: {
+            ...working.providers,
+            openai: {
+                openai: {
+                    apiKey: "sk-reflection-lm-key",
+                    models: [{ id: "gpt-4o-reflection-failing", contextWindow: 128_000 }],
+                },
+            },
+        },
+        gepa: { reflection: { family: "openai", name: "openai", model: "gpt-4o-reflection-failing" } },
+    }));
 
     const reqFile = join(tempDir, "request.json");
     await writeFile(reqFile, JSON.stringify({ prompt: "Reflect test" }));
 
-    // 跟踪是否有人尝试创建或调用 working profile
-    let workingLmCalled = false;
-    let reflectionLmCalled = false;
-
-    // 注入 Adapter，如果模型是 working 则记录违规
-    const spyAdapter = new MockReflectionLLMAdapter(async (req) => {
-        reflectionLmCalled = true;
-        throw new Error("Reflection LM downstream error 503");
+    const requests: Array<{ authorization: string | null; model: string }> = [];
+    t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const body = JSON.parse(String(init?.body)) as { model: string };
+        requests.push({ authorization: new Headers(init?.headers).get("authorization"), model: body.model });
+        return Response.json({ error: { message: "Reflection service unavailable" } }, { status: 503 });
     });
 
     const errors: string[] = [];
-    const code = await runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
+    const code = await runWithRetryClock(t, (signal) => runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
+        signal,
         cwd: tempDir,
         env: { LAZYGOAL_HOME: lazygoalHome },
-        reflectionAdapter: spyAdapter,
         writeOutput: assert.fail,
         writeError: (l) => errors.push(l),
-    });
+    }), REFLECTION_BACKOFF_MS, () => requests.length);
 
     assert.equal(code, 1);
-    assert.equal(reflectionLmCalled, true, "Reflection LM 必须被调用");
-    assert.equal(workingLmCalled, false, "严禁回退调用 Working LM");
+    assert.equal(errors.length, 1);
+    const parsed = JSON.parse(errors[0]!);
+    assert.equal(parsed.error, "model_error");
+    assert.match(parsed.message, /503/);
+    assert.deepEqual(requests, Array.from({ length: 8 }, () => ({
+        authorization: "Bearer sk-reflection-lm-key",
+        model: "gpt-4o-reflection-failing",
+    })));
 
-    // 再次验证：即使 Reflection Profile 损坏，也直接报 invalid_request (code 2)，绝不回退到 default
-    await mkdir(lazygoalHome, { recursive: true });
-    await writeFile(join(lazygoalHome, "settings.json"), `{
-  "providers": {
-    "openai": {
-      "working": {
-        "apiKey": "sk-working-lm-key",
-        "models": [{ "id": "gpt-4o-working-never-call", "contextWindow": 128000 }]
-      }
-    }
-  },
-  "selection": { "family": "openai", "name": "working", "model": "gpt-4o-working-never-call" }
-}
-`);
+    await writeFile(settings, JSON.stringify(working));
 
     const errorsMissing: string[] = [];
     const codeMissing = await runGepaReflectCli(["gepa", "reflect", "--request", reqFile], {
@@ -476,6 +534,7 @@ test("[Adversarial] 物理与逻辑隔离：绝不回退至 Working LM", async (
     const parsedMissing = JSON.parse(errorsMissing[0]!);
     assert.equal(parsedMissing.error, "invalid_request");
     assert.match(parsedMissing.message, /reflection is not configured/);
+    assert.equal(requests.length, 8, "Missing Reflection configuration must not call Working LM");
 });
 
 // =========================================================================

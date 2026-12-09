@@ -58,14 +58,20 @@ jobs:
       - name: Check sandbox
         run: test -x /usr/bin/sandbox-exec
 
-      - name: Run regression tests
-        run: npm test
-
       - name: Typecheck Goal Server
         run: npx tsc --noEmit -p apps/goal-server/tsconfig.json
 
+      - name: Typecheck Goal Board
+        working-directory: apps/goal-board
+        run: ./node_modules/.bin/tsc --noEmit
+
+      - name: Run regression tests
+        run: npm test
+
+      # Goal Board has already run the typecheck portion of its build.
       - name: Build Web app
-        run: npm run build:web
+        working-directory: apps/goal-board
+        run: ./node_modules/.bin/vite build
 
 
   linux-desktop-preview:
