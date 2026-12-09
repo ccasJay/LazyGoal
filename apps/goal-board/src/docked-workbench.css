@@ -100,6 +100,9 @@
 .main-empty .dock-actions { justify-content: center; }
 .docked-app[data-focus-region="chat"] .dock-chat-header h2 { flex: 1; }
 .docked-app[data-focus-region="chat"] .docked-chat .session { --conversation-width: min(840px, 100%); }
+.docked-app[data-focus-region="chat"] .docked-chat .desktop-composer-area:has(> .session-metrics:not([aria-hidden="true"])) {
+  padding-block-end: 0;
+}
 
 .docked-chat { container: dock-chat / inline-size; }
 .docked-chat .session { --conversation-width: min(840px, 100%); min-block-size: 0; }
