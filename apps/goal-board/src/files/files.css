@@ -9,6 +9,8 @@
 .files-code-host { flex: 1; min-height: 0; overflow: hidden; }
 .files-code-host .cm-editor { height: 100%; font-size: 12px; color: var(--text); }
 .files-code-host .cm-scroller { overflow: auto; }
+.files-code-host .cm-cursor { border-left-color: var(--text); }
+.files-code-host .cm-editor.cm-focused .cm-selectionBackground { background: var(--accent-selected); }
 .files-code-host .cm-gutters, .files-code-host .cm-panels { color: var(--text-secondary); background: var(--surface-wash); border-color: var(--line); }
 .files-code-host .files-located-line { background: var(--accent-selected); }
 
@@ -56,7 +58,6 @@
 .files-comparison-columns > div { display: flex; min-block-size: 0; min-inline-size: 0; flex-direction: column; background: var(--panel); }
 .files-comparison-columns h4 { margin: 0; padding: 8px 10px; font-size: var(--font-size-xs); border-block-end: var(--border-width) solid var(--line); }
 .files-comparison-columns h4 span { margin-inline-start: 8px; color: var(--text-secondary); font-weight: 400; }
-.files-comparison-columns pre { flex: 1; min-block-size: 0; margin: 0; padding: 8px 10px; overflow: auto; font-size: var(--font-size-xs); }
 @container dock-preview (max-width: 480px) {
   .files-comparison-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(110px, 1fr)); }
 }

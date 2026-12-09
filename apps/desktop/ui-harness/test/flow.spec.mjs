@@ -42,6 +42,47 @@ async function composerLayout(relativeToStatusBar = false) {
   }, relativeToStatusBar);
 }
 
+/** 在隔离项目的可写文件上检查 WKWebView 的选择与保存接线；输入法仍须实机人工检查。 */
+async function checkDirectFileEditor(project) {
+  const name = "editor-fixture.txt", source = join(project, name);
+  await writeFile(source, "alpha bravo charlie\n");
+  await ui.click('button[aria-label="Files"]');
+  const tree = await ui.waitForDisplayed('button[aria-label="File Tree"]');
+  if (await tree.getAttribute("aria-pressed") !== "true") await tree.click();
+  await ui.click(`//*[@id="dock-tree"]//*[@role="row"][normalize-space(.)="${name}"]`);
+  const code = '[role="textbox"][aria-label="Current file code"][aria-readonly="false"]';
+  await ui.waitForDisplayed(code);
+  assert.equal(await browser.$('//*[@aria-label="File Preview"]//button[normalize-space(.)="Edit"]').isExisting(), false);
+  const [left, right, y] = await browser.execute(selector => {
+    const line = document.querySelector(`${selector} .cm-line`).firstChild;
+    const position = index => {
+      const range = document.createRange();
+      range.setStart(line, index);
+      range.collapse(true);
+      return range.getBoundingClientRect();
+    };
+    const start = position(6), end = position(11);
+    return [Math.round(start.left) + 1, Math.round(end.left) - 1, Math.round(start.top + start.height / 2)];
+  }, code);
+  const move = x => ({ type: "pointerMove", duration: 0, origin: "viewport", x, y });
+  const dispatch = async actions => {
+    await browser.performActions([{ type: "pointer", id: "file-editor-pointer", parameters: { pointerType: "mouse" }, actions }]);
+    await browser.releaseActions();
+  };
+  const down = { type: "pointerDown", button: 0 }, up = { type: "pointerUp", button: 0 };
+  await dispatch([move(left), down, up]);
+  await ui.waitForDisplayed(".cm-focused .cm-cursor-primary");
+  await dispatch([move(left), down, move(right), up]);
+  await browser.waitUntil(() => browser.execute(() => window.getSelection()?.toString() === "bravo"));
+  await browser.keys("Z");
+  await ui.waitForText(code, "alpha Z charlie");
+  assert.equal(await readFile(source, "utf8"), "alpha bravo charlie\n", "input must not auto-save");
+  await browser.keys(["Meta", "s"]);
+  await ui.waitForText(".files-draft-status", "Saved to disk.");
+  assert.equal(await readFile(source, "utf8"), "alpha Z charlie\n");
+  await ui.saveViewportScreenshot(join(artifacts, "12-direct-code-editor-saved.png"));
+}
+
 async function withUnavailableGoalModelCatalog(check) {
   await browser.execute(() => {
     const fetch = window.fetch;
@@ -787,6 +828,7 @@ describe("desktop project flow", () => {
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));
 
+    await checkDirectFileEditor(projectA);
     await ui.quitApp();
     await waitForProcessesGone(appBinary);
     await waitForProcessesGone(sidecarDirectory);

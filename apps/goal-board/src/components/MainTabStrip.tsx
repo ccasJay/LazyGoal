@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Code2, File, FolderTree, History, ListChecks, ListTree, Network, Pin, X } from "lucide-react";
 import { TabsList, TabsTrigger } from "./ui/tabs";
 import { DockButton } from "./DockChrome";
 import { mainTabTitle, type MainTab, type MainTabs } from "../main-work-area";
+import { isDirtyFileDraft, type createFileEditorDrafts } from "../files/file-editor-drafts";
 
 function TabIcon({ tab }: { tab: MainTab }) {
   if (tab.kind === "architecture") return <Network aria-hidden="true" />;
@@ -15,12 +16,19 @@ function TabIcon({ tab }: { tab: MainTab }) {
 }
 
 /** 主区使用 Radix 手动激活标签；方向键只移动焦点，Delete 关闭所在标签。 */
-export function MainTabStrip({ state, onClose, onPin }: {
+export function MainTabStrip({ state, editorDrafts, filesScopeKey, onClose, onPin }: {
   state: MainTabs;
+  editorDrafts: ReturnType<typeof createFileEditorDrafts>;
+  filesScopeKey: string | null;
   onClose: (id: MainTab["id"], restoreFocus: boolean) => void;
   onPin: (id: MainTab["id"]) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
+  const dirtyTabs = useSyncExternalStore(editorDrafts.subscribe, () => filesScopeKey === null ? "" : state.tabs
+    .filter(tab => tab.kind === "document" && tab.target.kind === "current" && isDirtyFileDraft(editorDrafts.read(filesScopeKey, tab.target.path)))
+    .map(tab => tab.id).join("\n"), () => "");
+  const dirtyIds = new Set(dirtyTabs.split("\n"));
   useLayoutEffect(() => {
     const bar = list.current, active = bar?.querySelector("[data-active]");
     if (!bar || !active || !bar.clientWidth) return;
@@ -31,11 +39,13 @@ export function MainTabStrip({ state, onClose, onPin }: {
   if (state.tabs.length === 0) return <header className="dock-header main-tabbar"><h2>Main Work Area</h2></header>;
 
   return <TabsList className="main-tabbar" ref={list} aria-label="Main work area tabs">
-    {state.tabs.map(tab => {
+    {state.tabs.map((tab, index) => {
       const { title, label, path } = mainTabTitle(tab);
       const preview = tab.kind === "document" && tab.preview;
+      const dirtyDescription = dirtyIds.has(tab.id) ? `${descriptionId}-${index}` : undefined;
       return <div className="main-tab" key={tab.id} data-active={state.active === tab.id || undefined} data-preview={preview || undefined}>
-        <TabsTrigger className="main-tab-trigger" data-main-tab={tab.id} value={tab.id} aria-label={label} title={path && label !== title ? `${label} — ${path}` : path ?? title}
+        <TabsTrigger className="main-tab-trigger" data-main-tab={tab.id} value={tab.id} aria-label={label} aria-describedby={dirtyDescription}
+          title={path && label !== title ? `${label} — ${path}` : path ?? title}
           onDoubleClick={() => { if (preview) onPin(tab.id); }}
           onKeyDown={event => {
             if (event.key === "Delete") {
@@ -43,7 +53,9 @@ export function MainTabStrip({ state, onClose, onPin }: {
             }
           }}>
           <TabIcon tab={tab} /><span>{title}</span>
+          {dirtyDescription && <span className="main-tab-dirty" aria-hidden="true" />}
         </TabsTrigger>
+        {dirtyDescription && <span id={dirtyDescription} className="sr-only">Unsaved changes</span>}
         {preview && <DockButton label={`Pin ${label}`} className="main-tab-action" onClick={() => onPin(tab.id)}>
           <Pin aria-hidden="true" />
         </DockButton>}

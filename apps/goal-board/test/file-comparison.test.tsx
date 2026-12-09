@@ -13,7 +13,7 @@ test("long files open at the first differing line with bounded excerpts on both 
   assert.match(comparison.excerpts?.draft.text ?? "", /edited 120/);
   assert.doesNotMatch(comparison.excerpts?.disk.text ?? "", /text 135/);
   const rendered = renderToStaticMarkup(<FileComparison id="comparison" regionRef={null}
-    disk={lines.join("\n")} draft={edited.join("\n")} onClose={() => {}} />);
+    disk={lines.join("\n")} draft={edited.join("\n")} path="fixture.txt" onClose={() => {}} />);
   assert.match(rendered, /First difference: line 120/);
   assert.match(rendered, /Show full files/);
   assert.match(rendered, /aria-label="File comparison"/);

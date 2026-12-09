@@ -55,9 +55,13 @@ export function createFileEditorDrafts() {
       const id = key(scope, path);
       if (!drafts.has(id)) keep(id, fromSource(source, ++generation));
     },
-    change(scope: string, path: string, text: string) {
+    change(scope: string, path: string, text: string, opened?: Source) {
       const id = key(scope, path);
       const draft = drafts.get(id);
+      if (draft === undefined && opened !== undefined && text !== editorText(opened.text)) {
+        keep(id, { ...fromSource(opened, ++generation), text });
+        return;
+      }
       if (draft !== undefined && text !== draft.text) {
         keep(id, { ...draft, text, save: draft.save?.kind === "saved" ? undefined : draft.save });
       }
