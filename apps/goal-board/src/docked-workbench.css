@@ -13,7 +13,7 @@
 .docked-slot[data-dock-slot="tree"] { grid-area: tree; background: var(--surface); }
 .docked-slot[data-dock-slot="details"] { grid-area: details; }
 .docked-slot[data-dock-slot="stage"] { grid-area: stage; }
-.docked-app .docked-workspace { padding: 0; }
+.docked-app .docked-workspace { padding: 0; container: dock-workspace / inline-size; }
 .docked-workspace .workspace-sidebar-content { padding-inline: 7px; padding-block-end: 5px; }
 .docked-app .workspace-brand-row {
   display: flex; justify-content: space-between; margin: 0 -7px 6px;
@@ -27,6 +27,9 @@
 .docked-app .dock-nav-hide { margin-inline-start: auto; }
 .docked-app .workspace-quick-actions { margin-block-end: 8px; }
 .docked-app .workspace-search kbd { font-size: 10px; }
+@container dock-workspace (max-width: 192px) {
+  .docked-app .workspace-search kbd { display: none; }
+}
 .docked-app .workspace-project-name { min-width: 0; }
 
 .docked-app .dock-header {
@@ -166,3 +169,16 @@
 .docked-details { position: relative; }
 .dock-side-resize { position: absolute; inset: 0 auto 0 0; inline-size: 6px; z-index: 2; cursor: col-resize; touch-action: none; }
 .dock-side-resize:is(:hover, :focus-visible, :active) { box-shadow: inset 1px 0 var(--focus-ring); outline: none; }
+
+.dock-column-resize {
+  position: relative; z-index: 2; justify-self: end; inline-size: 10px;
+  transform: translateX(50%); touch-action: none; cursor: col-resize;
+}
+.dock-column-resize[data-column="tree"] { justify-self: start; transform: translateX(-50%); }
+.dock-column-resize::after {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 50%;
+  inline-size: var(--border-width); pointer-events: none;
+}
+.dock-column-resize:is(:hover, :focus-visible, [data-dragging]) { outline: none; }
+.dock-column-resize:is(:hover, :focus-visible, [data-dragging])::after { background: var(--focus-ring); }
+.dock-column-resize:focus-visible::after { box-shadow: 0 0 0 var(--border-width) var(--focus-ring); }

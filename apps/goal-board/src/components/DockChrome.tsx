@@ -1,7 +1,7 @@
-import { forwardRef, useRef, type ReactNode } from "react";
+import { forwardRef, useRef, useState, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import type { DockPanel } from "../dock-layout";
+import type { DockColumn, DockColumnBoundary, DockPanel } from "../dock-layout";
 import { DEFAULT_GOAL_INFORMATION, GOAL_INFORMATION_MIN_WIDTH } from "../goal-information-layout";
 
 /** 永远使用无障碍名称；说明只在悬停或键盘聚焦时显示。 */
@@ -17,6 +17,73 @@ export const DockButton = forwardRef<HTMLButtonElement, Omit<ButtonProps, "size"
   </Tooltip>
 ));
 DockButton.displayName = "DockButton";
+
+/** 工作台分隔线：鼠标、触控和键盘都操作同一可见边界。 */
+export function DockColumnResize({ column, label, boundary, onResize, onCancel, onReset }: {
+  column: DockColumn;
+  label: string;
+  boundary: DockColumnBoundary;
+  onResize: (width: number, commit: boolean) => void;
+  onCancel: () => void;
+  onReset: () => void;
+}) {
+  const drag = useRef<{ id: number; startX: number; startWidth: number; resize: typeof onResize; cancel: typeof onCancel } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const direction = column === "tree" ? -1 : 1;
+  const cancel = () => {
+    const active = drag.current;
+    if (active === null) return;
+    drag.current = null;
+    setDragging(false);
+    active.cancel();
+  };
+  return <div role="separator" className="dock-column-resize" data-column={column} data-dragging={dragging || undefined}
+    tabIndex={0} style={{ gridArea: column }} title={`Resize ${label} (double-click to reset)`}
+    aria-controls={`dock-${column}`} aria-label={`Resize ${label}`} aria-orientation="vertical"
+    aria-valuemin={boundary.min} aria-valuemax={boundary.max} aria-valuenow={boundary.width}
+    aria-valuetext={`${boundary.width} pixels`}
+    onPointerDown={event => {
+      if (event.button !== 0 || !event.isPrimary || drag.current !== null) return;
+      event.preventDefault();
+      drag.current = { id: event.pointerId, startX: event.clientX, startWidth: boundary.width, resize: onResize, cancel: onCancel };
+      event.currentTarget.focus({ preventScroll: true });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDragging(true);
+    }}
+    onPointerMove={event => {
+      const active = drag.current;
+      if (active?.id === event.pointerId) active.resize(active.startWidth + direction * (event.clientX - active.startX), false);
+    }}
+    onPointerUp={event => {
+      const active = drag.current;
+      if (active?.id !== event.pointerId) return;
+      drag.current = null;
+      setDragging(false);
+      active.resize(active.startWidth + direction * (event.clientX - active.startX), true);
+    }}
+    onPointerCancel={event => { if (drag.current?.id === event.pointerId) cancel(); }}
+    onLostPointerCapture={event => { if (drag.current?.id === event.pointerId) cancel(); }}
+    onDoubleClick={onReset}
+    onKeyDown={event => {
+      if (drag.current !== null) {
+        if (event.key === "Escape") {
+          event.preventDefault(); event.stopPropagation();
+          const id = drag.current.id;
+          cancel();
+          if (event.currentTarget.hasPointerCapture(id)) event.currentTarget.releasePointerCapture(id);
+        }
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const step = event.shiftKey ? 40 : 16;
+      const value = event.key === "ArrowLeft" ? boundary.width - direction * step
+        : event.key === "ArrowRight" ? boundary.width + direction * step
+        : event.key === "Home" ? boundary.min : event.key === "End" ? boundary.max : undefined;
+      if (value === undefined) return;
+      event.preventDefault();
+      onResize(value, true);
+    }} />;
+}
 
 /** 保留 Goal information 已提供的宽度拖拽和键盘调整。 */
 export function DockSideResize({ width, max, onResize }: {
