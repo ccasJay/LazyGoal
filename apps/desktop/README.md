@@ -69,6 +69,24 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
 
+### 手动试用离线模型回复
+
+在仓库根目录运行 `node scripts/offline-model.mjs`。终端打印本次的 `http://127.0.0.1:<port>/v1`；保持运行，按 Ctrl+C 关闭。这个开发端点不随应用启动，也不需要模型账号。
+
+在已配置好开发环境的 macOS 上，从另一个终端在仓库根目录启动**独立测试实例**，不要打开日常使用的项目：
+
+```bash
+demo="$(mktemp -d)"
+mkdir "$demo/home" "$demo/project"
+printf 'Test project: %s\n' "$demo/project"
+LAZYGOAL_HOME="$demo/home" npm run desktop
+```
+
+1. 在 **Settings → AI → Add Provider → Custom provider → OpenAI compatible** 中新建连接，填入上一步打印的端点，API key 只填 `offline-only`。添加 `offline-reply` 和 `offline-error` 两个模型，测试容量填上下文 `128000`、最大输出 `4096`。
+2. 打开空的测试项目，以 `offline-reply` 发送一条合成 Goal，观察三段正文逐步出现并最终只提交一条回复。换成 `offline-error` 可查看模型调用失败；它总是返回 HTTP 400，而不生成答复。
+
+回复与输入无关；端点只接受本机请求，不转发或记录提示、不调用工具、不支持结构化输出。Linux 发行预览仍不能执行 Goal。无需窗口时，可用 `node --import tsx --test apps/goal-server/test/offline-model.integration.test.ts` 在临时目录验证实际模型适配器和无界面 Runtime。
+
 ### Linux 启动预览（WebdriverIO）
 
 Linux 验收直接启动从 amd64 `.deb` 解包出的生产应用，用外部 `tauri-driver` 和 `WebKitWebDriver` 读取原生 WebView。它不启用 `ui-harness` feature、不加载测试 IPC，也不用 Chrome 替代原生窗口；现有 macOS harness 不变。
