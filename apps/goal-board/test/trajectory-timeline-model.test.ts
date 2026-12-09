@@ -8,6 +8,7 @@ import {
   timelineSpan,
   timelineStepBoundaries,
   timelineTimesValid,
+  timelineWheelScrollLeft,
 } from "../src/trajectory-timeline-model.js";
 
 function entry(sequence: number, occurredAt: string, overrides: Partial<BrowserTrajectoryEntry> = {}): BrowserTrajectoryEntry {
@@ -88,4 +89,21 @@ test("step boundaries mark the first event of each later step", () => {
   assert.equal(boundaries.length, 1);
   const firstStepOne = timelineSpan(primary[3]!, 3, primary, "sequence", false, 900);
   assert.equal(boundaries[0], firstStepOne.left);
+});
+
+test("wheel zoom after panning preserves the content under the pointer in both directions", () => {
+  // Measured wide viewport: the pointer is at 40% of the viewport, but 69.44% of the panned track.
+  const anchor = { trackWidth: 2268, scrollLeft: 1113, pointerOffset: 462 };
+  const next = timelineWheelScrollLeft(anchor, 2972, 1155);
+  assert.ok(Math.abs(next - 1601.8888889) < 0.001);
+  assert.equal((next + 462) / 2972, (1113 + 462) / 2268);
+  assert.ok(Math.abs(timelineWheelScrollLeft({ ...anchor, trackWidth: 2972, scrollLeft: next }, 2268, 1155) - 1113) < 1e-8);
+});
+
+test("Fit and out-of-range zoom anchors clamp to the physical track edges", () => {
+  assert.equal(timelineWheelScrollLeft({ trackWidth: 3000, scrollLeft: 0, pointerOffset: 900 }, 2000, 1000), 0);
+  assert.equal(timelineWheelScrollLeft({ trackWidth: 3000, scrollLeft: 2000, pointerOffset: 0 }, 2000, 1000), 1000);
+  assert.equal(timelineWheelScrollLeft({ trackWidth: 3000, scrollLeft: 1600, pointerOffset: 400 }, 1000, 1000), 0);
+  const fractional = timelineWheelScrollLeft({ trackWidth: 1000, scrollLeft: 0, pointerOffset: 500.5 }, 2000, 1000);
+  assert.ok(Math.abs(fractional - 500.5) < 1e-8);
 });

@@ -155,6 +155,19 @@ export function timelineContentWidth(
   return Math.max(width, Math.round(width * Math.max(1, zoom)));
 }
 
+/** 鼠标锚定的是旧轨道上的内容坐标，而不是鼠标在可见窗口中的百分比。 */
+export interface TimelineWheelAnchor {
+  readonly trackWidth: number;
+  readonly scrollLeft: number;
+  readonly pointerOffset: number;
+}
+
+/** 缩放后在原指针位置展示同一内容；只有碰到轨道端点时才限制滚动。 */
+export function timelineWheelScrollLeft(anchor: TimelineWheelAnchor, nextWidth: number, viewportWidth: number): number {
+  const fraction = (anchor.scrollLeft + anchor.pointerOffset) / Math.max(1, anchor.trackWidth);
+  return Math.max(0, Math.min(nextWidth - viewportWidth, fraction * nextWidth - anchor.pointerOffset));
+}
+
 function sequenceSpan(
   index: number,
   count: number,

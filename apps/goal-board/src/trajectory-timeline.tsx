@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import type { BrowserTrajectoryEntry } from "../../../packages/web-contracts/src/index";
 import {
   primaryTimelineEntries,
@@ -8,6 +8,8 @@ import {
   timelineSpan,
   timelineStepBoundaries,
   timelineTimesValid,
+  timelineWheelScrollLeft,
+  type TimelineWheelAnchor,
   type TrajectoryTimelineMode,
   type TrajectoryTimelineRange,
 } from "./trajectory-timeline-model";
@@ -104,9 +106,12 @@ export function TrajectoryTimeline({
   const drag = useRef<{ pointerId: number; startX: number; startClientX: number; moved: boolean } | null>(null);
   const pan = useRef<{ pointerId: number; startClientX: number; startScrollLeft: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const pendingAnchor = useRef<{ fraction: number; offset: number } | null>(null);
+  const pendingAnchor = useRef<TimelineWheelAnchor | null>(null);
   const width = timelineContentWidth(viewportWidth, mode, zoom);
-  const selected = selectedSequence === null ? null : events.find(entry => entry.sequence === selectedSequence) ?? null;
+  const selectedIndex = selectedSequence === null ? -1 : events.findIndex(entry => entry.sequence === selectedSequence);
+  const selectedSpan = selectedIndex < 0 ? null : timelineSpan(events[selectedIndex]!, selectedIndex, events, mode, compact, width);
+  const selectedLeft = selectedSpan?.left;
+  const selectedRight = selectedSpan === null ? undefined : selectedSpan.left + selectedSpan.width;
 
   useEffect(() => {
     const element = viewport.current;
@@ -128,40 +133,36 @@ export function TrajectoryTimeline({
         element.scrollLeft += event.deltaX;
         return;
       }
-      const rect = element.getBoundingClientRect();
-      const anchor = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, element.clientWidth)));
       const next = Math.max(1, Math.min(4, zoom * Math.exp(-event.deltaY * .0015)));
       if (Math.abs(next - zoom) < .0001) return;
-      pendingAnchor.current = { fraction: anchor, offset: event.clientX - rect.left };
+      const pointerX = event.clientX - element.getBoundingClientRect().left - element.clientLeft;
+      pendingAnchor.current = {
+        trackWidth: track.current?.getBoundingClientRect().width ?? element.scrollWidth,
+        scrollLeft: element.scrollLeft,
+        pointerOffset: Math.max(0, Math.min(element.clientWidth, pointerX)),
+      };
       onZoomChange(next);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, [mode, onZoomChange, zoom]);
 
-  const ensureSelectedVisible = useCallback(() => {
-    const element = viewport.current;
-    if (element === null || selected === null) return;
-    const index = events.findIndex(entry => entry.sequence === selected.sequence);
-    if (index < 0) return;
-    const span = timelineSpan(selected, index, events, mode, compact, width);
-    const margin = 20;
-    if (span.left < element.scrollLeft + margin) element.scrollLeft = Math.max(0, span.left - margin);
-    else if (span.left + span.width > element.scrollLeft + element.clientWidth - margin) {
-      element.scrollLeft = Math.min(element.scrollWidth - element.clientWidth, span.left + span.width - element.clientWidth + margin);
-    }
-  }, [compact, events, mode, selected, width]);
-
   useLayoutEffect(() => {
     const element = viewport.current;
     if (element === null) return;
     const anchor = pendingAnchor.current;
     if (anchor !== null) {
-      element.scrollLeft = Math.max(0, anchor.fraction * width - anchor.offset);
+      element.scrollLeft = timelineWheelScrollLeft(anchor, width, element.clientWidth);
       pendingAnchor.current = null;
+      return; // 主动滚轮缩放不能又被已有选中事件拉回；新的事件选择仍会定位。
     }
-    ensureSelectedVisible();
-  }, [ensureSelectedVisible, selectedSequence, width]);
+    if (selectedLeft === undefined || selectedRight === undefined) return;
+    const margin = 20;
+    if (selectedLeft < element.scrollLeft + margin) element.scrollLeft = Math.max(0, selectedLeft - margin);
+    else if (selectedRight > element.scrollLeft + element.clientWidth - margin) {
+      element.scrollLeft = Math.min(element.scrollWidth - element.clientWidth, selectedRight - element.clientWidth + margin);
+    }
+  }, [selectedSequence, selectedLeft, selectedRight, width, zoom]);
 
   const contentX = (clientX: number): number => {
     const rect = track.current?.getBoundingClientRect();
