@@ -6,6 +6,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Button } from "../components/ui/button";
+import { sourceLineNumber } from "./files-state";
 
 const syntaxColors = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--accent-ink)" }, { tag: tags.string, color: "var(--success)" },
@@ -27,8 +28,8 @@ async function languageFor(path: string) {
   return [];
 }
 
-export default function ReadOnlyCode({ text, path, label, firstLine = 1, locate, focus = false }: {
-  text: string; path: string; label: string; firstLine?: number; locate?: number; focus?: boolean;
+export default function ReadOnlyCode({ text, path, label, firstLine = 1, lastRecordedLine, locate, focus = false }: {
+  text: string; path: string; label: string; firstLine?: number; lastRecordedLine?: number; locate?: number; focus?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -39,7 +40,7 @@ export default function ReadOnlyCode({ text, path, label, firstLine = 1, locate,
       EditorState.readOnly.of(true), EditorView.editable.of(false),
       EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true",
         "aria-readonly": "true", "aria-label": label, spellcheck: "false" }),
-      lineNumbers({ formatNumber: number => String(firstLine + number - 1) }),
+      lineNumbers({ formatNumber: number => sourceLineNumber(number, firstLine, lastRecordedLine) }),
       search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]), language.of([]),
       syntaxHighlighting(syntaxColors),
     ] });
@@ -59,7 +60,7 @@ export default function ReadOnlyCode({ text, path, label, firstLine = 1, locate,
       if (editor.current === view) view.dispatch({ effects: language.reconfigure(extension) });
     }).catch(() => { /* 无语言块仍可按纯文本阅读。 */ });
     return () => { editor.current = null; view.destroy(); };
-  }, [text, path, label, firstLine, locate, focus]);
+  }, [text, path, label, firstLine, lastRecordedLine, locate, focus]);
   return <div className="files-code-view">
     <Button className="files-find" variant="ghost" size="sm" onClick={() => { if (editor.current) openSearchPanel(editor.current); }}>Find in file</Button>
     <div className="files-code-host" ref={host} />

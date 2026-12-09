@@ -87,7 +87,7 @@ export default function FilesPane({ scope, target, layout, onClose }: {
           {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
           {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
             <ReadOnlyCode path={entryPath} text={record?.text ?? result!.text!} label={record ? "Recorded code" : "Current file code"}
-              firstLine={record?.startLine} locate={invalidLine ? undefined : line} focus />
+              firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} focus />
           </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
             <Button variant="outline" size="sm" onClick={() => setReload(n=>n+1)}>Reload file</Button></div> :
             <p className="ui-empty" role="status">Reading file…</p>}

@@ -23,3 +23,9 @@ export function currentRelativePath(path: string, root: string | undefined): str
   if (!relative || relative.split("/").some(part => !part || part === "." || part === "..")) return undefined;
   return relative;
 }
+
+/** 行尾换行属于记录正文；编辑器产生的最后一个空行不能冒充下一行已提交的源码。 */
+export function sourceLineNumber(editorLine: number, firstLine: number, lastRecordedLine?: number): string {
+  const original = firstLine + editorLine - 1;
+  return lastRecordedLine !== undefined && original > lastRecordedLine ? "" : String(original);
+}
