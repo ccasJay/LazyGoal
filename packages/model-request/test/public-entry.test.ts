@@ -253,3 +253,18 @@ test("createStageMessages 生成带来源标记的临时阶段消息且不修改
     assert.match(readModelMessageText(messages[0]!), /"source":"runtime_think_request"/);
     assert.match(readModelMessageText(messages[2]!), /"source":"runtime_feedback"/);
 });
+
+test("Skill 正文进入最终预算，无法容纳时不静默移除", async () => {
+    const marker = "Z".repeat(100_000);
+    const read = async () => ({ catalog: [], active: { id: "global:guide", version: "f".repeat(64), body: marker } });
+    const current = goal();
+    const small = { ...current, state: { ...current.state, modelSelection: { ...DEFAULT_GOAL_MODEL_SELECTION, contextWindowTokens: 20_000, maxOutputTokens: 1_000 } } };
+    const capability = createModelCapabilities({ contextWindowTokens: 20_000, maxOutputTokens: 1_000,
+        tokenEstimator: createTokenModelInputEstimator(value => JSON.stringify(value).length) });
+    for (const capabilities of [undefined, capability]) {
+        await assert.rejects(buildStepRequest(small, [], renderer(), new DropOldestContextCompactor(), undefined,
+            createEmptyWorkingMemory(), assembler(), undefined, capabilities, "decide", undefined, undefined, [], read,
+            createModelContextBudgetPolicy({ modelInputBudget: 20_000, responseReserve: 1_000 })),
+        error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "skill");
+    }
+});

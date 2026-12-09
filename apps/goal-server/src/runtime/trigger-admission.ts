@@ -3,7 +3,7 @@ import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { LLMAdapter, LLMRequest } from "../../../../packages/llm-core/src/index";
 import { normalizeProjectionSchema } from "../../../../packages/model-contracts/src/index";
 import { triggerAdmissionBinding } from "../../../../packages/model-contracts/src/generated/trigger-admission-binding";
-import type { Goal, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
+import { applyUserSkillSelection, type Goal, type GoalTriggerContext } from "../../../../packages/runtime/src/domain";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
@@ -221,6 +221,7 @@ async function admitStoredWorkTrigger(
         const title = trigger.name.trim();
         const candidate: Goal = {
             ...created.goal,
+            state: applyUserSkillSelection(created.goal.state, acceptDirectUserWork ? trigger.payload.skillSelection : undefined),
             definition: {
                 ...created.goal.definition,
                 ...(title.length === 0 ? {} : { title }),

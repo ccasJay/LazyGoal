@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { BrowserGoalSessionState, BrowserSessionInputCommand } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalSessionState, BrowserSessionInputCommand, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
 import type { ControlIntents } from "./useControlIntents";
 
 type QueueCommand =
@@ -42,7 +42,9 @@ export function useQueue({
             ? "The queue is full. Remove a queued message and try again."
             : receipt.error === "TEXT_TOO_LARGE"
               ? "Shorten this message and try again."
-              : "The queue action could not be applied.");
+              : receipt.error === "skill_unavailable" || receipt.error === "SKILL_UNAVAILABLE"
+                ? "This skill is unavailable or has changed. Choose it again or remove the skill before sending."
+                : "The queue action could not be applied.");
         await onRefreshSession();
         return false;
       }
@@ -56,9 +58,10 @@ export function useQueue({
 
   return {
     busy: busy || uncertain,
-    enqueue: (content: string) => session === null
+    enqueue: (content: string, skillSelection?: BrowserSkillSelection | null) => session === null
       ? Promise.resolve(false)
-      : submit({ kind: "message", delivery: "queue", runId: session.currentRunId, content }),
+      : submit({ kind: "message", delivery: "queue", runId: session.currentRunId, content,
+        ...(skillSelection === undefined ? {} : { skillSelection }) }),
     continueQueue: () => submit({ kind: "queue_control", action: "continue", queueRevision }),
     clearQueue: () => submit({ kind: "queue_control", action: "clear", queueRevision }),
     removeQueuedInput: (messageId: string) => submit({ kind: "queue_control", action: "remove", messageId, queueRevision }),

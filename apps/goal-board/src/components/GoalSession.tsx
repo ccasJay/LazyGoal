@@ -24,7 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collap
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
-import type { BrowserGoalListItem, BrowserPermissionExemptionSummary } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalListItem, BrowserPermissionExemptionSummary, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
 import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
@@ -53,6 +53,8 @@ import type { GoalScopeBlock } from "../desktop-project-presentation";
 import { SessionTimeline } from "./SessionTimeline";
 import { collectActivityProjections } from "../collect-activity-projections";
 import type { ActivityGroup } from "../activity-projector";
+import { skillTaskText, type ComposerSkillControls } from "../composer-skills";
+import { useRuntimeSkills } from "../hooks/useRuntimeSkills";
 
 export function GoalSession({
   activeGoal,
@@ -60,6 +62,8 @@ export function GoalSession({
   workspaceRoot,
   draftText,
   onDraftTextChange,
+  draftSkill,
+  onDraftSkillChange,
   onSelectGoal,
   onViewArchitecture,
   onChangeArchive,
@@ -87,6 +91,8 @@ export function GoalSession({
   workspaceRoot: string | undefined;
   draftText: string;
   onDraftTextChange: React.Dispatch<React.SetStateAction<string>>;
+  draftSkill?: BrowserSkillSelection | null;
+  onDraftSkillChange: React.Dispatch<React.SetStateAction<BrowserSkillSelection | null | undefined>>;
   onSelectGoal: (goalId: string) => void;
   onViewArchitecture: () => void;
   onChangeArchive?: (goal: BrowserGoalListItem, archived: boolean) => Promise<void>;
@@ -258,19 +264,21 @@ export function GoalSession({
   };
 
   /** 在会话输入框内先识别输入模式与 Slash 命令，再决定是否作为普通消息提交。 */
-  const submitSessionMessage = async (content: string): Promise<boolean> => {
+  const submitSessionMessage = async (content: string, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
     if (composerMode === "spec") {
       const ok = await onSubmitSpec(content);
       if (ok) setComposerMode("default");
       return ok;
     }
-    if (content.trim() === "/spec") {
+    if (skillSelection === undefined && content.trim() === "/spec") {
       setComposerMode("spec");
       setContinuationText("");
       setCommandError(null);
       return false;
     }
-    const dispatched = await dispatchBrowserInput(content);
+    const dispatched = skillSelection === undefined || content.trimStart().startsWith("//")
+      ? await dispatchBrowserInput(content)
+      : { kind: "text" as const, content };
     if (dispatched.kind === "error") {
       setCommandError(dispatched.message);
       return false;
@@ -298,7 +306,7 @@ export function GoalSession({
         return false;
       }
     }
-    return onSubmitContinuation(content, thinkingEffort.value);
+    return onSubmitContinuation(content, thinkingEffort.value, skillSelection);
   };
 
   const stopFacts = selectStopFacts({
@@ -366,6 +374,23 @@ export function GoalSession({
   );
   const followUpDraft = useFollowUpDraft(followUpDrafts, projectId, session?.goalId ?? null);
   const { text: continuationText, update: setContinuationText, clearSubmitted } = followUpDraft;
+  const skillCallSequence = activityPage?.items.reduce((latest, item) =>
+    item.type === "fact" && item.runId === session?.currentRunId && item.tool?.toolId === "load_skill"
+      ? Math.max(latest, item.position.sequence) : latest, 0);
+  const skillScope = projectId !== "" && (draftSessionOpen || session !== null) ? projectId : undefined;
+  const runtimeSkills = useRuntimeSkills(skillScope, draftSessionOpen ? undefined : session?.goalId,
+    session === null || draftSessionOpen ? undefined : `${session.currentRunId}:${skillCallSequence ?? ""}:${session.runStatus}`);
+  const newGoalSkills: ComposerSkillControls | undefined = skillScope === undefined ? undefined : {
+    ...runtimeSkills,
+    selection: draftSkill,
+    select: (skill, removePrefixThrough) => {
+      onDraftSkillChange(skill);
+      if (removePrefixThrough !== undefined) onDraftTextChange(text => skillTaskText(text, removePrefixThrough));
+    },
+  };
+  const nextRunSkills: ComposerSkillControls | undefined = skillScope === undefined ? undefined : {
+    ...runtimeSkills, selection: followUpDraft.skill, select: followUpDraft.selectSkill,
+  };
   const [steerText, setSteerText] = useState("");
   const [preferQueue, setPreferQueue] = useState(false);
   const [composerMode, setComposerMode] = useState<ComposerMode>("default");
@@ -625,7 +650,12 @@ export function GoalSession({
                   </div>
                   <div className="desktop-stop-slot" />
                 </>}
-                onSubmit={(content) => onSubmitDraftMessage(content, thinkingEffort.value)}
+                skills={newGoalSkills}
+                onSubmit={(content, skillSelection) => onSubmitDraftMessage(content, thinkingEffort.value, skillSelection)}
+                onDraftSent={(includedSkill) => {
+                  onDraftTextChange(current => current === draftText ? "" : current);
+                  if (includedSkill) onDraftSkillChange(current => current === draftSkill ? undefined : current);
+                }}
                 submitBlocked={draftModelId === null || scopeBlocked}
                 submitBlockedReason={draftSubmitBlockedReason}
               />
@@ -1005,6 +1035,7 @@ export function GoalSession({
                   onDraftChange={setContinuationText}
                   onDraftSent={clearSubmitted}
                   onSubmit={submitSessionMessage}
+                  skills={nextRunSkills}
                   submitBlocked={scopeBlocked}
                   permissionControls={renderPermissionControl(true)}
                   supervisor={session.supervisor === true}
@@ -1044,6 +1075,8 @@ export function GoalSession({
                     draftValue={continuationText}
                     onDraftChange={setContinuationText}
                     onDraftSent={clearSubmitted}
+                    skills={(delivery === "queue" || delivery === "continue") ? nextRunSkills : undefined}
+                    activeSkills={runtimeSkills.list}
                     textareaRef={continuationTextareaRef}
                     allowedCommands={continuationAvailable ? continuationAllowedCommands : []}
                     composerMode={continuationAvailable ? composerMode : "default"}

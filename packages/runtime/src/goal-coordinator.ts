@@ -13,7 +13,7 @@ import type {
     RunWaitingFor,
 } from "./domain";
 import type { AgentProfile } from "./agent-profile";
-import { createRun, isRunEnded, resolveWaitingFor } from "./domain";
+import { applyUserSkillSelection, createRun, isRunEnded, resolveWaitingFor, type SkillSelection } from "./domain";
 import type { GoalUserAction } from "./trigger";
 export type { GoalUserAction } from "./trigger";
 import type { GoalStore } from "./goal-store";
@@ -829,7 +829,7 @@ export class GoalCoordinator {
         ref: RunRef,
         newInput: string,
         control?: ExecutionControl,
-        continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"] },
+        continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"]; readonly skillSelection?: SkillSelection | null | undefined },
         queueBinding?: ContinuationQueueBinding,
         purpose?: "spec",
         requireEmptyQueue = false,
@@ -862,6 +862,7 @@ export class GoalCoordinator {
                         return { progress: { ok: false, error: { code: "QUEUE_PAUSED", message: "Process or clear the queued messages first" } } };
                     }
 
+                    let selectedSkill = continuation?.skillSelection;
                     let queueState:
                         | {
                             readonly inputId: string;
@@ -912,6 +913,7 @@ export class GoalCoordinator {
                                 },
                             };
                         }
+                        selectedSkill = dequeued.item.skillSelection;
                         queueState = {
                             inputId: dequeued.item.inputId,
                             queue: dequeued.queue,
@@ -1001,7 +1003,7 @@ export class GoalCoordinator {
                     const nextGoal: Goal = {
                         ...appended.goal,
                         state: {
-                            ...appended.goal.state,
+                            ...applyUserSkillSelection(appended.goal.state, selectedSkill),
                             run: nextRun,
                             ...(modelSelection === undefined ? {} : { modelSelection }),
                             completedRuns: [...priorHistory, history],
@@ -1119,6 +1121,7 @@ export class GoalCoordinator {
         reasoningEffort?: GoalModelSelection["reasoningEffort"],
         purpose?: "spec",
         queue?: { readonly binding?: ContinuationQueueBinding; readonly requireEmpty?: boolean },
+        skillSelection?: SkillSelection | null,
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
@@ -1127,7 +1130,7 @@ export class GoalCoordinator {
             ref,
             newInput,
             control,
-            { messageId: inputId, reasoningEffort },
+            { messageId: inputId, reasoningEffort, skillSelection },
             queue?.binding,
             purpose,
             queue?.requireEmpty,

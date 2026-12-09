@@ -41,6 +41,7 @@ import type {
     BrowserSessionInteractionResponse,
 } from "../../../packages/web-contracts/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { listRuntimeSkills } from "./skill-catalog";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import { projectGoalExecutionState } from "./project-execution";
 
@@ -117,6 +118,23 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             return false;
         }
     };
+    async function availableSkill(selection: { readonly id: string; readonly version: string }, goalId?: string): Promise<boolean> {
+        if (root.skillHomeDirectory === undefined) return false;
+        try {
+            let projectRoot: string | null = null;
+            if (selection.id.startsWith("project:")) {
+                if (goalId === undefined) projectRoot = await project.currentSkillProjectRoot();
+                else {
+                    const bound = await project.createReadApiDependencies().goalFileRoot(goalId);
+                    if (bound.ok) projectRoot = bound.root;
+                }
+            }
+            const skills = await listRuntimeSkills(root.skillHomeDirectory, projectRoot);
+            return skills.some(skill => skill.id === selection.id && skill.version === selection.version);
+        } catch {
+            return false;
+        }
+    }
     const executionOwner = (goalId: string): boolean => scheduler.assignments().some((assignment) => assignment.goalId === goalId);
     const executionState = (goalId: string) => projectGoalExecutionState(goalId, triggers, scheduler);
     const continuationState = (goal: Goal): BrowserGoalContinuation => {
@@ -291,6 +309,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const existing = existingMessageReceipt(goalId, input);
             return existing ?? { ok: false, error: "INPUT_CONFLICT" };
         }
+        // 已受理的排队重试仍必须返回原收据或冲突，不因之后撤销版本而改变已有结果。
+        if (input.kind === "message" && input.skillSelection != null
+            && !(input.delivery === "queue" && (await goals.restore(goalId))?.state.inputLedger?.some(item => item.inputId === input.inputId))
+            && !await availableSkill(input.skillSelection, goalId)) return { ok: false, error: "SKILL_UNAVAILABLE" };
         const kind = input.kind;
         const admittedAtRevision = input.kind === "resume" ? input.commitRevision : 0;
 
@@ -300,6 +322,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             try {
                 const result = await project.submitQueueInput(goalId, input.kind === "queue_control" ? input : {
                     kind: "message", inputId: input.inputId, content: input.content, enqueueForRunId: input.runId,
+                    ...(input.skillSelection === undefined ? {} : { skillSelection: input.skillSelection }),
                 });
                 if (!result.ok) return { ok: false, error: result.error };
                 const settled = await project.readInput(goalId, input.inputId);
@@ -540,6 +563,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     runId: input.runId,
                     content: input.content,
                     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+                    ...(input.skillSelection === undefined ? {} : { skillSelection: input.skillSelection }),
                 },
                 sentAt: triggerSentAt(triggers, input.inputId),
             };
@@ -632,8 +656,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         }
         if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
             || !("goalId" in stored) || stored.goalId !== goalId
-            || stored.payload.runId !== input.runId || stored.payload.content !== input.content
-            || stored.payload.reasoningEffort !== input.reasoningEffort) {
+            || stored.payload.purpose !== undefined || stored.payload.runId !== input.runId || stored.payload.content !== input.content
+            || stored.payload.reasoningEffort !== input.reasoningEffort
+            || (stored.payload.skillSelection === null) !== (input.skillSelection === null)
+            || stored.payload.skillSelection?.id !== input.skillSelection?.id || stored.payload.skillSelection?.version !== input.skillSelection?.version) {
             return undefined;
         }
         const appliedRunId = triggers.continuationForTrigger(stored.id)?.appliedRunId;
@@ -657,6 +683,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         create: async (command: BrowserCreateSessionCommand): Promise<BrowserCreateSessionResult> => {
             if (isShuttingDown()) return { ok: false, error: "service_shutting_down" };
             if (triggers.read(command.inputId) !== undefined) return { ok: false, error: "input_conflict" };
+            if (command.skillSelection != null && !await availableSkill(command.skillSelection)) return { ok: false, error: "skill_unavailable" };
             if (command.name !== undefined && command.modelId === undefined) {
                 return { ok: false, error: "model_not_selectable" };
             }
@@ -682,6 +709,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     goalId: command.goalId,
                     inputId: command.inputId,
                     intent: command.intent,
+                    ...(command.skillSelection === undefined ? {} : { skillSelection: command.skillSelection }),
                     ...(modelSelection === undefined ? {} : { modelSelection }),
                 });
                 const saved = triggers.read(command.inputId);

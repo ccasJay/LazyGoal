@@ -28,6 +28,26 @@ function factory(intent: string, reserved: string | undefined, workspaceMode: "s
 const user = { role: "user", externalId: "test-actor", mayCreateGoal: true, goalIds: [] } as const;
 const external = { role: "external", externalId: "test-actor", mayCreateGoal: true, goalIds: [] } as const;
 
+test("only authenticated user submission activates the pinned Skill in the first published snapshot", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "skill-admission-"));
+    const owner = new SupervisorOwnership(join(dir, "owner.db"));
+    const triggers = new TriggerStore(join(dir, "triggers.db"));
+    const goals = new JsonFileGoalStore(join(dir, "goals"));
+    try {
+        const work = workTrigger("choose-skill", "inspect");
+        if (work.type !== "work") throw new Error("expected work fixture");
+        const chosen = { id: "global:review", version: "f".repeat(64) };
+        const trigger = { ...work, payload: { ...work.payload, skillSelection: chosen } };
+        await assert.rejects(admitTrigger(owner, triggers, goals, undefined, trigger, external, factory), /authenticated user/);
+        assert.deepEqual(await admitTrigger(owner, triggers, goals, undefined, trigger, user, factory),
+            { kind: "accepted", goalId: "goal-inspect" });
+        const reopened = await new JsonFileGoalStore(join(dir, "goals")).restore("goal-inspect");
+        assert.deepEqual(reopened?.state.activeSkill, { ...chosen, source: "user" });
+        assert.equal(reopened?.definition.intent, "inspect");
+        assert.deepEqual(reopened?.definition.triggerContext?.authorization.toolIds, []);
+    } finally { await owner.close(); triggers.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("explicit user work is accepted and control Trigger admission does not create a Goal", async () => {
     const dir = await mkdtemp(join(tmpdir(), "trigger-admission-"));
     try {

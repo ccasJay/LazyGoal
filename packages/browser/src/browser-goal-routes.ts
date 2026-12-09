@@ -832,7 +832,7 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
             const status = result.error === "create_failed" || result.error === "goal_unreadable" ? 500
                 : result.error === "model_catalog_unavailable" || result.error === "service_shutting_down"
                     || result.error === "execution_unavailable" ? 503
-                    : result.error === "goal_busy" || result.error === "goal_id_conflict" || result.error === "input_conflict" ? 409
+                    : result.error === "goal_busy" || result.error === "goal_id_conflict" || result.error === "input_conflict" || result.error === "skill_unavailable" ? 409
                         : result.error === "profile_not_found" ? 500
                             : 400;
             return context.json({ error: result.error }, status);
@@ -1135,14 +1135,9 @@ async function dispatchControlIntent(
         case "create_session": {
             const session = source.session;
             if (session === undefined) return rejectedControl(command.intentId, "session_unavailable");
-            const result = await session.create({
-                goalId: command.goalId,
-                inputId: command.inputId,
-                intent: command.intent,
-                ...(command.modelId === undefined ? {} : { modelId: command.modelId }),
-                ...(command.name === undefined ? {} : { name: command.name }),
-                ...(command.reasoningEffort === undefined ? {} : { reasoningEffort: command.reasoningEffort }),
-            });
+            // 统一控制端点仅剥去自己的 envelope；选择、版本等会话参数不应在转发时丢失。
+            const { kind: _kind, intentId: _intentId, ...createCommand } = command;
+            const result = await session.create(createCommand);
             if (result.ok) return acceptedControl(command.intentId, { kind: "create_session", result }, result.existing, result.existing ? 200 : 202);
             return rejectedControl(command.intentId, result.error);
         }
@@ -1247,7 +1242,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
     if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
     if (error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
         || error === "model_switch_not_allowed" || error === "model_not_selectable"
-        || error === "goal_id_conflict" || error === "goal_not_terminal"
+        || error === "goal_id_conflict" || error === "skill_unavailable" || error === "goal_not_terminal"
         || error === "goal_has_pending_inputs" || error === "action_not_waiting"
         || error === "action_id_mismatch" || error === "scope_unavailable"
         || error === "sandbox_scope_unavailable" || error === "tool_not_found") return 409;
@@ -1268,6 +1263,11 @@ function modelCatalogErrorStatus(error: Exclude<BrowserModelCatalogReadResult, {
     return 502;
 }
 
+/** 带显式 Skill 身份的输入不可静默剥离正文、授权或字段；不影响旧客户端无 Skill 请求的兼容策略。 */
+function sessionInputFieldPolicy(value: unknown): "strip" | "reject" {
+    return isRecord(value) && Object.hasOwn(value, "skillSelection") ? "reject" : "strip";
+}
+
 async function parseCreateSessionCommand(
     request: Request,
 ): Promise<
@@ -1276,7 +1276,7 @@ async function parseCreateSessionCommand(
 > {
     const parsedBody = await readJsonBody(request);
     if (!parsedBody.ok) return parsedBody;
-    const parsed = browserCreateSessionCommandBinding.read(parsedBody.value, "strip");
+    const parsed = browserCreateSessionCommandBinding.read(parsedBody.value, sessionInputFieldPolicy(parsedBody.value));
     if (!parsed.ok) {
         return { ok: false, error: "invalid_goal_input", status: 400 };
     }
@@ -1307,7 +1307,7 @@ async function parseSessionInputCommand(
 > {
     const parsedBody = await readJsonBody(request, MAX_SESSION_INPUT_BODY_BYTES);
     if (!parsedBody.ok) return parsedBody;
-    const parsed = browserSessionInputCommandBinding.read(parsedBody.value, "strip");
+    const parsed = browserSessionInputCommandBinding.read(parsedBody.value, sessionInputFieldPolicy(parsedBody.value));
     if (!parsed.ok || !isWireId(parsed.data.inputId, 256)) {
         return { ok: false, error: "INVALID_INPUT", status: 400 };
     }

@@ -713,6 +713,10 @@ function readCommittedEventTypes(event: ExecutionStreamEvent): readonly string[]
  */
 function projectSafeToolInputSummary(toolId: string, input: unknown): string | undefined {
     if (!isRecord(input)) return undefined;
+    if (toolId === "load_skill") {
+        return typeof input.id === "string" && input.id.length <= 72 && /^(global|project):[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.id)
+            ? input.id : undefined;
+    }
     const key = toolId === "read_file" || toolId === "write_file" || toolId === "edit_file" ? "path"
         : toolId === "web_search" ? "query"
             : toolId === "web_fetch" ? "url" : toolId === "bash" ? "command" : undefined;

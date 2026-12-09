@@ -129,6 +129,40 @@ async function createSession(
     return created;
 }
 
+test("explicit Skill selection applies on dequeue, survives plain input, and clears only when requested", async () => {
+    const store = new InMemoryGoalStore();
+    const entered = deferred(), release = deferred();
+    const seen: Array<Goal["state"]["activeSkill"]> = [];
+    const selected = { id: "project:review", version: "a".repeat(64) };
+    const harness = createHarness({ store, runIdPrefix: "skill-run", decide: async ({ goal }, count) => {
+        seen.push(goal.state.activeSkill);
+        if (count === 1) { entered.resolve(); await release.promise; }
+        return { kind: "complete", summary: "Finished", evidenceSequences: [] };
+    } });
+    const created = await createSession(harness, { goalId: "skill-goal", inputId: "start", content: "Initial task" });
+    await entered.promise;
+    try {
+        const command = { kind: "message" as const, inputId: "select", content: "Review this", skillSelection: selected };
+        assert.equal((await created.session.send(command)).ok, true);
+        const retry = await created.session.send(command);
+        assert.ok(retry.ok && retry.existing);
+        const conflict = await created.session.send({ ...command, skillSelection: null });
+        assert.ok(!conflict.ok && conflict.code === "INPUT_CONFLICT");
+        assert.equal((await created.session.send({ kind: "message", inputId: "hold", content: "Continue" })).ok, true);
+        assert.equal((await created.session.send({ kind: "message", inputId: "clear", content: "Finish", skillSelection: null })).ok, true);
+        assert.ok((await created.session.send({ ...command, inputId: "cancel", skillSelection: { ...selected, id: "global:other" } })).ok);
+        const queueRevision = (await store.restore("skill-goal"))!.state.messageQueue!.revision;
+        assert.ok((await created.session.send({ kind: "queue_control", action: "remove", inputId: "remove", messageId: "cancel", queueRevision })).ok);
+        const pending = await store.restore("skill-goal");
+        assert.equal(pending?.state.activeSkill, undefined);
+        assert.deepEqual(pending?.state.messageQueue?.items.map(item => item.skillSelection), [selected, undefined, null]);
+    } finally { release.resolve(); }
+    await harness.sessions.waitForIdle();
+    const active = { ...selected, source: "user" };
+    assert.deepEqual(seen, [undefined, active, active, undefined]);
+    assert.equal((await store.restore("skill-goal"))?.state.activeSkill, undefined);
+});
+
 test("two queued messages each start exactly one successor Run in FIFO order", async () => {
     const store = new InMemoryGoalStore();
     const trajectory = trajectoryStoreFor(store);

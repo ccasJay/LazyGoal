@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import {
     createToolRegistration,
@@ -141,6 +141,10 @@ import {
     InMemoryExecutionStreamPublisher,
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
+import { createRuntimeSkillAccess } from "./skill-access";
+import { readProjectGoalFileRoot } from "../project-file-root";
+import { ProjectRegistry } from "../project-registry";
+import { isFolderMounted } from "../project-folders";
 import { NotifyingGoalStore } from "../notifying-goal-store";
 import { assertSupervisorProfile } from "./supervisor-profile";
 import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
@@ -477,6 +481,8 @@ export interface RuntimeInteractionPort {
 }
 
 export interface RuntimeComposition {
+    /** 当前宿主配置的 Skill Home；只供服务端校验用户已选择的本地包。 */
+    readonly skillHomeDirectory?: string;
     readonly workspaceRoot: string;
     /** 本工作区的稳定身份；权限档位、授权账本与 Trigger 绑定都使用它。 */
     readonly workspaceId: string;
@@ -950,6 +956,19 @@ async function assembleRuntimeComposition(
         resources,
     });
 
+    const desktopProject = dirname(dataDirectory) === homePaths.projectsDir;
+    const skillProjectRegistry = desktopProject ? new ProjectRegistry(env) : undefined;
+    const skillAccess = createRuntimeSkillAccess(homePaths.homeDirectory, async goal => {
+        const workspace = goal.definition.triggerContext?.authorization.workspace;
+        // 未分配工作树的桌面 Goal 不回退到主目录；单工作区宿主只能使用自身执行根。
+        if (!workspace) return desktopProject || env[DESKTOP_PROJECT_RUNTIME_ENV] === "1" ? null : workspaceRoot;
+        if (workspace.executionRoot !== workspaceRoot) return null;
+        const root = await readProjectGoalFileRoot(goal.id, checkpointStore, dataDirectory, async path =>
+            skillProjectRegistry ? isFolderMounted(await skillProjectRegistry.findById(basename(dataDirectory)), path)
+                : path === workspaceRoot || path === workspaceIdentityRoot);
+        return root.ok ? root.root : null;
+    });
+
     let toolRegistry: InMemoryToolRegistry;
     let readFileTool: ReadFileTool | undefined;
     if (options.toolRegistry !== undefined) {
@@ -960,6 +979,10 @@ async function assembleRuntimeComposition(
         toolRegistry = new InMemoryToolRegistry(createDefaultToolRegistrations(workspaceRoot, {
             processManager,
             processSessionStore,
+            skillAvailable: async (id, selection) => {
+                const goal = await checkpointStore.restore(id);
+                return !!goal && await skillAccess.available(goal, selection);
+            },
             additionalRoots: options.additionalRoots,
         }));
     }
@@ -1433,6 +1456,7 @@ async function assembleRuntimeComposition(
         store: checkpointStore,
         executor: await createAgentExecutor({
             bindingProvider: modelBinding,
+            readSkills: skillAccess.read,
             renderer,
             contextCompactor,
             traceSink,
@@ -1547,8 +1571,8 @@ async function assembleRuntimeComposition(
             ),
         continue: (ref, content, control, continuation, queueBinding) =>
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
-        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue) =>
-            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue)),
+        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection) =>
+            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection)),
         steer: (ref, messageId, content, ledger) =>
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>
@@ -1614,6 +1638,7 @@ async function assembleRuntimeComposition(
         workspaceRoot,
         workspaceId: workspaceHomePaths.workspaceId,
         workspaceHomeDirectory: workspaceHomePaths.workspaceDirectory,
+        skillHomeDirectory: homePaths.homeDirectory,
         dataDirectory,
         goalsDirectory,
         ...(llmConfig === undefined ? {} : { llmConfig }),

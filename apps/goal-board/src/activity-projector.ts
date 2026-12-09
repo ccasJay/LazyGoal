@@ -7,6 +7,7 @@ import type {
   BrowserGoalEvent,
   BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
+import { skillIdentity } from "./composer-skills";
 import type { OrderedGoalEvent } from "./live-timeline";
 
 /** 活动组根据工具语义划分的展示类别。 */
@@ -533,6 +534,11 @@ function labelForTool(toolId: string | undefined, target: string | undefined, st
     ? `${completed ? "Searched" : "Search"} files`
     : summarizeBashCommand(value);
   if (toolId === "execute_program") return `${completed ? "Ran" : "Run"} a program`;
+  if (toolId === "load_skill") {
+    const skill = value === undefined ? undefined : skillIdentity(value);
+    const verb = status === "completed" ? "Loaded skill" : status === "failed" ? "Could not load skill" : "Load skill";
+    return skill === undefined ? verb : `${verb}: ${skill.name} (${skill.location})`;
+  }
   return toolId ?? "Activity";
 }
 

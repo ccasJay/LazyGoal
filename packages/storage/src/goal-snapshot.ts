@@ -832,6 +832,14 @@ export interface GoalSnapshotModelSelectionV1 {
  * ```
  */
 export interface GoalSnapshotStateV1 {
+    /** 只持久化模型请求可重新核验的引用，不保存正文。 */
+    readonly activeSkill?: {
+        /** @pattern ^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$ */
+    readonly id: string;
+    /** @pattern ^[0-9a-f]{64}$ */
+    readonly version: string;
+        readonly source: "user" | "agent";
+    } | undefined;
     /** Goal 级单调提交修订；省略等同 0。 */
     readonly commitRevision?: number | undefined;
     /** 已受理输入账本；省略表示尚未受理输入。 */
@@ -881,6 +889,12 @@ export interface GoalSnapshotSessionInputV1 {
  * ```
  */
 export interface GoalSnapshotSessionQueueItemV1 {
+    readonly skillSelection?: {
+        /** @pattern ^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$ */
+    readonly id: string;
+    /** @pattern ^[0-9a-f]{64}$ */
+    readonly version: string;
+    } | null | undefined;
     readonly inputId: string;
     readonly content: string;
     readonly sequence: number;

@@ -43,6 +43,45 @@ test("control intent returns a receipt with the client intent identity", async (
     });
 });
 
+test("create routes preserve the same scoped Skill reference and reject forged or stale selections", async () => {
+    const selections: unknown[] = [];
+    const api = createApi({ session: {
+        create: async (command) => {
+            selections.push(command);
+            if (command.skillSelection?.id === "global:stale") return { ok: false, error: "skill_unavailable" };
+            return { ok: true, existing: false, goalId: command.goalId, runId: "r", receipt: {
+                goalId: command.goalId, inputId: command.inputId, kind: "message", sequence: 1, status: "applied", admittedAtRevision: 0,
+            } };
+        }, submit: async () => ({ ok: false, error: "INVALID_INPUT" }), readInput: async () => ({ ok: true, found: false }),
+        readState: async () => undefined, openEvents: async () => ({ ok: false, error: "goal_not_found" }),
+        listMessages: async () => ({ ok: false, error: "goal_not_found" }), readMessage: async () => ({ ok: false, error: "goal_not_found" }),
+    } });
+    const routes = createBrowserGoalRoutes(api);
+    for (const path of ["/api/control", "/api/goals"]) {
+        const base = { goalId: "goal-1", inputId: "input-1", intent: "Review" };
+        const envelope = path === "/api/control" ? { kind: "create_session", intentId: "input-1" } : {};
+        const post = (extra: Record<string, unknown>) => routes.request(path, {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...base, ...envelope, ...extra }),
+        });
+        const version = "a".repeat(64);
+        for (const input of [{ skillSelection: { id: "project:review", version } }, { skillSelection: null }, {}]) {
+            const response = await post(input);
+            assert.equal(response.status, 202, await response.text());
+            assert.deepEqual(selections.at(-1), { ...base, ...input });
+        }
+        const stale = await post({ skillSelection: { id: "global:stale", version } });
+        assert.equal(stale.status, 409);
+        assert.deepEqual(await stale.json(), path === "/api/control"
+            ? { intentId: "input-1", status: "rejected", error: "skill_unavailable" } : { error: "skill_unavailable" });
+        const dispatched = selections.length;
+        for (const selection of [{ id: "../../secret", version }, { id: "global:review", version: "old" },
+            { id: "project:review", version, body: "not authorized" }]) {
+            assert.equal((await post({ skillSelection: selection })).status, 400);
+        }
+        assert.equal(selections.length, dispatched);
+    }
+});
+
 test("control intent reports an unavailable command as a rejected receipt", async () => {
     const response = await postControl(createApi(), {
         kind: "permission_profile",

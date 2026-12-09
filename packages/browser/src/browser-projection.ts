@@ -1703,6 +1703,13 @@ function projectActivityTerminalDetail(
 ): NonNullable<BrowserActivityRunContext["terminalDetail"]> {
     const rawCode = String(failed.code);
     const code = /^[A-Z][A-Z0-9_]{0,79}$/.test(rawCode) ? rawCode : undefined;
+    if (code === "CONTEXT_ASSEMBLY_FAILED" && failed.message.startsWith("MODEL_CONTEXT_HARD_OVERFLOW:")) {
+        return { code, message: "The request with its Skill context exceeds the input budget. Shorten the input, use a smaller Skill, or choose a model with a larger context window." };
+    }
+    if (code === "CONTEXT_ASSEMBLY_FAILED" && failed.message.startsWith("SKILL_UNAVAILABLE:")) {
+        // 不转发未验证的异常详情、宿主路径或磁盘内容。
+        return { code, message: "The selected Skill changed or is no longer available. Remove or reselect it, then send a new message." };
+    }
     if (code === "INVALID_AGENT_DECISION") {
         const lastRepair = [...committed].reverse().find((event) =>
             event.sequence <= failedSequence
@@ -1822,6 +1829,10 @@ function trajectoryActionId(event: TrajectoryEvent): string | undefined {
 
 function projectToolInputSummary(toolId: string, input: JsonValue): string | undefined {
     if (!isJsonObject(input)) return undefined;
+    if (toolId === "load_skill") {
+        return typeof input.id === "string" && input.id.length <= 72 && /^(global|project):[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.id)
+            ? input.id : undefined;
+    }
     const key = toolId === "read_file" || toolId === "write_file" || toolId === "edit_file" ? "path"
         : toolId === "web_search" ? "query"
             : toolId === "web_fetch" ? "url" : toolId === "bash" ? "command" : undefined;

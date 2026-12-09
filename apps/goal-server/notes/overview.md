@@ -240,3 +240,19 @@ Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已�
 ## Goal 的只读执行目录
 
 Desktop 的 Files 路由仅使用 [冻结根检查](../src/project-file-root.ts)成功返回的位置。共享模式要求项目仍挂载原目录并复核原根，独立 worktree 还要匹配本项目数据目录中的 Goal 工作树及 Git 分支登记。读取前后重新核对挂载，丢失时不使用现主目录/其他目录，也不影响现有 Trajectory 的历史读取。
+
+## 使用本地 Skill
+
+将一个普通 UTF-8 文件放在 `$LAZYGOAL_HOME/skills/<name>/SKILL.md`（默认 `~/.lazygoal/skills`）可供各项目使用；放在项目的 `.agents/skills/<name>/SKILL.md` 则仅在该项目的授权执行根中可见。独立 Git worktree 只读自己的那份，取消挂载不会改读其他目录。无需安装服务或联网，也不扫描父目录、其他工具的 Home 或任意子目录。
+
+文件使用前置的 `name` 和 `description`，后面是给模型的 Markdown 参考资料。名称须与目录一致，最长 64 个小写字母、数字和分隔用短横线，不允许连续短横线；说明最长 1024 字符。每文件最多 32 KiB，只读常规文件，不跟随目录或文件的符号链接。每个来源最多使用按名称排序的 64 个候选；超过 256 个目录项的来源不参与发现。
+
+```markdown
+---
+name: review-notes
+description: Review a change against this project's documentation conventions.
+---
+Check that the public behavior described in the notes matches the change.
+```
+
+在普通聊天输入框输入 `$review-notes` 并选择来源，再填写任务。或者不指定，让拥有 `load_skill` 的 Agent 按目录说明选择。相同名称的全局条目和项目条目始终分开，不相互覆盖。一个 Goal 同时绑定一个版本；不带选择的后续消息保留它，下一条显式选择能替换或清除它。队列消息在真正成为新 Run 时才应用，不改变正在进行的调用。内容改变、删除或授权收回后需重新选择或清除；不会自动换版。调用不会执行项目提供的脚本、不会自动读取其引用文件，也不会扩大现有工具或文件权限。详见[目录实现](../src/skill-catalog.ts)及[请求访问边界](../src/runtime/skill-access.ts)。

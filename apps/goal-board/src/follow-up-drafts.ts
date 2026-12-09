@@ -1,3 +1,5 @@
+import type { BrowserSkillSelection } from "../../../packages/web-contracts/src/index";
+import { skillTaskText } from "./composer-skills";
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
 /**
@@ -14,7 +16,7 @@ import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
  * ```
  */
 export function createFollowUpDrafts() {
-  const entries = new Map<string, { readonly text: string }>();
+  const entries = new Map<string, { readonly text: string; readonly skill?: BrowserSkillSelection | null }>();
   const listeners = new Set<() => void>();
   const key = (projectId: string, goalId: string) => JSON.stringify([projectId, goalId]);
   const read = (projectId: string, goalId: string) => entries.get(key(projectId, goalId));
@@ -27,17 +29,29 @@ export function createFollowUpDrafts() {
       return () => { listeners.delete(listener); };
     },
     update(projectId: string, goalId: string, update: SetStateAction<string>) {
-      const current = read(projectId, goalId)?.text ?? "";
-      const next = typeof update === "function" ? update(current) : update;
-      if (next === current) return;
+      const record = read(projectId, goalId);
+      const text = record?.text ?? "";
+      const next = typeof update === "function" ? update(text) : update;
+      if (next === text) return;
       const id = key(projectId, goalId);
-      if (next === "") entries.delete(id);
-      else entries.set(id, { text: next });
+      if (next === "" && record?.skill === undefined) entries.delete(id);
+      else entries.set(id, { ...record, text: next });
       notify();
     },
-    clearSubmitted(projectId: string, goalId: string, submitted: ReturnType<typeof read>) {
+    selectSkill(projectId: string, goalId: string, skill: BrowserSkillSelection | null | undefined, removePrefixThrough?: number) {
+      const record = read(projectId, goalId);
+      const text = record?.text ?? "";
+      const nextText = removePrefixThrough === undefined ? text : skillTaskText(text, removePrefixThrough);
+      const id = key(projectId, goalId);
+      if (nextText === "" && skill === undefined) entries.delete(id);
+      else entries.set(id, { text: nextText, ...(skill === undefined ? {} : { skill }) });
+      notify();
+    },
+    clearSubmitted(projectId: string, goalId: string, submitted: ReturnType<typeof read>, includedSkill = true) {
       if (submitted !== undefined && read(projectId, goalId) === submitted) {
-        entries.delete(key(projectId, goalId));
+        const id = key(projectId, goalId);
+        if (!includedSkill && submitted.skill !== undefined) entries.set(id, { text: "", skill: submitted.skill });
+        else entries.delete(id);
         notify();
       }
     },
@@ -50,8 +64,11 @@ export function useFollowUpDraft(drafts: ReturnType<typeof createFollowUpDrafts>
   const update = useCallback((next: SetStateAction<string>) => {
     if (goalId !== null) drafts.update(projectId, goalId, next);
   }, [drafts, projectId, goalId]);
-  const clearSubmitted = () => {
-    if (goalId !== null) drafts.clearSubmitted(projectId, goalId, record);
+  const clearSubmitted = (includedSkill = true) => {
+    if (goalId !== null) drafts.clearSubmitted(projectId, goalId, record, includedSkill);
   };
-  return { text: record?.text ?? "", update, clearSubmitted };
+  const selectSkill = (skill: BrowserSkillSelection | null | undefined, removePrefixThrough?: number) => {
+    if (goalId !== null) drafts.selectSkill(projectId, goalId, skill, removePrefixThrough);
+  };
+  return { text: record?.text ?? "", skill: record?.skill, update, selectSkill, clearSubmitted };
 }

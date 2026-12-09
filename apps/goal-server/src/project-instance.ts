@@ -17,6 +17,7 @@ import type {
     GoalCatalogScan,
     GoalInteractionView,
     GoalModelSelection,
+    SkillSelection,
     GoalSessionState,
     GoalUserAction,
     InteractionDetail,
@@ -147,6 +148,8 @@ export class ProjectMainFolderRequiredError extends Error {
  * ```
  */
 export interface CreateGoalRequest {
+    /** 此次用户创建时显式提交的引用。 */
+    readonly skillSelection?: SkillSelection | null;
     readonly goalId?: string;
     /** 调用方持有的稳定输入标识，用于持久化 Trigger 身份。 */
     readonly inputId: string;
@@ -515,6 +518,7 @@ export interface ProjectReadApiDependencies {
      * 读取失败同样回落到执行根，避免一次登记表读取失败让页面整体不可用。
      */
     readonly mainFolderRoot: () => Promise<string>;
+    readonly skillProjectRoot?: () => Promise<string | null>;
     /** 返回仍获当前挂载授权的冻结执行根；缺失、关闭与失效时拒绝。 */
     readonly goalFileRoot: (goalId: string) => Promise<GoalFileRoot>;
     /** 该项目独立的数据目录；架构路由从此读取指标快照。 */
@@ -692,7 +696,8 @@ export class ProjectInstance {
                 type: "work",
                 source: { role: "external", externalId: this.externalId },
                 target: "supervisor",
-                payload: { action: "submitted", material: { kind: "text", text: request.intent } },
+                payload: { action: "submitted", material: { kind: "text", text: request.intent },
+                    ...(request.skillSelection === undefined ? {} : { skillSelection: request.skillSelection }) },
                 sentAt: new Date().toISOString(),
             };
             const admission = await admitTrigger(
@@ -763,6 +768,16 @@ export class ProjectInstance {
     }
 
     /**
+     * 解析新 Goal 的已登记主目录；没有当前挂载时不退回上一次打开的目录。
+     * @returns 当前主目录；项目尚未指定主目录时返回 null。
+     */
+    async currentSkillProjectRoot(): Promise<string | null> {
+        if (this.registry === undefined) return this.runtime.workspaceRoot;
+        const registered = await this.registry.findById(this.projectIdentity);
+        return registered === undefined ? null : mainFolderPath(registered) ?? null;
+    }
+
+    /**
      * 构造与本项目共享 Runtime、Trigger、Scheduler 与 Goal Store 的 Goal API 端口。
      *
      * @remarks
@@ -805,6 +820,7 @@ export class ProjectInstance {
         return {
             workspaceRoot: this.runtime.workspaceRoot,
             mainFolderRoot: async () => await this.currentMainFolderRoot(),
+            skillProjectRoot: () => this.currentSkillProjectRoot(),
             goalFileRoot: goalId => readProjectGoalFileRoot(goalId, this.goals, this.runtime.dataDirectory, async root => {
                 if (this.isClosing) return false;
                 if (this.registry === undefined) return root === this.runtime.workspaceRoot;
@@ -1822,9 +1838,9 @@ export async function startProject(options: {
                     ? { ok: true, existing: admitted.existing }
                     : { ok: false, code: admitted.code, message: admitted.message };
             },
-            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding }) =>
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding, skillSelection }) =>
                 projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose,
-                    queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }),
+                    queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }, skillSelection),
         });
         scheduler = workerScheduler;
         const startupScan = await scanStartupGoalSnapshots({

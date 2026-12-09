@@ -23,3 +23,5 @@
 HTML 可见文本由 [html-to-text 抽取](../src/web/html-extract.ts) 产生：排除 `script`、`style`、`img`，保留表格、列表、标题和实体，再折叠为单行；`htmlToPlainText` 只委托该实现。抓取失败码包括 `WEB_FETCH_TIMEOUT`、`WEB_RESPONSE_TOO_LARGE`、`WEB_FETCH_FAILED`、`WEB_FETCH_BLOCKED_URL`、`WEB_FETCH_UNSUPPORTED_CONTENT_TYPE`、`WEB_FETCH_REDIRECT_LIMIT` 和 `WEB_FETCH_HTTP_ERROR`；429/5xx 仍映射为瞬态失败。
 
 上述 URL 策略是 Tool 层纵深防御，不提供内核级域名隔离，也不替代 [Sandbox](../../sandbox/README.md) 的 `SANDBOX_APPROVAL_REQUIRED` 与 `all_outbound` 审批。
+
+`load_skill` 通过[生成输入契约](../src/load-skill-input.ts)仅接受有来源的目录 ID 和 SHA-256，不接受文件路径。这个只读工具由宿主为当前 Goal 检查可见性；成功的 Observation 仅含引用，不含 Markdown。它属于默认 Agent 工具，显式配置的 Profile 不自动扩权。

@@ -42,7 +42,8 @@
           "BrowserGrantScope",
           "BrowserPermissionProfile",
           "BrowserActionReviewScope",
-          "BrowserJsonValue"
+          "BrowserJsonValue",
+          "BrowserSkillSelection"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -921,7 +922,8 @@
         "rootType": "BrowserCreateSessionCommand",
         "declaredTypes": [
           "BrowserCreateSessionCommand",
-          "BrowserReasoningEffort"
+          "BrowserReasoningEffort",
+          "BrowserSkillSelection"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -1046,7 +1048,8 @@
           "BrowserReasoningEffort",
           "BrowserQueueBinding",
           "BrowserSessionInteractionResponse",
-          "BrowserGrantScope"
+          "BrowserGrantScope",
+          "BrowserSkillSelection"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -4506,6 +4509,68 @@
             "schema": "browserGoalFileSaveInputSchema",
             "metadata": "browserGoalFileSaveInputMetadata",
             "validator": "browserGoalFileSaveInputValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserSkillCatalog",
+      "declaration": "BrowserSkillCatalog",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 1164
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/desktop-project-read-routes.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.skills.catalog"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserSkillCatalog",
+        "declaredTypes": [
+          "BrowserSkillCatalog"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "skill-catalog-schema.ts",
+          "validator": "skill-catalog-validator.mjs",
+          "validatorTypes": "skill-catalog-validator.d.mts",
+          "manifest": "skill-catalog-manifest.json",
+          "binding": "skill-catalog-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserSkillCatalog",
+          "dataTypeModule": "../wire",
+          "exportName": "browserSkillCatalogBinding",
+          "names": {
+            "schema": "browserSkillCatalogSchema",
+            "metadata": "browserSkillCatalogMetadata",
+            "validator": "browserSkillCatalogValidator"
           }
         }
       },

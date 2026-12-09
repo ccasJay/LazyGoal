@@ -269,5 +269,7 @@ export {
 
 export type { BrowserReasoningEffort } from "./wire";
 
+export type { BrowserSkillCatalog, BrowserSkillSelection } from "./wire";
+export { browserSkillCatalogBinding } from "./bindings";
 export type { BrowserGoalDirectoryPage, BrowserGoalFileEditor, BrowserGoalFileSaveInput, BrowserGoalFileText, BrowserGoalFunctionSource } from "./wire";
 export { browserGoalDirectoryPageBinding, browserGoalFileEditorBinding, browserGoalFileSaveInputBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding } from "./bindings";

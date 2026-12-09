@@ -404,6 +404,7 @@ function encodeMessageQueue(queue: SessionMessageQueue): GoalSnapshotMessageQueu
             inputId: item.inputId,
             content: item.content,
             sequence: item.sequence,
+            ...(item.skillSelection === undefined ? {} : { skillSelection: item.skillSelection && { ...item.skillSelection } }),
         })),
         ...(queue.pause === undefined ? {} : { pause: { ...queue.pause } }),
     };
@@ -459,6 +460,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
             ...(goal.state.inputLedger === undefined
                 ? {}
                 : { inputLedger: goal.state.inputLedger.map(encodeSessionInputRecord) }),
+            ...(goal.state.activeSkill === undefined ? {} : { activeSkill: { ...goal.state.activeSkill } }),
             ...(goal.state.messageQueue === undefined
                 ? {}
                 : { messageQueue: encodeMessageQueue(goal.state.messageQueue) }),
@@ -924,6 +926,7 @@ function decodeMessageQueue(queue: GoalSnapshotMessageQueueV1): SessionMessageQu
             inputId: item.inputId,
             content: item.content,
             sequence: item.sequence,
+            ...(item.skillSelection === undefined ? {} : { skillSelection: item.skillSelection && { ...item.skillSelection } }),
         })),
         ...(queue.pause === undefined ? {} : { pause: { ...queue.pause } }),
     };
@@ -956,6 +959,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             ...(snapshot.state.inputLedger === undefined
                 ? {}
                 : { inputLedger: snapshot.state.inputLedger.map(decodeSessionInputRecord) }),
+            ...(snapshot.state.activeSkill === undefined ? {} : { activeSkill: { ...snapshot.state.activeSkill } }),
             ...(snapshot.state.messageQueue === undefined
                 ? {}
                 : { messageQueue: decodeMessageQueue(snapshot.state.messageQueue) }),

@@ -1,5 +1,7 @@
 # 持久化实现
 
+Goal Snapshot 保存活动 Skill 的限定 ID、内容版本和调用来源。排队消息分别保留自己的选择（不变、设置、移除）；出队前它不改变活动绑定，移除队项也不改变绑定。带“设置／移除 Skill”的队项不能转为当前 Run 的 `steer`；转换返回 `STEER_CONFLICT`，原队项仍在，普通排队消息的转换不受影响。Snapshot 不保存 Skill 正文或库目录路径。
+
 Snapshot、Trajectory、Profile 和调用事实的文件 Schema 与 Store。本文描述当前实现、使用边界与限制；[公开入口](../src/index.ts)。文件族、版本、读取策略和真实消费者的逐项登记见 [文件契约清单](./file-contracts.md)。
 
 

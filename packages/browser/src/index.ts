@@ -129,4 +129,5 @@ export { createBrowserRunSpecRoutes } from "./browser-run-spec";
 export { createBrowserRunArtifactRoutes } from "./browser-run-artifacts";
 
 export { createBrowserGoalFiles, type GoalFileRoot } from "./browser-goal-files";
-export { protectedFilePath } from "./goal-file-reader";
+export { protectedFilePath, listBoundedDirectories, readGoalText, type BoundGoalFileRoot } from "./goal-file-reader";
+export { createBrowserSkillRoutes } from "./browser-skills";

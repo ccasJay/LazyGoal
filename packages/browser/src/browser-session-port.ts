@@ -207,6 +207,7 @@ export function createBrowserGoalSessionPort(
     return {
         create: async (command) => {
             if (shuttingDown()) return { ok: false, error: "service_shutting_down" };
+            if (command.skillSelection != null) return { ok: false, error: "skill_unavailable" };
             const resolved = await dependencies.resolveModelSelection(command);
             if (!resolved.ok) return { ok: false, error: resolved.error };
             if (command.reasoningEffort !== undefined && resolved.selection.reasoningEffort !== command.reasoningEffort) {
@@ -243,6 +244,7 @@ export function createBrowserGoalSessionPort(
             };
         },
         submit: async (goalId, input) => {
+            if (input.kind === "message" && input.skillSelection !== undefined) return { ok: false, error: "SKILL_UNAVAILABLE" };
             if (shuttingDown()) return { ok: false, error: "session_unavailable" };
             if (input.kind === "message" && input.reasoningEffort !== undefined) {
                 return { ok: false, error: "reasoning_effort_unsupported" };

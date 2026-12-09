@@ -1,0 +1,23 @@
+{
+  "contractId": "tool.load_skill.input",
+  "version": 1,
+  "schemaDialect": "http://json-schema.org/draft-07/schema#",
+  "source": {
+    "path": "packages/tools/src/load-skill-input.ts#LoadSkillInput",
+    "sha256": "17715bb851e635c187eb9fa8c37437c07a6b53571c0be52547a35c55010c446c"
+  },
+  "generator": {
+    "name": "ts-json-schema-generator",
+    "version": "2.9.0",
+    "typescriptVersion": "5.9.3"
+  },
+  "validator": {
+    "name": "Ajv standalone",
+    "version": "8.20.0"
+  },
+  "bundler": {
+    "name": "esbuild",
+    "version": "0.28.1",
+    "format": "esm"
+  }
+}

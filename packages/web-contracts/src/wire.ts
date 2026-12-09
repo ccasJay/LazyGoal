@@ -1033,6 +1033,7 @@ export type BrowserActivityReadResult =
 
 /** 输入受理与查询的稳定 wire 拒绝代码。 */
 export type BrowserSessionInputErrorCode =
+    | "SKILL_UNAVAILABLE"
     | "INVALID_INPUT"
     | "SPEC_UNAVAILABLE"
     | "SPEC_CHECKER_UNAVAILABLE"
@@ -1139,10 +1140,47 @@ export interface BrowserQueueBinding {
 /** 单次 Run 的显式模型推理档位，省略时由连接采用供应商默认值。 */
 export type BrowserReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
 
+/**
+ * 全局库或当前执行根里的版本化 Skill 引用，只传稳定标识，不暴露本地路径。
+ * @example
+ * ```ts
+ * const selection: BrowserSkillSelection = { id: "global:review", version: "a".repeat(64) };
+ * ```
+ */
+export interface BrowserSkillSelection {
+    /** @pattern ^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$ */
+    readonly id: string;
+    /** @pattern ^[0-9a-f]{64}$ */
+    readonly version: string;
+}
+
+/**
+ * 当前作用域的候选目录和 Goal 已提交的绑定。候选不含正文，active 不表示新一次调用。
+ * @example
+ * ```ts
+ * const available: BrowserSkillCatalog = { skills: [], active: null };
+ * ```
+ */
+export interface BrowserSkillCatalog {
+    readonly skills: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly description: string;
+        readonly scope: "global" | "project";
+        readonly version: string;
+    }[];
+    readonly active: {
+        readonly id: string;
+        readonly version: string;
+        readonly source: "user" | "agent";
+    } | null;
+}
+
 /** `POST /api/goals/:goalId/inputs` 的严格 wire 命令。 */
 export type BrowserSessionInputCommand =
     | {
         readonly kind: "message";
+        readonly skillSelection?: BrowserSkillSelection | null;
         readonly reasoningEffort?: BrowserReasoningEffort;
         /** Desktop 将正文受理为后继 Run 的待处理消息；省略时沿用终态续接。 */
         readonly delivery?: "queue";
@@ -1364,6 +1402,7 @@ export interface BrowserSessionState {
  * ```
  */
 export interface BrowserCreateSessionCommand {
+    readonly skillSelection?: BrowserSkillSelection | null;
     /** 首个 Run 的推理档位，须由所选模型声明支持。 */
     readonly reasoningEffort?: BrowserReasoningEffort;
     /** @pattern \S */
@@ -1412,6 +1451,7 @@ export type BrowserCreateSessionResult =
             | "goal_unreadable"
             | "service_shutting_down"
             | "execution_unavailable"
+            | "skill_unavailable"
             | "create_failed";
     };
 
@@ -3435,6 +3475,8 @@ export type BrowserControlScope =
 export type BrowserControlIntentCommand =
     | {
         readonly kind: "create_session";
+        /** 与直接创建端点相同；正文、路径和授权字段不允许经控制命令传入。 */
+        readonly skillSelection?: BrowserSkillSelection | null;
         readonly reasoningEffort?: BrowserReasoningEffort;
         /** @pattern \S */
         readonly intentId: string;

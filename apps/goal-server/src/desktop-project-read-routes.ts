@@ -1,3 +1,4 @@
+import { listRuntimeSkills } from "./skill-catalog";
 import { execFile } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
@@ -11,6 +12,7 @@ import {
     createBrowserRunSpecRoutes,
     createBrowserTrajectoryRoutes,
     createBrowserWorkspaceRoutes,
+    createBrowserSkillRoutes,
     type BrowserProjectExtraRoute,
     type CrapRefreshResult,
 } from "../../../packages/browser/src/index";
@@ -77,6 +79,16 @@ export function createDesktopProjectReadRoutes(
     });
     return [
         { prefix: "/api", routes: files.routes },
+        { prefix: "/api", routes: createBrowserSkillRoutes(async goalId => {
+            if (goalId === undefined) {
+                return { skills: await listRuntimeSkills(homeDirectory, await (dependencies.skillProjectRoot ?? dependencies.mainFolderRoot)()), active: null };
+            }
+            const goal = await dependencies.workspaceGoalStore.restore(goalId);
+            if (!goal) return undefined;
+            const root = await dependencies.goalFileRoot(goalId);
+            const skills = await listRuntimeSkills(homeDirectory, root.ok ? root.root : null);
+            return { skills, active: goal.state.activeSkill ?? null };
+        }) },
         { prefix: "/", routes: createBrowserWorkspaceRoutes(dependencies.workspaceRoot) },
         {
             prefix: "/",

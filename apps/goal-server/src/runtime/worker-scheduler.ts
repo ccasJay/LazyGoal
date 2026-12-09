@@ -285,6 +285,7 @@ export class WorkerScheduler {
             readonly inputId: string;
             readonly content: string;
             readonly reasoningEffort?: ContinuationTrigger["payload"]["reasoningEffort"];
+            readonly skillSelection?: ContinuationTrigger["payload"]["skillSelection"];
             readonly purpose?: ContinuationTrigger["payload"]["purpose"];
             /** 将已受理的队首原子应用到后继 Run。 */
             readonly queueBinding?: ContinuationQueueBinding;
@@ -783,6 +784,7 @@ export class WorkerScheduler {
                 inputId: trigger.id,
                 content: trigger.payload.content,
                 reasoningEffort: trigger.payload.reasoningEffort,
+                skillSelection: trigger.payload.skillSelection,
                 purpose: trigger.payload.purpose,
             });
             if (!committed.ok) {

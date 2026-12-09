@@ -112,3 +112,24 @@ test("ContextWindowIndicator uses uncontrolled hover tooltip without click-locke
   assert.match(html, /aria-label="Context window: 25% full"/);
   assert.doesNotMatch(html, /aria-expanded=/);
 });
+
+test("the composer keeps the server's active skill separate from the next Run draft", async () => {
+  const current = { id: "project:lint", version: "b".repeat(64) };
+  const next = { id: "global:lint", version: "a".repeat(64) };
+  const list = {
+    status: "ready", catalog: {
+      skills: [
+        { ...current, name: "lint", scope: "project", description: "Project lint" },
+        { ...next, name: "lint", scope: "global", description: "Global lint" },
+      ],
+      active: { ...current, source: "agent" },
+    },
+  };
+  const controls = { list, selection: next, select: () => undefined, retry: () => undefined };
+  const html = await renderComposer({ skills: controls, activeSkills: list });
+  assert.match(html, /lint<\/strong><span>Project<\/span><span>Active<\/span><span>Loaded by agent/);
+  assert.match(html, /lint<\/strong><span>Global<\/span><span>For next Run/);
+  assert.match(html, /aria-label="Choose a skill"/);
+  assert.match(html, /aria-label="Undo skill change"/);
+  assert.doesNotMatch(await renderComposer({ skills: controls, composerMode: "spec" }), /Choose a skill|For next Run/);
+});

@@ -1,4 +1,4 @@
-import type { BrowserReasoningEffort, BrowserRunStatus } from "../../../../packages/web-contracts/src/index";
+import type { BrowserReasoningEffort, BrowserRunStatus, BrowserSkillCatalog, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,11 +14,13 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { supervisorReleaseBoundary } from "../supervisor-boundary";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
-import { ArrowUp, ChevronDown, FileText, Folder, Lightbulb, ShieldCheck, X } from "lucide-react";
+import { ArrowUp, BookOpen, ChevronDown, FileText, Folder, Lightbulb, ShieldCheck, X } from "lucide-react";
 import type { SlashCommandSummary } from "../../../../packages/slash-command/src/index";
 import { slashCommands } from "../types";
 import { resolveComposerKey } from "../session-controls";
 import { createImeEnterGuard, useComposerKeyboard } from "../composer-keyboard";
+import { inspectTypedSkill, matchingSkills, skillPrefix, type ComposerSkillControls, type SkillListState } from "../composer-skills";
+import { RuntimeSkillChips, RuntimeSkillPicker } from "./ComposerSkills";
 
 /** 输入框模式：普通会话输入或 Spec Writing 需求输入。 */
 export type ComposerMode = "default" | "spec";
@@ -221,6 +223,8 @@ export function MessageComposer({
   composerMode = "default",
   onComposerModeChange,
   textareaRef,
+  skills,
+  activeSkills,
 }: {
   busy: boolean;
   /** 为 `true` 时隐藏提交按钮，供运行态空输入时由 Stop 按钮原地承接主动作槽位，避免工具栏横向位移。 */
@@ -232,7 +236,7 @@ export function MessageComposer({
   placeholder: string;
   textareaLabel?: string;
   describedBy?: string;
-  onSubmit: (content: string) => Promise<boolean>;
+  onSubmit: (content: string, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
   footerControls?: ReactNode;
   /** 与发送按钮同组的控件，显示在按钮左侧。 */
   sendControls?: ReactNode;
@@ -243,7 +247,7 @@ export function MessageComposer({
   draftValue: string;
   onDraftChange: React.Dispatch<React.SetStateAction<string>>;
   /** 由持有草稿的调用方按提交时的记录版本清除已成功发送的文字。 */
-  onDraftSent?: () => void;
+  onDraftSent?: (includedSkill: boolean) => void;
   submitLabels?: { readonly idle: string; readonly busy: string; readonly empty?: string };
   /** 当前上下文允许展示的斜杠命令名列表；省略时展示全部注册命令。 */
   allowedCommands?: readonly string[];
@@ -253,6 +257,10 @@ export function MessageComposer({
   onComposerModeChange?: (mode: ComposerMode) => void;
   /** 可选的 textarea 引用，供调用方在状态切换后主动恢复聚焦。 */
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /** 仅供可以创建下一个 Run 的输入使用；选择不会立刻写入 Goal。 */
+  skills?: ComposerSkillControls;
+  /** 服务端确认的 Goal 当前技能；不从未发送草稿或活动消息推断。 */
+  activeSkills?: SkillListState;
 }) {
   const internalTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = textareaRef ?? internalTextareaRef;
@@ -262,6 +270,11 @@ export function MessageComposer({
   const [selectedCommand, setSelectedCommand] = useState(0);
   const [commandMenuClosed, setCommandMenuClosed] = useState(false);
   const [blockedAttempt, setBlockedAttempt] = useState(false);
+  const [skillPicker, setSkillPicker] = useState<"closed" | "typing" | "button" | "required">("closed");
+  const [sendSkillPrefixLiterally, setSendSkillPrefixLiterally] = useState(false);
+  const [activeSkillId, setActiveSkillId] = useState<string>();
+  const [attemptedTypedSkill, setAttemptedTypedSkill] = useState<{ draft: string; skill: BrowserSkillSelection }>();
+  const skillPickerId = useId();
   const blockedNoticeId = useId();
   const blockedNotice = submitBlocked && blockedAttempt ? submitBlockedReason : undefined;
   const textareaDescription = blockedNotice === undefined ? describedBy
@@ -275,6 +288,19 @@ export function MessageComposer({
   const activeCandidate = candidates[activeIndex];
   const hasDraft = draftValue.trim().length > 0;
   const specMode = composerMode === "spec";
+  const skillControls = specMode ? undefined : skills;
+  const skillMenuOpen = skillControls !== undefined && !busy && !menu.open && skillPicker !== "closed";
+  const prefix = skillPicker === "typing" || skillPicker === "required" ? skillPrefix(draftValue) : null;
+  const skillOptions = skillMenuOpen && skillControls.list.status === "ready"
+    ? matchingSkills(skillControls.list.catalog.skills, prefix?.query ?? "") : [];
+  const exactSkillOptions = prefix === null ? [] : skillOptions.filter(skill => skill.name === prefix.query);
+  const needsSource = exactSkillOptions.length > 1;
+  const highlightedSkill = skillOptions.find(skill => skill.id === activeSkillId)
+    ?? (needsSource ? undefined : exactSkillOptions[0] ?? skillOptions[0]);
+  const skillOptionId = (id: string) => `${skillPickerId}-${id.replace(":", "-")}`;
+  const pendingSkill = skillControls?.selection;
+  const selectionStale = pendingSkill != null && skillControls?.list.status === "ready"
+    && !skillControls.list.catalog.skills.some(skill => skill.id === pendingSkill.id && skill.version === pendingSkill.version);
   const effectivePlaceholder = specMode ? "Describe the requirement for this Spec…" : placeholder;
   const submitLabel = specMode
     ? (busy ? "Starting Spec Run" : "Start Spec Run")
@@ -290,12 +316,64 @@ export function MessageComposer({
     }
     const submittedDraft = draftValue;
     if (keepDraftEditable) inputRef.current?.focus({ preventScroll: true });
-    if (await onSubmit(content)) {
-      if (onDraftSent !== undefined) onDraftSent();
+    // 斜杠命令不是催生普通 Run 的用户消息，不消费待发送技能。
+    const slashCommand = content.trimStart().startsWith("/") && !content.trimStart().startsWith("//");
+    let skillSelection = slashCommand ? undefined : pendingSkill;
+    if (!slashCommand && skillControls !== undefined && !sendSkillPrefixLiterally) {
+      const typed = inspectTypedSkill(content, skillControls.list);
+      if (typed.kind === "choose") {
+        setSkillPicker("required");
+        setActiveSkillId(undefined);
+        inputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (typed.kind === "plain" && attemptedTypedSkill?.draft === submittedDraft) {
+        setSkillPicker("required");
+        setActiveSkillId(undefined);
+        return;
+      }
+      if (typed.kind === "matched") {
+        if (!typed.content.trim()) {
+          skillControls.select(typed.selection, typed.prefixEnd);
+          setSkillPicker("closed");
+          inputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        if (attemptedTypedSkill?.draft === submittedDraft
+          && (attemptedTypedSkill.skill.id !== typed.selection.id || attemptedTypedSkill.skill.version !== typed.selection.version)) {
+          setSkillPicker("required");
+          setActiveSkillId(undefined);
+          return;
+        }
+        content = typed.content;
+        skillSelection = typed.selection;
+        setAttemptedTypedSkill({ draft: submittedDraft, skill: typed.selection });
+      }
+    }
+    if (skillSelection != null && skillSelection === pendingSkill && selectionStale) {
+      setSkillPicker("button");
+      return;
+    }
+    if (await onSubmit(content, skillSelection)) {
+      if (onDraftSent !== undefined) onDraftSent(skillSelection !== undefined);
       else onDraftChange((current) => (current === submittedDraft ? "" : current));
       setCommandMenuClosed(false);
       setSelectedCommand(0);
+      setSkillPicker("closed");
+      setSendSkillPrefixLiterally(false);
+      setAttemptedTypedSkill(undefined);
+    } else if (skillSelection != null) {
+      skillControls?.retry();
     }
+  }
+
+  function activateSkill(skill: BrowserSkillCatalog["skills"][number]) {
+    const textarea = inputRef.current;
+    skillControls?.select({ id: skill.id, version: skill.version }, prefix?.end);
+    setAttemptedTypedSkill(undefined);
+    setSendSkillPrefixLiterally(false);
+    setSkillPicker("closed");
+    textarea?.focus({ preventScroll: true });
   }
 
   function activateCandidate(candidate: SlashCommandSummary, trigger: "select" | "tab") {
@@ -324,9 +402,39 @@ export function MessageComposer({
       key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
       isComposing: input.isComposing, keyCode: input.keyCode, repeat: event.repeat, shortcut,
     });
-    if (outcome.kind === "suppress" || (imeState === "commit" && outcome.kind === "submit")) {
+    if (outcome.kind === "suppress" || (imeState === "commit" && (outcome.kind === "submit" || skillMenuOpen))) {
       event.preventDefault();
       return;
+    }
+    if (skillMenuOpen) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSkillPicker("closed");
+        setSendSkillPrefixLiterally(true);
+        return;
+      }
+      const unmodified = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (skillOptions.length > 0 && unmodified && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const index = skillOptions.findIndex(skill => skill.id === highlightedSkill?.id);
+        const nextIndex = index < 0 ? (event.key === "ArrowDown" ? 0 : skillOptions.length - 1)
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + skillOptions.length) % skillOptions.length;
+        const next = skillOptions[nextIndex]!;
+        setActiveSkillId(next.id);
+        document.getElementById(skillOptionId(next.id))?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      const plainAccept = unmodified && (event.key === "Enter" || event.key === "Tab");
+      if (highlightedSkill !== undefined && (plainAccept || outcome.kind === "submit")) {
+        event.preventDefault();
+        if (!event.repeat) activateSkill(highlightedSkill);
+        return;
+      }
+      if ((unmodified && event.key === "Enter" || outcome.kind === "submit")
+        && (prefix?.query === "" || (prefix !== null && skillControls.list.status !== "ready") || skillPicker === "button")) {
+        event.preventDefault();
+        return;
+      }
     }
     if (specMode && onComposerModeChange !== undefined) {
       if (event.key === "Escape" || (event.key === "Backspace" && draftValue.length === 0)) {
@@ -365,6 +473,9 @@ export function MessageComposer({
 
   return (
     <>
+      {skillMenuOpen && <RuntimeSkillPicker id={skillPickerId} skills={skillControls}
+        options={skillOptions} activeId={highlightedSkill?.id} chooseSource={needsSource}
+        onPick={activateSkill} idFor={skillOptionId} />}
       {menu.open && (
         <Command shouldFilter={false} value={activeCandidate?.name ?? ""} className="command-candidates"><CommandList aria-label="Available commands">
           {candidates.map((candidate, index) => (
@@ -413,6 +524,8 @@ export function MessageComposer({
               </span>
             </div>
           )}
+          <RuntimeSkillChips list={activeSkills ?? skillControls?.list} controls={skillControls} disabled={busy}
+            focusComposer={() => inputRef.current?.focus({ preventScroll: true })} />
           <div className="composer-textarea-wrap" data-replicated-value={draftValue}>
             <InputGroupTextarea
               ref={inputRef}
@@ -421,6 +534,8 @@ export function MessageComposer({
               rows={1}
               aria-label={specMode ? "Spec requirement" : textareaLabel}
               aria-describedby={textareaDescription}
+              aria-controls={skillMenuOpen ? `${skillPickerId}-list` : undefined}
+              aria-activedescendant={skillMenuOpen && highlightedSkill !== undefined ? skillOptionId(highlightedSkill.id) : undefined}
               aria-keyshortcuts={shortcut === "Enter" ? "Enter Shift+Enter" : `${shortcut} Enter`}
               title={sendHelp}
               placeholder={effectivePlaceholder}
@@ -429,18 +544,45 @@ export function MessageComposer({
               disabled={busy && !keepDraftEditable}
               onChange={(event) => {
                 onDraftChange(event.target.value);
+                setActiveSkillId(undefined);
+                setAttemptedTypedSkill(undefined);
+                setSendSkillPrefixLiterally(false);
+                setSkillPicker(skillControls !== undefined && !(event.nativeEvent as InputEvent).isComposing
+                  && skillPrefix(event.target.value, event.target.selectionStart) !== null ? "typing" : "closed");
                 setSelectedCommand(0);
                 setCommandMenuClosed(false);
               }}
-              onCompositionStart={() => ime.start()}
+              onCompositionStart={() => { ime.start(); setSkillPicker("closed"); }}
               onCompositionEnd={event => ime.end(event.timeStamp)}
+              onSelect={(event) => {
+                if (skillPicker === "typing" && skillPrefix(event.currentTarget.value, event.currentTarget.selectionStart) === null) {
+                  setSkillPicker("closed");
+                }
+              }}
               onKeyDown={handleKeyDown}
               onKeyUp={event => ime.keyUp(event.key)}
-              onBlur={() => ime.reset()}
+              onBlur={event => {
+                ime.reset();
+                if (!document.getElementById(skillPickerId)?.contains(event.relatedTarget)) setSkillPicker("closed");
+              }}
             />
           </div>
           <InputGroupAddon align="block-end" className="composer-tools">
-            <div className="composer-controls">{footerControls}</div>
+            <div className="composer-controls">
+              {footerControls}
+              {skillControls !== undefined && <Button variant="ghost" size="sm" type="button"
+                className="composer-skill-trigger" aria-label="Choose a skill"
+                aria-expanded={skillMenuOpen} aria-controls={skillMenuOpen ? skillPickerId : undefined}
+                title="Choose a skill (or type $ at the start)" disabled={busy}
+                onMouseDown={event => event.preventDefault()} onClick={() => {
+                  inputRef.current?.focus({ preventScroll: true });
+                  setActiveSkillId(undefined);
+                  setSkillPicker(skillMenuOpen ? "closed" : "button");
+                  if (!skillMenuOpen && skillControls.list.status !== "loading") skillControls.retry();
+                }}>
+                <BookOpen size={14} aria-hidden="true" />
+              </Button>}
+            </div>
             <div className="composer-actions">
               {sendControls}
               {!hideSendButton && (

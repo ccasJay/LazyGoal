@@ -441,3 +441,23 @@ test("find_files calls categorize as explore and surface target scope in labels"
   assert.equal(grouped.summary, "Find files");
   assert.equal(grouped.members[1]?.label, "Find files");
 });
+
+test("Skill Activity uses the recorded identity and does not claim uncommitted success", () => {
+  const groups = projectActivityGroups({
+    goalId: "goal",
+    runId: "run-1",
+    items: [
+      toolFact({ actionId: "first", executionUnitId: "unit-1", sequence: 1, toolId: "load_skill", inputSummary: "project:review", status: "pending-result" }),
+      toolFact({ actionId: "second", executionUnitId: "unit-2", sequence: 2, toolId: "load_skill", inputSummary: "global:review", status: "completed" }),
+      toolFact({ actionId: "third", sequence: 3, toolId: "load_skill", status: "failed" }),
+    ],
+    liveEvents: [],
+    current: true,
+    runStatus: "running",
+  });
+  assert.deepEqual(groups.flatMap(group => group.members.map(member => [member.label, member.status, member.executionUnitId])), [
+    ["Load skill: review (Project)", "pending-result", "unit-1"],
+    ["Loaded skill: review (Global)", "completed", "unit-2"],
+    ["Could not load skill", "failed", undefined],
+  ]);
+});

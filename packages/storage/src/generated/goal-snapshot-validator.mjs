@@ -1107,9 +1107,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
       validate12.errors = vErrors;
       return errors === 0;
     }
-    var schema18 = { "type": "object", "properties": { "commitRevision": { "type": "number", "description": "Goal \u7EA7\u5355\u8C03\u63D0\u4EA4\u4FEE\u8BA2\uFF1B\u7701\u7565\u7B49\u540C 0\u3002" }, "inputLedger": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionInputV1" }, "description": "\u5DF2\u53D7\u7406\u8F93\u5165\u8D26\u672C\uFF1B\u7701\u7565\u8868\u793A\u5C1A\u672A\u53D7\u7406\u8F93\u5165\u3002" }, "messageQueue": { "$ref": "#/definitions/GoalSnapshotMessageQueueV1", "description": "\u5F85\u5904\u7406\u666E\u901A\u6D88\u606F\u961F\u5217\uFF1B\u7701\u7565\u8868\u793A\u7A7A\u961F\u5217\u3002" }, "workflow": { "$ref": "#/definitions/GoalSnapshotWorkflowV1" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotMessageV1" } }, "run": { "$ref": "#/definitions/GoalSnapshotRunStateV1" }, "modelSelection": { "$ref": "#/definitions/GoalSnapshotModelSelectionV1", "description": "\u5F53\u524D\u5DE5\u4F5C\u6A21\u578B\u9009\u62E9\uFF1B\u7701\u7565\u8868\u793A Goal \u5C1A\u672A\u786E\u5B9A\u5DE5\u4F5C\u6A21\u578B\u3002" }, "goalPlan": { "$ref": "#/definitions/GoalSnapshotGoalPlanV1" }, "completedRuns": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletedRunV1" } } }, "required": ["workflow", "messages", "run", "completedRuns"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Goal \u72B6\u6001\u3002" };
+    var schema18 = { "type": "object", "properties": { "activeSkill": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$" }, "version": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "source": { "type": "string", "enum": ["user", "agent"] } }, "required": ["id", "version", "source"], "additionalProperties": false, "description": "\u53EA\u6301\u4E45\u5316\u6A21\u578B\u8BF7\u6C42\u53EF\u91CD\u65B0\u6838\u9A8C\u7684\u5F15\u7528\uFF0C\u4E0D\u4FDD\u5B58\u6B63\u6587\u3002" }, "commitRevision": { "type": "number", "description": "Goal \u7EA7\u5355\u8C03\u63D0\u4EA4\u4FEE\u8BA2\uFF1B\u7701\u7565\u7B49\u540C 0\u3002" }, "inputLedger": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionInputV1" }, "description": "\u5DF2\u53D7\u7406\u8F93\u5165\u8D26\u672C\uFF1B\u7701\u7565\u8868\u793A\u5C1A\u672A\u53D7\u7406\u8F93\u5165\u3002" }, "messageQueue": { "$ref": "#/definitions/GoalSnapshotMessageQueueV1", "description": "\u5F85\u5904\u7406\u666E\u901A\u6D88\u606F\u961F\u5217\uFF1B\u7701\u7565\u8868\u793A\u7A7A\u961F\u5217\u3002" }, "workflow": { "$ref": "#/definitions/GoalSnapshotWorkflowV1" }, "messages": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotMessageV1" } }, "run": { "$ref": "#/definitions/GoalSnapshotRunStateV1" }, "modelSelection": { "$ref": "#/definitions/GoalSnapshotModelSelectionV1", "description": "\u5F53\u524D\u5DE5\u4F5C\u6A21\u578B\u9009\u62E9\uFF1B\u7701\u7565\u8868\u793A Goal \u5C1A\u672A\u786E\u5B9A\u5DE5\u4F5C\u6A21\u578B\u3002" }, "goalPlan": { "$ref": "#/definitions/GoalSnapshotGoalPlanV1" }, "completedRuns": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotCompletedRunV1" } } }, "required": ["workflow", "messages", "run", "completedRuns"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684 Goal \u72B6\u6001\u3002" };
     var schema19 = { "type": "object", "properties": { "inputId": { "type": "string" }, "kind": { "type": "string", "enum": ["message", "spec", "steer", "interrupt", "respond", "resume", "retry", "queue_control", "compact"] }, "digest": { "type": "string" }, "sequence": { "type": "number" }, "status": { "type": "string", "enum": ["pending", "applied", "cleared"] }, "admittedAtRevision": { "type": "number" }, "targetRunId": { "type": "string" }, "appliedRunId": { "type": "string" }, "messageIndex": { "type": "number" } }, "required": ["inputId", "kind", "digest", "sequence", "status", "admittedAtRevision"], "additionalProperties": false, "description": "Snapshot \u4E2D\u4E00\u6761\u5DF2\u53D7\u7406\u8F93\u5165\u7684\u8D26\u672C\u8BB0\u5F55\u3002" };
     var schema57 = { "type": "object", "properties": { "reasoningEffort": { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"], "description": "\u968F\u5FEB\u7167\u6062\u590D\u5F53\u524D Run \u7684\u663E\u5F0F\u63A8\u7406\u6863\u4F4D\u3002" }, "provider": { "type": "string" }, "name": { "type": "string" }, "modelId": { "type": "string" }, "protocol": { "type": "string", "description": "\u670D\u52A1\u7AEF\u76EE\u5F55\u89E3\u6790\u7684\u7EBF\u683C\u5F0F\u534F\u8BAE\uFF1B\u6062\u590D\u540E\u6309\u6CE8\u518C\u8868\u5206\u53D1\u3002" }, "contextWindowTokens": { "type": "number" }, "maxOutputTokens": { "type": "number" }, "reasoning": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u652F\u6301\u63A8\u7406\u5185\u5BB9\u3002" }, "vision": { "type": "boolean", "description": "\u6A21\u578B\u662F\u5426\u63A5\u53D7\u56FE\u50CF\u7B49\u89C6\u89C9\u8F93\u5165\u3002" }, "supportsRequiredToolChoice": { "type": "boolean", "description": "Chat Completions \u8DEF\u5F84\u662F\u5426\u63A5\u53D7 `tool_choice: required`\u3002" }, "inputEstimator": { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "character-v1" } }, "required": ["kind"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "token-encoding" }, "encoding": { "type": "string", "enum": ["cl100k_base", "o200k_base"] } }, "required": ["kind", "encoding"], "additionalProperties": false }] } }, "required": ["provider", "modelId", "inputEstimator"], "additionalProperties": false, "description": "Snapshot v1 \u4E2D\u6301\u4E45\u5316\u7684\u6A21\u578B\u9009\u62E9\u4E0E\u7EBF\u683C\u5F0F\u534F\u8BAE\u3002" };
+    var pattern0 = new RegExp("^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$", "u");
+    var pattern1 = new RegExp("^[0-9a-f]{64}$", "u");
     var schema20 = { "type": "object", "properties": { "revision": { "type": "number" }, "items": { "type": "array", "items": { "$ref": "#/definitions/GoalSnapshotSessionQueueItemV1" } }, "pause": { "type": "object", "properties": { "reason": { "type": "string", "enum": ["run_failed", "user_interrupt"] }, "runId": { "type": "string" } }, "required": ["reason", "runId"], "additionalProperties": false } }, "required": ["revision", "items"], "additionalProperties": false, "description": "Snapshot \u4E2D\u7684\u5F85\u5904\u7406\u6D88\u606F\u961F\u5217\u3001\u4FEE\u8BA2\u4E0E\u6682\u505C\u72B6\u6001\u3002" };
     function validate17(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
@@ -1191,7 +1193,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
                 for (const key1 in data2) {
-                  if (!(key1 === "inputId" || key1 === "content" || key1 === "sequence")) {
+                  if (!(key1 === "skillSelection" || key1 === "inputId" || key1 === "content" || key1 === "sequence")) {
                     const err7 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err7];
@@ -1201,140 +1203,263 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data2.skillSelection !== void 0) {
+                  let data3 = data2.skillSelection;
+                  const _errs11 = errors;
+                  let valid5 = false;
+                  const _errs12 = errors;
+                  if (data3 && typeof data3 == "object" && !Array.isArray(data3)) {
+                    if (data3.id === void 0) {
+                      const err8 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                      if (vErrors === null) {
+                        vErrors = [err8];
+                      } else {
+                        vErrors.push(err8);
+                      }
+                      errors++;
+                    }
+                    if (data3.version === void 0) {
+                      const err9 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/required", keyword: "required", params: { missingProperty: "version" }, message: "must have required property 'version'" };
+                      if (vErrors === null) {
+                        vErrors = [err9];
+                      } else {
+                        vErrors.push(err9);
+                      }
+                      errors++;
+                    }
+                    for (const key2 in data3) {
+                      if (!(key2 === "id" || key2 === "version")) {
+                        const err10 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+                        if (vErrors === null) {
+                          vErrors = [err10];
+                        } else {
+                          vErrors.push(err10);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data3.id !== void 0) {
+                      let data4 = data3.id;
+                      if (typeof data4 === "string") {
+                        if (!pattern0.test(data4)) {
+                          const err11 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection/id", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/properties/id/pattern", keyword: "pattern", params: { pattern: "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$" }, message: 'must match pattern "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"' };
+                          if (vErrors === null) {
+                            vErrors = [err11];
+                          } else {
+                            vErrors.push(err11);
+                          }
+                          errors++;
+                        }
+                      } else {
+                        const err12 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection/id", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err12];
+                        } else {
+                          vErrors.push(err12);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data3.version !== void 0) {
+                      let data5 = data3.version;
+                      if (typeof data5 === "string") {
+                        if (!pattern1.test(data5)) {
+                          const err13 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection/version", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/properties/version/pattern", keyword: "pattern", params: { pattern: "^[0-9a-f]{64}$" }, message: 'must match pattern "^[0-9a-f]{64}$"' };
+                          if (vErrors === null) {
+                            vErrors = [err13];
+                          } else {
+                            vErrors.push(err13);
+                          }
+                          errors++;
+                        }
+                      } else {
+                        const err14 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection/version", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err14];
+                        } else {
+                          vErrors.push(err14);
+                        }
+                        errors++;
+                      }
+                    }
+                  } else {
+                    const err15 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err15];
+                    } else {
+                      vErrors.push(err15);
+                    }
+                    errors++;
+                  }
+                  var _valid0 = _errs12 === errors;
+                  valid5 = valid5 || _valid0;
+                  if (!valid5) {
+                    const _errs19 = errors;
+                    if (data3 !== null) {
+                      const err16 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                      if (vErrors === null) {
+                        vErrors = [err16];
+                      } else {
+                        vErrors.push(err16);
+                      }
+                      errors++;
+                    }
+                    var _valid0 = _errs19 === errors;
+                    valid5 = valid5 || _valid0;
+                  }
+                  if (!valid5) {
+                    const err17 = { instancePath: instancePath + "/items/" + i0 + "/skillSelection", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/skillSelection/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                    if (vErrors === null) {
+                      vErrors = [err17];
+                    } else {
+                      vErrors.push(err17);
+                    }
+                    errors++;
+                  } else {
+                    errors = _errs11;
+                    if (vErrors !== null) {
+                      if (_errs11) {
+                        vErrors.length = _errs11;
+                      } else {
+                        vErrors = null;
+                      }
+                    }
+                  }
+                }
                 if (data2.inputId !== void 0) {
                   if (typeof data2.inputId !== "string") {
-                    const err8 = { instancePath: instancePath + "/items/" + i0 + "/inputId", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err18 = { instancePath: instancePath + "/items/" + i0 + "/inputId", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err8];
+                      vErrors = [err18];
                     } else {
-                      vErrors.push(err8);
+                      vErrors.push(err18);
                     }
                     errors++;
                   }
                 }
                 if (data2.content !== void 0) {
                   if (typeof data2.content !== "string") {
-                    const err9 = { instancePath: instancePath + "/items/" + i0 + "/content", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err19 = { instancePath: instancePath + "/items/" + i0 + "/content", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err9];
+                      vErrors = [err19];
                     } else {
-                      vErrors.push(err9);
+                      vErrors.push(err19);
                     }
                     errors++;
                   }
                 }
                 if (data2.sequence !== void 0) {
-                  let data5 = data2.sequence;
-                  if (!(typeof data5 == "number" && isFinite(data5))) {
-                    const err10 = { instancePath: instancePath + "/items/" + i0 + "/sequence", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/sequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                  let data8 = data2.sequence;
+                  if (!(typeof data8 == "number" && isFinite(data8))) {
+                    const err20 = { instancePath: instancePath + "/items/" + i0 + "/sequence", schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/properties/sequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                     if (vErrors === null) {
-                      vErrors = [err10];
+                      vErrors = [err20];
                     } else {
-                      vErrors.push(err10);
+                      vErrors.push(err20);
                     }
                     errors++;
                   }
                 }
               } else {
-                const err11 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err21 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionQueueItemV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err11];
+                  vErrors = [err21];
                 } else {
-                  vErrors.push(err11);
+                  vErrors.push(err21);
                 }
                 errors++;
               }
             }
           } else {
-            const err12 = { instancePath: instancePath + "/items", schemaPath: "#/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err22 = { instancePath: instancePath + "/items", schemaPath: "#/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err12];
+              vErrors = [err22];
             } else {
-              vErrors.push(err12);
+              vErrors.push(err22);
             }
             errors++;
           }
         }
         if (data.pause !== void 0) {
-          let data6 = data.pause;
-          if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
-            if (data6.reason === void 0) {
-              const err13 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
+          let data9 = data.pause;
+          if (data9 && typeof data9 == "object" && !Array.isArray(data9)) {
+            if (data9.reason === void 0) {
+              const err23 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
               if (vErrors === null) {
-                vErrors = [err13];
+                vErrors = [err23];
               } else {
-                vErrors.push(err13);
+                vErrors.push(err23);
               }
               errors++;
             }
-            if (data6.runId === void 0) {
-              const err14 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property 'runId'" };
+            if (data9.runId === void 0) {
+              const err24 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property 'runId'" };
               if (vErrors === null) {
-                vErrors = [err14];
+                vErrors = [err24];
               } else {
-                vErrors.push(err14);
+                vErrors.push(err24);
               }
               errors++;
             }
-            for (const key2 in data6) {
-              if (!(key2 === "reason" || key2 === "runId")) {
-                const err15 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+            for (const key3 in data9) {
+              if (!(key3 === "reason" || key3 === "runId")) {
+                const err25 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
-                  vErrors = [err15];
+                  vErrors = [err25];
                 } else {
-                  vErrors.push(err15);
+                  vErrors.push(err25);
                 }
                 errors++;
               }
             }
-            if (data6.reason !== void 0) {
-              let data7 = data6.reason;
-              if (typeof data7 !== "string") {
-                const err16 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (data9.reason !== void 0) {
+              let data10 = data9.reason;
+              if (typeof data10 !== "string") {
+                const err26 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
-                  vErrors = [err16];
+                  vErrors = [err26];
                 } else {
-                  vErrors.push(err16);
+                  vErrors.push(err26);
                 }
                 errors++;
               }
-              if (!(data7 === "run_failed" || data7 === "user_interrupt")) {
-                const err17 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/enum", keyword: "enum", params: { allowedValues: schema20.properties.pause.properties.reason.enum }, message: "must be equal to one of the allowed values" };
+              if (!(data10 === "run_failed" || data10 === "user_interrupt")) {
+                const err27 = { instancePath: instancePath + "/pause/reason", schemaPath: "#/properties/pause/properties/reason/enum", keyword: "enum", params: { allowedValues: schema20.properties.pause.properties.reason.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
-                  vErrors = [err17];
+                  vErrors = [err27];
                 } else {
-                  vErrors.push(err17);
+                  vErrors.push(err27);
                 }
                 errors++;
               }
             }
-            if (data6.runId !== void 0) {
-              if (typeof data6.runId !== "string") {
-                const err18 = { instancePath: instancePath + "/pause/runId", schemaPath: "#/properties/pause/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (data9.runId !== void 0) {
+              if (typeof data9.runId !== "string") {
+                const err28 = { instancePath: instancePath + "/pause/runId", schemaPath: "#/properties/pause/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
-                  vErrors = [err18];
+                  vErrors = [err28];
                 } else {
-                  vErrors.push(err18);
+                  vErrors.push(err28);
                 }
                 errors++;
               }
             }
           } else {
-            const err19 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err29 = { instancePath: instancePath + "/pause", schemaPath: "#/properties/pause/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err19];
+              vErrors = [err29];
             } else {
-              vErrors.push(err19);
+              vErrors.push(err29);
             }
             errors++;
           }
         }
       } else {
-        const err20 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err30 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err20];
+          vErrors = [err30];
         } else {
-          vErrors.push(err20);
+          vErrors.push(err30);
         }
         errors++;
       }
@@ -10367,54 +10492,52 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
         }
-        if (data.commitRevision !== void 0) {
-          let data0 = data.commitRevision;
-          if (!(typeof data0 == "number" && isFinite(data0))) {
-            const err5 = { instancePath: instancePath + "/commitRevision", schemaPath: "#/properties/commitRevision/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-            if (vErrors === null) {
-              vErrors = [err5];
-            } else {
-              vErrors.push(err5);
+        if (data.activeSkill !== void 0) {
+          let data0 = data.activeSkill;
+          if (data0 && typeof data0 == "object" && !Array.isArray(data0)) {
+            if (data0.id === void 0) {
+              const err5 = { instancePath: instancePath + "/activeSkill", schemaPath: "#/properties/activeSkill/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+              if (vErrors === null) {
+                vErrors = [err5];
+              } else {
+                vErrors.push(err5);
+              }
+              errors++;
             }
-            errors++;
-          }
-        }
-        if (data.inputLedger !== void 0) {
-          let data1 = data.inputLedger;
-          if (Array.isArray(data1)) {
-            const len0 = data1.length;
-            for (let i0 = 0; i0 < len0; i0++) {
-              let data2 = data1[i0];
-              if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
-                if (data2.inputId === void 0) {
-                  const err6 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
-                  if (vErrors === null) {
-                    vErrors = [err6];
-                  } else {
-                    vErrors.push(err6);
-                  }
-                  errors++;
+            if (data0.version === void 0) {
+              const err6 = { instancePath: instancePath + "/activeSkill", schemaPath: "#/properties/activeSkill/required", keyword: "required", params: { missingProperty: "version" }, message: "must have required property 'version'" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+            if (data0.source === void 0) {
+              const err7 = { instancePath: instancePath + "/activeSkill", schemaPath: "#/properties/activeSkill/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+              if (vErrors === null) {
+                vErrors = [err7];
+              } else {
+                vErrors.push(err7);
+              }
+              errors++;
+            }
+            for (const key1 in data0) {
+              if (!(key1 === "id" || key1 === "version" || key1 === "source")) {
+                const err8 = { instancePath: instancePath + "/activeSkill", schemaPath: "#/properties/activeSkill/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                if (vErrors === null) {
+                  vErrors = [err8];
+                } else {
+                  vErrors.push(err8);
                 }
-                if (data2.kind === void 0) {
-                  const err7 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                  if (vErrors === null) {
-                    vErrors = [err7];
-                  } else {
-                    vErrors.push(err7);
-                  }
-                  errors++;
-                }
-                if (data2.digest === void 0) {
-                  const err8 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "digest" }, message: "must have required property 'digest'" };
-                  if (vErrors === null) {
-                    vErrors = [err8];
-                  } else {
-                    vErrors.push(err8);
-                  }
-                  errors++;
-                }
-                if (data2.sequence === void 0) {
-                  const err9 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "sequence" }, message: "must have required property 'sequence'" };
+                errors++;
+              }
+            }
+            if (data0.id !== void 0) {
+              let data1 = data0.id;
+              if (typeof data1 === "string") {
+                if (!pattern0.test(data1)) {
+                  const err9 = { instancePath: instancePath + "/activeSkill/id", schemaPath: "#/properties/activeSkill/properties/id/pattern", keyword: "pattern", params: { pattern: "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$" }, message: 'must match pattern "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"' };
                   if (vErrors === null) {
                     vErrors = [err9];
                   } else {
@@ -10422,17 +10545,21 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   }
                   errors++;
                 }
-                if (data2.status === void 0) {
-                  const err10 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
-                  if (vErrors === null) {
-                    vErrors = [err10];
-                  } else {
-                    vErrors.push(err10);
-                  }
-                  errors++;
+              } else {
+                const err10 = { instancePath: instancePath + "/activeSkill/id", schemaPath: "#/properties/activeSkill/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err10];
+                } else {
+                  vErrors.push(err10);
                 }
-                if (data2.admittedAtRevision === void 0) {
-                  const err11 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "admittedAtRevision" }, message: "must have required property 'admittedAtRevision'" };
+                errors++;
+              }
+            }
+            if (data0.version !== void 0) {
+              let data2 = data0.version;
+              if (typeof data2 === "string") {
+                if (!pattern1.test(data2)) {
+                  const err11 = { instancePath: instancePath + "/activeSkill/version", schemaPath: "#/properties/activeSkill/properties/version/pattern", keyword: "pattern", params: { pattern: "^[0-9a-f]{64}$" }, message: 'must match pattern "^[0-9a-f]{64}$"' };
                   if (vErrors === null) {
                     vErrors = [err11];
                   } else {
@@ -10440,131 +10567,123 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   }
                   errors++;
                 }
-                for (const key1 in data2) {
-                  if (!func2.call(schema19.properties, key1)) {
-                    const err12 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
-                    if (vErrors === null) {
-                      vErrors = [err12];
-                    } else {
-                      vErrors.push(err12);
-                    }
-                    errors++;
-                  }
+              } else {
+                const err12 = { instancePath: instancePath + "/activeSkill/version", schemaPath: "#/properties/activeSkill/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err12];
+                } else {
+                  vErrors.push(err12);
                 }
-                if (data2.inputId !== void 0) {
-                  if (typeof data2.inputId !== "string") {
-                    const err13 = { instancePath: instancePath + "/inputLedger/" + i0 + "/inputId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err13];
-                    } else {
-                      vErrors.push(err13);
-                    }
-                    errors++;
-                  }
+                errors++;
+              }
+            }
+            if (data0.source !== void 0) {
+              let data3 = data0.source;
+              if (typeof data3 !== "string") {
+                const err13 = { instancePath: instancePath + "/activeSkill/source", schemaPath: "#/properties/activeSkill/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err13];
+                } else {
+                  vErrors.push(err13);
                 }
-                if (data2.kind !== void 0) {
-                  let data4 = data2.kind;
-                  if (typeof data4 !== "string") {
-                    const err14 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err14];
-                    } else {
-                      vErrors.push(err14);
-                    }
-                    errors++;
-                  }
-                  if (!(data4 === "message" || data4 === "spec" || data4 === "steer" || data4 === "interrupt" || data4 === "respond" || data4 === "resume" || data4 === "retry" || data4 === "queue_control" || data4 === "compact")) {
-                    const err15 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema19.properties.kind.enum }, message: "must be equal to one of the allowed values" };
-                    if (vErrors === null) {
-                      vErrors = [err15];
-                    } else {
-                      vErrors.push(err15);
-                    }
-                    errors++;
-                  }
+                errors++;
+              }
+              if (!(data3 === "user" || data3 === "agent")) {
+                const err14 = { instancePath: instancePath + "/activeSkill/source", schemaPath: "#/properties/activeSkill/properties/source/enum", keyword: "enum", params: { allowedValues: schema18.properties.activeSkill.properties.source.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err14];
+                } else {
+                  vErrors.push(err14);
                 }
-                if (data2.digest !== void 0) {
-                  if (typeof data2.digest !== "string") {
-                    const err16 = { instancePath: instancePath + "/inputLedger/" + i0 + "/digest", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/digest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err16];
-                    } else {
-                      vErrors.push(err16);
-                    }
-                    errors++;
+                errors++;
+              }
+            }
+          } else {
+            const err15 = { instancePath: instancePath + "/activeSkill", schemaPath: "#/properties/activeSkill/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err15];
+            } else {
+              vErrors.push(err15);
+            }
+            errors++;
+          }
+        }
+        if (data.commitRevision !== void 0) {
+          let data4 = data.commitRevision;
+          if (!(typeof data4 == "number" && isFinite(data4))) {
+            const err16 = { instancePath: instancePath + "/commitRevision", schemaPath: "#/properties/commitRevision/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+            if (vErrors === null) {
+              vErrors = [err16];
+            } else {
+              vErrors.push(err16);
+            }
+            errors++;
+          }
+        }
+        if (data.inputLedger !== void 0) {
+          let data5 = data.inputLedger;
+          if (Array.isArray(data5)) {
+            const len0 = data5.length;
+            for (let i0 = 0; i0 < len0; i0++) {
+              let data6 = data5[i0];
+              if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
+                if (data6.inputId === void 0) {
+                  const err17 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+                  if (vErrors === null) {
+                    vErrors = [err17];
+                  } else {
+                    vErrors.push(err17);
                   }
+                  errors++;
                 }
-                if (data2.sequence !== void 0) {
-                  let data6 = data2.sequence;
-                  if (!(typeof data6 == "number" && isFinite(data6))) {
-                    const err17 = { instancePath: instancePath + "/inputLedger/" + i0 + "/sequence", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/sequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                    if (vErrors === null) {
-                      vErrors = [err17];
-                    } else {
-                      vErrors.push(err17);
-                    }
-                    errors++;
+                if (data6.kind === void 0) {
+                  const err18 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                  if (vErrors === null) {
+                    vErrors = [err18];
+                  } else {
+                    vErrors.push(err18);
                   }
+                  errors++;
                 }
-                if (data2.status !== void 0) {
-                  let data7 = data2.status;
-                  if (typeof data7 !== "string") {
-                    const err18 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err18];
-                    } else {
-                      vErrors.push(err18);
-                    }
-                    errors++;
+                if (data6.digest === void 0) {
+                  const err19 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "digest" }, message: "must have required property 'digest'" };
+                  if (vErrors === null) {
+                    vErrors = [err19];
+                  } else {
+                    vErrors.push(err19);
                   }
-                  if (!(data7 === "pending" || data7 === "applied" || data7 === "cleared")) {
-                    const err19 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema19.properties.status.enum }, message: "must be equal to one of the allowed values" };
-                    if (vErrors === null) {
-                      vErrors = [err19];
-                    } else {
-                      vErrors.push(err19);
-                    }
-                    errors++;
-                  }
+                  errors++;
                 }
-                if (data2.admittedAtRevision !== void 0) {
-                  let data8 = data2.admittedAtRevision;
-                  if (!(typeof data8 == "number" && isFinite(data8))) {
-                    const err20 = { instancePath: instancePath + "/inputLedger/" + i0 + "/admittedAtRevision", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/admittedAtRevision/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                    if (vErrors === null) {
-                      vErrors = [err20];
-                    } else {
-                      vErrors.push(err20);
-                    }
-                    errors++;
+                if (data6.sequence === void 0) {
+                  const err20 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "sequence" }, message: "must have required property 'sequence'" };
+                  if (vErrors === null) {
+                    vErrors = [err20];
+                  } else {
+                    vErrors.push(err20);
                   }
+                  errors++;
                 }
-                if (data2.targetRunId !== void 0) {
-                  if (typeof data2.targetRunId !== "string") {
-                    const err21 = { instancePath: instancePath + "/inputLedger/" + i0 + "/targetRunId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/targetRunId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err21];
-                    } else {
-                      vErrors.push(err21);
-                    }
-                    errors++;
+                if (data6.status === void 0) {
+                  const err21 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+                  if (vErrors === null) {
+                    vErrors = [err21];
+                  } else {
+                    vErrors.push(err21);
                   }
+                  errors++;
                 }
-                if (data2.appliedRunId !== void 0) {
-                  if (typeof data2.appliedRunId !== "string") {
-                    const err22 = { instancePath: instancePath + "/inputLedger/" + i0 + "/appliedRunId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/appliedRunId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err22];
-                    } else {
-                      vErrors.push(err22);
-                    }
-                    errors++;
+                if (data6.admittedAtRevision === void 0) {
+                  const err22 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/required", keyword: "required", params: { missingProperty: "admittedAtRevision" }, message: "must have required property 'admittedAtRevision'" };
+                  if (vErrors === null) {
+                    vErrors = [err22];
+                  } else {
+                    vErrors.push(err22);
                   }
+                  errors++;
                 }
-                if (data2.messageIndex !== void 0) {
-                  let data11 = data2.messageIndex;
-                  if (!(typeof data11 == "number" && isFinite(data11))) {
-                    const err23 = { instancePath: instancePath + "/inputLedger/" + i0 + "/messageIndex", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/messageIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                for (const key2 in data6) {
+                  if (!func2.call(schema19.properties, key2)) {
+                    const err23 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err23];
                     } else {
@@ -10573,22 +10692,144 @@ var require_GoalSnapshotV1_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data6.inputId !== void 0) {
+                  if (typeof data6.inputId !== "string") {
+                    const err24 = { instancePath: instancePath + "/inputLedger/" + i0 + "/inputId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err24];
+                    } else {
+                      vErrors.push(err24);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.kind !== void 0) {
+                  let data8 = data6.kind;
+                  if (typeof data8 !== "string") {
+                    const err25 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err25];
+                    } else {
+                      vErrors.push(err25);
+                    }
+                    errors++;
+                  }
+                  if (!(data8 === "message" || data8 === "spec" || data8 === "steer" || data8 === "interrupt" || data8 === "respond" || data8 === "resume" || data8 === "retry" || data8 === "queue_control" || data8 === "compact")) {
+                    const err26 = { instancePath: instancePath + "/inputLedger/" + i0 + "/kind", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema19.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                    if (vErrors === null) {
+                      vErrors = [err26];
+                    } else {
+                      vErrors.push(err26);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.digest !== void 0) {
+                  if (typeof data6.digest !== "string") {
+                    const err27 = { instancePath: instancePath + "/inputLedger/" + i0 + "/digest", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/digest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err27];
+                    } else {
+                      vErrors.push(err27);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.sequence !== void 0) {
+                  let data10 = data6.sequence;
+                  if (!(typeof data10 == "number" && isFinite(data10))) {
+                    const err28 = { instancePath: instancePath + "/inputLedger/" + i0 + "/sequence", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/sequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err28];
+                    } else {
+                      vErrors.push(err28);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.status !== void 0) {
+                  let data11 = data6.status;
+                  if (typeof data11 !== "string") {
+                    const err29 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err29];
+                    } else {
+                      vErrors.push(err29);
+                    }
+                    errors++;
+                  }
+                  if (!(data11 === "pending" || data11 === "applied" || data11 === "cleared")) {
+                    const err30 = { instancePath: instancePath + "/inputLedger/" + i0 + "/status", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/status/enum", keyword: "enum", params: { allowedValues: schema19.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    if (vErrors === null) {
+                      vErrors = [err30];
+                    } else {
+                      vErrors.push(err30);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.admittedAtRevision !== void 0) {
+                  let data12 = data6.admittedAtRevision;
+                  if (!(typeof data12 == "number" && isFinite(data12))) {
+                    const err31 = { instancePath: instancePath + "/inputLedger/" + i0 + "/admittedAtRevision", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/admittedAtRevision/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err31];
+                    } else {
+                      vErrors.push(err31);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.targetRunId !== void 0) {
+                  if (typeof data6.targetRunId !== "string") {
+                    const err32 = { instancePath: instancePath + "/inputLedger/" + i0 + "/targetRunId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/targetRunId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err32];
+                    } else {
+                      vErrors.push(err32);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.appliedRunId !== void 0) {
+                  if (typeof data6.appliedRunId !== "string") {
+                    const err33 = { instancePath: instancePath + "/inputLedger/" + i0 + "/appliedRunId", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/appliedRunId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err33];
+                    } else {
+                      vErrors.push(err33);
+                    }
+                    errors++;
+                  }
+                }
+                if (data6.messageIndex !== void 0) {
+                  let data15 = data6.messageIndex;
+                  if (!(typeof data15 == "number" && isFinite(data15))) {
+                    const err34 = { instancePath: instancePath + "/inputLedger/" + i0 + "/messageIndex", schemaPath: "#/definitions/GoalSnapshotSessionInputV1/properties/messageIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err34];
+                    } else {
+                      vErrors.push(err34);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err24 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err35 = { instancePath: instancePath + "/inputLedger/" + i0, schemaPath: "#/definitions/GoalSnapshotSessionInputV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err24];
+                  vErrors = [err35];
                 } else {
-                  vErrors.push(err24);
+                  vErrors.push(err35);
                 }
                 errors++;
               }
             }
           } else {
-            const err25 = { instancePath: instancePath + "/inputLedger", schemaPath: "#/properties/inputLedger/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err36 = { instancePath: instancePath + "/inputLedger", schemaPath: "#/properties/inputLedger/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err25];
+              vErrors = [err36];
             } else {
-              vErrors.push(err25);
+              vErrors.push(err36);
             }
             errors++;
           }
@@ -10600,75 +10841,75 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.workflow !== void 0) {
-          let data13 = data.workflow;
-          if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
-            if (data13.phase === void 0) {
-              const err26 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/required", keyword: "required", params: { missingProperty: "phase" }, message: "must have required property 'phase'" };
+          let data17 = data.workflow;
+          if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
+            if (data17.phase === void 0) {
+              const err37 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/required", keyword: "required", params: { missingProperty: "phase" }, message: "must have required property 'phase'" };
               if (vErrors === null) {
-                vErrors = [err26];
+                vErrors = [err37];
               } else {
-                vErrors.push(err26);
+                vErrors.push(err37);
               }
               errors++;
             }
-            for (const key2 in data13) {
-              if (!(key2 === "phase")) {
-                const err27 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+            for (const key3 in data17) {
+              if (!(key3 === "phase")) {
+                const err38 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
-                  vErrors = [err27];
+                  vErrors = [err38];
                 } else {
-                  vErrors.push(err27);
+                  vErrors.push(err38);
                 }
                 errors++;
               }
             }
-            if (data13.phase !== void 0) {
-              let data14 = data13.phase;
-              if (typeof data14 !== "string") {
-                const err28 = { instancePath: instancePath + "/workflow/phase", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/properties/phase/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (data17.phase !== void 0) {
+              let data18 = data17.phase;
+              if (typeof data18 !== "string") {
+                const err39 = { instancePath: instancePath + "/workflow/phase", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/properties/phase/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
-                  vErrors = [err28];
+                  vErrors = [err39];
                 } else {
-                  vErrors.push(err28);
+                  vErrors.push(err39);
                 }
                 errors++;
               }
-              if ("executing" !== data14) {
-                const err29 = { instancePath: instancePath + "/workflow/phase", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/properties/phase/const", keyword: "const", params: { allowedValue: "executing" }, message: "must be equal to constant" };
+              if ("executing" !== data18) {
+                const err40 = { instancePath: instancePath + "/workflow/phase", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/properties/phase/const", keyword: "const", params: { allowedValue: "executing" }, message: "must be equal to constant" };
                 if (vErrors === null) {
-                  vErrors = [err29];
+                  vErrors = [err40];
                 } else {
-                  vErrors.push(err29);
+                  vErrors.push(err40);
                 }
                 errors++;
               }
             }
           } else {
-            const err30 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err41 = { instancePath: instancePath + "/workflow", schemaPath: "#/definitions/GoalSnapshotWorkflowV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err30];
+              vErrors = [err41];
             } else {
-              vErrors.push(err30);
+              vErrors.push(err41);
             }
             errors++;
           }
         }
         if (data.messages !== void 0) {
-          let data15 = data.messages;
-          if (Array.isArray(data15)) {
-            const len1 = data15.length;
+          let data19 = data.messages;
+          if (Array.isArray(data19)) {
+            const len1 = data19.length;
             for (let i1 = 0; i1 < len1; i1++) {
-              if (!validate19(data15[i1], { instancePath: instancePath + "/messages/" + i1, parentData: data15, parentDataProperty: i1, rootData })) {
+              if (!validate19(data19[i1], { instancePath: instancePath + "/messages/" + i1, parentData: data19, parentDataProperty: i1, rootData })) {
                 vErrors = vErrors === null ? validate19.errors : vErrors.concat(validate19.errors);
                 errors = vErrors.length;
               }
             }
           } else {
-            const err31 = { instancePath: instancePath + "/messages", schemaPath: "#/properties/messages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err42 = { instancePath: instancePath + "/messages", schemaPath: "#/properties/messages/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err31];
+              vErrors = [err42];
             } else {
-              vErrors.push(err31);
+              vErrors.push(err42);
             }
             errors++;
           }
@@ -10680,160 +10921,38 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.modelSelection !== void 0) {
-          let data18 = data.modelSelection;
-          if (data18 && typeof data18 == "object" && !Array.isArray(data18)) {
-            if (data18.provider === void 0) {
-              const err32 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "provider" }, message: "must have required property 'provider'" };
+          let data22 = data.modelSelection;
+          if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
+            if (data22.provider === void 0) {
+              const err43 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "provider" }, message: "must have required property 'provider'" };
               if (vErrors === null) {
-                vErrors = [err32];
+                vErrors = [err43];
               } else {
-                vErrors.push(err32);
+                vErrors.push(err43);
               }
               errors++;
             }
-            if (data18.modelId === void 0) {
-              const err33 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "modelId" }, message: "must have required property 'modelId'" };
+            if (data22.modelId === void 0) {
+              const err44 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "modelId" }, message: "must have required property 'modelId'" };
               if (vErrors === null) {
-                vErrors = [err33];
+                vErrors = [err44];
               } else {
-                vErrors.push(err33);
+                vErrors.push(err44);
               }
               errors++;
             }
-            if (data18.inputEstimator === void 0) {
-              const err34 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "inputEstimator" }, message: "must have required property 'inputEstimator'" };
+            if (data22.inputEstimator === void 0) {
+              const err45 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/required", keyword: "required", params: { missingProperty: "inputEstimator" }, message: "must have required property 'inputEstimator'" };
               if (vErrors === null) {
-                vErrors = [err34];
+                vErrors = [err45];
               } else {
-                vErrors.push(err34);
+                vErrors.push(err45);
               }
               errors++;
             }
-            for (const key3 in data18) {
-              if (!func2.call(schema57.properties, key3)) {
-                const err35 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
-                if (vErrors === null) {
-                  vErrors = [err35];
-                } else {
-                  vErrors.push(err35);
-                }
-                errors++;
-              }
-            }
-            if (data18.reasoningEffort !== void 0) {
-              let data19 = data18.reasoningEffort;
-              if (typeof data19 !== "string") {
-                const err36 = { instancePath: instancePath + "/modelSelection/reasoningEffort", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err36];
-                } else {
-                  vErrors.push(err36);
-                }
-                errors++;
-              }
-              if (!(data19 === "none" || data19 === "low" || data19 === "medium" || data19 === "high" || data19 === "xhigh" || data19 === "max")) {
-                const err37 = { instancePath: instancePath + "/modelSelection/reasoningEffort", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoningEffort/enum", keyword: "enum", params: { allowedValues: schema57.properties.reasoningEffort.enum }, message: "must be equal to one of the allowed values" };
-                if (vErrors === null) {
-                  vErrors = [err37];
-                } else {
-                  vErrors.push(err37);
-                }
-                errors++;
-              }
-            }
-            if (data18.provider !== void 0) {
-              if (typeof data18.provider !== "string") {
-                const err38 = { instancePath: instancePath + "/modelSelection/provider", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/provider/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err38];
-                } else {
-                  vErrors.push(err38);
-                }
-                errors++;
-              }
-            }
-            if (data18.name !== void 0) {
-              if (typeof data18.name !== "string") {
-                const err39 = { instancePath: instancePath + "/modelSelection/name", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err39];
-                } else {
-                  vErrors.push(err39);
-                }
-                errors++;
-              }
-            }
-            if (data18.modelId !== void 0) {
-              if (typeof data18.modelId !== "string") {
-                const err40 = { instancePath: instancePath + "/modelSelection/modelId", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err40];
-                } else {
-                  vErrors.push(err40);
-                }
-                errors++;
-              }
-            }
-            if (data18.protocol !== void 0) {
-              if (typeof data18.protocol !== "string") {
-                const err41 = { instancePath: instancePath + "/modelSelection/protocol", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/protocol/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err41];
-                } else {
-                  vErrors.push(err41);
-                }
-                errors++;
-              }
-            }
-            if (data18.contextWindowTokens !== void 0) {
-              let data24 = data18.contextWindowTokens;
-              if (!(typeof data24 == "number" && isFinite(data24))) {
-                const err42 = { instancePath: instancePath + "/modelSelection/contextWindowTokens", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/contextWindowTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                if (vErrors === null) {
-                  vErrors = [err42];
-                } else {
-                  vErrors.push(err42);
-                }
-                errors++;
-              }
-            }
-            if (data18.maxOutputTokens !== void 0) {
-              let data25 = data18.maxOutputTokens;
-              if (!(typeof data25 == "number" && isFinite(data25))) {
-                const err43 = { instancePath: instancePath + "/modelSelection/maxOutputTokens", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/maxOutputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                if (vErrors === null) {
-                  vErrors = [err43];
-                } else {
-                  vErrors.push(err43);
-                }
-                errors++;
-              }
-            }
-            if (data18.reasoning !== void 0) {
-              if (typeof data18.reasoning !== "boolean") {
-                const err44 = { instancePath: instancePath + "/modelSelection/reasoning", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                if (vErrors === null) {
-                  vErrors = [err44];
-                } else {
-                  vErrors.push(err44);
-                }
-                errors++;
-              }
-            }
-            if (data18.vision !== void 0) {
-              if (typeof data18.vision !== "boolean") {
-                const err45 = { instancePath: instancePath + "/modelSelection/vision", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                if (vErrors === null) {
-                  vErrors = [err45];
-                } else {
-                  vErrors.push(err45);
-                }
-                errors++;
-              }
-            }
-            if (data18.supportsRequiredToolChoice !== void 0) {
-              if (typeof data18.supportsRequiredToolChoice !== "boolean") {
-                const err46 = { instancePath: instancePath + "/modelSelection/supportsRequiredToolChoice", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/supportsRequiredToolChoice/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            for (const key4 in data22) {
+              if (!func2.call(schema57.properties, key4)) {
+                const err46 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err46];
                 } else {
@@ -10842,55 +10961,52 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
             }
-            if (data18.inputEstimator !== void 0) {
-              let data29 = data18.inputEstimator;
-              const _errs64 = errors;
-              let valid11 = false;
-              const _errs65 = errors;
-              if (data29 && typeof data29 == "object" && !Array.isArray(data29)) {
-                if (data29.kind === void 0) {
-                  const err47 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                  if (vErrors === null) {
-                    vErrors = [err47];
-                  } else {
-                    vErrors.push(err47);
-                  }
-                  errors++;
+            if (data22.reasoningEffort !== void 0) {
+              let data23 = data22.reasoningEffort;
+              if (typeof data23 !== "string") {
+                const err47 = { instancePath: instancePath + "/modelSelection/reasoningEffort", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err47];
+                } else {
+                  vErrors.push(err47);
                 }
-                for (const key4 in data29) {
-                  if (!(key4 === "kind")) {
-                    const err48 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
-                    if (vErrors === null) {
-                      vErrors = [err48];
-                    } else {
-                      vErrors.push(err48);
-                    }
-                    errors++;
-                  }
+                errors++;
+              }
+              if (!(data23 === "none" || data23 === "low" || data23 === "medium" || data23 === "high" || data23 === "xhigh" || data23 === "max")) {
+                const err48 = { instancePath: instancePath + "/modelSelection/reasoningEffort", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoningEffort/enum", keyword: "enum", params: { allowedValues: schema57.properties.reasoningEffort.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err48];
+                } else {
+                  vErrors.push(err48);
                 }
-                if (data29.kind !== void 0) {
-                  let data30 = data29.kind;
-                  if (typeof data30 !== "string") {
-                    const err49 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err49];
-                    } else {
-                      vErrors.push(err49);
-                    }
-                    errors++;
-                  }
-                  if ("character-v1" !== data30) {
-                    const err50 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "character-v1" }, message: "must be equal to constant" };
-                    if (vErrors === null) {
-                      vErrors = [err50];
-                    } else {
-                      vErrors.push(err50);
-                    }
-                    errors++;
-                  }
+                errors++;
+              }
+            }
+            if (data22.provider !== void 0) {
+              if (typeof data22.provider !== "string") {
+                const err49 = { instancePath: instancePath + "/modelSelection/provider", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/provider/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err49];
+                } else {
+                  vErrors.push(err49);
                 }
-              } else {
-                const err51 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                errors++;
+              }
+            }
+            if (data22.name !== void 0) {
+              if (typeof data22.name !== "string") {
+                const err50 = { instancePath: instancePath + "/modelSelection/name", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err50];
+                } else {
+                  vErrors.push(err50);
+                }
+                errors++;
+              }
+            }
+            if (data22.modelId !== void 0) {
+              if (typeof data22.modelId !== "string") {
+                const err51 = { instancePath: instancePath + "/modelSelection/modelId", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/modelId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err51];
                 } else {
@@ -10898,107 +11014,232 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
                 errors++;
               }
-              var _valid0 = _errs65 === errors;
-              valid11 = valid11 || _valid0;
-              if (!valid11) {
-                const _errs70 = errors;
-                if (data29 && typeof data29 == "object" && !Array.isArray(data29)) {
-                  if (data29.kind === void 0) {
-                    const err52 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                    if (vErrors === null) {
-                      vErrors = [err52];
-                    } else {
-                      vErrors.push(err52);
-                    }
-                    errors++;
-                  }
-                  if (data29.encoding === void 0) {
-                    const err53 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/required", keyword: "required", params: { missingProperty: "encoding" }, message: "must have required property 'encoding'" };
-                    if (vErrors === null) {
-                      vErrors = [err53];
-                    } else {
-                      vErrors.push(err53);
-                    }
-                    errors++;
-                  }
-                  for (const key5 in data29) {
-                    if (!(key5 === "kind" || key5 === "encoding")) {
-                      const err54 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
-                      if (vErrors === null) {
-                        vErrors = [err54];
-                      } else {
-                        vErrors.push(err54);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data29.kind !== void 0) {
-                    let data31 = data29.kind;
-                    if (typeof data31 !== "string") {
-                      const err55 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err55];
-                      } else {
-                        vErrors.push(err55);
-                      }
-                      errors++;
-                    }
-                    if ("token-encoding" !== data31) {
-                      const err56 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "token-encoding" }, message: "must be equal to constant" };
-                      if (vErrors === null) {
-                        vErrors = [err56];
-                      } else {
-                        vErrors.push(err56);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data29.encoding !== void 0) {
-                    let data32 = data29.encoding;
-                    if (typeof data32 !== "string") {
-                      const err57 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err57];
-                      } else {
-                        vErrors.push(err57);
-                      }
-                      errors++;
-                    }
-                    if (!(data32 === "cl100k_base" || data32 === "o200k_base")) {
-                      const err58 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/enum", keyword: "enum", params: { allowedValues: schema57.properties.inputEstimator.anyOf[1].properties.encoding.enum }, message: "must be equal to one of the allowed values" };
-                      if (vErrors === null) {
-                        vErrors = [err58];
-                      } else {
-                        vErrors.push(err58);
-                      }
-                      errors++;
-                    }
-                  }
+            }
+            if (data22.protocol !== void 0) {
+              if (typeof data22.protocol !== "string") {
+                const err52 = { instancePath: instancePath + "/modelSelection/protocol", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/protocol/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err52];
                 } else {
-                  const err59 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  vErrors.push(err52);
+                }
+                errors++;
+              }
+            }
+            if (data22.contextWindowTokens !== void 0) {
+              let data28 = data22.contextWindowTokens;
+              if (!(typeof data28 == "number" && isFinite(data28))) {
+                const err53 = { instancePath: instancePath + "/modelSelection/contextWindowTokens", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/contextWindowTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                if (vErrors === null) {
+                  vErrors = [err53];
+                } else {
+                  vErrors.push(err53);
+                }
+                errors++;
+              }
+            }
+            if (data22.maxOutputTokens !== void 0) {
+              let data29 = data22.maxOutputTokens;
+              if (!(typeof data29 == "number" && isFinite(data29))) {
+                const err54 = { instancePath: instancePath + "/modelSelection/maxOutputTokens", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/maxOutputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                if (vErrors === null) {
+                  vErrors = [err54];
+                } else {
+                  vErrors.push(err54);
+                }
+                errors++;
+              }
+            }
+            if (data22.reasoning !== void 0) {
+              if (typeof data22.reasoning !== "boolean") {
+                const err55 = { instancePath: instancePath + "/modelSelection/reasoning", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                if (vErrors === null) {
+                  vErrors = [err55];
+                } else {
+                  vErrors.push(err55);
+                }
+                errors++;
+              }
+            }
+            if (data22.vision !== void 0) {
+              if (typeof data22.vision !== "boolean") {
+                const err56 = { instancePath: instancePath + "/modelSelection/vision", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                if (vErrors === null) {
+                  vErrors = [err56];
+                } else {
+                  vErrors.push(err56);
+                }
+                errors++;
+              }
+            }
+            if (data22.supportsRequiredToolChoice !== void 0) {
+              if (typeof data22.supportsRequiredToolChoice !== "boolean") {
+                const err57 = { instancePath: instancePath + "/modelSelection/supportsRequiredToolChoice", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/supportsRequiredToolChoice/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                if (vErrors === null) {
+                  vErrors = [err57];
+                } else {
+                  vErrors.push(err57);
+                }
+                errors++;
+              }
+            }
+            if (data22.inputEstimator !== void 0) {
+              let data33 = data22.inputEstimator;
+              const _errs73 = errors;
+              let valid12 = false;
+              const _errs74 = errors;
+              if (data33 && typeof data33 == "object" && !Array.isArray(data33)) {
+                if (data33.kind === void 0) {
+                  const err58 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                   if (vErrors === null) {
-                    vErrors = [err59];
+                    vErrors = [err58];
                   } else {
-                    vErrors.push(err59);
+                    vErrors.push(err58);
                   }
                   errors++;
                 }
-                var _valid0 = _errs70 === errors;
-                valid11 = valid11 || _valid0;
-              }
-              if (!valid11) {
-                const err60 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                for (const key5 in data33) {
+                  if (!(key5 === "kind")) {
+                    const err59 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err59];
+                    } else {
+                      vErrors.push(err59);
+                    }
+                    errors++;
+                  }
+                }
+                if (data33.kind !== void 0) {
+                  let data34 = data33.kind;
+                  if (typeof data34 !== "string") {
+                    const err60 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err60];
+                    } else {
+                      vErrors.push(err60);
+                    }
+                    errors++;
+                  }
+                  if ("character-v1" !== data34) {
+                    const err61 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "character-v1" }, message: "must be equal to constant" };
+                    if (vErrors === null) {
+                      vErrors = [err61];
+                    } else {
+                      vErrors.push(err61);
+                    }
+                    errors++;
+                  }
+                }
+              } else {
+                const err62 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err60];
+                  vErrors = [err62];
                 } else {
-                  vErrors.push(err60);
+                  vErrors.push(err62);
+                }
+                errors++;
+              }
+              var _valid0 = _errs74 === errors;
+              valid12 = valid12 || _valid0;
+              if (!valid12) {
+                const _errs79 = errors;
+                if (data33 && typeof data33 == "object" && !Array.isArray(data33)) {
+                  if (data33.kind === void 0) {
+                    const err63 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                    if (vErrors === null) {
+                      vErrors = [err63];
+                    } else {
+                      vErrors.push(err63);
+                    }
+                    errors++;
+                  }
+                  if (data33.encoding === void 0) {
+                    const err64 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/required", keyword: "required", params: { missingProperty: "encoding" }, message: "must have required property 'encoding'" };
+                    if (vErrors === null) {
+                      vErrors = [err64];
+                    } else {
+                      vErrors.push(err64);
+                    }
+                    errors++;
+                  }
+                  for (const key6 in data33) {
+                    if (!(key6 === "kind" || key6 === "encoding")) {
+                      const err65 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                      if (vErrors === null) {
+                        vErrors = [err65];
+                      } else {
+                        vErrors.push(err65);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data33.kind !== void 0) {
+                    let data35 = data33.kind;
+                    if (typeof data35 !== "string") {
+                      const err66 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err66];
+                      } else {
+                        vErrors.push(err66);
+                      }
+                      errors++;
+                    }
+                    if ("token-encoding" !== data35) {
+                      const err67 = { instancePath: instancePath + "/modelSelection/inputEstimator/kind", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "token-encoding" }, message: "must be equal to constant" };
+                      if (vErrors === null) {
+                        vErrors = [err67];
+                      } else {
+                        vErrors.push(err67);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data33.encoding !== void 0) {
+                    let data36 = data33.encoding;
+                    if (typeof data36 !== "string") {
+                      const err68 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err68];
+                      } else {
+                        vErrors.push(err68);
+                      }
+                      errors++;
+                    }
+                    if (!(data36 === "cl100k_base" || data36 === "o200k_base")) {
+                      const err69 = { instancePath: instancePath + "/modelSelection/inputEstimator/encoding", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/properties/encoding/enum", keyword: "enum", params: { allowedValues: schema57.properties.inputEstimator.anyOf[1].properties.encoding.enum }, message: "must be equal to one of the allowed values" };
+                      if (vErrors === null) {
+                        vErrors = [err69];
+                      } else {
+                        vErrors.push(err69);
+                      }
+                      errors++;
+                    }
+                  }
+                } else {
+                  const err70 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  if (vErrors === null) {
+                    vErrors = [err70];
+                  } else {
+                    vErrors.push(err70);
+                  }
+                  errors++;
+                }
+                var _valid0 = _errs79 === errors;
+                valid12 = valid12 || _valid0;
+              }
+              if (!valid12) {
+                const err71 = { instancePath: instancePath + "/modelSelection/inputEstimator", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/properties/inputEstimator/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                if (vErrors === null) {
+                  vErrors = [err71];
+                } else {
+                  vErrors.push(err71);
                 }
                 errors++;
               } else {
-                errors = _errs64;
+                errors = _errs73;
                 if (vErrors !== null) {
-                  if (_errs64) {
-                    vErrors.length = _errs64;
+                  if (_errs73) {
+                    vErrors.length = _errs73;
                   } else {
                     vErrors = null;
                   }
@@ -11006,11 +11247,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
           } else {
-            const err61 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err72 = { instancePath: instancePath + "/modelSelection", schemaPath: "#/definitions/GoalSnapshotModelSelectionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err61];
+              vErrors = [err72];
             } else {
-              vErrors.push(err61);
+              vErrors.push(err72);
             }
             errors++;
           }
@@ -11022,31 +11263,31 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
         if (data.completedRuns !== void 0) {
-          let data34 = data.completedRuns;
-          if (Array.isArray(data34)) {
-            const len2 = data34.length;
+          let data38 = data.completedRuns;
+          if (Array.isArray(data38)) {
+            const len2 = data38.length;
             for (let i2 = 0; i2 < len2; i2++) {
-              if (!validate69(data34[i2], { instancePath: instancePath + "/completedRuns/" + i2, parentData: data34, parentDataProperty: i2, rootData })) {
+              if (!validate69(data38[i2], { instancePath: instancePath + "/completedRuns/" + i2, parentData: data38, parentDataProperty: i2, rootData })) {
                 vErrors = vErrors === null ? validate69.errors : vErrors.concat(validate69.errors);
                 errors = vErrors.length;
               }
             }
           } else {
-            const err62 = { instancePath: instancePath + "/completedRuns", schemaPath: "#/properties/completedRuns/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err73 = { instancePath: instancePath + "/completedRuns", schemaPath: "#/properties/completedRuns/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err62];
+              vErrors = [err73];
             } else {
-              vErrors.push(err62);
+              vErrors.push(err73);
             }
             errors++;
           }
         }
       } else {
-        const err63 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err74 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err63];
+          vErrors = [err74];
         } else {
-          vErrors.push(err63);
+          vErrors.push(err74);
         }
         errors++;
       }

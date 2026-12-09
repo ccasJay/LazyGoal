@@ -506,6 +506,42 @@ test("converting a queued message to Steer atomically consumes its queue entry",
     ]);
 });
 
+test("a queued Skill set or clear cannot be promoted to a plain Steer or lose its binding", async () => {
+    const store = new InMemoryGoalStore();
+    const entered = deferred(), release = deferred();
+    const harness = createSteerSessions({ store, onDecide: async (_goal, callIndex) => {
+        if (callIndex === 1) { entered.resolve(); await release.promise; }
+        return { kind: "decision", decision: { kind: "fail", error: "test terminal" } };
+    } });
+    const goalId = "goal-steer-skill";
+    const created = await harness.sessions.create({ goalId, inputId: "start", content: "Initial", profileId: profile.id });
+    assert.ok(created.ok);
+    await entered.promise;
+    try {
+        const selections = [{ id: "project:review", version: "b".repeat(64) }, null];
+        for (const [i, skillSelection] of selections.entries()) {
+            assert.ok((await created.session.send({ kind: "message", inputId: `queued-${i}`, content: "Review", skillSelection })).ok);
+        }
+        const queuedGoal = (await store.restore(goalId))!;
+        const queueRevision = queuedGoal.state.messageQueue!.revision;
+        for (const i of selections.keys()) {
+            const result = await created.session.send({
+                kind: "steer", runId: queuedGoal.state.run.id, inputId: `steer-${i}`, content: "Review",
+                queueBinding: { messageId: `queued-${i}`, queueRevision },
+            });
+            assert.ok(!result.ok && result.code === "STEER_CONFLICT");
+        }
+        const untouched = (await store.restore(goalId))!;
+        assert.equal(untouched.state.activeSkill, undefined);
+        assert.deepEqual(untouched.state.messageQueue, queuedGoal.state.messageQueue);
+        assert.deepEqual(untouched.state.inputLedger, queuedGoal.state.inputLedger);
+        assert.deepEqual(untouched.state.run.steerInputs ?? [], []);
+    } finally {
+        release.resolve();
+        await harness.sessions.waitForIdle();
+    }
+});
+
 test("session Steer rejects stale or non-running targets without queueing the message", async () => {
     const store = new InMemoryGoalStore();
     const harness = createSteerSessions({
